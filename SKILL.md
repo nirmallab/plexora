@@ -121,6 +121,8 @@ Entry points:
 | `plexora/telemetry/` | Optional, anonymous, allowlisted usage telemetry — see the **Telemetry** section below for the package map and the invariants. `docs/TELEMETRY.md` is the user-facing explanation. |
 | `plexora/licensing/` | Free/Pro. `manifest.py` says what the roots ARE (which a plan carries is the BioCognia platform's to say): `ai` (every AI path), `volume` ("Plexora 3D" -- `volume:surfaces`, `volume:objects`, `volume:analysis`; *viewing* a stack -- planes, projections, sections, the volume view, a 3-D mask over it -- stays Free), `transcriptomics` (`transcriptomics:xenium`, `transcriptomics:visium`; without it a 10x run is not even offered at import, `import_proposal._licensed`), and `mcp` (external MCP access), which is off by default (`OFF_BY_DEFAULT`): not part of Pro or its trial, never sold, turned on for a licence by an administrator. First-party plugins licensed as a whole (`PLUGINS`, `plugin:video_studio`) are part of Pro. `pro_default()` is every root not off by default plus every `plugin:<name>` in `PLUGINS` -- what the platform's `plexora.pro` plan must grant exactly (a trial is Pro with `trial: true`, not a plan), which `tools/bioc_sync.py --check` fails on, because plans are edited only on the platform and would otherwise drift from the roots declared here. A `plugin:<name>` not in `PLUGINS` is a third-party plugin (`third_party()`), off by default too, whose refusal says it comes from its maker. `guards.require_entitlement` is the server's refusal (the `license` block). See Key Invariants for "not granted means not shown". |
 | `plexora/vision/` | **Magic select**'s model, a core package that imports no plugin. `sam.py` is the status, one-time setup and inference seam: `_INFER` serialises inference, `QUEUE` holds 4 waiters and the fifth gets a 429, `use_backend` swaps the backend for tests, and `prime` runs from `data_model.prime_hot_code` so the first click does not pay the import. `sam_backend.py` has `OnnxSamBackend`, which picks GPU providers (CUDA, ROCm, MIGraphX, DML, CoreML) for the fixed-shape encoder and keeps the decoder on CPU unless the provider is CUDA-class, because the decoder is small and its dynamic shapes are what GPU providers handle worst; the CoreML compile cache lives under `<model dir>/cache/coreml`; `PLEXORA_SEGMENT_DEVICE` forces a device; `FakeSamBackend` is the test double. `sam_weights.py` pins `MODEL_FILES` by sha256 and downloads from `RELEASE_BASE`, the release `segment-model-v1` of the public repository `nirmallab/plexora-models` (public because the code repository is private and anonymous downloads from its releases 404; a new weights version is a new release there plus new pins); `PLEXORA_SEGMENT_MODEL_URL` points at a mirror. `model_files.py` is the verified download every model shares (a file gets its real name only after its sha256 matched, so a half-finished download is never loaded); `sam_weights.py` delegates to it. `segment.py` turns a view plus prompts into a polygon: an embedding LRU of 8 keyed by image/level/crop/channels, reads inside the SHELF lock and inference outside it, and `mask_prompt` to refine an existing outline. `cli.py` is `plexora ai segment install\|status\|remove`. See **Magic select** at the end of this map. Carrying an outline through a z-stack's planes (SAM 2.1 / MobileSAM, `sam_video.py`, `propagate.py`, `/segment/v1/carry`, `carry_roi_through_planes`) and the `segmentation` plugin (Segment in 3-D, Cellpose; `segment_3d`, `volume:segmentation`, the `volume3d`/`segment3d` extras) were removed on 2026-11-06 over the licence of Cellpose's training data and may return; git history has them. A region's footprint over its planes (`contours`/`labels`) is `plexora/plugins/roi/server/geometry.py`'s `footprint`. |
+| `plexora/tutorials/` | Core's **Guided Tutorials** as YAML (`getting-started`, `display`, `import`, `samples`, `ai`, `depth`, `time`, `keyboard`, `remote`, two `workflow-*`), read by `plexora/server/tutorials.py` against a closed schema. A plugin's own live in `plexora/plugins/<p>/tutorials/`, named by `Plugin.tutorials`. `docs/internal/TUTORIALS.md` is the authoring guide (schema, predicates, completion kinds, core events, facts, anchors, reveals). Shipped through `pyproject.toml` package-data and `MANIFEST.in`. |
+| `plexora/samples.py` | The sample project a new user opens with one press: `SAMPLES` pins `exemplar-001.plexora` (MCMICRO exemplar-001: 12 channels, its mask and 11,201 cells) by `bytes` and `sha256`, served from `links.SAMPLES_URL` (`https://assets.plexoraapp.com/samples/`), or a mirror named by `PLEXORA_SAMPLES_URL`. `install` downloads into the data folder's `.samples/`, checks the pin and imports with the ordinary bundle import (`server/models/bundles.py`), so it arrives as a project like any other; one job at a time (`describe`, `cancel`). On the website the page fetches the file itself and hands it to the import dialog. The file is made by `tools/samples/build_exemplar.py` (imports MCMICRO's outputs into a throwaway data root, never the live install, exports with "Smaller images" and prints the pin) and uploaded by `tools/browser_build/publish.py samples` (refuses a file off its pin, never overwrites a different object at the same path; a rebuild gets a new `v<N>/` path). That upload has been written but not yet run. |
 | `backend/` | The Cloudflare Worker that ingests telemetry (`backend/README.md`). Not part of the Python wheel; its own toolchain, tested with `cd backend && npm test`. Deployed by `scripts/release.py telemetry` and by `backend.yml`'s `deploy` job on a push to main (a notice and nothing else without the `CLOUDFLARE_API_TOKEN`/`CLOUDFLARE_ACCOUNT_ID` secrets). |
 | `scripts/release.py` | One stdlib-only script, the desktop app's release pipeline end to end: `doctor` (checks the toolchain), `bump`, `propagate [--check]` (pushes `pyproject.toml`'s version into `tauri.conf.json`, both `Cargo.toml`s -- `src-tauri` and the workspace -- and both `package.json`s; `--check` is what CI and a pre-release run to confirm nothing was hand-edited out of step), `client` (the frontend build), `wheel` (stamps the commit into `plexora/_build.py` for that build only), `runtime` (the embedded Python), `bundle [--sign]`, `collect`, `validate`, `checksums`, `manifest` (writes `latest.json` for the updater -- `updater_manifest`/`updater_artifacts`), `telemetry [--check|--deploy]` (compares the live Worker's `/healthz` `vectors` fingerprint with the committed vectors' and runs `npx wrangler deploy` from `backend/` when they differ; `--check` only says, and fails when behind), `all`, `ci`, `clean`. `bump`, `all --release` and `ci` run `telemetry` themselves, so no build ships ahead of the Worker it uploads to; `all --dev` only warns; the global `--skip-telemetry` skips it, and `doctor` shows `wrangler`, `wrangler login` and telemetry rows. `release.yml`'s preflight runs `--skip-tests telemetry --check` on a tag (it holds no Cloudflare credentials) and its build matrix passes `--skip-telemetry`. `release.yml` passes the signing secrets/vars through and runs `manifest` in the publish job, uploading the `.sig`/`.app.tar.gz` alongside the installers. Meant to be run directly, not imported. |
 
@@ -2256,6 +2258,36 @@ Entry points:
   segment call before the model is installed is a 409 `not_ready` that carries
   the status, so the client can open its setup modal from the same reply; a
   full queue is a 429 `busy`.
+- `tutorials.py` (`plexora/server/tutorials.py`) — **Guided Tutorials** on the
+  server: loads core's `plexora/tutorials/*.yaml` and every plugin's
+  `Plugin.tutorials` directories, checks them against a closed schema
+  (`validate_all()` must print `[]`), and decides what it can know without
+  the page: which tutorials are listed (`listed_when`), startable (`requires`,
+  with the reason), which stages and steps fit the project (`when`), and the
+  words filled for it. Whether a step's action happened is the page's to
+  judge, because only the page sees it. Progress is per user in
+  `settings.json["tutorials"]` (not the browser's storage, because the desktop
+  app's origin changes between runs), written through `plexora.api.guides`'
+  entry ops plus its own (`hide`, `offered`, `never`, `seen`, `reset`, `auto`)
+  under the settings lock; `auto` writes `settings["guide"]["auto"]`, the one
+  switch the notebook's guide reads too (`auto_offers()`). `page_summary()` is
+  what every page gets as `flaskVariables.tutorials`
+  (`page_routes._tutorials_summary`, plus the sample's id and installed
+  project): the switch, what was offered/turned off/started, `index` (which
+  tutorial a tool's first open or a page's first visit offers) and
+  `existing` -- whether this person used Plexora before tutorials existed,
+  answered once at the first page after the update and then frozen
+  (`remember_existing`), so a new user's first import cannot turn them into
+  an old one. `find()` ranks tutorials and steps against a question.
+- `routes/tutorial_routes.py` — `GET /tutorials?ds=` (the catalogue), `GET
+  /tutorials/<id>?ds=` (one resolved for this page, with progress and state),
+  `GET /tutorials/find?q=`, `PUT /tutorials` `{ops}`; and the sample project's
+  `GET /samples/v1/status`, `POST /samples/v1/install` `{sample, fresh?}` (a
+  job; poll status), `POST /samples/v1/install/cancel` (`plexora/samples.py`).
+  All seven are `"python"` in `browser/routes.py`; on the website install and
+  cancel are never asked for, since the page fetches the file itself.
+  Tests: `tests/test_tutorials.py` (every target, fact, event, reveal and docs
+  path exists; builds an app for the plugins' tutorials).
 - `utils/mask_polygon.py` — the one polygoniser for a mask. QC's
   `refine`/`polygons` delegate to it, and QC validates at its own boundary,
   so a polygon from the model and one from the classical tracer are checked
@@ -3015,8 +3047,11 @@ read and one branch, and the warm-tile path is untouched.
 **Settings** (`/settings`, `settings_routes.py` + `client/templates/settings.html`)
 
 A left rail of sections; `SECTIONS` in the route module is the only list and
-the rail is generated from it. Four sections today: the data directory, saved
-remote servers, the data-node address book, and Web data. Adding one is that
+the rail is generated from it. Its sections today: Data, Remote servers, Data
+nodes, Web data, Updates, Tutorials (the offer switch, and starting every
+tutorial afresh -- a `reset` op, which keeps `existing` so the first-run tour
+does not come back), Usage data and Account, plus the desktop app's own
+`DESKTOP_SECTIONS` (Advanced). Adding one is that
 tuple plus a `<section>` in the template plus a prototype in `settingsPage.js`.
 
 **Web data** (`GET/POST /settings/webdata`, `models/remote_sources.py`) is the
@@ -3485,7 +3520,22 @@ A third-party pip package and a bundled one get exactly the same thing.
   `figureBuilderApi.js` and `figureBookmarkStore.js`; the last is the
   captures bin registered as core's bookmarks store
   (`services/bookmarks.js`), and the only code that knows the capture routes
-  a bookmark goes through.
+  a bookmark goes through. `Plugin.tutorials` (default `()`) names
+  directories of tutorial YAML, usually `(str(Path(__file__).parent /
+  "tutorials"),)`: a plugin's walkthroughs, the `data-guide="<p>.<name>"`
+  attributes they point at and the `plexora:<p>-*` events they wait for all
+  ship with the plugin, so core never names one. Every bundled tool plugin
+  declares one (cell_explorer, figure_builder, gating, qc, roi, scimap,
+  transcripts, video_studio, visium_hd).
+- `guides.py` — what every guided walkthrough shares on the server: the
+  schema `Checker`'s plumbing and one guide's progress entry (`{status,
+  current, choices, bindings, steps, stack, started}`, the shape
+  `guideEngine.js` reads), with `ENTRY_OPS`, `check_entry_op` and
+  `merge_entry`, so the rules for merging two tabs' writes live once. Used
+  by core's Guided Tutorials (`server/tutorials.py`) and the Analyze
+  notebook's guided analysis (`plugins/scimap/server/guide.py`); each owner
+  keeps its own predicates, storage and top-level ops. Public, so a plugin
+  that ships walkthroughs of its own may use it.
 - `layers(project, kind=None, modality=None)`, `layer(project, id)` and
   `sample(project)` — what is IN this sample, beside what its table holds.
   **`kind` is core's and `modality` is the plugin's**, and the split is the
@@ -3810,6 +3860,15 @@ deliberately left out and what should be built next.
   segmentation/gate overlay to reuse — QC's is the first caller; it is
   cleared by its own TTL and by `restore_viewer`, same as any other viewer
   command.
+- `agent/core/tutorials.py` — `tutorials.search` (`tutorials_search`: ranks
+  tutorials and the step that answers a user's question, with whether it can
+  run on their project and why not) and `viewer.start_tutorial`
+  (`viewer_start_tutorial`: opens one in the user's open tab, on a step when
+  asked, through `agentBridge.js`'s `start_tutorial` command). What Plexora AI
+  does with a how-do-I question; the agent never does the step for them,
+  because that is the point of a tutorial, and the card changes nothing of
+  the project, so both are `read`, there is no receipt, and the bridge
+  command takes no lease.
 - `agent/render_spec.py`, `presets.py`, `render.py` — a render spec is
   complete and literal (region, channels, windows, overlays) after presets
   and "auto" windows resolve; `presets.py`'s `is_nuclear_name`/
@@ -6567,7 +6626,19 @@ deliberately left out and what should be built next.
   covers its target, an open menu or a target's popover),
   `views/guideOverlay.js` (ring, coach card, pill, travel card) and
   `services/guide.js` (`window.PlexoraGuide`: `host()`, `provider()`,
-  `start`, `resume`, `push`, `signal`, `session`, `snapshot`, `prefs`).
+  `anchors()`, `route()`, `start`, `resume`, `push`, `signal`, `session`,
+  `snapshot`, `prefs`). Two guides run on it: the notebook's guided analysis
+  and core's Guided Tutorials (`services/tutorials.js`). The card's own words
+  (kicker, pill, menu, "Don't show") come from the guide's `labels` when a
+  provider sends them, so a tutorial does not talk about notebooks;
+  `anchors(host|"*", {name: selector|fn})` lets any plugin contribute
+  `target.anchor` names (looked up after the host's resolver, before
+  `{guide}`/`{selector}`); `route(host, fn)` says how to reach a host from a
+  page with no travel of its own; a provider's `decline` turns off one
+  guide's offer instead of the global switch. A resume (the session note's
+  step) walks past a step finished meanwhile on the page just left, and the
+  travel card stands down while a modal is on top. A step with `writes: true`
+  carries a notice that doing it saves a change (the words are `labels.writes`).
   Loaded deferred from `base.html` after `tooltip.js`, so a plugin's scripts
   run first and register through `window.PlexoraGuideReady.push(fn)` or the
   `plexora:guide-ready` event. CSS `.plx-guide-*` lives in `main.css`, not a
@@ -6579,6 +6650,40 @@ deliberately left out and what should be built next.
   Tests: `tests/test_guide_engine_js.py`, `test_guide_placement_js.py`,
   `test_guide_overlay_js.py` (each pins its probe's ok-lines in
   `tests/js/guide_*_probe.mjs`), `tests/test_guide_prefs.py`.
+- `services/tutorials.js` — `window.PlexoraTutorials`, **Guided Tutorials on
+  the page**, a provider (`"plexora"`, one ref `"app"`, because tutorials are
+  per user, not per project) on the guide framework above. Hosts `home`,
+  `viewer`, `samples`, `settings` (a plugin page registers `<p>.<page>`).
+  `CORE_ANCHORS` is core's `target.anchor` table. A step completes by a click
+  on its target (`complete.on`), by a window event (`complete.event`, turned
+  into the engine's `signal:ev:<event>` and listened for only while that step
+  is current), or by a fact (`fact(name, fn)`, a named question the page
+  answers; already true at start marks the step done before the user gets
+  there). `reveal(name, fn)` is what a step opens on the way in (core:
+  `tool:`, `sidebar`, `layer:`, `menu:`, `histogram`, `minimap`,
+  `bookmarks`). Offers (`flaskVariables.tutorials` decides without a
+  request), the end card (puts back the channels a viewer tutorial
+  changed, offers `related`), `discover` (a one-time "new here" prompt),
+  `entry` (the compass button on a tool card), `sample` (opens the sample
+  project: Python's `/samples/v1/install` on a Plexora with a disk, the page's
+  own fetch into the bundle import on the website). Core events it relies on,
+  dispatched for it: `plexora:tool-shown`/`-hidden {name}` (`toolLoader.js`),
+  `plexora:channel-selected`/`-stepped` (`viewerSidebar.js`),
+  `plexora:viewport-moved` (here); each plugin dispatches its own
+  `plexora:<p>-*` from its sidebar controller. Entry points: Help > Guided
+  Tutorials (`#nav_tutorials`, `data-guide="help.tutorials"` in `base.html`;
+  the desktop menu's `page:tutorials`, mapped in `desktopBridge.js`), the
+  home page's first-run row, `start(id, {at})` (agentBridge's
+  `start_tutorial`). Loaded deferred after `guide.js`. Probe:
+  `tests/js/tutorials_probe.mjs` (`tests/test_tutorials_js.py` pins its
+  check names).
+- `views/tutorialBrowser.js` — `window.PlexoraTutorialBrowser.open({api,
+  query})`, Help > Guided Tutorials: one native `<dialog>` with the catalogue
+  on three shelves (`start`/`feature`/`advanced`), a Continue card, search
+  over titles, summaries and each tutorial's `questions`, a row that cannot
+  run here saying why (offering the sample when data would answer it), and
+  the offer switch at its foot. Loaded by `tutorials.js` on first use, not
+  with the page.
 - `views/canvasWindow.js` — `window.PlexoraCanvasWindow.open({id, title,
   actions, body, collapsedLabel, width, height, minWidth, minHeight, onClose,
   onResize, onCollapse})`, a **non-modal** window over the image for a panel
@@ -6624,7 +6729,8 @@ deliberately left out and what should be built next.
   auto-check toggle write back (`updates.py`'s `skipped_version`/
   `auto_check`, under `updates` in the settings file).
 - `views/helpMenu.js` — `window.PlexoraHelpMenu`, the rest of the Help
-  dropdown: About (`GET /desktop/info`), Report a Bug and Request a Feature
+  dropdown (Guided Tutorials, `#nav_tutorials`, is wired by
+  `services/tutorials.js`): About (`GET /desktop/info`), Report a Bug and Request a Feature
   (both open `views/feedbackDialog.js`), and a shortcuts sheet built by reading every painted
   `.nav-item-key` rather than keeping its own second list of accelerators.
   `#nav_help_badge`/`#nav_update_badge` are the same badge convention as the
@@ -8819,7 +8925,9 @@ spans projects and needs the width.
   test_embedding.py`, `tests/test_cell_selection_js.py`.
 - **Guided analysis** (`server/guide.py`, on core's guide framework):
   `GUIDES_DIR`, `validate_all`, `resolve`, `state`, `catalog`, the progress
-  ops (`merge`, `apply_ops`), and `PENDING_TOOLS` -- tools a module may teach before
+  ops (`merge`, `apply_ops`, one guide's entry merged by `plexora.api.guides`
+  -- shared with core's Guided Tutorials -- and its `Checker` subclassed), and
+  `PENDING_TOOLS` -- tools a module may teach before
   they are installed (`"gate"`), whose routes drop out until they land.
   Content is `guides/*.yaml` over `guides/modules/*.yaml`, a closed schema
   (anchors, predicates, slots), shipped through `pyproject.toml` package-data
@@ -12529,6 +12637,32 @@ in **5.6 s**.
 - **Boundary goldens with the guide: patch the intended lines, do not
   regenerate.** The probe does not isolate HOME, so on a Pro-licensed machine
   a regeneration bakes the Pro pages into every golden.
+- **A tutorial never writes the user's data itself.** It points, explains and
+  waits; the user acts. A step whose own action saves something is marked
+  `writes: true` and its card says so. The same holds for Plexora AI: it
+  opens a tutorial (`viewer.start_tutorial`), never does the step.
+- **Core's tutorials name only core's namespaces; a plugin's only its own
+  `<p>.` names and core's** (`CORE_NAMESPACES`; the checker enforces it for
+  targets -- `guide` and `anchor` alike -- reveals and facts, and a plugin
+  tutorial's id, `tool` and pages are its own), because core never names
+  a plugin and one plugin must not break when another is absent or locked.
+  Only the tutorials of plugins this licence unlocks are loaded.
+- **A tutorial's YAML never holds a raw CSS selector.** A target is
+  `{guide: "<ns>.<name>"}` (a `data-guide` attribute in the markup) or
+  `{anchor: ...}` (a name in `CORE_ANCHORS` or a plugin's
+  `PlexoraGuide.anchors` table), so restyling a control cannot silently
+  orphan a step, and `tests/test_tutorials.py` can check every name exists.
+- **Automatic appearance is only ever an offer card**, never a started
+  tutorial: once per tutorial, one per page, never over a dialog or a running
+  tutorial, and never with the switch off. The switch is
+  `settings.json["guide"]["auto"]`, shared with the notebook's guided
+  analysis, so one "stop offering" means it everywhere.
+- **`flaskVariables.tutorials` carries nothing that changes when the sample
+  is rebuilt** (only the sample's id and the installed project; its size,
+  address and checksum are asked at open time from `/samples/v1/status`),
+  because the boundary goldens record its values and a re-pin must not fail
+  every one of them. The `existing` answer is likewise frozen in settings at
+  the first page after the update, not recomputed from the project count.
 
 ## Validation
 
