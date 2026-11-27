@@ -6561,6 +6561,24 @@ deliberately left out and what should be built next.
   IndexedDB, because walking a dataset is a full page load per image and the
   selection must survive it (`ready()` pends until the read lands). Owns no
   DOM; loaded in `base.html`.
+- **The guide framework** (guided analysis; generic, knows nothing about
+  notebooks): `services/guideEngine.js` (the pure state machine, the clock
+  passed in), `services/guidePlacement.js` (pure placement: the card never
+  covers its target, an open menu or a target's popover),
+  `views/guideOverlay.js` (ring, coach card, pill, travel card) and
+  `services/guide.js` (`window.PlexoraGuide`: `host()`, `provider()`,
+  `start`, `resume`, `push`, `signal`, `session`, `snapshot`, `prefs`).
+  Loaded deferred from `base.html` after `tooltip.js`, so a plugin's scripts
+  run first and register through `window.PlexoraGuideReady.push(fn)` or the
+  `plexora:guide-ready` event. CSS `.plx-guide-*` lives in `main.css`, not a
+  page sheet, because the router disables a page's own sheets and the card
+  follows the user onto the viewer; a host sets `--plx-guide-z`,
+  `--plx-guide-accent` and `--plx-guide-ring` on its root. `GET/PUT
+  /guide_prefs` (`settings["guide"] = {auto}`, "offer the guide
+  automatically") in `settings_routes.py`, classified in `browser/routes.py`.
+  Tests: `tests/test_guide_engine_js.py`, `test_guide_placement_js.py`,
+  `test_guide_overlay_js.py` (each pins its probe's ok-lines in
+  `tests/js/guide_*_probe.mjs`), `tests/test_guide_prefs.py`.
 - `views/canvasWindow.js` — `window.PlexoraCanvasWindow.open({id, title,
   actions, body, collapsedLabel, width, height, minWidth, minHeight, onClose,
   onResize, onCollapse})`, a **non-modal** window over the image for a panel
@@ -8799,6 +8817,27 @@ spans projects and needs the width.
   `PlexoraCanvasWindow`, a per-image status pill with Next image / Embedding
   / Clear), `scimapEmbed.css`. Tests: `plexora/plugins/scimap/tests/
   test_embedding.py`, `tests/test_cell_selection_js.py`.
+- **Guided analysis** (`server/guide.py`, on core's guide framework):
+  `GUIDES_DIR`, `validate_all`, `resolve`, `state`, `catalog`, the progress
+  ops (`merge`, `apply_ops`), and `PENDING_TOOLS` -- tools a module may teach before
+  they are installed (`"gate"`), whose routes drop out until they land.
+  Content is `guides/*.yaml` over `guides/modules/*.yaml`, a closed schema
+  (anchors, predicates, slots), shipped through `pyproject.toml` package-data
+  and `MANIFEST.in`. `notebooks.view` adds `guide` (while one is active) and
+  `dependents`; `notebooks._readers` is the one stale rule. Client:
+  `static/scimapGuide.js` (the `ANCHORS` table, header Guide button and
+  browser, the empty notebook's offer row, a step menu's "Guide me
+  through"), `static/scimapGuideStore.js` (the provider, also a viewer
+  script; viewer anchors map to `#gate_marker_select`, `#gate_slider`,
+  `#gate_distribution_plot`, `#openseadragon_wrapper`, and the viewer's
+  insets exclude `#viewer_sidebar`). Seams it reads: `data-guide="tool:<id>"`
+  on tool and rail buttons, `"suggest:<id>"`, `"field:<name>"` on form
+  controls, `"next:<id>"`, and `data-guide-state` `pending|ready|failed` on
+  `.sm-result`. Every interpretive sentence is checked against SCIMAP Pro's
+  `describe_function` or source, and `python -c "from
+  plexora.plugins.scimap.server import guide; print(guide.validate_all())"`
+  must print `[]`. Tests: `plexora/plugins/scimap/tests/
+  test_guide_engine_server.py`, `test_guide_flow.py`.
 - Supersedes Scimap Pro's own `scimappro` entry point (`plugins.SUPERSEDED`).
   Packaging: entry point `scimap`, `MANIFEST.in` static/templates lines.
 
@@ -12468,6 +12507,28 @@ in **5.6 s**.
   body (the rule at `license_routes.py`'s head), and `GET /feedback/context`
   never carries it -- the page asks `GET /settings/license/account`, the one
   route that may.
+- **Core's guide never knows notebooks.** A step's target is a descriptor the
+  host resolves on every layout tick, never a held element, because the
+  notebook re-renders and the viewer is another page.
+- **A guide's completion predicates are evaluated only on the server**, so
+  what counts as done is what the notebook holds, not what the page believes.
+- **Guide progress lives in `notebook.db`'s `meta` table (key `"guide"`),
+  never the revisioned document**, because it is one person's interface
+  state: in the document it would be exported with the analysis and
+  duplicated with the notebook.
+- **The resolved guide and every state carry `plan` (a hash), and the page
+  reloads the guide when they differ**, because stages appear once the data
+  allows them.
+- **The session note `plexora:guide-session` (sessionStorage) carries the
+  step across notebook and viewer, and its step wins over the server's on
+  resume.** A click-completed step advances at once, because a press that
+  leaves the page must find the session already on the next step.
+- **A target covering 55% or more of the safe area is the card's ground**:
+  the card takes a free corner with no arrow, since it cannot avoid covering
+  it.
+- **Boundary goldens with the guide: patch the intended lines, do not
+  regenerate.** The probe does not isolate HOME, so on a Pro-licensed machine
+  a regeneration bakes the Pro pages into every golden.
 
 ## Validation
 
