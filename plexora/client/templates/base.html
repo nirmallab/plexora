@@ -8,7 +8,7 @@
     <link rel="apple-touch-icon" href="{{ data.base_url }}/client/src/img/apple-touch-icon.png">
     <!-- Styles -->
     <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/tokens.css?v=20261027_sidebar_radius">
-    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/main.css?v=20261127_r4">
+    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/main.css?v=20261127_guide">
     {# Here and not in a page block: the explorer opens from every page, and
        appRouter.adoptStyles turns page stylesheets off on navigation. #}
     <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/explorer.css?v=20261110_file_or_folder">
@@ -275,6 +275,19 @@
        element through PopoverPortal, placed inside the window, so no overflow
        box can clip it. #}
     <script src="{{ data.base_url }}/client/src/js/services/tooltip.js?v=20261022_glass_tooltip" defer></script>
+    {# Guided analysis (PlexoraGuide): the engine, the card's geometry, the
+       ring and card, and the facade a plugin registers its hosts and guides
+       with -- in that order, each reading the one before. On every page
+       because a guide walks the user from the notebook to the viewer and
+       back; inert until a guide starts (no element, no listener, no
+       request). The card's CSS is in main.css, because the router disables
+       a page's own sheets when it leaves. A plugin script that needs the
+       facade at load pushes onto window.PlexoraGuideReady: these are
+       deferred, and plugin scripts are not. #}
+    <script src="{{ data.base_url }}/client/src/js/services/guideEngine.js?v=20261127_guide" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/services/guidePlacement.js?v=20261127_guide" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/guideOverlay.js?v=20261127_guide" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/services/guide.js?v=20261127_guide" defer></script>
     {# The Pro-feature modal and badge (PlexoraPro). After confirmDialog,
        which it opens. Inert until a locked feature is asked for: no banner,
        no timer, no request at load. #}

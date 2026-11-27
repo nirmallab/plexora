@@ -1,0 +1,71 @@
+id: prepare
+tool: prepare
+title: Prepare the data
+summary: Make the one working AnnData file every other step reads and writes.
+done_when: {cell: {tool: prepare, is: result}}
+steps:
+  - id: add
+    title: Start with Prepare data
+    target: {anchor: tool, tool: prepare}
+    text:
+      why: >-
+        SCIMAP Pro works on one AnnData file. Prepare data makes it from the project's cell
+        table, once; the other tools stay off until it exists.
+      how: >-
+        Press **Prepare data** in the tool list. If the notebook already has this step, the
+        button takes you to it.
+      done: The working file exists. Every later step reads and writes it.
+    complete: {when: {cell: {tool: prepare, is: present}}, on: click}
+    bind: {cell: {tool: prepare, pick: new}}
+    advance: auto
+  - id: settings
+    title: Check what goes into the file
+    target: {anchor: cell.form, cell: "@add"}
+    text:
+      why: >-
+        What is left out here is left out of every later step, so this is where you decide which
+        {features} the analysis can see.
+      how: |-
+        - **Markers**: press **Choose markers** to leave out channels that carry no cell identity, such as background or autofluorescence channels. Clustering already leaves nuclear stains out by default.
+        - **Intensities**: keep **Log-transform (log1p)** on unless the table says it is already logged. The raw values are kept beside the logged ones.
+        - **Sample metadata**: add columns such as patient or condition now if you will compare groups later.
+      more: >-
+        A dataset of several projects is joined on the {features} they share; any {feature} not
+        in every project is listed as left out. Pixel size and the X and Y columns come from the
+        project; distances and radii later are in those coordinates.
+    variants:
+      - when: {mode: [st-cell, st-spot, st-bin]}
+        text:
+          how: |-
+            - Check the projects and the results folder.
+            - **Sample metadata**: add columns such as patient or condition now if you will compare groups later.
+
+            Counts are not logged here: the Normalize step scales and logs them.
+          more: >-
+            A dataset of several projects is joined on the {features} they share; any {feature}
+            not in every project is listed as left out.
+    advance: manual
+  - id: run
+    title: Prepare data
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: >-
+        Press **Prepare data**. It runs on this computer; the project tables themselves are not
+        changed.
+      done: The working file is made.
+      outdated: >-
+        The data was prepared again or its settings changed. Steps that read the old file are
+        marked out of date; each one says so and offers Keep as is or Run again.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: result
+    title: Read what was made
+    target: {anchor: cell, cell: "@add"}
+    text:
+      look: |-
+        - **Images**: every image you expect should be listed.
+        - **Left out when joining**: {features} that were not in every project.
+        - **Sample metadata**: the columns now written onto every {unit}.
+      next: >-
+        Check quality next, before any result depends on {units} whose position is wrong.
+    advance: manual

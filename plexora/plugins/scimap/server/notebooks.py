@@ -102,9 +102,14 @@ def work_of(document) -> dict:
     return {**work, **modes.work_facts(document, work)}
 
 
-def view(notebook_id) -> dict:
+def view(notebook_id, guide=True) -> dict:
     """Everything the page draws: the document with each step's derived state,
-    the working file, the tools' availability and the licence."""
+    the working file, the tools' availability and the licence.
+
+    While a guide is active it carries `guide` (that guide's evaluated state,
+    from the same availability, roles and step states the page draws); with
+    none active the only cost is one read of the stored progress. `guide`
+    False leaves it out (the guide routes compute it themselves)."""
     from plexora.plugins.scimap.server import data as _data
 
     document = _data.sync(store.load(notebook_id))
@@ -135,10 +140,42 @@ def view(notebook_id) -> dict:
         cell["version"] = current
         cell["versions"] = n
         cell["next_version"] = max(n, current or 0) + 1
-    return {"notebook": {**document, "cells": cells}, "working": _public_work(work),
-            "availability": availability, "roles": roles,
-            "catalog": modes.catalog(said), "data_type": data_type, "next": modes.next_steps(said),
-            "running": runner.active(notebook_id), "warmed": runner.warmed()}
+    out = {"notebook": {**document, "cells": cells}, "working": _public_work(work),
+           "availability": availability, "roles": roles,
+           "catalog": modes.catalog(said), "data_type": data_type, "next": modes.next_steps(said),
+           "running": runner.active(notebook_id), "warmed": runner.warmed()}
+    # Which steps a rerun of each step would mark out of date.
+    depends = dependents(document)
+    if depends:
+        out["dependents"] = depends
+    if guide:
+        _guide_into(out, notebook_id, document, work)
+    return out
+
+
+def guide_bits(view_out) -> dict:
+    """What the guide's evaluator reads from a view: the same availability,
+    roles, data type and step states the page draws."""
+    return {"availability": view_out.get("availability") or {}, "roles": view_out.get("roles") or {},
+            "data_type": view_out.get("data_type") or {}, "cells": (view_out.get("notebook") or {}).get("cells") or []}
+
+
+def _guide_into(out, notebook_id, document, work):
+    from plexora.plugins.scimap.server import guide as _guide
+
+    try:
+        progress = _guide.progress_of(notebook_id)
+        active = progress.get("active")
+        if not active:
+            return
+        out["guide"] = {"state": _guide.state(active, document, work, guide_bits(out), progress),
+                        "active": active, "hidden": bool(progress.get("hidden"))}
+    except _guide.UnknownGuide:
+        return
+    except Exception:  # noqa: BLE001 -- a guide never stops the notebook from opening
+        import logging
+
+        logging.getLogger(__name__).exception("guide state for %s", notebook_id)
 
 
 #: What the page is told about the data: enough to word and list the tools, never the provenance detail.
@@ -373,13 +410,58 @@ def _apply(document, op):
         raise RunError("invalid_input", f"unknown operation {kind!r}")
 
 
+def _reads(cell) -> set:
+    """The columns a step's current run read: its inputs, and the column its plot is colored by."""
+    effective = (cell.get("run") or {}).get("effective") or {}
+    reads = set((effective.get("inputs") or {}).values())
+    reads.add((effective.get("display") or {}).get("color"))
+    return reads
+
+
+def _readers(document, label, skip=None) -> list:
+    """The steps that go out of date when the column `label` changes: every
+    done step that read it (`skip`, the step that made it, aside). The one
+    stale rule, for a delete and for a rerun alike."""
+    if not label:
+        return []
+    return [cell for cell in document["cells"]
+            if cell["id"] != skip and label in _reads(cell) and (cell.get("run") or {}).get("status") == "done"]
+
+
 def _mark_dependents(document, label, reason):
-    for cell in document["cells"]:
-        effective = (cell.get("run") or {}).get("effective") or {}
-        reads = set((effective.get("inputs") or {}).values())
-        reads |= {(effective.get("display") or {}).get("color")}
-        if label in reads and (cell.get("run") or {}).get("status") == "done":
-            cell["stale"] = {"reason": reason, "at": time.time(), "input": label}
+    for cell in _readers(document, label):
+        cell["stale"] = {"reason": reason, "at": time.time(), "input": label}
+
+
+def dependents(document) -> dict:
+    """`{cell_id: {"direct": [...], "later": [...]}}`: the steps a rerun of
+    each step marks out of date (`direct`, by the same rule `_finish` applies),
+    and those that read them in turn (`later`), which go out of date when they
+    are rerun. Steps no rerun would touch are left out."""
+    direct = {}
+    for cell in document.get("cells") or []:
+        run = cell.get("run") or {}
+        if run.get("status") != "done":
+            continue
+        if cell.get("tool") == "prepare":
+            # Preparing again outdates every other step with a result.
+            hit = [c["id"] for c in document["cells"]
+                   if c["id"] != cell["id"] and (c.get("run") or {}).get("status") == "done"]
+        else:
+            hit = [c["id"] for c in _readers(document, (run.get("effective") or {}).get("label"), skip=cell["id"])]
+        if hit:
+            direct[cell["id"]] = hit
+    out = {}
+    for cell_id, first in direct.items():
+        seen, later, todo = {cell_id, *first}, [], list(first)
+        while todo:
+            for nxt in direct.get(todo.pop(0), []):
+                if nxt not in seen:
+                    seen.add(nxt)
+                    later.append(nxt)
+                    todo.append(nxt)
+        out[cell_id] = {"direct": first, "later": later}
+    return out
 
 
 def _drop_column(document, cell, label):
@@ -628,14 +710,9 @@ def _finish(notebook_id, cell_id, run):
                 if label and previous.get("status") == "done" and not same:
                     name = tools.TOOLS[cell["tool"]]["name"]
                     stamp = time.strftime("%H:%M", time.localtime(run["finished_at"]))
-                    for other in document["cells"]:
-                        if other["id"] == cell_id:
-                            continue
-                        eff = (other.get("run") or {}).get("effective") or {}
-                        reads = set((eff.get("inputs") or {}).values()) | {(eff.get("display") or {}).get("color")}
-                        if label in reads and (other.get("run") or {}).get("status") == "done":
-                            other["stale"] = {"reason": f"{name} was rerun at {stamp}.", "at": time.time(),
-                                              "input": label}
+                    for other in _readers(document, label, skip=cell_id):
+                        other["stale"] = {"reason": f"{name} was rerun at {stamp}.", "at": time.time(),
+                                          "input": label}
         else:
             # A failed or cancelled run keeps the previous result on show.
             kept = dict(previous) if previous.get("status") == "done" else {}

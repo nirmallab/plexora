@@ -1,0 +1,26 @@
+id: st-spot-first-analysis
+title: First analysis, spots or bins
+summary: >-
+  From counts per spot or bin to normalized values and clusters, which here are closer to tissue
+  regions than to cell types, and the genes patterned in space.
+version: 1
+applies: {mode: [st-spot, st-bin]}
+docs:
+  - {label: "SCIMAP tutorials", url: "https://scimap.xyz/tutorials/md/spatial_biology_scimap/"}
+stages:
+  - {id: welcome, title: How this guide works, module: welcome, optional: true}
+  - {id: prepare, title: Prepare the data, module: prepare}
+  - {id: quality, title: Check quality, module: quality, requires: [prepare]}
+  - {id: normalize, title: Normalize the counts, module: normalize, requires: [prepare]}
+  - {id: pca, title: PCA & neighbours, module: pca, requires: [normalize]}
+  - {id: cluster, title: "Group the {units} into regions", module: cluster, requires: [pca]}
+  - {id: markers, title: Find what sets each cluster apart, module: markers, requires: [cluster]}
+  - {id: name_groups, title: Name the regions, module: name_groups, requires: [cluster]}
+  - {id: umap, title: See the clusters on a UMAP, module: umap, requires: [pca], optional: true}
+  - {id: composition, title: How much of each region, module: composition, requires: [cluster]}
+  - {id: expression, title: Check the clusters by expression, module: expression, requires: [cluster], optional: true}
+  - {id: neighborhoods, title: Recurring neighborhoods, module: neighborhoods, requires: [cluster], optional: true}
+  - {id: svg, title: Genes patterned in space, module: svg, requires: [normalize]}
+  - {id: compare, title: Compare groups of samples, module: compare, requires: [cluster], when: {images: {min: 2}}, optional: true}
+  - {id: tissue, title: Check results on the tissue, module: tissue, optional: true}
+  - {id: export, title: Export, module: export, optional: true}

@@ -1,0 +1,102 @@
+id: gate
+tool: gate
+title: Gate on the data
+summary: Decide, for each {feature}, where positive starts, and save it as a gate.
+done_when: {gates: {min: 1}}
+steps:
+  - id: add
+    title: Where does positive start?
+    target: {anchor: tool, tool: gate}
+    text:
+      why: >-
+        Naming cell types from {features} needs, for each {feature}, the value above which a cell
+        counts as positive. That value is the gate. Gating takes more of your time than clustering,
+        and in return the labels can be explained and repeated: the same gates and rules give the
+        same answer on the next dataset.
+      how: Press **Gate on the data** in the tool list to add the step.
+      more: >-
+        Gates are kept in one place, the viewer's gate store: a gate saved here is the same gate
+        the image viewer shows, and a gate moved in the viewer reaches this step.
+    complete: {when: {cell: {tool: gate, is: present}}, on: click}
+    bind: {cell: {tool: gate, pick: new}}
+    advance: auto
+    docs:
+      - {label: "SCIMAP tutorials", url: "https://scimap.xyz/tutorials/md/spatial_biology_scimap/"}
+  - id: markers
+    title: Pick a {feature}
+    target: {anchor: gate.markers}
+    text:
+      how: >-
+        Start with the lineage {features} your cell types depend on, such as {feature_examples}.
+        Each one's state shows beside it: gated, changed and not saved, or changed in the viewer.
+      more: >-
+        Leave nuclear stains and background channels ungated: they name no cell type.
+    advance: manual
+  - id: dist
+    title: Read the distribution
+    target: {anchor: gate.plot, which: dist}
+    text:
+      look: |-
+        Read it on the log scale (the **Log** switch).
+
+        - **Two peaks**: put the gate in the valley between them.
+        - **One peak**: the distribution cannot say where positive starts. Set a provisional gate and check it on the tissue.
+      how: >-
+        Drag the gate line. The wand proposes a gate by a Gaussian mixture (GMM); treat it as a
+        starting point, not an answer.
+      more: >-
+        SCIMAP Pro treats a fitted gate as a guess to check on the distribution and the tissue. A
+        gate is read on the
+        values shown under **Values** and **Log**; a gate set on logged values means nothing
+        against unlogged ones.
+    advance: manual
+  - id: two
+    title: Check against a second {feature}
+    target: {anchor: gate.plot, which: 2d}
+    text:
+      why: >-
+        Two {features} that should not be on the same cell, such as an immune and an epithelial
+        {feature}, show whether a gate is too low: the corner where both are positive should hold
+        few cells.
+      how: >-
+        Choose the **Second marker** in the plot's head. Dragging either line moves that
+        {feature}'s gate.
+      more: >-
+        Some double-positive cells come from segmentation, where two touching cells share signal.
+        A large double-positive group usually means one gate is too low.
+    advance: manual
+  - id: scope
+    title: One gate for every {sample}, or one each
+    target: {anchor: gate.markers}
+    when: {images: {min: 2}}
+    text:
+      how: >-
+        **Same for all** sets one gate for every {sample}; **Each image** sets one per {sample}.
+        Use one each when staining or scanning differed between {sample}s, so the same {feature}
+        sits at a different level in each.
+    advance: manual
+  - id: save
+    title: Save the gate
+    target: {anchor: gate.save}
+    text:
+      how: >-
+        Press **Save** for this {feature}, or **Save all** for every unsaved change. A gate that is
+        not saved is not used anywhere else.
+      done: Gates are saved. Cell types from gates reads them.
+    complete: {when: {gates: {min: 1}}, on: click}
+    advance: auto
+  - id: viewer
+    title: Confirm on the tissue
+    target: {anchor: gate.viewer}
+    text:
+      why: >-
+        A gate is right when the cells it calls positive are the cells that are stained. Only the
+        image can show that.
+      how: >-
+        Press **View in viewer**. Look at the positive cells against the stain, move the gate there
+        if it needs it, then come back with **Back to analysis**.
+      next: >-
+        When the {features} you need are gated, name the cell types from them.
+    # Pressing it leaves this page, so the press is the step done.
+    complete: {on: click}
+    advance: auto

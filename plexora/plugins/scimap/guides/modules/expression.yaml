@@ -1,0 +1,81 @@
+id: expression
+tool: expression
+title: '{Feature} expression by group'
+summary: The mean {feature} expression of each group, to check that the labels mean what they say.
+done_when: {cell: {tool: expression, is: result}}
+steps:
+  - id: add
+    title: Do the labels express what they should?
+    target: {anchor: tool, tool: expression}
+    text:
+      why: >-
+        A label is only as good as the expression behind it. A heatmap of each group's mean
+        {feature} values is the quickest check that every label is high for its own {features}.
+      how: Press **{Feature} expression** in the tool list to add the step.
+    complete: {when: {cell: {tool: expression, is: present}}, on: click}
+    bind: {cell: {tool: expression, pick: new}}
+    advance: auto
+    docs:
+      - {label: "pl.heatmap reference", url: "https://pro.scimap.xyz/api/pl/heatmap/"}
+      - {label: "pl.dotplot reference", url: "https://pro.scimap.xyz/api/pl/dotplot/"}
+  - id: source
+    title: Which labels, which {features}
+    target: {anchor: cell.field, cell: "@add", field: source}
+    text:
+      how: >-
+        **Group by** opens on the latest labels. **{Features}** limits the plots to the ones you
+        choose; by default nuclear stains such as DNA or DAPI are left out.
+    variants:
+      - when: {mode: [st-cell, st-spot, st-bin]}
+        text:
+          how: >-
+            **Group by** opens on the latest labels. With many {features}, choose a few you know
+            under **{Features}** so the heatmap stays readable.
+    advance: manual
+  - id: run
+    title: Draw the summary
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The means are drawn from the labels as they are now.
+      outdated: The labels changed since this ran. Run it again for the current labels.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: heatmap
+    title: Read the heatmap
+    target: {anchor: cell.figure, cell: "@add", panel: heatmap}
+    text:
+      look: >-
+        With the default **Color scale** the colors are z-scores centered on zero, not the means
+        themselves: a strong color says a value is high relative to the others, not that a group is
+        positive. Each label should stand out for its own {features}.
+      more: >-
+        **Color scale** in the plot sidebar switches between the two z-scorings, **Marker** and
+        **Group**, and the means as they are, **None**. **% expressing** writes the number of
+        {units} beside each row, so a row that summarizes a handful of {units} is visible as such.
+    advance: manual
+  - id: dotplot
+    title: Mean and share expressing
+    target: {anchor: cell.figure, cell: "@add", panel: dotplot}
+    text:
+      look: >-
+        Color is the group's mean, scaled to each {feature}'s own range by default; dot size is the
+        share of the group's {units} with a value above zero. Intensities are rarely zero, so here
+        the size says little about how many {units} are positive: read the color, and the violins
+        for the spread.
+    variants:
+      - when: {mode: [st-cell, st-spot, st-bin]}
+        text:
+          look: >-
+            Color is the group's mean, scaled to each {feature}'s own range by default; dot size is
+            the share of the group's {units} with a count above zero. A high mean from a small
+            share means a few {units} with many counts rather than the whole group.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: >-
+        If a label does not match its {features}, go back to its gates or its clusters and names
+        before any spatial step reads it.
+    advance: manual

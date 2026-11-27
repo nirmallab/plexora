@@ -5755,3 +5755,275 @@ input[type="checkbox"].sm-check {
     top: 0;
     z-index: 1;
 }
+
+/* -- Guided analysis ---------------------------------------------------------
+   Core draws the ring and the card (.plx-guide-*, main.css) inside this page's
+   root, so they read the light tokens above. What is set here: the guide's
+   layer (above a fullscreen plot, below menus, dialogs and toasts), its
+   shadow, and the notebook's ways into a guide -- the header button, the
+   offer in an empty notebook and the guide browser. */
+.sm-workspace {
+    --plx-guide-z: 1150;
+    --plx-guide-shadow: var(--sm-float);
+    --plx-guide-ring: var(--sm-primary);
+    /* The notebook's primary is ink, not the app's blue accent. */
+    --plx-guide-accent: var(--sm-primary);
+    --plx-guide-accent-soft: rgba(43, 50, 75, 0.12);
+}
+
+.sm-header .sm-guide-btn {
+    gap: 6px;
+}
+
+.sm-header .sm-guide-btn .sm-ui-ring {
+    height: 14px;
+    width: 14px;
+}
+
+.sm-header .sm-guide-btn.is-active .sm-chip-name {
+    color: var(--sm-ink);
+}
+
+.sm-guide-offer {
+    align-items: center;
+    background: var(--surface-0);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    display: flex;
+    gap: 12px;
+    padding: 12px 14px;
+}
+
+.sm-guide-offer > .sm-ic,
+.sm-guide-offer > svg {
+    color: var(--sm-icon-ink);
+    flex: none;
+}
+
+.sm-guide-offer-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.sm-guide-offer-text strong {
+    color: var(--sm-ink);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.sm-guide-offer-text span {
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    line-height: 1.45;
+}
+
+.sm-guide-browser {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: min(560px, calc(100vh - 120px));
+    overflow: auto;
+    padding: 12px;
+    width: 340px;
+}
+
+.sm-guide-label {
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    padding: 8px 4px 2px;
+}
+
+.sm-guide-resume {
+    background: var(--surface-1);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+}
+
+.sm-guide-resume-head {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.sm-guide-resume-head strong {
+    color: var(--sm-ink);
+    font-size: 13.5px;
+    font-weight: 600;
+}
+
+.sm-guide-kicker,
+.sm-guide-where {
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.sm-guide-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 2px;
+}
+
+.sm-guide-outline {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.sm-guide-stage {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    color: var(--sm-ink);
+    cursor: pointer;
+    display: flex;
+    font: inherit;
+    font-size: 13px;
+    gap: 9px;
+    min-height: 30px;
+    padding: 4px 8px;
+    text-align: left;
+    width: 100%;
+}
+
+.sm-guide-stage:hover:not(:disabled) {
+    background: var(--sm-hover);
+}
+
+.sm-guide-stage:disabled {
+    color: var(--sm-disabled-ink);
+    cursor: default;
+}
+
+.sm-guide-stage-name {
+    flex: 1;
+    min-width: 0;
+}
+
+.sm-guide-mark {
+    border: 1.6px solid var(--border-strong);
+    border-radius: 50%;
+    box-sizing: border-box;
+    flex: none;
+    height: 10px;
+    width: 10px;
+}
+
+.sm-guide-stage.is-done .sm-guide-mark {
+    background: var(--sm-ok-dot);
+    border-color: var(--sm-ok-dot);
+}
+
+.sm-guide-stage.is-current .sm-guide-mark {
+    border-color: var(--sm-primary);
+    box-shadow: 0 0 0 3px var(--sm-tint);
+}
+
+.sm-guide-stage.is-current {
+    font-weight: 600;
+}
+
+.sm-guide-stage.is-outdated .sm-guide-mark {
+    background: var(--sm-warn-dot);
+    border-color: var(--sm-warn-dot);
+}
+
+.sm-guide-count {
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+}
+
+.sm-guide-item {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    color: var(--sm-ink);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    font: inherit;
+    gap: 2px;
+    padding: 8px 10px;
+    text-align: left;
+    width: 100%;
+}
+
+.sm-guide-item:hover {
+    background: var(--sm-hover);
+}
+
+.sm-guide-item-head {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+}
+
+.sm-guide-item-head strong {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.sm-guide-item-sub {
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    line-height: 1.4;
+}
+
+.sm-guide-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0 2px;
+}
+
+.sm-guide-tool {
+    align-items: center;
+    background: var(--surface-1);
+    border: 1px solid var(--border-subtle);
+    border-radius: 999px;
+    color: var(--sm-ink);
+    cursor: pointer;
+    display: inline-flex;
+    font: inherit;
+    font-size: 12px;
+    gap: 5px;
+    height: 26px;
+    padding: 0 10px 0 8px;
+    transition: background var(--sm-fast) var(--sm-ease);
+}
+
+.sm-guide-tool:hover {
+    background: var(--sm-hover);
+}
+
+.sm-guide-empty {
+    color: var(--text-muted);
+    font-size: 12.5px;
+    margin: 4px;
+}
+
+.sm-guide-auto {
+    align-items: center;
+    border-top: 1px solid var(--sm-rule);
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: flex;
+    font-size: 12.5px;
+    gap: 9px;
+    margin-top: 6px;
+    padding: 10px 4px 2px;
+}

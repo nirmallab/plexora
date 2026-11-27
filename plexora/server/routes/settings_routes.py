@@ -145,6 +145,47 @@ def settings_pyramids_set():
     return settings_pyramids()
 
 
+#: A guided analysis (services/guide.js): whether a guide is offered by itself
+#: when a notebook opens. One switch for the user, not per notebook -- "Don't
+#: show automatically" means everywhere.
+GUIDE_PREFS_DEFAULTS = {"auto": True}
+
+
+def normalize_guide_prefs(value):
+    """The guide preferences, repaired: what does not parse reads as its default."""
+    if not isinstance(value, dict):
+        raise ValueError("expected an object")
+    auto = value.get("auto")
+    return {"auto": auto if isinstance(auto, bool) else GUIDE_PREFS_DEFAULTS["auto"]}
+
+
+@app.route('/guide_prefs', methods=['GET'])
+def get_guide_prefs():
+    """`{auto}`. In the settings file rather than the browser for the reason
+    /viewer_prefs is: the desktop app's origin, and so its storage, can change
+    from one run to the next."""
+    stored = paths.read_settings().get("guide")
+    return jsonify(normalize_guide_prefs(stored if isinstance(stored, dict) else {}))
+
+
+@app.route('/guide_prefs', methods=['PUT'])
+def put_guide_prefs():
+    """Merge what was sent over what is stored."""
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(success=False, error="expected an object"), 400
+    with paths.settings_lock():
+        settings = paths.read_settings()
+        current = settings.get("guide") if isinstance(settings.get("guide"), dict) else {}
+        merged = dict(current)
+        if isinstance(payload.get("auto"), bool):
+            merged["auto"] = payload["auto"]
+        stored = normalize_guide_prefs(merged)
+        settings["guide"] = stored
+        paths.write_settings(settings)
+    return jsonify(success=True, prefs=stored)
+
+
 def _resolve(raw):
     """A user-typed path as an absolute one, or None if it is not usable.
 

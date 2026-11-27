@@ -1,0 +1,67 @@
+id: markers
+tool: markers
+title: Find markers
+summary: Rank the {features} that set each group apart from the rest, before naming it.
+done_when: {cell: {tool: markers, is: result}}
+steps:
+  - id: add
+    title: What distinguishes each group?
+    target: {anchor: tool, tool: markers}
+    text:
+      why: >-
+        A cluster is a number until you know what sets it apart. Find markers ranks, for each group,
+        the {features} that are higher in it than in all the other groups together.
+      how: Press **Find markers** in the tool list to add the step.
+    complete: {when: {cell: {tool: markers, is: present}}, on: click}
+    bind: {cell: {tool: markers, pick: new}}
+    advance: auto
+    docs:
+      - {label: "sc.rankFeatures reference", url: "https://pro.scimap.xyz/api/sc/rankFeatures/"}
+  - id: source
+    title: Which groups
+    target: {anchor: cell.field, cell: "@add", field: source}
+    text:
+      how: >-
+        **Groups** opens on the latest clustering. Choose a neighborhood column instead to read what
+        sets each neighborhood apart.
+      more: >-
+        The **Test** setting is a t-test or Wilcoxon. Either way the {units}
+        are the unit, so the scores rank {features}; they do not test a hypothesis.
+    advance: manual
+  - id: run
+    title: Rank the {features}
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The ranking is stored with the step.
+      outdated: The groups it ranked have changed. Run it again to rank the current groups.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: ranked
+    title: Read each group's top {features}
+    target: {anchor: cell.figure, cell: "@add", panel: ranked}
+    text:
+      look: >-
+        Switch groups with the **Group** picker. Read the top few {features} of each and ask what
+        {unit} expresses that combination. **Rank by** switches between the score and the fold
+        change. Each group is ranked against all the others, so a {feature} shared by two groups
+        ranks low in both.
+      more: >-
+        These rankings describe the groups. {Units} in one group are not independent samples, so
+        the scores order the {features}; they are not evidence that groups or conditions differ. The table
+        view gives every rank, score, log fold change and the share of the group expressing each
+        {feature}.
+    variants:
+      - when: {images: {max: 1}}
+        text:
+          more: >-
+            These rankings describe the groups in this one {sample}. {Units} in one group are not
+            independent samples, so the scores order the {features}; they say nothing beyond this
+            {sample}.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: Name groups gives each group a name from what you have read here.
+    advance: manual

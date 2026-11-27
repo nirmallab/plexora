@@ -16820,3 +16820,619 @@ button.plx-dd.is-open .plx-dd-chev {
         transition: none;
     }
 }
+
+/* ---------------------------------------------------------------------------
+   Guided analysis (services/guide.js, views/guideOverlay.js): the ring
+   around a step's target, the coach card beside it, the pill a hidden guide
+   leaves behind. Here and not in a plugin's sheet because the card follows
+   the user from the notebook to the viewer, and the router disables a page's
+   own stylesheets when it leaves. Mounted inside the host's root, so every
+   colour is a core token the host may rebind (the notebook reads light, the
+   viewer dark); three properties of its own:
+     --plx-guide-z       stacking level (the host sets it; 980 by default)
+     --plx-guide-shadow  the card's float
+     --plx-guide-ring    the ring's colour
+   Nothing here is modal: the ring takes no pointer, and the arrival dim
+   sweeps away instead of standing. */
+.plx-guide-layer [hidden],
+.plx-guide-pill[hidden],
+.plx-guide-layer.is-standing-down {
+    display: none !important;
+}
+
+.plx-guide-ring {
+    border: 2px solid var(--plx-guide-ring, var(--accent-channel));
+    border-radius: var(--radius-md);
+    box-sizing: border-box;
+    left: 0;
+    pointer-events: none;
+    position: fixed;
+    top: 0;
+    transition: transform var(--duration-base) var(--ease-standard),
+                width var(--duration-base) var(--ease-standard),
+                height var(--duration-base) var(--ease-standard);
+    z-index: var(--plx-guide-z, 980);
+}
+
+/* Following a scroll: one to one, no easing behind the target. */
+.plx-guide-ring.is-tracking {
+    transition: none;
+}
+
+.plx-guide-ring.is-arriving {
+    animation: plx-guide-sweep 900ms var(--ease-standard) both;
+}
+
+@keyframes plx-guide-sweep {
+    from { box-shadow: 0 0 0 100vmax var(--plx-guide-dim, rgba(0, 0, 0, 0.25)); }
+    to { box-shadow: 0 0 0 100vmax transparent; }
+}
+
+.plx-guide-card {
+    animation: plx-guide-in var(--duration-base) var(--ease-standard);
+    background: var(--surface-1);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--plx-guide-shadow, var(--shadow-md));
+    box-sizing: border-box;
+    color: var(--text-secondary);
+    display: flex;
+    flex-direction: column;
+    font: 400 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    max-height: calc(100vh - 16px);
+    max-width: calc(100vw - 16px);
+    position: fixed;
+    text-align: left;
+    width: 340px;
+    z-index: var(--plx-guide-z, 980);
+}
+
+.plx-guide-card:focus {
+    outline: none;
+}
+
+@keyframes plx-guide-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+}
+
+.plx-guide-head {
+    align-items: flex-start;
+    cursor: grab;
+    display: flex;
+    gap: var(--space-1);
+    padding: 10px 8px 6px 14px;
+    user-select: none;
+}
+
+.plx-guide-card.is-dragging .plx-guide-head {
+    cursor: grabbing;
+}
+
+.plx-guide-head-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding-top: 3px;
+}
+
+.plx-guide-kicker {
+    align-items: baseline;
+    display: flex;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.plx-guide-stage {
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.plx-guide-count {
+    color: var(--text-muted);
+    flex: 0 0 auto;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.plx-guide-dots {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.plx-guide-dot {
+    background: var(--border-strong);
+    border-radius: 50%;
+    height: 6px;
+    transition: width var(--duration-base) var(--ease-standard);
+    width: 6px;
+}
+
+.plx-guide-dot.is-done {
+    background: var(--plx-guide-accent, var(--accent-channel));
+}
+
+.plx-guide-dot.is-skipped {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.plx-guide-dot.is-current {
+    background: var(--text-primary);
+    border-radius: 3px;
+    width: 14px;
+}
+
+.plx-guide-icon {
+    align-items: center;
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    flex: 0 0 auto;
+    font: inherit;
+    font-size: 16px;
+    height: 24px;
+    justify-content: center;
+    line-height: 1;
+    padding: 0;
+    width: 24px;
+}
+
+.plx-guide-icon:hover,
+.plx-guide-icon[aria-expanded="true"] {
+    background: var(--surface-2);
+    color: var(--text-primary);
+}
+
+.plx-guide-icon:focus-visible,
+.plx-guide-btn:focus-visible,
+.plx-guide-option:focus-visible,
+.plx-guide-menu-item:focus-visible,
+.plx-guide-pill:focus-visible,
+.plx-guide-doc:focus-visible,
+.plx-guide-more > summary:focus-visible {
+    box-shadow: 0 0 0 3px var(--plx-guide-accent-soft, var(--accent-channel-soft));
+    outline: none;
+}
+
+.plx-guide-menu {
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+    display: flex;
+    flex-direction: column;
+    min-width: 180px;
+    padding: 4px;
+    position: absolute;
+    right: 8px;
+    top: 38px;
+    z-index: 1;
+}
+
+.plx-guide-menu-item {
+    align-items: center;
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: flex;
+    font: inherit;
+    font-size: 12px;
+    gap: var(--space-2);
+    padding: 6px var(--space-2);
+    text-align: left;
+    white-space: nowrap;
+}
+
+.plx-guide-menu-item:hover,
+.plx-guide-menu-item:focus-visible {
+    background: var(--surface-1);
+    color: var(--text-primary);
+}
+
+.plx-guide-menu-item[aria-checked]::after {
+    color: var(--plx-guide-accent, var(--accent-channel));
+    content: "";
+    margin-left: auto;
+    padding-left: var(--space-3);
+}
+
+.plx-guide-menu-item[aria-checked="true"]::after {
+    content: "\2713";
+}
+
+.plx-guide-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 2px 14px 12px;
+}
+
+.plx-guide-title {
+    color: var(--text-primary);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.25;
+    margin: 0;
+}
+
+.plx-guide-tick {
+    color: var(--accent-success, var(--plx-guide-accent, var(--accent-channel)));
+    margin-right: 6px;
+}
+
+.plx-guide-label {
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    margin-bottom: 2px;
+}
+
+.plx-guide-text p,
+.plx-guide-text ul,
+.plx-guide-notice-text p,
+.plx-guide-notice-text ul {
+    margin: 0 0 6px;
+}
+
+.plx-guide-text > :last-child,
+.plx-guide-notice-text > :last-child {
+    margin-bottom: 0;
+}
+
+.plx-guide-text ul,
+.plx-guide-notice-text ul,
+.plx-guide-found {
+    padding-left: 18px;
+}
+
+.plx-guide-found {
+    margin: 0;
+}
+
+.plx-guide-text code,
+.plx-guide-notice-text code {
+    background: var(--surface-2);
+    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    padding: 0 4px;
+}
+
+.plx-guide-text strong,
+.plx-guide-notice-text strong {
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+.plx-guide-notice {
+    align-items: center;
+    background: var(--surface-2);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    display: flex;
+    font-size: 12px;
+    gap: var(--space-2);
+    padding: 6px 8px;
+}
+
+.plx-guide-notice-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.plx-guide-notice.is-offscreen {
+    color: var(--text-muted);
+}
+
+.plx-guide-notice.is-done {
+    border-color: var(--accent-success, var(--border-strong));
+}
+
+.plx-guide-notice.is-blocked,
+.plx-guide-notice.is-outdated {
+    border-color: var(--accent-warning, var(--border-strong));
+}
+
+.plx-guide-notice.is-failed {
+    border-color: var(--accent-danger, var(--border-strong));
+}
+
+.plx-guide-choose {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.plx-guide-options {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.plx-guide-option {
+    background: var(--surface-2);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: grid;
+    font: inherit;
+    gap: 2px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 8px 10px;
+    text-align: left;
+}
+
+.plx-guide-option:hover {
+    border-color: var(--border-strong);
+}
+
+.plx-guide-option.is-chosen {
+    border-color: var(--plx-guide-accent, var(--accent-channel));
+    box-shadow: inset 3px 0 0 var(--plx-guide-accent, var(--accent-channel));
+}
+
+.plx-guide-option-title {
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.plx-guide-option-tag {
+    color: var(--text-muted);
+    font-size: 11px;
+}
+
+.plx-guide-option-summary {
+    color: var(--text-muted);
+    font-size: 12px;
+    grid-column: 1 / -1;
+}
+
+.plx-guide-more > summary {
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.plx-guide-more > summary:hover {
+    color: var(--text-primary);
+}
+
+.plx-guide-more > .plx-guide-text {
+    margin-top: 6px;
+}
+
+.plx-guide-docs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px var(--space-3);
+}
+
+.plx-guide-doc {
+    border-radius: var(--radius-sm);
+    color: var(--plx-guide-accent, var(--accent-channel));
+    font-size: 12px;
+    text-decoration: none;
+}
+
+.plx-guide-doc:hover {
+    text-decoration: underline;
+}
+
+.plx-guide-foot {
+    align-items: center;
+    border-top: 1px solid var(--border-subtle);
+    display: flex;
+    flex: 0 0 auto;
+    gap: 6px;
+    padding: 10px 14px 12px;
+}
+
+.plx-guide-spacer {
+    flex: 1 1 auto;
+}
+
+/* The travel card's way there is its own row, full width under Previous and
+   Skip this part: three buttons do not fit one row of a 340 px card. */
+.plx-guide-card[data-mode="travel"] .plx-guide-foot {
+    flex-wrap: wrap;
+}
+
+.plx-guide-card[data-mode="travel"] .plx-guide-btn.is-primary {
+    flex: 1 0 100%;
+    justify-content: center;
+    order: -1;
+}
+
+.plx-guide-btn {
+    background: var(--surface-2);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    cursor: pointer;
+    flex: 0 0 auto;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    height: 28px;
+    padding: 0 10px;
+    white-space: nowrap;
+}
+
+.plx-guide-btn:hover:not(:disabled) {
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+}
+
+.plx-guide-btn:disabled {
+    cursor: default;
+    opacity: 0.45;
+}
+
+.plx-guide-btn.is-primary {
+    background: var(--plx-guide-accent, var(--accent-channel));
+    border-color: transparent;
+    color: var(--surface-0);
+}
+
+.plx-guide-btn.is-primary:hover:not(:disabled) {
+    border-color: transparent;
+    color: var(--surface-0);
+    filter: brightness(1.08);
+}
+
+.plx-guide-btn.is-quiet {
+    background: none;
+    border-color: transparent;
+    color: var(--text-muted);
+    font-weight: 400;
+    padding: 0 4px;
+}
+
+.plx-guide-btn.is-quiet:hover:not(:disabled) {
+    border-color: transparent;
+    text-decoration: underline;
+}
+
+.plx-guide-notice-action {
+    height: 24px;
+}
+
+/* The point on the card's edge that faces the target. */
+.plx-guide-arrow {
+    background: var(--surface-1);
+    border: 1px solid var(--border-strong);
+    height: 10px;
+    pointer-events: none;
+    position: absolute;
+    width: 10px;
+}
+
+.plx-guide-arrow[data-side="left"] {
+    border-right: none;
+    border-top: none;
+    left: -6px;
+    transform: translateY(-50%) rotate(45deg);
+}
+
+.plx-guide-arrow[data-side="right"] {
+    border-bottom: none;
+    border-left: none;
+    right: -6px;
+    transform: translateY(-50%) rotate(45deg);
+}
+
+.plx-guide-arrow[data-side="top"] {
+    border-bottom: none;
+    border-right: none;
+    top: -6px;
+    transform: translateX(-50%) rotate(45deg);
+}
+
+.plx-guide-arrow[data-side="bottom"] {
+    border-left: none;
+    border-top: none;
+    bottom: -6px;
+    transform: translateX(-50%) rotate(45deg);
+}
+
+/* A strip along the bottom (or top) of the window when the target fills it. */
+.plx-guide-card.is-compact .plx-guide-dots,
+.plx-guide-card.is-compact .plx-guide-more,
+.plx-guide-card.is-compact .plx-guide-docs {
+    display: none;
+}
+
+.plx-guide-live {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+}
+
+/* What a hidden guide leaves: one button that brings the card back. Docked in
+   the host's own place for it, or floating in the corner nothing claims. */
+.plx-guide-pill {
+    align-items: center;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: inline-flex;
+    font: 600 12px/1 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    gap: 6px;
+    height: 28px;
+    max-width: 100%;
+    overflow: hidden;
+    padding: 0 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.plx-guide-pill::before {
+    background: var(--plx-guide-ring, var(--accent-channel));
+    border-radius: 50%;
+    content: "";
+    flex: 0 0 auto;
+    height: 6px;
+    width: 6px;
+}
+
+.plx-guide-pill:hover {
+    border-color: var(--plx-guide-ring, var(--accent-channel));
+    color: var(--text-primary);
+}
+
+.plx-guide-pill.is-floating {
+    bottom: 16px;
+    box-shadow: var(--shadow-md);
+    left: 16px;
+    position: fixed;
+    z-index: var(--plx-guide-z, 980);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .plx-guide-ring,
+    .plx-guide-dot {
+        transition: none;
+    }
+
+    .plx-guide-ring.is-arriving,
+    .plx-guide-card {
+        animation: none;
+    }
+}
+
+html.plx-reduced-motion .plx-guide-ring,
+html.plx-reduced-motion .plx-guide-dot {
+    transition: none;
+}
+
+html.plx-reduced-motion .plx-guide-ring.is-arriving,
+html.plx-reduced-motion .plx-guide-card {
+    animation: none;
+}

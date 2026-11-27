@@ -1,0 +1,99 @@
+id: interaction
+tool: interaction
+title: Who is next to whom
+summary: Which kinds of {unit} are neighbors more, or less, often than chance would put them.
+done_when: {cell: {tool: interaction, is: result}}
+steps:
+  - id: add
+    title: Who is next to whom more than chance?
+    target: {anchor: tool, tool: interaction}
+    text:
+      why: >-
+        Two kinds can be neighbors often only because both are common. This step counts how often
+        each pair is neighbors, then shuffles the labels within each {sample} many times to see how
+        often the pair would meet by chance, and compares the two.
+      how: Press **Cell–cell interaction** in the tool list to add the step.
+    complete: {when: {cell: {tool: interaction, is: present}}, on: click}
+    bind: {cell: {tool: interaction, pick: new}}
+    advance: auto
+    docs:
+      - {label: "sp.spatialCooccurrence reference", url: "https://pro.scimap.xyz/api/sp/spatialCooccurrence/"}
+  - id: graph
+    title: What counts as a neighbor
+    target: {anchor: cell.field, cell: "@add", field: graph}
+    text:
+      how: >-
+        **Within a radius** counts every {unit} inside a distance; **Nearest cells** counts a fixed
+        number of nearest {units}, however far. A radius means the same distance everywhere; nearest
+        reaches further in sparse tissue.
+    advance: manual
+  - id: radius
+    title: Choose the radius
+    target: {anchor: cell.field, cell: "@add", field: radius}
+    text:
+      why: >-
+        The radius decides what "next to" means. Below about one {unit} diameter almost nothing is a
+        neighbor; a very large radius pulls every score toward the {sample}'s overall composition.
+      how: >-
+        The radius is in the units of the coordinates ({coord_unit}). The form opens with a value
+        SCIMAP Pro suggests for this data when it can, otherwise 30.
+      more: >-
+        Choose the scale your question is about: a cell diameter is roughly 10 µm, a signaling
+        range roughly 30 µm, a niche roughly 100 µm. To use a distance in µm on coordinates in
+        pixels, divide by the pixel size in µm per pixel: at 0.5 µm per pixel, 50 µm is 100 pixels.
+        When every image has the same known pixel size, the field shows the radius in µm beside it.
+    advance: manual
+  - id: run
+    title: Score the pairs
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: >-
+        Press **Run**. The time it takes grows with **Permutations**, the number of shuffles;
+        1000 is the default.
+      done: Every pair is scored in each {sample}.
+      outdated: The labels changed since this ran. Run it again to score the current labels.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: matrix
+    title: Read the matrix
+    target: {anchor: cell.figure, cell: "@add", panel: matrix}
+    text:
+      look: |-
+        Rows are the kind looked from, columns its neighbors. The sign of the color says whether the pair was seen more often than chance (red) or less (blue); its strength is the pair's count, divided by the number of {units} of the row's kind and scaled so each row's largest value is 1, not a fold change. Every pair is colored whether or not it passed the test: the matrix does not mark significance.
+
+        Read the strongest pairs first, then check them on the tissue. A rare kind gives noisy scores however many shuffles run, and the matrix still draws it at full strength.
+      more: >-
+        The test is within each {sample}: the p-value is a statement about that {sample}'s
+        arrangement, not about a condition. Being neighbors more often than chance says the kinds
+        share space; it does not show that they signal to each other.
+    variants:
+      - when: {images: {min: 2}}
+        text:
+          more: >-
+            With several {sample}s the matrix averages their scores; **By image** shows each
+            {sample}'s own. Each p-value is about one {sample}'s arrangement. Whether a pair differs
+            between conditions needs the {sample}s compared as replicates, which this notebook does
+            not do for interaction scores yet.
+      - when: {images: {max: 1}}
+        text:
+          more: >-
+            With one {sample}, this describes that {sample}'s arrangement. Being neighbors more often
+            than chance says the kinds share space; it does not show that they signal to each other.
+    advance: manual
+  - id: radii
+    title: Does it hold at other radii?
+    target: {anchor: cell.figure, cell: "@add", panel: matrix}
+    text:
+      look: >-
+        The **Across radii** view, in the plot's view switch, scores the pairs at radii of 20, 50,
+        100 and 200 in the units of the coordinates ({coord_unit}), with 100 shuffles each, and
+        takes a few seconds to compute. A pair that stands out only at one radius rests
+        on that choice; one that holds across them is a sturdier finding.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: >-
+        Neighborhood detection asks which mixtures of kinds recur across the tissue.
+    advance: manual

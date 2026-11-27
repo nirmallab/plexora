@@ -31,7 +31,7 @@ nothing (`browser/routes.py` FEATURES["scimap.workspace"]).
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261127_r28"
+VERSION = "20261127_guide1"
 
 
 def _blueprint():
@@ -78,6 +78,8 @@ PLUGIN = Plugin(
         "scimapUi.js",
         "scimapViews.js",
         "scimapInspector.js",
+        "scimapGuideStore.js",
+        "scimapGuide.js",
         "scimapCells.js",
         "scimapWorkspace.js",
     ),
@@ -87,8 +89,10 @@ PLUGIN = Plugin(
     # to the notebook. Asks the server nothing until a step has been viewed.
     # And the floating embedding (scimapEmbedWindow.js): a notebook's UMAP in
     # a window over the tissue, opened from Cell Explorer or a UMAP step.
+    # And the guide's provider (scimapGuideStore.js), so a guided analysis
+    # that sends the user to the tissue carries on there and back.
     viewer_scripts=("scimapViewerReturn.js", "scimapPicker.js", "scimapScatterGL.js", "scimapEmbed.js",
-                    "scimapEmbedWindow.js"),
+                    "scimapEmbedWindow.js", "scimapGuideStore.js"),
     requires=Requires(),
     icon="chart-simple",
     order=60,

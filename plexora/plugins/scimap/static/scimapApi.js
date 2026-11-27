@@ -121,6 +121,9 @@ window.ScimapApi = (function () {
             form.append("file", file);
             return request("POST", nb(id) + "/samples/import", form);
         },
+        // Guided analysis: the guides that fit this notebook and its saved
+        // progress (scimapGuideStore.js does the rest, on the viewer too).
+        guideCatalog: (id) => request("GET", nb(id) + "/guide"),
         stamp: () => request("GET", "/api/stamp"),
         overlay: () => request("GET", "/api/overlay"),
         clearOverlay: () => request("DELETE", "/api/overlay"),

@@ -1,0 +1,22 @@
+id: gaps
+title: What this notebook does not do yet
+summary: Steps of the SCIMAP tutorial series that have no tool in this notebook.
+steps:
+  - id: list
+    title: Not in this notebook yet
+    target: {anchor: header.guide}
+    text:
+      why: >-
+        The SCIMAP tutorial series covers more than the tools here. These steps have no notebook tool
+        yet; an exported Jupyter notebook or script can add them with SCIMAP Pro directly.
+      how: |-
+        - **Regions of interest**: drawing or defining regions and counting or comparing the {units} inside them.
+        - **Proximity score**: the share of tissue in the interaction zone of a chosen set of kinds.
+        - **Pattern search**: finding regions that look like one you point at.
+        - **Neighborhoods from expression or LDA**: Neighborhood detection here clusters counts of labeled kinds only.
+        - **Fold change**: a descriptive ratio of how much more of a kind one sample has than another.
+        - **"Any positive" rules**: Cell types from gates accepts "all of these positive" and "all of these negative", not "any of these positive".
+        - **Automatic gates during rescaling**: here every {feature} a rule uses needs a gate you set or accepted.
+    advance: manual
+    docs:
+      - {label: "SCIMAP tutorials", url: "https://scimap.xyz/tutorials/md/spatial_biology_scimap/"}

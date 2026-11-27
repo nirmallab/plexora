@@ -1,0 +1,81 @@
+id: composition
+tool: composition
+title: What the tissue is made of
+summary: How many {units} of each kind, per {sample}, as counts and as shares.
+done_when: {cell: {tool: composition, is: result}}
+steps:
+  - id: add
+    title: What is the tissue made of?
+    target: {anchor: tool, tool: composition}
+    text:
+      why: >-
+        The share of each kind of {unit} is the first description of a tissue and the number most
+        comparisons start from.
+      how: Press **{Unit} composition** in the tool list to add the step.
+    complete: {when: {cell: {tool: composition, is: present}}, on: click}
+    bind: {cell: {tool: composition, pick: new}}
+    advance: auto
+    docs:
+      - {label: "pl.barplot reference", url: "https://pro.scimap.xyz/api/pl/barplot/"}
+  - id: source
+    title: Which labels
+    target: {anchor: cell.field, cell: "@add", field: source}
+    text:
+      how: >-
+        **{Unit} labels** opens on the latest labels made in this notebook. Choose the named column
+        rather than raw cluster numbers when you have one.
+    advance: manual
+  - id: run
+    title: Count them
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The counts are drawn from the labels as they are now.
+      outdated: The labels changed since this ran. Run it again to count the current labels.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: stacked
+    title: Shares and counts
+    target: {anchor: cell.figure, cell: "@add", panel: stacked}
+    text:
+      look: >-
+        Each bar adds to 100%. A share says what fraction of the {units} is of a kind; the count
+        says how many there are. A share can rise only because another kind fell, so read both.
+    variants:
+      - when: {images: {min: 2}}
+        text:
+          look: >-
+            One bar per {sample}, each adding to 100%. A share can rise only because another kind
+            fell, so read the counts too. Differences between {sample}s here are descriptions;
+            Compare groups is the step that tests groups of samples.
+    advance: manual
+  - id: table
+    title: The numbers
+    target: {anchor: cell.figure, cell: "@add", panel: table}
+    text:
+      look: >-
+        All {units} pooled, with counts and shares, sortable. Pooled shares weigh a large {sample}
+        more than a small one.
+      more: >-
+        These are descriptive. The table counts {units}; the experimental unit for any claim about a
+        condition is the {sample}, or the patient when several {sample}s come from one patient.
+    variants:
+      - when: {images: {max: 1}}
+        text:
+          more: >-
+            With one {sample} this describes that {sample} only. It says nothing about how common a
+            kind is in other tissue of the same type.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: >-
+        The spatial steps ask where these kinds sit relative to each other.
+    variants:
+      - when: {tool: {id: compare, is: enabled}}
+        text:
+          next: >-
+            Compare groups asks whether these shares differ between groups of samples, counting each
+            sample once. The spatial steps ask where the kinds sit.
+    advance: manual

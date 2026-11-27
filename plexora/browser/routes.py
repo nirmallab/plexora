@@ -250,6 +250,8 @@ PYTHON = (
     "telemetry_preview", "telemetry_reset", "telemetry_send", "telemetry_status",
     "upload_channels", "upload_data_file", "get_view_state_route", "put_view_state",
     "get_view_transform", "put_view_transform", "get_viewer_prefs", "put_viewer_prefs",
+    # Whether a guided analysis is offered by itself (services/guide.js).
+    "get_guide_prefs", "put_guide_prefs",
     # Volumes and surfaces: Python's, over the same chunk reads as the desktop.
     "volume_bricks", "bricks_manifest", "volume_info", "volume_level", "get_objects",
     "measure_objects_route", "volume_perf", "pin_projection", "plane_cells", "volume_prepare",

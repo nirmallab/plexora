@@ -1,0 +1,64 @@
+id: umap
+tool: umap
+title: UMAP
+summary: A two-dimensional picture of how alike the {units} are, for checking labels.
+done_when: {cell: {tool: umap, is: result}}
+steps:
+  - id: add
+    title: Do the labels hold together?
+    target: {anchor: tool, tool: umap}
+    text:
+      why: >-
+        A UMAP places {units} with similar {feature} profiles near each other. It is a picture for
+        checking labels: a label scattered across the map, or two labels mixed in one island, is
+        worth a second look.
+      how: Press **UMAP** in the tool list to add the step.
+      more: >-
+        It is not a measurement. Distances between islands, their sizes and the gaps between them
+        say nothing quantitative, and lowering **Minimum distance** only packs points tighter.
+    complete: {when: {cell: {tool: umap, is: present}}, on: click}
+    bind: {cell: {tool: umap, pick: new}}
+    advance: auto
+    docs:
+      - {label: "tl.umap reference", url: "https://pro.scimap.xyz/api/tl/umap/"}
+  - id: color
+    title: What to color by
+    target: {anchor: cell.field, cell: "@add", field: color}
+    text:
+      how: >-
+        **Color by** picks the labels the map opens in, such as your clusters or cell types. You
+        can change it later on the plot without running again.
+      more: >-
+        **Neighbors** trades local detail for overall shape; the defaults suit a first look. A
+        value different from the stored neighbor graph's rebuilds and replaces that graph, which
+        changes what a later Clustering run partitions.
+    advance: manual
+  - id: run
+    title: Run the UMAP
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**. The seed is stored with the run, so the layout can be repeated.
+      done: The layout is stored with the step.
+      outdated: The data it lays out has changed. Run it again for a layout of the current data.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: embedding
+    title: Read the map
+    target: {anchor: cell.figure, cell: "@add", panel: embedding}
+    text:
+      look: |-
+        Every {unit} is drawn. Color by a label first: each label should mostly form its own region.
+
+        Then color by single {features} you know: a {feature} should light up the labels named for it.
+      more: >-
+        A lasso selection on the map can be viewed in the tissue, which shows where a region of the
+        map lies in the image.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: >-
+        If a label falls apart on the map, look at its {features} again in Find markers before
+        naming or renaming.
+    advance: manual

@@ -1,0 +1,52 @@
+id: imaging-first-analysis
+title: First analysis of an image
+summary: >-
+  From the cell table to cell types, what the tissue is made of, where the types sit, and, with
+  enough samples, how groups differ.
+version: 1
+applies: {mode: [imaging]}
+docs:
+  - {label: "SCIMAP tutorials", url: "https://scimap.xyz/tutorials/md/spatial_biology_scimap/"}
+stages:
+  - {id: welcome, title: How this guide works, module: welcome, optional: true}
+  - {id: prepare, title: Prepare the data, module: prepare}
+  - {id: quality, title: Check quality, module: quality, requires: [prepare]}
+  - id: identity
+    title: Name the cell types
+    requires: [prepare]
+    choose:
+      prompt: How do you want to decide what each cell is?
+      options:
+        - id: gating
+          title: From marker gates
+          summary: >-
+            Set a gate for each marker, then name types by rules such as CD3+ is a T cell. The
+            labels can be explained and reproduced; it takes more of your time.
+          module: gate
+          recommend_when: {gates: {min: 1}}
+        - id: viewer
+          title: From gates set in the image viewer
+          summary: >-
+            Set each marker's gate while looking at the stained cells, then name types by rules.
+          module: gating
+          recommend_when: {gates: {min: 1}}
+        - id: clustering
+          title: By clustering
+          summary: >-
+            Group cells by their marker profiles, then read and name the groups. Faster to start; the
+            names are your judgment.
+          module: cluster
+          recommend_when: {column: {role: clusters}}
+  - {id: celltypes, title: Cell types from gates, module: celltypes, requires: [identity], when: {gates: {min: 1}}}
+  - {id: markers, title: Find what sets each cluster apart, module: markers, requires: [identity], when: {column: {role: clusters}}}
+  - {id: name_groups, title: Name the clusters, module: name_groups, requires: [identity], when: {column: {role: clusters}}}
+  - {id: expression, title: Check the labels by expression, module: expression, requires: [identity], optional: true}
+  - {id: umap, title: See the labels on a UMAP, module: umap, requires: [identity], optional: true}
+  - {id: composition, title: What the tissue is made of, module: composition, requires: [identity]}
+  - {id: distance, title: How far apart the types are, module: distance, requires: [identity]}
+  - {id: interaction, title: Who is next to whom, module: interaction, requires: [identity]}
+  - {id: neighborhoods, title: Recurring neighborhoods, module: neighborhoods, requires: [identity]}
+  - {id: compare, title: Compare groups of samples, module: compare, requires: [identity], when: {images: {min: 2}}, optional: true}
+  - {id: tissue, title: Check results on the tissue, module: tissue, optional: true}
+  - {id: export, title: Export, module: export, optional: true}
+  - {id: gaps, title: What this notebook does not do yet, module: gaps, optional: true}

@@ -1,0 +1,105 @@
+id: celltypes
+tool: celltypes
+title: Cell types from gates
+summary: Name each cell's type from your gates and a few rules, such as CD3+ is a T cell.
+done_when: {cell: {tool: celltypes, is: result}}
+steps:
+  - id: add
+    title: Which cells are which type?
+    target: {anchor: tool, tool: celltypes}
+    text:
+      why: >-
+        With gates set, each cell is positive or negative for each gated {feature}. A few rules turn
+        those calls into cell types, and the same rules give the same answer on the next dataset.
+      how: Press **Cell types from gates** in the tool list to add the step.
+      more: >-
+        The step reads the gates from Plexora, rescales the raw values into their own layer,
+        `gated`, so that each gate sits at 0.5, and then applies the rules: above 0.5 is positive.
+        The matrix the other steps read is left as it is.
+    complete: {when: {cell: {tool: celltypes, is: present}}, on: click}
+    bind: {cell: {tool: celltypes, pick: new}}
+    advance: auto
+    docs:
+      - {label: "sc.phenotype reference", url: "https://pro.scimap.xyz/api/sc/phenotype/"}
+      - {label: "pp.rescale reference", url: "https://pro.scimap.xyz/api/pp/rescale/"}
+  - id: rules
+    title: Write the rules
+    target: {anchor: cell.form, cell: "@add"}
+    text:
+      how: |-
+        Each row is one cell type: its name, the {features} it is **Positive for**, and any it is **Negative for**.
+
+        - **Start with common cell types** fills rows from the {features} that have gates.
+        - **Inside** puts a row under another, so CD4 T cells can sit inside T cells. A row refines the row it sits inside.
+        - Several {features} under Positive for must all be positive; several under Negative for must all be negative.
+      look: >-
+        A warning beside a row names a {feature} with no gate yet. Every {feature} a rule uses needs
+        a gate in every {sample}; the step refuses to run otherwise and says which one is missing.
+      more: >-
+        Rows go lineage first and subsets after, the way an immunologist gates, so a row's parent
+        sits above it. Rows inside the same parent compete: each cell is scored against all of
+        them and takes the best-scoring row, if that score is above the gate. A cell that fits a
+        parent but none of the rows inside it keeps the parent's name; a cell that fits no
+        top-level row is labeled Unknown. A large Unknown group usually means a gate is too high
+        or a cell type is missing from the rules.
+    advance: manual
+  - id: run
+    title: Name the cells
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: Each cell has a type in the step's result column, {@add.label}.
+      outdated: >-
+        The gates changed since this ran, so the types no longer match them. Run it again to apply
+        the current gates, or keep the earlier result.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: heatmap
+    title: Do the types express what they should?
+    target: {anchor: cell.figure, cell: "@add", panel: heatmap}
+    text:
+      look: >-
+        Each row is a cell type, each column a {feature}. With the default **Color scale** the
+        colors are z-scores centered on zero, not the means themselves: a strong color says a value
+        is high relative to the others, not that the type is positive. T cells should stand out for
+        CD3, and so on for each rule.
+      more: >-
+        To read the values the rules used, set **Layer** to `gated` and **Color scale** to None in
+        the plot sidebar. On that layer 0.5 is each gate, so a type's mean above 0.5 for a
+        {feature} says its cells sit above the gate on average; it is not the share of them that
+        is positive.
+    advance: manual
+  - id: sizes
+    title: How many of each
+    target: {anchor: cell.figure, cell: "@add", panel: sizes}
+    text:
+      look: >-
+        The number of cells of each type. Check the Unknown group and any type that is far larger
+        or smaller than you expect from the tissue.
+    variants:
+      - when: {images: {min: 2}}
+        text:
+          look: >-
+            The number of cells of each type in each {sample}. Check the Unknown group, and any
+            type that is common in one {sample} and absent in another: that can be biology or a
+            gate that does not suit that {sample}.
+    advance: manual
+  - id: tissue
+    title: Check the types on the tissue
+    target: {anchor: cell.foot, cell: "@add"}
+    text:
+      how: >-
+        **View in tissue** opens the image viewer with the cells colored by type. Come back with
+        **Back to analysis**.
+      look: >-
+        The types should sit where the tissue says they are: epithelial cells in the epithelium,
+        immune cells where the stains show them.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: >-
+        With types named, the composition shows what the tissue is made of, and the spatial steps
+        where the types sit relative to each other.
+    advance: manual

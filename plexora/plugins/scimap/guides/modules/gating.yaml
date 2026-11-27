@@ -1,0 +1,74 @@
+id: gating
+tool: gating
+title: Gate in the image viewer
+summary: Set each {feature}'s gate on the tissue, where you can see which cells are stained.
+done_when: {gates: {min: 1}}
+steps:
+  - id: open
+    title: Gate where you can see the stain
+    target: {anchor: tool, tool: gating}
+    text:
+      why: >-
+        A gate is the value above which a cell counts as positive for a {feature}. In the image
+        viewer you set it while looking at the cells it calls positive, which is the check that
+        matters.
+      how: >-
+        Press the gating tool marked **Viewer** in the tool list. It opens Plexora's gating in the
+        image viewer; the notebook stays as it is.
+      more: >-
+        Plexora keeps one store of gates per project. Cell types from gates reads the gates
+        saved there, wherever they were set.
+    # Pressing it leaves this page, so the press is the step done.
+    complete: {on: click}
+    advance: auto
+  - id: marker
+    title: Choose a {feature}
+    host: viewer
+    target: {anchor: gating.marker}
+    text:
+      how: >-
+        Pick a lineage {feature} your cell types depend on, such as {feature_examples}. Leave
+        nuclear stains and background channels ungated.
+    advance: manual
+  - id: distribution
+    title: Read the distribution
+    host: viewer
+    target: {anchor: gating.distribution}
+    text:
+      look: |-
+        - **Two peaks**: the gate belongs in the valley between them.
+        - **One peak**: the distribution cannot say where positive starts; the tissue has to.
+    advance: manual
+  - id: slider
+    title: Move the gate and watch the tissue
+    host: viewer
+    target: {anchor: gating.slider}
+    text:
+      how: >-
+        Drag the gate. The image shows which cells it calls positive.
+      look: >-
+        Zoom in on a few regions. The positive cells should be the stained ones; stained cells
+        left out mean the gate is too high, and unstained cells marked mean it is too low.
+    advance: manual
+  - id: canvas
+    title: Check more than one place
+    host: viewer
+    target: {anchor: viewer.canvas}
+    text:
+      look: >-
+        Check a bright region, a dim one and the edge of the tissue. A gate that works in one
+        region and fails in another may need a different gate per image, or the stain itself may
+        be uneven.
+      done: The gate is saved in Plexora's store, where the notebook reads it.
+    # A gate saved now, not one that was already there: this step is the check.
+    complete: {on: "signal:gating.saved"}
+    advance: manual
+  # A notebook step: from the viewer the card offers the way back, and the
+  # step is done when the notebook is on screen again.
+  - id: back
+    title: Back to the notebook
+    text:
+      how: Go back to the notebook when the {features} you need are gated; the card's button takes you there.
+      next: Cell types from gates turns the gates into cell types.
+    complete: {on: "surface:scimap.notebook"}
+    advance: manual

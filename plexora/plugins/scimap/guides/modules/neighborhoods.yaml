@@ -1,0 +1,97 @@
+id: neighborhoods
+tool: neighborhoods
+title: Recurring neighborhoods
+summary: Find the mixtures of {unit} kinds that recur around {units}, and check them against the tissue.
+done_when: {column: {role: neighborhoods}}
+steps:
+  - id: add
+    title: Which mixtures of kinds recur?
+    target: {anchor: tool, tool: neighborhoods}
+    text:
+      why: >-
+        Around each {unit}, the step counts how many {units} of each kind lie within reach, then
+        clusters those counts. {Units} with similar surroundings get the same neighborhood, so a
+        neighborhood is a recurring mixture, such as tumor with infiltrating immune cells, wherever
+        it occurs.
+      how: Press **Neighborhood detection** in the tool list to add the step.
+      more: >-
+        The counts are standardized per kind before clustering, so a rare kind counts as much as a
+        shift in a common one. Neighborhoods are a description; they test nothing.
+    complete: {when: {cell: {tool: neighborhoods, is: present}}, on: click}
+    bind: {cell: {tool: neighborhoods, pick: new}}
+    advance: auto
+    docs:
+      - {label: "sp.spatialDomains reference", url: "https://pro.scimap.xyz/api/sp/spatialDomains/"}
+  - id: radius
+    title: How far around each {unit}
+    target: {anchor: cell.field, cell: "@add", field: radius}
+    text:
+      how: >-
+        The **Radius** is in the units of the coordinates ({coord_unit}); the form opens with a
+        value SCIMAP Pro suggests for this data when it can, otherwise 30. **Nearest cells** under
+        **Neighbors** counts a fixed number of nearest {units} instead.
+      more: >-
+        A larger radius describes broader regions and blurs neighborhoods toward the {sample}'s
+        overall composition; a smaller one describes the immediate surroundings.
+    advance: manual
+  - id: n
+    title: How many neighborhoods
+    target: {anchor: cell.field, cell: "@add", field: n}
+    text:
+      how: >-
+        Ask for more **Neighborhoods** than you expect. Two neighborhoods that turn out to be the
+        same are joined by giving them one name in Name groups; one neighborhood that hides two
+        cannot be split by naming.
+      more: >-
+        Too few, and a boundary merges into the region beside it; too many, and one boundary
+        becomes several. Neighborhood numbers are not comparable between runs.
+    advance: manual
+  - id: run
+    title: Find the neighborhoods
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**. The seed is stored with the run.
+      done: Each {unit} has a neighborhood in the column {@add.label}.
+      outdated: The labels changed since this ran. Run it again on the current labels.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: holds
+    title: What each neighborhood holds
+    target: {anchor: cell.figure, cell: "@add", panel: holds}
+    text:
+      look: >-
+        Each bar is a neighborhood, split by the share of each kind of {unit} in it. Describe each
+        one in words: mostly tumor, tumor and immune, stroma with vessels.
+    advance: manual
+  - id: sizes
+    title: How large each one is
+    target: {anchor: cell.figure, cell: "@add", panel: sizes}
+    text:
+      look: >-
+        The {units} in each neighborhood. A tiny neighborhood is often a boundary or an edge effect.
+    variants:
+      - when: {images: {min: 2}}
+        text:
+          look: >-
+            The {units} in each neighborhood, by {sample}. A neighborhood found in one {sample} only
+            can be real or a difference in staining; check it on the tissue.
+    advance: manual
+  - id: tissue
+    title: Check against the tissue
+    target: {anchor: cell.foot, cell: "@add"}
+    text:
+      why: >-
+        A neighborhood is only useful if it matches something you can see: a tumor nest, its
+        border, a lymphoid aggregate, stroma.
+      how: >-
+        The **Tissue map** and **Voronoi tiles** views show where each neighborhood is. **View in
+        tissue** shows them on the image.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: >-
+        Name the neighborhoods in Name groups, joining any that are the same. Find markers can also
+        rank what sets each neighborhood apart.
+    advance: manual

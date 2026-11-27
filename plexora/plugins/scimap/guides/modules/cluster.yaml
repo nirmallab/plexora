@@ -1,0 +1,123 @@
+id: cluster
+tool: cluster
+title: Group {units} by expression
+summary: Find groups of {units} that share a {feature} profile, then read and name them.
+done_when: {column: {role: clusters}}
+steps:
+  - id: add
+    title: Which {units} share a profile?
+    target: {anchor: tool, tool: cluster}
+    text:
+      why: >-
+        Clustering groups {units} whose {feature} profiles resemble each other, without being told
+        what to look for. It needs no gates, but the groups are not cell types until you read and
+        name them.
+      how: Press **Clustering** in the tool list to add the step.
+    variants:
+      - when: {mode: [st-spot, st-bin]}
+        text:
+          why: >-
+            Clustering groups {units} whose {feature} profiles resemble each other. A {unit} holds
+            several cells, so a cluster is closer to a tissue region with a shared mixture of cells
+            than to one cell type.
+    complete: {when: {cell: {tool: cluster, is: present}}, on: click}
+    bind: {cell: {tool: cluster, pick: new}}
+    advance: auto
+    docs:
+      - {label: "tl.cluster reference", url: "https://pro.scimap.xyz/api/tl/cluster/"}
+  - id: markers
+    title: Which {features} go in
+    target: {anchor: cell.field, cell: "@add", field: markers}
+    text:
+      why: >-
+        Clusters can only separate what the chosen {features} separate. A {feature} that carries
+        only background adds noise to every distance between {units}.
+      how: >-
+        By default nuclear stains such as DNA or DAPI are left out and every other {feature} is used.
+        Press **Choose** to leave out more, such as a stain that failed.
+    variants:
+      - when: {mode: [st-cell, st-spot, st-bin]}
+        text:
+          why: >-
+            On counts data, Leiden clustering partitions the neighbor graph that PCA & neighbours
+            built from the logged layer Normalize wrote.
+          how: >-
+            With **Leiden** the {features} chosen here do not change the clusters: the graph
+            decides them. To change what shapes the clusters, change PCA & neighbours.
+    advance: manual
+  - id: resolution
+    title: How many groups
+    target: {anchor: cell.field, cell: "@add", field: resolution}
+    text:
+      how: >-
+        With **Leiden**, a higher **Resolution** finds more, smaller clusters. With **k-means** you
+        set the number of **Clusters** directly.
+      more: >-
+        Ask for somewhat more groups than the cell types you expect. A type split over two clusters
+        is joined again by giving both the same name in Name groups; two types merged into one
+        cluster cannot be separated by naming. Cluster numbers are not comparable between runs or
+        settings.
+    variants:
+      - when: {mode: [st-spot, st-bin]}
+        text:
+          more: >-
+            Ask for somewhat more groups than the tissue regions you expect. Two clusters that turn
+            out to be one region are joined by giving both the same name in Name groups; one cluster
+            that covers two regions cannot be split by naming. Cluster numbers are not comparable
+            between runs or settings.
+    advance: manual
+  - id: run
+    title: Run the clustering
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**. The seed is stored with the run, so the run can be repeated.
+      done: The clusters are in the column {@add.label}.
+      outdated: >-
+        Something this clustering read has changed. Run it again for clusters of the current data,
+        or keep these; steps that read them are marked too.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: heatmap
+    title: Do the clusters separate known types?
+    target: {anchor: cell.figure, cell: "@add", panel: heatmap}
+    text:
+      look: >-
+        Each row is a cluster, each column a {feature}. With the default **Color scale** the colors
+        are z-scores centered on zero, so a strong color says a value is high relative to the
+        others, not how much there is. Clusters you can tell apart by a few {features} you know are
+        a good sign.
+      more: >-
+        If {features} that should never share a {unit} are high in the same cluster, or a type you
+        know is there has no cluster of its own, change the settings and run again. Each run is
+        kept as a new version under the step's history.
+    variants:
+      - when: {mode: [st-spot, st-bin]}
+        text:
+          more: >-
+            A {unit} holds several cells, so {features} of different cell types are expected to be
+            high in the same cluster. Read each cluster as a mixture, and check it on the tissue. If
+            regions you can see share one cluster, change the settings and run again; each run is
+            kept as a new version under the step's history.
+    advance: manual
+  - id: sizes
+    title: How large each cluster is
+    target: {anchor: cell.figure, cell: "@add", panel: sizes}
+    text:
+      look: >-
+        The {units} in each cluster. A very small cluster can be a rare population or an artifact;
+        Find markers and the tissue tell which.
+    variants:
+      - when: {images: {min: 2}}
+        text:
+          look: >-
+            The {units} in each cluster, by {sample}. A cluster found in only one {sample} can be
+            biology specific to it, or a staining or batch difference; check it on the tissue.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: >-
+        Find markers ranks the {features} that set each cluster apart; read them before you name
+        the clusters.
+    advance: manual
