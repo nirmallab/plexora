@@ -778,7 +778,9 @@ window.PlexoraToolLoader = (function () {
         // After onShow, so a listener finds the panel built: a tutorial
         // offered on a tool's first open, or one waiting for it to open
         // (services/tutorials.js), reads the card as the user sees it.
-        window.dispatchEvent(new CustomEvent("plexora:tool-shown", { detail: { name: toolName } }));
+        if (typeof CustomEvent === "function") {
+            window.dispatchEvent(new CustomEvent("plexora:tool-shown", { detail: { name: toolName } }));
+        }
     }
 
     //: The path of a script's address, its `?v=` left out: a file the page
@@ -1313,7 +1315,9 @@ window.PlexoraToolLoader = (function () {
         const entry = loadedTools.get(toolName);
         if (!entry) return;
         globalThis.PlexoraTelemetry?.tool("close", toolName);
-        window.dispatchEvent(new CustomEvent("plexora:tool-hidden", { detail: { name: toolName } }));
+        if (typeof CustomEvent === "function") {
+            window.dispatchEvent(new CustomEvent("plexora:tool-hidden", { detail: { name: toolName } }));
+        }
         // Read before the pair is dissolved: closing one half of a coexisting
         // pair has to leave the other one selected, not drop the selection to
         // nothing the way standDown() on its own would.

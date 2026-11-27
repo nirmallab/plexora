@@ -1228,8 +1228,10 @@ class ViewerSidebar {
             if (old) old.classList.toggle("is-selected", false);
             // Row clicks and J/K both land here; nothing else says which
             // channel the contrast bar now drives (a tutorial step waits on it).
-            window.dispatchEvent(new CustomEvent("plexora:channel-selected",
-                                                 { detail: { index: slotIndex, name: slot.name || "" } }));
+            if (typeof CustomEvent === "function") {
+                window.dispatchEvent(new CustomEvent("plexora:channel-selected",
+                                                     { detail: { index: slotIndex, name: slot.name || "" } }));
+            }
         }
         this.syncContrastBar();
     }
@@ -1486,8 +1488,10 @@ class ViewerSidebar {
         this.slotRow(slot.index)?.scrollIntoView?.({ block: "nearest" });
         // J/K and the bar's arrows change the selected row's marker rather
         // than the selection, so they say so themselves (a tutorial waits on it).
-        window.dispatchEvent(new CustomEvent("plexora:channel-stepped",
-                                             { detail: { name: names[next], dir } }));
+        if (typeof CustomEvent === "function") {
+            window.dispatchEvent(new CustomEvent("plexora:channel-stepped",
+                                                 { detail: { name: names[next], dir } }));
+        }
     }
 
     /** Put back every row J/K changed. Returns false when there is none. */
