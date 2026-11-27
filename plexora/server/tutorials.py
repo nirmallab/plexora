@@ -78,7 +78,8 @@ OPS = guides.ENTRY_OPS + TOP_OPS
 #: The card's words for a tutorial (services/guide.js reads `guide.labels`).
 LABELS = {"kicker": "Guided tutorial", "found": "Already done", "pill": "Tutorial",
           "browse": "All tutorials", "restart": "Restart tutorial", "exit": "Exit tutorial",
-          "never": "Don't show again", "binding": ""}
+          "never": "Don't show again", "binding": "",
+          "writes": "Doing this step saves a change, as it would outside the tutorial."}
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 _TUTORIAL_ID = re.compile(r"^[a-z0-9_]+\.[a-z0-9][a-z0-9_-]*$")

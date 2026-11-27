@@ -100,7 +100,7 @@ stages:
       - id: place
         title: Put views on the page
         host: figure_builder.workspace
-        target: {guide: figure_builder.assets}
+        target: {guide: figure_builder.left}
         prefer: right
         writes: true
         text:

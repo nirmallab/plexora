@@ -642,6 +642,10 @@
         if (!adapter) {
             const other = anyActiveHost();
             if (!other) { ov.hideAll(); lastRect = null; return; }
+            // A dialog the travel button opened (a picker of where to go) owns the
+            // screen: the card waits behind nothing, it stands down.
+            if (modalOnTop()) { ov.standDown(true); lastRect = null; return; }
+            ov.standDown(false);
             unportal();
             mountIn(other.adapter);
             const travel = call(other.adapter.travel, step.host, step) || call(routes.get(step.host), step) || null;

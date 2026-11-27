@@ -68,7 +68,7 @@ stages:
           - when: {backend: website}
             text: {how: ...}
         complete: {event: "plexora:gate-changed", detail: {marker: "CD3"}}
-        writes: true                     # says "This step saves something to your project."
+        writes: true                     # the card says doing this step saves a change
         docs: [...]
         questions: [...]
   - id: more
