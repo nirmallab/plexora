@@ -28,7 +28,7 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261126_embed"
+VERSION = "20261127_tutorials"
 
 
 def _blueprint():

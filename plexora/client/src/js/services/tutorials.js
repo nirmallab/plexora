@@ -918,15 +918,23 @@
         available: () => Boolean(sampleInfo()),
         info: sampleInfo,
         /** Open the sample image, downloading it the first time; `then`: a tutorial to start on it. */
-        open(opts = {}) {
-            const info = sampleInfo();
-            if (!info) return Promise.resolve(false);
+        async open(opts = {}) {
+            const known = sampleInfo();
+            if (!known) return false;
             closeEnd();
+            // Its size, address and checksum, from the server that pins them.
+            let info = null;
+            try {
+                info = ((await request("GET", "samples/v1/status")).samples || []).find((s) => s.id === known.id);
+            } catch (error) {
+                info = null;
+            }
+            if (!info) return false;
             if (info.project && !opts.fresh) {
                 afterSample(opts.then);
                 if (guide) guide.flush();
                 global.location.href = url(encodeURIComponent(info.project));
-                return Promise.resolve(true);
+                return true;
             }
             return onWebsite() ? openSampleOnWebsite(info, opts.then) : openSampleHere(info, opts.then, opts.fresh);
         },
@@ -1152,9 +1160,7 @@
         if (home) home.addEventListener("click", () => start(FIRST_RUN));
         const homeSample = doc().getElementById("home_tutorial_sample");
         if (homeSample && sample.available()) {
-            const info = sampleInfo();
             homeSample.hidden = false;
-            if (!info.project) homeSample.title = `Downloads ${megabytes(info.bytes)} once`;
             homeSample.addEventListener("click", () => sample.open({ then: FIRST_RUN }));
         }
         const homeClose = doc().getElementById("home_tutorial_close");

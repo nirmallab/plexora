@@ -263,15 +263,15 @@ def _tutorials_summary():
 
 
 def _sample_summary():
-    """The sample project a new user can open (plexora/samples.py), with its address and checksum for the
-    website, which fetches it itself, and the project it became if it is here already; None without one."""
+    """The sample project a new user can open (plexora/samples.py) and the project it became if it is here
+    already; None without one."""
     try:
         from plexora import samples
 
-        sid, info = next(iter(samples.SAMPLES.items()))
-        return {'id': sid, 'title': info['title'], 'bytes': info['bytes'], 'sha256': info['sha256'],
-                'file': info['file'], 'url': samples.base_url(sid) + info['file'],
-                'project': samples.installed(sid)}
+        # Which sample, and whether it is here: its size, address and checksum are asked for when it is
+        # opened (/samples/v1/status), so a rebuilt sample changes nothing a page is rendered with.
+        sid = next(iter(samples.SAMPLES))
+        return {'id': sid, 'project': samples.installed(sid)}
     except Exception:
         return None
 

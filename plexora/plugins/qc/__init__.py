@@ -22,7 +22,7 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261124_parallel_looks"
+VERSION = "20261127_tutorials"
 
 
 def _blueprint():

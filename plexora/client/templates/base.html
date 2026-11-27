@@ -8,7 +8,7 @@
     <link rel="apple-touch-icon" href="{{ data.base_url }}/client/src/img/apple-touch-icon.png">
     <!-- Styles -->
     <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/tokens.css?v=20261027_sidebar_radius">
-    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/main.css?v=20261127_guide">
+    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/main.css?v=20261127_tutorials">
     {# Here and not in a page block: the explorer opens from every page, and
        appRouter.adoptStyles turns page stylesheets off on navigation. #}
     <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/explorer.css?v=20261110_file_or_folder">
@@ -39,7 +39,7 @@
          window, null in any browser. Early and not deferred, so its
          subscriptions to the shell exist before a menu or a drop can arrive,
          and so every later script can feature-test it synchronously. -->
-    <script src="{{ data.base_url }}/client/src/js/services/desktopBridge.js?v=20261115_feedback" type="text/javascript"></script>
+    <script src="{{ data.base_url }}/client/src/js/services/desktopBridge.js?v=20261127_tutorials" type="text/javascript"></script>
     <!-- Who answers this page's requests: window.PlexoraBackend. Here the
          Plexora that served it, and the file is a pass-through (its fetch is
          window.fetch). Before appStatus.js and not deferred, so a static
@@ -129,7 +129,7 @@
     <script src="{{ data.base_url }}/client/src/js/views/geneGroupModal.js?v=20261027_machine_chip"></script>
     <script src="{{ data.base_url }}/client/src/js/views/viewerControls.js?v=20261029_bucket_datasets"></script>
     <script src="{{ data.base_url }}/client/src/js/views/scaleCalibration.js?v=20260910_scalebar_pencil"></script>
-    <script src="{{ data.base_url }}/client/src/js/views/viewerSidebar.js?v=20261115_int1"></script>
+    <script src="{{ data.base_url }}/client/src/js/views/viewerSidebar.js?v=20261127_tutorials"></script>
     {# After viewerSidebar (whose class it instantiates) and before
        layerManager (which mounts it). Both only have to be PRESENT -- the
        mount happens when a card is built -- but the order is what says so. #}
@@ -284,8 +284,8 @@
        a page's own sheets when it leaves. A plugin script that needs the
        facade at load pushes onto window.PlexoraGuideReady: these are
        deferred, and plugin scripts are not. #}
-    <script src="{{ data.base_url }}/client/src/js/services/guideEngine.js?v=20261127_guide" defer></script>
-    <script src="{{ data.base_url }}/client/src/js/services/guidePlacement.js?v=20261127_guide" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/services/guideEngine.js?v=20261127_tutorials" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/services/guidePlacement.js?v=20261127_tutorials" defer></script>
     <script src="{{ data.base_url }}/client/src/js/views/guideOverlay.js?v=20261127_tutorials" defer></script>
     <script src="{{ data.base_url }}/client/src/js/services/guide.js?v=20261127_tutorials" defer></script>
     {# Guided Tutorials (PlexoraTutorials): the app's walkthroughs on the same
@@ -343,7 +343,7 @@
        replaces; its jobs run in the host page (services/shell.js). #}
     <script src="{{ data.base_url }}/client/src/js/services/bundleWeb.js?v=20261114_audit_leads2" defer></script>
     {% endif %}
-    <script src="{{ data.base_url }}/client/src/js/views/toolLoader.js?v=20261114_audit" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/toolLoader.js?v=20261127_tutorials" defer></script>
     {# Not deferred: every page controller below calls PlexoraPage.register at
        the top level of its own file, so the registry has to exist before any of
        them is parsed -- including the ones a routed page loads later. #}

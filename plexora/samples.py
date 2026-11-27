@@ -78,6 +78,7 @@ def describe() -> dict:
     for sid, sample in SAMPLES.items():
         out.append({"id": sid, "title": sample["title"], "summary": sample["summary"],
                     "bytes": sample["bytes"], "attribution": sample["attribution"],
+                    "sha256": sample["sha256"], "file": sample["file"],
                     "project": installed(sid), "url": base_url(sid) + sample["file"]})
     return {"samples": out, "job": job, "available": True}
 

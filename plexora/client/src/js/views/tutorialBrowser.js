@@ -21,7 +21,8 @@
         { level: "feature", title: "Feature walkthroughs", blurb: "One tool or feature at a time, on your own data." },
         { level: "advanced", title: "Advanced workflows", blurb: "Several tools in the order a study uses them." },
     ];
-    const STOP = new Set("a an and are as at be by can do does for from how i in is it my of on or the this to what when where which with you your".split(" "));
+    const STOP = new Set(("a an and are as at be by can do does for from how i in is it my of on or the this to what "
+        + "when where which with you your make create get use using want need way into".split(" ").join(" ")).split(" "));
 
     let dialog = null;
     let state = null;
@@ -59,16 +60,18 @@
         const title = new Set(words(item.title).map((w) => w.replace(/s$/, "")));
         const rest = new Set(words([item.summary, ...(item.questions || []), item.owner].join(" "))
             .map((w) => w.replace(/s$/, "")));
+        // Most of the words, not every one: "publication figure" should find the figure tutorial even
+        // though no tutorial says "publication".
         let total = 0;
+        let hits = 0;
         for (const w of wanted) {
             const stem = w.replace(/s$/, "");
-            const prefix = (set) => [...set].some((x) => x.startsWith(stem));
-            if (title.has(stem)) total += 3;
-            else if (rest.has(stem)) total += 1.5;
-            else if (prefix(title) || prefix(rest)) total += 1;
-            else return 0;
+            const prefix = (set) => stem.length > 2 && [...set].some((x) => x.startsWith(stem));
+            if (title.has(stem)) { total += 3; hits += 1; }
+            else if (rest.has(stem)) { total += 1.5; hits += 1; }
+            else if (prefix(title) || prefix(rest)) { total += 1; hits += 1; }
         }
-        return total;
+        return hits && hits >= Math.ceil(wanted.length / 2) ? total : 0;
     }
 
     function badge(item) {

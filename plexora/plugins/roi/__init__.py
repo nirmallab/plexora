@@ -24,7 +24,7 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261114_audit_leads2"
+VERSION = "20261127_tutorials"
 
 
 def _blueprint():
