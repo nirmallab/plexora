@@ -1,0 +1,52 @@
+id: core.keyboard
+title: Work faster with the keyboard
+summary: The keys that move around the image, step through channels and open each tool.
+level: advanced
+version: 1
+minutes: 3
+icon: keyboard
+order: 90
+page: viewer
+requires: {project: true}
+questions:
+  - What are the keyboard shortcuts?
+  - How do I switch channels with the keyboard?
+docs: [{label: Keyboard shortcuts, path: help/keyboard-shortcuts}]
+stages:
+  - id: keys
+    title: Keys
+    steps:
+      - id: image
+        title: The image
+        target: {anchor: viewer.canvas}
+        text:
+          how: |-
+            - **B** goes back to the previous view
+            - **T** hides and shows the cells
+            - **M** saves the view as a bookmark
+            - **[** and **]** change plane in a z-stack, **V** turns 3-D on and off
+            - **,** and **.** step through a time series
+      - id: channels
+        title: Channels
+        target: {anchor: channels.contrast}
+        reveal: [sidebar]
+        text:
+          how: |-
+            - **J** and **K** step the selected row through every channel, **Esc** puts back what was showing
+            - In Thresholding, **Z** and **X** step through markers; in Cell Explorer, through columns
+      - id: tools
+        title: Tools
+        target: {anchor: nav.tools}
+        reveal: ["menu:tools"]
+        text:
+          how: >-
+            Each tool's shortcut is beside it in this menu ({mod} with a letter). **{mod}O** opens
+            Samples, **{mod}I** imports a sample.
+      - id: sheet
+        title: The full list
+        target: {anchor: nav.help}
+        reveal: ["menu:help"]
+        text:
+          how: >-
+            **Help > Keyboard Shortcuts** ({mod}/) lists every shortcut, and each tool's **?** lists its
+            own.

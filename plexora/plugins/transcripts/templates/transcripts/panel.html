@@ -70,7 +70,7 @@
                decides what every control under it applies to. #}
             <div class="transcripts-block is-first">
                 <div class="cell-mode-control" id="transcripts_view_control"
-                     role="radiogroup" aria-label="Draw the molecules as">
+                     role="radiogroup" aria-label="Draw the molecules as" data-guide="transcripts.view">
                     <div class="cell-mode-options">
                         <button type="button" class="cell-mode-option is-active"
                                 data-view-as="points" role="radio" aria-checked="true">Points</button>
@@ -162,7 +162,7 @@
                nothing to do with it. #}
             <div class="transcripts-block">
                 <div class="transcripts-block-title"><span>Filtering</span></div>
-                <div class="transcripts-row">
+                <div class="transcripts-row" data-guide="transcripts.filter">
                     <label for="transcripts_minq" title="Xenium's own recommended floor is 20">Min Q-score</label>
                     <input type="range" id="transcripts_minq" min="0" max="40" step="1" value="20">
                 </div>
@@ -216,7 +216,7 @@
                    header's kebab used to hold -- the three actions that are
                    about the gene LIST rather than about one row of it -- put
                    where the list is instead of two controls away from it. #}
-                <div class="transcripts-search-row">
+                <div class="transcripts-search-row" data-guide="transcripts.genes">
                     <div id="transcripts_gene_select" class="transcripts-gene-select plx-panel-field"></div>
                     <button id="transcripts_add" class="icon-button" type="button"
                             title="Gene groups, colours and clearing"

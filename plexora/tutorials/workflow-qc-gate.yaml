@@ -1,0 +1,49 @@
+# A workflow: quality control first, then gating -- the order a study uses them, joined by the reason.
+id: core.workflow-qc-then-gate
+title: Check quality, then gate
+summary: >-
+  Find the parts of the image that should not be measured, then gate markers on the cells that are
+  left, so artefacts do not become positive cells.
+level: advanced
+version: 1
+minutes: 15
+icon: list-check
+order: 10
+page: viewer
+requires: {data: {table: true}}
+questions:
+  - In what order should I do QC and gating?
+  - How do I keep artefacts out of my gates?
+  - How do I identify poorly segmented cells?
+related: [core.workflow-image-to-figure, cell_explorer.explore]
+stages:
+  - id: why
+    title: Why this order
+    steps:
+      - id: order
+        title: Quality before biology
+        target: {anchor: viewer.canvas}
+        text:
+          why: >-
+            A fold, a bubble or an out-of-focus patch is bright in every channel. Gated first, those
+            cells read as positive for everything; checked first, they are left out before any gate is
+            set.
+          how: >-
+            This walkthrough runs a quality check and marks problem areas, then gates a marker on what
+            remains. Each part is the tool's own tutorial.
+  - {id: qc-checks, include: "qc.quality-control#checks"}
+  - {id: qc-regions, include: "qc.quality-control#regions"}
+  - id: between
+    title: Then gate
+    steps:
+      - id: handoff
+        title: What gating now sees
+        target: {anchor: viewer.canvas}
+        text:
+          why: >-
+            Cells inside the areas you marked are flagged, not deleted: Thresholding leaves them out of
+            its distributions and its automatic suggestions, and they stay in the table, marked, for
+            anyone checking the work.
+  - {id: gate-pick, include: "gating.thresholding#marker"}
+  - {id: gate-read, include: "gating.thresholding#read"}
+  - {id: gate-set, include: "gating.thresholding#gate"}

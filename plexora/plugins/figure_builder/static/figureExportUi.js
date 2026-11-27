@@ -192,6 +192,9 @@ class FigureExportUi {
                 link.href = this.api.exportDownloadUrl(this.figureId, this.jobId);
                 link.hidden = false;
             }
+            // For Guided Tutorials (../tutorials/figures.yaml): a file is ready.
+            window.dispatchEvent?.(new CustomEvent("plexora:figure-builder-exported", {
+                detail: { figure_id: this.figureId, format: this.el("fb_export_format")?.value || "" } }));
         } else {
             this.setPhase("failed", job.error || "The export failed.");
         }

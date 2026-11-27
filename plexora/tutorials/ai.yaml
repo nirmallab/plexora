@@ -1,0 +1,65 @@
+id: core.plexora-ai
+title: Gating and QC with Plexora AI
+summary: >-
+  Let Plexora AI propose gates or check image quality for every marker, then review what it did and
+  change any of it.
+level: feature
+version: 1
+minutes: 4
+icon: wand-magic-sparkles
+order: 30
+page: viewer
+listed_when: {entitlement: ai}
+requires: {data: {table: true}}
+questions:
+  - How do I gate automatically?
+  - How do I gate this marker with AI?
+  - How do I run AI quality control?
+  - How do I phenotype cells automatically?
+related: [gating.thresholding, qc.quality-control]
+stages:
+  - id: start
+    title: Start a run
+    steps:
+      - id: open
+        title: Open Plexora AI
+        target: {anchor: ai.button}
+        reveal: [sidebar]
+        prefer: right
+        text:
+          how: Press **AI** in the sidebar header.
+        complete: {on: click}
+      - id: choose
+        title: Choose what it does
+        target: {anchor: ai.launcher}
+        text:
+          why: >-
+            **AI Gating** proposes a threshold for each marker by reading its distribution and the
+            stained cells in the image; **AI Quality Control** looks for out-of-focus areas, poor
+            registration, folds and segmentation errors; **AI Auto Contrast** sets display windows.
+          how: >-
+            Pick one. The card shows what it will cover and an estimate before anything runs; a run
+            uses your organisation's AI credits.
+      - id: note
+        title: Say what matters
+        target: {anchor: ai.note}
+        text:
+          how: >-
+            Optionally say what to focus on, in plain words: "only gate CD3 and CD8", "the tissue is
+            tonsil". It reads this before it starts.
+  - id: review
+    title: Review
+    steps:
+      - id: gates
+        title: Every result is yours to change
+        target: {anchor: viewer.canvas}
+        text:
+          why: >-
+            A proposed gate is a starting point. Check each one the way you would your own: are the
+            positive cells the stained ones on the tissue?
+          how: >-
+            Gates appear in **Thresholding** marked as proposed, each with the evidence it used. Move
+            any threshold, and the cells update. QC findings appear in **Quality Control** to approve
+            or dismiss.
+          look: >-
+            Markers that stain several cell types, or are dim on some, need the closest look.

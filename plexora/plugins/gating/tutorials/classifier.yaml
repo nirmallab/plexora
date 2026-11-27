@@ -1,0 +1,162 @@
+# The Single Cell Classifier: the Thresholding card's second mode, which calls a marker from labelled
+# example cells instead of one number. Listed beside gating.thresholding; not offered on its own.
+id: gating.classifier
+title: Call a marker from examples
+summary: >-
+  Switch Thresholding to the Single Cell Classifier, let it pick example cells or label your own,
+  train, and review the cells it is unsure of.
+level: feature
+version: 1
+minutes: 7
+icon: wand-magic-sparkles
+order: 21
+page: viewer
+listed_when: {plugin: gating}
+requires: {data: {table: true, segmentation: true}}
+questions:
+  - How do I use the Single Cell Classifier?
+  - A marker has no clean threshold. What can I do?
+  - How do I label positive and negative cells?
+  - What are the amber cells?
+related: [gating.thresholding]
+docs: [{label: Thresholding, path: plugins/thresholding}]
+stages:
+  - id: switch
+    title: Switch the card
+    steps:
+      - id: mode
+        title: The Single Cell Classifier
+        target: {guide: gating.mode, opens: below}
+        reveal: ["tool:gating"]
+        prefer: right
+        text:
+          why: >-
+            A threshold calls a marker positive by one value per cell. When that value does not
+            separate the positives (a dim stain, or a membrane stain lifted by a bright
+            neighbour), the classifier learns the call from example cells instead: from the
+            table's value, its neighbours' values and the marker's own pixels inside each cell.
+          how: >-
+            Press the cog in the card's header and choose **Single Cell Classifier**.
+          look: >-
+            The card changes to the classifier's controls. Your thresholds are not changed: going
+            back to Thresholding finds them as they were.
+        complete: {fact: gating.classifier-on}
+      - id: marker
+        title: One marker at a time
+        target: {guide: gating.marker}
+        prefer: right
+        text:
+          how: >-
+            The classifier works on the marker chosen here, as the threshold does. Pick the one
+            you want to call, if it is not the one shown.
+
+  - id: train
+    title: Train and read the calls
+    steps:
+      - id: wand
+        title: Let it pick examples
+        target: {guide: gating.clf-run}
+        prefer: right
+        writes: true
+        text:
+          why: >-
+            A model needs clear examples of both answers. The wand picks about 40 clearly positive
+            and 40 clearly negative cells across the image, trains on them and calls every cell
+            that QC lets be called.
+          how: >-
+            Press the wand. The status line says what it is doing; reading each cell's pixels is
+            the longest part.
+          look: >-
+            The examples it picked are drawn as dashed rings. The run and its examples are saved
+            with the project.
+        complete: {event: "plexora:gating-classifier-run"}
+      - id: read
+        title: Read the calls
+        target: {guide: gating.clf-summary}
+        prefer: right
+        text:
+          how: >-
+            Positive cells are outlined in white and negatives are not drawn. Amber cells are
+            uncertain: models trained on resampled examples disagree about them. Rest the pointer
+            on a cell for its score.
+          look: >-
+            Check the white cells on the image as you would a gate: they should be the stained
+            ones. Many amber cells in one place often mean a kind of cell no example covered.
+      - id: label
+        title: Label cells yourself
+        target: {guide: gating.clf-labels}
+        prefer: right
+        writes: true
+        text:
+          why: >-
+            Your own labels count twice as much as the wand's picks, and they can cover what the
+            wand missed: the dim positive cells, the bright debris that is not a cell.
+          how: >-
+            Press **Positive** and click clearly stained cells on the image; press **Negative** and
+            click unstained ones, including bright background or debris. A second click removes a
+            label; **Esc** stops labelling.
+          look: >-
+            Labelled cells turn green (positive) or red (negative), with a solid ring.
+        complete: {event: "plexora:gating-classifier-labelled"}
+      - id: review
+        title: Review the uncertain cells
+        target: {guide: gating.clf-review}
+        prefer: right
+        writes: true
+        text:
+          why: >-
+            The cells the model is least sure of are the ones where a label teaches it most.
+          how: >-
+            Press **Review uncertain cells**. The view moves to one amber cell at a time: press
+            **P** for positive, **N** for negative, or **S** to skip it.
+          look: >-
+            Shown only after a run that left amber cells.
+        complete: {event: "plexora:gating-classifier-labelled", detail: {via: review}}
+      - id: retrain
+        title: Train again
+        target: {guide: gating.clf-train}
+        prefer: right
+        writes: true
+        text:
+          how: >-
+            Press **▶** to train on the examples there are now (at least 3 of each answer) and
+            call every cell again.
+          look: >-
+            Compare the positive count and the amber cells with the last run, and look again at the
+            places that were wrong.
+        complete: {event: "plexora:gating-classifier-run", detail: {auto: false}}
+
+  - id: keep
+    title: Keep or undo
+    steps:
+      - id: revert
+        title: Undo a run
+        target: {guide: gating.clf-revert}
+        prefer: right
+        text:
+          how: >-
+            The eraser undoes the run and puts the marker back on its threshold; your examples are
+            kept. **Download Cells** saves the calls, the scores or the examples.
+      - id: session
+        title: An automatic gating session's calls
+        target: {guide: gating.clf-session}
+        prefer: right
+        text:
+          why: >-
+            Automatic gating trains the classifier at each gate it writes and keeps its calls
+            beside the threshold. The threshold still decides the marker until you choose
+            otherwise.
+          how: >-
+            Where a session left calls, this block counts where they disagree with the threshold:
+            sky blue for positive below it, magenta for negative above it. **Adopt** lets the calls
+            decide the marker; **Discard** forgets them.
+          look: >-
+            Shown only for a marker an automatic gating session has classified.
+      - id: back
+        title: Back to Thresholding
+        target: {guide: gating.mode, opens: below}
+        prefer: right
+        text:
+          how: >-
+            The cog switches the card back. A marker the classifier decides has a filled dot in the
+            **Marker** list.

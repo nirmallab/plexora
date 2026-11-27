@@ -1,0 +1,185 @@
+# Figure Builder's walkthrough (offered on the tool's first open, and from Help > Guided Tutorials).
+# Targets: data-guide on the dock and the shutter (static/figureCaptureDock.js, figureCaptureTool.js) and in
+# templates/figure_builder/workspace_body.html; anchors, the canvas host and the figure_builder.placed fact
+# in static/figureTutorials.js. Events: plexora:figure-builder-capture-mode and -captured
+# (figureSidebarController.js), -image-edited (figureImagePanel.js), -exported (figureExportUi.js).
+id: figure_builder.figures
+title: Build a figure
+summary: >-
+  Capture views of the image, arrange them on a page, label the channels, add scale bars, and
+  export the figure at print resolution.
+level: feature
+version: 1
+minutes: 8
+icon: images
+order: 50
+tool: figure_builder
+page: viewer
+listed_when: {plugin: figure_builder}
+requires: {project: true}
+questions:
+  - How do I make a figure?
+  - How do I capture a view for a figure?
+  - How do I add a scale bar?
+  - How do I label the channels in a figure?
+  - How do I export a figure as PDF or TIFF?
+  - How do I arrange panels in a grid?
+related: [core.layers-display, video_studio.videos]
+docs: [{label: Figure Builder, path: plugins/figure-builder}]
+stages:
+  - id: capture
+    title: Capture views
+    summary: Take the fields you want from the image, as they look on screen.
+    steps:
+      - id: dock
+        title: The capture dock
+        target: {guide: figure_builder.dock}
+        reveal: ["tool:figure_builder"]
+        prefer: left
+        text:
+          why: >-
+            Figure Builder works over the image you are looking at: you capture fields here, then
+            arrange them on a page of their own, the Figure Canvas.
+          how: >-
+            **Tools > Figure Builder** ({mod}K) opens this dock. It holds capture mode, the
+            captures taken from this image, and the way to the canvas. Its **×** closes Figure
+            Builder; your captures are kept.
+      - id: arm
+        title: Turn on capture mode
+        target: {guide: figure_builder.capture}
+        prefer: left
+        text:
+          how: Press **C**, or this button, to turn on capture mode.
+          look: A frame appears over the image. It stays where it is while you pan underneath it.
+        complete: {event: "plexora:figure-builder-capture-mode", detail: {armed: true}}
+      - id: shoot
+        title: Frame and capture
+        target: {guide: figure_builder.shutter}
+        prefer: left
+        writes: true
+        text:
+          why: >-
+            A capture is not a screenshot. It records the region in full-resolution image pixels,
+            with the channels, their colours and contrast, and the overlays on screen, so the figure
+            can draw it again from the source image at any resolution.
+          how: >-
+            Drag on the image to draw the frame (hold **Shift** for a square), drag inside it to move
+            it, and hold **Space** to pan. Then press **S**, or the camera in the frame.
+          look: >-
+            The capture appears in the dock's list, numbered and ticked, and its outline stays on the
+            image. Clicking it later goes back to that field, so you can capture the same region
+            again with other channels.
+        complete: {event: "plexora:figure-builder-captured"}
+      - id: bookmark
+        title: Bookmarks are captures too
+        target: {anchor: bookmarks.button}
+        writes: true
+        text:
+          why: >-
+            A bookmark keeps a view to come back to. Figure Builder can use it as it uses a capture:
+            on the canvas, bookmarks are under **Assets > Bookmarks**.
+          how: Press **M**, or this button, to bookmark the view on screen. Or press **Next** to skip.
+        complete: {event: "plexora:bookmarks-changed", detail: {reason: added}}
+      - id: canvas
+        title: Open the Figure Canvas
+        target: {guide: figure_builder.canvas}
+        prefer: left
+        text:
+          how: >-
+            Tick the captures you want in the figure (new ones are ticked already), press **Figure
+            Canvas**, and choose an existing figure or a new one.
+          look: >-
+            The viewer gives way to the canvas, and the ticked captures arrive in the figure's
+            **Assets**. Nothing is placed on the page until you place it.
+        complete: {on: click}
+
+  - id: arrange
+    title: Arrange the figure
+    summary: Place the views, label them, add scale bars.
+    steps:
+      - id: place
+        title: Put views on the page
+        host: figure_builder.workspace
+        target: {guide: figure_builder.assets}
+        prefer: right
+        writes: true
+        text:
+          why: >-
+            The page is a sheet at its printed size, measured in millimetres, so what you see is
+            the size it will be in the journal.
+          how: >-
+            Drag a view from **Assets** onto the page. To place several at once, Shift-click them
+            and press **Add as layout**.
+          look: >-
+            The figure saves itself as you edit (**Saved** beside its name). It stores the layout and
+            the captured scenes, never a copy of the image's pixels.
+        complete: {fact: figure_builder.placed}
+      - id: layouts
+        title: Line them up
+        host: figure_builder.workspace
+        target: {guide: figure_builder.layouts}
+        text:
+          how: >-
+            Select several images (drag a box round them, or Shift-click), then choose an
+            arrangement from **Layouts**.
+          look: >-
+            The images take cells of one shape with even gaps, lettered A, B, C in reading order.
+            The layout stays editable: its gaps are in the inspector on the right.
+        complete: {on: click}
+      - id: labels
+        title: Label the channels
+        host: figure_builder.workspace
+        target: {anchor: figure_builder.labels}
+        prefer: left
+        writes: true
+        text:
+          why: A reader has to be able to tell which colour is which marker without the legend text.
+          how: >-
+            Click one image on the page. Under **Channel labels** on the right, click the label
+            field, choose **Channels**, and press **+**. Or type a label of your own.
+          look: >-
+            Each channel shown in the capture is named on the image, in its own colour. The colours
+            and contrast are the captured ones: to change them, double-click the image for **Quick
+            Edit**.
+        complete: {event: "plexora:figure-builder-image-edited", detail: {act: add_label}}
+      - id: scalebar
+        title: Add a scale bar
+        host: figure_builder.workspace
+        target: {anchor: figure_builder.scalebar}
+        prefer: left
+        writes: true
+        text:
+          why: >-
+            A scale bar is measured from the image's pixel size, the distance one pixel spans in the
+            tissue. It is read from the image's metadata and kept with each capture.
+          how: With the image selected, turn on **Scale bar** and set its length.
+          look: >-
+            If the image records no pixel size, the bar measures image pixels (px) and the inspector
+            says so. Type the pixel size in µm/px and press **Update**, taken from the microscope's
+            acquisition settings: a wrong value makes every bar in the figure wrong.
+        complete: {event: "plexora:figure-builder-image-edited", detail: {act: scalebar_visible}}
+
+  - id: export
+    title: Export
+    steps:
+      - id: export
+        title: Export the figure
+        host: figure_builder.workspace
+        target: {guide: figure_builder.export}
+        prefer: below
+        text:
+          why: >-
+            Panels are drawn again from the source images at the resolution you choose, not copied
+            from the screen. Keep the images where they are: the figure refers to them.
+          how: >-
+            Press **Export**, choose a format and a resolution, then **Export** in the dialog.
+            **PDF** keeps text and labels editable; **TIFF** is flattened, for submission; **PNG**
+            suits slides. 300 DPI is a common journal minimum for images.
+          look: >-
+            A warning on a panel means the image has fewer pixels than its printed size needs at that
+            resolution; enlarging it cannot add detail. **Append a provenance page** records what
+            went into the figure.
+          next: >-
+            Your figures are listed under **File > Open Figures…** and in the **Figures** tab of the
+            Samples page.
+        complete: {event: "plexora:figure-builder-exported"}

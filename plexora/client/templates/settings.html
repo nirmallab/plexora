@@ -741,6 +741,40 @@
                the settings file) and a look at exactly what would be sent. The
                radios are disabled, with the reason, when an environment
                variable or the service decides instead. #}
+            {# Guided Tutorials (services/tutorials.js): the one switch for
+               every automatic offer in Plexora (the notebook's guided analysis
+               reads it too), the browser, and a reset of every tutorial's
+               progress. settingsPage.js TutorialsSection; the switch is
+               settings.json "guide.auto", the progress "tutorials". #}
+            <section class="settings-panel" id="settings_panel_tutorials"
+                     data-section="tutorials" aria-label="Tutorials">
+
+                <h2 class="settings-panel-title">Tutorials</h2>
+                <p class="settings-panel-lead">
+                    Guided tutorials point at the real controls and wait while you use
+                    them. The first time you open a tool, Plexora offers its tutorial
+                    once; nothing starts by itself.
+                </p>
+
+                <div class="settings-card">
+                    <label class="settings-node-field settings-remote-check">
+                        <input type="checkbox" id="settings_tutorials_auto">
+                        <span>Offer a tutorial the first time I open a tool</span>
+                    </label>
+                    <div class="settings-meta">
+                        Also turns off the offer of a guided analysis in a new Analyze
+                        notebook. Every tutorial stays in Help &gt; Guided Tutorials.
+                    </div>
+                    <div class="settings-actions">
+                        <button type="button" class="btn btn-outline-light"
+                                id="settings_tutorials_browse">Browse Tutorials</button>
+                        <button type="button" class="btn btn-outline-light"
+                                id="settings_tutorials_reset">Reset Tutorial Progress&hellip;</button>
+                    </div>
+                    <div class="settings-meta" id="settings_tutorials_meta" aria-live="polite"></div>
+                </div>
+            </section>
+
             <section class="settings-panel" id="settings_panel_telemetry"
                      data-section="telemetry" aria-label="Usage data">
 

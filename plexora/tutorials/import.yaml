@@ -1,0 +1,110 @@
+id: core.import
+title: Bring in your data
+summary: >-
+  Open an image, add its segmentation mask and cell table, and open projects others share with you.
+level: start
+version: 1
+minutes: 4
+icon: file-import
+order: 2
+page: home
+questions:
+  - How do I import an image?
+  - How do I add a segmentation mask?
+  - How do I add single-cell data?
+  - How do I load a cell table?
+  - How do I open a .plexora file?
+  - How do I open a project from a colleague?
+related: [core.getting-started, core.samples, core.remote-data]
+docs: [{label: Opening data, path: features/opening-data}]
+stages:
+  - id: image
+    title: An image
+    steps:
+      - id: kind
+        title: A file or a folder
+        target: {anchor: home.card}
+        text:
+          why: >-
+            Most images are one file (OME-TIFF, SVS, CZI, Imaris). Some are a folder: an OME-Zarr, a
+            DICOM series, an instrument's run folder, or an MCMICRO output with the mask and table in it.
+          how: Pick **File** or **Folder**, then paste a path or press **Browse**.
+          look: >-
+            A folder that holds several images opens as a dataset of samples, one project each.
+      - id: where
+        title: Here or on another machine
+        when: {not: {backend: website}}
+        target: {anchor: home.where, opens: below}
+        text:
+          why: >-
+            Large images often live on a cluster or a workstation. A data node there serves them to
+            this window without copying them here.
+          how: >-
+            **Local** reads this computer. **Remote** picks a server or data node set up in
+            **Settings**; the Remote data tutorial covers setting one up.
+      - id: drop
+        title: Or drop it
+        target: {anchor: home.card}
+        text:
+          how: >-
+            Drop an image, a mask or a cell table anywhere on Plexora. It works out what each file is
+            and asks only what it cannot tell.
+        variants:
+          - when: {backend: website}
+            text:
+              how: >-
+                Drop files on this page, or press **Browse**. Plexora reads them here in the browser;
+                the files are not uploaded.
+
+  - id: cells
+    title: A mask and a cell table
+    steps:
+      - id: dialog
+        title: Everything for one sample at once
+        target: {anchor: import.home}
+        text:
+          why: >-
+            A segmentation mask (one integer label per cell) and a per-cell table (one row per cell:
+            intensities per marker, x and y) are what gating, cell types and figures of cells work
+            on. They come from segmentation software run before Plexora, such as MCMICRO, Mesmer or
+            Cellpose.
+          how: >-
+            **Import Sample...** takes the image, the mask and the table together, names the sample
+            and files it in a dataset.
+          look: >-
+            The table's cell ids must be the mask's labels, and its x and y the image's pixels:
+            Plexora checks both and says when they do not line up.
+        complete: {on: click}
+      - id: later
+        title: Or add them later
+        host: viewer
+        target: {anchor: cells.add}
+        reveal: [sidebar]
+        text:
+          how: >-
+            In an open project, **Add Seg Mask / Add Data** in the sidebar adds a mask or a table to
+            the image already open.
+
+  - id: projects
+    title: Projects from elsewhere
+    steps:
+      - id: bundle
+        title: A .plexora file
+        when: {not: {backend: website}}
+        target: {anchor: import.project}
+        reveal: ["menu:file"]
+        text:
+          why: >-
+            A `.plexora` file is a whole project packed in one file: its settings, regions, gates,
+            figures and, when the sender chose, the images.
+          how: >-
+            **File > Import Project...** opens one. A project you already have is updated or kept
+            beside the new one; nothing is overwritten without asking.
+      - id: samples
+        title: All your projects
+        target: {guide: nav.samples}
+        reveal: ["menu:file"]
+        text:
+          how: >-
+            **File > Samples** ({mod}O) lists every project and dataset, with **Import Project** there
+            too.

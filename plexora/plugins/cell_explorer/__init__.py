@@ -24,6 +24,8 @@ plugin is activated, and building the Blueprint (which pulls in numpy-heavy
 encoding and the repository) is left to the factory.
 """
 
+from pathlib import Path
+
 from plexora.api.plugin import Plugin, Requires
 
 VERSION = "20261126_embed"
@@ -110,4 +112,6 @@ PLUGIN = Plugin(
     # switches this layer off; its card's eye turns it back on, and the two then
     # stack: gated cells over the phenotype map.
     owns_cell_layer=True,
+    # Guided Tutorials (docs/internal/TUTORIALS.md): cell_explorer.explore.
+    tutorials=(str(Path(__file__).parent / "tutorials"),),
 )

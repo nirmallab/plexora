@@ -224,6 +224,8 @@ class RoiStore {
         if (this.selectionId === id) return;
         this.selectionId = id;
         this.changed();
+        // For a Guided Tutorial step waiting on a region being picked.
+        if (id) RoiStore.announce("plexora:roi-selected", { id });
     }
 
     setActiveCategory(id) {
@@ -254,7 +256,37 @@ class RoiStore {
         this.redoStack.length = 0;
         this.enqueue(entry.redo);
         this.changed();
+        this.announceEdit(entry.redo);
         return true;
+    }
+
+    /**
+     * What a user's edit did, as window events a Guided Tutorial step can wait
+     * for (plugins/roi/tutorials): a category made, a region drawn, one hidden
+     * or shown, one locked. Only from commit(): seeding the project's first
+     * category, undo and redo are not the user doing the thing a step asks.
+     * Kinds and ids only, never a name.
+     */
+    announceEdit(ops) {
+        for (const op of ops) {
+            const changes = op.changes || {};
+            if (op.op === "category.create") {
+                RoiStore.announce("plexora:roi-category-created", { id: op.category?.id });
+            } else if (op.op === "roi.create" || op.op === "roi.bulk_create") {
+                RoiStore.announce("plexora:roi-drawn", { count: op.features ? op.features.length : 1 });
+            } else if (op.op === "roi.update_properties" || op.op === "category.update") {
+                if (changes.locked === true) RoiStore.announce("plexora:roi-locked", { id: op.id });
+                if ("visible" in changes) {
+                    RoiStore.announce("plexora:roi-visibility", { id: op.id, visible: changes.visible !== false });
+                }
+            }
+        }
+    }
+
+    static announce(name, detail) {
+        if (typeof window === "undefined" || typeof window.dispatchEvent !== "function"
+                || typeof CustomEvent !== "function") return;
+        window.dispatchEvent(new CustomEvent(name, { detail }));
     }
 
     /**

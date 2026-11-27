@@ -1,0 +1,34 @@
+id: core.workflow-image-to-figure
+title: From an image to a figure
+summary: >-
+  Set up channels that show the biology clearly, keep the views that matter, and build a figure with
+  labels and a scale bar.
+level: advanced
+version: 1
+minutes: 12
+icon: images
+order: 20
+page: viewer
+requires: {project: true}
+questions:
+  - How do I create a publication-ready figure?
+  - How do I make a figure from my image?
+related: [core.layers-display]
+stages:
+  - {id: channels, include: "core.getting-started#channels"}
+  - {id: histogram, include: "core.layers-display#histogram"}
+  - id: honest
+    title: Show it honestly
+    steps:
+      - id: rules
+        title: Contrast for a figure
+        target: {anchor: channels.contrast}
+        reveal: [sidebar]
+        text:
+          why: >-
+            A figure is evidence. Panels meant to be compared need the same contrast window for the same
+            marker; a window set separately per panel makes a dim sample look as bright as a bright one.
+          how: >-
+            Set each marker's window once, on the brightest panel, and keep it for the others. Say in
+            the legend which markers share a window.
+  - {id: figure, include: "figure_builder.figures"}

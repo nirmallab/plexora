@@ -1,0 +1,29 @@
+id: core.time-series
+title: Time series
+summary: Move through the frames of a time-lapse, and play it.
+level: feature
+version: 1
+minutes: 2
+icon: film
+order: 51
+page: viewer
+listed_when: {data: {time: true}}
+requires: {data: {time: true}}
+questions:
+  - How do I play a time-lapse?
+  - How do I change frames?
+related: [core.depth-3d]
+stages:
+  - id: frames
+    title: Frames
+    steps:
+      - id: strip
+        title: The timeline
+        target: {anchor: time.frame}
+        text:
+          how: >-
+            Drag the handle to a frame, or press **,** and **.** for the previous and next one.
+            **Shift+Space** plays and pauses.
+          look: >-
+            Channels, contrast, regions and gates apply to every frame; the cell table is per frame
+            when it was made that way.

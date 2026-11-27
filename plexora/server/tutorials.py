@@ -418,6 +418,10 @@ def _build(app) -> _Catalogue:
         for ref, at in includes:
             source, _, stage = ref.partition("#")
             target = out.tutorials.get(source)
+            if target is None and not source.startswith("core.") and source != tid:
+                # A plugin's tutorial that is not here (a core-only build, a locked plugin): its stage
+                # drops out of the workflow, as the plugin's own tool is not here either.
+                continue
             if target is None or source == tid:
                 bad.append(f"{out.owner[tid]}/{path.name}: {at}.include: no tutorial {source!r}")
             elif stage and not any(s.get("id") == stage for s in target["stages"]):
@@ -696,6 +700,8 @@ def _stages_of(tid, cat):
             out.append((stage, tid))
             continue
         source, _, only = stage["include"].partition("#")
+        if source not in cat.tutorials:
+            continue
         for inner in cat.tutorials[source]["stages"]:
             if only and inner["id"] != only:
                 continue
@@ -798,7 +804,7 @@ def _summary_entry(tid, raw, cat, ctx, progress, table):
         "available": why is None, "reason": why[0] if why else "", "need": why[1] if why else None,
         "status": status, "progress": {"done": done, "total": total},
         "never": tid in progress["never"], "offered": tid in progress["offered"],
-        "updated": bool(entry and entry.get("version") and entry["version"] < raw["version"]
+        "updated": bool(entry and isinstance(entry.get("version"), int) and entry["version"] < raw["version"]
                         and status == "done"),
     }
 
@@ -955,7 +961,10 @@ def page_index(app=None) -> dict:
         raw = cat.tutorials[tid]
         if raw.get("tool"):
             tools.setdefault(raw["tool"], tid)
-        if raw.get("page") and raw["level"] != "advanced":
+        # A page's first visit offers its tutorial -- but not the home page (its first-run row is the
+        # invitation) or Settings (opened to change something, not to be taught), and the viewer only
+        # ever offers the first-run tour (services/tutorials.js).
+        if raw.get("page") and raw["level"] != "advanced" and raw["page"] not in ("home", "settings", "viewer"):
             pages.setdefault(raw["page"], tid)
     return {"tools": tools, "pages": pages}
 

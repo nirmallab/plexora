@@ -420,7 +420,7 @@ class FigureCaptureTool {
             // is the only place the shortcut is written down at the moment
             // anybody wants it. What the button DOES is on its title and its
             // accessible name, which cost no pixels.
-            + '<button type="button" class="fb-shutter" data-role="shutter">'
+            + '<button type="button" class="fb-shutter" data-role="shutter" data-guide="figure_builder.shutter">'
             + '<span class="fas fa-camera" aria-hidden="true"></span>'
             + '<kbd class="fb-shutter-key">'
             + FigureCaptureTool.SHOOT_KEY.toUpperCase() + '</kbd>'

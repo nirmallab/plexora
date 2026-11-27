@@ -224,6 +224,7 @@
         "page:export_project": "#nav_export_project",
         "page:scalebar": "#nav_toggle_scalebar",
         "page:check_updates": "#nav_check_updates",
+        "page:tutorials": "#nav_tutorials",
         "page:shortcuts": "#nav_shortcuts",
         "page:report_issue": "#nav_report_issue",
         "page:request_feature": "#nav_request_feature",

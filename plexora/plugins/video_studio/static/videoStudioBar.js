@@ -97,25 +97,30 @@
                 "data-canvas-dock": "top-center", "data-canvas-order": "10",
                 "data-viewer-furniture": true, "data-canvas-collapsible": true,
                 role: "region", "aria-label": "Video Studio",
+                // Guided Tutorials (../tutorials/videos.yaml) points at these.
+                "data-guide": "video_studio.bar",
             });
             const pill = el("div", "vs-bar", { role: "toolbar", "aria-label": "Video Studio" });
             const orb = el("span", "vs-orb", { "aria-hidden": "true" });
             orb.appendChild(icon("video"));
             this.presetButton = el("button", "vs-preset", { type: "button", "aria-haspopup": "menu",
-                                                            "data-role": "preset", title: "Choose a preset" });
+                                                            "data-role": "preset", title: "Choose a preset",
+                                                            "data-guide": "video_studio.preset" });
             this.presetIcon = icon("rotate");
             this.presetLabel = el("span", "vs-preset-label", { text: "Video" });
             this.presetButton.append(this.presetIcon, this.presetLabel, icon("chevron-down"));
             this.startButton = iconButton("start", "backward-step", "Start", "Home");
             this.playButton = iconButton("play", "play", "Play", "Space");
+            this.playButton.setAttribute("data-guide", "video_studio.play");
             this.loopButton = iconButton("loop", "repeat", "Repeat playback", "L");
             this.loopButton.setAttribute("aria-pressed", "true");
             this.timeLabel = el("span", "vs-time", { "aria-live": "off", text: "0:00.0 / 0:00.0" });
             this.exportButton = el("button", "vs-button vs-primary vs-export", {
-                type: "button", "data-role": "export", title: "Export (E)" });
+                type: "button", "data-role": "export", title: "Export (E)", "data-guide": "video_studio.export" });
             this.exportButton.append(icon("download"), el("span", null, { text: "Export…" }));
             this.moreButton = iconButton("more", "ellipsis", "More");
             this.moreButton.setAttribute("aria-haspopup", "menu");
+            this.moreButton.setAttribute("data-guide", "video_studio.more");
             this.foldButton = iconButton("fold", "chevron-up", "Hide settings");
             this.closeButton = iconButton("close", "xmark", "Close Video Studio");
             pill.append(orb, this.presetButton, el("span", "vs-sep", { "aria-hidden": "true" }),
@@ -124,7 +129,7 @@
                         this.moreButton, this.foldButton, this.closeButton);
 
             const strip = el("div", "vs-strip");
-            this.fields = el("div", "vs-fields");
+            this.fields = el("div", "vs-fields", { "data-guide": "video_studio.settings" });
             this.scrub = el("div", "vs-scrub", { role: "slider", tabindex: "0", "aria-label": "Position",
                                                 "aria-valuemin": "0", "aria-valuemax": "0",
                                                 "aria-valuenow": "0", "aria-valuetext": "0.0 s" });

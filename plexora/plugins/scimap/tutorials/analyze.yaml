@@ -1,0 +1,68 @@
+# A pointer to the Analyze notebook (Help > Guided Tutorials). The notebook is a page of its own with its
+# own guided analyses (../guides/, the Guide button in its header), so this only shows the way in.
+# Points at core's nav.file anchor; no anchors or events of its own.
+id: scimap.analyze
+title: Analyze cells across samples
+summary: >-
+  Where the Analyze notebook is, and how its own guided analyses take you through quality, cell
+  types, neighbourhoods and comparisons between groups.
+level: feature
+version: 1
+minutes: 2
+icon: chart-simple
+order: 60
+page: viewer
+listed_when: {plugin: scimap}
+requires: {data: {table: true}}
+questions:
+  - How do I analyze my cell table?
+  - How do I cluster cells?
+  - How do I compare groups of samples?
+  - Where is SCIMAP?
+  - How do I find cell neighbourhoods?
+related: [core.samples]
+stages:
+  - id: open
+    title: The Analyze notebook
+    steps:
+      - id: where
+        title: Open the notebook
+        target: {anchor: nav.file}
+        reveal: ["menu:file"]
+        text:
+          why: >-
+            Questions about cells rather than pixels -- which cell types are present, where they
+            sit, how groups of samples differ -- are answered in the Analyze notebook, from the
+            project's cell table, by SCIMAP Pro.
+          how: >-
+            **File > Analyze…** opens the notebook for this project, as does **Tools > Analyze**
+            ({mod}{shift}A).
+          look: >-
+            Each step of a notebook runs one analysis and draws its result underneath. A step's
+            cell labels can be shown back on this image.
+        variants:
+          - when: {backend: website}
+            text:
+              how: >-
+                **File > Analyze…** leads to the notebook, which runs in the Plexora desktop app
+                only. On the website its page says so and runs nothing.
+      - id: guide
+        title: Its own guided analysis
+        text:
+          why: >-
+            The notebook has walkthroughs of its own, written for analysis rather than for
+            controls: each sets up the steps for one question and explains how to read each result.
+          how: >-
+            Press **Guide** in the notebook's header and choose one: a first analysis of the image,
+            cell types from gates or by clustering, where the cell types are, or comparing groups of
+            samples.
+          look: >-
+            Comparisons between groups need several samples per group: with one sample, results
+            describe that sample and cannot be generalised.
+        variants:
+          - when: {backend: website}
+            text:
+              how: >-
+                In the desktop app, press **Guide** in the notebook's header and choose one: a first
+                analysis of the image, cell types from gates or by clustering, where the cell types
+                are, or comparing groups of samples.

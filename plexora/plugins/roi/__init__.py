@@ -20,6 +20,8 @@ plugin is activated, and building the Blueprint (which pulls in the geometry and
 adapter code) is left to the factory.
 """
 
+from pathlib import Path
+
 from plexora.api.plugin import Plugin, Requires
 
 VERSION = "20261114_audit_leads2"
@@ -118,4 +120,6 @@ PLUGIN = Plugin(
     owns_cell_layer=False,
     # What an external agent may ask of this plugin -- see capabilities.py.
     capabilities_factory=_capabilities,
+    # Guided Tutorials (docs/internal/TUTORIALS.md): roi.regions.
+    tutorials=(str(Path(__file__).parent / "tutorials"),),
 )

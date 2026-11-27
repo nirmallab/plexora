@@ -65,7 +65,7 @@
        is nobody to call preventDefault -- and an Enter in that window submits
        natively and NAVIGATES THE PAGE, taking the panel and anything unsaved
        with it. No form, no default action to suppress. #}
-    <div class="roi-category-add">
+    <div class="roi-category-add" data-guide="roi.category-add">
         <span class="fas fa-plus roi-category-add-icon" aria-hidden="true"></span>
         <input id="roi_category_name" class="plx-panel-field roi-category-add-input" type="text"
                autocomplete="off" spellcheck="false" maxlength="200"
@@ -78,7 +78,8 @@
     {# Categories with their regions nested under them, built by roiTree.js.
        A project starts with none: the names are the user's to choose, so the
        panel asks rather than shipping an "Uncategorized" nobody picked. #}
-    <div id="roi_category_list" class="roi-tree" role="tree" aria-label="ROI categories"></div>
+    <div id="roi_category_list" class="roi-tree" role="tree" aria-label="ROI categories"
+         data-guide="roi.categories"></div>
 
     {# The name field is a step in the save, not part of the resting panel: the
        first click on Save opens it with the name already filled in, and the
@@ -111,7 +112,7 @@
        end of the row, explained under the ? in the card's header. A hairline
        above, as Cell Explorer's way out sits under its list: what the panel
        holds, then what leaves it. #}
-    <div id="roi_actions" class="roi-actions">
+    <div id="roi_actions" class="roi-actions" data-guide="roi.actions">
         <button id="roi_import_button" class="roi-action roi-action-labelled" type="button"
                 title="Import ROIs from a GeoJSON file">
             <span class="fas fa-file-import"></span><span class="roi-action-text">Import</span>
@@ -139,7 +140,7 @@
         </button>
         {% endif %}
         <button id="roi_map_to_cells" class="roi-action roi-action-icon" type="button" hidden
-                aria-label="Map to cells"
+                data-guide="roi.map" aria-label="Map to cells"
                 title="Map to cells -- write the ROI each cell falls in onto the cell table">
             <span class="fas fa-table-cells"></span>
         </button>
@@ -161,7 +162,7 @@
        when there is nothing to step to. The chord is printed by core's
        shortcut service, so it reads ⌘Z on a Mac and Ctrl+Z elsewhere
        (renderFooter). #}
-    <footer id="roi_footer" class="plx-panel-footer" aria-label="Undo and redo">
+    <footer id="roi_footer" class="plx-panel-footer" aria-label="Undo and redo" data-guide="roi.history">
         <button id="roi_undo" type="button" class="plx-panel-shortcut" data-history="undo"
                 title="Undo" disabled><kbd class="plx-kbd" data-chord="Mod+Z">⌘Z</kbd> Undo</button>
         <button id="roi_redo" type="button" class="plx-panel-shortcut" data-history="redo"

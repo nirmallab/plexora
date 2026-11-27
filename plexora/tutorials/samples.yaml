@@ -1,0 +1,70 @@
+id: core.samples
+title: Projects, samples and datasets
+summary: >-
+  The Samples page: every project, datasets of samples, moving projects between computers, and where
+  everything is kept.
+level: feature
+version: 1
+minutes: 4
+icon: folder-open
+order: 15
+page: samples
+questions:
+  - How do I switch projects?
+  - How do I make a dataset?
+  - Where are my projects saved?
+  - How do I share a project?
+  - How do I move a project to another computer?
+related: [core.import, core.remote-data]
+docs: [{label: Projects, path: features/projects}, {label: Share a project, path: features/share-a-project}]
+stages:
+  - id: list
+    title: Every project
+    steps:
+      - id: cards
+        title: One card per sample
+        target: {anchor: samples.card}
+        text:
+          why: Each image you open becomes a project, with its mask, table, regions, gates and figures.
+          how: Open one with a click. Select several to move them into a dataset or export them.
+      - id: dataset
+        title: Datasets
+        target: {anchor: samples.dataset}
+        text:
+          why: >-
+            A dataset groups the samples of one study, so tools can work across them: the same gate
+            applied to every sample, cell counts compared between samples.
+          how: >-
+            **New Dataset** makes one from a folder of images. In the viewer, **B** and **N** step to
+            the previous and next sample of the dataset.
+          look: >-
+            Comparisons between groups need several samples per group: the sample, not the cell, is
+            what is replicated.
+  - id: move
+    title: Moving projects
+    steps:
+      - id: bundle
+        title: Import a project
+        when: {not: {backend: website}}
+        target: {anchor: samples.bundle}
+        text:
+          how: >-
+            A `.plexora` file packs a project, with its regions, gates and figures, to move it or send
+            it. **File > Export Project** makes one; this button opens one.
+          look: >-
+            Images travel by reference unless the sender included them: a colleague needs the
+            images too, or a shared drive both of you can reach.
+      - id: where
+        title: Where it is kept
+        target: {anchor: nav.settings}
+        reveal: ["menu:file"]
+        text:
+          how: >-
+            Every change saves as you go. **Settings > Data** shows the folder that holds your
+            projects; back it up like any other research data.
+        variants:
+          - when: {backend: website}
+            text:
+              how: >-
+                Projects are kept in this browser, or in a folder you chose (**Settings > Data**).
+                Clearing the browser's site data clears what is kept in the browser.

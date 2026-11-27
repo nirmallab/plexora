@@ -258,6 +258,8 @@ class VisiumHdSidebarController {
             // That a gene was added, never which (optional telemetry).
             window.PlexoraTelemetry?.feature("hd.gene.add", "visium_hd");
             this.changed("list");
+            // For a Guided Tutorial step (plugins/visium_hd/tutorials); never which gene.
+            VisiumHdSidebarController.announce("plexora:visium-hd-gene-added", {});
         }
         this.select?.setValue?.("");
     }
@@ -755,7 +757,12 @@ class VisiumHdSidebarController {
             this.forgetLayer();
             return;
         }
-        if (record.visible !== this.layer.visible) this.layer.setVisible(record.visible);
+        if (record.visible !== this.layer.visible) {
+            this.layer.setVisible(record.visible);
+            // The card's eye, for a Guided Tutorial step.
+            VisiumHdSidebarController.announce("plexora:visium-hd-visibility",
+                { visible: Boolean(record.visible) });
+        }
         if (Number.isFinite(record.opacity) && record.opacity !== this.layer.state.opacity) {
             this.layer.setOpacity(record.opacity);
             this.opacity?.set(Math.round(this.layer.state.opacity * 100), { silent: true });
@@ -826,6 +833,13 @@ class VisiumHdSidebarController {
         if (value >= 10) return Math.round(value).toLocaleString();
         return value.toFixed(1);
     }
+
+    /** A window event a Guided Tutorial step can wait for. */
+    static announce(name, detail) {
+        if (typeof window === "undefined" || typeof window.dispatchEvent !== "function"
+                || typeof CustomEvent !== "function") return;
+        window.dispatchEvent(new CustomEvent(name, { detail }));
+    }
 }
 
 if (typeof window !== "undefined") {
@@ -841,4 +855,26 @@ if (typeof window !== "undefined") {
 }
 if (typeof globalThis !== "undefined") {
     globalThis.VisiumHdSidebarController = VisiumHdSidebarController;
+}
+
+/**
+ * Guided Tutorials (docs/internal/TUTORIALS.md, plugins/visium_hd/tutorials):
+ * the layer's card and its eye are core's (views/layerManager.js), so they are
+ * found from this panel's body, which core moved into the card; and
+ * `visium_hd.card` opens that card if it is folded. The panel's own controls
+ * carry `data-guide` in panel.html.
+ */
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+    const card = () => document.getElementById("vhd_body")?.closest?.("[data-layer-card]") || null;
+    const anchors = {
+        "visium_hd.card": () => card(),
+        "visium_hd.eye": () => card()?.querySelector(".layer-card-eye") || null,
+    };
+    (window.PlexoraGuideReady = window.PlexoraGuideReady || []).push((guide) => guide.anchors("*", anchors));
+    const reveals = () => window.PlexoraTutorials?.reveal("visium_hd.card", () => {
+        const id = card()?.getAttribute("data-layer-card");
+        if (id) window.PlexoraLayerManager?.setCollapsed?.(id, false);
+    });
+    if (window.PlexoraTutorials) reveals();
+    else document.addEventListener?.("DOMContentLoaded", reveals, { once: true });
 }

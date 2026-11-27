@@ -1,0 +1,200 @@
+# The ROI tool's walkthrough (offered on the tool's first open, and from Help > Guided Tutorials).
+# Targets: data-guide in templates/roi/panel.html; anchors and the roi.any fact at the foot of
+# static/roiSidebarController.js; events from RoiStore (static/roiState.js, announce / select).
+id: roi.regions
+title: Draw regions of interest
+summary: >-
+  Mark areas of the tissue -- tumour, stroma, a fold to leave out -- as regions in categories, keep
+  them tidy in the region list, and see what they are used for afterwards.
+level: feature
+version: 1
+minutes: 7
+icon: draw-polygon
+order: 30
+tool: roi
+page: viewer
+requires: {project: true}
+questions:
+  - How do I draw a region?
+  - How do I annotate the tissue?
+  - How do I mark tumour and stroma?
+  - How do I use magic select?
+  - How do I lock a region?
+  - Which cells are in my region?
+related: [cell_explorer.explore]
+docs: [{label: Regions of interest, path: plugins/roi}]
+stages:
+  - id: categories
+    title: Categories
+    summary: What kind of area each region is.
+    steps:
+      - id: category
+        title: Make a category
+        target: {guide: roi.category-add}
+        reveal: ["tool:roi"]
+        prefer: right
+        writes: true
+        text:
+          why: >-
+            Every region belongs to a category, such as Tumour, Stroma, Necrosis or Artefact. The
+            category is what later work groups by: which compartment a cell is in, or which area is
+            left out of quality control.
+          how: >-
+            Type a name in **Add new category** and press **Enter**. A new project starts with one
+            called Undefined; you can rename it or add your own.
+          look: >-
+            The category appears in the list below, highlighted: new regions are drawn into it and
+            named after it (Tumour 1, Tumour 2).
+          more: >-
+            Settle the categories before drawing many regions, and draw each one by the same rule on
+            every sample, so that what is called tumour on one image is called tumour on the next.
+        complete: {event: "plexora:roi-category-created"}
+      - id: pick
+        title: Choose what to draw into
+        target: {guide: roi.categories}
+        prefer: right
+        text:
+          how: >-
+            The highlighted category is the one new regions go into. Click another category's row to
+            draw into that one instead. Its colour dot recolours it, and its eye hides every region in
+            it.
+
+  - id: draw
+    title: Draw
+    steps:
+      - id: tools
+        title: The drawing tools
+        target: {anchor: roi.tools}
+        prefer: below
+        text:
+          why: The tools sit over the image, where the drawing happens, while this card is open.
+          how: >-
+            **Select** (V) picks and edits regions. **Polygon** (P) places a point per click,
+            **Freehand** (F) follows a press and drag, **Rectangle** (R) drags a box, and **Magic
+            select** (E) outlines what you click.
+      - id: draw
+        title: Draw a region
+        target: {anchor: viewer.canvas}
+        prefer: right
+        writes: true
+        text:
+          how: >-
+            Press **R** and drag a box over the tissue, or press **P** and click round an area, then
+            press **Enter** or double-click to close it. Hold **Space** and drag to pan while you
+            draw.
+          look: >-
+            The region appears in its category's colour and in the list on the card. It is saved
+            with the project as you go.
+          more: >-
+            **Backspace** removes a polygon's last point and **Esc** cancels the shape. Regions are
+            stored in the image's own pixels, so they stay in place at every zoom.
+          done: This project has a region to work with.
+        complete: {fact: roi.any}
+      - id: magic
+        title: Magic select
+        target: {anchor: roi.magic}
+        prefer: below
+        text:
+          why: Following a ragged edge by hand is slow and uneven from one region to the next.
+          how: >-
+            Press **E** (or the wand) and click a structure on the image: Plexora outlines it. The
+            options that open beside the wand set how you point at it: **Add**, **Remove**, **Box**
+            (drag round a large object) and **Scribble** (draw over a long or patchy one).
+          look: >-
+            Check the outline against the tissue before you keep it. It follows what stands out in
+            the view and channels on screen, which is not always where the biological boundary is.
+            **Esc** finishes the outline.
+          more: >-
+            Magic select sets itself up the first time you use it, with a short one-time download;
+            a click made meanwhile is run when it is ready. To refine a region later, select it and
+            click inside it with the wand.
+
+  - id: list
+    title: Your regions
+    summary: Select, hide, lock and undo.
+    steps:
+      - id: select
+        title: Select a region
+        target: {anchor: roi.region}
+        prefer: right
+        text:
+          how: >-
+            Click a region's row to select it; it is picked out on the image. Double-click its name,
+            or press **F2**, to rename it.
+          look: >-
+            With **Select** (V) you can also click a region on the image, drag it to move it, or drag
+            a handle to reshape it. **Backspace** deletes the selected region.
+        complete: {event: "plexora:roi-selected"}
+      - id: eye
+        title: Hide and show it
+        target: {anchor: roi.region-eye}
+        prefer: right
+        writes: true
+        text:
+          how: Press the eye at the end of the row to hide the region, then again to show it.
+          look: >-
+            Hiding is for seeing the tissue underneath. A hidden region still exists: it is still
+            mapped to cells and still used by anything that reads the regions.
+        complete: {event: "plexora:roi-visibility"}
+      - id: lock
+        title: Lock it
+        target: {anchor: roi.region-more, opens: below}
+        prefer: right
+        writes: true
+        text:
+          why: A finished outline is easy to nudge by accident while panning or drawing the next one.
+          how: >-
+            Open the region's **⋯** menu and choose **Lock**. A category's **⋯** menu locks every
+            region in it.
+          look: >-
+            A padlock shows on the row. A locked region cannot be moved, reshaped or deleted; it can
+            still be renamed or moved to another category. Unlock it from the same menu.
+        complete: {event: "plexora:roi-locked"}
+      - id: undo
+        title: Undo and redo
+        target: {guide: roi.history}
+        prefer: right
+        text:
+          how: >-
+            **Undo** ({mod}Z) takes back the last change -- a region drawn, moved, locked or deleted,
+            a category added -- and **Redo** puts it back. Add Shift to the key to redo.
+        complete: {on: click}
+
+  - id: use
+    title: What regions are for
+    steps:
+      - id: elsewhere
+        title: Using regions
+        target: {guide: roi.actions}
+        prefer: right
+        text:
+          why: >-
+            A region is a statement about the tissue: this area is tumour, this one is a fold to leave
+            out. What it will be used for decides how carefully to draw it.
+          how: >-
+            Regions are kept with this sample as you work. **Export** downloads them as a GeoJSON
+            file, which QuPath and most image tools read; **Import** reads one back.
+          look: >-
+            Elsewhere in Plexora, Cell Explorer's **Overlay ROI** breaks the cells in a region down
+            by any column, quality control keeps the areas it leaves out as regions of its own, and
+            Figure Builder draws regions on a figure.
+          more: >-
+            For an AnnData or SpatialData project, **Save** also writes the regions into your file:
+            the first press shows the name and where it will land, the second writes.
+      - id: map
+        title: Label the cells
+        when: {data: {table: true}}
+        target: {guide: roi.map}
+        prefer: right
+        text:
+          why: >-
+            To use regions in analysis -- cells per compartment, or tumour against stroma -- each cell
+            needs to say which region it is in.
+          how: >-
+            **Map to cells** (the grid button) writes two columns onto the cell table: the category
+            (Tumour) and the region (Tumour 1). It first shows how many cells fall in a region and
+            which file and columns it will write, and asks before replacing columns already there.
+          look: >-
+            Cells outside every region are left blank, and a cell in overlapping regions gets both
+            names. Counts from one sample describe that sample; comparing compartments between
+            conditions needs several samples in each.

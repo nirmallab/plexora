@@ -3753,8 +3753,47 @@
         if (state && typeof state.compress === "boolean") box.checked = state.compress;
     };
 
+    // Guided Tutorials: the switch for automatic offers, the browser, and a
+    // reset of every tutorial's progress (services/tutorials.js does the work).
+    function TutorialsSection() {}
+
+    TutorialsSection.prototype.start = function () {
+        const box = el("settings_tutorials_auto");
+        const meta = el("settings_tutorials_meta");
+        const api = () => window.PlexoraTutorials;
+        if (box) {
+            box.checked = (window.flaskVariables?.tutorials?.auto) !== false;
+            box.addEventListener("change", async () => {
+                box.disabled = true;
+                try {
+                    await api()?.setAuto(box.checked);
+                } catch (error) {
+                    box.checked = !box.checked;
+                }
+                box.disabled = false;
+            });
+        }
+        el("settings_tutorials_browse")?.addEventListener("click", () => api()?.browse());
+        el("settings_tutorials_reset")?.addEventListener("click", async () => {
+            const ok = await window.PlexoraConfirm?.ask?.({
+                title: "Reset tutorial progress?",
+                body: "Every tutorial reads as new again, and each tool offers its tutorial once more. "
+                    + "Your projects are not touched.",
+                confirm: "Reset",
+            });
+            if (!ok) return;
+            try {
+                await api()?.reset();
+                text(meta, "Tutorial progress was reset.");
+            } catch (error) {
+                text(meta, "The progress could not be reset.");
+            }
+        });
+    };
+
     PlexoraPage.register(() => {
         const unwireRail = wireRail();
+        if (el("settings_panel_tutorials")) new TutorialsSection().start();
         if (el("settings_panel_advanced")) new AdvancedSection().start();
         if (el("settings_pyramids")) new PyramidsSection().start();
         if (!el("settings_panel_data")) return unwireRail || null;

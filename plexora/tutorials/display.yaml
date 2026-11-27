@@ -1,0 +1,93 @@
+id: core.layers-display
+title: Display channels well
+summary: >-
+  The histogram behind the contrast bar, automatic contrast, log brightness, layer opacity, more
+  channels at once, and rotating the image.
+level: feature
+version: 1
+minutes: 5
+icon: sliders
+order: 10
+page: viewer
+requires: {project: true}
+questions:
+  - How do I adjust the contrast of a marker?
+  - How do I change the brightness of a channel?
+  - Why does my marker look saturated?
+  - How do I see the intensity histogram?
+  - How do I rotate or flip the image?
+  - How do I show more channels?
+related: [core.getting-started, gating.thresholding, figure_builder.figures]
+docs: [{label: Channels, path: features/channels}, {label: Layers, path: features/layers}]
+stages:
+  - id: histogram
+    title: Read the histogram
+    steps:
+      - id: open
+        title: Open the histogram
+        target: {anchor: channels.histogram}
+        reveal: [sidebar, "layer:__image__"]
+        prefer: right
+        text:
+          why: >-
+            The histogram counts pixels at each intensity. It shows where the background ends and
+            the stained signal begins, which the image alone can hide.
+          how: Press the bars icon on the contrast bar.
+          look: >-
+            Most tissue pixels are background: a tall peak at the low end. Real staining is the long
+            tail to the right. Set the low handle just past the background peak.
+        complete: {on: click}
+      - id: auto
+        title: Automatic contrast
+        target: {anchor: channels.auto}
+        prefer: right
+        text:
+          why: >-
+            Automatic contrast picks a window from the channel's own intensities, a good start for a
+            marker you have not seen yet.
+          how: Press the wand on a channel's row.
+          look: >-
+            Check it on the tissue: on a sparse marker it can stretch faint background into what
+            looks like signal. Contrast never changes the data or any measurement.
+        complete: {on: click}
+      - id: log
+        title: Log brightness
+        target: {anchor: layers.menu, opens: below}
+        prefer: right
+        text:
+          why: >-
+            Fluorescence spans a wide range: a linear scale that shows bright cells clearly can leave
+            dim ones black. Log brightness lifts the dim end without saturating the bright one.
+          how: >-
+            The **...** menu on the Image card has **Log brightness**, for one channel or every
+            channel. It changes the display only.
+
+  - id: layout
+    title: The image layer
+    steps:
+      - id: more
+        title: More channels at once
+        target: {anchor: channels.add}
+        prefer: right
+        text:
+          how: >-
+            Add a row to show another marker at the same time. Up to three or four colours read
+            clearly together; more make mixed colours hard to tell apart.
+      - id: opacity
+        title: Opacity
+        target: {anchor: layers.opacity}
+        prefer: right
+        text:
+          how: >-
+            Fade the whole image to see a mask, regions or another layer more clearly over it.
+      - id: rotate
+        title: Rotate or flip
+        target: {anchor: nav.view}
+        reveal: ["menu:view"]
+        text:
+          why: >-
+            A section scanned upside down, or a serial section to compare, reads better turned the
+            way you are used to.
+          how: >-
+            **View > Rotate & Flip** turns the display. Coordinates in the cell table are not changed,
+            so measurements stay comparable.

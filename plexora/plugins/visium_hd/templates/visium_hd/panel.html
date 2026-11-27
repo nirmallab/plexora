@@ -39,7 +39,7 @@
            kind of choice. #}
         <div class="vhd-block is-first">
             <div class="cell-mode-control" id="vhd_mode_control"
-                 role="radiogroup" aria-label="Colour the squares by">
+                 role="radiogroup" aria-label="Colour the squares by" data-guide="visium_hd.mode">
                 <div class="cell-mode-options">
                     <button type="button" class="cell-mode-option"
                             data-vhd-mode="composite" role="radio" aria-checked="false"
@@ -61,7 +61,7 @@
         {# Three rungs, labelled from the store's own grid (the manifest's
            `bin_um`), so a store on another grid is not labelled 2/8/16. The
            buttons are built in visiumHdSidebarController.js `paintBins`. #}
-        <div class="vhd-row" id="vhd_bin_row">
+        <div class="vhd-row" id="vhd_bin_row" data-guide="visium_hd.bins">
             <span class="vhd-row-label" id="vhd_bin_label">Bin size</span>
             <div class="cell-mode-control is-compact" id="vhd_bin_control"
                  role="radiogroup" aria-labelledby="vhd_bin_label">
@@ -142,7 +142,7 @@
                the box clears for the next one. Only the best fifty matches
                are ever rendered -- the vocabulary is eighteen thousand. The
                button is the LIST's menu: gene groups, colours, clearing. #}
-            <div class="vhd-search-row">
+            <div class="vhd-search-row" data-guide="visium_hd.genes">
                 <div id="vhd_gene_select" class="vhd-gene-select"></div>
                 <button id="vhd_list_menu" class="icon-button" type="button"
                         title="Gene groups, colours and clearing"

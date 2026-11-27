@@ -391,6 +391,8 @@ class TranscriptsSidebarController {
             window.PlexoraTelemetry?.feature("gene.add", "transcripts");
             this.paintTree();
             this.save();
+            // For a Guided Tutorial step (plugins/transcripts/tutorials); never which gene.
+            TranscriptsSidebarController.announce("plexora:transcripts-gene-added", {});
         }
         this.select?.setValue?.("");
     }
@@ -943,6 +945,9 @@ class TranscriptsSidebarController {
         }
         if (record.visible !== this.layer.visible) {
             this.layer.setVisible(record.visible);
+            // The card's eye, for a Guided Tutorial step.
+            TranscriptsSidebarController.announce("plexora:transcripts-visibility",
+                { visible: Boolean(record.visible) });
         }
         if (Number.isFinite(record.opacity)
                 && record.opacity !== this.layer.state.opacity) {
@@ -989,6 +994,13 @@ class TranscriptsSidebarController {
         this.layer?.destroy();
         this.layer = null;
     }
+
+    /** A window event a Guided Tutorial step can wait for. */
+    static announce(name, detail) {
+        if (typeof window === "undefined" || typeof window.dispatchEvent !== "function"
+                || typeof CustomEvent !== "function") return;
+        window.dispatchEvent(new CustomEvent(name, { detail }));
+    }
 }
 
 if (typeof window !== "undefined") {
@@ -1004,4 +1016,26 @@ if (typeof window !== "undefined") {
 }
 if (typeof globalThis !== "undefined") {
     globalThis.TranscriptsSidebarController = TranscriptsSidebarController;
+}
+
+/**
+ * Guided Tutorials (docs/internal/TUTORIALS.md, plugins/transcripts/tutorials):
+ * the layer's card and its eye are core's (views/layerManager.js), so they are
+ * found from this panel's body, which core moved into the card; and
+ * `transcripts.card` opens that card if it is folded. The panel's own controls
+ * carry `data-guide` in panel.html.
+ */
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+    const card = () => document.getElementById("transcripts_body")?.closest?.("[data-layer-card]") || null;
+    const anchors = {
+        "transcripts.card": () => card(),
+        "transcripts.eye": () => card()?.querySelector(".layer-card-eye") || null,
+    };
+    (window.PlexoraGuideReady = window.PlexoraGuideReady || []).push((guide) => guide.anchors("*", anchors));
+    const reveals = () => window.PlexoraTutorials?.reveal("transcripts.card", () => {
+        const id = card()?.getAttribute("data-layer-card");
+        if (id) window.PlexoraLayerManager?.setCollapsed?.(id, false);
+    });
+    if (window.PlexoraTutorials) reveals();
+    else document.addEventListener?.("DOMContentLoaded", reveals, { once: true });
 }

@@ -102,6 +102,8 @@
                 selected = existing.keyframes.length;
             }
             render();
+            // For Guided Tutorials (../tutorials/videos.yaml).
+            global.dispatchEvent?.(new CustomEvent("plexora:video-studio-keyframe-added", { detail: { from: "path" } }));
         }
 
         async function updateKey() {
@@ -223,7 +225,8 @@
                 list.appendChild(button);
             });
             const add = el("button", "vs-chip is-set", { type: "button", text: "+ Add position",
-                                                        title: "Add the view on screen as the next position (K)" });
+                                                        title: "Add the view on screen as the next position (K)",
+                                                        "data-guide": "video_studio.add-position" });
             add.addEventListener("click", addKey);
             const focus = el("button", "vs-chip", { type: "button", text: "Focus on…", "aria-haspopup": "menu",
                                                    title: "Frame a region, then add it as a position" });

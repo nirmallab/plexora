@@ -4,6 +4,7 @@
     GET  /tutorials/<id>?ds=<project>        one tutorial resolved for this page, its progress and state
     PUT  /tutorials        {ops: [...]}       progress (settings.json), merged under the settings lock
     GET  /tutorials/find?q=...&ds=<project>  tutorials and steps that answer a question (Plexora AI)
+    /samples/v1/...                          the sample project a tutorial can open (below)
 
 `ds` is the project the page has open, or absent on the home page; it is what lets a tutorial drop the
 mask stage on a project with no mask, or say what is missing.
@@ -52,3 +53,36 @@ def tutorials_save():
     except tutorials.InvalidOps as exc:
         return jsonify(success=False, error=str(exc)), 400
     return jsonify(success=True, progress=progress)
+
+
+# -- sample projects (plexora/samples.py) -----------------------------------------------------------------------
+#
+#     GET  /samples/v1/status                        every sample, whether it is here, the running job
+#     POST /samples/v1/install  {sample, fresh?}      download, check and import one (a job; poll status)
+#     POST /samples/v1/install/cancel
+
+
+@app.route('/samples/v1/status', methods=['GET'])
+def samples_status():
+    from plexora import samples
+
+    return jsonify(samples.describe())
+
+
+@app.route('/samples/v1/install', methods=['POST'])
+def samples_install():
+    from plexora import samples
+
+    payload = request.get_json(silent=True) or {}
+    try:
+        job = samples.install(str(payload.get("sample") or ""), fresh=bool(payload.get("fresh")))
+    except samples.UnknownSample:
+        return jsonify(success=False, error="no such sample"), 404
+    return jsonify(success=True, job=job)
+
+
+@app.route('/samples/v1/install/cancel', methods=['POST'])
+def samples_cancel():
+    from plexora import samples
+
+    return jsonify(success=True, job=samples.cancel())

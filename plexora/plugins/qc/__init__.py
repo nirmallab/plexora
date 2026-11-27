@@ -18,6 +18,8 @@ Two halves with one store:
 Kept import-light, like every descriptor module.
 """
 
+from pathlib import Path
+
 from plexora.api.plugin import Plugin, Requires
 
 VERSION = "20261124_parallel_looks"
@@ -99,4 +101,6 @@ PLUGIN = Plugin(
     # QC's status and category per cell, for Cell Explorer and explain_cell
     # to read without a source write: plexora/agent/cell_exclusions.py.
     cell_annotations_factory=_cell_annotations,
+    # Guided Tutorials: running the checks and reviewing what they found.
+    tutorials=(str(Path(__file__).parent / "tutorials"),),
 )

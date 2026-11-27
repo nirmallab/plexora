@@ -44,6 +44,17 @@ const GATE_AI_SPARK = '<svg class="gate-ai-spark" viewBox="0 0 24 24" aria-hidde
     + '4.6-.5 7.5-3.4 8-8z"/><path fill="currentColor" d="M19 1.5c.2 1.7 1.1 2.6 2.8 2.8-1.7.2-2.6 '
     + '1.1-2.8 2.8-.2-1.7-1.1-2.6-2.8-2.8 1.7-.2 2.6-1.1 2.8-2.8z"/></svg>';
 
+/**
+ * What the person just did in this panel, said on window for whoever listens
+ * (a Guided Tutorial's step waits on these: plugins/gating/tutorials/). Only
+ * the person's own acts: a pick or a step of the marker, a gate let go of,
+ * Auto. An agent moving the panel, a restore or a reload says nothing.
+ */
+function gatingAnnounce(name, detail = {}) {
+    if (typeof CustomEvent !== "function") return;
+    window.dispatchEvent?.(new CustomEvent(`plexora:gating-${name}`, { detail }));
+}
+
 class GatingSidebarController {
     constructor(ctx) {
         this.ctx = ctx;
@@ -415,6 +426,7 @@ class GatingSidebarController {
         // this and undo it.
         window.clearTimeout(this.gateMarkerChangeTimer);
         this.setGateMarker(next);
+        gatingAnnounce("marker-changed", { marker: next, how: "step" });
         return true;
     }
 
@@ -703,6 +715,7 @@ class GatingSidebarController {
                     window.clearTimeout(this.gateMarkerChangeTimer);
                     this.gateMarkerChangeTimer = window.setTimeout(() => {
                         this.setGateMarker(name);
+                        gatingAnnounce("marker-changed", { marker: name, how: "pick" });
                     }, 0);
                 },
             });
@@ -973,6 +986,7 @@ class GatingSidebarController {
         if (eventName === CSVGatingList.events.SELECTION_CHANGED) {
             this.sizeGateFields(this.getGateRange(this.gateMarker), normalized);
             this.scheduleSaveGating();
+            if (!quiet) gatingAnnounce("gate-changed", { marker: this.gateMarker });
         }
     }
 
@@ -1019,6 +1033,7 @@ class GatingSidebarController {
             const now = this.gatingList.gating_channels[fullName] || before;
             if (now[0] !== before[0] || now[1] !== before[1]) {
                 this.preAutoGates.set(fullName, before);
+                gatingAnnounce("auto", { marker: this.gateMarker });
             }
             this.syncAutoButton();
         }
@@ -2373,6 +2388,8 @@ class GateContrastControl {
         // `viewer-caption-line`: moved off the caption, it keeps the
         // caption's ground (viewer.css).
         root.className = "gate-contrast viewer-caption-line";
+        // What a Guided Tutorial points at (plugins/gating/tutorials/).
+        root.dataset.guide = "gating.contrast";
         root.hidden = true;
         // Two lines on the caption's own ground: the marker, then its window
         // with a number at each end. The name alone on its line, so it can be

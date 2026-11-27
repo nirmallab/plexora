@@ -29,6 +29,8 @@ Desktop only: on the website the page renders the desktop-app notice and runs
 nothing (`browser/routes.py` FEATURES["scimap.workspace"]).
 """
 
+from pathlib import Path
+
 from plexora.api.plugin import NavItem, Plugin, Requires
 
 VERSION = "20261127_guide2"
@@ -110,4 +112,6 @@ PLUGIN = Plugin(
     # Explorer colours by it; it never writes the user's table.
     cell_annotations_factory=_annotations,
     owns_cell_layer=False,
+    # Guided Tutorials (Help > Guided Tutorials): tutorials/analyze.yaml.
+    tutorials=(str(Path(__file__).parent / "tutorials"),),
 )

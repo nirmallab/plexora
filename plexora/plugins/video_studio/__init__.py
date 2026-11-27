@@ -33,6 +33,8 @@ licence without it the tool is not on the page and its routes answer 403.
 Kept import-light, like every descriptor module.
 """
 
+from pathlib import Path
+
 from plexora.api.plugin import Plugin, Requires
 
 VERSION = "20261114_audit_leads2"
@@ -110,4 +112,6 @@ PLUGIN = Plugin(
     owns_cell_layer=False,
     launcher=True,
     entitlement="plugin:video_studio",
+    # Guided Tutorials (Help > Guided Tutorials): tutorials/videos.yaml.
+    tutorials=(str(Path(__file__).parent / "tutorials"),),
 )

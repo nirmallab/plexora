@@ -449,6 +449,13 @@
         "channels.add": "#add_channel_button",
         "layers.image": '[data-layer-card="__image__"]',
         "layers.add": "#layer_add_button",
+        "layers.opacity": '[data-layer-card="__image__"] .layer-opacity-trigger',
+        "layers.menu": '[data-layer-card="__image__"] .layer-card-menu',
+        "depth.volume": '#viewer_depth_strip [data-depth-mode="volume"]',
+        "depth.sections": '#viewer_depth_strip [aria-label="Sections"]',
+        "time.frame": '#viewer_timeline [role="slider"]',
+        "ai.launcher": ".plx-ai-launcher",
+        "ai.note": "#plx_ai_context_input",
         "cells.control": "#cell_display_control",
         "cells.outlines": '#cell_display_control [data-cell-mode="outlines"]',
         "cells.add": "#cell_data_cta",
@@ -461,6 +468,9 @@
         "nav.settings": "#nav_settings",
         "export.image": "#nav_export_menu",
         "import.menu": "#sample-import-menu",
+        "import.home": "#sample-import-home",
+        "import.project": "#nav_import_project",
+        "export.project": "#nav_export_project",
         "dataset.nav": ".dataset-nav",
         "depth.strip": "#viewer_depth_strip",
         "time.strip": "#viewer_timeline",
@@ -744,6 +754,7 @@
 
     function pageOffers() {
         try { global.sessionStorage.removeItem(OFFERED_KEY); } catch (error) { /* none */ }
+        if (startAfterSample()) return;
         if (onViewer()) {
             const ds = datasource();
             if (ds) {
@@ -769,6 +780,170 @@
         return { home: () => Boolean(doc().getElementById("quick_view_card")),
                  samples: () => Boolean(doc().getElementById("dataset-create")),
                  settings: () => Boolean(doc().getElementById("settings_rail")) }[host]?.() || false;
+    }
+
+    // -- the sample project ------------------------------------------------------------
+
+    const AFTER_SAMPLE_KEY = "plexora:tutorial-after-sample";
+    let sampleCard = null;
+
+    function sampleInfo() {
+        return fv().sample || null;
+    }
+
+    function onWebsite() {
+        return Boolean(global.PlexoraBackend && global.PlexoraBackend.kind === "browser");
+    }
+
+    function megabytes(n) {
+        return `${Math.max(1, Math.round((Number(n) || 0) / 1e6))} MB`;
+    }
+
+    function closeSampleCard() {
+        if (sampleCard) sampleCard.remove();
+        sampleCard = null;
+    }
+
+    /** A small card with the download's progress and Cancel, bottom right. */
+    function sampleProgress(onCancel) {
+        closeSampleCard();
+        const card = el("section", "plx-guide-card plx-tutorial-end plx-tutorial-sample");
+        card.setAttribute("role", "status");
+        const body = el("div", "plx-guide-body");
+        body.appendChild(el("div", "plx-guide-kicker", "Sample image"));
+        const title = el("h3", "plx-guide-title", "Opening the sample image");
+        const line = el("p", "plx-tutorial-end-text", "Starting…");
+        const bar = el("div", "plx-tutorials-progress");
+        const fill = el("span", "plx-tutorials-progress-fill");
+        bar.appendChild(fill);
+        body.append(title, bar, line);
+        const foot = el("footer", "plx-guide-foot");
+        const stop = el("button", "plx-guide-btn", "Cancel");
+        stop.type = "button";
+        stop.addEventListener("click", () => { onCancel(); closeSampleCard(); });
+        foot.append(el("span", "plx-guide-spacer"), stop);
+        card.append(body, foot);
+        const layer = el("div", "plx-guide-layer plx-tutorial-end-layer");
+        layer.appendChild(card);
+        doc().body.appendChild(layer);
+        sampleCard = layer;
+        global.requestAnimationFrame(() => card.classList.add("is-in"));
+        return {
+            set(done, total, words) {
+                const share = total ? Math.min(1, done / total) : 0;
+                fill.style.width = `${Math.round(share * 100)}%`;
+                line.textContent = words || `${megabytes(done)} of ${megabytes(total)}`;
+            },
+            fail(text) {
+                title.textContent = "The sample could not be opened";
+                line.textContent = text;
+                stop.textContent = "Close";
+            },
+        };
+    }
+
+    function afterSample(then) {
+        try {
+            if (then) global.sessionStorage.setItem(AFTER_SAMPLE_KEY, then);
+        } catch (error) { /* none */ }
+    }
+
+    async function sha256Hex(buffer) {
+        const digest = await global.crypto.subtle.digest("SHA-256", buffer);
+        return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    /** The website: the page fetches the file itself, checks it, and hands it to the import dialog. */
+    async function openSampleOnWebsite(info, then) {
+        const controller = new AbortController();
+        const ui = sampleProgress(() => controller.abort());
+        try {
+            const response = await global.fetch(info.url, { signal: controller.signal, credentials: "omit" });
+            if (!response.ok || !response.body) throw new Error(`the server answered ${response.status}`);
+            const reader = response.body.getReader();
+            const parts = [];
+            let done = 0;
+            for (;;) {
+                const { done: end, value } = await reader.read();
+                if (end) break;
+                parts.push(value);
+                done += value.byteLength;
+                ui.set(done, info.bytes);
+            }
+            ui.set(done, info.bytes, "Checking the file…");
+            const blob = new Blob(parts, { type: "application/zip" });
+            if (blob.size !== info.bytes || await sha256Hex(await blob.arrayBuffer()) !== info.sha256) {
+                throw new Error("the file did not match its checksum");
+            }
+            closeSampleCard();
+            afterSample(then);
+            const file = new File([blob], info.file || "sample.plexora", { type: "application/zip" });
+            if (global.PlexoraProjectImport) global.PlexoraProjectImport.open({ file });
+        } catch (error) {
+            if (error && error.name === "AbortError") return;
+            ui.fail(error && error.message ? `${error.message}. Nothing was imported.` : "Nothing was imported.");
+        }
+    }
+
+    /** This computer: the server downloads, checks and imports it; the page follows the job. */
+    async function openSampleHere(info, then, fresh) {
+        let stopped = false;
+        const ui = sampleProgress(() => {
+            stopped = true;
+            request("POST", "samples/v1/install/cancel", {}).catch(() => {});
+        });
+        try {
+            let job = (await request("POST", "samples/v1/install", { sample: info.id, fresh: Boolean(fresh) })).job;
+            while (!stopped && job && (job.state === "downloading" || job.state === "importing")) {
+                ui.set(job.done || 0, job.total || info.bytes,
+                       job.state === "importing" ? "Adding it to your projects…" : null);
+                await wait(400);
+                job = (await request("GET", "samples/v1/status")).job;
+            }
+            if (stopped) return;
+            if (!job || job.state !== "done" || !job.project) {
+                ui.fail((job && job.error) || "The download did not finish.");
+                return;
+            }
+            ui.set(1, 1, "Opening…");
+            afterSample(then);
+            if (guide) guide.flush();
+            global.location.href = url(encodeURIComponent(job.project));
+        } catch (error) {
+            ui.fail(error && error.message ? error.message : "The download did not finish.");
+        }
+    }
+
+    const sample = {
+        available: () => Boolean(sampleInfo()),
+        info: sampleInfo,
+        /** Open the sample image, downloading it the first time; `then`: a tutorial to start on it. */
+        open(opts = {}) {
+            const info = sampleInfo();
+            if (!info) return Promise.resolve(false);
+            closeEnd();
+            if (info.project && !opts.fresh) {
+                afterSample(opts.then);
+                if (guide) guide.flush();
+                global.location.href = url(encodeURIComponent(info.project));
+                return Promise.resolve(true);
+            }
+            return onWebsite() ? openSampleOnWebsite(info, opts.then) : openSampleHere(info, opts.then, opts.fresh);
+        },
+    };
+
+    /** A tutorial asked for before the sample was opened starts once its viewer is up. */
+    function startAfterSample() {
+        let then = null;
+        try {
+            then = global.sessionStorage.getItem(AFTER_SAMPLE_KEY);
+            if (then && onViewer()) global.sessionStorage.removeItem(AFTER_SAMPLE_KEY);
+        } catch (error) {
+            then = null;
+        }
+        if (!then || !onViewer()) return false;
+        viewerReady().then(() => global.setTimeout(() => start(then), 600));
+        return true;
     }
 
     // -- entry points ----------------------------------------------------------------
@@ -975,6 +1150,13 @@
         if (help) help.addEventListener("click", () => browse());
         const home = doc().getElementById("home_tutorial_start");
         if (home) home.addEventListener("click", () => start(FIRST_RUN));
+        const homeSample = doc().getElementById("home_tutorial_sample");
+        if (homeSample && sample.available()) {
+            const info = sampleInfo();
+            homeSample.hidden = false;
+            if (!info.project) homeSample.title = `Downloads ${megabytes(info.bytes)} once`;
+            homeSample.addEventListener("click", () => sample.open({ then: FIRST_RUN }));
+        }
         const homeClose = doc().getElementById("home_tutorial_close");
         if (homeClose) {
             homeClose.addEventListener("click", () => {
@@ -1006,6 +1188,10 @@
         },
         entry,
         discover,
+        /** Run a step's `reveal` list: what a plugin page's own host calls from its `reveal`. */
+        runReveal,
+        /** The sample project: `available()`, `info()`, `open({then, fresh})`. */
+        sample,
         /** Ask the facts again now (a plugin whose state just changed). */
         refresh: pushSoon,
         /** Every tutorial-related setting and every record of progress, cleared. */
@@ -1022,6 +1208,8 @@
         },
         session: () => (guide ? guide.session() : null),
         PROVIDER,
+        //: For tests/js/tutorials_probe.mjs.
+        _internal: { mayOffer, computeState, matches, fillAll, keyWords, rebridge, provider },
     };
 
     global.PlexoraTutorials = publicApi;

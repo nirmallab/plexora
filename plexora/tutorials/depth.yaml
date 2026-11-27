@@ -1,0 +1,51 @@
+id: core.depth-3d
+title: Z-stacks and 3-D
+summary: >-
+  Step through planes, look at sections through the stack, and turn the image into a 3-D volume.
+level: feature
+version: 1
+minutes: 4
+icon: cube
+order: 50
+page: viewer
+listed_when: {data: {volume: true}}
+requires: {data: {volume: true}}
+questions:
+  - How do I view a z-stack?
+  - How do I see the image in 3D?
+  - How do I change planes?
+related: [core.layers-display]
+stages:
+  - id: planes
+    title: Planes
+    steps:
+      - id: strip
+        title: Step through the stack
+        target: {anchor: depth.strip}
+        text:
+          why: >-
+            A z-stack is a set of planes at different depths. A cell's marker can be in focus in one
+            plane and absent from the next.
+          how: >-
+            Drag along the strip, or press **[** and **]** for the plane above and below (**Shift**
+            moves ten).
+      - id: sections
+        title: Sections through the stack
+        target: {anchor: depth.sections}
+        text:
+          how: >-
+            **Sections** adds side views through the stack (XZ and YZ) at the point you choose, to
+            see how deep a structure runs.
+        complete: {on: click}
+  - id: volume
+    title: In 3-D
+    steps:
+      - id: toggle
+        title: Turn it into a volume
+        target: {anchor: depth.volume}
+        text:
+          how: Press **3-D** (or **V**). Drag to turn the volume, scroll to zoom.
+          look: >-
+            Brightness in 3-D adds up along the line of sight: a dim marker spread through the depth
+            can look as strong as a bright one in a single plane.
+        complete: {on: click}

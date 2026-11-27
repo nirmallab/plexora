@@ -16,7 +16,7 @@ questions:
   - How do I start?
   - Where do I begin?
 related: [core.layers-display, gating.thresholding, figure_builder.figures]
-docs: [{label: Getting started, path: getting-started}]
+docs: [{label: Your first image, path: getting-started/first-image}, {label: The interface, path: getting-started/interface}]
 stages:
   - id: open
     title: Open an image

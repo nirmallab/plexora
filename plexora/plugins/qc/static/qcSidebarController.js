@@ -58,6 +58,17 @@
  * window or blocked storage must still get a working panel with everything
  * shown and every tool open.
  */
+
+/**
+ * What the person just did in this panel, said on window for whoever listens
+ * (a Guided Tutorial's step waits on these: plugins/qc/tutorials/): a region
+ * drawn, a finding approved, traced, deleted or set aside.
+ */
+function qcAnnounce(name, detail = {}) {
+    if (typeof CustomEvent !== "function") return;
+    window.dispatchEvent?.(new CustomEvent(`plexora:qc-${name}`, { detail }));
+}
+
 class QcSidebarController {
 
     constructor(ctx) {
@@ -450,6 +461,7 @@ class QcSidebarController {
         if (!done) return;
         this.message(`Approved as ${action} and locked`);
         await this.reload();
+        qcAnnounce("finding-reviewed", { how: "approved", action });
     }
 
     async traceRegion(region) {
@@ -465,6 +477,7 @@ class QcSidebarController {
             ? `Traced: keeps ${Math.round(100 * (traced.kept_fraction ?? 1))}% of the outline`
             : `Left as it is: ${skipped ? skipped.why : "nothing to trace"}`);
         await this.reload();
+        if (traced) qcAnnounce("finding-reviewed", { how: "traced" });
     }
 
     async traceAll() {
@@ -556,6 +569,7 @@ class QcSidebarController {
         if (!done) return;
         this.message("Region deleted");
         await this.reload();
+        qcAnnounce("finding-reviewed", { how: "deleted" });
     }
 
     /** `ids` deleted at once (deleteRegions), then the message and reload
@@ -571,6 +585,7 @@ class QcSidebarController {
         this.message(failed ? `Deleted ${removed} region${removed === 1 ? "" : "s"}, `
             + `${failed} could not be removed` : `Deleted ${removed} region${removed === 1 ? "" : "s"}`);
         await this.reload();
+        if (removed) qcAnnounce("finding-reviewed", { how: "deleted" });
     }
 
     /** The regions behind a "region:" cell reason -- delete them and their
@@ -604,6 +619,7 @@ class QcSidebarController {
         if (!done) return null;
         this.message(body.restore ? `Restored: ${words}` : `Stopped flagging: ${words}`);
         await this.reload();
+        if (!body.restore) qcAnnounce("finding-reviewed", { how: "dismissed" });
         return done;
     }
 
@@ -810,6 +826,7 @@ class QcSidebarController {
         this.selectedRegion = done.roi?.id || null;
         this.overlay.selectedId = this.selectedRegion;
         this.redraw();
+        qcAnnounce("region-added", { method: "magic" });
         return done.roi?.id || null;
     }
 
@@ -857,6 +874,7 @@ class QcSidebarController {
         const drawn = (this.regionData.regions || []).find((r) => r.roi_id === done.roi?.id);
         if (drawn && this.show("g:regions", `c:${QcSidebarController.groupOf(drawn)}`,
                                `r:${drawn.roi_id}`)) this.redraw();
+        qcAnnounce("region-added", { method: shape });
     }
 
     /** The bar on the image while a category is in hand, the tool in hand
@@ -2525,3 +2543,34 @@ if (window.Plexora) {
         },
     });
 }
+
+// Guided Tutorials (plugins/qc/tutorials/): the ways in a step can ask for --
+// a check's fold opened, never closed (toggleFold would shut an open one) --
+// and the controls script builds, by name. Script scope and guarded: core's
+// tutorials.js and guide.js may not be on the page.
+(function () {
+    const live = () => window.__plexora?.plugins?.get?.(QcSidebarController.PLUGIN)?.sidebarController || null;
+    const unfold = (key) => () => {
+        const controller = live();
+        if (controller && controller.folds && !controller.folds[key]) controller.toggleFold(key);
+    };
+    const tutorials = window.PlexoraTutorials;
+    if (tutorials && typeof tutorials.reveal === "function") {
+        tutorials.reveal("qc.blur", unfold("blur"));
+        tutorials.reveal("qc.roi", unfold("roi"));
+    }
+    const shown = (node) => Boolean(node && !node.hidden && node.getClientRects().length);
+    // A region's row: the selected one (clicked, or just made with magic select), else the first shown.
+    const regionRow = () => {
+        const rows = Array.from(document.querySelectorAll('#qc_tree .qc-row[data-kind="region"]'))
+            .filter(shown);
+        return rows.find((row) => row.classList.contains("is-selected")) || rows[0] || null;
+    };
+    (window.PlexoraGuideReady = window.PlexoraGuideReady || []).push((guide) => {
+        guide.anchors("*", {
+            "qc.region": () => regionRow(),
+            "qc.region-menu": () => regionRow()?.querySelector(".qc-row-more") || null,
+            "qc.drawbar": "#qc_draw_bar",
+        });
+    });
+})();

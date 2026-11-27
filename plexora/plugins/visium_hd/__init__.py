@@ -30,6 +30,8 @@ Kept import-light, like every descriptor module: building the Blueprint --
 which pulls in the reader -- is left to the factory.
 """
 
+from pathlib import Path
+
 from plexora.api.plugin import Plugin, Requires
 
 VERSION = "20261114_audit_leads2"
@@ -70,4 +72,7 @@ PLUGIN = Plugin(
     owns_cell_layer=False,
     # Spatial transcriptomics is Pro (see the module docstring).
     entitlement="transcriptomics:visium",
+    # Guided Tutorials (docs/internal/TUTORIALS.md): visium_hd.layer, listed
+    # only for a project with a bin or spot layer.
+    tutorials=(str(Path(__file__).parent / "tutorials"),),
 )

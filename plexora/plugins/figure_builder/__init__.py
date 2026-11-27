@@ -34,6 +34,8 @@ the plugin is activated, and building the Blueprint (which pulls in sqlite, the
 schema and the operation vocabulary) is left to the factory.
 """
 
+from pathlib import Path
+
 from plexora.api.plugin import NavItem, Plugin, Requires
 
 VERSION = "20261127_dd1"
@@ -84,6 +86,9 @@ PLUGIN = Plugin(
         "figureBookmarkStore.js",
         # Opens this tool on the viewer "Capture from a viewer" led to.
         "figureArrival.js",
+        # Guided Tutorials: the way from the viewer to the canvas, before the
+        # tool is ever opened. Also in `scripts`, for the plugin's pages.
+        "figureTutorials.js",
     ),
     # Order is for reading, not for the browser: every cross-file reference is
     # inside a method or a constructor, and both the tool loader and
@@ -140,6 +145,9 @@ PLUGIN = Plugin(
         "figureAssetFilter.js",
         "figureWorkspace.js",
         "figureSidebarController.js",
+        # Guided Tutorials: hosts for the canvas and Figures pages, their
+        # routes, the inspector's anchors (registers once per page).
+        "figureTutorials.js",
     ),
     styles=("figure_builder.css",),
     # Nothing required, and for the same reason ROI requires nothing: capturing
@@ -190,4 +198,6 @@ PLUGIN = Plugin(
     # plugin registered; claiming the layer would evict the plugin whose
     # colours are the thing being captured.
     owns_cell_layer=False,
+    # Guided Tutorials (Help > Guided Tutorials): figures.yaml.
+    tutorials=(str(Path(__file__).parent / "tutorials"),),
 )

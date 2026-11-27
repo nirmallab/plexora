@@ -46,6 +46,8 @@ plugin is activated, and building the Blueprint -- which pulls in the reader --
 is left to the factory.
 """
 
+from pathlib import Path
+
 from plexora.api.plugin import Plugin, Requires
 
 VERSION = "20261114_audit_leads2"
@@ -110,4 +112,7 @@ PLUGIN = Plugin(
     owns_cell_layer=False,
     # Spatial transcriptomics is Pro (see the module docstring).
     entitlement="transcriptomics:xenium",
+    # Guided Tutorials (docs/internal/TUTORIALS.md): transcripts.layer, listed
+    # only for a project with a transcript layer.
+    tutorials=(str(Path(__file__).parent / "tutorials"),),
 )

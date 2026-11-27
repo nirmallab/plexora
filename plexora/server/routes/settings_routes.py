@@ -41,6 +41,8 @@ SECTIONS = (
      "blurb": "Images read from a web address, and the space they use here."},
     {"id": "updates", "label": "Updates", "icon": "fa-arrows-rotate",
      "blurb": "Which version this is, and whether to look for newer ones."},
+    {"id": "tutorials", "label": "Tutorials", "icon": "fa-compass",
+     "blurb": "Whether Plexora offers its guided tutorials, and starting them afresh."},
     {"id": "telemetry", "label": "Usage data", "icon": "fa-chart-simple",
      "blurb": "What anonymous usage counts are sent, and turning them off."},
     {"id": "license", "label": "Account", "icon": "fa-circle-user",

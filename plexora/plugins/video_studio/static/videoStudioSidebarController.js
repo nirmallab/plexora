@@ -108,7 +108,12 @@
                     this.bar.setTime(t, this.project?.duration_s || 0);
                     this.timelineTick?.(t);
                 },
-                onPlayState: (playing) => this.bar.setPlaying(playing),
+                onPlayState: (playing) => {
+                    this.bar.setPlaying(playing);
+                    // For Guided Tutorials (../tutorials/videos.yaml).
+                    global.dispatchEvent?.(new CustomEvent("plexora:video-studio-playing",
+                                                           { detail: { playing: Boolean(playing) } }));
+                },
                 onSessionChange: (active) => this.bar.root?.classList.toggle("is-previewing", active),
             });
             this.history = global.PlexoraVideoHistory.create({
@@ -525,6 +530,8 @@
             this.history.clear();
             this.showPreset();
             await this.rebuild({ play: true });
+            // For Guided Tutorials: another preset chosen and built.
+            global.dispatchEvent?.(new CustomEvent("plexora:video-studio-preset", { detail: { name } }));
         }
 
         async restartFromView() {
@@ -825,6 +832,9 @@
                                         actions, timeout: 20000 });
             global.PlexoraDesktop?.notifyIfAway?.({ title: "Video ready", body: result.name || "" });
             this.bar.setHint(title);
+            // For Guided Tutorials: a video file is written.
+            global.dispatchEvent?.(new CustomEvent("plexora:video-studio-exported",
+                                                   { detail: { kind: result.kind || "", name: result.name || "" } }));
         }
 
         cancelExport() {
@@ -1048,4 +1058,20 @@
         createSidebarController: (ctx) => new VideoStudioController(ctx),
         ownsCellLayer: false,
     });
+
+    // Guided Tutorials (../tutorials/videos.yaml): open the camera path editor
+    // or the timeline on the way into the step about it. Loaded with the tool,
+    // after core's services/tutorials.js; guarded for pages without it.
+    const tutorials = global.PlexoraTutorials;
+    if (tutorials && typeof tutorials.reveal === "function") {
+        const live = () => global.PlexoraVideoStudio?.controller || null;
+        tutorials.reveal("video_studio.path", async () => {
+            const controller = live();
+            if (controller && !controller.pathEditor?.active) controller.togglePathEditor();
+        });
+        tutorials.reveal("video_studio.timeline", async () => {
+            const controller = live();
+            if (controller && !controller.timeline?.active) controller.toggleTimeline();
+        });
+    }
 })(typeof window !== "undefined" ? window : globalThis);

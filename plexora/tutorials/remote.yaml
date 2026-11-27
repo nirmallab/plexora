@@ -1,0 +1,62 @@
+id: core.remote-data
+title: Remote servers and data nodes
+summary: >-
+  Work on images that live on a cluster or a workstation: what a remote server and a data node are,
+  where to set them up, and what runs where.
+level: feature
+version: 1
+minutes: 4
+icon: network-wired
+order: 40
+page: settings
+questions:
+  - How do I connect to a remote data node?
+  - How do I open an image on a cluster?
+  - Can I use Plexora on HPC?
+  - What is a data node?
+related: [core.import, core.samples]
+docs: [{label: Remote servers, path: remote}, {label: Data nodes, path: remote/data-nodes}]
+stages:
+  - id: kinds
+    title: Two ways to reach data
+    steps:
+      - id: remotes
+        title: Remote servers
+        target: {anchor: settings.remotes}
+        text:
+          why: >-
+            A remote server is Plexora running on another machine, reached over SSH: the whole app
+            runs there and this window shows it. Good when the data and the computing are both on
+            a cluster.
+          how: Press **Remote servers** to add one with its SSH address.
+        complete: {on: click}
+      - id: nodes
+        title: Data nodes
+        target: {anchor: settings.nodes}
+        text:
+          why: >-
+            A data node only serves files: images, masks and tables stay on that machine and are
+            read in tiles as you look, while your projects stay here. Good for very large images on
+            a server you cannot copy from.
+          how: Press **Data nodes** to add one.
+          look: >-
+            Reading tiles from a node is close to local speed on the same network; over a slow link,
+            HD mode and very large zooms take longer.
+        complete: {on: click}
+  - id: use
+    title: Using them
+    steps:
+      - id: chip
+        title: Local or remote, per field
+        host: home
+        when: {not: {backend: website}}
+        target: {anchor: home.where, opens: below}
+        text:
+          how: >-
+            Every path field has this switch. **Remote** browses the chosen server or node instead of
+            this computer.
+      - id: globe
+        title: What is connected
+        target: {anchor: remote.globe}
+        text:
+          how: The globe in the top bar lists the servers and nodes and whether each is reachable.

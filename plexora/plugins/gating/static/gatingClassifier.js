@@ -80,6 +80,13 @@ const UNRUN_RGBA = [255, 255, 255, 220];
 //: per id); the sparse form is used instead.
 const DENSE_LUT_MAX_ID = 1 << 25;
 
+/** Said on window for a Guided Tutorial's step (plugins/gating/tutorials/):
+ *  `plexora:gating-classifier-<name>`, a run finished or a cell labelled. */
+function classifierAnnounce(name, detail = {}) {
+    if (typeof CustomEvent !== "function") return;
+    window.dispatchEvent?.(new CustomEvent(`plexora:gating-classifier-${name}`, { detail }));
+}
+
 //: What the server's run stages are called on the status line.
 const STAGE_WORDS = {
     pick: "Picking examples across the image",
@@ -283,6 +290,8 @@ class GateClassifierControl {
             this.scores = null;
         }
         this.hover?.sync();
+        // A Guided Tutorial's `gating.classifier-on` fact reads the mode: ask again now.
+        window.PlexoraTutorials?.refresh?.();
         // The layer's gate again: none in this mode, the slider's in the other.
         this.controller.eventHandler?.trigger?.(CSVGatingList.events.SELECTION_CHANGED,
                                                 gatingList?.selections || {});
@@ -660,6 +669,7 @@ class GateClassifierControl {
             await this.drawCalls(this.calls);
             this.repaintOverlay();
             this.paint();
+            classifierAnnounce("labelled", { marker, label, via: "click" });
         } catch (error) {
             this.setStatus(String(error.message || error), "error");
         }
@@ -750,6 +760,7 @@ class GateClassifierControl {
                 review.labelled += 1;
                 this.ctx.telemetry?.feature?.("classifier.review.label");
                 await this.drawCalls(this.calls);
+                classifierAnnounce("labelled", { marker: review.marker, label: answer, via: "review" });
             } catch (error) {
                 this.setStatus(String(error.message || error), "error");
                 return;
@@ -816,7 +827,7 @@ class GateClassifierControl {
         }
         if (this.disposed) return;
         const running = answer.running?.marker || marker;
-        this.job = { id: answer.job_id, marker: running };
+        this.job = { id: answer.job_id, marker: running, auto };
         if (answer.already_running && running !== marker) {
             this.setStatus(`A run on ${running} is in progress`, "warning");
         }
@@ -848,6 +859,8 @@ class GateClassifierControl {
                 this.status = null;
                 this.calls = null;
                 await this.refresh();
+                // A Guided Tutorial's step waits on this (plugins/gating/tutorials/).
+                classifierAnnounce("run", { marker: job.marker, auto: Boolean(job.auto) });
                 break;
             }
             if (record.status === "failed" || record.status === "interrupted") {
@@ -1631,3 +1644,15 @@ class GateClassifierHover {
         this.wanted = null;
     }
 }
+
+// Guided Tutorials (plugins/gating/tutorials/classifier.yaml): whether the card
+// is in this mode, so the step that asks for it is passed over when it already
+// is. Script scope and guarded: core's tutorials.js may not be on the page.
+(function () {
+    const tutorials = window.PlexoraTutorials;
+    if (!tutorials || typeof tutorials.fact !== "function") return;
+    tutorials.fact("gating.classifier-on", () => {
+        const record = window.__plexora?.plugins?.get?.("gating");
+        return Boolean(record?.sidebarController?.classifier?.isOn?.());
+    });
+})();

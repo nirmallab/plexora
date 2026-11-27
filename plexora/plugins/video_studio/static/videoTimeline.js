@@ -88,7 +88,8 @@
         function mount() {
             if (root) return;
             release = controller.ctx.view?.reserve?.("timeline", { edge: "bottom", size: HEIGHT, order: 5 }) || null;
-            root = el("section", "vs-timeline", { "aria-label": "Video timeline", "data-viewer-furniture": true });
+            root = el("section", "vs-timeline", { "aria-label": "Video timeline", "data-viewer-furniture": true,
+                                                  "data-guide": "video_studio.timeline" });
             root.style.setProperty("--plx-band-timeline-size", `${HEIGHT}px`);
             const head = el("div", "vs-timeline-head");
             head.appendChild(el("span", "vs-timeline-title", { text: "Timeline" }));
@@ -322,6 +323,8 @@
                 put("channel", { visible: c.visible, presence: 1, window: c.window, color: c.color }, c.key, "linear");
             }
             await controller.edit(ops, "Capture viewer state");
+            // For Guided Tutorials (../tutorials/videos.yaml).
+            global.dispatchEvent?.(new CustomEvent("plexora:video-studio-keyframe-added", { detail: { from: "timeline" } }));
         }
 
         function setTime(t) {
