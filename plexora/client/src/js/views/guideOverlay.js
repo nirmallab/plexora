@@ -316,6 +316,7 @@
             model = { ...m, mode: "step", key };
             keepFocus(() => {
                 card.dataset.mode = "step";
+                card.setAttribute("aria-label", m.region || "Guided analysis");
                 drawHead(m);
                 drawMenu(m.menu);
                 body.replaceChildren();
@@ -363,6 +364,7 @@
             model = { ...m, mode: "travel" };
             keepFocus(() => {
                 card.dataset.mode = "travel";
+                card.setAttribute("aria-label", m.region || "Guided analysis");
                 drawHead({ stage: m.stage, count: m.count, dots: [] });
                 drawMenu(m.menu);
                 body.replaceChildren();
@@ -383,15 +385,17 @@
             model = { ...m, mode: "intro" };
             keepFocus(() => {
                 card.dataset.mode = "intro";
+                card.setAttribute("aria-label", m.region || m.kicker || "Guided analysis");
                 drawHead({ stage: m.kicker || "Guided analysis", count: "", dots: [] });
                 drawMenu([]);
                 body.replaceChildren();
                 offscreenRow = null;
                 body.appendChild(el("h3", "plx-guide-title", m.title || ""));
+                if (m.meta) body.appendChild(el("div", "plx-guide-meta", m.meta));
                 if (m.summary) rich(doc, body.appendChild(el("div", "plx-guide-text")), m.summary);
                 if ((m.found || []).length) {
                     const wrap = el("div", "plx-guide-block");
-                    wrap.appendChild(el("div", "plx-guide-label", "Already in this notebook"));
+                    wrap.appendChild(el("div", "plx-guide-label", m.foundLabel || "Already in this notebook"));
                     const list = el("ul", "plx-guide-found");
                     for (const line of m.found) list.appendChild(el("li", null, line));
                     wrap.appendChild(list);
@@ -400,7 +404,11 @@
                 const start = block("Starts at", m.startAt);
                 if (start) body.appendChild(start);
                 foot.replaceChildren();
-                if (m.auto !== false) foot.appendChild(button("plx-guide-btn is-quiet", "Don't show automatically", "intro-never"));
+                // A tutorial's offer always carries its own "Don't show again";
+                // the notebook's guide offers the global switch while it is on.
+                if (m.neverLabel || m.auto !== false) {
+                    foot.appendChild(button("plx-guide-btn is-quiet", m.neverLabel || "Don't show automatically", "intro-never"));
+                }
                 foot.append(el("span", "plx-guide-spacer"),
                             button("plx-guide-btn", "Not now", "intro-later"),
                             button("plx-guide-btn is-primary", m.startLabel || "Start", "intro-start"));

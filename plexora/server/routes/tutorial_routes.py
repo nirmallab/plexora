@@ -1,0 +1,54 @@
+"""Guided Tutorials over HTTP (plexora/server/tutorials.py; the page side is services/tutorials.js).
+
+    GET  /tutorials?ds=<project>             the catalogue for this page, with the user's standing
+    GET  /tutorials/<id>?ds=<project>        one tutorial resolved for this page, its progress and state
+    PUT  /tutorials        {ops: [...]}       progress (settings.json), merged under the settings lock
+    GET  /tutorials/find?q=...&ds=<project>  tutorials and steps that answer a question (Plexora AI)
+
+`ds` is the project the page has open, or absent on the home page; it is what lets a tutorial drop the
+mask stage on a project with no mask, or say what is missing.
+"""
+
+from flask import jsonify, request
+
+from plexora import app
+from plexora.server import tutorials
+
+
+def _ctx():
+    return tutorials.Context(app, (request.args.get("ds") or "").strip() or None)
+
+
+@app.route('/tutorials', methods=['GET'])
+def tutorials_catalog():
+    return jsonify(tutorials.catalog(_ctx()))
+
+
+@app.route('/tutorials/find', methods=['GET'])
+def tutorials_find():
+    return jsonify(results=tutorials.find(request.args.get("q") or "", _ctx()))
+
+
+@app.route('/tutorials/<tutorial_id>', methods=['GET'])
+def tutorials_one(tutorial_id):
+    ctx = _ctx()
+    try:
+        resolved = tutorials.resolve(tutorial_id, ctx)
+    except tutorials.UnknownTutorial:
+        return jsonify(success=False, error=f"no tutorial {tutorial_id!r}"), 404
+    progress = tutorials.read_progress()
+    return jsonify(guide=resolved, progress=progress, state=tutorials.static_state(resolved, ctx))
+
+
+@app.route('/tutorials', methods=['PUT'])
+def tutorials_save():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(success=False, error="expected an object"), 400
+    try:
+        progress = tutorials.apply_ops(payload.get("ops"), app)
+    except tutorials.UnknownTutorial as exc:
+        return jsonify(success=False, error=f"no tutorial {exc.args[0]!r}"), 404
+    except tutorials.InvalidOps as exc:
+        return jsonify(success=False, error=str(exc)), 400
+    return jsonify(success=True, progress=progress)

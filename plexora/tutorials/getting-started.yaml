@@ -1,0 +1,232 @@
+# The first-run tour of the viewer (offered on a new user's first viewer visit, and from the home page).
+# Essentials only: everything else is a tutorial of its own, listed at the end.
+id: core.getting-started
+title: Getting started with Plexora
+summary: >-
+  Open an image, move around it, set up its channels, show the cells, and find the tools.
+  Each step points at the real control and waits while you use it.
+level: start
+version: 1
+minutes: 6
+icon: compass
+order: 1
+page: viewer
+questions:
+  - How do I use Plexora?
+  - How do I start?
+  - Where do I begin?
+related: [core.layers-display, gating.thresholding, figure_builder.figures]
+docs: [{label: Getting started, path: getting-started}]
+stages:
+  - id: open
+    title: Open an image
+    steps:
+      - id: image
+        host: home
+        title: Open an image
+        target: {anchor: home.card}
+        text:
+          why: >-
+            Plexora reads multiplexed images (OME-TIFF, Imaris, CZI, MCD and more), along with a
+            segmentation mask and a cell table when you have them. Each image becomes a project.
+          how: >-
+            Choose **File** or **Folder**, paste the path or press **Browse**, then **Open**. A
+            large image is converted once in the background; the viewer opens when it is ready.
+          next: The tour carries on in the viewer.
+        variants:
+          - when: {backend: website}
+            text:
+              how: >-
+                Drop an image on this page or press **Browse**. Plexora reads it here, in this
+                browser; the image is not uploaded.
+        complete: {fact: viewer.open}
+
+  - id: move
+    title: Move around
+    steps:
+      - id: zoom
+        title: Zoom and pan
+        target: {anchor: viewer.canvas}
+        prefer: right
+        text:
+          why: A multiplexed image holds more detail than fits on screen; you move to it.
+          how: >-
+            Scroll to zoom where the pointer is, drag to pan, and double-click to zoom in a step.
+            Try it now.
+          look: >-
+            Tiles sharpen as they arrive. **B** goes back to the previous view, and the home button
+            in the corner fits the whole image again.
+        complete: {event: "plexora:viewport-moved"}
+      - id: minimap
+        title: The overview
+        target: {anchor: viewer.minimap}
+        reveal: [minimap]
+        text:
+          why: Zoomed in, it is easy to lose track of where you are in the tissue.
+          how: The small map shows the whole image and the part on screen. Click it to jump there.
+        complete: {on: click}
+
+  - id: channels
+    title: Channels
+    summary: Which markers are shown, in which colours, and how bright.
+    steps:
+      - id: select
+        title: Select a channel
+        target: {anchor: channels.other}
+        reveal: [sidebar, "layer:__image__"]
+        prefer: right
+        text:
+          why: >-
+            Each row is one channel of the image -- one marker. The contrast bar above the list
+            always drives the selected row.
+          how: Click the name of another channel to select it.
+        complete: {event: "plexora:channel-selected"}
+      - id: eye
+        title: Show or hide it
+        target: {anchor: channels.eye}
+        prefer: right
+        text:
+          how: Press the eye to hide the channel, then again to bring it back.
+          look: >-
+            Hidden channels keep their colour and contrast, ready for when you turn them on again.
+        complete: {event: CHANNELS_CHANGE}
+      - id: color
+        title: Change its colour
+        target: {anchor: channels.color, opens: below}
+        prefer: right
+        text:
+          why: >-
+            Markers that sit in the same cells read best in colours that mix clearly: a red and a
+            green overlap as yellow.
+          how: Press the colour swatch and pick another colour.
+        complete: {event: COLOR_TRANSFER_CHANGE}
+      - id: contrast
+        title: Set its contrast
+        target: {anchor: channels.slider}
+        prefer: right
+        text:
+          why: >-
+            Contrast decides which intensities show as black and which as full colour. It changes
+            what you see, never the image data or any measurement made from it.
+          how: >-
+            Drag the right handle to the left to brighten the channel, and the left handle to the
+            right to drop the background to black.
+          look: >-
+            Set the low end just above the background, so faint real staining stays visible. Pushed
+            too far, a high end saturates bright cells and hides differences between them.
+        complete: {event: BRUSH_MOVE}
+      - id: keys
+        title: Step through channels
+        target: {anchor: channels.step}
+        prefer: right
+        text:
+          how: >-
+            Press **K** for the next channel and **J** for the previous one (or these arrows). Each
+            is shown on its own while you step; **Esc** puts back what was showing.
+          look: >-
+            Stepping through every marker at one place is the quickest check that each stained
+            what it should.
+        complete: {event: "plexora:channel-stepped"}
+
+  - id: cells
+    title: Cells
+    when: {data: {segmentation: true}}
+    steps:
+      - id: mode
+        title: Show the segmentation
+        target: {anchor: cells.control}
+        reveal: [sidebar]
+        prefer: right
+        text:
+          why: >-
+            The segmentation mask outlines each cell; every measurement in the cell table comes
+            from inside one of these outlines.
+          how: Choose **Outlines** (or Filled, or Centroids). **T** hides and shows them.
+          look: >-
+            Zoom in and check that outlines follow the cells. Merged or split cells here mean
+            merged or split rows in the table.
+        complete: {fact: cells.shown}
+  - id: add-cells
+    title: Cells
+    when: {not: {data: {segmentation: true}}}
+    steps:
+      - id: add
+        title: Add a mask or a cell table
+        target: {anchor: cells.add}
+        reveal: [sidebar]
+        prefer: right
+        text:
+          why: >-
+            Gating, cell types, quality control and figures of cells need a segmentation mask and a
+            per-cell table. Plexora reads both; it does not segment the image.
+          how: >-
+            When you have them, add them here. They are made by segmentation software such as
+            MCMICRO, Mesmer or Cellpose, run before Plexora.
+
+  - id: keep
+    title: Keep what you find
+    steps:
+      - id: bookmark
+        title: Save a view
+        when: {plugin: figure_builder}
+        target: {anchor: bookmarks.button}
+        writes: true
+        text:
+          why: A bookmark keeps this place, zoom and channel setup, to come back to or build a figure from.
+          how: Press **M**, or this button, to save the view.
+        complete: {event: "plexora:bookmarks-changed"}
+      - id: export
+        title: Export what you see
+        target: {anchor: export.image}
+        reveal: ["menu:file"]
+        text:
+          how: >-
+            **File > Export Image** saves the view as it is on screen. For figures with panels,
+            labels and scale bars, use Figure Builder.
+
+  - id: around
+    title: Find your way around
+    steps:
+      - id: samples
+        title: Your projects
+        target: {guide: nav.samples}
+        reveal: ["menu:file"]
+        text:
+          how: >-
+            **File > Samples** ({mod}O) lists every project. Samples imported together form a
+            dataset; **B** and **N** step through a dataset's samples.
+      - id: tools
+        title: The tools
+        target: {anchor: nav.tools}
+        reveal: ["menu:tools"]
+        text:
+          why: >-
+            Analysis lives in tools: gating, cell explorer, regions, quality control, figures. Each
+            opens as a card in the sidebar.
+          how: >-
+            Open one from this menu or its shortcut. The first time, it offers its own tutorial;
+            the compass on its card starts it again.
+      - id: saved
+        title: Nothing to save
+        target: {anchor: status.chip}
+        text:
+          why: >-
+            Everything you change is saved to the project as you go: channels, regions, gates,
+            figures. There is no Save button to forget.
+          how: >-
+            Projects live in your Plexora folder, set in **Settings > Data**. **File > Export
+            Project** packs one into a `.plexora` file to move it or share it.
+        variants:
+          - when: {backend: website}
+            text:
+              how: >-
+                Projects are kept in this browser, or in the folder you chose for them (**Settings >
+                Data**). **File > Export Project** packs one into a `.plexora` file.
+      - id: more
+        title: More tutorials
+        target: {guide: help.tutorials}
+        reveal: ["menu:help"]
+        text:
+          how: >-
+            **Help > Guided Tutorials** lists every tutorial: one per tool, and longer workflows.
+            Start, resume or restart any of them there.

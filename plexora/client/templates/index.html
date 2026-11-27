@@ -790,6 +790,33 @@
             <button type="button" class="quick-view-more-link" id="sample-import-home">Import Sample&hellip;</button>
         </p>
 
+        {# A first-time user's way into Guided Tutorials (services/tutorials.js):
+           the tour of the viewer, started here at "open an image", or the sample
+           image to take it on. Only for someone who had no projects when
+           tutorials arrived, only while the tour was never started or turned
+           off, and only with automatic offers on; × hides it for good. #}
+        {% set tut = data.tutorials or {} %}
+        {% if tut.auto and not tut.existing and 'core.getting-started' not in (tut.started or [])
+              and 'core.getting-started' not in (tut.never or []) and 'home.welcome' not in (tut.seen or []) %}
+        <section class="plx-tutorial-home" id="home_tutorial" aria-labelledby="home_tutorial_title">
+            <span class="plx-tutorial-home-icon" aria-hidden="true"><span class="fas fa-compass"></span></span>
+            <div class="plx-tutorial-home-text">
+                <p class="plx-tutorial-home-title" id="home_tutorial_title">New to Plexora?</p>
+                <p class="plx-tutorial-home-note">A short guided tour of the viewer, on your own image or on the
+                    sample image.</p>
+            </div>
+            <div class="plx-tutorial-home-actions">
+                <button type="button" class="plx-tutorial-home-button" id="home_tutorial_sample" hidden>
+                    Open the sample image</button>
+                <button type="button" class="plx-tutorial-home-button is-primary" id="home_tutorial_start">
+                    Take the tour</button>
+            </div>
+            <button type="button" class="plx-tutorial-home-close" id="home_tutorial_close"
+                    aria-label="Don't show this again" data-tooltip="Don't show this again">
+                <span class="fas fa-xmark" aria-hidden="true"></span></button>
+        </section>
+        {% endif %}
+
         {% if data.backend == 'browser' %}
         {# The website: the workspace the user chose, when this visit could not
            open it (the browser asks again for a folder it does not keep

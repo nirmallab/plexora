@@ -17436,3 +17436,743 @@ html.plx-reduced-motion .plx-guide-ring.is-arriving,
 html.plx-reduced-motion .plx-guide-card {
     animation: none;
 }
+
+/* ---------------------------------------------------------------------------
+   Guided Tutorials (services/tutorials.js, views/tutorialBrowser.js): the
+   app's walkthroughs on the guided analysis's card and ring above, plus what
+   is theirs alone -- the line of minutes and steps on an offer, the card at
+   the end, the one-time "new" note, the compass on a tool card, the first-run
+   row on the home page and the Help > Guided Tutorials browser. Core tokens
+   throughout; every movement zeroed under reduced motion (the block's end). */
+.plx-guide-meta {
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    margin: -4px 0 var(--space-2);
+}
+
+/* -- The card at the end: bottom right, out of the image's way. */
+.plx-tutorial-end-layer .plx-guide-card,
+.plx-tutorial-discover-layer .plx-guide-card {
+    --plx-guide-z: 1090;
+    animation: none;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity var(--duration-base) var(--ease-standard),
+                transform calc(var(--duration-base) * 1.6) cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.plx-tutorial-end-layer .plx-guide-card.is-in,
+.plx-tutorial-discover-layer .plx-guide-card.is-in {
+    opacity: 1;
+    transform: none;
+}
+
+.plx-tutorial-end {
+    bottom: 20px;
+    right: 20px;
+    width: 340px;
+}
+
+.plx-tutorial-end .plx-guide-head {
+    cursor: default;
+}
+
+.plx-tutorial-end-text {
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    margin: 0 0 var(--space-2);
+}
+
+.plx-tutorial-end .plx-guide-notice {
+    margin: var(--space-2) 0;
+}
+
+.plx-tutorial-related {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.plx-tutorial-related-item {
+    align-items: flex-start;
+    background: var(--surface-2);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: flex;
+    font: inherit;
+    gap: 10px;
+    padding: 8px 10px;
+    text-align: left;
+    transition: border-color var(--duration-fast) var(--ease-standard),
+                background-color var(--duration-fast) var(--ease-standard);
+    width: 100%;
+}
+
+.plx-tutorial-related-item:hover {
+    background: var(--panel-hover-ground, rgba(255, 255, 255, 0.05));
+    border-color: var(--border-strong);
+}
+
+.plx-tutorial-related-item:focus-visible {
+    box-shadow: 0 0 0 3px var(--accent-channel-soft);
+    outline: none;
+}
+
+.plx-tutorial-related-icon {
+    color: var(--accent-channel);
+    flex: none;
+    font-size: 13px;
+    margin-top: 2px;
+    width: 16px;
+}
+
+.plx-tutorial-related-words {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+.plx-tutorial-related-title {
+    color: var(--text-primary);
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.plx-tutorial-related-summary {
+    color: var(--text-muted);
+    font-size: 11.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* -- The one-time note: under its target, narrow, no ring. */
+.plx-tutorial-discover {
+    width: 300px;
+}
+
+.plx-tutorial-discover .plx-guide-body {
+    padding-top: 12px;
+}
+
+.plx-tutorial-discover .plx-guide-kicker {
+    color: var(--accent-channel);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    margin-bottom: 4px;
+    text-transform: uppercase;
+}
+
+/* -- The compass on a tool card, the `?` beside it its twin (viewer.css). */
+.tool-card-tutorial,
+.plx-tutorial-entry {
+    background: none;
+    border: 0;
+    border-radius: var(--radius-control);
+    color: var(--text-muted);
+    flex: 0 0 auto;
+    font-size: 11px;
+    line-height: 1;
+    padding: 4px 5px;
+    transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+
+.tool-card-tutorial:hover,
+.plx-tutorial-entry:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+
+.tool-card-tutorial:focus-visible,
+.plx-tutorial-entry:focus-visible {
+    box-shadow: 0 0 0 2px var(--accent-channel-soft);
+    outline: none;
+}
+
+/* -- The home page's first-run row, under the open card. */
+.plx-tutorial-home {
+    align-items: center;
+    animation: plx-onb-rise calc(var(--duration-base) * 1.8) cubic-bezier(0.16, 1, 0.3, 1) 120ms backwards;
+    background: linear-gradient(180deg, rgba(23, 30, 41, 0.72), rgba(12, 16, 22, 0.72));
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: var(--radius-card);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    display: flex;
+    gap: 12px;
+    margin-top: var(--space-3);
+    padding: 12px 40px 12px 14px;
+    position: relative;
+    z-index: 1;
+}
+
+.plx-tutorial-home-icon {
+    align-items: center;
+    background: radial-gradient(120% 120% at 0% 0%, var(--accent-channel-soft), rgba(12, 16, 22, 0.6));
+    border-radius: 10px;
+    box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.32);
+    color: var(--accent-channel);
+    display: inline-flex;
+    flex: none;
+    font-size: 16px;
+    height: 36px;
+    justify-content: center;
+    width: 36px;
+}
+
+.plx-tutorial-home-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.plx-tutorial-home-title {
+    color: var(--text-primary);
+    font-size: 13.5px;
+    font-weight: 600;
+    margin: 0;
+}
+
+.plx-tutorial-home-note {
+    color: var(--text-muted);
+    font-size: 12px;
+    margin: 2px 0 0;
+}
+
+.plx-tutorial-home-actions {
+    display: flex;
+    flex: none;
+    gap: 8px;
+}
+
+.plx-tutorial-home-button {
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-control);
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 600;
+    height: 32px;
+    padding: 0 14px;
+    transition: background-color var(--duration-fast) var(--ease-standard),
+                border-color var(--duration-fast) var(--ease-standard);
+}
+
+.plx-tutorial-home-button:hover {
+    border-color: var(--text-secondary);
+    color: var(--text-primary);
+}
+
+.plx-tutorial-home-button.is-primary {
+    background: var(--accent-channel-tint);
+    border-color: rgba(56, 189, 248, 0.5);
+    color: #bae6fd;
+}
+
+.plx-tutorial-home-button.is-primary:hover {
+    background: rgba(56, 189, 248, 0.18);
+    border-color: var(--accent-channel);
+    color: #e0f2fe;
+}
+
+.plx-tutorial-home-button:focus-visible,
+.plx-tutorial-home-close:focus-visible {
+    box-shadow: 0 0 0 3px var(--accent-channel-soft);
+    outline: none;
+}
+
+.plx-tutorial-home-close {
+    background: none;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    font-size: 12px;
+    height: 24px;
+    position: absolute;
+    right: 8px;
+    top: 8px;
+    width: 24px;
+}
+
+.plx-tutorial-home-close:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+}
+
+@media (max-width: 560px) {
+    .plx-tutorial-home {
+        flex-wrap: wrap;
+    }
+
+    .plx-tutorial-home-actions {
+        width: 100%;
+    }
+
+    .plx-tutorial-home-button {
+        flex: 1 1 0;
+    }
+}
+
+/* -- Help > Guided Tutorials. */
+.plx-dialog.plx-tutorials {
+    display: none;
+    flex-direction: column;
+    height: min(720px, 86vh);
+    overflow: hidden;
+    padding: 0;
+    width: min(720px, 94vw);
+}
+
+.plx-dialog.plx-tutorials[open] {
+    animation: plx-tutorials-in calc(var(--duration-base) * 1.4) cubic-bezier(0.16, 1, 0.3, 1);
+    display: flex;
+}
+
+@keyframes plx-tutorials-in {
+    from { opacity: 0; transform: translateY(6px) scale(0.99); }
+}
+
+.plx-tutorials-head {
+    align-items: flex-start;
+    display: flex;
+    gap: var(--space-3);
+    padding: var(--space-5) var(--space-5) var(--space-3);
+}
+
+.plx-tutorials-titles {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.plx-tutorials-titles .plx-dialog-title {
+    font-size: 17px;
+    margin: 0;
+}
+
+.plx-tutorials-sub {
+    color: var(--text-muted);
+    font-size: 12.5px;
+    margin: 3px 0 0;
+}
+
+.plx-tutorials-close {
+    background: none;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    flex: none;
+    font-size: 14px;
+    height: 28px;
+    width: 28px;
+}
+
+.plx-tutorials-close:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+}
+
+.plx-tutorials-search {
+    align-items: center;
+    background: var(--panel-field-ground, rgba(255, 255, 255, 0.03));
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-control);
+    color: var(--text-muted);
+    display: flex;
+    gap: 10px;
+    height: 38px;
+    margin: 0 var(--space-5) var(--space-3);
+    padding: 0 12px;
+    transition: border-color var(--duration-fast) var(--ease-standard),
+                box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.plx-tutorials-search:focus-within {
+    border-color: var(--accent-channel);
+    box-shadow: 0 0 0 3px var(--accent-channel-tint);
+}
+
+.plx-tutorials-search input {
+    background: none;
+    border: 0;
+    color: var(--text-primary);
+    flex: 1 1 auto;
+    font: inherit;
+    font-size: 13.5px;
+    min-width: 0;
+    outline: none;
+}
+
+.plx-tutorials-search input::placeholder {
+    color: var(--text-muted);
+}
+
+.plx-tutorials-count {
+    color: var(--text-muted);
+    flex: none;
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+}
+
+.plx-tutorials-list {
+    border-top: 1px solid var(--panel-rule, rgba(255, 255, 255, 0.07));
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-3) var(--space-5) var(--space-4);
+}
+
+.plx-tutorials-loading,
+.plx-tutorials-empty {
+    align-items: center;
+    color: var(--text-muted);
+    display: flex;
+    flex-direction: column;
+    font-size: 13px;
+    gap: 10px;
+    padding: 48px 0;
+    text-align: center;
+}
+
+.plx-tutorials-empty > svg,
+.plx-tutorials-empty > .fas {
+    font-size: 22px;
+    opacity: 0.6;
+}
+
+.plx-tutorials-empty p {
+    margin: 0;
+}
+
+.plx-tutorials-continue {
+    align-items: center;
+    animation: plx-onb-rise calc(var(--duration-base) * 1.8) cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    background: linear-gradient(180deg, rgba(56, 189, 248, 0.08), rgba(56, 189, 248, 0.03));
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    border-radius: var(--radius-card);
+    display: flex;
+    gap: 12px;
+    margin: var(--space-1) 0 var(--space-3);
+    padding: 12px 14px;
+}
+
+.plx-tutorials-kicker {
+    color: var(--accent-channel);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    margin-bottom: 2px;
+    text-transform: uppercase;
+}
+
+.plx-tutorials-progress {
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 999px;
+    height: 4px;
+    margin: 8px 0 4px;
+    overflow: hidden;
+    width: min(260px, 100%);
+}
+
+.plx-tutorials-progress-fill {
+    background: var(--accent-channel);
+    border-radius: inherit;
+    display: block;
+    height: 100%;
+    transition: width calc(var(--duration-base) * 2) var(--ease-standard);
+}
+
+.plx-tutorials-shelf + .plx-tutorials-shelf {
+    margin-top: var(--space-4);
+}
+
+.plx-tutorials-shelf-head {
+    margin: var(--space-2) 0 var(--space-2);
+}
+
+.plx-tutorials-shelf-title {
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    margin: 0;
+    text-transform: uppercase;
+}
+
+.plx-tutorials-shelf-blurb {
+    color: var(--text-muted);
+    font-size: 12px;
+    margin: 2px 0 0;
+}
+
+.plx-tutorials-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.plx-tutorial-row {
+    align-items: center;
+    animation: plx-onb-rise calc(var(--duration-base) * 1.6) cubic-bezier(0.16, 1, 0.3, 1)
+               calc(var(--plx-rise-i, 0) * 22ms) backwards;
+    background: var(--surface-2);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    display: flex;
+    gap: 12px;
+    padding: 10px 12px;
+    transition: border-color var(--duration-fast) var(--ease-standard);
+}
+
+.plx-tutorial-row:hover {
+    border-color: var(--border-strong);
+}
+
+.plx-tutorial-row-icon {
+    align-items: center;
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 9px;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    color: var(--text-secondary);
+    display: inline-flex;
+    flex: none;
+    font-size: 14px;
+    height: 34px;
+    justify-content: center;
+    width: 34px;
+}
+
+.plx-tutorial-row-icon.is-accent {
+    background: var(--accent-channel-tint);
+    box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.32);
+    color: var(--accent-channel);
+}
+
+.plx-tutorial-row.is-done .plx-tutorial-row-icon {
+    color: var(--accent-success);
+}
+
+.plx-tutorial-row.is-blocked .plx-tutorial-row-icon,
+.plx-tutorial-row.is-blocked .plx-tutorial-row-title {
+    opacity: 0.6;
+}
+
+.plx-tutorial-row-words {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.plx-tutorial-row-title {
+    align-items: center;
+    color: var(--text-primary);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 13.5px;
+    font-weight: 600;
+    gap: 8px;
+}
+
+.plx-tutorial-row-summary {
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    line-height: 1.4;
+}
+
+.plx-tutorial-row-meta {
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+}
+
+.plx-tutorial-row-reason {
+    align-items: center;
+    color: var(--accent-warning);
+    display: flex;
+    font-size: 11.5px;
+    gap: 6px;
+}
+
+.plx-tutorial-badge {
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    line-height: 1;
+    padding: 3px 7px;
+}
+
+.plx-tutorial-badge.is-new {
+    background: var(--accent-channel-tint);
+    color: var(--accent-channel);
+}
+
+.plx-tutorial-badge.is-progress {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-secondary);
+}
+
+.plx-tutorial-badge.is-done {
+    background: var(--accent-success-soft);
+    color: var(--accent-success);
+}
+
+.plx-tutorial-badge.is-updated {
+    background: var(--accent-warning-soft);
+    color: var(--accent-warning);
+}
+
+.plx-tutorial-row-actions {
+    display: flex;
+    flex: none;
+    gap: 6px;
+}
+
+.plx-tutorial-row-button {
+    background: var(--surface-1);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    height: 28px;
+    padding: 0 12px;
+    white-space: nowrap;
+}
+
+.plx-tutorial-row-button:hover {
+    border-color: var(--text-secondary);
+    color: var(--text-primary);
+}
+
+.plx-tutorial-row-button.is-primary {
+    background: var(--accent-channel);
+    border-color: transparent;
+    color: var(--surface-0);
+}
+
+.plx-tutorial-row-button.is-primary:hover {
+    filter: brightness(1.08);
+}
+
+.plx-tutorial-row-button.is-quiet {
+    background: none;
+    border-color: transparent;
+    color: var(--text-muted);
+}
+
+.plx-tutorial-row-button:focus-visible,
+.plx-tutorials-close:focus-visible {
+    box-shadow: 0 0 0 3px var(--accent-channel-soft);
+    outline: none;
+}
+
+.plx-tutorials-foot {
+    align-items: center;
+    border-top: 1px solid var(--panel-rule, rgba(255, 255, 255, 0.07));
+    display: flex;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-5);
+}
+
+.plx-tutorials-auto {
+    align-items: center;
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: flex;
+    font-size: 12.5px;
+    gap: 10px;
+    margin: 0;
+}
+
+/* A switch from a checkbox: the track, and the knob as its ::before. */
+.plx-tutorials-switch {
+    appearance: none;
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
+    cursor: pointer;
+    flex: none;
+    height: 18px;
+    margin: 0;
+    position: relative;
+    transition: background-color var(--duration-fast) var(--ease-standard);
+    width: 32px;
+}
+
+.plx-tutorials-switch::before {
+    background: #ffffff;
+    border-radius: 50%;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+    content: "";
+    height: 14px;
+    left: 2px;
+    position: absolute;
+    top: 2px;
+    transition: transform var(--duration-base) var(--ease-standard);
+    width: 14px;
+}
+
+.plx-tutorials-switch:checked {
+    background: var(--accent-channel);
+}
+
+.plx-tutorials-switch:checked::before {
+    transform: translateX(14px);
+}
+
+.plx-tutorials-switch:focus-visible {
+    box-shadow: 0 0 0 3px var(--accent-channel-soft);
+    outline: none;
+}
+
+@media (max-width: 560px) {
+    .plx-tutorial-row {
+        flex-wrap: wrap;
+    }
+
+    .plx-tutorial-row-actions {
+        justify-content: flex-end;
+        width: 100%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .plx-dialog.plx-tutorials[open],
+    .plx-tutorials-continue,
+    .plx-tutorial-row,
+    .plx-tutorial-home {
+        animation: none;
+    }
+
+    .plx-tutorial-end-layer .plx-guide-card,
+    .plx-tutorial-discover-layer .plx-guide-card,
+    .plx-tutorials-switch,
+    .plx-tutorials-switch::before,
+    .plx-tutorials-progress-fill {
+        transition: none;
+    }
+}
+
+html.plx-reduced-motion .plx-dialog.plx-tutorials[open],
+html.plx-reduced-motion .plx-tutorials-continue,
+html.plx-reduced-motion .plx-tutorial-row,
+html.plx-reduced-motion .plx-tutorial-home {
+    animation: none;
+}
+
+html.plx-reduced-motion .plx-tutorial-end-layer .plx-guide-card,
+html.plx-reduced-motion .plx-tutorial-discover-layer .plx-guide-card,
+html.plx-reduced-motion .plx-tutorials-switch,
+html.plx-reduced-motion .plx-tutorials-switch::before,
+html.plx-reduced-motion .plx-tutorials-progress-fill {
+    transition: none;
+}

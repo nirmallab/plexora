@@ -35,6 +35,7 @@ import threading
 import time
 from pathlib import Path
 
+from plexora.api import guides as _guides
 from plexora.plugins.scimap.server import facts as _facts
 from plexora.plugins.scimap.server import lexicon, store, tools
 from plexora.plugins.scimap.server.adapter import RunError
@@ -73,8 +74,8 @@ OPTION_KEYS = {"id", "title", "summary", "module", "recommend_when"}
 
 OPS = ("start", "set_current", "mark", "unmark", "choose", "bind", "push", "pop", "hide", "exit", "restart",
        "offered")
-MARKS = ("done", "skipped")
-MARKED_BY = ("baseline", "action", "state", "user")
+MARKS = _guides.MARKS
+MARKED_BY = _guides.MARKED_BY
 
 _ID = re.compile(r"^[A-Za-z0-9_-]+$")
 _MODULE_ID = re.compile(r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$")
@@ -140,25 +141,9 @@ def _parse(path):
         return None, f"{path.name}: cannot be read: {exc}"
 
 
-class _Checker:
-    def __init__(self, where):
-        self.where = where
-        self.errors = []
-
-    def err(self, text):
-        self.errors.append(f"{self.where}: {text}")
-
-    def keys(self, value, allowed, required, at):
-        if not isinstance(value, dict):
-            self.err(f"{at} must be a mapping")
-            return False
-        for key in value:
-            if key not in allowed:
-                self.err(f"{at}: unknown key {key!r}")
-        for key in required:
-            if key not in value:
-                self.err(f"{at}: missing {key!r}")
-        return True
+class _Checker(_guides.Checker):
+    """The shared checker (`plexora.api.guides`) with the notebook's own vocabulary: its text slots, its
+    url-only docs, and its predicates."""
 
     def text(self, value, at, live=None):
         """A string whose slots are known words, dataset numbers, or (with `live`, the module's step ids)
@@ -273,14 +258,6 @@ class _Checker:
                     self.err(f"{where}.is must be done or skipped")
         else:
             self.err(f"{at}: unknown predicate {kind!r}")
-
-    def _numbers(self, arg, allowed, where):
-        if self.keys(arg, allowed, (), where):
-            if not arg:
-                self.err(f"{where} takes {' or '.join(sorted(allowed))}")
-            for key, value in arg.items():
-                if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-                    self.err(f"{where}.{key} must be a whole number")
 
     def ref(self, value, at, local):
         if not isinstance(value, str) or not value.startswith("@"):
@@ -1240,7 +1217,7 @@ def catalog(document, work, view_bits, progress) -> dict:
 
 
 def _empty_entry():
-    return {"status": "active", "current": None, "choices": {}, "bindings": {}, "steps": {}, "stack": []}
+    return _guides.empty_entry()
 
 
 def normal(progress) -> dict:
@@ -1269,6 +1246,10 @@ def _need(op, key, kind=str):
     return value
 
 
+def _invalid(text):
+    raise RunError("invalid_input", text)
+
+
 def _check_ops(ops):
     if not isinstance(ops, list):
         raise RunError("invalid_input", "expected a list of operations")
@@ -1280,22 +1261,7 @@ def _check_ops(ops):
             gid = _need(op, "guide")
             if not known(gid):
                 raise UnknownGuide(gid)
-        if kind in ("set_current", "mark", "unmark", "bind", "push"):
-            if kind == "set_current" and op.get("step") is None:
-                continue
-            _need(op, "step")
-        if kind == "mark":
-            if op.get("s") not in MARKS:
-                raise RunError("invalid_input", "mark needs s: done or skipped")
-            if op.get("by", "user") not in MARKED_BY:
-                raise RunError("invalid_input", f"mark's by is one of {', '.join(MARKED_BY)}")
-            if op.get("basis") is not None and not isinstance(op["basis"], dict):
-                raise RunError("invalid_input", "mark's basis is {cell_id, run_id} or null")
-        if kind == "choose":
-            _need(op, "stage")
-            _need(op, "option")
-        if kind == "bind" and op.get("cell") is not None and not isinstance(op["cell"], str):
-            raise RunError("invalid_input", "bind's cell is a step id or null")
+        _guides.check_entry_op(op, _invalid)
         if kind == "hide" and not isinstance(op.get("hidden"), bool):
             raise RunError("invalid_input", "hide needs hidden: true or false")
 
@@ -1345,47 +1311,16 @@ def _merge(p, op, document):
         return
     gid = op["guide"]
     entry = p["guides"].setdefault(gid, _empty_entry())
+    _guides.merge_entry(entry, op, _now_ms())
     if kind in ("start", "restart"):
-        if kind == "restart":
-            entry.update(_empty_entry())
-        if kind == "restart" or not entry.get("started") or entry.get("status") != "active":
-            entry["started"] = _now_ms()
-        entry["status"] = "active"
         p["active"] = gid
         p["hidden"] = False
         if kind == "start" and op.get("cell"):
             _start_at_cell(gid, entry, op["cell"], document)
         elif kind == "start" and isinstance(op.get("at"), str):
             _start_at_step(gid, entry, op["at"])
-    elif kind == "set_current":
-        entry["current"] = op.get("step")
-    elif kind == "mark":
-        at = op.get("at") if _number(op.get("at")) else _now_ms()
-        old = entry["steps"].get(op["step"])
-        if old is None or not _number(old.get("at")) or old["at"] <= at:
-            entry["steps"][op["step"]] = {"s": op["s"], "by": op.get("by", "user"), "at": at,
-                                          "basis": op.get("basis")}
-    elif kind == "unmark":
-        old = entry["steps"].get(op["step"])
-        at = op.get("at")
-        if old is not None and (not _number(at) or not _number(old.get("at")) or old["at"] <= at):
-            entry["steps"].pop(op["step"], None)
-    elif kind == "choose":
-        entry["choices"][op["stage"]] = op["option"]
-    elif kind == "bind":
-        if op.get("cell"):
-            entry["bindings"][op["step"]] = op["cell"]
-        else:
-            entry["bindings"].pop(op["step"], None)
-    elif kind == "push":
-        entry["stack"].append(op["step"])
-    elif kind == "pop":
-        if entry["stack"]:
-            entry["current"] = entry["stack"].pop()
-    elif kind == "exit":
-        entry["status"] = "exited"
-        if p.get("active") == gid:
-            p["active"] = None
+    elif kind == "exit" and p.get("active") == gid:
+        p["active"] = None
 
 
 def merge(progress, ops, document=None) -> dict:

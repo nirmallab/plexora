@@ -404,6 +404,15 @@
                 if (opts.at && index.has(opts.at)) {
                     to = firstOpenFrom(opts.at) || opts.at;
                     why = "start";
+                    // Coming back to a page (the session note's step), not a
+                    // chosen entry: a step finished meanwhile -- on the page the
+                    // user just left -- is walked past, to the next one open.
+                    if (opts.resume && isDone(to)) {
+                        const path = pathIds();
+                        const from = path.indexOf(to);
+                        to = path.slice(from + 1).find((id) => !isDone(id) && !isSkipped(id)) || firstOpen();
+                        why = "resume";
+                    }
                 } else if (gp.current && !lostBinding && pathIds().includes(gp.current)
                            && !isDone(gp.current)) {
                     to = gp.current;

@@ -1,0 +1,1030 @@
+/**
+ * tutorials.js -- `window.PlexoraTutorials`, Plexora's Guided Tutorials on the page.
+ *
+ * The walkthroughs themselves are data on the server (plexora/server/tutorials.py: core's in
+ * plexora/tutorials/, a plugin's beside its code). This file is what runs them in the app, on the engine,
+ * card and spotlight the Analyze notebook's guided analysis already uses (services/guide.js):
+ *
+ * - THE PROVIDER "plexora": loads a tutorial resolved for this page, saves progress (settings.json), and
+ *   works out which steps are done -- here, because only the page sees the user act. A step completes by
+ *   a click on its target (`complete.on`), by an app event (`complete.event`, turned into the engine's
+ *   `signal:ev:<name>` while that step is current), or by a fact (`complete.fact`, a named question the
+ *   page answers: "is a mask shown"). A fact already true when a tutorial starts marks the step as done
+ *   before the user arrives, so the tour starts at what they have not done yet.
+ * - THE HOSTS: the viewer, the home page, Samples and Settings. A plugin page registers its own.
+ * - REVEAL: what a step opens on its way in (a tool, the sidebar, a layer card, a menu); a plugin adds
+ *   its own names (`reveal("gating.threshold", fn)`).
+ * - OFFERS: the first viewer visit of a new user, and the first open of a tool that has a tutorial, show
+ *   a small offer card (Start / Not now / Don't show again). Nothing starts by itself, an offer is shown
+ *   once, one at a time, never over a dialog or a running tutorial, never with the switch off.
+ * - ENTRY POINTS: Help > Guided Tutorials (the browser, views/tutorialBrowser.js, loaded on first use),
+ *   a compass button on each tool card that has a tutorial, `start(id)` for anyone (Plexora AI included).
+ *
+ *   PlexoraTutorials.start(id, {at})          open a tutorial (on step `at`)
+ *   PlexoraTutorials.browse({query})          the Guided Tutorials browser
+ *   PlexoraTutorials.catalog({fresh})         -> Promise<{tutorials, active, auto}>
+ *   PlexoraTutorials.find(text)               -> Promise<[{id, title, step, score}]>
+ *   PlexoraTutorials.fact(name, fn)           a named question a step can wait for
+ *   PlexoraTutorials.reveal(name, fn)         a way in a step can ask for
+ *   PlexoraTutorials.entry(mount, id, opts)   a compact launch button for one tutorial
+ *   PlexoraTutorials.discover({id, target, title, text, tutorial})   a one-time "new here" prompt
+ *
+ * Nothing here writes the user's data: a tutorial points and explains, and the user acts. A tutorial that
+ * starts on the viewer remembers the channels as they were, and its last card offers to put them back.
+ *
+ * Classic script, deferred, after services/guide.js: `window.PlexoraTutorials`.
+ */
+(function (global) {
+    "use strict";
+
+    const PROVIDER = "plexora";
+    //: The provider's ref: tutorials are per user, not per project, so one ref everywhere.
+    const REF = "app";
+    const FIRST_RUN = "core.getting-started";
+    const OFFER_DELAY_MS = 1200;
+    const FACT_POLL_MS = 1000;
+    const SNAPSHOT_KEY = "plexora:tutorial-view";
+    const OFFERED_KEY = "plexora:tutorial-offered-here";
+
+    const facts = new Map();
+    const reveals = new Map();
+    let guide = null;              // PlexoraGuide, once it is ready
+    let current = null;            // the resolved tutorial on screen: {guide, byId}
+    let catalogCache = null;
+    let catalogAt = 0;
+    let bridge = null;             // {name, target, fn}: the event the current step waits for
+    let factTimer = null;
+    let pushTimer = null;
+    let offerTimer = null;
+    let endCard = null;
+    let discoverCard = null;
+
+    const doc = () => global.document;
+    const fv = () => (global.flaskVariables && global.flaskVariables.tutorials) || {};
+
+    function url(path) {
+        return typeof global.plexoraUrl === "function" ? global.plexoraUrl(path) : `/${path}`;
+    }
+
+    function datasource() {
+        return (global.flaskVariables && global.flaskVariables.datasource) || "";
+    }
+
+    function withDs(path) {
+        const ds = datasource();
+        return ds ? `${path}${path.includes("?") ? "&" : "?"}ds=${encodeURIComponent(ds)}` : path;
+    }
+
+    async function request(method, path, body) {
+        const init = { method, headers: {}, credentials: "same-origin" };
+        if (body !== undefined) {
+            init.headers["Content-Type"] = "application/json";
+            init.body = JSON.stringify(body);
+        }
+        const response = await global.fetch(url(path), init);
+        let payload = null;
+        try { payload = await response.json(); } catch (error) { payload = null; }
+        if (!response.ok || (payload && payload.success === false)) {
+            const error = new Error((payload && payload.error) || `HTTP ${response.status}`);
+            error.status = response.status;
+            throw error;
+        }
+        return payload || {};
+    }
+
+    function isMac() {
+        const nav = global.navigator || {};
+        const platform = (nav.userAgentData && nav.userAgentData.platform) || nav.platform || "";
+        return /mac|iphone|ipad/i.test(platform);
+    }
+
+    //: The keys a tutorial names, as this keyboard prints them.
+    function keyWords() {
+        return isMac() ? { mod: "⌘", alt: "⌥", shift: "⇧" } : { mod: "Ctrl", alt: "Alt", shift: "Shift" };
+    }
+
+    function fillKeys(value, words) {
+        return typeof value === "string" ? value.replace(/\{(mod|alt|shift)\}/g, (_, k) => words[k]) : value;
+    }
+
+    /** Every string in a resolved tutorial with {mod}, {alt} and {shift} filled. */
+    function fillAll(node, words) {
+        if (Array.isArray(node)) return node.map((x) => fillAll(x, words));
+        if (node && typeof node === "object") {
+            const out = {};
+            for (const [k, v] of Object.entries(node)) out[k] = fillAll(v, words);
+            return out;
+        }
+        return fillKeys(node, words);
+    }
+
+    function quiet(fn, fallback) {
+        try {
+            return fn();
+        } catch (error) {
+            return fallback;
+        }
+    }
+
+    function shown(node) {
+        if (!node || !node.isConnected || node.hidden) return false;
+        const rect = node.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+    }
+
+    function dialogOpen() {
+        return Boolean(quiet(() => doc().querySelector("dialog[open]"), null))
+            || Boolean(quiet(() => global.PlexoraConfirm && global.PlexoraConfirm.modalOpen(), false));
+    }
+
+    // -- facts ------------------------------------------------------------------
+
+    function factValue(name) {
+        const fn = facts.get(name);
+        return Boolean(fn && quiet(fn, false));
+    }
+
+    /** The engine's state, as this page sees it now. A step marked done stays met: a fact is "has this
+     *  happened", and the engine should never take back a tick the user earned. */
+    function computeState() {
+        if (!current) return null;
+        const marks = (current.progress && current.progress.guides && current.progress.guides[current.guide.id]
+            && current.progress.guides[current.guide.id].steps) || {};
+        const steps = {};
+        const stages = {};
+        for (const stage of current.guide.stages) {
+            stages[stage.id] = { available: true, reason: "", link_stage: null, done: false, outdated: false,
+                                 outdated_reason: "", options: {} };
+            for (const step of stage.steps) {
+                const complete = step.complete || {};
+                const met = Boolean(complete.fact && (factValue(complete.fact)
+                    || (marks[step.id] && marks[step.id].s === "done")));
+                steps[step.id] = { met, skip: false, failed: false, basis: null };
+            }
+        }
+        return { rev: 0, guide: current.guide.id, facts: {}, steps, stages, cells: {}, bindings: {}, live: {},
+                 plan: current.guide.plan };
+    }
+
+    /** Hand the engine a fresh state soon (several reasons in one frame are one push). */
+    function pushSoon() {
+        if (!guide || !current || pushTimer !== null) return;
+        pushTimer = global.setTimeout(() => {
+            pushTimer = null;
+            const state = computeState();
+            if (state) guide.push(PROVIDER, REF, state);
+        }, 60);
+    }
+
+    function stepById(id) {
+        return current && current.byId.get(id);
+    }
+
+    function currentStep() {
+        const s = guide && guide.session();
+        return s && s.provider === PROVIDER ? stepById(s.step) : null;
+    }
+
+    // -- the event a step waits for ----------------------------------------------
+
+    function matches(detail, want) {
+        if (!want || !Object.keys(want).length) return true;
+        if (!detail || typeof detail !== "object") return false;
+        return Object.entries(want).every(([key, value]) => String(detail[key]) === String(value));
+    }
+
+    function unbridge() {
+        if (!bridge) return;
+        bridge.target.removeEventListener(bridge.name, bridge.fn);
+        bridge = null;
+    }
+
+    /** Listen for the current step's event, and only that, while it is current. Core's ChannelList events
+     *  (CHANNEL_SELECT, BRUSH_MOVE ...) are dispatched on the body; `plexora:*` ones on the window. */
+    function rebridge() {
+        const step = currentStep();
+        const complete = (step && step.complete) || {};
+        const name = complete.event || null;
+        if (bridge && bridge.name === name && bridge.step === (step && step.id)) return;
+        unbridge();
+        if (!name) return;
+        const target = /^[A-Z]/.test(name) ? doc().body : global;
+        if (!target) return;
+        const fn = (event) => {
+            if (!matches(event && event.detail, complete.detail)) return;
+            guide.signal(`ev:${name}`, event && event.detail);
+        };
+        target.addEventListener(name, fn);
+        bridge = { name, target, fn, step: step.id };
+    }
+
+    /** While the current step waits on a fact, ask it once a second (a fact can turn true with no event
+     *  anyone dispatches: the user zooms, a mask finishes loading). */
+    function repoll() {
+        if (factTimer !== null) global.clearInterval(factTimer);
+        factTimer = null;
+        const step = currentStep();
+        if (!step || !(step.complete && step.complete.fact)) return;
+        factTimer = global.setInterval(() => {
+            if (doc().hidden) return;
+            const s = guide.session();
+            if (!s || s.hidden || s.provider !== PROVIDER) return;
+            pushSoon();
+        }, FACT_POLL_MS);
+    }
+
+    // -- the provider -------------------------------------------------------------
+
+    function indexOf(resolved) {
+        const byId = new Map();
+        for (const stage of resolved.stages || []) for (const step of stage.steps || []) byId.set(step.id, step);
+        return byId;
+    }
+
+    const provider = {
+        catalog: () => catalog(),
+        async load(ref, id, opts = {}) {
+            const answer = await request("GET", withDs(`tutorials/${encodeURIComponent(id)}`));
+            const resolved = fillAll(answer.guide, keyWords());
+            const steps = indexOf(resolved).size;
+            const item = await catalogItem(id);
+            const minutes = item && item.minutes;
+            resolved.meta = [minutes ? `About ${minutes} minutes` : "", steps ? `${steps} steps` : ""]
+                .filter(Boolean).join(" · ");
+            current = { guide: resolved, byId: indexOf(resolved), progress: answer.progress };
+            const state = computeState();
+            return { guide: resolved, progress: answer.progress, state };
+        },
+        async save(ref, ops) {
+            const answer = await request("PUT", "tutorials", { ops });
+            if (current && answer.progress) current.progress = answer.progress;
+            catalogCache = null;
+            return answer;
+        },
+        state: () => Promise.resolve(computeState()),
+        decline(ref, id, never) {
+            if (!never) return;
+            request("PUT", "tutorials", { ops: [{ op: "never", guide: id }] }).catch(() => {});
+            catalogCache = null;
+        },
+    };
+
+    async function catalog(opts = {}) {
+        const fresh = opts.fresh || !catalogCache || Date.now() - catalogAt > 30000;
+        if (fresh) {
+            catalogCache = await request("GET", withDs("tutorials"));
+            catalogAt = Date.now();
+        }
+        return catalogCache;
+    }
+
+    async function catalogItem(id) {
+        try {
+            const all = await catalog();
+            return (all.tutorials || []).find((t) => t.id === id) || null;
+        } catch (error) {
+            return null;
+        }
+    }
+
+    // -- reveal -------------------------------------------------------------------
+
+    function wait(ms) {
+        return new Promise((resolve) => global.setTimeout(resolve, ms));
+    }
+
+    async function openMenu(which) {
+        const toggle = doc().getElementById(`navbar${which.charAt(0).toUpperCase()}${which.slice(1)}Dropdown`);
+        if (!toggle) return;
+        const menu = toggle.parentElement && toggle.parentElement.querySelector(".dropdown-menu");
+        if (menu && menu.classList.contains("show")) return;
+        toggle.click();
+        await wait(120);
+    }
+
+    const CORE_REVEALS = {
+        async tool(name) {
+            const loader = global.PlexoraToolLoader;
+            if (!loader || !name) return;
+            if (loader.activeTool && loader.activeTool() === name) return;
+            await loader.openTool(name);
+            await wait(250);
+        },
+        sidebar() {
+            const body = doc().getElementById("bodyDiv");
+            if (body && body.classList.contains("sidebar-collapsed")) {
+                const expand = doc().getElementById("sidebar_expand_button");
+                if (expand) expand.click();
+            }
+        },
+        layer(id) {
+            const manager = global.PlexoraLayerManager;
+            if (manager && typeof manager.setCollapsed === "function") manager.setCollapsed(id || "__image__", false);
+        },
+        menu: (which) => openMenu(which || "file"),
+        histogram() {
+            const sidebar = global.__plexora && global.__plexora.viewerSidebar;
+            const pop = doc().querySelector(".channel-histogram-popover");
+            if (sidebar && typeof sidebar.openHistogram === "function" && !(pop && pop.classList.contains("is-open"))) {
+                sidebar.openHistogram();
+            }
+        },
+        minimap() {
+            const map = quiet(() => global.__plexora.seaDragonViewer.miniMap, null);
+            if (map && typeof map.expand === "function") map.expand();
+        },
+        bookmarks() {
+            const tray = quiet(() => global.__plexora.bookmarkTray, null);
+            if (tray && typeof tray.setOpen === "function" && !tray.open) tray.setOpen(true);
+        },
+    };
+
+    async function runReveal(list) {
+        for (const item of list || []) {
+            const [kind, arg] = String(item).split(/:(.*)/s);
+            const fn = CORE_REVEALS[kind] || reveals.get(item) || reveals.get(kind);
+            if (typeof fn !== "function") continue;
+            try {
+                await fn(arg || "");
+            } catch (error) {
+                console.error(`tutorials: reveal ${item} failed`, error);
+            }
+        }
+    }
+
+    // -- hosts ----------------------------------------------------------------------
+
+    function navBottom() {
+        const nav = doc().getElementById("topBar");
+        return nav ? Math.max(0, nav.getBoundingClientRect().bottom) : 0;
+    }
+
+    function popups() {
+        return Array.from(doc().querySelectorAll(".plx-menu, .dropdown-menu.show, .plx-toast-host, .plx-bookmark-tray"))
+            .filter((node) => shown(node) && !(guide && guide.owns(node)));
+    }
+
+    function routeTo(href, text, label) {
+        return { text, label, go: () => {
+            if (guide) guide.flush();
+            if (global.PlexoraRouter && typeof global.PlexoraRouter.canRoute === "function"
+                && global.PlexoraRouter.canRoute(href)) global.PlexoraRouter.go(href);
+            else global.location.href = href;
+        } };
+    }
+
+    function baseHost(active, extra = {}) {
+        return {
+            active,
+            mount: () => doc().body,
+            root: () => doc().body,
+            reveal: (target, ctx) => runReveal(ctx && ctx.step && ctx.step.reveal),
+            obstacles: popups,
+            insets: () => ({ top: navBottom(), right: 0, bottom: 0, left: 0 }),
+            pillMount: () => null,
+            z: 1090,
+            ...extra,
+        };
+    }
+
+    const onViewer = () => Boolean(doc().getElementById("openseadragon_wrapper"))
+        && !doc().documentElement.classList.contains("plx-viewer-hidden");
+
+    function viewerHost() {
+        return baseHost(onViewer, {
+            // The viewer's floating controls stay readable: the card goes around them.
+            obstacles: () => [...popups(), ...Array.from(doc().querySelectorAll(
+                "[data-viewer-furniture], [data-canvas-dock], #viewer_mini_map, .viewer-nav-controls"))
+                .filter((node) => shown(node) && !(guide && guide.owns(node)))],
+            // A card about a sidebar control sits beside the sidebar, never on it.
+            insets: () => {
+                const side = doc().getElementById("viewer_sidebar");
+                const left = side && side.offsetWidth ? Math.max(0, side.getBoundingClientRect().right) : 0;
+                return { top: navBottom(), right: 0, bottom: 0, left };
+            },
+        });
+    }
+
+    function registerHosts() {
+        guide.host("viewer", viewerHost());
+        guide.host("home", baseHost(() => Boolean(doc().getElementById("quick_view_card"))));
+        guide.host("samples", baseHost(() => Boolean(doc().getElementById("dataset-create"))));
+        guide.host("settings", baseHost(() => Boolean(doc().getElementById("settings_rail"))));
+        // How to get to each page from another. The viewer is a project: from elsewhere the user picks one.
+        guide.route("home", () => routeTo(url(""), "This part is on the home page.", "Go to the home page"));
+        guide.route("samples", () => routeTo(url("open_project"), "This part is on the Samples page.", "Open Samples"));
+        guide.route("settings", () => routeTo(url("settings"), "This part is in Settings.", "Open Settings"));
+        guide.route("viewer", () => {
+            const last = quiet(() => JSON.parse(global.sessionStorage.getItem("plexora:tutorial-last-project")), null);
+            if (last && last.href) return routeTo(last.href, "This part is in the image viewer.", `Open ${last.name}`);
+            return routeTo(url("open_project"), "This part is in the image viewer: open an image first.", "Open Samples");
+        });
+        guide.anchors("*", CORE_ANCHORS);
+    }
+
+    /**
+     * Core's controls by stable name, for `target: {anchor: ...}`. Most of these are built by script (the
+     * channel rows, the contrast bar, the minimap), so a `data-guide` attribute would have to be set in a
+     * dozen builders; one table here is the single place to follow a renamed control, and
+     * tests/test_tutorials.py checks every id and class in it still occurs in the sources. A static
+     * control in a template carries `data-guide` instead (`target: {guide: ...}`).
+     */
+    const CORE_ANCHORS = {
+        "viewer.canvas": "#openseadragon_wrapper",
+        "viewer.sidebar": "#viewer_sidebar",
+        "viewer.zoom": ".viewer-nav-controls",
+        "viewer.minimap": "#viewer_mini_map",
+        "viewer.project": "#viewer_project_label",
+        "channels.list": "#channel_slot_list",
+        "channels.selected": "#channel_slot_list .channel-slot.is-selected",
+        "channels.other": () => Array.from(doc().querySelectorAll("#channel_slot_list .channel-slot"))
+            .find((row) => !row.classList.contains("is-selected") && shown(row)) || null,
+        "channels.eye": "#channel_slot_list .channel-slot.is-selected .channel-slot-eye",
+        "channels.color": "#channel_slot_list .channel-slot.is-selected .color-swatch-mount",
+        "channels.auto": "#channel_slot_list .channel-slot.is-selected .channel-slot-auto",
+        "channels.contrast": "#viewer_sidebar .channel-contrast",
+        "channels.slider": "#viewer_sidebar .channel-contrast .channel-contrast-range",
+        "channels.histogram": "#viewer_sidebar .channel-contrast .channel-contrast-hist",
+        "channels.step": "#viewer_sidebar .channel-contrast .channel-contrast-next",
+        "channels.add": "#add_channel_button",
+        "layers.image": '[data-layer-card="__image__"]',
+        "layers.add": "#layer_add_button",
+        "cells.control": "#cell_display_control",
+        "cells.outlines": '#cell_display_control [data-cell-mode="outlines"]',
+        "cells.add": "#cell_data_cta",
+        "bookmarks.button": "#viewer_bookmark_button",
+        "bookmarks.save": ".plx-bookmark-tray .plx-bookmark-save",
+        "nav.file": "#navbarFileDropdown",
+        "nav.tools": "#navbarToolsDropdown",
+        "nav.view": "#navbarViewDropdown",
+        "nav.help": "#navbarHelpDropdown",
+        "nav.settings": "#nav_settings",
+        "export.image": "#nav_export_menu",
+        "import.menu": "#sample-import-menu",
+        "dataset.nav": ".dataset-nav",
+        "depth.strip": "#viewer_depth_strip",
+        "time.strip": "#viewer_timeline",
+        "status.chip": "#app_status",
+        "remote.globe": "#remote_globe",
+        "ai.button": "#plexora_ai_button",
+        "home.card": "#quick_view_card",
+        "home.path": "#quick_view_path_input",
+        "home.where": "#quick_view_where",
+        "home.recent": ".quick-view-recent-open",
+        "samples.import": "#sample-import",
+        "samples.bundle": "#project-bundle-import",
+        "samples.dataset": "#dataset-create",
+        "samples.card": ".project-card",
+        "settings.data": '#settings_rail [data-section="data"]',
+        "settings.remotes": '#settings_rail [data-section="remotes"]',
+        "settings.nodes": '#settings_rail [data-section="nodes"]',
+        "settings.tutorials": '#settings_rail [data-section="tutorials"]',
+    };
+
+    // -- core's facts ---------------------------------------------------------------
+
+    let moved = false;
+    let watchingViewport = false;
+
+    /** `plexora:viewport-moved` when the user moves the image -- a viewport change within a moment of
+     *  their own wheel, press or key on the canvas, so the viewer settling on its home view, a fit or an
+     *  agent's move is not mistaken for it. At most one every 300 ms. */
+    function watchViewport() {
+        if (watchingViewport) return;
+        const viewer = quiet(() => global.__plexora.seaDragonViewer, null);
+        const canvas = doc().getElementById("openseadragon_wrapper");
+        if (!viewer || typeof viewer.onViewportChange !== "function" || !canvas) return;
+        watchingViewport = true;
+        let touched = 0;
+        let sent = 0;
+        const touch = () => { touched = Date.now(); };
+        for (const name of ["wheel", "pointerdown", "dblclick", "keydown"]) {
+            canvas.addEventListener(name, touch, { capture: true, passive: true });
+        }
+        viewer.onViewportChange(() => {
+            const now = Date.now();
+            if (now - touched > 1500 || now - sent < 300) return;
+            sent = now;
+            moved = true;
+            global.dispatchEvent(new global.CustomEvent("plexora:viewport-moved"));
+        });
+    }
+
+    function registerCoreFacts() {
+        facts.set("viewer.open", () => onViewer());
+        facts.set("viewer.moved", () => moved);
+        facts.set("cells.shown", () => {
+            const mode = quiet(() => global.__plexora.viewerControls.mode, null);
+            return Boolean(mode && mode !== "none");
+        });
+        facts.set("bookmarks.any", () => quiet(() => doc().querySelectorAll(".plx-bookmark-item").length > 0, false));
+        facts.set("sidebar.open", () => !quiet(() => doc().getElementById("bodyDiv").classList.contains("sidebar-collapsed"), false));
+    }
+
+    // -- the view as it was ----------------------------------------------------------
+
+    function snapshotView() {
+        const sidebar = quiet(() => global.__plexora.viewerSidebar, null);
+        if (!sidebar || typeof sidebar.snapshotSlots !== "function") return null;
+        return {
+            ds: datasource(),
+            slots: quiet(() => sidebar.snapshotSlots(), null),
+            cellMode: quiet(() => global.__plexora.viewerControls.mode, null),
+        };
+    }
+
+    function rememberView() {
+        if (!onViewer()) return;
+        const snap = snapshotView();
+        if (!snap || !Array.isArray(snap.slots)) return;
+        try { global.sessionStorage.setItem(SNAPSHOT_KEY, JSON.stringify(snap)); } catch (error) { /* none */ }
+    }
+
+    function savedView() {
+        const snap = quiet(() => JSON.parse(global.sessionStorage.getItem(SNAPSHOT_KEY)), null);
+        return snap && snap.ds === datasource() && Array.isArray(snap.slots) ? snap : null;
+    }
+
+    function viewChanged(snap) {
+        const now = snapshotView();
+        if (!snap || !now || !Array.isArray(now.slots)) return false;
+        const key = (slots) => JSON.stringify(slots.map((s) => [s.name, s.colorHex, Boolean(s.enabled),
+            Array.isArray(s.range) ? s.range.map((v) => Math.round(Number(v) * 1000)) : null]));
+        return key(snap.slots) !== key(now.slots) || (snap.cellMode && snap.cellMode !== now.cellMode);
+    }
+
+    /** Put the channels and the cell display back as they were when the tutorial started, and save that:
+     *  it is the user's own arrangement. */
+    async function restoreView(snap) {
+        const sidebar = quiet(() => global.__plexora.viewerSidebar, null);
+        if (!snap || !sidebar) return false;
+        await sidebar.applyLaunchChannels(snap.slots.map((slot) => {
+            const row = { name: slot.name, color: slot.colorHex, enabled: Boolean(slot.enabled) };
+            if (Array.isArray(slot.range)) row.range = [slot.range[0], slot.range[1]];
+            row.curve = slot.curve || null;
+            if (slot.source) row.source = slot.source;
+            return row;
+        }), { silent: true });
+        if (typeof sidebar.scheduleSaveChannels === "function") sidebar.scheduleSaveChannels();
+        const controls = quiet(() => global.__plexora.viewerControls, null);
+        if (snap.cellMode && controls && controls.mode !== snap.cellMode && controls.selectMode) {
+            await controls.selectMode(snap.cellMode);
+        }
+        return true;
+    }
+
+    // -- the end card --------------------------------------------------------------
+
+    function el(tag, className, text) {
+        const node = doc().createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+    }
+
+    function closeEnd() {
+        if (endCard) {
+            endCard.remove();
+            // The remembered view belonged to the tutorial that just ended.
+            try { global.sessionStorage.removeItem(SNAPSHOT_KEY); } catch (error) { /* none */ }
+        }
+        endCard = null;
+    }
+
+    async function showEnd(finished) {
+        closeEnd();
+        const resolved = current && current.guide;
+        if (!resolved) return;
+        const snap = savedView();
+        const changed = snap && viewChanged(snap);
+        let related = [];
+        if (finished) {
+            try {
+                const all = await catalog({ fresh: true });
+                const byId = new Map((all.tutorials || []).map((t) => [t.id, t]));
+                related = (resolved.related || []).map((id) => byId.get(id))
+                    .filter((t) => t && t.available && t.status !== "done").slice(0, 3);
+            } catch (error) {
+                related = [];
+            }
+        }
+        if (!finished && !changed) return;
+        const card = el("section", "plx-guide-card plx-tutorial-end");
+        card.setAttribute("role", "region");
+        card.setAttribute("aria-label", "Tutorial finished");
+        const head = el("header", "plx-guide-head");
+        const headText = el("div", "plx-guide-head-text");
+        headText.appendChild(el("div", "plx-guide-kicker", finished ? "Tutorial complete" : "Tutorial closed"));
+        const close = el("button", "plx-guide-icon", "×");
+        close.type = "button";
+        close.setAttribute("aria-label", "Close");
+        close.addEventListener("click", closeEnd);
+        head.append(headText, close);
+        const body = el("div", "plx-guide-body");
+        const title = el("h3", "plx-guide-title");
+        if (finished) {
+            const tick = el("span", "plx-guide-tick", "✓");
+            title.appendChild(tick);
+        }
+        title.appendChild(doc().createTextNode(resolved.title));
+        body.appendChild(title);
+        if (finished) {
+            body.appendChild(el("p", "plx-tutorial-end-text",
+                "Every tutorial stays in Help > Guided Tutorials, to look up again or restart."));
+        }
+        if (changed) {
+            const row = el("div", "plx-guide-notice is-info");
+            row.appendChild(el("span", "plx-guide-notice-text",
+                "The channels and cell display changed during the tutorial."));
+            const back = el("button", "plx-guide-btn plx-guide-notice-action", "Put my view back");
+            back.type = "button";
+            back.addEventListener("click", async () => {
+                back.disabled = true;
+                const ok = await restoreView(snap).catch(() => false);
+                back.textContent = ok ? "Put back" : "Could not put it back";
+            });
+            row.appendChild(back);
+            body.appendChild(row);
+        }
+        if (related.length) {
+            body.appendChild(el("div", "plx-guide-label", "Next, if you like"));
+            const list = el("div", "plx-tutorial-related");
+            for (const item of related) {
+                const button = el("button", "plx-tutorial-related-item");
+                button.type = "button";
+                const icon = el("span", `plx-tutorial-related-icon fas fa-${item.icon || "compass"}`);
+                icon.setAttribute("aria-hidden", "true");
+                const words = el("span", "plx-tutorial-related-words");
+                words.append(el("span", "plx-tutorial-related-title", item.title),
+                             el("span", "plx-tutorial-related-summary", item.summary));
+                button.append(icon, words);
+                button.addEventListener("click", () => { closeEnd(); start(item.id); });
+                list.appendChild(button);
+            }
+            body.appendChild(list);
+        }
+        const foot = el("footer", "plx-guide-foot");
+        const all = el("button", "plx-guide-btn", "All tutorials");
+        all.type = "button";
+        all.addEventListener("click", () => { closeEnd(); browse(); });
+        const done = el("button", "plx-guide-btn is-primary", "Close");
+        done.type = "button";
+        done.addEventListener("click", closeEnd);
+        foot.append(all, el("span", "plx-guide-spacer"), done);
+        card.append(head, body, foot);
+        card.addEventListener("keydown", (event) => {
+            event.stopPropagation();
+            if (event.key === "Escape") closeEnd();
+        });
+        const layer = el("div", "plx-guide-layer plx-tutorial-end-layer");
+        layer.appendChild(card);
+        doc().body.appendChild(layer);
+        endCard = layer;
+        global.requestAnimationFrame(() => card.classList.add("is-in"));
+        if (!finished) global.setTimeout(() => { if (endCard === layer) closeEnd(); }, 12000);
+    }
+
+    // -- starting ------------------------------------------------------------------
+
+    async function start(id, opts = {}) {
+        if (!guide) return false;
+        closeEnd();
+        closeDiscover();
+        rememberView();
+        const ok = await guide.start(PROVIDER, REF, id, opts.at ? { at: opts.at } : {});
+        if (ok) {
+            afterChange();
+            const row = doc().getElementById("home_tutorial");
+            if (row && id === FIRST_RUN) row.remove();
+        }
+        return ok;
+    }
+
+    async function offer(id) {
+        if (!guide || guide.session() || dialogOpen()) return false;
+        try {
+            const item = await catalogItem(id);
+            if (!item || !item.available || item.never || item.offered || item.status) return false;
+        } catch (error) {
+            return false;
+        }
+        if (guide.session() || dialogOpen()) return false;
+        const ok = await guide.offer(PROVIDER, REF, id);
+        if (ok) {
+            // Shown is offered: it is never offered again, whatever the answer.
+            request("PUT", "tutorials", { ops: [{ op: "offered", guide: id }] }).catch(() => {});
+            const local = fv();
+            local.offered = [...(local.offered || []), id];
+            try { global.sessionStorage.setItem(OFFERED_KEY, "1"); } catch (error) { /* none */ }
+        }
+        return ok;
+    }
+
+    function mayOffer(id) {
+        const t = fv();
+        if (!id || t.auto === false || t.active) return false;
+        if ((t.offered || []).includes(id) || (t.never || []).includes(id) || (t.started || []).includes(id)) return false;
+        // One offer per page: a second waits for the next visit.
+        if (quiet(() => global.sessionStorage.getItem(OFFERED_KEY), null) === "1") return false;
+        return true;
+    }
+
+    function offerSoon(id) {
+        if (!mayOffer(id)) return;
+        if (offerTimer !== null) global.clearTimeout(offerTimer);
+        offerTimer = global.setTimeout(() => {
+            offerTimer = null;
+            if (mayOffer(id)) offer(id);
+        }, OFFER_DELAY_MS);
+    }
+
+    function index() {
+        return fv().index || { tools: {}, pages: {} };
+    }
+
+    function pageOffers() {
+        try { global.sessionStorage.removeItem(OFFERED_KEY); } catch (error) { /* none */ }
+        if (onViewer()) {
+            const ds = datasource();
+            if (ds) {
+                try {
+                    global.sessionStorage.setItem("plexora:tutorial-last-project",
+                        JSON.stringify({ name: ds, href: global.location.pathname + global.location.search }));
+                } catch (error) { /* none */ }
+            }
+            if (fv().existing) {
+                discoverTutorials();
+                return;
+            }
+            viewerReady().then(() => offerSoon(FIRST_RUN));
+            return;
+        }
+        for (const [page, id] of Object.entries(index().pages || {})) {
+            const host = page.includes(".") ? null : page;
+            if (host && host !== "viewer" && hostActive(host)) offerSoon(id);
+        }
+    }
+
+    function hostActive(host) {
+        return { home: () => Boolean(doc().getElementById("quick_view_card")),
+                 samples: () => Boolean(doc().getElementById("dataset-create")),
+                 settings: () => Boolean(doc().getElementById("settings_rail")) }[host]?.() || false;
+    }
+
+    // -- entry points ----------------------------------------------------------------
+
+    let browserLoading = null;
+
+    function loadBrowser() {
+        if (global.PlexoraTutorialBrowser) return Promise.resolve(global.PlexoraTutorialBrowser);
+        if (browserLoading) return browserLoading;
+        const own = Array.from(doc().scripts).find((s) => /services\/tutorials\.js/.test(s.src));
+        const src = own ? own.src.replace("services/tutorials.js", "views/tutorialBrowser.js")
+            : url("client/src/js/views/tutorialBrowser.js");
+        browserLoading = new Promise((resolve, reject) => {
+            const script = doc().createElement("script");
+            script.src = src;
+            script.onload = () => resolve(global.PlexoraTutorialBrowser);
+            script.onerror = () => { browserLoading = null; reject(new Error("the tutorials browser did not load")); };
+            doc().head.appendChild(script);
+        });
+        return browserLoading;
+    }
+
+    async function browse(opts = {}) {
+        closeDiscover();
+        const browser = await loadBrowser();
+        return browser.open({ ...opts, api: publicApi });
+    }
+
+    /** A compact button that starts (or resumes) one tutorial, with how far along it is. */
+    function entry(mount, id, opts = {}) {
+        if (!mount || !id) return null;
+        const button = el("button", opts.className || "plx-tutorial-entry");
+        button.type = "button";
+        const label = opts.label || "Guided tutorial";
+        button.setAttribute("aria-label", label);
+        button.setAttribute("data-tooltip", label);
+        button.dataset.guide = "tutorials.entry";
+        const icon = el("span", "fas fa-compass");
+        icon.setAttribute("aria-hidden", "true");
+        button.appendChild(icon);
+        button.addEventListener("click", (event) => {
+            event.stopPropagation();
+            const s = guide && guide.session();
+            if (s && s.provider === PROVIDER && s.guide === id) guide.show();
+            else start(id);
+        });
+        mount.appendChild(button);
+        return button;
+    }
+
+    /** The compass on a tool card's header, beside its `?`, for a tool that has a tutorial. */
+    function toolEntry(name) {
+        const id = (index().tools || {})[name];
+        if (!id) return;
+        const card = doc().querySelector(`[data-tool-card="${quiet(() => global.CSS.escape(name), name)}"]`);
+        const header = card && card.querySelector(".tool-card-header");
+        if (!header || header.querySelector(".tool-card-tutorial")) return;
+        let slot = header.querySelector(".tool-card-extras");
+        if (!slot) {
+            // The slot toolLoader makes for the `?`, made the same way for a tool with no help text.
+            slot = el("div", "tool-card-extras");
+            header.insertBefore(slot, header.querySelector(".tool-card-eye") || header.querySelector(".tool-card-remove"));
+        }
+        const help = slot.querySelector(".tool-card-help");
+        const button = entry(slot, id, { className: "tool-card-tutorial", label: "Guided tutorial" });
+        if (button && help) slot.insertBefore(button, help);
+    }
+
+    function onToolShown(event) {
+        const name = event && event.detail && event.detail.name;
+        if (!name) return;
+        toolEntry(name);
+        const id = (index().tools || {})[name];
+        if (id) offerSoon(id);
+        // A tutorial waiting for this tool to open moves on.
+        pushSoon();
+    }
+
+    // -- discovery prompts ------------------------------------------------------------
+
+    function closeDiscover() {
+        if (discoverCard) discoverCard.remove();
+        discoverCard = null;
+    }
+
+    /** A one-time, dismissible note pointing at something new. One per page, never during a tutorial. */
+    function discover(spec) {
+        if (!spec || !spec.id || discoverCard || fv().auto === false) return false;
+        if ((fv().seen || []).includes(spec.id) || (guide && guide.session())) return false;
+        const target = typeof spec.target === "string" ? doc().querySelector(spec.target) : spec.target;
+        if (!shown(target)) return false;
+        const seen = () => {
+            request("PUT", "tutorials", { ops: [{ op: "seen", id: spec.id }] }).catch(() => {});
+            const local = fv();
+            local.seen = [...(local.seen || []), spec.id];
+        };
+        const card = el("section", "plx-guide-card plx-tutorial-discover");
+        card.setAttribute("role", "region");
+        card.setAttribute("aria-label", spec.title || "New");
+        const body = el("div", "plx-guide-body");
+        body.appendChild(el("div", "plx-guide-kicker", "New"));
+        body.appendChild(el("h3", "plx-guide-title", spec.title || ""));
+        if (spec.text) body.appendChild(el("p", "plx-tutorial-end-text", spec.text));
+        const foot = el("footer", "plx-guide-foot");
+        const dismiss = el("button", "plx-guide-btn", "Dismiss");
+        dismiss.type = "button";
+        dismiss.addEventListener("click", () => { seen(); closeDiscover(); });
+        foot.append(el("span", "plx-guide-spacer"), dismiss);
+        if (spec.action) {
+            const go = el("button", "plx-guide-btn is-primary", spec.action.label);
+            go.type = "button";
+            go.addEventListener("click", () => { seen(); closeDiscover(); spec.action.run(); });
+            foot.appendChild(go);
+        }
+        card.append(body, foot);
+        const layer = el("div", "plx-guide-layer plx-tutorial-discover-layer");
+        layer.appendChild(card);
+        doc().body.appendChild(layer);
+        const rect = target.getBoundingClientRect();
+        const width = 300;
+        const left = Math.max(8, Math.min(rect.left, global.innerWidth - width - 8));
+        card.style.left = `${Math.round(left)}px`;
+        card.style.top = `${Math.round(rect.bottom + 10)}px`;
+        discoverCard = layer;
+        global.requestAnimationFrame(() => card.classList.add("is-in"));
+        return true;
+    }
+
+    function discoverTutorials() {
+        global.setTimeout(() => discover({
+            id: "discover.tutorials",
+            target: "#navbarHelpDropdown",
+            title: "Guided Tutorials",
+            text: "Each tool now has a short walkthrough on your own data. They are all under Help.",
+            action: { label: "Show tutorials", run: () => browse() },
+        }), 2500);
+    }
+
+    // -- wiring ----------------------------------------------------------------------
+
+    function afterChange() {
+        watchViewport();
+        // A tutorial that began on another page (the home page) remembers the view the first time it is
+        // on this project's viewer, so its last card can offer to put it back.
+        const s = guide && guide.session();
+        if (s && s.provider === PROVIDER && onViewer() && !savedView()
+            && quiet(() => global.__plexora.viewerSidebar.channelSlots.length, 0)) rememberView();
+        rebridge();
+        repoll();
+        pushSoon();
+    }
+
+    /** The viewer built (main.js's `__plexoraReady`), or the page loaded on a page with no viewer. This
+     *  script can run before main.js has made the promise, so it waits for it to appear. */
+    function viewerReady() {
+        return new Promise((resolve) => {
+            const check = () => {
+                if (global.__plexoraReady) Promise.resolve(global.__plexoraReady).then(resolve, resolve);
+                else if (doc().readyState === "complete") resolve();
+                else global.setTimeout(check, 100);
+            };
+            check();
+        });
+    }
+
+    function register(api) {
+        guide = api;
+        guide.provider(PROVIDER, provider);
+        registerHosts();
+        registerCoreFacts();
+        guide.on("step", afterChange);
+        guide.on("show", afterChange);
+        guide.on("change", () => { rebridge(); repoll(); });
+        guide.on("hide", () => { unbridge(); repoll(); });
+        guide.on("exit", (detail) => {
+            unbridge();
+            repoll();
+            if (!detail || detail.provider !== PROVIDER) return;
+            catalogCache = null;
+            const local = fv();
+            local.active = null;
+            if (!detail.declined) showEnd(Boolean(detail.finished));
+            if (detail.declined === "never") local.never = [...(local.never || []), detail.guide];
+        });
+        guide.on("browse", () => browse());
+        // A tutorial left running on another page carries on here.
+        guide.resume().then((ok) => {
+            if (ok) afterChange();
+        });
+        // Every event any step may wait for also asks the facts again.
+        for (const name of ["plexora:cell-mode-changed", "plexora:bookmarks-changed", "plexora:tool-shown",
+            "plexora:tool-hidden", "plexora:viewport-moved", "plexora:layer-ready"]) {
+            global.addEventListener(name, pushSoon);
+        }
+        global.addEventListener("plexora:tool-shown", onToolShown);
+        viewerReady().then(() => {
+            watchViewport();
+            pushSoon();
+            // Tools already open at load (a `?tool=` link, a carried-over arrangement).
+            const loader = global.PlexoraToolLoader;
+            for (const name of (loader && loader.loadedTools ? loader.loadedTools() : [])) toolEntry(name);
+        });
+        const help = doc().getElementById("nav_tutorials");
+        if (help) help.addEventListener("click", () => browse());
+        const home = doc().getElementById("home_tutorial_start");
+        if (home) home.addEventListener("click", () => start(FIRST_RUN));
+        const homeClose = doc().getElementById("home_tutorial_close");
+        if (homeClose) {
+            homeClose.addEventListener("click", () => {
+                const row = doc().getElementById("home_tutorial");
+                if (row) row.remove();
+                request("PUT", "tutorials", { ops: [{ op: "seen", id: "home.welcome" }] }).catch(() => {});
+            });
+        }
+        global.setTimeout(pageOffers, 0);
+    }
+
+    const publicApi = {
+        start,
+        browse,
+        offer,
+        catalog,
+        find: (text) => request("GET", withDs(`tutorials/find?q=${encodeURIComponent(text || "")}`))
+            .then((a) => a.results || []),
+        fact(name, fn) {
+            if (typeof fn !== "function") return () => {};
+            facts.set(name, fn);
+            pushSoon();
+            return () => { if (facts.get(name) === fn) facts.delete(name); };
+        },
+        reveal(name, fn) {
+            if (typeof fn !== "function") return () => {};
+            reveals.set(name, fn);
+            return () => { if (reveals.get(name) === fn) reveals.delete(name); };
+        },
+        entry,
+        discover,
+        /** Ask the facts again now (a plugin whose state just changed). */
+        refresh: pushSoon,
+        /** Every tutorial-related setting and every record of progress, cleared. */
+        async reset() {
+            await request("PUT", "tutorials", { ops: [{ op: "reset" }] });
+            catalogCache = null;
+            const local = fv();
+            local.offered = []; local.never = []; local.seen = []; local.started = []; local.active = null;
+        },
+        async setAuto(on) {
+            await request("PUT", "tutorials", { ops: [{ op: "auto", auto: Boolean(on) }] });
+            fv().auto = Boolean(on);
+            if (guide && guide.prefs) guide.prefs.get();
+        },
+        session: () => (guide ? guide.session() : null),
+        PROVIDER,
+    };
+
+    global.PlexoraTutorials = publicApi;
+    if (global.PlexoraGuide) register(global.PlexoraGuide);
+    else (global.PlexoraGuideReady = global.PlexoraGuideReady || []).push(register);
+})(typeof window !== "undefined" ? window : globalThis);

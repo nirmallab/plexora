@@ -77,42 +77,14 @@
         else window.location.href = href;
     }
 
-    function visible(el) {
-        return Boolean(el && el.isConnected && (el.offsetParent !== null || getComputedStyle(el).position === "fixed"));
-    }
-
-    function viewerHost(guide) {
-        return {
-            active: () => onViewer() && !document.documentElement.classList.contains("plx-viewer-hidden"),
-            mount: () => document.body,
-            root: () => document.body,
-            resolve: (target) => {
-                if (!target) return null;
-                const sel = VIEWER_ANCHORS[target.anchor];
-                const el = sel ? document.querySelector(sel) : (target.guide ? document.querySelector('[data-guide="' + target.guide + '"]') : null);
-                return visible(el) ? el : null;
-            },
-            reveal: () => null,
-            // The viewer's own floating controls (legend, scale bar, docks)
-            // stay readable: the card goes around them.
-            obstacles: () => Array.from(document.querySelectorAll(
-                "#sm_viewer_return, .plx-menu, .dropdown-menu.show, [data-viewer-furniture], [data-canvas-dock]"))
-                .filter((el) => visible(el) && !el.closest(".plx-guide-card")),
-            // Off the tool panels on the left: a card about the image belongs
-            // over the image, and one about a panel sits beside it, never on it.
-            insets: () => {
-                const nav = document.querySelector("nav.navbar, header.plx-navbar, #navbar");
-                const side = document.getElementById("viewer_sidebar");
-                const left = side && side.offsetWidth ? Math.max(0, side.getBoundingClientRect().right) : 0;
-                return { top: nav ? Math.max(0, nav.getBoundingClientRect().bottom) : 0, right: 0, bottom: 0, left };
-            },
-            travel: (toHost) => {
-                const s = guide.session && guide.session();
-                if (toHost === VIEWER || !s || s.provider !== PROVIDER) return null;
-                return { text: "This part of the guide is in the notebook.", label: "Back to the notebook", go: () => go(backHref(s.ref)) };
-            },
-            pillMount: () => null,
-            z: 980,
+    // The viewer itself is core's host (services/tutorials.js registers it
+    // for every guide): the notebook's guide adds the controls it names there
+    // and the way back to the notebook.
+    function notebookRoute(guide) {
+        return () => {
+            const s = guide.session && guide.session();
+            if (!s || s.provider !== PROVIDER) return null;
+            return { text: "This part of the guide is in the notebook.", label: "Back to the notebook", go: () => go(backHref(s.ref)) };
         };
     }
 
@@ -137,7 +109,8 @@
     function register(guide) {
         guide.provider(PROVIDER, provider);
         if (onViewer()) {
-            guide.host(VIEWER, viewerHost(guide));
+            if (typeof guide.anchors === "function") guide.anchors(VIEWER, VIEWER_ANCHORS);
+            if (typeof guide.route === "function") guide.route("scimap.notebook", notebookRoute(guide));
             guide.on("step", () => poll(guide));
             guide.on("show", () => poll(guide));
             // A gate saved in the viewer: ask at once rather than at the next tick.

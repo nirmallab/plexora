@@ -11,7 +11,10 @@
  *
  *   PlexoraGuide.host(id, {active, mount, root, resolve, reveal, obstacles,
  *                          insets, travel, pillMount, z})       -> unhost()
- *   PlexoraGuide.provider(name, {catalog, load, save, state})   -> unregister()
+ *   PlexoraGuide.provider(name, {catalog, load, save, state, decline})
+ *                                                               -> unregister()
+ *   PlexoraGuide.anchors(host, {name: selector | fn(target, ctx)}) -> unregister()
+ *   PlexoraGuide.route(host, fn(step) -> {text, label, go})     -> unregister()
  *   PlexoraGuide.start(provider, ref, guideId, {at, cell})       -> Promise<bool>
  *   PlexoraGuide.offer(provider, ref, guideId)                   -> Promise<bool>
  *   PlexoraGuide.resume([provider, ref, guideId])                -> Promise<bool>
@@ -40,6 +43,17 @@
  * facade at load pushes a function onto `window.PlexoraGuideReady` (an array
  * until this file runs) or listens for `plexora:guide-ready`.
  *
+ * WORDS. The card's own words (its kicker, the pill, the menu, the offer's
+ * "Don't show" button) come from `guide.labels` when a provider sends them, so
+ * an app tutorial does not talk about notebooks; without them the card reads
+ * as the notebook's guided analysis always has.
+ *
+ * ANCHORS AND ROUTES. A page's host need not know every control a guide on it
+ * can point at: `anchors(host, map)` adds names any plugin may contribute
+ * (looked up after the host's own resolver, before `{guide}`/`{selector}`),
+ * and `route(host, fn)` says how to get to a host from elsewhere when the page
+ * the user is on has no travel of its own for it.
+ *
  * Classic script: `window.PlexoraGuide` (and globalThis, for node).
  */
 (function (global) {
@@ -64,6 +78,8 @@
     const clock = { now: () => Date.now() };
     const hosts = new Map();
     const providers = new Map();
+    const anchorMaps = new Map();   // host -> [{name: selector | fn}]
+    const routes = new Map();       // host -> fn(step) -> {text, label, go}
     const listeners = new Map();
 
     let S = null;                 // the session on screen
@@ -133,6 +149,14 @@
                 console.error(`guide: a "${name}" listener failed`, error);
             }
         }
+    }
+
+    /** The card's word for `key`: the guide's own (`guide.labels`), else the
+     *  guided analysis's. */
+    function word(key, fallback) {
+        const labels = S && S.guide && S.guide.labels;
+        const value = labels && labels[key];
+        return typeof value === "string" && value ? value : fallback;
     }
 
     function reducedMotion() {
@@ -269,13 +293,30 @@
         return null;
     }
 
+    function anchorResolve(step) {
+        const name = step.target && step.target.anchor;
+        if (!name) return null;
+        for (const map of [...(anchorMaps.get(step.host) || []), ...(anchorMaps.get("*") || [])]) {
+            const how = map[name];
+            if (!how) continue;
+            let node = null;
+            try {
+                node = typeof how === "function" ? how(step.target, context(step)) : doc().querySelector(how);
+            } catch (error) {
+                node = null;
+            }
+            if (node) return node;
+        }
+        return null;
+    }
+
     function resolveTarget(step, adapter) {
         if (!step || !step.target) return null;
         let found = null;
         if (adapter && typeof adapter.resolve === "function") {
             found = call(adapter.resolve, step.target, context(step)) || null;
         }
-        return found || defaultResolve(step.target);
+        return found || anchorResolve(step) || defaultResolve(step.target);
     }
 
     // -- obstacles ----------------------------------------------------------------
@@ -393,18 +434,18 @@
 
     function pillText() {
         const step = S && S.engine ? S.engine.current() : null;
-        if (!step) return "Guide";
+        if (!step) return word("pill", "Guide");
         const { entry, at, n } = positionOf(step);
-        return `Guide \u00B7 ${(entry && entry.title) || ""} ${at + 1}/${n}`.replace(/\s+/g, " ");
+        return `${word("pill", "Guide")} \u00B7 ${(entry && entry.title) || ""} ${at + 1}/${n}`.replace(/\s+/g, " ");
     }
 
     function menuItems() {
         const items = [];
-        if ((listeners.get("browse") || []).length) items.push({ id: "browse", label: "Browse guides" });
-        items.push({ id: "restart", label: "Restart guide" });
+        if ((listeners.get("browse") || []).length) items.push({ id: "browse", label: word("browse", "Browse guides") });
+        items.push({ id: "restart", label: word("restart", "Restart guide") });
         items.push({ id: "auto", label: "Show automatically", checked: !prefsCache || prefsCache.auto !== false });
         if (overlay && overlay.pin()) items.push({ id: "unpin", label: "Reset position" });
-        items.push({ id: "exit", label: "Exit guide" });
+        items.push({ id: "exit", label: word("exit", "Exit guide") });
         return items;
     }
 
@@ -432,6 +473,9 @@
                            text: fill(text.outdated) || entry.outdated_reason || "A result this stage reads has changed." });
         }
         if (done && text.done) notices.push({ kind: "done", text: fill(text.done) });
+        if (step.writes && !done) {
+            notices.push({ kind: "info", text: word("writes", "This step saves something to your project.") });
+        }
         if (st.failed) notices.push({ kind: "failed", text: "The last run of this step failed." });
         const path = engine.path();
         const index = path.indexOf(step.id);
@@ -442,6 +486,7 @@
                 .steps.map((s) => s.id)[0] === step.id;
         return {
             id: step.id,
+            region: word("kicker", "Guided analysis"),
             stage: (entry && entry.title) || "",
             count: `${at + 1} of ${n}`,
             dots: ids.map((id) => (id === step.id ? "current" : engine.statusOf(id))),
@@ -599,11 +644,12 @@
             if (!other) { ov.hideAll(); lastRect = null; return; }
             unportal();
             mountIn(other.adapter);
-            const travel = call(other.adapter.travel, step.host, step) || null;
+            const travel = call(other.adapter.travel, step.host, step) || call(routes.get(step.host), step) || null;
             S.travel = travel;
             const { entry, at, n } = positionOf(step);
             if (S.dirty || ov.mode() !== "travel") {
                 ov.renderTravel({
+                    region: word("kicker", "Guided analysis"),
                     stage: (entry && entry.title) || "",
                     count: `${at + 1} of ${n}`,
                     title: S.engine.fill(step.title),
@@ -705,7 +751,7 @@
             if (effect.type === "save") queueOps(effect.ops);
             else if (effect.type === "advance") {
                 moved = effect;
-                S.note = effect.why === "binding" ? BINDING_NOTE : null;
+                S.note = effect.why === "binding" ? word("binding", BINDING_NOTE) : null;
                 emit("step", { from: effect.from, to: effect.to, why: effect.why });
             } else if (effect.type === "complete") {
                 if (effect.by !== "state" && effect.step === S.engine.currentId()) completed = effect.step;
@@ -908,8 +954,8 @@
 
     // -- opening ------------------------------------------------------------------
 
-    function engineOptions(at) {
-        return { defer: busy, at: at || null };
+    function engineOptions(at, resume) {
+        return { defer: busy, at: at || null, resume: Boolean(resume) };
     }
 
     /** Load a guide and put it on screen. `mode`: "start" (the user asked for
@@ -934,7 +980,7 @@
                     engine: null, hidden: false, intro: null, dirty: true,
                     arrive: true, revealPending: true, note: null, travel: null,
                 };
-                S.engine = global.PlexoraGuideEngine.create(guide, progress, engineOptions(opts.at));
+                S.engine = global.PlexoraGuideEngine.create(guide, progress, engineOptions(opts.at, opts.mode === "resume"));
                 ensureOverlay();
                 wire();
                 if (prefsCache === null) prefs.get().then(() => { if (S) { S.dirty = true; layoutSoon(); } });
@@ -1015,9 +1061,12 @@
         const step = engine.current();
         const stage = step ? engine.stage(step.stage) : null;
         return {
-            kicker: "Guided analysis",
-            title: S.guide.title || "Guided analysis",
+            kicker: word("kicker", "Guided analysis"),
+            title: S.guide.title || word("kicker", "Guided analysis"),
             summary: S.guide.summary || "",
+            meta: S.guide.meta || "",
+            foundLabel: word("found", ""),
+            neverLabel: word("never", ""),
             found,
             startAt: step ? `${(stage && stage.title) || ""} \u00B7 ${engine.fill(step.title)}` : "",
             auto: !prefsCache || prefsCache.auto !== false,
@@ -1026,12 +1075,13 @@
 
     function finish() {
         const guide = S.guideId;
-        queueOps([{ op: "exit", guide }]);
+        const { provider, ref } = S;
+        queueOps([{ op: "exit", guide, finished: true }]);
         flushSaves();
         clearNote();
-        if (overlay) overlay.announce("Guide finished");
+        if (overlay) overlay.announce(`${word("pill", "Guide")} finished`);
         teardown();
-        emit("exit", { guide, finished: true });
+        emit("exit", { guide, provider, ref, finished: true });
     }
 
     // -- the overlay's buttons ----------------------------------------------------
@@ -1106,10 +1156,17 @@
     }
 
     function declineIntro(never) {
-        queueOps([{ op: "offered" }]);
+        const impl = providers.get(S.provider);
+        const guide = S.guideId;
+        const { provider, ref } = S;
+        queueOps([{ op: "offered", guide }]);
         flushSaves();
-        if (never) prefs.set({ auto: false });
+        // A provider with offers of its own (one per tutorial) turns off just
+        // this one; otherwise "Don't show" is the one global switch.
+        if (never && impl && typeof impl.decline === "function") call(impl.decline, ref, guide, true);
+        else if (never) prefs.set({ auto: false });
         teardown();
+        emit("exit", { guide, provider, ref, finished: false, declined: never ? "never" : "later" });
     }
 
     // -- prefs --------------------------------------------------------------------
@@ -1182,6 +1239,26 @@
                 if (overlay && mount && mount.contains && mount.contains(overlay.layer)) overlay.layer.remove();
                 if (S) { S.dirty = true; layoutSoon("host"); }
             };
+        },
+
+        /** Names a guide's `target.anchor` may use on `host` ("*" for any). */
+        anchors(host, map) {
+            if (!host || !map || typeof map !== "object") return () => {};
+            if (!anchorMaps.has(host)) anchorMaps.set(host, []);
+            anchorMaps.get(host).push(map);
+            if (S) layoutSoon("anchors");
+            return () => {
+                const list = anchorMaps.get(host) || [];
+                const at = list.indexOf(map);
+                if (at >= 0) list.splice(at, 1);
+            };
+        },
+
+        /** How to reach `host` from a page that has no travel of its own for it. */
+        route(host, fn) {
+            if (!host || typeof fn !== "function") return () => {};
+            routes.set(host, fn);
+            return () => { if (routes.get(host) === fn) routes.delete(host); };
         },
 
         provider(name, impl) {
@@ -1281,11 +1358,12 @@
             if (!S) return;
             if (S.intro) { declineIntro(false); return; }
             const guide = S.guideId;
+            const { provider, ref } = S;
             queueOps([{ op: "exit", guide }]);
             flushSaves();
             clearNote();
             teardown();
-            emit("exit", { guide, finished: false });
+            emit("exit", { guide, provider, ref, finished: false });
         },
 
         restart() {
