@@ -106,12 +106,14 @@ def counts_by_image(path, column, work):
 
 
 def group_means(path, column, markers=None):
-    """Mean expression of each group, and each marker scaled to 0..1 across the
+    """Mean expression of each group, and each marker z-scored across the
     groups: `pl.heatmap`'s own numbers. `(means, scaled)` as DataFrames."""
+    from plexora.plugins.scimap.server import install
+
     common = dict(groupBy=column, subsetMarkers=list(markers) if markers else None,
                   clusterRows=False, clusterColumns=False)
     means = scimappro_data("heatmap", path, standardScale=None, **common)
-    scaled = scimappro_data("heatmap", path, standardScale="column", **common)
+    scaled = scimappro_data("heatmap", path, standardScale=install.heatmap_scale("marker"), **common)
     for frame in (means, scaled):
         frame.index = [str(i) for i in frame.index]
         frame.columns = [str(c) for c in frame.columns]
@@ -162,6 +164,8 @@ def labels_summary(path, column, work, *, heat=True, markers=None):
         means, scaled = means.reindex(cats), scaled.reindex(cats)
         out["heat"] = {"markers": list(means.columns), "scaled": np.round(scaled.to_numpy(float), 3).tolist(),
                        "means": np.round(means.to_numpy(float), 4).tolist()}
+        # Each marker z-scored across the groups: a group's top markers are the
+        # ones it has more of than the other groups, half a deviation or more.
         out["top_markers"] = [[m for m in row.sort_values(ascending=False).index[:3] if row[m] > 0.5]
                               for _, row in scaled.iterrows()]
     if total:
@@ -287,14 +291,18 @@ def interaction(path, label, source, work):
     for image in images:
         sub = frame[frame["image"].astype(str) == image]
         score = [[None] * len(cats) for _ in cats]
+        ratio = [[None] * len(cats) for _ in cats]
         sig = [[None] * len(cats) for _ in cats]
         for row in sub.itertuples(index=False):
             i, j = cats.index(str(row.phenotype)), cats.index(str(row.neighbour_phenotype))
-            score[i][j] = clean(float(row.logRatio))
+            # `score` is what the matrix draws (signed, row-max normalised);
+            # `logRatio` is observed over expected, kept for the CSV.
+            score[i][j] = clean(float(row.score))
+            ratio[i][j] = clean(float(row.logRatio)) if hasattr(row, "logRatio") else None
             sig[i][j] = clean(float(row.pval_adj))
-        per[image] = {"score": score, "p": sig}
+        per[image] = {"score": score, "log_ratio": ratio, "p": sig}
     params = _uns_dict(path, f"{label}_params")
-    return {"categories": cats, "images": images, "matrices": per, "statistic": "log ratio",
+    return {"categories": cats, "images": images, "matrices": per, "statistic": "score",
             "null_model": f"{params.get('nPerms', params.get('permutation', '?'))} label permutations within each image",
             "experimental_unit": {"unit": params.get("unitOfReplication"),
                                   "nReplicates": params.get("nReplicates")}}

@@ -51,7 +51,7 @@ steps:
         positive. Each label should stand out for its own {features}.
       more: >-
         **Color scale** in the plot sidebar switches between the two z-scorings, **Marker** and
-        **Group**, and the means as they are, **None**. **% expressing** writes the number of
+        **Group**, and the means as they are, **None**. **Cell counts** writes the number of
         {units} beside each row, so a row that summarizes a handful of {units} is visible as such.
     advance: manual
   - id: dotplot

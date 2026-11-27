@@ -844,9 +844,10 @@ window.ScimapCells = (function () {
             local.csv = () => P().csv("spatial_distance.csv", ["image", "from", "to", "distance"],
                 body.images.flatMap((img) => body.categories.flatMap((a, i) => body.categories.map((b, j) => [img, a, b, body.matrices[img][i][j]]))));
         } else if (cell.tool === "interaction" && body.matrices) {
-            local.csv = () => P().csv("interaction.csv", ["image", "cell", "neighbor", "log_ratio", "p_adjusted"],
+            local.csv = () => P().csv("interaction.csv", ["image", "cell", "neighbor", "score", "log_ratio", "p_adjusted"],
                 body.images.flatMap((img) => body.categories.flatMap((a, i) => body.categories.map((b, j) =>
-                    [img, a, b, body.matrices[img].score[i][j], body.matrices[img].p[i][j]]))));
+                    [img, a, b, body.matrices[img].score[i][j], (body.matrices[img].log_ratio || [])[i]?.[j] ?? null,
+                     body.matrices[img].p[i][j]]))));
         } else if (body.composition && body.groups) {
             local.csv = () => P().csv("neighborhoods.csv", ["neighborhood"].concat(body.composition.kinds),
                 body.groups.map((g, i) => [g.id].concat(body.composition.fractions[i])));
