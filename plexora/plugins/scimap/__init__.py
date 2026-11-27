@@ -31,7 +31,7 @@ nothing (`browser/routes.py` FEATURES["scimap.workspace"]).
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261127_r22"
+VERSION = "20261127_r28"
 
 
 def _blueprint():

@@ -253,26 +253,13 @@ def _number(value):
 def color(work, column) -> tuple[dict, np.ndarray]:
     """`(meta, values)`: uint16 codes and categories for a label column, or
     float32 values and a display range for a number or a marker."""
-    from plexora.plugins.scimap.server import palette, results
-
     path = work["path"]
     kinds = {c["name"]: c.get("kind") for c in work.get("columns") or []}
     if column in kinds and kinds[column] in ("category", "id"):
         cats, codes = categorical_codes(path, column)
         if len(cats) >= MISSING:
             raise ValueError(f"{column} has too many groups to color by")
-        missing = codes == MISSING
-        counts = np.bincount(codes[~missing], minlength=len(cats)) if len(cats) else np.zeros(0)
-        try:
-            colors = palette.colors(path, column)
-        except Exception:  # noqa: BLE001
-            colors = {}
-        from plexora.plugins.scimap.server import overlay
-
-        fallback = overlay.colors_for(cats)
-        return ({"column": column, "kind": "category", "categories": cats,
-                 "colors": [colors.get(c) or fallback[c] for c in cats],
-                 "counts": [int(v) for v in counts], "missing": int(missing.sum())}, codes)
+        return _category_meta(path, column, cats, codes), codes
     values = _numbers(work, column)
     finite = values[np.isfinite(values)]
     if finite.size:
@@ -283,6 +270,42 @@ def color(work, column) -> tuple[dict, np.ndarray]:
         lo, hi = 0.0, 1.0
     return ({"column": column, "kind": "number", "range": [float(lo), float(hi)],
              "marker": column in set(work.get("markers") or [])}, values)
+
+
+def _category_meta(path, column, cats, codes) -> dict:
+    """A label column's legend: its groups in order, each one's colour (the
+    palette the figures use) and count."""
+    from plexora.plugins.scimap.server import overlay, palette
+
+    missing = codes == MISSING
+    counts = np.bincount(codes[~missing], minlength=len(cats)) if len(cats) else np.zeros(0)
+    try:
+        colors = palette.colors(path, column)
+    except Exception:  # noqa: BLE001
+        colors = {}
+    fallback = overlay.colors_for(cats)
+    return {"column": column, "kind": "category", "categories": cats,
+            "colors": [colors.get(c) or fallback[c] for c in cats],
+            "counts": [int(v) for v in counts], "missing": int(missing.sum()), "n": int(codes.size)}
+
+
+def legend(work, column, image=None) -> dict | None:
+    """The UMAP's legend for a map of one image colored by `column`: the same
+    groups and colours, counted over that image's cells. None when the
+    column is not a label column."""
+    kinds = {c["name"]: c.get("kind") for c in work.get("columns") or []}
+    if kinds.get(column) not in ("category", "id"):
+        return None
+    path = work["path"]
+    cats, codes = categorical_codes(path, column)
+    if len(cats) >= MISSING:
+        return None
+    image_column = work.get("image_column")
+    if image is not None and image_column and image_column != column:
+        names, where = categorical_codes(path, image_column)
+        if str(image) in names:
+            codes = codes[where == names.index(str(image))]
+    return _category_meta(path, column, cats, codes)
 
 
 NOT_A_VALUE = {"nan", "none", "", "<na>"}

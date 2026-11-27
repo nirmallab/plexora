@@ -183,22 +183,22 @@ window.ScimapWorkspace = (function () {
             } else {
                 parts.push(h("span", { style: { fontSize: "13px", color: "var(--text-muted)" } }, "No project open"));
             }
+            // Whether the notebook is saved, beside what it is about.
             if (o.notebook && this.view) {
-                parts.push(h("span.sm-vrule"));
-                parts.push(h("button.sm-chip-btn", { type: "button", "aria-haspopup": "menu",
-                    onclick: (e) => this.notebookMenu(e.currentTarget) },
-                icon("book"), h("span.sm-chip-name", null, this.view.notebook.title), icon("chevD", "sm")));
                 this.savedNode = h("span.sm-saved", { role: "status", "aria-live": "polite" });
                 this.paintSaved();
                 parts.push(this.savedNode);
             }
             parts.push(h("span.sm-spacer"));
+            // The notebook leads the actions; a dataset is made from the File
+            // menu or managed from its chip.
+            if (o.notebook && this.view) {
+                parts.push(h("button.sm-chip-btn", { type: "button", "aria-haspopup": "menu",
+                    onclick: (e) => this.notebookMenu(e.currentTarget) },
+                icon("book"), h("span.sm-chip-name", null, this.view.notebook.title), icon("chevD", "sm")));
+                parts.push(h("span.sm-vrule"));
+            }
             if (o.actions && context) {
-                if (context.kind === "project") {
-                    parts.push(button("Create dataset", { icon: "layers", onclick: () => this.createDataset() }));
-                } else {
-                    parts.push(button("Manage dataset", { icon: "layers", onclick: () => this.manageDataset() }));
-                }
                 parts.push(button("Export", { icon: "download", onclick: () => this.exportDialog() }));
             }
             if (context && kind !== "none") {

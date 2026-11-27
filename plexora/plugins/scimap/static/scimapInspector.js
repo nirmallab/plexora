@@ -462,9 +462,17 @@ window.ScimapInspector = (function () {
                 const picker = window.ScimapPicker.create({ theme: "light", ariaLabel: "Color by",
                     className: "sm-insp-pick", searchPlaceholder: "Search columns and markers", accordion: true,
                     emptyText: "No column matches", menuWidth: 280, onChange: (value) => embed.setColumn(value) });
-                const groups = embed.colorGroups ? embed.colorGroups() : [];
-                if (groups.length) picker.setGroups(groups);
-                picker.setValue(embed.state && embed.state.column);
+                const refill = () => {
+                    const groups = embed.colorGroups ? embed.colorGroups() : [];
+                    if (groups.length) picker.setGroups(groups);
+                    picker.setValue(embed.state && embed.state.column);
+                };
+                refill();
+                // Drawn before the embedding has read its columns: fill in when it has.
+                if (embed.root) {
+                    embed.root.addEventListener("sm-emb-columns", refill);
+                    this.unfill = () => embed.root.removeEventListener("sm-emb-columns", refill);
+                }
                 data.push(this.row("Color by", picker.root));
                 this.picker = picker;
                 this.updaters.push(() => picker.setValue(embed.state && embed.state.column));
@@ -507,6 +515,8 @@ window.ScimapInspector = (function () {
             if (this.attached && this.attached.detachPanel) this.attached.detachPanel(this.annotateHost);
             this.attached = null;
             this.annotateHost = null;
+            if (this.unfill) this.unfill();
+            this.unfill = null;
             if (this.picker && this.picker.destroy) this.picker.destroy();
             this.picker = null;
         }

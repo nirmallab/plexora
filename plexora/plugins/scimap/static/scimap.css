@@ -450,6 +450,32 @@ input[type="checkbox"].sm-check {
     height: 20px;
 }
 
+/* Quiet, as in the Figure Builder's bar: no outline, a wash on hover, the
+   accent while a menu is open. The one primary action stays filled. */
+.sm-header .sm-chip-btn,
+.sm-header .sm-chip-btn.is-static:hover,
+.sm-header .sm-btn:not(.sm-btn-primary),
+.sm-header .sm-icon-btn.is-box {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+
+.sm-header .sm-chip-btn:not(.is-static):hover,
+.sm-header .sm-btn:not(.sm-btn-primary):hover:not(:disabled),
+.sm-header .sm-icon-btn.is-box:hover {
+    background: var(--sm-hover);
+    border-color: transparent;
+}
+
+.sm-header .sm-chip-btn.is-open,
+.sm-header .sm-icon-btn.is-box.is-on {
+    background: var(--sm-tint);
+    border-color: transparent;
+    box-shadow: none;
+    color: var(--accent-channel);
+}
+
 .sm-brand {
     align-items: center;
     display: flex;

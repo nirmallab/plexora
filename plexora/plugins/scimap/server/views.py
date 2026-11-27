@@ -91,6 +91,11 @@ class Ctx:
     def kinds(self) -> list:
         return self.categories(self.source)
 
+    @property
+    def colorable(self) -> list:
+        """The columns a map of cells can be colored by: every category but the image's."""
+        return [name for name in self.columns if name != self.image]
+
 
 def context(tool_id, eff, work, display=None) -> Ctx:
     label = eff.get("label")
@@ -174,6 +179,7 @@ def controls(c: Ctx) -> dict:
                 "unit": ""},
         "feature": {"label": "Cell type", "section": "data", "type": "one", "choices": c.kinds},
         "group": {"label": "Group", "section": "data", "type": "one", "choices": c.groups},
+        "color": {"label": "Color by", "section": "data", "type": "one", "choices": c.colorable},
         "rank": {"label": "Rank by", "section": "order", "type": "segment",
                  "choices": _seg(("score", "Score"), ("logFC", "Fold change"))},
     }
@@ -282,6 +288,23 @@ def _tissue(name="Tissue map", hint="Where each group is"):
                 when=lambda c: bool(c.group) and bool(c.images))
 
 
+def _colored(c, o):
+    """The column a UMAP's tissue map is colored by: the one chosen, else the step's."""
+    chosen = _clean(o, "color")
+    return chosen if chosen in c.colorable else c.group
+
+
+#: A UMAP's tissue map, with its own Color by: the step's color is where it
+#: starts, not the only column it can show.
+UMAP_TISSUE = View("tissue", "Tissue map", "The same colors, in the tissue", "map", "spatialScatterPlot",
+                   lambda c, o: _scatter(c, o, _colored(c, o)),
+                   lambda c, o: "Cells in " + (_one(c, o) or "the tissue")
+                   + (f", colored by {_colored(c, o)}" if _colored(c, o) else ""),
+                   controls=("color", "image", "points"), quick=("color", "image"),
+                   defaults={"points": 1.0, "color": lambda c: c.group or (c.colorable[0] if c.colorable else None)},
+                   when=lambda c: bool(c.colorable) and bool(c.images))
+
+
 SIZES = View("sizes", "Sizes", "How many cells each group holds, by image", "columns", "barplot", _sizes,
              lambda c, o: _bars_title(o | {"bars": o.get("bars") or "absolute"},
                                       f"Share of cells per {_noun(c)}", f"Cells per {_noun(c)}") + (", by image" if c.many else ""),
@@ -352,7 +375,7 @@ CATALOGUE = {
         View("embedding", "Embedding", "Every cell on the UMAP", "scatter", "umap",
              lambda c, o: dict(colorBy=c.color, basis=c.label),
              lambda c, o: "UMAP" + (f" colored by {c.color}" if c.color else ""), kind="embedding"),
-        _tissue("Tissue map", "The same colors, in the tissue"),
+        UMAP_TISSUE,
     ),
     "composition": (
         View("stacked", "Stacked share", "Share of each kind in each image", "stacked", "barplot",
@@ -604,7 +627,7 @@ def default_panels(tool_id, c: Ctx | None = None) -> list[dict]:
 
 _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "markerA", "markerB", "split",
          "groupby", "averaged", "scale", "standard", "dotscale", "bars", "prevalence", "order",
-         "horizontal", "points", "layer", "log", "top", "feature", "rank", "group"}
+         "horizontal", "points", "layer", "log", "top", "feature", "rank", "group", "color"}
 
 
 def clean_opts(opts) -> dict:

@@ -8,7 +8,7 @@ to what the page needs:
 
     mode    imaging | st-cell | st-spot | st-bin, or None when unknown: the
             key the tool table, the lexicon and the recipes are chosen by
-    chip    one line for the header ("Visium HD · cells · 18,085 genes · µm")
+    chip    one line for the header ("Visium HD · cells · 18,085 genes · px")
 
 Two moments:
 
@@ -262,10 +262,11 @@ def chip(found) -> str:
     if n:
         word = "markers" if current == "imaging" else "genes" if current else "features"
         parts.append(f"{int(n):,} {word}")
-    if found.get("microns_per_unit"):
-        parts.append("µm")
-    elif found.get("coordinate_unit") == "px":
-        parts.append("px")
+    # The coordinates' own unit, which is what every radius and distance is
+    # entered in -- not µm because a pixel size is known.
+    unit = {"px": "px", "um": "µm"}.get(found.get("coordinate_unit"))
+    if unit:
+        parts.append(unit)
     return " · ".join(parts)
 
 

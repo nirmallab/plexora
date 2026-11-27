@@ -93,6 +93,43 @@ window.ScimapEmbed = (function () {
         embed: '<path d="M4 4v16h16"/><circle cx="9" cy="14" r="1.2" fill="currentColor"/><circle cx="13" cy="9" r="1.2" fill="currentColor"/><circle cx="17" cy="12" r="1.2" fill="currentColor"/>',
     };
 
+    /** A category legend into `legend` (an `.sm-emb-legend`): the column as a
+     *  fold button, an eye that hides or shows every group, then a row per
+     *  group with its swatch, count and share. The UMAP's, and the tissue
+     *  map's beside it (scimapFigures.js), so the two read the same.
+     *  `meta`: {column, categories, colors, counts, missing}; `o`: {n, hidden
+     *  (a Set of codes), collapsed, glass, onFold(), onAll(codes to hide)}. */
+    function fillLegend(legend, meta, o) {
+        legend.removeAttribute("data-tip");
+        const hidden = o.hidden || new Set();
+        const collapsed = Boolean(o.collapsed);
+        const codes = meta.categories.map((_, i) => i);
+        if (meta.missing) codes.push(MISSING);
+        const anyHidden = hidden.size > 0;
+        const head = h("div.sm-emb-legend-head", null,
+            h("button.sm-emb-legend-title", { type: "button", "aria-expanded": String(!collapsed),
+                "data-tip": collapsed ? "Show the legend" : "Fold the legend",
+                onclick: () => o.onFold && o.onFold() },
+            icon(collapsed ? "chevR" : "chevD", 10), h("span", null, meta.column)),
+            h("button.sm-emb-legend-all", { type: "button", "data-tip": anyHidden ? "Show every group" : "Hide every group",
+                "aria-label": anyHidden ? "Show every group" : "Hide every group",
+                onclick: () => o.onAll && o.onAll(anyHidden ? [] : codes) }, icon(anyHidden ? "eyeOff" : "eye", 13)));
+        legend.append(head);
+        if (collapsed) return;
+        const list = h("div.sm-emb-legend-list", { role: "listbox", "aria-multiselectable": "true", "aria-label": "Groups shown" });
+        codes.forEach((code) => {
+            const name = code === MISSING ? "No value" : meta.categories[code];
+            const count = code === MISSING ? meta.missing : (meta.counts ? meta.counts[code] : 0);
+            const color = code === MISSING ? (o.glass ? "#78829a" : "#c9ced8") : meta.colors[code];
+            const off = hidden.has(code);
+            list.append(h("div.sm-emb-legend-row" + (off ? ".is-off" : ""), { role: "option", "aria-selected": String(!off),
+                "data-code": String(code), title: name },
+            h("span.sm-emb-swatch", { style: { background: color } }), h("span.sm-emb-legend-name", null, name),
+            h("span.sm-emb-legend-n", null, fmt(count)), h("span.sm-emb-legend-p", null, pct(count, o.n || 0))));
+        });
+        legend.append(list);
+    }
+
     function icon(name, size) {
         const span = document.createElement("span");
         span.className = "sm-emb-ico";
@@ -340,11 +377,13 @@ window.ScimapEmbed = (function () {
                     onclick: () => this.o.onOpenInViewer(this.handoff()) }, icon("external", 14), "Open in viewer") : null;
                 this.downloadButton = this.iconButton("download", "Download the figure", (e) => this.o.download && this.o.download(e.currentTarget), ".is-box");
                 this.keyField = h("span.sm-emb-keyfield", { hidden: true }, this.keySelect);
-                // Beside the notebook's plot sidebar (external), Color by, how
-                // the selection shows, Annotate and Download are the sidebar's;
-                // the bar keeps only what the sidebar has not.
+                // Beside the notebook's plot sidebar (external), how the
+                // selection shows, Annotate and Download are the sidebar's. Color
+                // by stays here too: the sidebar shows it only once the plot is
+                // selected, and the column is the first thing a UMAP is read by.
                 this.bar = this.external
-                    ? h("div.sm-emb-bar.is-lean", null, this.keyField, help, h("span.sm-emb-spacer"), openViewer, this.fullButton)
+                    ? h("div.sm-emb-bar.is-lean", null, h("span.sm-emb-bar-label", null, "Color by"), this.colorSelect,
+                        this.keyField, help, h("span.sm-emb-spacer"), openViewer, this.fullButton)
                     : h("div.sm-emb-bar", null, h("span.sm-emb-bar-label", null, "Color by"), this.colorSelect,
                         this.keyField, this.modeSeg, help, h("span.sm-emb-spacer"), openViewer, this.panelToggle,
                         this.o.download ? this.downloadButton : null, this.fullButton);
@@ -523,6 +562,9 @@ window.ScimapEmbed = (function () {
             this.keyPicker.setGroups([{ title: null, items: info.embeddings.map((e) => ({ value: e.key, label: e.label })) }]);
             this.keyPicker.setValue(this.state.key);
             if (this.keyField) this.keyField.hidden = info.embeddings.length < 2;
+            // The plot sidebar's own Color by may have been drawn before the
+            // columns were read; it refills on this.
+            this.root.dispatchEvent(new CustomEvent("sm-emb-columns"));
         }
 
         async setKey(key) {
@@ -1151,33 +1193,11 @@ window.ScimapEmbed = (function () {
                     h("span.sm-emb-scale-end", null, hi.toFixed(digits)));
                 return;
             }
-            legend.removeAttribute("data-tip");
-            const hidden = this.hiddenSet();
-            const codes = meta.categories.map((_, i) => i);
-            if (meta.missing) codes.push(MISSING);
-            const anyHidden = hidden.size > 0;
-            const head = h("div.sm-emb-legend-head", null,
-                h("button.sm-emb-legend-title", { type: "button", "aria-expanded": String(!collapsed),
-                    "data-tip": collapsed ? "Show the legend" : "Fold the legend",
-                    onclick: () => { this.saveSettings({ legend: collapsed }); this.paintLegend(); } },
-                icon(collapsed ? "chevR" : "chevD", 10), h("span", null, meta.column)),
-                h("button.sm-emb-legend-all", { type: "button", "data-tip": anyHidden ? "Show every group" : "Hide every group",
-                    "aria-label": anyHidden ? "Show every group" : "Hide every group",
-                    onclick: () => this.setHidden(anyHidden ? [] : codes) }, icon(anyHidden ? "eyeOff" : "eye", 13)));
-            legend.append(head);
-            if (collapsed) return;
-            const list = h("div.sm-emb-legend-list", { role: "listbox", "aria-multiselectable": "true", "aria-label": "Groups shown" });
-            codes.forEach((code) => {
-                const name = code === MISSING ? "No value" : meta.categories[code];
-                const count = code === MISSING ? meta.missing : (meta.counts ? meta.counts[code] : 0);
-                const color = code === MISSING ? (this.glass ? "#78829a" : "#c9ced8") : meta.colors[code];
-                const off = hidden.has(code);
-                list.append(h("div.sm-emb-legend-row" + (off ? ".is-off" : ""), { role: "option", "aria-selected": String(!off),
-                    "data-code": String(code), title: name },
-                h("span.sm-emb-swatch", { style: { background: color } }), h("span.sm-emb-legend-name", null, name),
-                h("span.sm-emb-legend-n", null, fmt(count)), h("span.sm-emb-legend-p", null, pct(count, n))));
+            fillLegend(legend, meta, {
+                n, hidden: this.hiddenSet(), collapsed, glass: this.glass,
+                onFold: () => { this.saveSettings({ legend: collapsed }); this.paintLegend(); },
+                onAll: (codes) => this.setHidden(codes),
             });
-            legend.append(list);
         }
 
         setHidden(codes) {
@@ -1814,5 +1834,5 @@ window.ScimapEmbed = (function () {
         }
     }
 
-    return { Embed, mount, forget, create: (options) => new Embed(options), unpack, bitmaskBase64 };
+    return { Embed, mount, forget, create: (options) => new Embed(options), unpack, bitmaskBase64, fillLegend };
 })();
