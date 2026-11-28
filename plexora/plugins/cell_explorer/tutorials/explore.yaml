@@ -44,11 +44,6 @@ stages:
         target: {anchor: viewer.canvas}
         prefer: right
         text: Show one cell type with its defining marker in **Channels**. Labelled cells should sit on the stain, and stained cells should be labelled.
-      - id: step
-        target: {guide: cell_explorer.footer}
-        prefer: right
-        text: Press **X** and **Z** to step through the columns and compare labellings of the same cells.
-        complete: {event: "plexora:cell-explorer-column"}
 
   - id: cells
     title: Cells and regions
