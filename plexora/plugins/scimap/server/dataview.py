@@ -102,6 +102,9 @@ def structure(document, data_id=None) -> dict:
     for entry in found.get("uns") or []:
         if isinstance(entry, dict) and f"uns:{entry.get('key')}" in made:
             entry["made_by"] = made[f"uns:{entry.get('key')}"]
+    # uns as a tree keyed by name, the way the sheet walks it.
+    if isinstance(found.get("uns"), list):
+        found["uns"] = {"children": {str(e.get("key")): e for e in found["uns"] if isinstance(e, dict)}}
     return {"data_id": data_id or "main", "name": work.get("data_name") or "All cells", "structure": found}
 
 
@@ -120,6 +123,8 @@ def window(document, data_id, block, *, start=0, stop=100, columns=None, search=
         out = sm.io.readWindow(str(work["path"]), str(block), rows=(start, stop), columns=columns,
                                search=(str(search) if search else None), sort=(str(sort) if sort else None),
                                descending=bool(descending), path=path, verbose=False)
+    if isinstance(out, dict) and "values" in out and "rows" not in out and block != "uns":
+        out["rows"] = out["values"]  # rows x columns, as the table reads it
     return {"data_id": data_id or "main", "block": block, "window": out}
 
 

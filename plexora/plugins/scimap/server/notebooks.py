@@ -223,7 +223,11 @@ def view(notebook_id, guide=True) -> dict:
     if guide:
         _guide_into(out, notebook_id, document, work)
     _workflow_into(out, notebook_id, document, work)
-    if work.get("exists"):
+    prepared = any(c.get("tool") == "prepare" and (c.get("run") or {}).get("status") == "done"
+                   for c in document.get("cells") or [])
+    if work.get("exists") and prepared:
+        # Before Prepare an in-place file is not yet read with its own
+        # image column: its report would be about the wrong column.
         from plexora.plugins.scimap.server import validate
 
         try:
