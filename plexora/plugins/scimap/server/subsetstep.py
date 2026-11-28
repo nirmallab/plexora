@@ -155,8 +155,8 @@ def preview(document, work, where, *, image=None, by=None, sample=20000) -> dict
     where = clean_where(where, work)
     column = work.get("image_column") or "imageid"
     categories = {c["name"] for c in work.get("columns") or [] if c.get("kind") == "category"}
-    options = {"imageId": column, "sample": int(sample),
-               "xColumn": work.get("x_column") or "X_centroid", "yColumn": work.get("y_column") or "Y_centroid"}
+    options = {"imageId": column, "sampleSize": int(sample),
+               "x": work.get("x_column") or "X_centroid", "y": work.get("y_column") or "Y_centroid"}
     if image is not None:
         options["image"] = str(image)
     if by and by in categories:

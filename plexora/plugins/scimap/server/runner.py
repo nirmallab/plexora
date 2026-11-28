@@ -128,17 +128,23 @@ def progress_of(job, tasks, now=None) -> dict:
         step = outer.get("step") if isinstance(outer.get("step"), dict) else None
         if step and step.get("total"):
             out["step"] = {"index": step.get("index"), "total": step.get("total"), "key": step.get("key") or outer.get("key")}
-        counted = next((t for t in reversed(tasks) if t.get("total")), None)
+        # Scimap Pro's entries hold their stages; the innermost counted one says most.
+        flat = []
+        for task in tasks:
+            flat.append(task)
+            flat.extend(s for s in task.get("stages") or [] if isinstance(s, dict))
+        counted = next((t for t in reversed(flat) if t.get("total")), None)
         if counted:
             out.update(count=counted.get("count"), total=counted.get("total"), unit=counted.get("unit"))
-            if counted.get("stage"):
-                out["stage"] = counted["stage"]
+            words = counted.get("description") or counted.get("stage")
+            if words:
+                out["stage"] = str(words)
             try:
                 out["fraction"] = max(0.0, min(1.0, float(counted.get("count") or 0) / float(counted["total"])))
             except (TypeError, ValueError, ZeroDivisionError):
                 out["fraction"] = None
-        elif tasks[-1].get("stage"):
-            out["stage"] = tasks[-1]["stage"]
+        elif tasks[-1].get("description") or tasks[-1].get("stage"):
+            out["stage"] = str(tasks[-1].get("description") or tasks[-1]["stage"])
     fraction = out["fraction"]
     if fraction is not None:
         if job._samples and fraction < job._samples[-1][1]:

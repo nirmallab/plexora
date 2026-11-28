@@ -120,7 +120,9 @@ def _deep_issues(checks, work) -> list:
                               fix={"kind": "policy"},
                               blocks=() if level == "info" else ()))
         bad = int(m.get("nan") or 0) + int(m.get("posinf") or 0) + int(m.get("neginf") or 0)
-        if bad:
+        if sentinel.get("value") == "NaN":
+            bad -= int(m.get("nan") or 0)
+        if bad > 0:
             out.append(_issue(f"matrix.nonfinite.{shown}", "warning",
                               f"{shown} holds {bad:,} missing or infinite values",
                               "Their cells are flagged and left out of expression steps.",
@@ -201,9 +203,16 @@ def deep(document, work, say=None) -> dict:
            "n_obs": found.get("n_obs"), "n_vars": found.get("n_vars"),
            "declared": found.get("declared") or {}, "coordinates": found.get("coordinates") or []}
     for name, m in (found.get("matrices") or {}).items():
-        out["matrices"][str(name)] = {k: m.get(k) for k in ("nan", "posinf", "neginf", "negative", "min", "max",
-                                                          "nonfinite_cells", "integer", "looks_logged",
-                                                          "sentinel", "dtype", "sparse")}
+        if m.get("boolean"):
+            continue  # a measured/unmeasured mask, not values a step reads
+        sentinel = m.get("sentinel") or None
+        if sentinel and isinstance(sentinel.get("value"), float) and sentinel["value"] != sentinel["value"]:
+            sentinel = {**sentinel, "value": "NaN"}
+        out["matrices"][str(name)] = {"nan": m.get("nan"), "posinf": m.get("posinf"), "neginf": m.get("neginf"),
+                                      "negative": m.get("negative"), "min": m.get("min"), "max": m.get("max"),
+                                      "nonfinite_cells": m.get("cellsWithAny"), "integer": m.get("integerValued"),
+                                      "looks_logged": m.get("looksLogged"), "sentinel": sentinel,
+                                      "dtype": m.get("dtype"), "sparse": m.get("sparse")}
     pair = {"x_column": work.get("x_column"), "y_column": work.get("y_column"),
             "unit": work.get("coordinates")}
     try:
@@ -231,10 +240,11 @@ def policy(document) -> str:
 
 def flagged_cells(checks) -> int:
     """How many cells the deep checks found with an unmeasured or invalid value."""
-    most = 0
-    for m in (checks or {}).get("matrices", {}).values():
-        most = max(most, int(((m or {}).get("sentinel") or {}).get("cells") or 0) + int((m or {}).get("nonfinite_cells") or 0))
-    return most
+    matrices = (checks or {}).get("matrices") or {}
+    m = matrices.get("X") or matrices.get("None") or {}
+    sentinel = int((m.get("sentinel") or {}).get("cells") or 0)
+    bad = int(m.get("nan") or 0) + int(m.get("posinf") or 0) + int(m.get("neginf") or 0)
+    return max(sentinel, int(m.get("nonfinite_cells") or 0) if bad else 0)
 
 
 def leave_out(notebook_id, document, made, say=None) -> dict | None:

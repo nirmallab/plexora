@@ -99,10 +99,9 @@ def structure(document, data_id=None) -> dict:
         for name, entry in items:
             if isinstance(entry, dict) and f"{block}:{name}" in made:
                 entry["made_by"] = made[f"{block}:{name}"]
-    for name, entry in ((found.get("uns") or {}).get("children") or {}).items() \
-            if isinstance((found.get("uns") or {}).get("children"), dict) else []:
-        if isinstance(entry, dict) and f"uns:{name}" in made:
-            entry["made_by"] = made[f"uns:{name}"]
+    for entry in found.get("uns") or []:
+        if isinstance(entry, dict) and f"uns:{entry.get('key')}" in made:
+            entry["made_by"] = made[f"uns:{entry.get('key')}"]
     return {"data_id": data_id or "main", "name": work.get("data_name") or "All cells", "structure": found}
 
 

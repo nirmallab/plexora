@@ -1017,13 +1017,17 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                 # flags; Cell types from gates rescales a copy of the raw values;
                 # Normalize scales the counts before it logs them).
                 receipts = []
+                calls = len(effective.get("before") or []) + 1 + len(effective.get("after") or [])
+                index = 0
                 for step in effective.get("before") or []:
                     if job.cancel_requested:
                         raise runner.Cancelled()
+                    index += 1
                     job.say(f"Running {step['key']}")
-                    ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
-                                          say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
-                                          writes=step.get("writes") or ())
+                    with _progress_step(step["key"], index, calls):
+                        ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
+                                              say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
+                                              writes=step.get("writes") or ())
                     if step.get("receipts"):
                         receipts.extend(ran.get("returned") or [])
                     if step.get("viewer_done"):
@@ -1031,19 +1035,23 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                         # the gates there goes now (the rest is the notebook's).
                         took = all(r.get("status") in ("written", "unchanged") for r in receipts)
                         job.say(VIEWER_SAVED if took else VIEWER_REFUSED)
-                outcome = adapter.execute(work["path"], effective["key"], effective["kwargs"],
-                                          label=effective.get("label"), say=job.say, run_id=run_id,
-                                          memory=document.get("memory") or "auto",
-                                          derives=bool(effective.get("derives")))
+                index += 1
+                with _progress_step(effective["key"], index, calls):
+                    outcome = adapter.execute(work["path"], effective["key"], effective["kwargs"],
+                                              label=effective.get("label"), say=job.say, run_id=run_id,
+                                              memory=document.get("memory") or "auto",
+                                              derives=bool(effective.get("derives")))
                 # Calls on what the step wrote (Check quality folds its other
                 # checks into the reasons it wrote).
                 for step in effective.get("after") or []:
                     if job.cancel_requested:
                         raise runner.Cancelled()
+                    index += 1
                     job.say(f"Running {step['key']}")
-                    adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
-                                    say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
-                                    writes=step.get("writes") or ())
+                    with _progress_step(step["key"], index, calls):
+                        adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
+                                        say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
+                                        writes=step.get("writes") or ())
                 if receipts:
                     outcome["receipts"] = receipts
             if job.cancel_requested and outcome.get("mode") == "out-of-core" and effective.get("label"):
@@ -1087,6 +1095,23 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
         pass
     _notify(notebook_id, effective.get("label"))
     return {"run_id": run_id}
+
+
+def _progress_step(key, index, total):
+    """Scimap Pro's step label for its progress (`settings.progressStep`):
+    "step 2 of 3" while a run makes several calls. Nothing on a release
+    without it."""
+    import contextlib
+    import sys
+
+    sm = sys.modules.get("scimappro")
+    step = getattr(getattr(sm, "settings", None), "progressStep", None) if sm else None
+    if not callable(step) or total < 2:
+        return contextlib.nullcontext()
+    try:
+        return step(key=key, index=index, total=total)
+    except Exception:  # noqa: BLE001 -- a label is never worth failing a run
+        return contextlib.nullcontext()
 
 
 def _finish(notebook_id, cell_id, run):
