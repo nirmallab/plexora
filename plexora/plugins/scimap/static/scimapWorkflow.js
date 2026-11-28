@@ -169,6 +169,28 @@ window.ScimapWorkflow = (function () {
         if (st.tool) ws.pickTool(st.tool);
     }
 
+    /**
+     * After a view: a step that just finished moves a guided analysis on to
+     * the next stage by itself, when that stage has no step yet. `before` is
+     * the previous view. Once per finished run.
+     */
+    function advance(ws, before) {
+        if (!active(ws) || !before || !before.notebook) return;
+        const was = {};
+        before.notebook.cells.forEach((c) => { was[c.id] = c.state; });
+        const finished = ws.view.notebook.cells.filter((c) => c.state === "done" &&
+            (was[c.id] === "running" || was[c.id] === "queued"));
+        if (!finished.length) return;
+        ws._wfDone = ws._wfDone || new Set();
+        const fresh = finished.filter((c) => !ws._wfDone.has(c.id + ":" + ((c.run || {}).run_id || "")));
+        if (!fresh.length) return;
+        fresh.forEach((c) => ws._wfDone.add(c.id + ":" + ((c.run || {}).run_id || "")));
+        const cur = pointerStage(ws);
+        if (!cur || cur.id === "prepare" || (cur.cells || []).length || ws._chooserOpen) return;
+        if (!["current", "available"].includes(cur.status)) return;
+        open(ws, cur.id);
+    }
+
     /** The branch of a choose stage, picked from cards. Resolves the option, or null. */
     function chooseOption(ws, st) {
         return new Promise((resolve) => {
@@ -423,6 +445,6 @@ window.ScimapWorkflow = (function () {
         }));
     }
 
-    return { guiding, active, chooser, chooseMode, sidebar, folded, rail, open, skip, unskip, stageOf, stepFoot,
+    return { guiding, active, chooser, chooseMode, sidebar, folded, rail, open, advance, skip, unskip, stageOf, stepFoot,
         about, locked, refused, stage, stages };
 })();
