@@ -281,10 +281,11 @@ def _read_project(sm, info, sample=None, say=None, options=None):
     _set_images(adata, info)
     for role, column in (("x", X_COLUMN), ("y", Y_COLUMN)):
         source = roles.get(role)
-        if column in adata.obs.columns:
-            continue
-        if source and source in adata.obs.columns:
+        if source and source != column and source in adata.obs.columns:
+            # The chosen column wins (this is the notebook's copy, not the file).
             adata.obs[column] = adata.obs[source].astype(float)
+        elif column in adata.obs.columns:
+            continue
         elif "spatial" in adata.obsm:
             adata.obs[column] = np.asarray(adata.obsm["spatial"])[:, 0 if role == "x" else 1]
     if sample and adata.n_obs > int(sample):
@@ -393,6 +394,12 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
         else:
             record = _record(context, mode, path, infos, [{"function": "in place", "file": info["file"]}],
                              None, image if IMAGE_COLUMN not in obs_columns else IMAGE_COLUMN, started)
+            x, y = info["roles"].get("x"), info["roles"].get("y")
+            if x and y and x in obs_columns and y in obs_columns:
+                # Read in place: the record points at the chosen columns.
+                from plexora.plugins.scimap.server.settings import _unit_of
+
+                record.update(x_column=x, y_column=y, coordinates=_unit_of(x) or _unit_of(y) or "px")
             metadata = (options or {}).get("metadata")
             if metadata and metadata.get("columns"):
                 record.update(_add_metadata(path, metadata, record["image_column"], say))

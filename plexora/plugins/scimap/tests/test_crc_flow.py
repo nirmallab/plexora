@@ -37,6 +37,10 @@ UNMEASURED = [5, 2100, 2500, 2999]  # some after row 2,000
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    return _make(tmp_path, monkeypatch)
+
+
+def _make(tmp_path, monkeypatch, xy=None):
     use_data_root(monkeypatch, tmp_path)
     rng = np.random.default_rng(3)
     X = rng.lognormal(6.0, 0.8, (N, len(MARKERS))).astype(np.float32)
@@ -44,6 +48,7 @@ def client(tmp_path, monkeypatch):
     obs = pd.DataFrame({"cell_id": np.arange(N).astype(str),
                         "section_id": pd.Categorical([VALUE] * N),
                         "X_centroid": rng.uniform(0, 900, N), "Y_centroid": rng.uniform(0, 900, N),
+                        "reg_x_px": rng.uniform(0, 900, N), "reg_y_px": rng.uniform(0, 900, N),
                         "area_px": rng.integers(40, 400, N).astype(float)},
                        index=np.arange(N).astype(str))
     adata = ad.AnnData(X=X, obs=obs, var=pd.DataFrame(index=MARKERS))
@@ -54,6 +59,10 @@ def client(tmp_path, monkeypatch):
     adata.write_h5ad(path)
     spec = anndata_spec(str(path), cell_id="cell_id", image_id="section_id", markers=MARKERS,
                         obs_columns=tuple(obs.columns))
+    if xy:
+        import dataclasses
+
+        spec = dataclasses.replace(spec, coordinates={"source": "obs", "x_column": xy[0], "y_column": xy[1]})
     (tmp_path / "config.json").write_text(json.dumps({
         PROJECT: project(PROJECT, dataset=spec, image=image_spec(channels=("DNA", "CD3"), width=900, height=900),
                          confirmed=ALL_CONFIRMED).to_entry(),
@@ -180,3 +189,16 @@ def test_the_crc_file_prepares_with_one_image_and_its_unmeasured_cells_left_out(
     window = _ok(client.post(f"/plugins/scimap/api/notebooks/{nb}/dataview/table",
                              json={"block": "obs", "start": 0, "stop": 10}))["window"]
     assert len(window["rows"]) == 10
+
+
+def test_in_place_prepare_uses_the_chosen_position_columns(tmp_path, monkeypatch):
+    """The file holds X_centroid too; the chosen pair is what the notebook reads."""
+    client = _make(tmp_path, monkeypatch, xy=("reg_x_px", "reg_y_px"))
+    made = _ok(client.post("/plugins/scimap/api/notebooks", json={"kind": "project", "ref": PROJECT}))
+    nb = made["notebook_id"]
+    _ok(client.post(f"/plugins/scimap/api/notebooks/{nb}/workflow",
+                    json={"ops": [{"op": "choose_mode", "mode": "custom"}]}))
+    view, _ = _run(client, nb, made["view"]["notebook"]["cells"][0]["id"])
+    work = view["working"]
+    assert work["mode"] == "in_place"
+    assert (work["x_column"], work["y_column"], work["coordinates"]) == ("reg_x_px", "reg_y_px", "px")

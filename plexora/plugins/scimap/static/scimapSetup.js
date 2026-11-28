@@ -1330,8 +1330,9 @@ window.ScimapSetup = (function () {
                 fact(plural(first.markers || 0, "variable") + " are the features; " + plural(obs.length, "obs column") + " " + (obs.length === 1 ? "is" : "are") + " metadata."),
                 split ? fact("Each project is one image of this file: " + some(group.rows.map((r) => (r.subset || {}).value).filter(Boolean), 5) + ", by " + split + ".") : null);
             const pickers = split ? [["celltype", "Cell type", "None"]] : [["image_id", "Image ID", "One image"], ["celltype", "Cell type", "None"]];
-            (first.missing || []).forEach((m) => pickers.unshift([m, ROLE_WORDS[m] + " position", ""]));
-            const grid = h("div.sm-cb-map.is-few");
+            // X and Y always: the file may hold several position pairs (µm and pixels).
+            ["y", "x"].forEach((m) => pickers.unshift([m, ROLE_WORDS[m], (first.missing || []).includes(m) ? "" : "From the file"]));
+            const grid = h("div.sm-cb-map.is-pairs");
             pickers.forEach(([key, label, empty]) => {
                 const required = !empty;
                 const pick = Kit.select({ value: draft.roles[key] || "", items: (required ? [] : [{ value: "", label: empty }]).concat(obs.map((c) => ({ value: c, label: c }))),
@@ -1343,7 +1344,7 @@ window.ScimapSetup = (function () {
             });
             return h("div.sm-setup-stack", null,
                 Kit.card({ title: "What the file says" }, facts),
-                Kit.card({ title: "Column mapping", desc: "Only the roles the file cannot say." }, h("div.sm-kit-card-body", null, grid)));
+                Kit.card({ title: "Column mapping" }, h("div.sm-kit-card-body", null, grid)));
         }
 
         // -- 3. Preprocess ------------------------------------------------------------
