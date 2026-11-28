@@ -89,6 +89,12 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
             raise ValueError(f"The working file has a column named {name} that this step did not make; "
                              "choose another name.")
     overlap = p.get("overlap") if p.get("overlap") in {v for v, _ in OVERLAPS} else "combine"
+    if inv.get("unresolved"):
+        from plexora.plugins.scimap.server import images
+
+        project = inv["unresolved"][0]
+        raise images.unresolved_error(project, images.values_of(document, work, project),
+                                      work.get("image_column") or "imageid")
     made = regions.frames(document, work)
     counts = {i["name"]: i["regions"] for i in inv["images"]}
     for image, frame in made.items():

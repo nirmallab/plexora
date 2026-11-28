@@ -126,7 +126,10 @@ def _build(ds, record, stamp):
     image_col = record.get("image_column") or "imageid"
     cell_col = record.get("cell_column")
     images = results.obs_column(path, image_col).astype(str)
-    mine = images == ds.name
+    # The rows this project's image shows (the notebook's image registry); a
+    # record written before it falls back to the old rule, value = name.
+    shown = (record.get("images_by_project") or {}).get(ds.name) or [ds.name]
+    mine = np.isin(images, [str(v) for v in shown])
     if record.get("kind") == "selection":
         chosen = np.zeros(len(images), dtype=bool)
         try:

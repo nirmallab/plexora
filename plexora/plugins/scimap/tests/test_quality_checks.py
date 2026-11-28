@@ -25,7 +25,7 @@ DOC = {"cells": [{"id": "q", "tool": "quality", "params": {}}], "context": {"pro
 def supported(monkeypatch):
     real = install.supports
     monkeypatch.setattr(install, "supports", lambda f: True if f == "quality_checks" else real(f))
-    monkeypatch.setattr(gates, "qc_images", lambda document, work: ({"b": "b"}, "rev1"))
+    monkeypatch.setattr(gates, "qc_images", lambda document, work, skipped=None: ({"b": "b"}, "rev1"))
 
 
 def test_the_checks_run_before_and_fold_into_the_reasons_after(supported):
@@ -97,7 +97,7 @@ def test_a_check_column_is_a_flag_not_a_cell_label():
 def test_a_changed_image_qc_makes_a_rerun_a_new_run(supported, monkeypatch):
     monkeypatch.setattr(notebooks, "_prepare_run", lambda document: {"run_id": "p"})
     first = notebooks._identity(DOC, tools.effective("quality", {}, WORK, DOC, "q"))
-    monkeypatch.setattr(gates, "qc_images", lambda document, work: ({"b": "b"}, "rev2"))
+    monkeypatch.setattr(gates, "qc_images", lambda document, work, skipped=None: ({"b": "b"}, "rev2"))
     assert notebooks._identity(DOC, tools.effective("quality", {}, WORK, DOC, "q")) != first
 
 
@@ -160,7 +160,7 @@ def test_the_folds_land_in_the_reasons_column(tmp_path):
     try:
         install.supports = lambda f: True if f == "quality_checks" else real(f)
         gates_qc = gates.qc_images
-        gates.qc_images = lambda document, w: ({"b": "b"}, "rev")
+        gates.qc_images = lambda document, w, skipped=None: ({"b": "b"}, "rev")
         eff = tools.effective("quality", {}, work, DOC, "q")
     finally:
         install.supports = real

@@ -221,11 +221,20 @@ def catalog(said) -> list:
     defaults = field_defaults_all(said)
     out = []
     for category in tools.describe():
-        listed = [_worded(tool, mode, defaults.get(tool["id"]) or {}) for tool in category["tools"]
-                  if tool["id"] not in leave_out]
+        listed = [_for_mode(_worded(tool, mode, defaults.get(tool["id"]) or {}), mode)
+                  for tool in category["tools"] if tool["id"] not in leave_out]
         if listed:
             out.append({**category, "tools": listed})
     return out
+
+
+def _for_mode(tool, mode):
+    """The tool without the fields meant only for the other kind of data
+    (`only`: "counts" or "imaging")."""
+    kind = "counts" if str(mode or "").startswith("st-") else "imaging"
+    if not any(f.get("only") not in (None, kind) for f in tool.get("fields") or ()):
+        return tool
+    return {**tool, "fields": [f for f in tool["fields"] if f.get("only") in (None, kind)]}
 
 
 def _worded(tool, mode, defaults):

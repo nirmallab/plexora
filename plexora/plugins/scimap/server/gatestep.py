@@ -56,19 +56,11 @@ def defaults(work) -> tuple[str, bool]:
 
 
 def _images(document, work) -> list[dict]:
-    from plexora.plugins.scimap.server import gates
+    """`[{name, project}]`: each image value and the project whose gates its
+    cells take (table scope, from the one registry)."""
+    from plexora.plugins.scimap.server import regions
 
-    projects = [str(p) for p in ((document.get("context") or {}).get("projects") or [])]
-    names = [str(i) for i in work.get("images") or []] or projects[:1]
-    try:
-        mapping = gates.sources(document, work)["projects"]
-    except ValueError:
-        mapping = {}
-    out = []
-    for image in names:
-        project = mapping.get(image) or (image if image in projects else (projects[0] if len(projects) == 1 else image))
-        out.append({"name": image, "project": project})
-    return out
+    return regions.images_of(document, work)
 
 
 def _viewer_state(project) -> dict:

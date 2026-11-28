@@ -23,7 +23,7 @@ from flask import Blueprint, Response, jsonify, redirect, render_template, reque
 
 from plexora import api
 from plexora.plugins.scimap import PLUGIN, VERSION
-from plexora.plugins.scimap.server import install, licence, notebooks, overlay, palette, runner, store, tools
+from plexora.plugins.scimap.server import errors, install, licence, notebooks, overlay, palette, runner, store, tools
 from plexora.plugins.scimap.server.adapter import RunError
 from plexora.plugins.scimap.server.context import ContextError
 
@@ -31,9 +31,7 @@ scimap_bp = Blueprint("scimap", __name__, template_folder="../templates",
                       static_folder="../static", static_url_path="/static")
 
 MAX_BODY_BYTES = 8 * 1024 * 1024
-_STATUS = {"invalid_input": 400, "precondition_missing": 400, "not_available": 400,
-           "license_required": 402, "conflict": 409, "not_installed": 503,
-           "interrupted": 409, "busy": 409, "internal_error": 500}
+_STATUS = errors.STATUS
 
 
 def _on_the_website() -> bool:
@@ -61,8 +59,7 @@ def _body():
 
 
 def _refusal(exc: RunError):
-    return jsonify(success=False, error=exc.code, message=exc.message, detail=exc.detail), \
-        _STATUS.get(exc.code, 400)
+    return jsonify(errors.answer(exc)), _STATUS.get(exc.code, 400)
 
 
 def _guarded(fn):
@@ -83,8 +80,23 @@ def _guarded(fn):
         except licence.LicenceError as exc:
             return jsonify(success=False, error=exc.code, message=str(exc),
                            licence=licence.state()), 400
+        except Exception as exc:  # noqa: BLE001 -- no route answers with an HTML 500
+            return _refusal(errors.translate(exc))
     wrapper.__name__ = fn.__name__
     return wrapper
+
+
+@scimap_bp.errorhandler(Exception)
+def _backstop(exc):
+    """A route that is not guarded still answers JSON on its API paths."""
+    from werkzeug.exceptions import HTTPException
+
+    if isinstance(exc, HTTPException):
+        if request.path.startswith(f"{PLUGIN.url_prefix}/api/"):
+            return jsonify(success=False, error="invalid_input" if exc.code < 500 else "internal_error",
+                           message=exc.description or exc.name), exc.code
+        return exc
+    return _refusal(errors.translate(exc))
 
 
 def _ok(**values):
@@ -686,6 +698,43 @@ def regions_setup(notebook_id):
     return _ok(setup=regionstep.setup(notebook_id, request.args.get("cell") or None))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/settings", methods=["GET"])
+@_guarded
+def data_settings(notebook_id):
+    from plexora.plugins.scimap.server import settings
+
+    document = store.load(notebook_id)
+    work = notebooks.work_of(document)
+    with notebooks._reading(work["path"]) if work.get("exists") else _nothing():
+        return _ok(settings=settings.options(document, work))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/settings/preview", methods=["POST"])
+@_guarded
+def data_settings_preview(notebook_id):
+    from plexora.plugins.scimap.server import settings
+
+    body = _body()
+    return _ok(**settings.preview(notebook_id, body.get("changes") or {}))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/settings", methods=["POST"])
+@_guarded
+def data_settings_apply(notebook_id):
+    from plexora.plugins.scimap.server import settings
+
+    body = _body()
+    return _ok(view=settings.apply(notebook_id, body.get("changes") or {}))
+
+
+class _nothing:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/gate/draw", methods=["POST"])
 @_guarded
 def gate_draw(notebook_id):
@@ -801,7 +850,8 @@ def cell_view(notebook_id, cell_id):
             raise RunError("invalid_input", "The selection is too large.")
     shown = notebooks.show_in_viewer(notebook_id, cell_id, focus=body.get("focus"),
                                      selection=bool(body.get("selection")),
-                                     project=body.get("project"), cells=cells)
+                                     project=body.get("project"), cells=cells,
+                                     image=body.get("image"))
     return _ok(**shown)
 
 

@@ -35,6 +35,8 @@ CATEGORIES = (
 #: The layer Normalize writes and every expression step reads on counts data:
 #: each cell scaled to the same total, then log1p.
 LOG_LAYER = "log"
+#: The layer PCA reads on imaging: the logged values, scaled per marker.
+SCALED_LAYER = "scaled"
 #: The scaled counts Normalize writes on the way.
 NORMALIZED_LAYER = "normalized"
 
@@ -214,9 +216,15 @@ TOOLS = {
         "name": "PCA & neighbours", "icon": "layers", "call": "pp.neighbors", "produces": "graph",
         "summary": "Reduces the genes to their main axes of variation and links each cell to the cells most like "
                    "it: the graph clustering and UMAP read.",
-        "fields": [_f("components", "Components", "number", 30, min=2, max=200, step=1),
-                   _f("variable", "Variable genes only", "toggle", True,
+        "fields": [_f("components", "Components", "number", 30, min=2, max=200, step=1,
+                      help="At most one fewer than the markers used; more is reduced to that."),
+                   _f("variable", "Variable genes only", "toggle", True, only="counts",
                       help="Reduce only the most variable genes, found first. Off uses every gene."),
+                   _f("scale", "Scale each marker", "toggle", True, only="imaging",
+                      help="Give every marker the same spread before the reduction, so a bright stain "
+                           "does not outweigh a dim one."),
+                   _f("markers", "Markers", "markers", None, only="imaging",
+                      help="Leave empty to use every marker."),
                    _f("neighbors", "Neighbors", "number", 15, min=2, max=200, step=1)],
     },
     "svg": {
@@ -362,7 +370,10 @@ def _quality_checks(p, work, document, label, image):
     if p.get("image_qc", True):
         from plexora.plugins.scimap.server import gates as _gates
 
-        source, checks["qc_revision"] = _gates.qc_images(document, work)
+        skipped = []
+        source, checks["qc_revision"] = _gates.qc_images(document, work, skipped)
+        if skipped:
+            checks["image_skipped"] = skipped
         column = f"{label}_image"
         for img, project in source.items():
             before.append({"key": "hl.syncFromViewer", "label": None,
@@ -725,6 +736,54 @@ def expression_layer(work, chosen=None) -> dict:
     return {"layer": layer, "log": False}
 
 
+def logged_matrix(work, chosen=None) -> tuple[dict, list]:
+    """`({"layer": name}, before)`: a matrix holding log1p values, for a
+    function that reads expression and cannot log it itself (`pp.pca`,
+    `sc.rankFeatures`, `sp.spatiallyVariableFeatures`,
+    `pp.highlyVariableGenes`).
+
+    The `log` layer when the file has one; X when it is logged already; a
+    named layer the person chose, as it is. Otherwise the raw values (or X)
+    are logged into the `log` layer first by Scimap Pro (`pp.transform`), so
+    no step reads raw intensities where it expects logged ones. On counts:
+    the layer Normalize writes, or a refusal saying to normalize."""
+    available = work.get("layers") or (["raw", "X"] if work.get("raw", True) else ["X"])
+    if chosen and chosen not in available:
+        raise ValueError(f"The working file has no matrix {chosen!r}. Choose one of: {', '.join(available)}.")
+    if _rna(work) and not chosen:
+        if LOG_LAYER not in available:
+            raise ValueError("Normalize the counts first: this step reads the logged layer Normalize writes.")
+        return {"layer": LOG_LAYER}, []
+    if not chosen and LOG_LAYER in available:
+        return {"layer": LOG_LAYER}, []
+    layer = chosen or ("raw" if "raw" in available else "X")
+    if layer == "X" and work.get("x_logged"):
+        return {"layer": None}, []
+    if layer not in ("raw", "X"):
+        return {"layer": layer}, []
+    from plexora.plugins.scimap.server import install
+
+    source = None if layer == "X" else "raw"
+    if install.has_function("pp.transform"):
+        call = {"key": "pp.transform", "kwargs": {"method": "log1p", "layer": source,
+                                                  "targetLayer": LOG_LAYER, "recompute": True}}
+    else:
+        call = {"key": "pp.log1p", "kwargs": {"layer": source, "targetLayer": LOG_LAYER, "recompute": True}}
+    return {"layer": LOG_LAYER}, [{**call, "label": None, "writes": [f"layers:{LOG_LAYER}"]}]
+
+
+def matrix_for(work, chosen=None, *, takes_log=True) -> tuple[dict, list]:
+    """`(kwargs, before)`: the one place a step's matrix is decided.
+
+    `takes_log`: the function logs on the fly when asked (`tl.cluster`,
+    `tl.umap`), so `{layer, log}` is passed; otherwise a logged matrix is
+    made first where needed (`logged_matrix`). A required log is never
+    dropped either way."""
+    if takes_log:
+        return expression_layer(work, chosen), []
+    return logged_matrix(work, chosen)
+
+
 def effective(tool_id, params, work, document, cell_id) -> dict:
     """The step's settings with every default and implicit argument filled in:
     `{key, kwargs, label, inputs}`. What is stored with the run is what was
@@ -821,8 +880,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             raise ValueError("Give at least one name.")
         kwargs = {"rename": rename, "fromColumn": source, "toColumn": label}
     elif tool_id == "markers":
-        kwargs = {"groupBy": source, "method": p.get("method", "ttest"), "label": label,
-                  **_rank_layer(work)}
+        matrix, made = matrix_for(work, takes_log=False)
+        before += made
+        kwargs = {"groupBy": source, "method": p.get("method", "ttest"), "label": label, **matrix}
     elif tool_id == "celltypes":
         from plexora.plugins.scimap.server import gates as _gates
         from plexora.plugins.scimap.server import install
@@ -898,8 +958,10 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             if target == reference:
                 raise ValueError("Compare a region with a different one.")
             replicate = p.get("replicate") if p.get("replicate") in columns_for("replicates", roles, work) else image
+            matrix, made = matrix_for(work, takes_log=False)
+            before += made
             kwargs = {"roiColumn": roi, "target": target, "reference": reference,
-                      "replicateBy": replicate, "label": label, **_rank_layer(work)}
+                      "replicateBy": replicate, "label": label, **matrix}
             plain = [c for c in columns_for("labels", roles) if roles.get(c) != "regions"]
             if p.get("by_type", True) and plain:
                 # Collapsed per region and cell type: the test runs within each type.
@@ -937,6 +999,29 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             kwargs = {"layer": NORMALIZED_LAYER, "targetLayer": LOG_LAYER, "recompute": True}
         label = LOG_LAYER
         inputs = {"layer": source_layer}
+    elif tool_id == "pca" and not _rna(work):
+        # Imaging: no variable-feature step (it is for counts, and on raw
+        # intensities its expm1 overflows). The logged values, scaled per
+        # marker, reduced on the chosen markers.
+        matrix, made = matrix_for(work, p.get("layer"), takes_log=False)
+        before += made
+        layer = matrix["layer"]
+        if p.get("scale", True):
+            before.append({"key": "pp.scale", "label": None, "writes": [f"layers:{SCALED_LAYER}"],
+                           "kwargs": {"layer": layer, "targetLayer": SCALED_LAYER, "maxValue": 10.0,
+                                      "recompute": True}})
+            layer = SCALED_LAYER
+        markers = _markers(p.get("markers"), work)
+        n_markers = len(markers) if markers is not None else len(work.get("markers") or [])
+        n_comps = max(2, min(int(p.get("components", 30)), max(2, n_markers - 1)))
+        pca = {"layer": layer, "nComps": n_comps, "useHighlyVariable": False,
+               "randomState": int(p.get("seed", 0)), "recompute": True}
+        if markers is not None:
+            pca["subsetMarkers"] = markers
+        before.append({"key": "pp.pca", "label": None, "kwargs": pca})
+        kwargs = {"nNeighbors": int(p.get("neighbors", 15)), "randomState": int(p.get("seed", 0)),
+                  "recompute": True}
+        label = None
     elif tool_id == "pca":
         layer = expression_layer(work)["layer"]
         variable = bool(p.get("variable", True))
@@ -951,8 +1036,10 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         label = None
     elif tool_id == "svg":
         genes = _markers(p.get("markers"), work)
+        matrix, made = matrix_for(work, takes_log=False)
+        before += made
         kwargs = {**_recipe(said, "sp.spatiallyVariableFeatures"),
-                  "method": p.get("method", "moran"), "layer": _rank_layer(work)["layer"],
+                  "method": p.get("method", "moran"), "layer": matrix["layer"],
                   "graphMethod": p.get("graph", "knn"), "knn": int(p.get("knn", 6)),
                   "radius": float(p.get("radius", 30)), "genes": genes, "label": label,
                   "imageId": image, **xy}
@@ -1029,15 +1116,6 @@ def rules_frame(rules, markers) -> dict:
         rows.append([rule["parent"], rule["name"]] + [
             word_pos if m in rule["pos"] else word_neg if m in rule["neg"] else "" for m in markers])
     return frame(["parent", "celltype", *markers], rows)
-
-
-def _rank_layer(work) -> dict:
-    """Find markers reads logged values: the `log` layer when the file has
-    one (Prepare's reader writes it), else X when Prepare logged it, else the
-    raw layer; on counts, the logged layer Normalize wrote."""
-    if _rna(work) or LOG_LAYER in (work.get("layers") or []):
-        return {"layer": LOG_LAYER}
-    return {"layer": None if work.get("x_logged", True) else "raw"}
 
 
 def _named(key, *names):
@@ -1195,6 +1273,8 @@ def chips(tool_id, eff, work) -> list:
         if checks.get("image"):
             n = len(checks["image"])
             out.append(f"Image QC of {n} image" + ("" if n == 1 else "s"))
+        for skip in checks.get("image_skipped") or []:
+            out.append(f"Image QC of {skip['project']} not applied: {skip['why']}")
         measured = [w for w in ("size" if checks.get("size") else None, checks.get("dna")) if w]
         if measured:
             out.append(f"Extreme {checks.get('tail', 1.0):g}% of " + " and ".join(measured))

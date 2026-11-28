@@ -36,9 +36,10 @@ def test_conditions_are_checked_and_said_in_words():
 
 
 def test_the_subset_step_is_tl_subset_into_the_notebooks_folder(monkeypatch, tmp_path):
-    from plexora.plugins.scimap.server import store
+    from plexora.plugins.scimap.server import install, store
 
     monkeypatch.setattr(store, "notebook_dir", lambda notebook_id: tmp_path)
+    monkeypatch.setattr(install, "supports", lambda feature: True)
     made = tools.effective("subset", {"where": {"ROI": ["Tumor"]}, "name": "Tumour cells"}, WORK, document(), "c9")
     assert made["key"] == "tl.subset" and made["derives"] is True
     assert made["kwargs"]["where"] == {"ROI": ["Tumor"]} and made["kwargs"]["label"] == "tumour_cells"

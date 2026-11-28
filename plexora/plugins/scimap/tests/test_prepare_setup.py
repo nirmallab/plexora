@@ -176,7 +176,7 @@ def test_automatic_reads_the_log_layer_when_prepare_wrote_one():
     assert tools.expression_layer(imaging) == {"layer": "log", "log": False}
     assert tools.expression_layer(imaging, "raw") == {"layer": "raw", "log": True}
     assert tools.expression_layer({"layers": ["raw", "X"], "raw": True}) == {"layer": "raw", "log": True}
-    assert tools._rank_layer(imaging) == {"layer": "log"}
+    assert tools.logged_matrix(imaging) == ({"layer": "log"}, [])
     assert tools._matrix_chip({"layer": "log", "log": False}, imaging) == ["Matrix log"]
     assert tools._matrix_chip({"layer": "raw", "log": True}, imaging) == ["Matrix raw, logged"]
 

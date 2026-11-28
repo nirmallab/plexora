@@ -205,13 +205,18 @@ def _loop():
         except Cancelled:
             job.status = "cancelled"
         except RunError as exc:
+            from plexora.plugins.scimap.server import errors
+
             job.status = "failed"
-            job.error = exc.to_dict()
+            job.error = errors.with_title(exc).to_dict()
         except Exception as exc:  # noqa: BLE001 -- a run's failure is the page's to show
+            from plexora.plugins.scimap.server import errors
+
             _log.exception("SCIMAP run failed")
             job.status = "failed"
-            job.error = {"code": "internal_error", "message": _plain(exc),
-                         "detail": {"traceback": traceback.format_exc()[-4000:]}}
+            err = errors.translate(exc, log=False)
+            err.detail = {**(err.detail or {}), "traceback": traceback.format_exc()[-4000:]}
+            job.error = err.to_dict()
         finally:
             job.finished_at = time.time()
             with _cond:

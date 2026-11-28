@@ -1,0 +1,183 @@
+"""Which Plexora project each image of the working file is: one registry.
+
+The working file names its images in one obs column (`work["image_column"]`):
+`imageid` when Prepare wrote it (the project's own name), or the file's own
+column when an AnnData is used in place (`section_id = s04_cycif_LSP35766A`
+in a project called `lsp35766_p193_2`). The two names need not agree, and
+nothing renames either: this module is the only place that turns a table's
+image value into a project, and back.
+
+Two scopes:
+
+* **table**: every value a project's cells carry (`values_of`). Gates and
+  expression read a project's cells whatever their image value.
+* **image**: the one value the project's image shows (`primary`). Regions,
+  image QC, the overlay and View in tissue place cells on that image. When a
+  project holds several values and none is the obvious one, the image scope
+  refuses (`image_unresolved`) until the person picks; nothing is guessed.
+
+The map is derived on every call from the working file's description and the
+person's own choices (`document["image_links"]`, kept across a new Prepare),
+so it cannot go stale and an old notebook needs no migration.
+"""
+
+from __future__ import annotations
+
+import hashlib
+
+from plexora.plugins.scimap.server.adapter import RunError
+
+#: How a value was tied to its project.
+MATCHED = "matched"      # the value is the project's name (Prepare wrote it)
+ASSUMED = "assumed"      # the only project of a one-project notebook
+LINKED = "linked"        # the person chose it
+UNMATCHED = "unmatched"  # several projects and nothing says which
+
+
+def _projects(document) -> list:
+    return [str(p) for p in ((document.get("context") or {}).get("projects") or [])]
+
+
+def _links(document) -> dict:
+    links = document.get("image_links") or {}
+    return {"values": dict(links.get("values") or {}), "primary": dict(links.get("primary") or {})}
+
+
+def build(document, work) -> dict:
+    """`{column, fingerprint, entries, projects, unresolved}`.
+
+    `entries`: one per image value, `{value, project, n_cells, status, how,
+    display}`. `projects`: per project, `{values, primary, status}`, status
+    `one`, `several` (a primary is known) or `unresolved` (several, none
+    chosen), or `none` (no value of the table is this project)."""
+    work = work or {}
+    projects = _projects(document)
+    links = _links(document)
+    column = work.get("image_column") or "imageid"
+    values = [str(v) for v in work.get("images") or []]
+    counts = {str(k): int(v) for k, v in (work.get("image_counts") or {}).items()}
+    entries = []
+    for value in values:
+        if value in links["values"] and links["values"][value] in projects:
+            project, status, how = links["values"][value], LINKED, "chosen in Edit data settings"
+        elif value in projects:
+            project, status, how = value, MATCHED, "the image value is the project's name"
+        elif len(projects) == 1:
+            project, status, how = projects[0], ASSUMED, "the notebook's only project"
+        else:
+            project, status, how = None, UNMATCHED, "no project of this name"
+        entries.append({"value": value, "project": project, "n_cells": counts.get(value),
+                        "status": status, "how": how, "display": value})
+    per = {}
+    for project in projects:
+        mine = [e["value"] for e in entries if e["project"] == project]
+        chosen = links["primary"].get(project)
+        if chosen in mine:
+            primary = chosen
+        elif project in mine:
+            primary = project
+        elif len(mine) == 1:
+            primary = mine[0]
+        else:
+            primary = None
+        if not mine:
+            status = "none"
+        elif len(mine) == 1:
+            status = "one"
+        else:
+            status = "several" if primary else "unresolved"
+        per[project] = {"values": mine, "primary": primary, "status": status}
+    for entry in entries:
+        # A project's one value reads as the project; a value among several
+        # keeps its own name. Presentation only: calls use `value`.
+        if entry["project"] and per[entry["project"]]["status"] == "one":
+            entry["display"] = entry["project"]
+    unresolved = [p for p, v in per.items() if v["status"] == "unresolved"] + \
+        [e["value"] for e in entries if e["status"] == UNMATCHED]
+    stamp = repr((column, [(e["value"], e["project"]) for e in entries],
+                  sorted((p, v["primary"]) for p, v in per.items())))
+    return {"column": column, "entries": entries, "projects": per, "unresolved": unresolved,
+            "fingerprint": hashlib.sha1(stamp.encode()).hexdigest()[:16]}
+
+
+def project_of(document, work, value) -> str | None:
+    """The project a table image value belongs to (table scope)."""
+    value = str(value)
+    for entry in build(document, work)["entries"]:
+        if entry["value"] == value:
+            return entry["project"]
+    return None
+
+
+def values_of(document, work, project) -> list:
+    """Every image value of a project's cells (table scope)."""
+    return list((build(document, work)["projects"].get(str(project)) or {}).get("values") or [])
+
+
+def primary(document, work, project) -> str | None:
+    """The value the project's image shows (image scope), or None."""
+    return (build(document, work)["projects"].get(str(project)) or {}).get("primary")
+
+
+def table_scope(document, work) -> dict:
+    """`{value: project}` for every value that has a project."""
+    return {e["value"]: e["project"] for e in build(document, work)["entries"] if e["project"]}
+
+
+def image_scope(document, work, *, strict=False) -> list[dict]:
+    """`[{name, project, display}]`: each project's image and the table value
+    its cells carry. A project whose image cannot be told is left out, or,
+    with `strict`, refused with the fix."""
+    mapping = build(document, work)
+    out = []
+    for project, info in mapping["projects"].items():
+        if info["primary"]:
+            entry = next(e for e in mapping["entries"] if e["value"] == info["primary"])
+            out.append({"name": info["primary"], "project": project, "display": entry["display"]})
+        elif strict and info["status"] == "unresolved":
+            raise unresolved_error(project, info["values"], mapping["column"])
+    return out
+
+
+def unresolved_error(project, values, column) -> RunError:
+    shown = ", ".join(values[:4]) + (f" and {len(values) - 4} more" if len(values) > 4 else "")
+    return RunError(
+        "image_unresolved",
+        f"The table holds several images for {project} ({column}: {shown}), and nothing says which "
+        f"one {project}'s image shows. Choose it in Edit data settings.",
+        {"project": project, "values": list(values), "column": column},
+        action={"label": "Choose the image", "kind": "data_settings", "target": "images"})
+
+
+def check_subset(document, work, subset) -> list:
+    """`subset` (image values a call is limited to), refused when one is not
+    a value of the image column: the call would otherwise match no cell, or
+    fail inside Scimap Pro with a column's name the person never chose."""
+    known = set(str(v) for v in work.get("images") or [])
+    asked = [str(v) for v in subset or []]
+    unknown = [v for v in asked if v not in known]
+    if unknown and known:
+        column = work.get("image_column") or "imageid"
+        raise RunError(
+            "unknown_image",
+            f"{', '.join(unknown)} is not an image of this data ({column} holds "
+            f"{', '.join(sorted(known)[:4])}{' and more' if len(known) > 4 else ''}).",
+            {"asked": unknown, "known": sorted(known)[:50], "column": column},
+            action={"label": "Match the images", "kind": "data_settings", "target": "images"})
+    return asked
+
+
+def link(document, *, value=None, project=None, primary_of=None) -> dict:
+    """The person's choice, written into `document["image_links"]`: `value`
+    belongs to `project`, or `primary_of` (a project) shows `value`. Returns
+    the new links (the caller stores the document)."""
+    links = _links(document)
+    if project is not None and value is not None:
+        links["values"][str(value)] = str(project)
+    if primary_of is not None:
+        if value is None:
+            links["primary"].pop(str(primary_of), None)
+        else:
+            links["primary"][str(primary_of)] = str(value)
+    document["image_links"] = links
+    return links

@@ -1,0 +1,147 @@
+"""One translation from whatever went wrong to what the page shows.
+
+The route guard, the runner and the adapter all pass an exception through
+`translate`, so a refusal reads the same wherever it surfaced. The answer is a
+`RunError`: `code` picks the page's treatment, `message` is the sentence,
+`title` a short heading, `action` the one thing worth doing next
+(`{label, kind, target}`), and `detail` what a retry or a bug report needs.
+
+Nothing here hides a failure. An exception nobody anticipated becomes
+`internal_error` with a reference id; its traceback goes to the log under that
+id, and the page shows the first line and the id.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import uuid
+
+from plexora.plugins.scimap.server.adapter import RunError
+
+_log = logging.getLogger(__name__)
+
+#: HTTP status per code, for the routes. Everything is JSON; nothing answers
+#: with an HTML error page.
+STATUS = {
+    "invalid_input": 400, "precondition_missing": 400, "not_available": 400,
+    "unknown_image": 400, "image_unresolved": 400, "non_finite_values": 400,
+    "validation_blocked": 400, "not_enough_memory": 400,
+    "license_required": 402,
+    "conflict": 409, "interrupted": 409, "busy": 409, "file_unavailable": 409,
+    "workflow_locked": 409,
+    "not_installed": 503,
+    "internal_error": 500,
+}
+
+#: The headings the page puts above a message, per code.
+TITLES = {
+    "invalid_input": "That setting cannot be used",
+    "precondition_missing": "Something this step needs is missing",
+    "not_available": "Needs a newer Scimap Pro",
+    "unknown_image": "The image names do not match the data",
+    "image_unresolved": "Choose which image this is",
+    "non_finite_values": "The values hold missing or infinite numbers",
+    "validation_blocked": "Prepare found a problem this step cannot work around",
+    "not_enough_memory": "Not enough memory",
+    "license_required": "Needs a Scimap Pro licence",
+    "conflict": "Someone else changed it first",
+    "busy": "The data is busy",
+    "file_unavailable": "The file cannot be opened",
+    "workflow_locked": "Not open yet in the guided analysis",
+    "not_installed": "Scimap Pro is not installed",
+    "internal_error": "Something went wrong",
+    "interrupted": "The run was interrupted",
+}
+
+_NON_FINITE = re.compile(
+    r"contains? infinity|input contains (nan|infinity)|infinity or a value too large|"
+    r"non-?finite|cannot convert float nan|array must not contain infs or nans|"
+    r"nan values|infs? or nans?", re.I)
+_UNKNOWN_IMAGE = re.compile(r"names image\(s\)|not in obs\[|unknown image|no image named", re.I)
+_LOCKED = re.compile(r"resource temporarily unavailable|unable to lock file|file is already open|"
+                     r"errno = 35|errno = 11", re.I)
+_NO_FILE = re.compile(r"no such file|unable to (synchronously )?open file|file signature not found|"
+                      r"is not a valid|permission denied", re.I)
+
+
+def _first_line(exc) -> str:
+    text = str(exc.args[0]) if isinstance(exc, KeyError) and exc.args else str(exc)
+    text = text.strip() or type(exc).__name__
+    return text.splitlines()[0][:500]
+
+
+def with_title(err: RunError) -> RunError:
+    if not getattr(err, "title", None):
+        err.title = TITLES.get(err.code, TITLES["internal_error"])
+    return err
+
+
+def non_finite(message=None, detail=None) -> RunError:
+    return RunError(
+        "non_finite_values",
+        message or ("This step met missing or infinite values in the data, so it stopped rather "
+                    "than give a wrong answer. Prepare can flag the cells that hold them and leave "
+                    "them out: open Edit data settings."),
+        detail, action={"label": "Edit data settings", "kind": "data_settings"})
+
+
+def translate(exc: BaseException, *, log=True) -> RunError:
+    """`exc` as a RunError the page can show. A RunError passes through."""
+    if isinstance(exc, RunError):
+        return with_title(exc)
+    name = type(exc).__name__
+    text = _first_line(exc)
+
+    if name in ("LicenseError", "EntitlementRequired"):
+        from plexora.plugins.scimap.server.adapter import licence_refusal
+
+        return with_title(licence_refusal(exc))
+    if name == "UnknownImageError":
+        detail = {k: getattr(exc, k) for k in ("asked", "known", "column") if hasattr(exc, k)}
+        return with_title(RunError("unknown_image", text, detail,
+                                   action={"label": "Match the images", "kind": "data_settings",
+                                           "target": "images"}))
+    if name == "NonFiniteError":
+        detail = {k: getattr(exc, k) for k in ("where", "count", "sentinel") if hasattr(exc, k)}
+        return with_title(non_finite(text, detail))
+    if name == "BridgeError":
+        return with_title(RunError("conflict", getattr(exc, "message", text)))
+    if isinstance(exc, MemoryError) or name == "OverBudget":
+        return with_title(RunError(
+            "not_enough_memory",
+            "This step needs more memory than this computer has free. Close other programs, or "
+            "set Memory to Automatic in Edit data settings so the data is read from disk.", {}))
+    if isinstance(exc, (BlockingIOError, TimeoutError)) or (isinstance(exc, OSError) and _LOCKED.search(text)):
+        return with_title(RunError("busy", "Another step is writing the data. Try again when it "
+                                           "finishes.", {}))
+    if isinstance(exc, (FileNotFoundError, PermissionError, IsADirectoryError)) or (
+            isinstance(exc, OSError) and _NO_FILE.search(text)):
+        return with_title(RunError("file_unavailable", f"The data file cannot be opened: {text}", {}))
+    if _NON_FINITE.search(text):
+        return with_title(non_finite(detail={"raised": text}))
+    if _UNKNOWN_IMAGE.search(text):
+        return with_title(RunError("unknown_image", text, {},
+                                   action={"label": "Match the images", "kind": "data_settings",
+                                           "target": "images"}))
+    if isinstance(exc, AttributeError) and "scimappro" in text:
+        return with_title(RunError("not_available", f"The installed Scimap Pro cannot do this yet "
+                                                    f"({text}). A newer release adds it.", {}))
+    if isinstance(exc, (KeyError, ValueError, TypeError, IndexError)):
+        return with_title(RunError("invalid_input", text, {}))
+
+    reference = uuid.uuid4().hex[:8]
+    if log:
+        _log.error("SCIMAP internal error %s", reference, exc_info=exc)
+    return with_title(RunError("internal_error", f"{text} (reference {reference})",
+                               {"reference": reference}))
+
+
+def answer(err: RunError) -> dict:
+    """The JSON body for a refusal."""
+    err = with_title(err)
+    body = {"success": False, "error": err.code, "message": err.message, "title": err.title,
+            "detail": err.detail}
+    if getattr(err, "action", None):
+        body["action"] = err.action
+    return body

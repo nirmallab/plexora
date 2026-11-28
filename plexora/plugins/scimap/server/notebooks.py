@@ -71,8 +71,14 @@ def _default_title(context):
     return title
 
 
+#: Settings a new step starts with that differ from the field's default. The
+#: default stays what steps made before kept, so their reruns do not change.
+NEW_STEP_PARAMS = {"quality": {"edge": True}}
+
+
 def _new_cell(tool_id, params=None):
-    return {"id": store.new_cell_id(), "tool": tool_id, "params": dict(params or {}),
+    params = {**NEW_STEP_PARAMS.get(tool_id, {}), **dict(params or {})}
+    return {"id": store.new_cell_id(), "tool": tool_id, "params": params,
             "collapsed": False, "run": None, "stale": None, "job_id": None,
             "created_at": time.time()}
 
@@ -101,7 +107,7 @@ def work_of(document, data_id=None) -> dict:
     path = record.get("path")
     if not path:
         return {"exists": False}
-    info = working.describe(path)
+    info = working.describe(path, image_column=record.get("image_column"))
     if not info.get("exists"):
         return {**record, "exists": False, "missing": True}
     if not record.get("image_column"):
@@ -281,6 +287,13 @@ def _cell_view(cell, document, work, roles):
         status = run.get("status")
         if status == "done":
             out["state"] = "outdated" if cell.get("stale") else "done"
+            if out["state"] == "done":
+                from plexora.plugins.scimap.server import facets
+
+                facet = facets.changed(cell, facets.current(document, work)) if work.get("exists") else None
+                if facet:
+                    out["state"] = "outdated"
+                    out["stale"] = facets.stale_of(facet)
             if cell["tool"] == "regions" and cell.get("regions_pending"):
                 # The viewer's regions changed: said at once, rerun when idle.
                 out["pending"] = cell["regions_pending"]
@@ -861,6 +874,8 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
     """On the runner thread: run one step and record what happened."""
     from plexora.plugins.scimap.server import adapter
 
+    from plexora.plugins.scimap.server import facets
+
     started = time.time()
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
@@ -868,6 +883,11 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
               "status": "running", "effective": effective, "software": software(),
               "licence": licence.state()["tier"], **(stamp or {}),
               "identity": _identity(document, effective), "inputs_at": _inputs_at(document, effective)}
+    if tool_id != "prepare":
+        try:
+            record["facets"] = facets.for_run(document, work_for(document, cell_id), tool_id)
+        except Exception:  # noqa: BLE001 -- a run without facets is never marked by them
+            pass
     store.put_run(notebook_id, record)
     if stamp:
         versions.write_params(_version_dir(notebook_id, cell, stamp["version"]), record)
@@ -949,9 +969,10 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                                        "finished_at": time.time()})
         raise
     except Exception as exc:  # noqa: BLE001
+        from plexora.plugins.scimap.server import errors
+
         _finish(notebook_id, cell_id, {**record, "status": "failed", "finished_at": time.time(),
-                                       "error": {"code": "internal_error",
-                                                 "message": str(exc).splitlines()[0][:500] if str(exc) else type(exc).__name__}})
+                                       "error": errors.translate(exc, log=False).to_dict()})
         raise
     finished = time.time()
     done = {**record, "status": "done", "finished_at": finished,
@@ -1205,11 +1226,17 @@ def subset_count(notebook_id, cell_id, where) -> dict:
     work = work_for(document, cell_id) if cell_id else work_of(document)
     if not work.get("exists"):
         raise RunError("precondition_missing", "Prepare the data first.")
-    with _reading(work["path"]):
-        try:
+    if not install.supports("subset"):
+        raise RunError("not_available", install.why_not("subset"))
+    from plexora.plugins.scimap.server import errors
+
+    try:
+        with _reading(work["path"]):
             n = subsetstep.count(document, work, where)
-        except ValueError as exc:
-            raise RunError("invalid_input", str(exc)) from exc
+    except RunError:
+        raise
+    except Exception as exc:  # noqa: BLE001 -- a count that cannot be made is said, never a 500
+        raise errors.translate(exc) from exc
     return {"count": n, "of": int(work.get("n_cells") or 0)}
 
 
@@ -1508,10 +1535,14 @@ def lasso(notebook_id, cell_id, polygon, color=None) -> dict:
 # -- the viewer -----------------------------------------------------------
 
 
-def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project=None, cells=None) -> dict:
+def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project=None, cells=None,
+                   image=None) -> dict:
     """Record what to colour, and where to open the viewer. `cells`: a bitmask
     over the working file's rows the page chose (Gate cells' quadrant), kept
-    as the step's selection first."""
+    as the step's selection first. `image`: the image value the page is
+    showing; the viewer opens that image's project."""
+    from plexora.plugins.scimap.server import images as _images
+
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
     run = _shown_run(cell)
@@ -1527,6 +1558,8 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
         column = (effective.get("inputs") or {}).get("source")
     elif tool_id == "umap":
         column = _umap_color(cell, document, work)
+    elif tool_id == "quality":
+        column = effective.get("label")
     if run is None and tool_id not in ("prepare", "gate"):
         raise RunError("invalid_input", "Run this step first.")
     if cells is not None:
@@ -1539,8 +1572,12 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
         selection = True
     context = document["context"]
     projects = list(context["projects"])
+    # Each project's cells are the rows whose image value its image shows
+    # (the registry), not the rows whose value happens to equal its name.
+    shown_by_project = {i["project"]: [i["name"]] for i in _images.image_scope(document, work)}
     record = {"notebook_id": notebook_id, "cell_id": cell_id, "path": work["path"],
               "image_column": work.get("image_column") or "imageid",
+              "images_by_project": shown_by_project,
               "cell_column": work.get("cell_column"), "projects": projects,
               "context": {"kind": context["kind"], "id": context["id"], "name": context["name"]},
               "title": f"{tools.TOOLS[tool_id]['name']}" + (f" ({column})" if column else ""),
@@ -1555,17 +1592,24 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
         record = None
     else:
         overlay.put(record)
+    from_image = _images.project_of(document, work, image) if image is not None else None
     if project and project in projects:
         target = project
+    elif from_image in projects:
+        target = from_image
     elif selection:
-        target = _project_with_most_selected(record, projects)
+        target = _project_with_most_selected(record, projects, _images.table_scope(document, work))
     else:
         target = ctx.last_viewed(projects) if context["kind"] == "dataset" else projects[0]
+    if record is not None and target not in shown_by_project:
+        info = _images.build(document, work)["projects"].get(target) or {}
+        if info.get("status") == "unresolved":
+            raise _images.unresolved_error(target, info.get("values") or [], record["image_column"])
     return {"project": target, "overlay": overlay.public(record) if record else None,
             "annotation": overlay.ANNOTATION if record else None}
 
 
-def _project_with_most_selected(record, projects):
+def _project_with_most_selected(record, projects, project_of=None):
     import numpy as np
 
     try:
@@ -1574,6 +1618,7 @@ def _project_with_most_selected(record, projects):
             images = results.obs_column(record["path"], record["image_column"]).astype(str)[idx]
         values, counts = np.unique(images, return_counts=True)
         best = str(values[int(np.argmax(counts))])
+        best = (project_of or {}).get(best, best)
         return best if best in projects else ctx.last_viewed(projects)
     except Exception:  # noqa: BLE001
         return ctx.last_viewed(projects)
@@ -1649,8 +1694,26 @@ def _identity(document, effective) -> str:
             "regions": (effective.get("regions") or {}).get("fingerprint"),
             **({"qc": (effective.get("checks") or {}).get("qc_revision")}
                if (effective.get("checks") or {}).get("qc_revision") else {}),
+            **({"facets": _facets_now(document, effective)} if _facets_now(document, effective) else {}),
             "data": _prepare_run(document).get("run_id")}
     return hashlib.sha1(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _facets_now(document, effective) -> dict:
+    """The data settings a run's answer depends on beyond its call: the
+    image matching (which project each image value is). The other facets
+    already show in the call (column names, markers). Only a notebook whose
+    images the person matched by hand carries it, so the runs of every
+    other notebook keep the identity they had."""
+    if not ((document.get("image_links") or {}).get("values")
+            or (document.get("image_links") or {}).get("primary")):
+        return {}
+    try:
+        from plexora.plugins.scimap.server import images
+
+        return {"images": images.build(document, work_of(document))["fingerprint"]}
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 def _inputs_at(document, effective) -> dict:
