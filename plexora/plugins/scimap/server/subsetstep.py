@@ -111,6 +111,21 @@ def target(document, cell_id, name) -> str:
     return str(folder / f"{_slug(name)}-{cell_id}.h5ad")
 
 
+def with_leave_out(document, work, where) -> dict:
+    """`where`, plus `prepare_check: keep` when the data still holds the cells
+    Prepare flagged and they are to be left out, so a subset of All cells is
+    as clean as one of Measured cells and expression steps run on it."""
+    from plexora.plugins.scimap.server import validate
+
+    left = (document.get("working") or {}).get("left_out") or {}
+    column = validate.FLAG_COLUMN
+    if (validate.policy(document) != "leave_out" or not left.get("cells") or column in where
+            or validate.is_clean(document, work.get("data_id"))
+            or column not in {c["name"] for c in work.get("columns") or []}):
+        return where
+    return {**where, column: ["keep"]}
+
+
 def plan(document, work, p, cell_id) -> dict:
     from plexora.plugins.scimap.server import install
 
@@ -121,6 +136,8 @@ def plan(document, work, p, cell_id) -> dict:
     where = clean_where(p.get("where"), work)
     if not where:
         raise ValueError("Add a condition: a column and what to keep from it.")
+    conditions = describe(where)
+    where = with_leave_out(document, work, where)
     name = str(p.get("name") or "").strip()[:60] or "Subset"
     path = target(document, cell_id, name)
     kwargs = {"where": where, "label": _slug(name), "outputDir": path, "layers": True}
@@ -128,7 +145,7 @@ def plan(document, work, p, cell_id) -> dict:
             # The columns it reads: a rewrite of any of them (regions updated,
             # cell types rerun) marks it outdated by the usual rule.
             "inputs": {f"where:{column}": column for column in where},
-            "derives": True, "conditions": describe(where),
+            "derives": True, "conditions": conditions,
             "data": {"id": data_id(cell_id), "name": name, "path": path, "where": where,
                      "source": work.get("data_id") or "main"}}
 
@@ -137,7 +154,7 @@ def count(document, work, where) -> int:
     """How many cells the conditions keep, without making anything."""
     from plexora.plugins.scimap.server.adapter import scimappro
 
-    where = clean_where(where, work)
+    where = with_leave_out(document, work, clean_where(where, work))
     if not where:
         return int(work.get("n_cells") or 0)
     from plexora.plugins.scimap.server.adapter import stream_mode
@@ -155,6 +172,8 @@ def preview(document, work, where, *, image=None, by=None, sample=20000) -> dict
     from plexora.plugins.scimap.server.adapter import scimappro
 
     where = clean_where(where, work)
+    conditions = describe(where)
+    where = with_leave_out(document, work, where)
     column = work.get("image_column") or "imageid"
     categories = {c["name"] for c in work.get("columns") or [] if c.get("kind") == "category"}
     options = {"imageId": column, "sampleSize": int(sample),
@@ -176,7 +195,7 @@ def preview(document, work, where, *, image=None, by=None, sample=20000) -> dict
     images_kept = sum(1 for v in per if (v.get("kept") or 0) > 0) if per else (images_total if kept else 0)
     return {**found, "kept": kept, "total": total, "share": (kept / total) if total else 0.0,
             "images_kept": images_kept, "images_total": images_total,
-            "where": where, "conditions": describe(where)}
+            "where": where, "conditions": conditions}
 
 
 def script_line(effective, source_var, var) -> str:

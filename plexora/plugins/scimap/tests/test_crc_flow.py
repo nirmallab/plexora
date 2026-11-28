@@ -183,6 +183,23 @@ def test_the_crc_file_prepares_with_one_image_and_its_unmeasured_cells_left_out(
     assert view["workflow"]["intros_seen"] == ["quality", "identity"]
     assert client.post(f"/plugins/scimap/api/notebooks/{nb}/intros", json={}).status_code == 400
 
+    # A Subset of All cells leaves the unmeasured cells out too, so an
+    # expression step runs on it.
+    sub = _add(client, nb, "subset", {"where": {"area_px": {"min": 100}}, "name": "Big cells"})
+    _ok(client.patch(f"/plugins/scimap/api/notebooks/{nb}",
+                     json={"ops": [{"op": "set_data", "id": sub, "data_id": "main"}]}))
+    view, step = _run(client, nb, sub)
+    assert step["run"]["effective"]["kwargs"]["where"]["prepare_check"] == ["keep"]
+    assert step["run"]["effective"]["conditions"] == preview["conditions"]
+    made = next(d for d in view["data"] if d["id"] == f"d_{sub}")
+    on_all = _ok(client.post(f"/plugins/scimap/api/notebooks/{nb}/subset/preview",
+                             json={"cell": sub, "where": {"area_px": {"min": 100}}}))["preview"]
+    assert made["n_cells"] == on_all["kept"]
+    on_big = _add(client, nb, "cluster")
+    _ok(client.patch(f"/plugins/scimap/api/notebooks/{nb}",
+                     json={"ops": [{"op": "set_data", "id": on_big, "data_id": made["id"]}]}))
+    _run(client, nb, on_big)
+
     # View data reads the structure.
     shape = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}/dataview/structure"))["structure"]
     assert shape["n_obs"] == N and shape["n_vars"] == len(MARKERS)
