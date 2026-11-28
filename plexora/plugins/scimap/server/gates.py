@@ -56,12 +56,12 @@ def sources(document, work) -> dict:
     An image of the working file is a project (Prepare names it so). Refuses
     a dataset whose projects mix log switches: one `pp.rescale` call reads its
     gates on one scale."""
-    projects = _projects(document)
-    images = [str(i) for i in work.get("images") or []]
+    from plexora.plugins.scimap.server import images as _images
+
+    mapping = _images.table_scope(document, work)
     out = {"projects": {}, "gated": {}, "logged": None}
     flags = set()
-    for image in images:
-        project = image if image in projects else (projects[0] if len(projects) == 1 else image)
+    for image, project in mapping.items():
         try:
             rows, logged, _rev = _rows_of(project)
         except Exception as exc:  # noqa: BLE001
@@ -76,29 +76,41 @@ def sources(document, work) -> dict:
     return out
 
 
-def qc_images(document, work) -> tuple:
+def qc_images(document, work, skipped=None) -> tuple:
     """`({image: project}, revision)`: the images of the working file whose
     project has an active QC result in Plexora (the ones
     `hl.syncFromViewer(what="qc")` has something to bring back for), and one
     revision of those results, so a rerun after the QC changed is not answered
-    from a kept version. Read from the QC plugin's store only."""
+    from a kept version. Read from the QC plugin's store only.
+
+    QC regions sit on a project's image, so each project brings them back to
+    the one image value that image shows (`images.image_scope`). A project
+    with active QC whose image cannot be told is appended to `skipped`
+    (`{project, why}`) rather than left out silently."""
     try:
         from plexora.plugins.qc.server import results
     except ImportError:
         return {}, None
-    projects = _projects(document)
+    from plexora.plugins.scimap.server import images as _images
+
+    mapping = _images.build(document, work)
     out, prints = {}, []
-    for image in [str(i) for i in (work or {}).get("images") or []]:
-        project = image if image in projects else (projects[0] if len(projects) == 1 else None)
-        if project is None:
-            continue
+    for project, info in mapping["projects"].items():
         try:
             active = results.active(results.load(project))
         except Exception:  # noqa: BLE001 -- unreadable QC is no QC to bring back
             continue
-        if active is not None:
-            out[image] = project
-            prints.append(f"{image}:{json.dumps(active, sort_keys=True, default=str)}")
+        if active is None:
+            continue
+        image = info.get("primary")
+        if image is None:
+            if skipped is not None and info.get("values"):
+                skipped.append({"project": project,
+                                "why": f"{project} holds several images in the table; choose which "
+                                       "one its image shows in Edit data settings."})
+            continue
+        out[image] = project
+        prints.append(f"{image}:{json.dumps(active, sort_keys=True, default=str)}")
     revision = hashlib.sha1("\n".join(prints).encode()).hexdigest()[:16] if prints else None
     return out, revision
 

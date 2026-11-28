@@ -40,14 +40,21 @@ class RunError(Exception):
     """A refusal the page shows as it is: `code` picks the treatment, `message`
     is the sentence, `detail` carries what a retry needs."""
 
-    def __init__(self, code, message, detail=None):
+    def __init__(self, code, message, detail=None, *, title=None, action=None):
         super().__init__(message)
         self.code = code
         self.message = message
         self.detail = detail or {}
+        self.title = title
+        self.action = action
 
     def to_dict(self):
-        return {"code": self.code, "message": self.message, "detail": self.detail}
+        out = {"code": self.code, "message": self.message, "detail": self.detail}
+        if self.title:
+            out["title"] = self.title
+        if self.action:
+            out["action"] = self.action
+        return out
 
 
 def scimappro():
@@ -163,6 +170,16 @@ def streams():
     from scimappro._license._policy import FEATURE_STREAMING
 
     return bool(GUARD.allows(FEATURE_STREAMING))
+
+
+def stream_mode():
+    """`streamData` for a read Plexora makes itself: Scimap Pro's own choice
+    where the licence allows reading from disk, in memory where it does not
+    (Starter refuses `streamData="auto"` on a path)."""
+    try:
+        return "auto" if streams() else False
+    except Exception:  # noqa: BLE001 -- an older licence API: in memory is always allowed
+        return False
 
 
 class _InMemory:
@@ -386,12 +403,16 @@ def execute(path, key, kwargs, *, label=None, say=None, run_id=None, memory="aut
                 raise licence_refusal(exc) from exc
             except RunError:
                 raise
-            except (KeyError, ValueError, TypeError) as exc:
-                text = str(exc.args[0]) if isinstance(exc, KeyError) and exc.args else str(exc)
-                raise RunError("invalid_input", text) from exc
-            except Exception as exc:  # noqa: BLE001 -- a bridge refusal, by name
-                if type(exc).__name__ == "BridgeError":
-                    raise RunError("conflict", getattr(exc, "message", str(exc))) from exc
+            except (KeyError, ValueError, TypeError, MemoryError, OSError) as exc:
+                from plexora.plugins.scimap.server import errors
+
+                raise errors.translate(exc, log=False) from exc
+            except Exception as exc:  # noqa: BLE001 -- known refusals by name, the rest as is
+                from plexora.plugins.scimap.server import errors
+
+                if type(exc).__name__ in ("BridgeError", "UnknownImageError", "NonFiniteError",
+                                          "OverBudget"):
+                    raise errors.translate(exc, log=False) from exc
                 raise
     finally:
         with contextlib.suppress(Exception):

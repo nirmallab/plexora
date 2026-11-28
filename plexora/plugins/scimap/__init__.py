@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261128_merge_all"
+VERSION = "20261128_notebook_points"
 
 
 def _blueprint():
@@ -69,6 +69,10 @@ PLUGIN = Plugin(
     scripts=(
         "scimapIcons.js",
         "scimapApi.js",
+        # The shared helpers: counts and pixel sizes, refusals, the loader.
+        "scimapFormat.js",
+        "scimapError.js",
+        "scimapLoad.js",
         "scimapPlots.js",
         "scimapFigures.js",
         "scimapAdvanced.js",
@@ -78,6 +82,8 @@ PLUGIN = Plugin(
         "scimapScatterGL.js",
         "scimapEmbed.js",
         "scimapUi.js",
+        "scimapImagePick.js",
+        "scimapProgress.js",
         "scimapViews.js",
         "scimapInspector.js",
         "scimapGate.js",
@@ -87,8 +93,16 @@ PLUGIN = Plugin(
         "scimapGuide.js",
         "scimapCells.js",
         "scimapKit.js",
+        # Prepare's checks and Edit data settings (ScimapChecks, ScimapSettings);
+        # View data, a virtualised table over the AnnData's blocks.
+        "scimapChecks.js",
+        "scimapTable.js",
+        "scimapData.js",
         "scimapColumns.js",
         "scimapSetup.js",
+        # Guided or Custom analysis, and each step's intro.
+        "scimapIntro.js",
+        "scimapWorkflow.js",
         "scimapWorkspace.js",
     ),
     styles=("scimap.css", "scimapEmbed.css"),

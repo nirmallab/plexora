@@ -36,9 +36,10 @@ def test_conditions_are_checked_and_said_in_words():
 
 
 def test_the_subset_step_is_tl_subset_into_the_notebooks_folder(monkeypatch, tmp_path):
-    from plexora.plugins.scimap.server import store
+    from plexora.plugins.scimap.server import install, store
 
     monkeypatch.setattr(store, "notebook_dir", lambda notebook_id: tmp_path)
+    monkeypatch.setattr(install, "supports", lambda feature: True)
     made = tools.effective("subset", {"where": {"ROI": ["Tumor"]}, "name": "Tumour cells"}, WORK, document(), "c9")
     assert made["key"] == "tl.subset" and made["derives"] is True
     assert made["kwargs"]["where"] == {"ROI": ["Tumor"]} and made["kwargs"]["label"] == "tumour_cells"
@@ -58,7 +59,7 @@ def run_subset(doc, path="/tmp/sub.h5ad", status="done"):
 
 
 def test_a_subset_becomes_data_and_new_steps_start_on_it(monkeypatch):
-    monkeypatch.setattr(notebooks.working, "describe", lambda path: {"exists": True, "n_cells": 400})
+    monkeypatch.setattr(notebooks.working, "describe", lambda path, **kw: {"exists": True, "n_cells": 400})
     doc = document()
     cell, run = run_subset(doc)
     notebooks._register_subset(doc, cell, run, {})
@@ -71,7 +72,7 @@ def test_a_subset_becomes_data_and_new_steps_start_on_it(monkeypatch):
 
 
 def test_switching_data_outdates_the_result_and_never_onto_itself(monkeypatch):
-    monkeypatch.setattr(notebooks.working, "describe", lambda path: {"exists": True, "n_cells": 400})
+    monkeypatch.setattr(notebooks.working, "describe", lambda path, **kw: {"exists": True, "n_cells": 400})
     doc = document()
     cell, run = run_subset(doc)
     notebooks._register_subset(doc, cell, run, {})
@@ -86,7 +87,7 @@ def test_switching_data_outdates_the_result_and_never_onto_itself(monkeypatch):
 
 
 def test_a_rebuilt_subset_outdates_the_steps_on_it(monkeypatch):
-    monkeypatch.setattr(notebooks.working, "describe", lambda path: {"exists": True, "n_cells": 400})
+    monkeypatch.setattr(notebooks.working, "describe", lambda path, **kw: {"exists": True, "n_cells": 400})
     doc = document()
     cell, run = run_subset(doc)
     notebooks._register_subset(doc, cell, run, {})
@@ -104,7 +105,7 @@ def test_a_step_whose_data_is_gone_asks_for_it(monkeypatch):
 
 
 def test_the_export_gives_each_data_object_a_variable(monkeypatch):
-    monkeypatch.setattr(notebooks.working, "describe", lambda path: {"exists": True, "n_cells": 400})
+    monkeypatch.setattr(notebooks.working, "describe", lambda path, **kw: {"exists": True, "n_cells": 400})
     doc = document()
     cell, run = run_subset(doc)
     notebooks._register_subset(doc, cell, run, {})

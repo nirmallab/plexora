@@ -3,6 +3,16 @@ tool: quality
 title: Check quality
 summary: Flag the {units} that image QC left out, that sit where no {unit} should, or that look like debris, before any result depends on them.
 done_when: {column: {role: flags}}
+intro:
+  what: >-
+    Flags {units} that are likely to be mistakes: specks on empty glass, pile-ups where a fold or
+    merged segmentation crowds many {units} together, and very small or very large ones.
+  why: >-
+    Every spatial result counts neighbors. A few hundred false {units} in one corner can change
+    those counts, so it is worth finding them before anything depends on them.
+  how: >-
+    Keep the suggested settings and press Run. Look at the map of flagged {units}, then choose
+    whether to leave them out of the steps that follow.
 steps:
   - id: add
     title: Which {units} sit where no {unit} should?

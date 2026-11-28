@@ -3,6 +3,15 @@ tool: umap
 title: UMAP
 summary: A two-dimensional picture of how alike the {units} are, for checking labels.
 done_when: {cell: {tool: umap, is: result}}
+intro:
+  what: >-
+    Draws the {units} on a flat map where similar {units} sit close together.
+  why: >-
+    It helps you check labels: {units} with the same name should sit together, and a label
+    scattered across the map may be mixed.
+  how: >-
+    Press Run, then color the map by your labels. You can select {units} on it and see them in the
+    tissue.
 steps:
   - id: add
     title: Do the labels hold together?

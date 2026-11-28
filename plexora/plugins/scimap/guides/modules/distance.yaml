@@ -3,6 +3,14 @@ tool: distance
 title: How far apart the kinds are
 summary: The distance from each {unit} to the nearest {unit} of each other kind, summarized per {sample}.
 done_when: {cell: {tool: distance, is: result}}
+intro:
+  what: >-
+    Measures how far each {unit} is from the nearest {unit} of each other kind.
+  why: >-
+    Distances show which kinds sit close together and which keep apart, for example whether T
+    cells reach the tumor.
+  how: >-
+    Choose the labels, press Run, and look at which pairs are close and which are far.
 steps:
   - id: add
     title: How far apart are the types?

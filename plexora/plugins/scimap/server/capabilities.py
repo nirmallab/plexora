@@ -302,7 +302,8 @@ def notebook_specs():
 
     def create(call, inp):
         data = _data(inp)
-        document = notebooks.create(data["kind"], data["ref"], data.get("title"))
+        # An agent's notebook is Custom: every tool open, no chooser.
+        document = notebooks.create(data["kind"], data["ref"], data.get("title"), workflow_mode="custom")
         return {"notebook_id": document["id"], "title": document["title"]}
 
     def get(call, inp):

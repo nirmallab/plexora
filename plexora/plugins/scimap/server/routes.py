@@ -23,7 +23,7 @@ from flask import Blueprint, Response, jsonify, redirect, render_template, reque
 
 from plexora import api
 from plexora.plugins.scimap import PLUGIN, VERSION
-from plexora.plugins.scimap.server import install, licence, notebooks, overlay, palette, runner, store, tools
+from plexora.plugins.scimap.server import errors, install, licence, notebooks, overlay, palette, runner, store, tools
 from plexora.plugins.scimap.server.adapter import RunError
 from plexora.plugins.scimap.server.context import ContextError
 
@@ -31,9 +31,7 @@ scimap_bp = Blueprint("scimap", __name__, template_folder="../templates",
                       static_folder="../static", static_url_path="/static")
 
 MAX_BODY_BYTES = 8 * 1024 * 1024
-_STATUS = {"invalid_input": 400, "precondition_missing": 400, "not_available": 400,
-           "license_required": 402, "conflict": 409, "not_installed": 503,
-           "interrupted": 409, "busy": 409, "internal_error": 500}
+_STATUS = errors.STATUS
 
 
 def _on_the_website() -> bool:
@@ -61,8 +59,7 @@ def _body():
 
 
 def _refusal(exc: RunError):
-    return jsonify(success=False, error=exc.code, message=exc.message, detail=exc.detail), \
-        _STATUS.get(exc.code, 400)
+    return jsonify(errors.answer(exc)), _STATUS.get(exc.code, 400)
 
 
 def _guarded(fn):
@@ -83,8 +80,23 @@ def _guarded(fn):
         except licence.LicenceError as exc:
             return jsonify(success=False, error=exc.code, message=str(exc),
                            licence=licence.state()), 400
+        except Exception as exc:  # noqa: BLE001 -- no route answers with an HTML 500
+            return _refusal(errors.translate(exc))
     wrapper.__name__ = fn.__name__
     return wrapper
+
+
+@scimap_bp.errorhandler(Exception)
+def _backstop(exc):
+    """A route that is not guarded still answers JSON on its API paths."""
+    from werkzeug.exceptions import HTTPException
+
+    if isinstance(exc, HTTPException):
+        if request.path.startswith(f"{PLUGIN.url_prefix}/api/"):
+            return jsonify(success=False, error="invalid_input" if exc.code < 500 else "internal_error",
+                           message=exc.description or exc.name), exc.code
+        return exc
+    return _refusal(errors.translate(exc))
 
 
 def _ok(**values):
@@ -686,6 +698,135 @@ def regions_setup(notebook_id):
     return _ok(setup=regionstep.setup(notebook_id, request.args.get("cell") or None))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/settings", methods=["GET"])
+@_guarded
+def data_settings(notebook_id):
+    from plexora.plugins.scimap.server import settings
+
+    document = store.load(notebook_id)
+    work = notebooks.work_of(document)
+    with notebooks._reading(work["path"]) if work.get("exists") else _nothing():
+        return _ok(settings=settings.options(document, work))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/settings/points", methods=["POST"])
+@_guarded
+def data_settings_points(notebook_id):
+    """Where a candidate pair of position columns puts one image's cells."""
+    from plexora.plugins.scimap.server import settings
+
+    body = _body()
+    document = store.load(notebook_id)
+    work = notebooks.work_of(document)
+    with notebooks._reading(work["path"]) if work.get("exists") else _nothing():
+        return _ok(points=settings.points(
+            document, work, x_column=body.get("x_column"), y_column=body.get("y_column"),
+            obsm=body.get("obsm"), axes=body.get("axes") or (0, 1), unit=body.get("unit"),
+            image=body.get("image")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/intros", methods=["POST"])
+@_guarded
+def intros_seen(notebook_id):
+    """A guided step's intro was read: remembered with the notebook, so a
+    reopen, another tab or another browser does not show it again."""
+    from plexora.plugins.scimap.server import workflow
+
+    body = _body()
+    return _ok(seen=workflow.mark_intro_seen(notebook_id, body.get("stage")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/settings/preview", methods=["POST"])
+@_guarded
+def data_settings_preview(notebook_id):
+    from plexora.plugins.scimap.server import settings
+
+    body = _body()
+    return _ok(**settings.preview(notebook_id, body.get("changes") or {}))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/settings", methods=["POST"])
+@_guarded
+def data_settings_apply(notebook_id):
+    from plexora.plugins.scimap.server import settings
+
+    body = _body()
+    return _ok(view=settings.apply(notebook_id, body.get("changes") or {}))
+
+
+class _nothing:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/subset/preview", methods=["POST"])
+@_guarded
+def subset_preview(notebook_id):
+    body = _body()
+    where = body.get("where") if isinstance(body.get("where"), dict) else {}
+    return _ok(preview=notebooks.subset_preview(notebook_id, body.get("cell") or None, where,
+                                                image=body.get("image"), by=body.get("by")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/dataview/structure", methods=["GET"])
+@_guarded
+def dataview_structure(notebook_id):
+    from plexora.plugins.scimap.server import dataview
+
+    return _ok(**dataview.structure(store.load(notebook_id), request.args.get("data") or None))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/dataview/table", methods=["POST"])
+@_guarded
+def dataview_table(notebook_id):
+    from plexora.plugins.scimap.server import dataview
+
+    body = _body()
+    return _ok(**dataview.window(store.load(notebook_id), body.get("data") or None, str(body.get("block") or "obs"),
+                                 start=body.get("start") or 0, stop=body.get("stop") or 100,
+                                 columns=body.get("columns"), search=body.get("search"), sort=body.get("sort"),
+                                 descending=bool(body.get("descending")), path=body.get("path")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/dataview/column", methods=["GET"])
+@_guarded
+def dataview_column(notebook_id):
+    from plexora.plugins.scimap.server import dataview
+
+    return _ok(column=dataview.column(store.load(notebook_id), request.args.get("data") or None,
+                                      str(request.args.get("name") or "")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/checks", methods=["POST"])
+@_guarded
+def checks_again(notebook_id):
+    return _ok(view=notebooks.check_again(notebook_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/workflow", methods=["POST"])
+@_guarded
+def workflow_events(notebook_id):
+    ops = _body().get("ops")
+    if not isinstance(ops, list):
+        raise RunError("invalid_input", "ops must be a list")
+    return _ok(view=notebooks.workflow_ops(notebook_id, ops))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/workflow/skip-effects", methods=["GET"])
+@_guarded
+def workflow_skip_effects(notebook_id):
+    from plexora.plugins.scimap.server import workflow
+
+    out = notebooks.view(notebook_id, guide=False)
+    document = store.load(notebook_id)
+    effects = workflow.skip_effects(document, notebooks.work_of(document), notebooks.guide_bits(out),
+                                    str(request.args.get("stage") or ""))
+    return _ok(blocks=effects)
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/gate/draw", methods=["POST"])
 @_guarded
 def gate_draw(notebook_id):
@@ -801,7 +942,8 @@ def cell_view(notebook_id, cell_id):
             raise RunError("invalid_input", "The selection is too large.")
     shown = notebooks.show_in_viewer(notebook_id, cell_id, focus=body.get("focus"),
                                      selection=bool(body.get("selection")),
-                                     project=body.get("project"), cells=cells)
+                                     project=body.get("project"), cells=cells,
+                                     image=body.get("image"))
     return _ok(**shown)
 
 

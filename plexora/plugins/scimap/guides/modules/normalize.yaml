@@ -3,6 +3,14 @@ tool: normalize
 title: Normalize the counts
 summary: Scale each {unit} to the same total count and log it, so {units} compare with each other.
 done_when: {cell: {tool: normalize, is: result}}
+intro:
+  what: >-
+    Scales each {unit} to the same total count and takes the log, so {units} can be compared.
+  why: >-
+    {Units} with more counts are not more active, only better captured. Most later steps assume
+    this step has run.
+  how: >-
+    Keep the suggested settings and press Run. It runs once on the whole data.
 steps:
   - id: add
     title: Are counts comparable between {units}?

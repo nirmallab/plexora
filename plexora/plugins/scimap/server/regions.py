@@ -43,17 +43,26 @@ def _projects(document) -> list:
 
 
 def images_of(document, work) -> list[dict]:
-    """`[{name, project}]`: each image of the working file and its project.
+    """`[{name, project}]`: each image value of the working file and its
+    project, from the one registry (`images.build`). A value no project
+    claims is left out."""
+    from plexora.plugins.scimap.server import images
 
-    An image is a project (Prepare names it so); a one-project dataset whose
-    table holds several images maps them all to that project."""
-    projects = _projects(document)
-    names = [str(i) for i in (work or {}).get("images") or []] or projects[:1]
-    out = []
-    for image in names:
-        project = image if image in projects else (projects[0] if len(projects) == 1 else image)
-        out.append({"name": image, "project": project})
+    mapping = images.build(document, work)
+    out = [{"name": e["value"], "project": e["project"]} for e in mapping["entries"] if e["project"]]
+    if not out and not (work or {}).get("images"):
+        # Before Prepare: the projects themselves.
+        out = [{"name": p, "project": p} for p in _projects(document)[:1]]
     return out
+
+
+def _primaries(document, work) -> dict:
+    """`{project: image value its image shows}` (None when it cannot be told)."""
+    from plexora.plugins.scimap.server import images
+
+    if not (work or {}).get("images"):
+        return {p: p for p in _projects(document)}
+    return {p: v["primary"] for p, v in images.build(document, work)["projects"].items()}
 
 
 def digest(document) -> str:
@@ -84,15 +93,22 @@ def inventory(document, work) -> dict:
     Categories are merged by label across projects (each project keeps its own
     ids): `{label, color, qc, ids, count, images: {image: n}}`."""
     images = images_of(document, work)
+    primaries = _primaries(document, work)
     by_project = {}
     for image in images:
         by_project.setdefault(image["project"], []).append(image["name"])
     merged, order = {}, []
-    out_images = []
+    out_images, unresolved = [], []
     for project, names in by_project.items():
         found = _inventory_of(project)
         labels = {c["id"]: c for c in found["categories"]}
-        shown = _shown_image(names, project)
+        shown = primaries.get(project)
+        if shown is None:
+            # Several image values and nothing says which the image shows:
+            # its regions are listed, placed on no cells until the person picks.
+            if found["features"]:
+                unresolved.append(project)
+            shown = f"\0{project}"
         per = {}
         for feature in found["features"]:
             category = labels.get(feature["category_id"]) or {"label": feature["category_id"], "qc": False}
@@ -111,13 +127,7 @@ def inventory(document, work) -> dict:
         for name in names:
             out_images.append({"name": name, "project": project, "regions": per.get(name, 0),
                                "shown": name == shown})
-    return {"images": out_images, "categories": [merged[k] for k in order]}
-
-
-def _shown_image(names, project) -> str:
-    """The image a project's regions belong to: the image named after the
-    project, else its first. The others of a several-image table get none."""
-    return project if project in names else names[0]
+    return {"images": out_images, "categories": [merged[k] for k in order], "unresolved": unresolved}
 
 
 def selected(params, inv) -> tuple[list, list]:
@@ -138,13 +148,16 @@ def features(document, work, categories) -> list:
     wanted = set(categories)
     rows = []
     images = images_of(document, work)
+    primaries = _primaries(document, work)
     by_project = {}
     for image in images:
         by_project.setdefault(image["project"], []).append(image["name"])
     for project, names in by_project.items():
+        shown = primaries.get(project)
+        if shown is None:
+            continue
         found = _inventory_of(project)
         labels = {c["id"]: c["label"] for c in found["categories"]}
-        shown = _shown_image(names, project)
         for feature in found["features"]:
             label = labels.get(feature["category_id"], feature["category_id"])
             if label in wanted and not feature.get("solid"):

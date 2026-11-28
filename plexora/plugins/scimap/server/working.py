@@ -198,7 +198,10 @@ def target(context, folder):
             # same columns the notebook writes.
             src = Path(info["src"])
             beside = {str(src.parent), str(src.parent / ctx.RESULTS_DIRNAME)}
-            if folder in beside and src.suffix == ".h5ad" and os.access(src, os.W_OK):
+            # A project that is one image's share of a table (`subset`) is
+            # copied: used in place, every step would read the whole table.
+            share = bool((info.get("subset") or {}).get("column"))
+            if folder in beside and src.suffix == ".h5ad" and os.access(src, os.W_OK) and not share:
                 return str(src), "in_place"
             return str(Path(folder) / f"{safe_name(context['name'])}.h5ad"), "copy"
         return str(Path(folder) / f"{safe_name(context['name'])}.h5ad"), "convert"
@@ -393,7 +396,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
             metadata = (options or {}).get("metadata")
             if metadata and metadata.get("columns"):
                 record.update(_add_metadata(path, metadata, record["image_column"], say))
-            return {**record, **describe(path, refresh=True)}
+            return {**record, **describe(path, refresh=True, image_column=record["image_column"])}
     try:
         per = []
         calls = []
@@ -536,16 +539,22 @@ def _uns_safe(record):
 # -- reading it back ------------------------------------------------------
 
 
-def describe(path, refresh=False) -> dict:
-    """`{n_cells, markers, images, columns: [{name, kind, categories, n}]}` for
-    the working file, cached on its modification time."""
+def describe(path, refresh=False, image_column=None) -> dict:
+    """`{n_cells, markers, images, image_counts, columns: [{name, kind,
+    categories, n}]}` for the working file, cached on its modification time.
+
+    `images` are the values of `image_column`: the column the working record
+    names (an AnnData used in place keeps its own, such as `section_id`),
+    `imageid` when none is given."""
     path = str(path)
+    image_column = str(image_column or IMAGE_COLUMN)
     try:
         stamp = os.stat(path).st_mtime_ns
     except FileNotFoundError:
         return {"exists": False}
+    key = (path, image_column)
     with _meta_lock:
-        hit = _meta_cache.get(path)
+        hit = _meta_cache.get(key)
         if hit and hit[0] == stamp and not refresh:
             return hit[1]
     lock = _file_lock(path)
@@ -554,12 +563,12 @@ def describe(path, refresh=False) -> dict:
     elif not lock.acquire(blocking=False):
         return hit[1]  # a step is writing: the last description stands
     try:
-        return _describe(path, stamp)
+        return _describe(path, stamp, image_column)
     finally:
         lock.release()
 
 
-def _describe(path, stamp) -> dict:
+def _describe(path, stamp, image_column=IMAGE_COLUMN) -> dict:
     import anndata as ad
     import pandas as pd
 
@@ -588,15 +597,18 @@ def _describe(path, stamp) -> dict:
                     columns.append({"name": str(name), "kind": "id", "n": int(len(counts))})
             else:
                 columns.append({"name": str(name), "kind": "number"})
-        images = sorted(obs[IMAGE_COLUMN].astype(str).unique().tolist()) if IMAGE_COLUMN in obs.columns else []
+        image_counts = {}
+        if image_column in obs.columns:
+            image_counts = {str(k): int(v) for k, v in obs[image_column].astype(str).value_counts().items()}
+        images = sorted(image_counts)
         info = {"exists": True, "n_cells": int(backed.n_obs), "markers": markers,
-                "images": images, "columns": columns, "obsm": [str(k) for k in backed.obsm.keys()],
+                "images": images, "image_counts": image_counts, "columns": columns, "obsm": [str(k) for k in backed.obsm.keys()],
                 "uns": [str(k) for k in backed.uns.keys()], "mtime": stamp,
                 "size": os.path.getsize(path), **_matrix_facts(backed)}
     finally:
         backed.file.close()
     with _meta_lock:
-        _meta_cache[path] = (stamp, info)
+        _meta_cache[(path, image_column)] = (stamp, info)
     return info
 
 

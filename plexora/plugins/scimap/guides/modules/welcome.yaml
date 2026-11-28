@@ -37,7 +37,7 @@ steps:
         - **Hide** folds the guide away; it waits at the foot of the tool list and opens again on the same step.
         - **Show me** brings the step's control back into view after you have scrolled away.
         - The menu on the guide card has **Exit guide**, **Restart guide**, **Browse guides** and **Show automatically**.
-        - This button opens the outline: every stage, which are done, which are out of date, and the other guides.
+        - This button, at the foot of the plot sidebar, opens the outline: every stage, which are done, which are out of date, and the other guides.
       more: >-
         Progress is kept with this notebook, so another notebook on the same data has its own.
         The guide never runs a step by itself; nothing runs until you press Run.

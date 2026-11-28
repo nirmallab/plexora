@@ -3,6 +3,14 @@ tool: subset
 title: Subset
 summary: Keep the {units} that meet your conditions, as data of its own for the steps that follow.
 done_when: {cell: {tool: subset, is: result}}
+intro:
+  what: >-
+    Keeps only the {units} that meet your conditions, as new data the next steps can work on.
+  why: >-
+    Focusing on one region, one type or one {sample} makes the following steps answer a narrower
+    question. The original data is not changed.
+  how: >-
+    Add a condition, check how many {units} it keeps, then make the subset.
 steps:
   - id: add
     title: Work on part of the data
@@ -11,7 +19,7 @@ steps:
       why: >-
         Some questions are about part of the tissue or one population: the tumour region only, the
         immune {units}, the {units} that passed quality control.
-      how: Press **Subset** in the tool list to add the step.
+      how: Press **Subset** in the bar at the top of the page to add the step.
     complete: {when: {cell: {tool: subset, is: present}}, on: click}
     bind: {cell: {tool: subset, pick: new}}
     advance: auto

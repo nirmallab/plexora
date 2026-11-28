@@ -3,6 +3,14 @@ tool: composition
 title: What the tissue is made of
 summary: How many {units} of each kind, per {sample}, as counts and as shares.
 done_when: {cell: {tool: composition, is: result}}
+intro:
+  what: >-
+    Counts how many {units} of each kind are in each {sample}, as numbers and as shares.
+  why: >-
+    It answers the first question about any tissue: what is it made of, and does that differ
+    between {sample}s.
+  how: >-
+    Choose the labels to count, press Run, and read the bar chart and the table.
 steps:
   - id: add
     title: What is the tissue made of?

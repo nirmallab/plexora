@@ -9040,20 +9040,108 @@ spans projects and needs the width.
   `save_data` (through `io.writeH5ad`: a subset moves, `main` is copied),
   `check_data` (a file found by name nearby is taken up silently; the rest
   feed the page's missing-files modal), `locate_data`, `remove_data`,
-  `rebuild_data`, `subset_count`. Routes `/api/notebooks/<id>/objects/
-  check|save|locate|remove|rebuild`, `/subset/count`. `_followups` makes
+  `rebuild_data`, `subset_count`, `subset_preview` (`subsetstep.preview`:
+  `tl.subset(preview=...)`, which reads obs only; a preview that cannot be
+  made is said, never a 500). Routes `/api/notebooks/<id>/objects/
+  check|save|locate|remove|rebuild`, `/subset/count`, `/subset/preview`. `_followups` makes
   Check quality's result offer "Leave flagged cells out" (a prefilled Subset).
   Client: `static/scimapSubset.js`, a data chip and follow-ups row in
   `scimapCells.js`, and `scimapWorkspace.js`'s Save data dialog in place of
   the Export button. `install.NEEDS` `regions` and `subset` need SCIMAP Pro
   0.1.31; guide modules `regions.yaml`, `subset.yaml`.
+- **Image identity goes through `server/images.py`, and nowhere else**,
+  because the working file's image column (`work["image_column"]`:
+  `imageid` when Prepare wrote it, the file's own column such as
+  `section_id` when an AnnData is used in place) need not hold the
+  project's name, and nothing renames either. Two scopes: **table**
+  (`values_of`, every value a project's cells carry -- gates and expression)
+  and **image** (`primary`, the one value the image shows -- regions, image
+  QC, the overlay, View in tissue), which refuses `image_unresolved` rather
+  than guess when a project holds several values. The map is derived on
+  every call from the description and the person's choices
+  (`document["image_links"]`, kept across a new Prepare), so it cannot go
+  stale and an old notebook needs no migration. `working.describe(path,
+  image_column=)` reads that column (cached per path and column) and adds
+  `image_counts`.
+- **No route answers an HTML 500** (`server/errors.py`): the route guard,
+  the runner and `adapter.execute` all pass an exception through one
+  `translate()`, so a refusal reads the same wherever it surfaced.
+  `RunError` gains `title` and `action` (`{label, kind, target}`);
+  `errors.STATUS` is the HTTP status per code. An unanticipated exception
+  becomes `internal_error` with a reference id, its traceback logged under
+  it. Client: `scimapError.js`.
+- **Edit data settings** (`server/settings.py`, routes `GET|POST
+  /api/notebooks/<id>/settings`, `POST .../settings/preview`) re-points the
+  working record -- which columns are the positions, which project each
+  image value is -- and never rewrites the data or deletes a result. A
+  coordinate pair is offered with its range and share on the image, never
+  applied by itself, because the range alone cannot tell micrometres from
+  pixels. **"Data changed"** (`server/facets.py`): each run stores the
+  fingerprint of every facet (`images`, `coords`, `markers`, `policy`) in
+  `run["facets"]`; a done step whose tool reads a changed facet goes
+  outdated (`stale.kind` "data"), compared on every view so setting the
+  value back clears it. A run made before facets were stored is never marked.
+- **Prepare's checks** (`server/validate.py`, route `POST
+  /api/notebooks/<id>/checks`, client `scimapChecks.js`): cheap checks on
+  every view, deep checks once when Prepare finishes from SCIMAP Pro's
+  chunked `io.checkData`, kept in `working["checks"]`. An error blocks only
+  the tools that need the missing thing, on the page and on the run path
+  (`check_run`) alike, so an agent cannot go round it. Under the default
+  policy (`leave_out`) cells with unmeasured or invalid values are flagged
+  (`pp.flagInvalid`, one obs column, no value changed) and the rest kept
+  as a system data object, **Measured cells** (`d_valid`, through
+  `tl.subset`), which new steps start on; All cells stays as it is, and an
+  expression step on data still holding flagged cells is refused with the
+  fix, never fixed silently.
+- **Guided or Custom** (`server/workflow.py`, routes `POST
+  /api/notebooks/<id>/workflow`, `GET .../workflow/skip-effects`, client
+  `scimapWorkflow.js`, `scimapIntro.js`): `document["workflow"]` holds only
+  what a person decided; every stage's status is derived on each view from
+  the guide YAML (`guide.resolve`/`guide.state`), so there is no second
+  definition of the sequence. **The lock is enforced on the server**:
+  `notebooks.apply_ops`' `add_cell` calls `workflow.check_add`, which
+  refuses `workflow_locked` a tool past `reached` while guided and active
+  -- the page and the agent capability alike. Regions and Subset are always
+  allowed; existing steps stay editable and runnable; completion is sticky.
+  A notebook made by an agent (`capabilities` `create`) or before the
+  module is Custom. Guide modules may carry an `intro:` block
+  (`what`/`why`/`how`, `guide.INTRO_KEYS`), shown once before the step.
+- **View data** (`server/dataview.py`, routes `GET
+  /api/notebooks/<id>/dataview/structure`, `POST .../dataview/table`, `GET
+  .../dataview/column`; client `scimapData.js`, `scimapTable.js`) is
+  read-only through SCIMAP Pro's `io.describeData` (no data arrays) and
+  `io.readWindow` (at most `MAX_ROWS` x `MAX_COLS`); while a step writes the
+  file the answer is "busy", never a half-written read.
+- **A read Plexora makes itself never opens the working file while a step
+  holds `working._file_lock`**, because HDF5 then refuses the step's write
+  (seen as Prepare failing on a file the poll was reading). `describe` and
+  `modes.advice` try the lock without blocking and answer from their last
+  reading instead. Such reads pass `streamData=adapter.stream_mode()`
+  (SCIMAP Pro's choice where the licence streams, in memory where it does
+  not, since Starter refuses `"auto"` on a path). A step that still names a
+  job finished under 5 s ago reads as running, so the page keeps polling.
+- **Progress** (`server/runner.py`): the run enters SCIMAP Pro's settings
+  with `trackProgress=True` where the release takes it; `_sampler` calls
+  `sample_progress` at 1 Hz and `progress_of` gives `{stage, step, count,
+  total, fraction, elapsed, eta_seconds, stable}`, an ETA only once the rate
+  has held `ETA_SAMPLES` samples, and never growing. Client:
+  `scimapProgress.js`.
+- **Matrices and modality fields** (`server/tools.py`): `matrix_for` /
+  `logged_matrix` pick a step's matrix and make a required log first; a
+  tool field may carry `only="counts"` or `only="imaging"` to show on one
+  modality. Shared client helpers: `scimapFormat.js` (counts, pixel sizes),
+  `scimapLoad.js`, `scimapImagePick.js`.
 - **The working file's record is `uns["plexora_analysis"]`**
   (`working.RECORD_KEY`), because `uns["plexora"]` is the viewer's own -- the
   ROI panel writes regions there as a mapping, and a string under that key
   made it refuse to save. Older files are still read (`RECORD_KEYS`).
 - Tests: `plexora/plugins/scimap/tests/test_region_step.py`,
-  `test_data_objects.py`, `test_regions_flow.py` (needs SCIMAP Pro 0.1.31 on
-  `PYTHONPATH`), `plexora/plugins/roi/tests/test_roi_save_is_broadcast.py`.
+  `test_data_objects.py`, `test_notebook_foundations.py`, `test_workflow.py`,
+  `test_regions_flow.py` and `test_crc_flow.py` (the last two need SCIMAP
+  Pro 0.1.31 installed -- `tl.subset`/`regionOptions`, `pp.flagInvalid`/
+  `io.checkData` -- and skip without it, so a green scimap run on an older
+  release has not exercised them),
+  `plexora/plugins/roi/tests/test_roi_save_is_broadcast.py`.
 - Supersedes Scimap Pro's own `scimappro` entry point (`plugins.SUPERSEDED`).
   Packaging: entry point `scimap`, `MANIFEST.in` static/templates lines.
 

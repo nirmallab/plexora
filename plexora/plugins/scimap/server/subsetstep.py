@@ -20,14 +20,31 @@ def _slug(text) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "_", str(text or "")).strip("_").lower()[:40] or "subset"
 
 
+def _typed(values, kind, column) -> list:
+    """A condition's values in the column's own type: numbers stay numbers
+    (a number column compared with "3" matches nothing), labels are text."""
+    if kind != "number":
+        return [str(v) for v in values]
+    out = []
+    for value in values:
+        try:
+            out.append(float(value))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{column} holds numbers; {value!r} is not one.") from exc
+    return out
+
+
 def clean_where(where, work) -> dict:
     """The step's conditions, checked against the data's columns."""
     columns = {c["name"]: c for c in (work or {}).get("columns") or []}
     out = {}
+    if where is not None and not isinstance(where, dict):
+        raise ValueError("The conditions could not be read.")
     for column, rule in (where or {}).items():
         column = str(column)
         if column not in columns:
             raise ValueError(f"The data has no column {column}; choose another.")
+        kind = columns[column].get("kind")
         if isinstance(rule, dict):
             kept = {}
             for key in ("min", "max"):
@@ -36,16 +53,18 @@ def clean_where(where, work) -> dict:
                         kept[key] = float(rule[key])
                     except (TypeError, ValueError) as exc:
                         raise ValueError(f"{column}: {key} must be a number.") from exc
+            if "min" in kept and "max" in kept and kept["min"] > kept["max"]:
+                raise ValueError(f"{column}: the lowest value is above the highest.")
             for key in ("in", "not"):
                 if rule.get(key):
-                    kept[key] = [str(v) for v in rule[key]]
+                    kept[key] = _typed(rule[key], kind, column)
             if kept:
                 out[column] = kept
         elif isinstance(rule, (list, tuple)):
             if rule:
-                out[column] = [str(v) for v in rule]
+                out[column] = _typed(rule, kind, column)
         elif rule not in (None, ""):
-            out[column] = [str(rule)]
+            out[column] = _typed([rule], kind, column)
     return out
 
 
@@ -70,7 +89,7 @@ def describe(where) -> list:
 
 
 def _values(values) -> str:
-    values = list(values)
+    values = [f"{v:g}" if isinstance(v, float) else str(v) for v in values]
     return ", ".join(values[:3]) + (f" and {len(values) - 3} more" if len(values) > 3 else "")
 
 
@@ -93,6 +112,12 @@ def target(document, cell_id, name) -> str:
 
 
 def plan(document, work, p, cell_id) -> dict:
+    from plexora.plugins.scimap.server import install
+
+    if not install.supports("subset"):
+        from plexora.plugins.scimap.server.adapter import RunError
+
+        raise RunError("not_available", install.why_not("subset"))
     where = clean_where(p.get("where"), work)
     if not where:
         raise ValueError("Add a condition: a column and what to keep from it.")
@@ -115,9 +140,43 @@ def count(document, work, where) -> int:
     where = clean_where(where, work)
     if not where:
         return int(work.get("n_cells") or 0)
+    from plexora.plugins.scimap.server.adapter import stream_mode
+
     sm = scimappro()
-    return int(sm.tl.subset(str(work["path"]), where=where, countOnly=True, streamData="auto",
+    return int(sm.tl.subset(str(work["path"]), where=where, countOnly=True, streamData=stream_mode(),
                             verbose=False, progress=False))
+
+
+def preview(document, work, where, *, image=None, by=None, sample=20000) -> dict:
+    """What the conditions keep, without making anything: `{kept, total,
+    share, steps, per_image, by, histograms, sample}`, from Scimap Pro's
+    preview of `tl.subset` (it reads obs only). With no condition yet,
+    everything is kept."""
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    where = clean_where(where, work)
+    column = work.get("image_column") or "imageid"
+    categories = {c["name"] for c in work.get("columns") or [] if c.get("kind") == "category"}
+    options = {"imageId": column, "sampleSize": int(sample),
+               "x": work.get("x_column") or "X_centroid", "y": work.get("y_column") or "Y_centroid"}
+    if image is not None:
+        options["image"] = str(image)
+    if by and by in categories:
+        options["by"] = str(by)
+    sm = scimappro()
+    from plexora.plugins.scimap.server.adapter import stream_mode
+
+    found = sm.tl.subset(str(work["path"]), where=where, preview=options, streamData=stream_mode(),
+                         verbose=False, progress=False) or {}
+    total = int(found.get("total") or work.get("n_cells") or 0)
+    kept = int(found.get("kept") if found.get("kept") is not None else total)
+    # Images that keep at least one cell, of the images the data holds.
+    per = [v for v in (found.get("per_image") or {}).get("values") or [] if isinstance(v, dict)]
+    images_total = len(per) if per else len(work.get("images") or [])
+    images_kept = sum(1 for v in per if (v.get("kept") or 0) > 0) if per else (images_total if kept else 0)
+    return {**found, "kept": kept, "total": total, "share": (kept / total) if total else 0.0,
+            "images_kept": images_kept, "images_total": images_total,
+            "where": where, "conditions": describe(where)}
 
 
 def script_line(effective, source_var, var) -> str:

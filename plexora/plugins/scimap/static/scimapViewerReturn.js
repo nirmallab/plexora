@@ -162,6 +162,9 @@
     async function arrive() {
         const here = project();
         if (!here) return;
+        // The image last open in the viewer: the notebook's tissue plots start
+        // on it when it belongs to their data (scimapImagePick.js).
+        try { window.localStorage.setItem("plexora.scimap.viewerProject", here); } catch (err) { /* a preference */ }
         let overlay = null;
         try {
             const response = await fetch(url("/plugins/scimap/api/overlay"));

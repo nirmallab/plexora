@@ -3,6 +3,15 @@ tool: cluster
 title: Group {units} by expression
 summary: Find groups of {units} that share a {feature} profile, then read and name them.
 done_when: {column: {role: clusters}}
+intro:
+  what: >-
+    Groups {units} that have similar {feature} profiles. Each group gets a number.
+  why: >-
+    Clusters are a fast first look at what kinds of {units} are in the data. You name them in a
+    later step.
+  how: >-
+    Keep the suggested settings and press Run. More resolution gives more, smaller groups; you can
+    rerun with another value later.
 steps:
   - id: add
     title: Which {units} share a profile?
