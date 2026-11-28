@@ -223,7 +223,31 @@ def view(notebook_id, guide=True) -> dict:
     if guide:
         _guide_into(out, notebook_id, document, work)
     _workflow_into(out, notebook_id, document, work)
+    if work.get("exists"):
+        from plexora.plugins.scimap.server import validate
+
+        try:
+            out["checks"] = validate.report(document, work)
+        except Exception:  # noqa: BLE001 -- the report never stops the notebook from opening
+            out["checks"] = None
     return out
+
+
+def check_again(notebook_id) -> dict:
+    """Prepare's deep checks, made again on the file as it is now."""
+    from plexora.plugins.scimap.server import validate
+
+    document = store.load(notebook_id)
+    work = work_of(document)
+    if not work.get("exists"):
+        raise RunError("precondition_missing", "Prepare the data first.")
+    with _reading(work["path"]):
+        found = validate.deep(document, work)
+
+    def keep(doc):
+        doc.setdefault("working", {})["checks"] = found
+    store.mutate(notebook_id, keep)
+    return view(notebook_id)
 
 
 def _workflow_into(out, notebook_id, document, work):
@@ -788,6 +812,9 @@ def _effective_now(document, cell_id, tool_id, sample=None) -> dict:
             raise RunError("precondition_missing",
                            f"The file of {obj['name']} is missing; locate it, or rebuild it from its Subset step.")
         raise RunError("precondition_missing", "Prepare the data first.")
+    from plexora.plugins.scimap.server import validate
+
+    validate.check_run(document, work, tool_id)
     try:
         effective = tools.effective(tool_id, cell.get("params"), work, document, cell_id)
         # A step that reads region columns while the viewer's regions have
@@ -934,6 +961,11 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
             record["facets"] = facets.for_run(document, work_for(document, cell_id), tool_id)
         except Exception:  # noqa: BLE001 -- a run without facets is never marked by them
             pass
+        from plexora.plugins.scimap.server import validate
+
+        left = validate.left_out_for(document, data_id_of(document, cell))
+        if left:
+            record["left_out"] = left
     store.put_run(notebook_id, record)
     if stamp:
         versions.write_params(_version_dir(notebook_id, cell, stamp["version"]), record)
@@ -961,6 +993,19 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                     made["reading"] = _memory.report(made["path"], document.get("memory") or "auto")
                 except Exception as exc:  # noqa: BLE001 -- the card says it could not ask
                     made["reading"] = {"error": str(exc).splitlines()[0][:300] if str(exc) else type(exc).__name__}
+                # Prepare's deep checks, one pass through Scimap Pro.
+                from plexora.plugins.scimap.server import validate
+
+                try:
+                    made["checks"] = validate.deep({**document, "working": made}, {**made, "exists": True},
+                                                   say=job.say)
+                except Exception as exc:  # noqa: BLE001 -- the data is prepared; the report says it could not check
+                    made["checks"] = {"error": str(exc).splitlines()[0][:300] if str(exc) else type(exc).__name__}
+                made["invalid_policy"] = validate.policy(document)
+                kept = validate.leave_out(notebook_id, document, made, say=job.say)
+                if kept:
+                    made["left_out"] = kept["left_out"]
+                    made["valid_data"] = kept["data"]
             outcome = {"outputs": [], "experimental_unit": None, "warnings": [], "working": made}
         elif effective.get("key"):
             document = store.load(notebook_id)
@@ -1061,8 +1106,9 @@ def _finish(notebook_id, cell_id, run):
             if cell["tool"] == "prepare":
                 # Done once, read rarely: the design folds it to one line.
                 cell["collapsed"] = True
-                document["working"] = run.get("working")
+                document["working"] = dict(run.get("working") or {})
                 document["results_dir"] = (run.get("working") or {}).get("results_dir") or document.get("results_dir")
+                _register_valid(document, document["working"].pop("valid_data", None))
                 for other in document["cells"]:
                     if other["id"] != cell_id and (other.get("run") or {}).get("status") == "done":
                         other["stale"] = {"reason": "The data was prepared again.", "at": time.time()}
@@ -1091,6 +1137,21 @@ def _finish(notebook_id, cell_id, run):
             kept = dict(previous) if previous.get("status") == "done" else {}
             cell["run"] = {**run, "previous": kept} if kept else run
     store.mutate(notebook_id, change)
+
+
+def _register_valid(document, made):
+    """Prepare's Measured cells (validate.leave_out): one of the notebook's
+    data objects, and the one new steps start on. A Prepare that left
+    nothing out removes an earlier one."""
+    from plexora.plugins.scimap.server import validate
+
+    entries = [d for d in document.get("data") or [] if isinstance(d, dict) and d.get("id") != validate.VALID_ID]
+    if made:
+        entries.append(made)
+        document["data_current"] = validate.VALID_ID
+    elif document.get("data_current") == validate.VALID_ID:
+        document["data_current"] = MAIN
+    document["data"] = entries
 
 
 def _register_subset(document, cell, run, previous):

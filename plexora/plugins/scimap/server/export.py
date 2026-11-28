@@ -73,6 +73,12 @@ def _call_lines(cell, run, work):
         else:
             lines.append(f'adata = sm.io.init(str(DATA / {made.get("file", "working.h5ad")!r}), streamData=False)')
         lines.append(f'adata.obs["imageid"] = adata.obs["imageid"].astype(str).astype("category")')
+        if (made.get("left_out") or {}).get("cells"):
+            left = made["left_out"]
+            lines.append(f"# {left['cells']:,} cells hold unmeasured or invalid values: flagged, then left out.")
+            lines.append(f"sm.pp.flagInvalid(adata, label={left.get('column') or 'prepare_check'!r})")
+            lines.append(f"__VALID__ = sm.tl.subset(adata, where={{{left.get('column') or 'prepare_check'!r}: "
+                         f"['keep']}}, label='measured_cells')")
         return lines
     if tool_id == "subset":
         from plexora.plugins.scimap.server import subsetstep
@@ -202,6 +208,8 @@ def _program(document, work):
         if unit.get("unit"):
             note += f"\n\nExperimental unit: {unit['unit']} · {unit.get('nReplicates')} replicate(s)."
         lines = _call_lines(cell, run, work)
+        if cell["tool"] == "prepare":
+            lines = [line.replace("__VALID__", names.get("d_valid", "adata_measured_cells")) for line in lines]
         if cell["tool"] != "prepare":
             # Each data object is its own variable: a step on a subset reads
             # `adata_<name>`, and a Subset step makes one.

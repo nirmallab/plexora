@@ -47,7 +47,7 @@ def current(document, work) -> dict:
         "coords": _print([work.get("x_column"), work.get("y_column"), work.get("coordinates"),
                           work.get("pixel_size")]),
         "markers": _print(record.get("markers_selected")),
-        "policy": _print(record.get("invalid_policy")),
+        "policy": _print(record.get("invalid_policy") or "leave_out"),
     }
 
 

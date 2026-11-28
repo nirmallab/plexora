@@ -327,3 +327,105 @@ def test_settings_refuse_what_the_data_cannot_hold():
     settings._apply(doc, work, {"coords": {"x_column": "a", "y_column": "b", "unit": "px"},
                                 "images": {"primary": {PROJECT: VALUE}}})
     assert doc["working"]["x_column"] == "a" and doc["image_links"]["primary"] == {PROJECT: VALUE}
+
+
+# -- Prepare's checks ------------------------------------------------------------------------
+
+
+def test_checks_block_only_the_tools_that_need_the_missing_thing():
+    from plexora.plugins.scimap.server import validate
+
+    work = _work(("s1", "s2"), columns=[{"name": "X_centroid", "kind": "number"},
+                                        {"name": "Y_centroid", "kind": "number"}],
+                 x_column="X_centroid", y_column="Y_centroid", markers=["CD3"])
+    found = validate.report(_doc(), work)
+    assert [i["id"] for i in found["issues"] if i["level"] == "error"] == [f"images.unresolved.{PROJECT}"]
+    assert found["tools"] == {"regions": {"blocked": True, "issues": [f"images.unresolved.{PROJECT}"]}}
+    assert validate.blocked(_doc(), work, "regions").startswith("Which image")
+    assert validate.blocked(_doc(), work, "cluster") == ""
+    with pytest.raises(RunError) as caught:
+        validate.check_run(_doc(), work, "regions")
+    assert caught.value.code == "validation_blocked"
+
+
+def test_the_crc_case_is_a_note_not_an_error():
+    from plexora.plugins.scimap.server import validate
+
+    work = _work(columns=[{"name": "X_centroid", "kind": "number"}, {"name": "Y_centroid", "kind": "number"}],
+                 x_column="X_centroid", y_column="Y_centroid", markers=["CD3"])
+    found = validate.report(_doc(), work)
+    assert [(i["level"], i["id"]) for i in found["issues"]] == [("info", f"images.assumed.{VALUE}")]
+    moved = {**work, "x_column": "nope"}
+    assert validate.blocked(_doc(), moved, "distance") == "No columns hold the cell positions"
+
+
+def test_deep_checks_report_sentinels_and_shapes():
+    from plexora.plugins.scimap.server import validate
+
+    work = _work(markers=["CD3", "CD8"])
+    doc = _doc()
+    doc["working"]["checks"] = {"n_obs": 10, "n_vars": 2, "ids": {"duplicates": 3},
+                                "matrices": {"X": {"negative": 5586, "sentinel": {"value": -1, "entries": 5586,
+                                                                                  "cells": 147}}},
+                                "on_image": {VALUE: 0.12}}
+    found = validate.report(doc, work)
+    ids = {i["id"]: i["level"] for i in found["issues"]}
+    assert ids["matrix.sentinel.X"] == "warning" and "matrix.negative.X" not in ids
+    assert ids["ids.duplicates"] == "warning" and ids[f"coords.off_image.{VALUE}"] == "warning"
+    assert found["outdated"] is False
+    assert validate.report(doc, {**work, "n_cells": 11})["outdated"] is True
+
+
+# -- progress -------------------------------------------------------------------------------------
+
+
+def test_progress_reports_counts_and_an_eta_only_once_steady():
+    from plexora.plugins.scimap.server import runner
+
+    job = runner.Job("run", lambda j: None, label="x")
+    job.started_at, job.stage = 100.0, "Running"
+    tasks = lambda c: [{"key": "tl.cluster", "step": {"index": 2, "total": 3}},  # noqa: E731
+                       {"stage": "Reading sample 3 of 8", "count": c, "total": 1000, "unit": "cells"}]
+    first = runner.progress_of(job, tasks(10), now=101.0)
+    assert first["fraction"] == 0.01 and first["eta_seconds"] is None and first["step"]["index"] == 2
+    assert first["stage"] == "Reading sample 3 of 8" and first["unit"] == "cells"
+    shown = None
+    for i, c in enumerate(range(100, 600, 100)):
+        shown = runner.progress_of(job, tasks(c), now=102.0 + i)
+    assert shown["stable"] and shown["eta_seconds"] == 5  # 10% a second, half done
+    slower = runner.progress_of(job, tasks(510), now=107.0)
+    assert slower["eta_seconds"] is None or slower["eta_seconds"] <= 5  # never grows
+    plain = runner.progress_of(runner.Job("run", lambda j: None), [], now=1.0)
+    assert plain["fraction"] is None and plain["eta_seconds"] is None
+
+
+# -- flag and leave out -------------------------------------------------------------------------
+
+
+def test_measured_cells_become_the_data_new_steps_start_on_and_expression_waits_for_it():
+    from plexora.plugins.scimap.server import validate
+
+    doc = _doc()
+    doc["working"].update(left_out={"cells": 147, "column": "prepare_check", "policy": "leave_out"})
+    notebooks._register_valid(doc, {"id": validate.VALID_ID, "name": validate.VALID_NAME, "kind": "subset",
+                                    "path": "/tmp/m.h5ad", "source": "main", "where": {"prepare_check": ["keep"]}})
+    assert doc["data_current"] == validate.VALID_ID
+    main = _work(markers=["CD3"])
+    clean = {**main, "data_id": validate.VALID_ID}
+    assert "Measured cells" in validate.blocked(doc, main, "cluster")
+    assert validate.blocked(doc, main, "distance") == ""  # spatial-only: not blocked
+    assert validate.blocked(doc, clean, "cluster") == ""
+    # A subset made from Measured cells is clean too; one made from all cells is not.
+    doc["data"] += [{"id": "d_a", "name": "Tumor", "kind": "subset", "source": validate.VALID_ID, "where": {}},
+                    {"id": "d_b", "name": "Other", "kind": "subset", "source": "main", "where": {}}]
+    assert validate.is_clean(doc, "d_a") and not validate.is_clean(doc, "d_b")
+    assert validate.left_out_for(doc, "d_a") == [doc["working"]["left_out"]]
+    assert validate.left_out_for(doc, "main") == []
+    with pytest.raises(RunError) as caught:
+        validate.check_run(doc, main, "umap")
+    assert caught.value.action == {"label": "Use Measured cells", "kind": "data", "target": validate.VALID_ID}
+    # Keeping them instead: nothing is blocked, nothing deleted.
+    doc["working"]["invalid_policy"] = "keep"
+    assert validate.blocked(doc, main, "cluster") == ""
+    notebooks._register_valid(doc, None)
+    assert doc["data_current"] == "main"

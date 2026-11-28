@@ -58,6 +58,10 @@ class Job:
         self.result = None
         self.cancel_requested = False
         self.done = threading.Event()
+        # What Scimap Pro reports while the job runs (`sample_progress`).
+        self.progress = None
+        self._samples = collections.deque(maxlen=30)
+        self._eta = None
 
     def say(self, stage):
         """A stage boundary: record what is happening, and stop here if asked."""
@@ -69,10 +73,106 @@ class Job:
             raise Cancelled()
 
     def to_dict(self, ahead=0):
-        return {"id": self.id, "kind": self.kind, "status": self.status, "stage": self.stage,
-                "notebook_id": self.notebook_id, "cell_id": self.cell_id, "label": self.label,
-                "ahead": ahead, "created_at": self.created_at, "started_at": self.started_at,
-                "finished_at": self.finished_at, "error": self.error}
+        out = {"id": self.id, "kind": self.kind, "status": self.status, "stage": self.stage,
+               "notebook_id": self.notebook_id, "cell_id": self.cell_id, "label": self.label,
+               "ahead": ahead, "created_at": self.created_at, "started_at": self.started_at,
+               "finished_at": self.finished_at, "error": self.error}
+        if self.status == "running":
+            out["progress"] = self.progress or {"stage": self.stage, "elapsed": _elapsed(self)}
+        return out
+
+
+def _elapsed(job):
+    return round(time.time() - job.started_at, 1) if job.started_at else 0.0
+
+
+def _reader():
+    """Scimap Pro's thread-safe reader of its live tasks, or None (a release
+    that tracks progress only while drawing it)."""
+    import sys
+
+    sm = sys.modules.get("scimappro")
+    if sm is None:
+        return None
+    for owner, name in (("settings", "progressSnapshot"), ("_exec.progress", "snapshot")):
+        try:
+            module = sm
+            for part in owner.split("."):
+                module = getattr(module, part)
+            fn = getattr(module, name, None)
+            if callable(fn):
+                return fn
+        except AttributeError:
+            continue
+    return None
+
+
+#: ETA only once this much is done and the rate has held for this many samples.
+ETA_MIN_FRACTION = 0.05
+ETA_SAMPLES = 5
+
+
+def progress_of(job, tasks, now=None) -> dict:
+    """`{stage, step, count, total, unit, fraction, elapsed, eta_seconds, stable}`
+    from Scimap Pro's live tasks: the innermost one with a count, the
+    outermost one for the step index. ETA only when the total is known, the
+    rate has been steady over the last samples and enough is done; it never
+    grows (a slower rate holds the last estimate, counting down)."""
+    now = now or time.time()
+    tasks = [t for t in tasks or [] if isinstance(t, dict)]
+    out = {"stage": job.stage, "step": None, "count": None, "total": None, "unit": None,
+           "fraction": None, "elapsed": round(now - job.started_at, 1) if job.started_at else 0.0,
+           "eta_seconds": None, "stable": False}
+    if tasks:
+        outer = tasks[0]
+        step = outer.get("step") if isinstance(outer.get("step"), dict) else None
+        if step and step.get("total"):
+            out["step"] = {"index": step.get("index"), "total": step.get("total"), "key": step.get("key") or outer.get("key")}
+        counted = next((t for t in reversed(tasks) if t.get("total")), None)
+        if counted:
+            out.update(count=counted.get("count"), total=counted.get("total"), unit=counted.get("unit"))
+            if counted.get("stage"):
+                out["stage"] = counted["stage"]
+            try:
+                out["fraction"] = max(0.0, min(1.0, float(counted.get("count") or 0) / float(counted["total"])))
+            except (TypeError, ValueError, ZeroDivisionError):
+                out["fraction"] = None
+        elif tasks[-1].get("stage"):
+            out["stage"] = tasks[-1]["stage"]
+    fraction = out["fraction"]
+    if fraction is not None:
+        if job._samples and fraction < job._samples[-1][1]:
+            job._samples.clear()  # a new counted stage: its own rate
+            job._eta = None
+        job._samples.append((now, fraction))
+        recent = list(job._samples)[-ETA_SAMPLES:]
+        if len(recent) >= ETA_SAMPLES and fraction >= ETA_MIN_FRACTION:
+            rates = [(b[1] - a[1]) / (b[0] - a[0]) for a, b in zip(recent, recent[1:]) if b[0] > a[0]]
+            mean = sum(rates) / len(rates) if rates else 0.0
+            if mean > 0 and all(abs(r - mean) <= 0.6 * mean for r in rates):
+                eta = (1.0 - fraction) / mean
+                if job._eta is not None:
+                    held = max(0.0, job._eta[0] - (now - job._eta[1]))
+                    eta = min(eta, held)
+                job._eta = (eta, now)
+                out.update(eta_seconds=round(eta), stable=True)
+    return out
+
+
+def sample_progress(job):
+    """One sample of the running job's progress (the sampler calls it at 1 Hz)."""
+    read = _reader()
+    try:
+        tasks = read() if read else []
+    except Exception:  # noqa: BLE001 -- a reader that fails reports nothing
+        tasks = []
+    job.progress = progress_of(job, tasks)
+
+
+def _sampler(job):
+    while not job.done.wait(1.0):
+        if job.status == "running":
+            sample_progress(job)
 
 
 _cond = threading.Condition()
@@ -195,6 +295,8 @@ def _loop():
             _current[0] = job
             job.status = "running"
             job.started_at = time.time()
+        if job.kind != "warm":
+            threading.Thread(target=_sampler, args=(job,), name="scimap-progress", daemon=True).start()
         try:
             if not configured:
                 _configure_thread()
@@ -261,11 +363,14 @@ class _settings:
         cap = licence.max_workers()
         cores = max(1, (os.cpu_count() or 2) - 1)
         workers = min(cores, cap) if cap else cores
-        try:
-            self._cm = sm.settings.override(maxWorkers=workers, progress=False, verbose=False)
-            self._cm.__enter__()
-        except Exception:  # noqa: BLE001 -- an older settings API: defaults stand
-            self._cm = None
+        # Progress recorded but never drawn, where the release can.
+        for extra in ({"trackProgress": True}, {}):
+            try:
+                self._cm = sm.settings.override(maxWorkers=workers, progress=False, verbose=False, **extra)
+                self._cm.__enter__()
+                break
+            except Exception:  # noqa: BLE001 -- an older settings API: try without, then defaults
+                self._cm = None
         return self
 
     def __exit__(self, *exc):

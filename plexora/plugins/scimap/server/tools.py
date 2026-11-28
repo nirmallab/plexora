@@ -583,6 +583,11 @@ def availability(tool_id, document, work, status) -> dict:
         return {"enabled": True, "reason": "", "link": None, "viewer": True}
     if not (work and work.get("exists")):
         return off("Requires prepared data")
+    from plexora.plugins.scimap.server import validate
+
+    why = validate.blocked(document, work, tool_id)
+    if why:
+        return off(why, "prepare")
     call = tool.get("call")
     if call:
         from plexora.plugins.scimap.server import install

@@ -735,6 +735,41 @@ class _nothing:
         return False
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/dataview/structure", methods=["GET"])
+@_guarded
+def dataview_structure(notebook_id):
+    from plexora.plugins.scimap.server import dataview
+
+    return _ok(**dataview.structure(store.load(notebook_id), request.args.get("data") or None))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/dataview/table", methods=["POST"])
+@_guarded
+def dataview_table(notebook_id):
+    from plexora.plugins.scimap.server import dataview
+
+    body = _body()
+    return _ok(**dataview.window(store.load(notebook_id), body.get("data") or None, str(body.get("block") or "obs"),
+                                 start=body.get("start") or 0, stop=body.get("stop") or 100,
+                                 columns=body.get("columns"), search=body.get("search"), sort=body.get("sort"),
+                                 descending=bool(body.get("descending")), path=body.get("path")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/dataview/column", methods=["GET"])
+@_guarded
+def dataview_column(notebook_id):
+    from plexora.plugins.scimap.server import dataview
+
+    return _ok(column=dataview.column(store.load(notebook_id), request.args.get("data") or None,
+                                      str(request.args.get("name") or "")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/checks", methods=["POST"])
+@_guarded
+def checks_again(notebook_id):
+    return _ok(view=notebooks.check_again(notebook_id))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/workflow", methods=["POST"])
 @_guarded
 def workflow_events(notebook_id):

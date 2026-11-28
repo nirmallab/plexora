@@ -113,9 +113,15 @@ def options(document, work) -> dict:
         _measure(document, work, pairs)
     except Exception:  # noqa: BLE001 -- the choices stand without their measures
         pass
+    from plexora.plugins.scimap.server import install
+
     return {
         "coords": {"x_column": work.get("x_column"), "y_column": work.get("y_column"),
-                   "unit": work.get("coordinates") or "px", "pairs": pairs},
+                   "unit": work.get("coordinates") or "px", "pairs": pairs,
+                   # Positions kept in obsm, copied into two new obs columns when chosen.
+                   "obsm": [{"key": k, "unit": _unit_of(k)} for k in work.get("obsm") or []
+                            if re.search(r"spatial|centroid|coord|position", k, re.I)]
+                   if install.has_function("pp.coordinatesFromObsm") else []},
         "images": _images.build(document, work),
         "projects": [str(p) for p in ((document.get("context") or {}).get("projects") or [])],
     }
@@ -127,6 +133,10 @@ def _apply(document, work, changes) -> None:
 
     numbers = {c["name"] for c in (work or {}).get("columns") or [] if c.get("kind") == "number"}
     coords = (changes or {}).get("coords")
+    if coords and coords.get("obsm"):
+        if coords["obsm"] not in (work.get("obsm") or []):
+            raise RunError("invalid_input", f"The data has no obsm[{coords['obsm']!r}].")
+        coords = None  # copied by a job first (`apply`), then re-pointed
     if coords:
         x, y = str(coords.get("x_column") or ""), str(coords.get("y_column") or "")
         for name in (x, y):
@@ -139,6 +149,13 @@ def _apply(document, work, changes) -> None:
             raise RunError("invalid_input", "The positions are in pixels (px) or micrometres (um).")
         record = document.setdefault("working", {})
         record.update({"x_column": x, "y_column": y, "coordinates": unit})
+    chosen = (changes or {}).get("policy")
+    if chosen is not None:
+        from plexora.plugins.scimap.server import validate
+
+        if chosen not in validate.POLICIES:
+            raise RunError("invalid_input", "Unmeasured values are left out (leave_out) or kept (keep).")
+        document.setdefault("working", {})["invalid_policy"] = chosen
     links = (changes or {}).get("images")
     if links:
         projects = {str(p) for p in ((document.get("context") or {}).get("projects") or [])}
@@ -176,7 +193,7 @@ def preview(notebook_id, changes) -> dict:
 
 
 def apply(notebook_id, changes) -> dict:
-    from plexora.plugins.scimap.server import notebooks, store
+    from plexora.plugins.scimap.server import notebooks, store, validate
 
     document = store.load(notebook_id)
     work = notebooks.work_of(document)
@@ -184,4 +201,71 @@ def apply(notebook_id, changes) -> dict:
     def change(doc):
         _apply(doc, work, changes)
     store.mutate(notebook_id, change)
+    document = store.load(notebook_id)
+    if ((changes or {}).get("coords") or {}).get("obsm"):
+        _queue_obsm(notebook_id, changes["coords"])
+    if ((changes or {}).get("policy") == "leave_out" and notebooks.data_object(document, validate.VALID_ID) is None
+            and validate.flagged_cells((document.get("working") or {}).get("checks"))):
+        _queue_leave_out(notebook_id)
     return notebooks.view(notebook_id)
+
+
+def obsm_columns(key, taken) -> tuple:
+    """Two new obs column names for `obsm[key]`, never ones the data has."""
+    base = re.sub(r"[^A-Za-z0-9]+", "_", str(key)).strip("_") or "obsm"
+    x, y, i = f"{base}_x", f"{base}_y", 2
+    while x in taken or y in taken:
+        x, y, i = f"{base}_x{i}", f"{base}_y{i}", i + 1
+    return x, y
+
+
+def _queue_obsm(notebook_id, coords):
+    """Positions from obsm: Scimap Pro copies two of its columns into two
+    new obs columns (`pp.coordinatesFromObsm`, nothing overwritten), then
+    the record points at them."""
+    from plexora.plugins.scimap.server import adapter, install, notebooks, runner, store, working
+
+    if not install.has_function("pp.coordinatesFromObsm"):
+        raise RunError("not_available", "Positions from obsm need Scimap Pro 0.1.31 or newer.")
+    key = str(coords["obsm"])
+    axes = [int(a) for a in (coords.get("axes") or (0, 1))][:2]
+    unit = coords.get("unit") or _unit_of(key) or "px"
+
+    def work_fn(job):
+        document = store.load(notebook_id)
+        work = notebooks.work_of(document)
+        taken = {c["name"] for c in work.get("columns") or []}
+        x, y = obsm_columns(key, taken)
+        with working.writing(work["path"]):
+            adapter.execute(work["path"], "pp.coordinatesFromObsm",
+                            {"key": key, "axes": axes, "xColumn": x, "yColumn": y},
+                            writes=(f"obs:{x}", f"obs:{y}"))
+
+        def point(doc):
+            doc.setdefault("working", {}).update({"x_column": x, "y_column": y, "coordinates": unit,
+                                                  "coords_source": {"obsm": key, "axes": axes}})
+        store.mutate(notebook_id, point)
+        return {"x_column": x, "y_column": y}
+
+    runner.submit(runner.Job("coords", work_fn, notebook_id=notebook_id,
+                             label=f"Copying positions from obsm[{key}]"))
+
+
+def _queue_leave_out(notebook_id):
+    """Flag and leave out, after the fact: Prepare's own last calls, as a job."""
+    from plexora.plugins.scimap.server import notebooks, runner, store, validate, working
+
+    def work_fn(job):
+        document = store.load(notebook_id)
+        made = {**(document.get("working") or {}), "n_cells": notebooks.work_of(document).get("n_cells")}
+        with working.writing(made.get("path")):
+            kept = validate.leave_out(notebook_id, document, made, say=job.say)
+        if kept:
+            def keep(doc):
+                doc.setdefault("working", {})["left_out"] = kept["left_out"]
+                notebooks._register_valid(doc, kept["data"])
+            store.mutate(notebook_id, keep)
+        return {"left_out": (kept or {}).get("left_out")}
+
+    runner.submit(runner.Job("leave_out", work_fn, notebook_id=notebook_id,
+                             label="Leaving out cells with unmeasured values"))
