@@ -409,7 +409,8 @@
     }
 
     function popups() {
-        return Array.from(doc().querySelectorAll(".plx-menu, .dropdown-menu.show, .plx-toast-host, .plx-bookmark-tray"))
+        return Array.from(doc().querySelectorAll(".plx-menu, .dropdown-menu.show, .plx-toast-host, .plx-bookmark-tray, "
+            + ".marker-combobox-menu.is-open"))
             .filter((node) => shown(node) && !(guide && guide.owns(node)));
     }
 
@@ -542,6 +543,7 @@
         "channels.other": () => Array.from(doc().querySelectorAll("#channel_slot_list .channel-slot"))
             .find((row) => !row.classList.contains("is-selected") && shown(row)) || null,
         "channels.eye": "#channel_slot_list .channel-slot.is-selected .channel-slot-eye",
+        "channels.name": "#channel_slot_list .channel-slot.is-selected .marker-combobox",
         "channels.color": "#channel_slot_list .channel-slot.is-selected .color-swatch-mount",
         "channels.auto": "#channel_slot_list .channel-slot.is-selected .channel-slot-auto",
         "channels.contrast": "#viewer_sidebar .channel-contrast",

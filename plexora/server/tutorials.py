@@ -69,7 +69,10 @@ TUTORIAL_KEYS = {"id", "title", "summary", "level", "version", "minutes", "icon"
 STAGE_KEYS = {"id", "title", "summary", "when", "steps", "include", "optional"}
 STEP_KEYS = {"id", "title", "host", "target", "reveal", "text", "variants", "complete", "advance", "prefer",
              "writes", "docs", "when", "questions", "skip"}
-TARGET_KEYS = {"guide", "anchor", "opens"}
+TARGET_KEYS = {"guide", "anchor", "opens", "point"}
+#: Where the tap pointer presses a target: near its start (a name, a label), its middle, or the
+#: empty space after its words (a row that a click on its name would do something else in).
+POINTS = ("start", "middle", "space")
 COMPLETE_KEYS = {"on", "event", "detail", "fact"}
 DATA_KEYS = {"table", "segmentation", "markers", "volume", "time", "on_node", "image", "layers", "channels"}
 
@@ -273,6 +276,8 @@ def _check_step(c, step, at, stage_hosts):
                 c.owned(target[key], f"{at}.target.{key}", "target")
         if target.get("opens", "below") not in ("above", "below"):
             c.err(f"{at}.target.opens must be above or below")
+        if target.get("point", "start") not in POINTS:
+            c.err(f"{at}.target.point must be one of {', '.join(POINTS)}")
     reveal = step.get("reveal")
     if reveal is not None:
         if not isinstance(reveal, list):

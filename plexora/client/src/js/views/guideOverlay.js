@@ -507,16 +507,18 @@
             hideButton.title = exits ? "Exit tutorial" : "Hide";
         }
 
-        /** The tap pointer at a control's rect, or away with null. */
-        function pointAt(rect) {
+        /** The tap pointer at a control's rect, or away with null. `where`: "start" (near a name or a
+         *  label; the default), "middle", or "space" (the empty part of a row, after its words). */
+        function pointAt(rect, where) {
             if (!rect || card.hidden) {
                 pointer.hidden = true;
                 return;
             }
-            // On a control, near its start (a row's name, a button's label); on a large area (the
-            // image), in its middle.
+            // On a control, near its start; on a large area (the image), in its middle.
             const large = rect.width > 400 && rect.height > 200;
-            const x = rect.left + (large ? rect.width / 2 : Math.min(rect.width / 2, 60));
+            const x = where === "space" ? rect.left + rect.width * 0.7
+                : where === "middle" || large ? rect.left + rect.width / 2
+                    : rect.left + Math.min(rect.width / 2, 60);
             const y = rect.top + (large ? rect.height / 2 : Math.min(rect.height / 2, 30));
             pointer.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
             pointer.hidden = false;

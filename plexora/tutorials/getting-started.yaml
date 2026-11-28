@@ -5,7 +5,7 @@ id: core.getting-started
 title: Getting started with Plexora
 summary: Open an image, move around, set up channels and find the tools.
 level: start
-version: 4
+version: 5
 minutes: 3
 icon: compass
 order: 1
@@ -64,11 +64,16 @@ stages:
     title: Channels
     steps:
       - id: select
-        target: {anchor: channels.other}
+        target: {anchor: channels.other, point: space}
         reveal: [sidebar, "layer:__image__"]
         prefer: right
-        text: Each row is one marker. Click a name to select it.
+        text: Each row is one channel. Click the empty space in a row to select it.
         complete: {event: "plexora:channel-selected"}
+      - id: marker
+        target: {anchor: channels.name, opens: below}
+        prefer: right
+        text: Click the marker's name to show a different one. Type to search, or scroll the list and pick.
+        complete: {event: "plexora:channel-marker-changed"}
       - id: eye
         target: {anchor: channels.eye}
         prefer: right

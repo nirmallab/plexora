@@ -989,6 +989,10 @@ class ViewerSidebar {
         }
         this.updateSelectedCount();
         this.scheduleSaveChannels();
+        // A row now shows another marker (a tutorial step waits on it).
+        if (markerChanged && typeof CustomEvent === "function") {
+            window.dispatchEvent(new CustomEvent("plexora:channel-marker-changed", { detail: { index: slotIndex, name } }));
+        }
     }
 
     setSlotEnabled(slotIndex, enabled) {

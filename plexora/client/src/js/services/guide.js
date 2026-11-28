@@ -791,7 +791,7 @@
                 if (S && S.engine && S.engine.currentId() === id) layoutSoon("nudge");
             }, NUDGE_MS + 30);
         }
-        ov.pointAt(clock.now() >= S.nudgeAt ? rect : null);
+        ov.pointAt(clock.now() >= S.nudgeAt ? rect : null, step.target && step.target.point);
     }
 
     /** Bring the step's target into view: the host's own way (unfold a
