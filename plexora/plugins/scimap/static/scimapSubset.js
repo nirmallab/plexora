@@ -6,7 +6,7 @@
 // its distribution. Every condition must hold (there is no OR). On the right,
 // what they keep, live: the count and share, how many each condition took
 // away, the cells kept per image and per group of a "By" column, and where
-// the kept cells are on one image (kept in ink, left out in grey). All of it
+// the kept cells are on one image (kept in ink, left out in red). All of it
 // is Scimap Pro's own preview of the run (`tl.subset(preview=...)`, which
 // reads obs only), asked again a moment after the conditions change.
 //
@@ -83,16 +83,6 @@ window.ScimapSubset = (function () {
         return { id, name: said.name || entry.name || (main ? "All cells" : "Subset"),
             cells: said.n_cells !== undefined && said.n_cells !== null ? said.n_cells : (main ? ctx.work.n_cells : entry.n_cells),
             images: said.images !== undefined ? said.images : (main ? (ctx.work.images || []).length : null) };
-    }
-
-    /** Which data new steps start on, in one sentence. */
-    function laterLine(ctx, name, made) {
-        const current = ctx.nb.data_current || "main";
-        const entry = (ctx.view.data || []).find((d) => d.id === current);
-        const now = entry ? entry.name : "All cells";
-        if (made && current === made) return "New steps start on " + name + "; switch data in the top bar.";
-        if (made) return "New steps start on " + now + "; switch to " + name + " in the top bar.";
-        return "Once it is made, new steps start on " + (name || "the subset") + "; switch data in the top bar at any time.";
     }
 
     function needs(ctx) {
@@ -172,7 +162,6 @@ window.ScimapSubset = (function () {
             const name = Kit().input({ value: params.name || "", placeholder: "Tumor cells", label: "Name of the subset" });
             name.input.addEventListener("change", () => {
                 ctx.setParams(cell.id, { name: name.input.value.trim() || null });
-                paintLater(name.input.value.trim());
             });
             left.append(h("label.sm-sub-name", null, h("span.sm-sub-label", null, "Name"), name.node));
             const any = Object.keys(whereOf(local.rows)).length > 0;
@@ -190,10 +179,6 @@ window.ScimapSubset = (function () {
                     paintLeft();
                 } }, icon("undo", "xs"), h("span", null, "Reset filters")),
                 h("span.sm-spacer"), go));
-            const later = h("p.sm-sub-later", null, icon("info", "xs"), h("span.sm-sub-later-text"));
-            left.append(later);
-            function paintLater(text) { later.querySelector(".sm-sub-later-text").textContent = laterLine(ctx, text || params.name || "", null); }
-            paintLater(params.name);
             left.append(h("p.sm-sub-keep", null, "The subset is new data; nothing is deleted. It stays in the notebook's folder until you keep it with Save data."));
         }
 
@@ -401,7 +386,7 @@ window.ScimapSubset = (function () {
                 slot.classList.add("is-empty");
                 slot.append(h("span", null, "No cell positions to draw."));
             } else {
-                const canvas = h("canvas.sm-sub-canvas", { role: "img", "aria-label": "Kept cells in ink, the others in grey" });
+                const canvas = h("canvas.sm-sub-canvas", { role: "img", "aria-label": "Kept cells in ink, the others in red" });
                 slot.append(canvas);
                 requestAnimationFrame(() => draw(canvas, sample));
             }
@@ -440,12 +425,12 @@ window.ScimapSubset = (function () {
             const oy = (height - spanY * scale) / 2;
             const style = getComputedStyle(canvas);
             const ink = style.getPropertyValue("--sm-ink").trim() || "#1d2939";
-            const grey = style.getPropertyValue("--sm-sub-out").trim() || "#cfd5df";
+            const out = style.getPropertyValue("--sm-sub-out").trim() || "#e5484d";
             const r = xs.length > 12000 ? 0.9 : xs.length > 4000 ? 1.2 : 1.7;
             const kept = sample.kept || [];
             [false, true].forEach((pass) => {
-                g.fillStyle = pass ? ink : grey;
-                g.globalAlpha = pass ? 0.85 : 0.75;
+                g.fillStyle = pass ? ink : out;
+                g.globalAlpha = pass ? 0.85 : 0.6;
                 for (let i = 0; i < xs.length; i += 1) {
                     if (Boolean(kept[i]) !== pass) continue;
                     const x = xs[i]; const y = ys[i];
@@ -525,7 +510,6 @@ window.ScimapSubset = (function () {
                         entry.saved ? " · saved" : " · in the notebook's folder until you save it")),
                 share !== null ? h("div.sm-sub-sharebar.is-small", { "aria-hidden": "true" }, h("span", { style: { width: (share * 100).toFixed(2) + "%" } })) : null),
             conditions.length ? h("div.sm-sub-chips.is-conds", null, conditions.map((t) => h("span.sm-sub-chip", null, t))) : null,
-            h("p.sm-sub-later", null, icon("info", "xs"), h("span", null, laterLine(ctx, name, made.id))),
             h("div.sm-sub-actions", null,
                 button("Edit filters", { class: "sm-btn-sm", icon: "pen", onclick: () => {
                     local.settings = true;

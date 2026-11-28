@@ -361,7 +361,10 @@ window.ScimapWorkspace = (function () {
         dataEntry() {
             const data = this.view.data || [];
             const cell = this.selectedStepForData();
-            const id = cell ? (cell.data_id || "main") : (this.dataCurrent || this.view.notebook.data_current || "main");
+            // A finished Subset reports the data it made, so the top bar switches to it.
+            const made = cell && cell.tool === "subset" && cell.run && cell.run.status === "done"
+                ? ((cell.run.effective || {}).data || {}).id : null;
+            const id = made || (cell ? (cell.data_id || "main") : (this.dataCurrent || this.view.notebook.data_current || "main"));
             return data.find((d) => d.id === id) || data.find((d) => d.id === "main") || null;
         }
 
