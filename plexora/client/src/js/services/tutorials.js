@@ -1231,11 +1231,41 @@
         if (button && help) slot.insertBefore(button, help);
     }
 
+    // -- the tour's last step: a tool picked from the Tools menu -------------------------
+
+    //: When the first-run tour ended because the user picked a tool from the menu it pointed at.
+    let toolPickedAt = 0;
+    const TOOL_PICK_MS = 6000;
+
+    /** The tour's last step points at the open Tools menu and says each tool offers a tutorial: a
+     *  tool picked there ends the tour (no list of tutorials over the tool), and that tool's own
+     *  tutorial starts when it opens (onToolShown). */
+    function onToolsMenuPick(event) {
+        const s = guide && guide.session();
+        if (!s || s.provider !== PROVIDER || s.guide !== FIRST_RUN || !/\/tools$/.test(s.step || "")) return;
+        const menu = doc().querySelector(CORE_ANCHORS["nav.tools-menu"]);
+        const item = event.target && event.target.closest ? event.target.closest("a, button, [role='menuitem']") : null;
+        if (!menu || !item || !menu.contains(item)) return;
+        toolPickedAt = Date.now();
+        guide.next();
+    }
+
+    function toolJustPicked() {
+        return toolPickedAt && Date.now() - toolPickedAt < TOOL_PICK_MS;
+    }
+
     function onToolShown(event) {
         const name = event && event.detail && event.detail.name;
         if (!name) return;
         toolEntry(name);
         const id = (index().tools || {})[name];
+        if (id && toolJustPicked() && !(guide && guide.session())) {
+            // Picked from the tour's last step: its tutorial now, not an offer of it.
+            toolPickedAt = 0;
+            global.setTimeout(() => start(id), 400);
+            pushSoon();
+            return;
+        }
         if (id) offerSoon(id);
         // A tutorial waiting for this tool to open moves on.
         pushSoon();
@@ -1352,7 +1382,9 @@
             catalogCache = null;
             const local = fv();
             local.active = null;
-            if (detail.finished) {
+            if (detail.finished && toolJustPicked()) {
+                // Ended by picking a tool: that tool opens with its own tutorial, nothing over it.
+            } else if (detail.finished) {
                 // The viewer left to explore, and what to learn next in the middle of it.
                 settleViewer();
                 const title = current && current.guide && current.guide.id === detail.guide ? current.guide.title : "";
@@ -1375,6 +1407,7 @@
             global.addEventListener(name, pushSoon);
         }
         global.addEventListener("plexora:tool-shown", onToolShown);
+        doc().addEventListener("click", onToolsMenuPick, true);
         global.addEventListener("plexora:bundle-picked", onBundlePicked);
         // The router swaps the viewer and the home page without a load: a tutorial on one of them
         // finds its page again.
