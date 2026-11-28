@@ -7,11 +7,27 @@ a datasource a question loads it.
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 #: Table formats the Prepare step can turn into a working AnnData.
 TABULAR = ("csv", "parquet")
-ANNDATA = ("anndata",)
+#: Read as they are by Scimap Pro's `io.init`: an AnnData file, or the table
+#: of a SpatialData store (an AnnData group inside the zarr).
+ANNDATA = ("anndata", "spatialdata")
+#: Vendor runs read by Scimap Pro's own reader for the platform, from the run
+#: folder the project was imported from (`api.project_info`'s `bundles`): a
+#: Xenium project's table in Plexora is its cells.parquet (centroids and
+#: summary counts), while the genes are in the run's cell_feature_matrix.
+RUNS = ("xenium",)
+
+
+def anndata_path(info) -> str:
+    """What `io.init` is handed for a project's table: the file, or for a
+    SpatialData store the table's own group (`<store>/tables/<name>`)."""
+    if info.get("type") == "spatialdata":
+        return str(Path(info["src"]) / "tables" / (info.get("table") or "table"))
+    return str(info["src"])
 
 
 class ContextError(ValueError):
@@ -39,19 +55,23 @@ def table_of(name) -> dict:
     roles = info.get("roles") or {}
     src = str(info["src"])
     kind = info.get("type")
+    run = _xenium_run(info) if kind in TABULAR else None
+    if run:
+        kind = "xenium"
     return {
         "project": name,
         "has_table": True,
         "type": kind,
         "src": src,
-        "file": Path(src).name,
+        "file": Path(run).name if run else Path(src).name,
         "folder": str(Path(src).parent),
         "table": info.get("table") or "",
         "on_node": bool(info.get("on_node")),
         "subset": dict(info.get("subset") or {}),
         "roles": {"cell_id": roles.get("cell_id"), "x": roles.get("x"), "y": roles.get("y"),
                   "image_id": roles.get("image_id"), "celltype": roles.get("celltype")},
-        "markers": list(info.get("markers") or ()),
+        "markers": run_features(run) if run else list(info.get("markers") or ()),
+        "run": run,
         "metadata": list(info.get("metadata_columns") or ()),
         "log_transformed": bool(info.get("log_transformed")),
         "obs_id_field": roles.get("cell_id") if kind in ANNDATA else None,
@@ -59,8 +79,94 @@ def table_of(name) -> dict:
         "image": info.get("image"),
         "mask": info.get("mask"),
         "coordinates": dict(info.get("coordinates") or {}),
-        "supported": kind in TABULAR + ANNDATA and not info.get("on_node"),
+        "supported": kind in TABULAR + ANNDATA + RUNS and not info.get("on_node"),
+        "confirmed": list(info.get("confirmed") or ()),
+        "single_image": bool(info.get("single_image")),
     }
+
+
+def _xenium_run(info) -> str | None:
+    """The Xenium run folder a project was imported from, when it is still
+    there and still holds its cell-feature matrix."""
+    for bundle in info.get("bundles") or ():
+        root = bundle.get("root")
+        if bundle.get("format") == "xenium" and root:
+            path = Path(root)
+            if (path / "cell_feature_matrix.h5").is_file() or (path / "cell_feature_matrix").is_dir():
+                return str(path)
+    return None
+
+
+_features: dict = {}
+
+
+def run_features(run) -> list:
+    """The features of a Xenium run's cell-feature matrix (genes and the
+    control probes), as Scimap Pro's readXenium keeps them; read from the
+    matrix's own index, cached on the file."""
+    import gzip
+    import os
+
+    path = Path(run) / "cell_feature_matrix.h5"
+    folder = Path(run) / "cell_feature_matrix"
+    target = path if path.is_file() else folder / "features.tsv.gz"
+    try:
+        stat = os.stat(target)
+    except OSError:
+        return []
+    key = (str(target), stat.st_mtime_ns, stat.st_size)
+    if key in _features:
+        return _features[key]
+    names = []
+    try:
+        if target.suffix == ".h5":
+            import h5py
+
+            with h5py.File(target, "r") as root:
+                names = [n.decode() if isinstance(n, bytes) else str(n) for n in root["matrix/features/name"][:]]
+        else:
+            with gzip.open(target, "rt") as handle:
+                names = [line.split("\t")[1] for line in handle if line.strip()]
+    except Exception:  # noqa: BLE001 -- unknown features are an empty list
+        names = []
+    _features[key] = names
+    return names
+
+
+_values: dict = {}
+_values_lock = threading.Lock()
+
+
+def values_of(info) -> str | None:
+    """`raw`, `logged`, `scaled` or `unclear`: what a flat table's marker
+    values look like, from a sample of its rows (`api.preview_table`). This,
+    not the viewer's `log_transformed` switch, decides whether Prepare logs
+    them. None for an AnnData (its matrices are read as they are) or without
+    a table. Cached on the file's size and time and the markers."""
+    if not info.get("has_table") or info.get("type") not in TABULAR or info.get("on_node"):
+        return None
+    import os
+
+    from plexora import api
+
+    src = info["src"]
+    try:
+        stat = os.stat(src)
+    except OSError:
+        return None
+    key = (src, stat.st_mtime_ns, stat.st_size, tuple(info.get("markers") or ()))
+    with _values_lock:
+        if key in _values:
+            return _values[key]
+    try:
+        found = api.preview_table(src, markers=info.get("markers") or None).get("values")
+    except (OSError, ValueError):
+        found = "unclear"
+    with _values_lock:
+        _values[key] = found
+        while len(_values) > 256:
+            _values.pop(next(iter(_values)))
+    return found
 
 
 def projects() -> list:

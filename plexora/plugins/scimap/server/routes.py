@@ -314,6 +314,36 @@ def notebook_data_edit(notebook_id):
     return _ok(data=out, view=notebooks.view(notebook_id))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/data/tables", methods=["POST"])
+@_guarded
+def notebook_add_table(notebook_id):
+    """`{path}`: a cell table registered as a project and added to the
+    notebook's data (Prepare's Data step, a dropped or browsed table)."""
+    from plexora.plugins.scimap.server import data
+
+    body = _body()
+    out = data.add_table(notebook_id, body.get("path"), body.get("split_by"))
+    return _ok(data=out, added=out.get("added"), view=notebooks.view(notebook_id))
+
+
+@scimap_bp.route("/api/tables", methods=["POST"])
+@_guarded
+def new_table_notebook():
+    """`{path}`: a cell table dropped with nothing open. It becomes a project,
+    and a notebook is made for it, opened on Prepare's setup."""
+    from plexora.plugins.scimap.server import data
+
+    body = _body()
+    made = data.create_table_project(body.get("path"), split_by=body.get("split_by"))
+    names = made.get("projects") or [made["name"]]
+    if len(names) > 1:
+        found = next((d for d in api.list_datasets() if names[0] in d.get("projects", ())), None)
+        document = notebooks.create("dataset", found["id"]) if found else notebooks.create("project", names[0])
+    else:
+        document = notebooks.create("project", made["name"])
+    return _ok(project=made["name"], notebook_id=document["id"], view=notebooks.view(document["id"]))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/data/projects/<name>", methods=["GET"])
 @_guarded
 def notebook_project_columns(notebook_id, name):

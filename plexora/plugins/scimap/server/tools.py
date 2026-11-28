@@ -106,7 +106,7 @@ TOOLS = {
                choices=[["auto", "A sample of large tables"], ["all", "Every cell"]],
                help="A sample of 200,000 cells, chosen per image, then every cell is assigned."),
             _f("layer", "Matrix", "layer", None, group="advanced",
-               help="Which expression values to read. Automatic uses the raw layer, logged, when the file has one; else X."),
+               help="Which expression values to read. Automatic uses the log layer Prepare wrote when the file has one; else the raw layer, logged; else X."),
         ],
     },
     "umap": {
@@ -121,7 +121,7 @@ TOOLS = {
             _f("fit", "Fit on", "segmented", "auto", group="advanced",
                choices=[["auto", "A sample of large tables"], ["all", "Every cell"]]),
             _f("layer", "Matrix", "layer", None, group="advanced",
-               help="Which expression values to read. Automatic uses the raw layer, logged, when the file has one; else X."),
+               help="Which expression values to read. Automatic uses the log layer Prepare wrote when the file has one; else the raw layer, logged; else X."),
         ],
     },
     "markers": {
@@ -525,10 +525,11 @@ def expression_layer(work, chosen=None) -> dict:
     """`{layer, log}` for a function that reads expression.
 
     `chosen` is the step's Matrix setting ("raw", "X" or a named layer). Left
-    automatic: the raw layer, logged on the fly, when the file has one (Scimap
-    Pro's default); else `X`, logged only if it is not already
-    (working._matrix_facts). `raw` is always logged; `X` only when it is not
-    logged yet; a named layer is read as it is."""
+    automatic: the `log` layer Prepare's reader writes (log1p of the
+    originals, which stay in `raw`) when the file has one; else the raw layer,
+    logged on the fly (Scimap Pro's default); else `X`, logged only if it is
+    not already (working._matrix_facts). `raw` is always logged; `X` only when
+    it is not logged yet; a named layer is read as it is."""
     available = work.get("layers") or (["raw", "X"] if work.get("raw", True) else ["X"])
     if chosen and chosen not in available:
         raise ValueError(f"The working file has no matrix {chosen!r}. Choose one of: {', '.join(available)}.")
@@ -538,7 +539,7 @@ def expression_layer(work, chosen=None) -> dict:
         if LOG_LAYER not in available:
             raise ValueError("Normalize the counts first: this step reads the logged layer Normalize writes.")
         return {"layer": LOG_LAYER, "log": False}
-    layer = chosen or ("raw" if "raw" in available else "X")
+    layer = chosen or (LOG_LAYER if LOG_LAYER in available else "raw" if "raw" in available else "X")
     if layer == "raw":
         return {"layer": "raw", "log": True}
     if layer == "X":
@@ -808,10 +809,10 @@ def rules_frame(rules, markers) -> dict:
 
 
 def _rank_layer(work) -> dict:
-    """Find markers reads the matrix the heatmaps read: X, which Prepare
-    logged, or the raw layer when X was not; on counts, the logged layer
-    Normalize wrote."""
-    if _rna(work):
+    """Find markers reads logged values: the `log` layer when the file has
+    one (Prepare's reader writes it), else X when Prepare logged it, else the
+    raw layer; on counts, the logged layer Normalize wrote."""
+    if _rna(work) or LOG_LAYER in (work.get("layers") or []):
         return {"layer": LOG_LAYER}
     return {"layer": None if work.get("x_logged", True) else "raw"}
 
@@ -877,8 +878,8 @@ def _field_defaults(said, tool_id) -> dict:
 
 
 def _matrix_chip(kwargs, work) -> list:
-    """Named only when it is not Scimap Pro's own default (raw, logged)."""
-    if "layer" not in kwargs or kwargs.get("layer") == "raw":
+    """The matrix a step read, named whenever the call names one."""
+    if "layer" not in kwargs:
         return []
     layer = kwargs.get("layer") or "X"
     return [f"Matrix {layer}" + (", logged" if kwargs.get("log") else "")]

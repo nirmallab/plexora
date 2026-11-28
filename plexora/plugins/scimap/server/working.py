@@ -110,9 +110,10 @@ def check_folder(folder) -> str:
     return str(path)
 
 
-def plan(context: dict, results_dir: str) -> dict:
+def plan(context: dict, results_dir: str, options=None) -> dict:
     """What Prepare will do, before it does it: one row per project, the file
-    it will write, and anything that stops it."""
+    it will write, and anything that stops it. `options` are Prepare's own
+    (`log`): a log1p choice made for every table settles the mixed case."""
     folder = str(Path(os.path.expanduser(results_dir)).resolve()) if results_dir else ""
     rows, problems = [], []
     for name in context["projects"]:
@@ -136,16 +137,33 @@ def plan(context: dict, results_dir: str) -> dict:
         rows.append({"project": name, "ok": not missing, "type": info["type"], "file": info["file"],
                      "markers": len(info["markers"]) or None, "marker_names": list(info["markers"]),
                      "roles": info["roles"], "pixel_size": info["pixel_size"],
-                     "log_transformed": info["log_transformed"],
+                     "log_transformed": info["log_transformed"], "values": ctx.values_of(info),
                      "why": f"No {', '.join(missing)} column" if missing else ""})
     path, mode = target(context, folder)
-    if context["kind"] == "dataset":
-        logs = {r.get("log_transformed") for r in rows if r.get("ok")}
+    if context["kind"] == "dataset" and (options or {}).get("log") is None:
+        # Judged from the values, not the viewer's log1p switch: a table whose
+        # values are logged already is read as it is, a raw one is logged, and
+        # the two would be joined into one matrix on different scales.
+        logs = {_already_logged(r.get("values")) for r in rows if r.get("ok") and r.get("type") in ctx.TABULAR}
         if len(logs) > 1:
-            problems.append("Some projects' tables are log-transformed and others are not; "
-                            "they cannot be joined as they are.")
+            problems.append("Some projects' tables hold logged values and others raw ones; "
+                            "choose log1p on or off for all of them under Preprocess.")
     return {"rows": rows, "problems": problems, "path": path, "file": Path(path).name if path else "",
             "mode": mode, "results_dir": folder, "exists": bool(path and Path(path).is_file())}
+
+
+def _already_logged(values) -> bool:
+    """A table whose values are logged (or otherwise transformed: negative
+    values) is read as it is; raw and unclear values are logged."""
+    return values in ("logged", "scaled")
+
+
+def log_default(info) -> bool:
+    """Whether Prepare logs a flat table's values when nobody chose: yes
+    unless they look logged already (`ctx.values_of`). The viewer's
+    `log_transformed` switch is not asked: it says the viewer applies log1p
+    as it reads, which is the opposite of the values being logged."""
+    return not _already_logged(ctx.values_of(info))
 
 
 def target(context, folder):
@@ -194,10 +212,15 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         options = options or {}
         log = options.get("log")
         if log is None:
-            log = not info["log_transformed"]
+            log = log_default(info)
+        # Marker-name cleanup is the reader's own: `removeStringFromName`
+        # strips one piece of text from every marker name, `removeDna` drops
+        # the nuclear stains. Markers are chosen by their names in the table.
         kwargs = dict(cellId=roles["cell_id"], xColumn=roles["x"], yColumn=roles["y"],
-                      customImageid=name, removeDna=False, log=bool(log),
+                      customImageid=name, removeDna=bool(options.get("drop_dna")), log=bool(log),
                       verbose=False, progress=False)
+        if options.get("strip"):
+            kwargs["removeStringFromName"] = str(options["strip"])
         markers = [m for m in (options.get("markers") or []) if m in info["markers"]] or info["markers"]
         if markers:
             kwargs["markers"] = list(markers)
@@ -212,19 +235,22 @@ def _read_project(sm, info, sample=None, say=None, options=None):
             if cleanup:
                 Path(cleanup).unlink(missing_ok=True)
         adata = _keep_subset(sm, adata, info)
+        _set_images(adata, info)
         call = {"function": "io.readIntensityTable", "file": info["file"],
                 "kwargs": {k: v for k, v in kwargs.items() if k not in ("verbose", "progress")}}
         return adata, roles["cell_id"], call
+    if info["type"] in ctx.RUNS:
+        return _read_xenium(sm, info, sample=sample, say=say)
     # AnnData: read it, and give it the columns every step expects.
     say(f"Reading {info['file']}")
-    adata = sm.io.init(info["src"], streamData=False, verbose=False)
+    adata = sm.io.init(ctx.anndata_path(info), streamData=False, verbose=False)
+    if getattr(adata, "is_lazy", False):
+        # A zarr table (an AnnData store, a SpatialData table) opens on disk
+        # whatever streamData says; Scimap Pro's own compute() loads it.
+        adata = adata.compute()
     roles = info["roles"]
-    image = roles.get("image_id")
-    if image and image in adata.obs.columns and image != IMAGE_COLUMN:
-        adata.obs[IMAGE_COLUMN] = adata.obs[image].astype(str)
-    if IMAGE_COLUMN not in adata.obs.columns:
-        adata.obs[IMAGE_COLUMN] = name
     adata = _keep_subset(sm, adata, info)
+    _set_images(adata, info)
     for role, column in (("x", X_COLUMN), ("y", Y_COLUMN)):
         source = roles.get(role)
         if column in adata.obs.columns:
@@ -238,6 +264,59 @@ def _read_project(sm, info, sample=None, say=None, options=None):
                                 randomState=0, verbose=False, progress=False)
     cell = info.get("obs_id_field") or roles.get("cell_id")
     return adata, cell, {"function": "io.init", "file": info["file"]}
+
+
+def _read_xenium(sm, info, sample=None, say=None):
+    """A Xenium project, read from its run by Scimap Pro's readXenium: the
+    genes from cell_feature_matrix, positions (µm) and areas from
+    cells.parquet. Plexora's own cell id (the mask label the viewer draws) is
+    carried beside Xenium's, so a step's result lands on the right cells."""
+    say = say or (lambda m: None)
+    name = info["project"]
+    say(f"Reading the Xenium run {info['file']}")
+    kwargs = dict(imageId=name, useSpatialdata=False)
+    adata = sm.io.readXenium(info["run"], verbose=False, progress=False, **kwargs)
+    role = (info.get("roles") or {}).get("cell_id")
+    cell = None
+    if role and role != "cell_id":
+        try:
+            import polars as pl
+
+            ids = pl.read_parquet(info["src"], columns=["cell_id", role]).to_pandas()
+            mapping = dict(zip(ids["cell_id"].astype(str), ids[role]))
+            values = [mapping.get(str(c)) for c in adata.obs_names]
+            if all(v is not None for v in values):
+                adata.obs[role] = values
+                cell = role
+        except Exception:  # noqa: BLE001 -- without the ids, results are not drawn on the image
+            cell = None
+    adata = _keep_subset(sm, adata, info)
+    if sample and adata.n_obs > int(sample):
+        adata = sm.pp.subsample(adata, n=int(sample), method="uniform", groupBy=IMAGE_COLUMN,
+                                randomState=0, verbose=False, progress=False)
+    return adata, cell, {"function": "io.readXenium", "file": info["file"], "kwargs": kwargs}
+
+
+def _set_images(adata, info):
+    """`imageid`, which every step groups by and the viewer finds a project's
+    cells with: the project's own name when it is one image -- no image
+    column, or a project that is one image's share of a table (`subset`) --
+    else the image column the person chose. A table's own column that
+    happens to be called imageid is kept as `imageid_table`."""
+    roles = info.get("roles") or {}
+    image = roles.get("image_id")
+    obs = adata.obs
+    if image and not (info.get("subset") or {}).get("column") and image in obs.columns:
+        values = obs[image].astype(str).to_numpy()
+    else:
+        values = info["project"]
+        if IMAGE_COLUMN in obs.columns and image != IMAGE_COLUMN:
+            # Only a column the table brought: the reader writes imageid =
+            # the project's name itself (customImageid).
+            had = obs[IMAGE_COLUMN].astype(str)
+            if (had != values).any():
+                obs[IMAGE_COLUMN + "_table"] = had
+    obs[IMAGE_COLUMN] = values
 
 
 def _keep_subset(sm, adata, info):
@@ -261,7 +340,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
 
     say = say or (lambda m: None)
     folder = check_folder(results_dir)
-    planned = plan(context, folder)
+    planned = plan(context, folder, options)
     if planned["problems"]:
         raise RunError("invalid_input", " ".join(planned["problems"]))
     path, mode = planned["path"], planned["mode"]
@@ -326,6 +405,14 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
             if c != cell_col and c in a.obs.columns:
                 a.obs[cell_col] = a.obs[c]
             a.obs[IMAGE_COLUMN] = a.obs[IMAGE_COLUMN].astype(str).astype("category")
+            # Scimap Pro 0.1.29's concatenate turns an integer obs column into
+            # float64 (booleans too) so a missing value fits, but passes the type where it
+            # wants a dtype and fails (_store/_views.py ConcatTable.obsValues).
+            # The same conversion, made here, until a release carries the fix
+            # (SCIMAP Pro branch fix/concat-int-obs); then this loop can go.
+            for column in a.obs.columns:
+                if a.obs[column].dtype.kind in "iub":
+                    a.obs[column] = a.obs[column].astype("float64")
             parts.append(a)
         # Scimap Pro joins and writes the file in one go (on disk, sparse
         # where the matrix is), keyed by project so cell names stay unique.
@@ -335,6 +422,13 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
                           outputDir=str(tmp), verbose=False, progress=False)
     record = _record(context, mode, path, infos, calls, cell_col, IMAGE_COLUMN, started,
                      dropped=dropped, sample=sample)
+    if any(c.get("function") == "io.readXenium" for c in calls) and len(calls) == 1:
+        # readXenium writes centroids in microns.
+        record["coordinates"] = "um"
+    reads = [(c, i) for c, i in zip(calls, infos) if c.get("function") == "io.readIntensityTable"]
+    if reads and len(reads) == len(calls):
+        record["x_logged"] = all(bool(c["kwargs"].get("log")) or ctx.values_of(i) == "logged"
+                                 for c, i in reads)
     metadata = (options or {}).get("metadata")
     if metadata and metadata.get("columns"):
         record.update(_add_metadata(str(tmp), metadata, IMAGE_COLUMN, say))
@@ -380,7 +474,10 @@ def _record(context, mode, path, infos, calls, cell_col, image_col, started, *, 
         "y_column": Y_COLUMN,
         "coordinates": "px",
         "pixel_size": pixel,
-        "log_transformed": any(i.get("log_transformed") for i in infos),
+        # What X holds, set by `prepare` from the reader calls: log1p values
+        # (Prepare logged them, or they were logged already) or not. None for
+        # a file read as it is; `_matrix_facts` then looks at the values.
+        "x_logged": None,
         "markers_dropped": list(dropped),
         "sample": int(sample) if sample else None,
         "sources": [{"project": i["project"], "type": i.get("type"), "file": i.get("file")} for i in infos],
@@ -490,7 +587,13 @@ def _matrix_facts(backed) -> dict:
 
             record = json.loads(record)
         if isinstance(record, dict):
-            logged = record.get("log_transformed")
+            logged = record.get("x_logged")
+            if logged is None:
+                # A record written before `x_logged`: its `log_transformed` was
+                # the viewer's switch, not what X holds; the reader call says.
+                reads = [c for c in record.get("calls") or () if c.get("function") == "io.readIntensityTable"]
+                if reads and all((c.get("kwargs") or {}).get("log") for c in reads):
+                    logged = True
     except Exception:  # noqa: BLE001
         logged = None
     if logged is None:

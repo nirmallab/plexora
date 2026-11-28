@@ -5,9 +5,9 @@ generated: true
 symbol: "plexora.api.project_info"
 signature: "project_info(name) -> dict"
 source:
-  end: 136
+  end: 150
   path: "plexora/api/records.py"
-  start: 79
+  start: 82
 ---
 
 {/* GENERATED from plexora.api.records.project_info. Edit the docstring or tools/docs/manifest.yaml, then run: python tools/docs/sync_docs.py generate */}
@@ -55,7 +55,14 @@ None without one); `log_transformed`; `subset` (the table's row filter,
 `{column, value}`, `{}` without one); `on_node` (the table is held by a
 data node); `pixel_size_effective` (µm per pixel as the scale bar uses
 it: the recorded calibration, else the image file's own, else None);
-`last_opened_at` (ISO time the viewer last opened it, or None).
+`last_opened_at` (ISO time the viewer last opened it, or None);
+`single_image` (someone answered "this table is one image" instead of
+naming an image column); `confirmed` (the requirement keys a person
+answered, sorted -- `"markers"`, `"role:cell_id"`, ...; a role whose
+key is missing was guessed when the table was read); `bundles` (the
+vendor runs or stores the project was imported from, `[\{format,
+root, label\}]` -- `format` `"xenium"`, `"visium"`, ...; `[]` for
+loose files).
 
 </Returns>
 

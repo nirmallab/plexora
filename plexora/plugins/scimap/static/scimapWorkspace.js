@@ -48,6 +48,10 @@ window.ScimapWorkspace = (function () {
             // columns opens it only on demand, as a sheet.
             this.inspectorOpen = store(INSPECTOR_KEY) !== "closed" && window.innerWidth >= 1180;
             this.search = "";
+            // Prepare's guided setup (scimapSetup.js): the whole page until the
+            // data is prepared, and again whenever it is opened.
+            this.setupOpen = false;
+            this.setupView = null;
             this.destroyed = false;
             this.onKey = (e) => this.key(e);
             this.onFloat = () => this.closeOwnFloating();
@@ -120,11 +124,24 @@ window.ScimapWorkspace = (function () {
                 this.renderError(err);
                 return;
             }
+            this.setupOpen = this.wantsSetup();
             this.renderShell();
             this.restoreReturn();
             this.schedulePoll();
             this.watchRecords();
             API.warm().catch(() => null);
+        }
+
+        // A notebook whose data was never prepared opens on the setup; one that
+        // found a working file already (or ran Prepare) opens as the notebook.
+        wantsSetup() {
+            const w = this.view.working || {};
+            const prepare = this.view.notebook.cells.find((c) => c.tool === "prepare");
+            if (!prepare) return false;
+            // A reload in the middle of the setup comes back to it.
+            let open = null;
+            try { open = window.sessionStorage.getItem("plexora.scimap.setup." + this.notebookId); } catch (err) { /* private mode */ }
+            return Boolean(open) || (!w.exists && prepare.state !== "done");
         }
 
         async loadView() {
@@ -170,10 +187,11 @@ window.ScimapWorkspace = (function () {
                 const meta = context.kind === "dataset"
                     ? context.projects.length + " projects" + (w.exists ? " · " + n(w.n_cells) + " cells" : "")
                     : (w.exists ? n(w.n_cells) + " cells · " + (w.images || []).length + ((w.images || []).length === 1 ? " image" : " images") : "Not prepared yet");
-                const chip = h("button.sm-chip-btn" + (context.kind === "dataset" ? "" : ".is-static"), {
+                const toSetup = o.notebook && !w.exists && !this.setupOpen && context.kind !== "dataset";
+                const chip = h("button.sm-chip-btn" + (context.kind === "dataset" || toSetup ? "" : ".is-static"), {
                     type: "button", "aria-haspopup": context.kind === "dataset" ? "menu" : null,
-                    title: context.kind === "dataset" ? "Projects in this dataset" : context.name,
-                    onclick: context.kind === "dataset" ? (e) => this.projectPicker(e.currentTarget) : null,
+                    title: context.kind === "dataset" ? "Projects in this dataset" : toSetup ? "Set up the data" : context.name,
+                    onclick: context.kind === "dataset" ? (e) => this.projectPicker(e.currentTarget) : toSetup ? () => this.openSetup() : null,
                 }, icon(context.kind === "dataset" ? "layers" : "image"),
                 h("span.sm-chip-name", null, context.name),
                 h("span.sm-kind.sm-kind-" + context.kind, null, context.kind === "dataset" ? "Dataset" : "Project"),
@@ -198,13 +216,13 @@ window.ScimapWorkspace = (function () {
                 icon("book"), h("span.sm-chip-name", null, this.view.notebook.title), icon("chevD", "sm")));
                 parts.push(h("span.sm-vrule"));
             }
-            if (o.actions && context) {
+            if (o.actions && context && !this.setupOpen) {
                 parts.push(button("Export", { icon: "download", onclick: () => this.exportDialog() }));
             }
             if (context && kind !== "none") {
                 parts.push(button("Image viewer", { kind: "primary", icon: "image", onclick: () => this.openViewer() }));
             }
-            if (o.notebook) {
+            if (o.notebook && !this.setupOpen) {
                 this.inspectorButton = iconButton("panelOpen", "Plot sidebar (])", () => this.toggleInspector(), "is-box");
                 this.inspectorButton.classList.add("sm-insp-toggle");
                 this.paintInspectorButton();
@@ -274,6 +292,9 @@ window.ScimapWorkspace = (function () {
                     button("Open dataset", { icon: "layers", onclick: (e) => this.pickPlace(e.currentTarget, "dataset") }),
                     button("Create dataset", { kind: "quiet", onclick: () => this.createDataset() })),
                 h("div.sm-card-rule"),
+                h("span.sm-section-label", null, "Start from a cell table"),
+                this.newTableDrop(),
+                h("div.sm-card-rule"),
                 h("span.sm-section-label", null, "Recent"),
                 recent);
             this.root.append(this.header("none"), h("div.sm-state-page", null, card));
@@ -299,6 +320,37 @@ window.ScimapWorkspace = (function () {
             } catch (err) {
                 recent.textContent = err.message;
             }
+        }
+
+        // A table dropped with nothing open becomes a project, and its new
+        // notebook opens on Prepare's setup.
+        newTableDrop() {
+            const open = async (paths, busy, splitBy) => {
+                const path = paths[0];
+                if (!path) return;
+                if (busy) busy(String(path).split(/[\\/]/).pop());
+                try {
+                    const answer = await API.newTable(path, splitBy);
+                    this.goNotebook(answer.notebook_id);
+                } catch (err) {
+                    if (busy) busy(null);
+                    if (err.code === "table_spans_images") {
+                        // One project per image: offered for each column that names one.
+                        const images = err.detail.images || {};
+                        this.menu(area.node, Object.keys(images).map((column) => ({
+                            label: "One project per image (" + images[column].length + ", by " + column + ")", icon: "layers",
+                            onSelect: () => open([path], busy, column),
+                        })).concat([{ sep: true }, { label: err.message, disabled: true }]));
+                        return;
+                    }
+                    this.toast(err.message);
+                }
+            };
+            const area = window.ScimapSetup.dropArea(this, open, async () => {
+                const path = await window.ScimapSetup.pickTable();
+                if (path) open([path]);
+            }, true);
+            return area.node;
         }
 
         renderLicence() {
@@ -328,6 +380,10 @@ window.ScimapWorkspace = (function () {
         // -- the notebook ------------------------------------------------------
 
         renderShell() {
+            if (this.setupOpen) {
+                this.renderSetup();
+                return;
+            }
             this.clear();
             const nb = this.view.notebook;
             this.root.append(this.header("project", { notebook: true, actions: true }));
@@ -360,6 +416,59 @@ window.ScimapWorkspace = (function () {
             if (this.inspectorOpen) {
                 window.ScimapViews.setPicking(true);
                 this.mountInspector();
+            }
+        }
+
+        // -- Prepare's guided setup (scimapSetup.js) ----------------------------
+
+        renderSetup(step) {
+            this.clear();
+            if (this.inspector) {
+                this.inspector.destroy();
+                this.inspector = null;
+                window.ScimapViews.setPicking(false);
+            }
+            this.inspectorButton = null;
+            this.sidebar = null;
+            this.column = null;
+            this.titleRow = null;
+            this.introNode = null;
+            this.afterNode = null;
+            this.emptyNode = null;
+            this.painted = false;
+            this.root.append(this.header("project", { notebook: true }));
+            const main = h("main.sm-setup", { "aria-label": "Prepare data" });
+            this.bodyNode = h("div.sm-body.is-setup", null, main);
+            this.root.append(this.bodyNode);
+            if (!this.setupView) this.setupView = new window.ScimapSetup.Setup(this);
+            this.setupView.mount(main, step).catch((err) => this.toast(err.message));
+        }
+
+        async openSetup(step) {
+            await this.flush();
+            this.closeFloating();
+            this.setupOpen = true;
+            if (this.setupView && step) this.setupView.state.step = null;
+            this.renderSetup(step);
+        }
+
+        closeSetup(options) {
+            const o = options || {};
+            if (this.setupView) this.setupView.unmount();
+            this.setupOpen = false;
+            this.stopTicker("setup");
+            window.ScimapSetup.remember(this.notebookId, null);
+            if (o.done && this.setupView) this.setupView.state.step = null;
+            this.renderShell();
+            if (this.bodyNode && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                this.bodyNode.classList.add("is-arriving");
+                requestAnimationFrame(() => requestAnimationFrame(() => this.bodyNode && this.bodyNode.classList.remove("is-arriving")));
+            }
+            if (o.done) {
+                const prepare = this.view.notebook.cells.find((c) => c.tool === "prepare");
+                if (prepare && !prepare.collapsed && this.view.notebook.cells.length === 1) {
+                    this.op({ op: "set_collapsed", id: prepare.id, collapsed: true });
+                }
             }
         }
 
@@ -455,6 +564,7 @@ window.ScimapWorkspace = (function () {
         }
 
         paintInspectorButton() {
+            if (!this.inspectorButton) return;
             if (!this.inspectorButton) return;
             this.inspectorButton.classList.toggle("is-on", Boolean(this.inspectorOpen));
             this.inspectorButton.setAttribute("aria-pressed", String(Boolean(this.inspectorOpen)));
@@ -583,6 +693,7 @@ window.ScimapWorkspace = (function () {
         }
 
         paintColumn() {
+            if (!this.column) return;
             const nb = this.view.notebook;
             const column = this.column;
             if (!this.titleRow) {
@@ -725,6 +836,10 @@ window.ScimapWorkspace = (function () {
         }
 
         rerender(cellId, animate) {
+            if (this.setupOpen) {
+                if (this.setupView) this.setupView.load().then(() => this.setupView.paint()).catch(() => null);
+                return;
+            }
             const local = this.local(cellId);
             local.version = (local.version || 0) + 1;
             if (animate) this.sliding.add(cellId);
@@ -808,6 +923,7 @@ window.ScimapWorkspace = (function () {
                 csvFor: (cell) => this.csvFor(cell),
                 openLicence: () => this.licenceDialog(),
                 startTrial: () => this.startTrial(),
+                openSetup: (step) => this.openSetup(step),
                 focusPrepare: () => {
                     const p = this.view.notebook.cells.find((c) => c.tool === "prepare");
                     if (p) this.focusCell(p.id, true);
@@ -963,6 +1079,13 @@ window.ScimapWorkspace = (function () {
         apply(view) {
             if (!view || this.destroyed) return;
             this.view = view;
+            if (this.setupOpen) {
+                const headerNode = this.root.querySelector(".sm-header");
+                if (headerNode) headerNode.replaceWith(this.header("project", { notebook: true }));
+                if (this.setupView) this.setupView.update();
+                this.schedulePoll();
+                return;
+            }
             if (!this.sidebar) return;
             this.paintSidebar();
             this.paintColumn();
@@ -1145,7 +1268,9 @@ window.ScimapWorkspace = (function () {
                             const fresh = await API.view(this.notebookId);
                             this.apply(fresh.view);
                             const prepare = this.view.notebook.cells.find((c) => c.tool === "prepare");
-                            if (prepare) {
+                            if (this.setupOpen && this.setupView) {
+                                this.setupView.refresh();
+                            } else if (prepare) {
                                 const local = this.local(prepare.id);
                                 local.data = null;
                                 // An edit open under a project's row is kept.
@@ -1754,6 +1879,10 @@ window.ScimapWorkspace = (function () {
         }
 
         key(e) {
+            if (this.setupOpen && this.setupView) {
+                this.setupView.key(e);
+                return;
+            }
             if (!this.view || !this.sidebar) return;
             // A popover's keys are its own (scimapUi.js: arrows, Space, Undo).
             if (e.target && e.target.closest && e.target.closest(".sm-ui-pop")) return;

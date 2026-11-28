@@ -3509,7 +3509,23 @@ A third-party pip package and a bundled one get exactly the same thing.
   records, read and edited without loading a datasource (which would load the
   image and table into this process): `list_projects`, `project_info` (roles,
   table facts, plus `subset`, `on_node`, `pixel_size_effective`,
-  `last_opened_at`), `update_project`, `list_datasets`, `create_dataset`,
+  `last_opened_at`, `single_image`, `confirmed` -- the sorted requirement
+  keys a person answered, so a role missing from it was guessed),
+  `update_project` (`single_image=True` answers "the table is one image" and
+  clears the image role), `preview_table(path, *, markers=None)` (a table
+  before it is a project: `type` csv/parquet/anndata/spatialdata, `columns`,
+  `markers`, `metadata`, `roles`, `values` raw/logged/scaled/unclear from
+  `plexora.agent.expression` on a 2000-row sample -- None for AnnData,
+  whose matrices are not sampled -- `cells`, `coordinates`, and `images`
+  `{column: values}` for an AnnData spanning several images),
+  `create_table_project(path, *, name=None, dataset=None, split_by=None)`
+  (wraps `datasets.import_sample(wait=True)`; a derived name steps aside --
+  "tonsil 2" -- a given one is refused when taken; returns `project_info`
+  plus `projects`; an AnnData of several images raises `TableSpansImages`, a
+  `ValueError` with `.column` and `.images`, and registers nothing unless
+  `split_by` names the column, which makes one project per image through
+  `configure_project(subset=...)` filed in a new dataset, because a project
+  is one image), `list_datasets`, `create_dataset`,
   `update_dataset` (`meta` merged key by key, `None` removes), `delete_dataset`,
   and `records_stamp()` — a sha1 over the mtimes/sizes of every root's
   `config.json` and `datasets.json`, reading no file, which a page polls to
@@ -8775,6 +8791,47 @@ spans projects and needs the width.
   its data. Plexora keeps only an index at `paths.scimap_root()/index.json`;
   older notebooks under `scimap_root()/<id>/` are still found. Not
   `plexora.api.store`, which is scoped to one datasource.
+- **Prepare is a full-page guided setup**, not a card, because choosing
+  columns and samples needs the width. `static/scimapSetup.js`
+  (`ScimapSetup.Setup`: a rail Data / Columns / Samples / Preprocess /
+  Review, the step, a footer and a running checklist; `dropArea`/`pickTable`)
+  and `static/scimapColumns.js` (the column board: role slots with `?`
+  explainers, Markers/Metadata boxes, click/Shift/Cmd selection, bulk drag
+  through `PlexoraPointerDrag`, a selection bar). `scimapPrepare.js`'s
+  `manager()` is now a one-line "Continue setup" card and exports
+  `samplesBlock`, `folderBlock`, `addProjectsPopover`. `scimapWorkspace.js`
+  holds setup mode (`setupOpen`, `renderSetup`, `openSetup(step)`,
+  `closeSetup`, `ctx.openSetup`); `wantsSetup` opens it when there is no
+  working file or a step is remembered in sessionStorage
+  `plexora.scimap.setup.<nb>`. Prepare's cog opens it on Review
+  (`scimapCells.openSettings`). Guide anchors: `setup.step:<id>`,
+  `setup.next`, `setup.run`, `setup.drop`, `setup.columns`. Server
+  (`server/data.py`): rows carry `suggested`, `confirmed`, `header_key`
+  (tables with one header are saved together), `values`, `log_default`,
+  `single_image`, `columns`, `supported`, and the payload `cap`;
+  `add_table(nb, path, split_by)`, `create_table_project(path, dataset,
+  split_by)` (`RunError` `table_spans_images` with `detail.images`);
+  `edit_project` takes `single_image` and `projects` (a grouped save).
+  Routes: `POST /api/notebooks/<id>/data/tables` and `POST /api/tables`
+  (`{path, split_by}`; the second makes the project(s) and a notebook).
+  `server/context.py`: `ANNDATA = ("anndata", "spatialdata")`,
+  `anndata_path(info)` (a SpatialData store hands `io.init`
+  `<store>/tables/<table>`), `values_of(info)` cached on the file's size,
+  time and markers. `server/working.py`: `io.init`'s result is
+  `.compute()`d when lazy (a zarr opens on disk whatever `streamData` says);
+  Prepare's `strip` and `drop_dna` become the reader's
+  `removeStringFromName` and `removeDna`. Tests:
+  `plexora/plugins/scimap/tests/test_prepare_setup.py`.
+- **Whether Prepare logs a table is judged from its values, never the
+  viewer's `log_transformed` switch** (`working.log_default`, from
+  `ctx.values_of`): the switch says the viewer applies log1p as it reads,
+  the opposite of the values being logged, and reading it was a bug. The
+  record keeps `x_logged` (what X holds; an older record falls back to its
+  reader calls), and `plan(options)` refuses a dataset mixing logged and raw
+  tables unless Preprocess sets log1p for all of them, because the two would
+  be joined into one matrix on different scales. `tools.py`'s Automatic
+  matrix is the `log` layer when present (`expression_layer`,
+  `_rank_layer`), and `_matrix_chip` names any layer a call names.
 - **Embedding and labels** (`server/embedding.py`): every cell of an
   embedding is drawn and lassoed, never a sample, so the data goes once as
   binary, never JSON -- `pack` frames `PXB1 | uint32 json len | json |
@@ -11821,6 +11878,11 @@ in **5.6 s**.
   has been compressed away. Both `get_channel_gmm` (image) and gating's
   `auto_gate` (feature table) do this, and the result is that the same data
   gates identically whether or not the user ticked log1p.
+- **`log_transformed` is the viewer's switch, not a fact about the values.**
+  Something that must know whether a table is already logged asks the values
+  (`api.preview_table`'s `values`, `plexora.agent.expression`), as SCIMAP's
+  Prepare now does (`working.log_default`); it used to read the switch and
+  so logged a table twice, or not at all.
 - **A GMM threshold is a density crossover, not the midpoint of two means**,
   and the fit needs three components rather than two. A marker's background is
   a broad distribution, near-symmetric once logged, so a two-component fit

@@ -135,6 +135,9 @@ sections:
           - plexora.api.list_projects
           - plexora.api.project_info
           - plexora.api.update_project
+          - plexora.api.preview_table
+          - plexora.api.create_table_project
+          - plexora.api.TableSpansImages
           - plexora.api.list_datasets
           - plexora.api.create_dataset
           - plexora.api.update_dataset

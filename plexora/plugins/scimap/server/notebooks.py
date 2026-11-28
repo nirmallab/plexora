@@ -472,13 +472,15 @@ def _effective_now(document, cell_id, tool_id, sample=None) -> dict:
     work = work_of(document)
     if tool_id == "prepare":
         folder = document.get("results_dir")
-        planned = working.plan(document["context"], folder)
+        params = cell.get("params") or {}
+        planned = working.plan(document["context"], folder, {"log": params.get("log")})
         if planned["problems"]:
             raise RunError("invalid_input", " ".join(planned["problems"]))
-        params = cell.get("params") or {}
         return {"key": "io.readIntensityTable", "kwargs": {}, "label": None, "inputs": {},
                 "results_dir": folder, "sample": sample,
                 "options": {"markers": params.get("markers") or None, "log": params.get("log"),
+                            "strip": str(params.get("strip") or "").strip() or None,
+                            "drop_dna": bool(params.get("drop_dna")),
                             "metadata": _sample_metadata(document)}}
     if not work.get("exists"):
         raise RunError("precondition_missing", "Prepare the data first.")

@@ -17,7 +17,7 @@ import threading
 from pathlib import Path
 
 from plexora.plugins.scimap.server import context as ctx
-from plexora.plugins.scimap.server import samples, store
+from plexora.plugins.scimap.server import licence, samples, store, working
 from plexora.plugins.scimap.server.adapter import RunError
 
 _counts: dict = {}
@@ -49,7 +49,7 @@ def cells_in(info) -> int | None:
                 if handle.read(1) != b"\n":
                     n += 1
             n -= 1  # the header
-        elif kind == "parquet" and not info.get("subset"):
+        elif kind in ("parquet", "xenium") and not info.get("subset"):
             import pyarrow.parquet as pq
 
             n = pq.ParquetFile(src).metadata.num_rows
@@ -61,6 +61,16 @@ def cells_in(info) -> int | None:
                 index = obs.attrs.get("_index", "_index")
                 index = index.decode() if isinstance(index, bytes) else index
                 n = int(obs[index].shape[0])
+        elif kind in ctx.ANNDATA and not info.get("subset"):
+            # An AnnData zarr, or a SpatialData store's table group.
+            import zarr
+
+            obs = zarr.open_group(ctx.anndata_path(info), mode="r")["obs"]
+            index = obs[obs.attrs.get("_index", "_index")]
+            # A newer writer stores strings as a group of arrays (values, mask).
+            while not hasattr(index, "shape"):
+                index = next(child for _, child in index.members())
+            n = int(index.shape[0])
     except Exception:  # noqa: BLE001 -- a count we cannot read is left blank
         n = None
     with _counts_lock:
@@ -120,8 +130,17 @@ def _row(name) -> dict:
     else:
         have = [words[r] for r in ("cell_id", "x", "y") if roles.get(r)]
         status = ", ".join(have) + (", image set" if info.get("image") else "")
+    columns = columns_of(info)
+    header = columns.get("columns") or []
+    confirmed = set(info.get("confirmed") or ())
+    # What the table's reading guessed and no one has confirmed: shown as
+    # "Suggested" until the Columns step saves it.
+    suggested = [r for r in ("cell_id", "x", "y", "image_id", "celltype")
+                 if roles.get(r) and f"role:{r}" not in confirmed]
+    if info["type"] in ctx.TABULAR and "markers" not in confirmed:
+        suggested.append("markers")
     return {"project": name, "has_table": True, "ok": not missing and info["supported"],
-            "type": info["type"], "kind": {"csv": "CSV", "parquet": "Parquet", "anndata": "AnnData",
+            "type": info["type"], "kind": {"csv": "CSV", "parquet": "Parquet", "anndata": "AnnData", "xenium": "Xenium run",
                                            "spatialdata": "SpatialData"}.get(info["type"], info["type"]),
             "file": info["file"], "src": info["src"], "cells": cells_in(info),
             "markers": len(info["markers"]), "marker_names": info["markers"],
@@ -129,7 +148,22 @@ def _row(name) -> dict:
             "status": status if info["supported"] else
             ("Table is on a data node" if info.get("on_node") else f"{info['type']} tables are not supported yet"),
             "pixel_size": info.get("pixel_size"), "image": info.get("image"), "mask": info.get("mask"),
-            "log_transformed": info.get("log_transformed")}
+            "log_transformed": info.get("log_transformed"),
+            "values": ctx.values_of(info), "log_default": working.log_default(info)
+            if info["type"] in ctx.TABULAR else None,
+            "confirmed": sorted(confirmed), "suggested": suggested,
+            "single_image": bool(info.get("single_image")),
+            "columns": header if info["type"] in ctx.TABULAR else [],
+            # Tables with the same header are sorted once, together.
+            "header_key": _header_key(header) if info["type"] in ctx.TABULAR and header else None,
+            "on_node": bool(info.get("on_node")), "supported": bool(info["supported"]),
+            "subset": dict(info.get("subset") or {})}
+
+
+def _header_key(header) -> str:
+    import hashlib
+
+    return hashlib.sha1("\0".join(header).encode("utf-8")).hexdigest()[:12]
 
 
 def sync(document) -> dict:
@@ -183,7 +217,11 @@ def view(notebook_id) -> dict:
     from plexora.plugins.scimap.server import notebooks
 
     work = notebooks.work_of(document)
-    images = work.get("images") if work.get("exists") else list(context["projects"])
+    # The working file's images, while it was made from these projects; once a
+    # project joins or leaves, the projects are what the next one will hold.
+    made_from = {s.get("project") for s in work.get("sources") or ()}
+    current = work.get("exists") and made_from == set(context["projects"])
+    images = work.get("images") if current else list(context["projects"])
     return {
         "context": context,
         "rows": rows,
@@ -197,10 +235,32 @@ def view(notebook_id) -> dict:
         "default_results_dir": ctx.default_results_dir(context),
         "memory": document.get("memory") or "auto",
         "problems": [f"Fix {r['project']}'s columns first" for r in rows if r.get("has_table") and r["missing"]]
-                    + [f"{r['project']} has no cell table" for r in rows if not r.get("has_table")],
+                    + [f"{r['project']} has no cell table" for r in rows if not r.get("has_table")]
+                    + _log_problem(document, rows),
         "cells": sum(r.get("cells") or 0 for r in rows),
+        "cap": _cap(),
         "stamp": api.records_stamp(),
     }
+
+
+def _log_problem(document, rows) -> list:
+    """Tables whose values look logged beside raw ones, with no log1p choice
+    made for all of them (`working.plan` refuses the same case)."""
+    prepare = next((c for c in document.get("cells") or [] if c["tool"] == "prepare"), None)
+    if (prepare and (prepare.get("params") or {}).get("log") is not None) or len(rows) < 2:
+        return []
+    defaults = {r.get("log_default") for r in rows if r.get("has_table") and r.get("log_default") is not None}
+    if len(defaults) > 1:
+        return ["Some tables hold logged values and others raw ones: choose log1p on or off for all of them"]
+    return []
+
+
+def _cap():
+    try:
+        value = licence.max_cells()
+        return int(value) if value else None
+    except Exception:  # noqa: BLE001 -- no cap known is no notice
+        return None
 
 
 def project_columns(name) -> dict:
@@ -300,13 +360,16 @@ def _set_context(notebook_id, made):
 
 
 def edit_project(notebook_id, name, edits) -> dict:
-    """Save the edit form to the project itself."""
+    """Save the Columns step to the project itself -- and to every project
+    named in `edits["projects"]` (tables with the same columns, sorted once)."""
     from plexora import api
 
     document = store.load(notebook_id)
-    if name not in document["context"]["projects"]:
-        raise RunError("invalid_input", f"{name} is not part of this notebook's data.")
     edits = edits or {}
+    names = list(dict.fromkeys([name] + [n for n in edits.get("projects") or [] if n]))
+    for each in names:
+        if each not in document["context"]["projects"]:
+            raise RunError("invalid_input", f"{each} is not part of this notebook's data.")
     roles = edits.get("roles")
     if roles is not None:
         roles = {k: (v or None) for k, v in roles.items()
@@ -325,17 +388,82 @@ def edit_project(notebook_id, name, edits) -> dict:
     if table:
         if not Path(os.path.expanduser(str(table))).is_file():
             raise RunError("invalid_input", "That table file does not exist.")
-    try:
-        api.update_project(name, roles=roles, markers=edits.get("markers"),
-                           metadata=edits.get("metadata"), pixel_size=pixel,
-                           table_src=str(Path(os.path.expanduser(table))) if table else None)
-    except (KeyError, ValueError) as exc:
-        raise RunError("invalid_input", str(exc.args[0] if exc.args else exc)) from exc
+    if table and len(names) > 1:
+        raise RunError("invalid_input", "Replace one project's table at a time.")
+    single = bool(edits.get("single_image")) and not (roles or {}).get("image_id")
+    for each in names:
+        try:
+            api.update_project(each, roles=roles, markers=edits.get("markers"),
+                               metadata=edits.get("metadata"), pixel_size=pixel,
+                               table_src=str(Path(os.path.expanduser(table))) if table else None,
+                               single_image=single or None)
+        except (KeyError, ValueError) as exc:
+            raise RunError("invalid_input", f"{each}: " + str(exc.args[0] if exc.args else exc)) from exc
     import time
+
+    edited = names[0] if len(names) == 1 else f"{len(names)} projects"
 
     def change(doc):
         for cell in doc["cells"]:
             if cell["tool"] == "prepare" and (cell.get("run") or {}).get("status") == "done":
-                cell["stale"] = {"reason": f"{name}'s data was edited.", "at": time.time()}
+                cell["stale"] = {"reason": f"{edited}'s data was edited.", "at": time.time()}
     store.mutate(notebook_id, change)
     return view(notebook_id)
+
+
+# -- a new table ------------------------------------------------------------
+
+
+def _table_path(path) -> str:
+    path = str(path or "").strip()
+    if not path:
+        raise RunError("invalid_input", "Choose a cell table.")
+    resolved = Path(os.path.expanduser(path))
+    if not resolved.exists():
+        raise RunError("invalid_input", f"There is no file at {path}.")
+    suffix = resolved.suffix.lower()
+    if suffix not in (".csv", ".tsv", ".txt", ".parquet", ".pq", ".h5ad") and not (
+            suffix == ".zarr" and resolved.is_dir()):
+        raise RunError("invalid_input", "A cell table is a CSV, TSV, Parquet or .h5ad file. "
+                                        "Use More ways to import for images, masks and vendor runs.")
+    return str(resolved)
+
+
+def create_table_project(path, dataset=None, split_by=None) -> dict:
+    """A cell table registered as a Plexora project of its own (no image):
+    what dropping a table on the page does. Returns `project_info` plus
+    `projects`. A table of several images is refused with what the page needs
+    to offer one project per image (`table_spans_images`, `detail.images`)."""
+    from plexora import api
+
+    try:
+        return api.create_table_project(_table_path(path), dataset=dataset, split_by=split_by or None)
+    except api.TableSpansImages as exc:
+        raise RunError("table_spans_images", str(exc),
+                       {"path": str(path), "column": exc.column, "images": exc.images}) from exc
+    except (FileNotFoundError, ValueError) as exc:
+        raise RunError("invalid_input", str(exc)) from exc
+
+
+def add_table(notebook_id, path, split_by=None) -> dict:
+    """Register a table as a project (or one per image) and add it to the
+    notebook's data: to its dataset, or with the notebook's project into a new
+    dataset."""
+    document = sync(store.load(notebook_id))
+    context = document["context"]
+    dataset = context["id"] if context["kind"] == "dataset" else None
+    made = create_table_project(path, dataset=dataset, split_by=split_by)
+    names = made.get("projects") or [made["name"]]
+    if dataset:
+        _set_context(notebook_id, ctx.resolve("dataset", dataset))
+        out = view(notebook_id)
+    else:
+        from plexora import api
+
+        # A split table made a dataset of its own; its projects now join the
+        # notebook's, and the emptied dataset goes.
+        left = next((d["id"] for d in api.list_datasets() if names[0] in d.get("projects", ())), None)
+        out = add_projects(notebook_id, names)
+        if left and not next((d for d in api.list_datasets() if d["id"] == left), {}).get("projects", ["kept"]):
+            api.delete_dataset(left)
+    return {**out, "added": made["name"], "added_all": names}
