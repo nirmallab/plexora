@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261128_regions1"
+VERSION = "20261128_merge_quality_regions"
 
 
 def _blueprint():

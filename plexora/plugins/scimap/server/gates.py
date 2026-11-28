@@ -18,6 +18,7 @@ store, the questions the page asks before a run:
 from __future__ import annotations
 
 import hashlib
+import json
 
 
 def _projects(document) -> list:
@@ -73,6 +74,33 @@ def sources(document, work) -> dict:
                          "(some with the log switch on); gate them on one scale first.")
     out["logged"] = bool(flags.pop()) if flags else False
     return out
+
+
+def qc_images(document, work) -> tuple:
+    """`({image: project}, revision)`: the images of the working file whose
+    project has an active QC result in Plexora (the ones
+    `hl.syncFromViewer(what="qc")` has something to bring back for), and one
+    revision of those results, so a rerun after the QC changed is not answered
+    from a kept version. Read from the QC plugin's store only."""
+    try:
+        from plexora.plugins.qc.server import results
+    except ImportError:
+        return {}, None
+    projects = _projects(document)
+    out, prints = {}, []
+    for image in [str(i) for i in (work or {}).get("images") or []]:
+        project = image if image in projects else (projects[0] if len(projects) == 1 else None)
+        if project is None:
+            continue
+        try:
+            active = results.active(results.load(project))
+        except Exception:  # noqa: BLE001 -- unreadable QC is no QC to bring back
+            continue
+        if active is not None:
+            out[image] = project
+            prints.append(f"{image}:{json.dumps(active, sort_keys=True, default=str)}")
+    revision = hashlib.sha1("\n".join(prints).encode()).hexdigest()[:16] if prints else None
+    return out, revision
 
 
 def missing(source_of, markers) -> list:

@@ -97,6 +97,11 @@ NEEDS = {
     "regions": (("hl.syncFromViewer", "regionOptions"),
                 "Regions from the viewer needs Scimap Pro 0.1.31 or newer (hl.syncFromViewer with regionOptions)."),
     "subset": (("tl.subset", None), "Subset needs Scimap Pro 0.1.31 or newer (tl.subset)."),
+    # Check quality folds Plexora's image QC and the size and nuclear-stain
+    # cut-offs into its one column of reasons (`tl.labelCells(where=)`).
+    "quality_checks": (("tl.labelCells", "where"),
+                       "Image QC and the size and nuclear-stain checks need a newer Scimap Pro "
+                       "(tl.labelCells with where)."),
     # What the data is, which analyses fit it and the standard workflow for it
     # (`sm.ai.facts`, `sm.ai.roadmap`, `sm.ai.recipe`): what the notebook lists
     # and the defaults of the counts steps.

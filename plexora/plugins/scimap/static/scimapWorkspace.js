@@ -812,7 +812,7 @@ window.ScimapWorkspace = (function () {
                 h("div", null, h("h2", null, "Start an analysis"),
                     h("p", null, "Pick a tool on the left. Each one adds a step you can set up and run. Nothing runs until you press Run, and every step keeps its settings so you can rerun or export it.")),
                 h("div.sm-suggest", null,
-                    card("quality", "shield", "Check quality", "Flag cells whose position looks wrong before anything else."),
+                    card("quality", "shield", "Check quality", "Flag artifact regions, misplaced cells and debris before anything else."),
                     card("celltypes", "tag", "Name cell types", "From your gates and a few rules, such as CD3+ is a T cell."),
                     card("cluster", "cluster", "Cluster cells", "Group cells by marker expression, then name the groups.")),
                 window.ScimapGuide ? window.ScimapGuide.offerRow(this) : null,

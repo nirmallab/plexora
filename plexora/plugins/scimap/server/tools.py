@@ -270,14 +270,26 @@ TOOLS = {
     },
     "quality": {
         "name": "Check quality", "icon": "shield", "call": "sp.filterSpatialOutliers", "produces": "flags",
-        "summary": "Flags cells whose position looks wrong, such as isolated specks and crowded pile-ups. Nothing is deleted.",
+        "summary": "Flags cells in regions Plexora's image QC left out, cells whose position looks wrong "
+                   "(isolated specks, crowded pile-ups), and cells of odd size or with a faint nuclear stain. "
+                   "Nothing is deleted.",
         "fields": [_f("radius", "Radius", "number", 30, min=1, max=1000, step=1, unit="px",
                       help="How far around each cell its neighbors are counted."),
                    _f("strict", "Strictness", "segmented", "standard",
                       choices=[["lenient", "Lenient"], ["standard", "Standard"], ["strict", "Strict"]],
-                      help="How far from the image's usual crowding a cell must be to be flagged."),
+                      help="How far from the image's usual crowding a cell must be to be flagged, and how "
+                           "much of the size and nuclear-stain extremes is flagged."),
+                   _f("image_qc", "Plexora image QC", "toggle", True,
+                      help="Flag the cells Plexora's image QC excluded: artifact regions, blur, lost tissue. "
+                           "Images with no QC in the viewer are skipped."),
+                   _f("cells", "Size and nuclear stain", "toggle", True,
+                      help="Flag the smallest and largest cells and those with the faintest nuclear stain."),
                    _f("edge", "Flag edge cells", "toggle", False, group="advanced",
                       help="Also flag cells on the outer edge of the tissue."),
+                   _f("nuclear", "Nuclear stain", "column", None, role="nuclear", optional=True,
+                      group="advanced",
+                      help="The channel whose faintest cells are flagged. Automatic finds a DNA, DAPI or "
+                           "Hoechst channel by its name."),
                    _f("label", "Result name", "label", None)],
     },
 }
@@ -289,6 +301,98 @@ ROLE_WORDS = {"clusters": "clusters", "neighborhoods": "neighborhoods", "labels"
 
 #: Strictness, as `filterSpatialOutliers`' `nDeviations`.
 STRICTNESS = {"lenient": 7.0, "standard": 5.0, "strict": 3.0}
+#: Strictness, as the percent of cells at each extreme of size and nuclear
+#: stain that `pp.filterCells` flags.
+TAILS = {"lenient": 0.5, "standard": 1.0, "strict": 2.0}
+#: Check quality's reasons besides `filterSpatialOutliers`' own, in the order
+#: they are folded into its column (Plexora's image QC wins over a position
+#: reason; size and stain only name cells nothing else flagged).
+QUALITY_REASONS = {"image": "image QC", "size": "size", "dna": "faint nucleus"}
+_AREA = re.compile(r"^(area|cell_?area)$", re.I)
+_NUCLEAR = re.compile(r"^(dna|dapi|hoechst)", re.I)
+
+
+def area_column(work):
+    """The working file's per-cell area column (`Area`, `cell_area`), or None."""
+    numbers = [c["name"] for c in (work or {}).get("columns") or [] if c.get("kind") == "number"]
+    return next((n for n in numbers if _AREA.match(n)), None)
+
+
+def nuclear_choices(work) -> list:
+    """The markers the Nuclear stain field offers, DNA-like names first; none on counts data."""
+    if _rna(work):
+        return []
+    markers = [str(m) for m in (work or {}).get("markers") or []]
+    return [m for m in markers if _NUCLEAR.match(m)] + [m for m in markers if not _NUCLEAR.match(m)]
+
+
+def nuclear_marker(chosen, work):
+    """The nuclear-stain channel: the one chosen, else the first marker named
+    DNA, DAPI or Hoechst. None on counts data, which has no stain."""
+    if _rna(work):
+        return None
+    markers = [str(m) for m in (work or {}).get("markers") or []]
+    if chosen and str(chosen) in markers:
+        return str(chosen)
+    return next((m for m in markers if _NUCLEAR.match(m)), None)
+
+
+def _quality_checks(p, work, document, label, image):
+    """Check quality's other checks: `(before, after, checks)`.
+
+    Before the spatial QC: Plexora's image QC brought back per project
+    (`hl.syncFromViewer`, into `<label>_image`), and size and nuclear-stain
+    cut-offs (`pp.filterCells`, into `<label>_size` and `<label>_dna`). After
+    `filterSpatialOutliers` has written its reasons: each check's failures
+    folded into that column (`tl.labelCells(where=)`), only where nothing
+    earlier named a reason. A Scimap Pro without `where` runs the spatial
+    check alone, as before."""
+    from plexora.plugins.scimap.server import install
+
+    before, after, checks = [], [], {}
+    if not install.supports("quality_checks"):
+        checks["missing"] = install.why_not("quality_checks")
+        return before, after, checks
+    tail = TAILS.get(p.get("strict"), 1.0)
+
+    def fold(where, reason):
+        after.append({"key": "tl.labelCells", "label": None, "writes": [f"obs:{label}"],
+                      "kwargs": {"where": where, "value": reason, "label": label, "overwrite": True}})
+
+    if p.get("image_qc", True):
+        from plexora.plugins.scimap.server import gates as _gates
+
+        source, checks["qc_revision"] = _gates.qc_images(document, work)
+        column = f"{label}_image"
+        for img, project in source.items():
+            before.append({"key": "hl.syncFromViewer", "label": None,
+                           "writes": [f"obs:{column}", f"obs:{column}_reason"],
+                           "kwargs": {"what": ["qc"], "viewer": "plexora", "project": project,
+                                      "subset": [img], "imageId": image, "qcLabel": column,
+                                      "recompute": True, "peer": "inprocess"}})
+        if source:
+            # Over any position reason. Only the images QC came back for: a
+            # column kept from an earlier run says nothing of an image whose
+            # QC was since cleared.
+            fold({column: False, image: sorted(source)}, QUALITY_REASONS["image"])
+        checks["image"] = sorted(source)
+    if p.get("cells", True):
+        area = area_column(work)
+        dna = nuclear_marker(p.get("nuclear"), work)
+        if area:
+            before.append({"key": "pp.filterCells", "label": f"{label}_size",
+                           "writes": [f"obs:{label}_size"],
+                           "kwargs": {"ranges": {area: {"minPercentile": tail, "maxPercentile": 100 - tail}},
+                                      "label": f"{label}_size", "recompute": True}})
+            fold({f"{label}_size": "fail", label: "keep"}, QUALITY_REASONS["size"])
+        if dna:
+            before.append({"key": "pp.filterCells", "label": f"{label}_dna",
+                           "writes": [f"obs:{label}_dna"],
+                           "kwargs": {"markers": {dna: {"minPercentile": tail}},
+                                      "label": f"{label}_dna", "recompute": True}})
+            fold({f"{label}_dna": "fail", label: "keep"}, QUALITY_REASONS["dna"])
+        checks.update(size=area, dna=dna, tail=tail)
+    return before, after, checks
 
 
 def migrate(document) -> dict:
@@ -374,9 +478,10 @@ def column_roles(document, work) -> dict:
                     roles[name] = "flags"
             if column in present:
                 roles[column] = "flags"
-            # What the measuring call before it wrote (`<label>_qc_isEdge`).
+            # What the calls before it wrote: the measures (`<label>_qc_isEdge`)
+            # and each other check's verdict (`<label>_image`, `<label>_size`).
             for name in present:
-                if column and name.startswith(f"{column}_qc_"):
+                if column and name.startswith(f"{column}_"):
                     roles[name] = "flags"
     return roles
 
@@ -433,6 +538,8 @@ def too_few_samples(document, columns) -> str:
 
 
 def columns_for(role, roles, work=None) -> list:
+    if role == "nuclear":
+        return nuclear_choices(work)
     if role == "labels":
         # Regions group cells too: offered after the cell labels, never chosen
         # by default (`default_choice`).
@@ -679,6 +786,10 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     inputs = {"source": source} if source else {}
     kwargs = {}
     before = []
+    # Calls made after the step's own, on what it wrote (Check quality folds
+    # its other checks into the reasons `filterSpatialOutliers` wrote).
+    after = []
+    quality = None
     gates_revision = None
     call = tool.get("call")
     if tool_id == "cluster":
@@ -760,13 +871,15 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             kwargs["reference"] = reference
         inputs["by"] = by
     elif tool_id == "quality":
+        before, after, checks = _quality_checks(p, work, document, label, image)
         qc = f"{label}_qc"
-        before = [{"key": "sp.spatialQcMetrics", "label": qc,
-                   "kwargs": {"radius": float(p.get("radius", 30)), "graphMethod": "radius",
-                              "label": qc, "imageId": image, **xy}}]
+        before.append({"key": "sp.spatialQcMetrics", "label": qc,
+                       "kwargs": {"radius": float(p.get("radius", 30)), "graphMethod": "radius",
+                                  "label": qc, "imageId": image, **xy}})
         kwargs = {"metrics": qc, "nDeviations": STRICTNESS.get(p.get("strict"), 5.0),
                   "dropEdge": bool(p.get("edge")), "removeCells": False, "label": label,
                   "imageId": image}
+        quality = checks
     elif tool_id in ("region_enrichment", "region_expression"):
         found = columns_for("regions", roles, work)
         roi = p.get("roi") if p.get("roi") in found else (_latest(found, document) if found else None)
@@ -860,6 +973,10 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     if call and extra.get(call):
         kwargs.update(extra[call])
     return {"key": call, "kwargs": kwargs, "label": label, "inputs": inputs, "before": before,
+            **({"after": after} if after else {}),
+            # What Check quality's other checks found to read (and the QC
+            # revision, which makes a rerun after the QC changed a new run).
+            **({"checks": quality} if quality is not None else {}),
             **({"gates": gates_revision} if gates_revision else {}),
             "extra": extra.get(call) or {} if call else {},
             "advanced": {k: v for k, v in extra.items() if k != call},
@@ -1074,6 +1191,13 @@ def chips(tool_id, eff, work) -> list:
     elif tool_id == "quality":
         word = {7.0: "Lenient", 5.0: "Standard", 3.0: "Strict"}.get(float(k.get("nDeviations", 5.0)), "Custom")
         out += [word, "Edge cells flagged" if k.get("dropEdge") else "Edge cells kept"]
+        checks = eff.get("checks") or {}
+        if checks.get("image"):
+            n = len(checks["image"])
+            out.append(f"Image QC of {n} image" + ("" if n == 1 else "s"))
+        measured = [w for w in ("size" if checks.get("size") else None, checks.get("dna")) if w]
+        if measured:
+            out.append(f"Extreme {checks.get('tail', 1.0):g}% of " + " and ".join(measured))
     for name, value in (eff.get("extra") or {}).items():
         out.append(f"{name} = {value!r}")
     return out
