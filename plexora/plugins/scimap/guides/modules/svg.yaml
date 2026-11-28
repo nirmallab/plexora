@@ -3,6 +3,14 @@ tool: svg
 title: Spatially variable {features}
 summary: Rank the {features} whose expression is patterned in the tissue, each {sample} on its own.
 done_when: {cell: {tool: svg, is: result}}
+intro:
+  what: >-
+    Ranks the {features} whose expression forms a pattern in the tissue, each {sample} on its own.
+  why: >-
+    A {feature} that varies by place, not at random, often marks a structure or a region of the
+    tissue.
+  how: >-
+    Keep the suggested settings and press Run, then look at the top {features} on the tissue map.
 steps:
   - id: add
     title: Which {features} are patterned in space?

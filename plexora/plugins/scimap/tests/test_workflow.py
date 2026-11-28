@@ -125,3 +125,32 @@ def test_check_add_refuses_with_workflow_locked(monkeypatch):
         workflow.check_add(doc, "composition")
     assert caught.value.code == "workflow_locked" and caught.value.detail["stage"] == "composition"
     workflow.check_add(doc, "quality")
+
+
+def test_each_stage_carries_its_intro_in_the_data_words():
+    doc = _doc()
+    listed = workflow.stages(doc, WORK, _bits(doc))
+    quality = next(s for s in listed if s["id"] == "quality")
+    assert set(quality["intro"]) == {"what", "why", "how"}
+    assert "{" not in quality["intro"]["what"] and "cells" in quality["intro"]["what"]
+    identity = next(s for s in listed if s["id"] == "identity")
+    assert all(o["intro"] and o["intro"]["how"] for o in identity["choose"]["options"])
+
+
+def test_a_module_intro_must_say_what_why_and_how():
+    from plexora.plugins.scimap.server import guide
+
+    module = {"id": "m", "title": "M", "intro": {"what": "x", "why": "y"},
+              "steps": [{"id": "a", "title": "A", "text": {"how": "z"}}]}
+    assert any("intro" in e for e in guide._check_module(module, "m"))
+    module["intro"]["how"] = "z"
+    assert not guide._check_module(module, "m")
+
+
+def test_a_stage_waiting_on_an_unfinished_step_is_locked_not_blocked():
+    doc = _doc()
+    off = {"enabled": False, "reason": "Requires cell labels", "link": "cluster"}
+    bits = _bits(doc, expression=off, composition=off, distance=off)
+    status = _status(doc, bits)
+    assert status["expression"] != "blocked" and status["composition"] == "locked"
+    assert workflow.view(doc, WORK, bits)["progress"]["done"] == 1

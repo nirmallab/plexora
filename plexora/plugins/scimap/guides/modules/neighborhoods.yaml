@@ -3,6 +3,16 @@ tool: neighborhoods
 title: Recurring neighborhoods
 summary: Find the mixtures of {unit} kinds that recur around {units}, and check them against the tissue.
 done_when: {column: {role: neighborhoods}}
+intro:
+  what: >-
+    Finds mixtures of {unit} kinds that recur around {units}, such as a tumor edge or an immune
+    cluster.
+  why: >-
+    Neighborhoods describe the tissue's structure in a few groups you can compare between
+    {sample}s.
+  how: >-
+    Choose the labels and the number of neighborhoods, press Run, then check each neighborhood on
+    the tissue map.
 steps:
   - id: add
     title: Which mixtures of kinds recur?

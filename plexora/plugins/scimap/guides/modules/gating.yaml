@@ -3,6 +3,16 @@ tool: gating
 title: Gate in the image viewer
 summary: Set each {feature}'s gate on the tissue, where you can see which cells are stained.
 done_when: {gates: {min: 1}}
+intro:
+  what: >-
+    Opens the image viewer, where you set each {feature}'s gate while looking at the stained
+    {units}.
+  why: >-
+    Seeing the tissue makes it easier to tell real staining from background. The gates you save
+    there come back to this notebook.
+  how: >-
+    Open the viewer, set a gate for each {feature} you need, then come back here to name the cell
+    types.
 steps:
   - id: open
     title: Gate where you can see the stain

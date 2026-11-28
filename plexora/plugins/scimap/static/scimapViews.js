@@ -65,6 +65,14 @@ window.ScimapViews = (function () {
         ((figs && figs.figures) || []).forEach((f) => {
             const k = viewKey(cell.id, run.run_id, f.view, f.opts || {});
             if (!drawn.has(k) && !f.needs_compute) drawn.set(k, Promise.resolve(f));
+            // A tissue plot drawn with no image named shows the first image:
+            // the same figure as the one the image picker names first.
+            const view = (catalogue.views || []).find((v) => v.id === f.view);
+            const first = ((catalogue.controls || {}).image || {}).choices;
+            if (view && (view.controls || []).includes("image") && !(f.opts || {}).image && first && first.length && !f.needs_compute) {
+                const named = viewKey(cell.id, run.run_id, f.view, Object.assign({}, f.opts || {}, { image: first[0] }));
+                if (!drawn.has(named)) drawn.set(named, Promise.resolve(f));
+            }
         });
         Object.assign(s, { cell, run, ctx, hooks: hooks || {}, catalogue });
         return s;
@@ -80,10 +88,40 @@ window.ScimapViews = (function () {
 
     function control(s, key) { return (s.catalogue.controls || {})[key] || null; }
 
+    // The notebook's one current image (scimapImagePick.js) stands in for a
+    // view's own `image` setting: every tissue plot shows the same image, and
+    // changing it in one changes it in all.
+    function drawOpts(s, p) {
+        const pick = window.ScimapImagePick;
+        const view = viewOf(s, p.view);
+        if (!pick || !(view.controls || []).includes("image")) return p.opts;
+        const c = control(s, "image");
+        const image = pick.get();
+        if (!image || !c || !(c.choices || []).includes(image)) return p.opts;
+        return Object.assign({}, p.opts, { image });
+    }
+
+    let watchingImage = false;
+
+    function watchImage() {
+        if (watchingImage || !window.ScimapImagePick) return;
+        watchingImage = true;
+        window.ScimapImagePick.watch(() => {
+            for (const [k, reg] of Array.from(blocks.entries())) {
+                const [cellId, panelId] = k.split("/");
+                const s = step(cellId);
+                const p = panelOf(s, panelId);
+                if (!s || !p || !reg.block.isConnected) continue;
+                if ((viewOf(s, p.view).controls || []).includes("image")) paint(s, p, reg);
+            }
+            notify();
+        });
+    }
+
     // What a "one" control shows when it is not set: what the server draws.
     function effective(s, p, key) {
         const c = control(s, key);
-        const value = p.opts[key];
+        const value = key === "image" ? drawOpts(s, p).image : p.opts[key];
         if (value !== undefined && value !== null && value !== "") return value;
         const view = viewOf(s, p.view);
         if (view.defaults && view.defaults[key] !== undefined) return view.defaults[key];
@@ -147,6 +185,11 @@ window.ScimapViews = (function () {
     function setOpt(cellId, panelId, key, value) {
         const p = panelOf(step(cellId), panelId);
         if (!p) return;
+        if (key === "image" && window.ScimapImagePick) {
+            // One image for the whole notebook: every tissue plot follows.
+            window.ScimapImagePick.set(value);
+            return;
+        }
         const opts = Object.assign({}, p.opts);
         if (value === null || value === undefined || (Array.isArray(value) && !value.length)) delete opts[key];
         else opts[key] = value;
@@ -332,9 +375,10 @@ window.ScimapViews = (function () {
     // -- drawing -----------------------------------------------------------
 
     function fetchEntry(s, p, compute) {
-        const k = viewKey(s.cell.id, s.run.run_id, p.view, p.opts);
+        const opts = drawOpts(s, p);
+        const k = viewKey(s.cell.id, s.run.run_id, p.view, opts);
         if (!drawn.has(k) || compute) {
-            const promise = s.ctx.drawView(s.cell.id, p.view, p.opts, compute);
+            const promise = s.ctx.drawView(s.cell.id, p.view, opts, compute);
             drawn.set(k, promise);
             promise.then((entry) => { if (entry && (entry.needs_compute || entry.error)) drawn.delete(k); })
                 .catch(() => drawn.delete(k));
@@ -344,6 +388,7 @@ window.ScimapViews = (function () {
 
     // Every panel of one step, in a row that wraps; a panel's menu adds one.
     function grid(cell, ctx, run, figs, hooks) {
+        watchImage();
         const s = seed(cell, run, ctx, figs, hooks);
         s.grid = h("div.sm-figures.sm-views");
         s.row = h("div.sm-views-row", null, s.grid);
@@ -356,6 +401,11 @@ window.ScimapViews = (function () {
         if (!s || !s.grid) return;
         for (const k of Array.from(blocks.keys())) if (k.indexOf(cellId + "/") === 0) blocks.delete(k);
         s.grid.textContent = "";
+        // Two plots that each fit half the row sit side by side from 720 px
+        // and stack below it (the container query in scimap.css): a quality
+        // step's bars beside its map, not one under the other.
+        s.grid.classList.toggle("is-pair", s.panels.length === 2 &&
+            !s.panels.some((p) => WIDE.has(p.view) || viewOf(s, p.view).kind === "embedding"));
         s.panels.forEach((p) => s.grid.append(panelBlock(s, p)));
         markSelected();
     }
@@ -368,11 +418,13 @@ window.ScimapViews = (function () {
         const caption = h("figcaption.sm-view-title");
         const chipsHost = h("div.sm-view-chips");
         const toolsHost = h("span.sm-view-tools");
-        const bar = h("div.sm-view-bar", null, caption, chipsHost, toolsHost);
+        // A tissue plot's image picker, at the bar's left (scimapImagePick.js).
+        const pickHost = h("span.sm-view-pick", { hidden: true });
+        const bar = h("div.sm-view-bar", null, pickHost, caption, chipsHost, toolsHost);
         const host = h("div.sm-figure-plot");
         block.append(bar, host);
         block.addEventListener("pointerdown", () => select(s.cell.id, p.id));
-        const reg = { block, bar, caption, chipsHost, toolsHost, host, token: 0 };
+        const reg = { block, bar, caption, chipsHost, toolsHost, pickHost, host, token: 0 };
         blocks.set(s.cell.id + "/" + p.id, reg);
         paint(s, p, reg);
         return block;
@@ -422,6 +474,12 @@ window.ScimapViews = (function () {
         reg.toolsHost.textContent = "";
         reg.bar.hidden = view.kind === "embedding";
         if (view.kind === "embedding") return;
+        reg.pickHost.textContent = "";
+        const imageControl = (view.controls || []).includes("image") && control(s, "image");
+        const picker = imageControl && window.ScimapImagePick
+            ? window.ScimapImagePick.control({ choices: imageControl.choices }) : null;
+        if (picker) reg.pickHost.append(picker);
+        reg.pickHost.hidden = !picker;
         reg.chipsHost.append(...chips(s, p));
         reg.chipsHost.hidden = !reg.chipsHost.childNodes.length;
         reg.toolsHost.append(...tools(s, p, reg));
@@ -538,7 +596,7 @@ window.ScimapViews = (function () {
             return;
         }
         caption(reg, entry.title, entry.note || "");
-        const k = viewKey(s.cell.id, s.run.run_id, p.view, p.opts);
+        const k = viewKey(s.cell.id, s.run.run_id, p.view, drawOpts(s, p));
         host.textContent = "";
         window.ScimapFigures.mount(host, entry, k).then((div) => {
             div.__smPanel = { cellId: s.cell.id, panelId: p.id };

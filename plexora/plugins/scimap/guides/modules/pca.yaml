@@ -3,6 +3,14 @@ tool: pca
 title: PCA & neighbours
 summary: Reduce the {features} to their main axes of variation and link each {unit} to those most like it.
 done_when: {cell: {tool: pca, is: result}}
+intro:
+  what: >-
+    Reduces the {features} to their main patterns and links each {unit} to the {units} most like
+    it.
+  why: >-
+    Clustering and UMAP both read these links, so this step comes before them.
+  how: >-
+    Keep the suggested settings and press Run.
 steps:
   - id: add
     title: Which {units} are alike?

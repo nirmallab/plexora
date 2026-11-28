@@ -140,8 +140,10 @@ def count(document, work, where) -> int:
     where = clean_where(where, work)
     if not where:
         return int(work.get("n_cells") or 0)
+    from plexora.plugins.scimap.server.adapter import stream_mode
+
     sm = scimappro()
-    return int(sm.tl.subset(str(work["path"]), where=where, countOnly=True, streamData="auto",
+    return int(sm.tl.subset(str(work["path"]), where=where, countOnly=True, streamData=stream_mode(),
                             verbose=False, progress=False))
 
 
@@ -162,7 +164,9 @@ def preview(document, work, where, *, image=None, by=None, sample=20000) -> dict
     if by and by in categories:
         options["by"] = str(by)
     sm = scimappro()
-    found = sm.tl.subset(str(work["path"]), where=where, preview=options, streamData="auto",
+    from plexora.plugins.scimap.server.adapter import stream_mode
+
+    found = sm.tl.subset(str(work["path"]), where=where, preview=options, streamData=stream_mode(),
                          verbose=False, progress=False) or {}
     total = int(found.get("total") or work.get("n_cells") or 0)
     kept = int(found.get("kept") if found.get("kept") is not None else total)

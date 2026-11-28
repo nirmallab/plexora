@@ -13,6 +13,10 @@ window.ScimapApi = (function () {
             this.status = status;
             this.code = (body && body.error) || "error";
             this.detail = (body && body.detail) || {};
+            // The refusal's heading and its one way forward
+            // (`{label, kind, target}`), drawn by scimapError.js.
+            this.title = (body && body.title) || "";
+            this.action = (body && body.action) || null;
             this.body = body || {};
         }
     }
@@ -133,6 +137,13 @@ window.ScimapApi = (function () {
         locateObject: (id, dataId, path) => request("POST", nb(id) + "/objects/locate", { data_id: dataId, path }),
         removeObject: (id, dataId) => request("POST", nb(id) + "/objects/remove", { data_id: dataId }),
         rebuildObject: (id, dataId) => request("POST", nb(id) + "/objects/rebuild", { data_id: dataId }),
+        // Guided or Custom analysis (server/workflow.py).
+        workflow: (id, ops) => request("POST", nb(id) + "/workflow", { ops }),
+        skipEffects: (id, stage) => request("GET", nb(id) + "/workflow/skip-effects?stage=" + encodeURIComponent(stage)),
+        // Edit data settings (server/settings.py).
+        settings: (id) => request("GET", nb(id) + "/settings"),
+        previewSettings: (id, changes) => request("POST", nb(id) + "/settings/preview", { changes }),
+        applySettings: (id, changes) => request("POST", nb(id) + "/settings", { changes }),
         overlay: () => request("GET", "/api/overlay"),
         clearOverlay: () => request("DELETE", "/api/overlay"),
     };

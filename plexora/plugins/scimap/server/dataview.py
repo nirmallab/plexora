@@ -12,7 +12,7 @@ cell id).
 
 from __future__ import annotations
 
-from plexora.plugins.scimap.server.adapter import RunError
+from plexora.plugins.scimap.server.adapter import RunError, stream_mode
 
 #: The most rows or columns one window returns.
 MAX_ROWS = 500
@@ -82,7 +82,7 @@ def structure(document, data_id=None) -> dict:
     work = _work(document, data_id)
     sm = _sm()
     with _read(work["path"]):
-        found = sm.io.describeData(str(work["path"]), verbose=False)
+        found = sm.io.describeData(str(work["path"]), verbose=False, streamData=stream_mode())
     made = _made_by(document)
     roles = {work.get("image_column"): "image", work.get("x_column"): "x", work.get("y_column"): "y",
              work.get("cell_column"): "cell id"}
@@ -122,7 +122,8 @@ def window(document, data_id, block, *, start=0, stop=100, columns=None, search=
     with _read(work["path"]):
         out = sm.io.readWindow(str(work["path"]), str(block), rows=(start, stop), columns=columns,
                                search=(str(search) if search else None), sort=(str(sort) if sort else None),
-                               descending=bool(descending), path=path, verbose=False)
+                               descending=bool(descending), path=path, verbose=False,
+                               streamData=stream_mode())
     if isinstance(out, dict) and "values" in out and "rows" not in out and block != "uns":
         out["rows"] = out["values"]  # rows x columns, as the table reads it
     return {"data_id": data_id or "main", "block": block, "window": out}

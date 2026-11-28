@@ -161,14 +161,16 @@ window.ScimapInspector = (function () {
                 h("span.sm-insp-step-state.is-" + (cell.state || "idle"), { "data-tooltip": STATE[cell.state] || STATE.idle,
                     "aria-label": STATE[cell.state] || STATE.idle }));
             });
-            const fmt = (v) => Number(v).toLocaleString("en-US");
+            const F = window.ScimapFormat;
+            const fmt = (v) => F.count(v || 0);
             const facts = work.exists ? [
-                ["Cells", fmt(work.n_cells || 0)],
+                ["Cells", fmt(work.n_cells), F.exact(work.n_cells || 0) + " cells"],
                 ["Images", String((work.images || []).length)],
                 ["Markers", String((work.markers || []).length)],
                 ["File", work.file || ""],
             ] : [["Data", "Not prepared yet"]];
-            const data = facts.map(([k, v]) => this.row(k, h("span.sm-insp-fact", { "data-tooltip": v.length > 26 ? v : null }, v)));
+            const data = facts.map(([k, v, exact]) => this.row(k, h("span.sm-insp-fact",
+                { "data-tooltip": exact && exact !== v + " cells" ? exact : (v.length > 26 ? v : null) }, v)));
             const sections = [
                 steps.length ? this.nbAcc.section("steps", "Steps", { content: h("div.sm-insp-steps", null, steps),
                     sub: steps.length + (steps.length === 1 ? " step" : " steps") }) : null,
@@ -177,12 +179,12 @@ window.ScimapInspector = (function () {
             this.body = h("div.sm-insp-body.is-notebook", null,
                 h("div.sm-insp-hint", null, icon("sliders", "sm"), h("span", null, "Select a plot to customize it")),
                 sections);
+            // Save data is the top bar's (one place only); the Guide lives here.
             const foot = h("div.sm-insp-foot", null,
                 nb.cells.length ? h("button.sm-insp-reset", { type: "button", "data-tooltip": "Run every step in order",
                     onclick: () => this.ctx.runAll() }, icon("playAll", "sm"), h("span", null, "Run all")) : null,
                 h("span.sm-spacer"),
-                h("button.sm-insp-fb", { type: "button", "data-tooltip": "Keep the data, subsets included, among your files; and the notebook",
-                    "data-tooltip-align": "right", onclick: () => this.ctx.saveData() }, icon("save", "sm"), h("span", null, "Save data")));
+                this.ctx.guideButton ? this.ctx.guideButton(false) : null);
             this.root.append(this.grip, h("div.sm-insp-head", null,
                 h("div.sm-insp-titles", null, h("span.sm-insp-eyebrow", null, "Notebook"), h("strong", null, nb.title || "Notebook")),
                 this.closeButton()), this.body, foot);
@@ -419,6 +421,9 @@ window.ScimapInspector = (function () {
             if (this.footKey === key) return;
             this.footKey = key;
             this.footHost.textContent = "";
+            // The Guide, at the foot of the sidebar whatever it shows.
+            const guide = this.ctx.guideButton ? this.ctx.guideButton(true) : null;
+            if (guide) this.footHost.append(guide, h("span.sm-insp-foot-rule", { "aria-hidden": "true" }));
             if (view.kind !== "embedding") {
                 this.footHost.append(h("button.sm-insp-reset", { type: "button", disabled: !touched || null,
                     "data-tooltip": touched ? "Back to how this view first drew" : null,

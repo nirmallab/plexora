@@ -3,6 +3,16 @@ tool: prepare
 title: Prepare the data
 summary: Make the one working AnnData file every other step reads and writes.
 done_when: {cell: {tool: prepare, is: result}}
+intro:
+  what: >-
+    Reads your {unit} table and makes one working file, an AnnData, that every other step reads
+    and writes.
+  why: >-
+    Every result in this notebook comes from that one file. Checking the columns here means each
+    later step reads the right {features}, positions and {sample} names.
+  how: >-
+    Check the data, the columns and the samples, then press Prepare. You do this once; it takes a
+    few seconds to a few minutes.
 steps:
   - id: add
     title: Start with Prepare data

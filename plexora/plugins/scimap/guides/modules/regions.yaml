@@ -3,6 +3,14 @@ tool: regions
 title: Regions from the viewer
 summary: Label each {unit} with the region it is in, from the regions drawn in the viewer.
 done_when: {column: {role: regions}}
+intro:
+  what: >-
+    Labels each {unit} with the region it falls in, from the regions drawn in the image viewer.
+  why: >-
+    Regions let you compare parts of the tissue, such as tumor and stroma, in every later step.
+  how: >-
+    Draw regions in the viewer first, then press Run here. The labels update when the regions
+    change.
 steps:
   - id: add
     title: Bring in the regions drawn on the tissue
@@ -12,7 +20,7 @@ steps:
         Regions drawn in the viewer, a tumour bed, a margin, a structure someone outlined, are
         kept by the viewer. This step makes them columns, so every step can group, compare or
         subset by them. Nothing is exported or imported by hand.
-      how: Press **Regions from the viewer** in the tool list to add the step.
+      how: Press **Regions** in the bar at the top of the page to add the step.
     complete: {when: {cell: {tool: regions, is: present}}, on: click}
     bind: {cell: {tool: regions, pick: new}}
     advance: auto

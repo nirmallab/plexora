@@ -3,6 +3,15 @@ tool: interaction
 title: Who is next to whom
 summary: Which kinds of {unit} are neighbors more, or less, often than chance would put them.
 done_when: {cell: {tool: interaction, is: result}}
+intro:
+  what: >-
+    Tests which kinds of {units} are neighbors more often, or less often, than chance would give.
+  why: >-
+    Kinds that touch more than expected may work together; kinds that avoid each other may be kept
+    apart by the tissue.
+  how: >-
+    Choose the labels and the neighbor radius, press Run, and look for the strongest pairs in the
+    heatmap.
 steps:
   - id: add
     title: Who is next to whom more than chance?

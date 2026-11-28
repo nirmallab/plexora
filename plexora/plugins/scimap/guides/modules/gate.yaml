@@ -3,6 +3,16 @@ tool: gate
 title: Gate on the data
 summary: Decide, for each {feature}, where positive starts, and save it as a gate.
 done_when: {gates: {min: 1}}
+intro:
+  what: >-
+    For each {feature}, you choose the intensity above which a {unit} counts as positive, and save
+    it as a gate.
+  why: >-
+    Gates turn intensities into yes or no for each {feature}. Cell types are then named from those
+    answers, so the labels are easy to explain and repeat.
+  how: >-
+    Pick a {feature}, look at its histogram, move the line to where the positive {units} start,
+    and save. Repeat for the {features} you need.
 steps:
   - id: add
     title: Where does positive start?

@@ -1,5 +1,5 @@
 # A pointer to the Analyze notebook (Help > Guided Tutorials). The notebook is a page of its own with its
-# own guided analyses (../guides/, the Guide button in its header), so this only shows the way in.
+# own guided analyses (../guides/, the Guide button at the foot of its plot sidebar), so this only shows the way in.
 # Points at core's nav.file anchor; no anchors or events of its own.
 id: scimap.analyze
 title: Analyze cells across samples

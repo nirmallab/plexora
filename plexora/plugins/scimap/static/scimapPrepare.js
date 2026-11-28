@@ -206,7 +206,23 @@ window.ScimapPrepare = (function () {
         if (meta.length) add("Sample metadata", meta.join(", ") + ", on all " + n(w.n_cells) + " cells");
         if ((w.markers_dropped || []).length) add("Left out when joining", w.markers_dropped.join(", "));
         if (w.sample) add("Cells", n(w.n_cells) + " (a random sample; seed 0)");
-        return h("div.sm-prep-done", null, facts, reading ? readingCard(cell, ctx, reading) : null);
+        const left = w.left_out || {};
+        if (left.cells) {
+            add("Left out", n(left.cells) + (left.cells === 1 ? " cell" : " cells") + " with unmeasured values; new steps start on Measured cells. Nothing is deleted.");
+        }
+        // Prepare's checks of the data it made, with their fixes in place,
+        // and the way to change what it decided without preparing again.
+        const ws = window.__scimap;
+        const checks = ctx.view.checks && window.ScimapChecks ? window.ScimapChecks.panel(ws, ctx.view.checks, {
+            prepared: true, compact: true,
+            ready: { title: "No problems found", text: ctx.view.checks.deep ? "Every check of the prepared data passed." : "" },
+            onSetup: (step) => ctx.openSetup(step),
+            onChanged: () => ctx.rerender(cell.id),
+        }) : null;
+        const foot = window.ScimapSettings ? h("div.sm-prep-foot", null,
+            h("span.sm-prep-foot-note", null, "Positions, image matching and unmeasured values can change without preparing again."),
+            button("Edit data settings", { icon: "sliders", class: "sm-btn-sm", onclick: () => window.ScimapSettings.open(ws, {}) })) : null;
+        return h("div.sm-prep-done", null, facts, checks, reading ? readingCard(cell, ctx, reading) : null, foot);
     }
 
     function readingCard(cell, ctx, r) {

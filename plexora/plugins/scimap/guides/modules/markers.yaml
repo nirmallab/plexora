@@ -3,6 +3,15 @@ tool: markers
 title: Find markers
 summary: Rank the {features} that set each group apart from the rest, before naming it.
 done_when: {cell: {tool: markers, is: result}}
+intro:
+  what: >-
+    Ranks the {features} that are higher in each group than in the rest.
+  why: >-
+    The top {features} of a group are the main clue to what that group is, for example CD3 and CD8
+    for cytotoxic T cells.
+  how: >-
+    Choose the groups to rank, press Run, and read the top {features} of each group before you
+    name it.
 steps:
   - id: add
     title: What distinguishes each group?

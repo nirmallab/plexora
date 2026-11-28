@@ -3,6 +3,15 @@ tool: name_groups
 title: Name groups
 summary: Give each cluster or neighborhood a name; the same name on several groups joins them.
 done_when: {cell: {tool: name_groups, is: result}}
+intro:
+  what: >-
+    Gives each cluster a name you choose, such as T cells or Tumor.
+  why: >-
+    Names make every later plot readable. Giving several clusters the same name joins them into
+    one group.
+  how: >-
+    Type a name for each group, using its top {features} as a guide. Use the eye button to see
+    where a group sits in the tissue. Then press Save names.
 steps:
   - id: add
     title: What is each group?

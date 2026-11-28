@@ -65,7 +65,9 @@ DATA_SLOTS = ("n_images", "n_cells", "n_features", "feature_examples", "coord_un
 WORD_SLOTS = frozenset(lexicon.words(lexicon.DEFAULT))
 LIVE_FIELDS = ("label", "groups")
 
-MODULE_KEYS = {"id", "tool", "title", "summary", "done_when", "steps"}
+MODULE_KEYS = {"id", "tool", "title", "summary", "done_when", "steps", "intro"}
+#: A module's `intro:` block, shown once before its step in a guided analysis.
+INTRO_KEYS = ("what", "why", "how")
 STEP_KEYS = {"id", "title", "host", "target", "text", "variants", "complete", "bind", "advance", "prefer", "docs",
              "when"}
 TARGET_KEYS = {"anchor", "tool", "cell", "field", "panel", "section", "which", "guide", "opens", "selector"}
@@ -277,6 +279,12 @@ def _check_module(raw, name):
         c.err(f"unknown tool {raw['tool']!r}")
     c.text(raw.get("title"), "title")
     c.text(raw.get("summary"), "summary")
+    intro = raw.get("intro")
+    if intro is not None and c.keys(intro, set(INTRO_KEYS), INTRO_KEYS, "intro"):
+        # The guided workflow's step intro: what the step does, why it
+        # matters, what to do. Plain text with the lexicon's words.
+        for key in INTRO_KEYS:
+            c.text(intro.get(key), f"intro.{key}")
     steps = raw.get("steps")
     if not isinstance(steps, list) or not steps:
         c.err("steps must be a non-empty list")

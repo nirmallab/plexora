@@ -88,15 +88,26 @@ window.ScimapSetup = (function () {
         return items.length <= max ? listWords(items) : items.slice(0, max).join(", ") + " and " + (items.length - max) + " more";
     }
 
+    function clone(value) {
+        return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+    }
+
+    // The Prepare settings an edit from Review can change on the cell itself.
+    const PARAM_KEYS = ["markers", "strip", "drop_dna", "log"];
+
     class Setup {
         constructor(ws) {
             this.ws = ws;
             this.state = { step: null, seen: new Set(), drafts: {}, group: 0, sample: false, notice: null,
-                picked: new Set(), samplesOpen: null, advanced: false, more: false };
+                picked: new Set(), samplesOpen: null, advanced: false, more: false, marked: null };
             this.data = null;
             this.plan = null;
             this.board = null;
             this.saving = false;
+            // Editing one section from Review: {step, snapshot}. The frame stays
+            // (a breadcrumb in place of the steps, Cancel and Done in the
+            // footer), and Cancel puts every value back as it was.
+            this.editing = null;
         }
 
         get nb() { return this.ws.view.notebook; }
@@ -114,6 +125,18 @@ window.ScimapSetup = (function () {
             this.foot = h("footer.sm-setup-foot");
             this.col.append(this.top, this.rail, this.stage, this.foot);
             main.append(this.col);
+            // While editing, the footer says whether anything changed; the
+            // controls save as they go, so it is asked again after each one
+            // (and once more after the samples sheet's own short delay).
+            const nudge = () => {
+                if (!this.editing) return;
+                clearTimeout(this.nudgeTimer);
+                this.paintFoot();
+                this.nudgeTimer = setTimeout(() => { if (this.editing && !this.saving) this.paintFoot(); }, 800);
+            };
+            this.col.addEventListener("input", nudge);
+            this.col.addEventListener("change", nudge);
+            this.col.addEventListener("click", (e) => { if (!e.target.closest(".sm-setup-foot")) setTimeout(nudge, 0); });
             this.wanted = step === "samples" ? "data" : step || null;
             if (step === "samples") this.state.samplesOpen = true;
             if (this.data) this.start();
@@ -135,6 +158,7 @@ window.ScimapSetup = (function () {
             const cell = this.prepare;
             this.running = Boolean(cell && (cell.state === "running" || cell.state === "queued"));
             if (!this.state.step) {
+                this.editing = null;
                 let asked = this.wanted || remembered(this.nb.id);
                 if (asked === "samples") { asked = "data"; this.state.samplesOpen = true; }
                 this.state.step = STEPS.some((s) => s.id === asked) ? asked : this.firstStep();
@@ -358,9 +382,140 @@ window.ScimapSetup = (function () {
             this.paint(dir);
         }
 
+        // -- editing one section from Review ------------------------------------------
+        //
+        // The same frame: the steps give way to "Review › Editing: Columns",
+        // the step cross-fades in, and the footer holds Cancel and Done.
+        // Columns answers are kept as drafts until Done; the Preprocess
+        // choices and the samples sheet save as they change, so the snapshot
+        // taken here is what Cancel writes back. Projects added or removed
+        // are not part of it: they change at once, and the Data step says so.
+
+        edit(step, opts) {
+            if (this.running || this.saving || !step) return;
+            const o = opts || {};
+            if (this.editing) { this.go(step, o); return; }
+            if (o.samples) this.state.samplesOpen = true;
+            if (o.advanced) this.state.advanced = true;
+            if (typeof o.group === "number") this.state.group = o.group;
+            const cell = this.prepare;
+            this.editing = { step, snapshot: {
+                drafts: clone(this.state.drafts), params: clone((cell && cell.params) || {}),
+                resultsDir: this.nb.results_dir || "", samples: clone(this.data.samples || null),
+                sample: this.state.sample, projects: (this.data.rows || []).map((r) => r.project),
+            } };
+            this.savedNote = null;
+            this.state.step = step;
+            this.state.seen.add(step);
+            this.state.marked = null;
+            remember(this.nb.id, step);
+            this.paint("fade");
+        }
+
+        /** What changed since the edit began, as the Review rows it touches. */
+        editChanges() {
+            const out = new Set();
+            if (!this.editing) return out;
+            const s = this.editing.snapshot;
+            const params = (this.prepare && this.prepare.params) || {};
+            const same = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+            Object.entries(this.state.drafts).forEach(([key, d]) => {
+                if (d && d.dirty && !same(d, (s.drafts || {})[key])) { out.add("mapping"); out.add("metadata"); out.add("markers"); }
+            });
+            if (!same(params.markers, s.params.markers)) out.add("markers");
+            ["strip", "drop_dna", "log"].forEach((k) => { if (!same(params[k], s.params[k])) out.add("preprocessing"); });
+            if (!same(params.drop_dna, s.params.drop_dna)) out.add("markers");
+            if ((this.nb.results_dir || "") !== s.resultsDir) out.add("output");
+            if (!same(this.data.samples || null, s.samples)) out.add("samples");
+            if (this.state.sample !== s.sample) out.add("preprocessing");
+            if (!same((this.data.rows || []).map((r) => r.project), s.projects)) out.add("projects");
+            return out;
+        }
+
+        /** Changes Cancel can put back (projects are not among them). */
+        undoable() {
+            const all = this.editChanges();
+            all.delete("projects");
+            return all;
+        }
+
+        cancelEdit(then) {
+            if (!this.editing) { if (then) then(); return; }
+            const changed = this.undoable();
+            const leave = async () => {
+                await this.restore(changed);
+                this.leaveEdit(null);
+                if (then) then();
+            };
+            if (!changed.size) { leave(); return; }
+            const step = (STEPS.find((s) => s.id === this.editing.step) || {}).label || "this step";
+            this.ws.dialog((close) => [
+                h("div.sm-dialog-head", null, h("div", null, h("h1", null, "Discard your changes to " + step + "?"),
+                    h("p", null, "Every value you changed here goes back to what it was."))),
+                this.editChanges().has("projects")
+                    ? h("div.sm-dialog-body", null, h("p", null, "Projects you added or removed stay as they are: they change as you go.")) : null,
+                h("div.sm-dialog-foot", null, button("Keep editing", { onclick: close }),
+                    button("Discard changes", { kind: "danger", onclick: () => { close(); leave(); } })),
+            ], { alert: true, width: 440 });
+        }
+
+        async restore(changed) {
+            const s = this.editing && this.editing.snapshot;
+            if (!s || !changed.size) return;
+            this.state.drafts = clone(s.drafts) || {};
+            this.state.sample = s.sample;
+            const cell = this.prepare;
+            const ctx = this.ctx();
+            const params = (cell && cell.params) || {};
+            const back = {};
+            PARAM_KEYS.forEach((k) => {
+                if (JSON.stringify(params[k] === undefined ? null : params[k]) !== JSON.stringify(s.params[k] === undefined ? null : s.params[k])) {
+                    back[k] = s.params[k] === undefined ? null : s.params[k];
+                }
+            });
+            try {
+                if (cell && Object.keys(back).length) { ctx.setParams(cell.id, back, true); await this.ws.flush(); }
+                if (changed.has("output") && s.resultsDir) await this.ws.setResultsDir(null, s.resultsDir);
+                if (changed.has("samples")) {
+                    // The sheet saves half a second after a keystroke: let it land first.
+                    await new Promise((resolve) => setTimeout(resolve, 650));
+                    const a = await API.saveSamples(this.nb.id, s.samples || { columns: [], rows: {} });
+                    if (a.view) this.ws.apply(a.view);
+                    const local = ctx.local(cell.id);
+                    local.samples = null;
+                }
+                if (changed.has("markers") || changed.has("preprocessing") || changed.has("samples")) await this.load();
+            } catch (err) {
+                this.ws.toast("Could not put everything back: " + err.message);
+            }
+            this.plan = null;
+        }
+
+        async doneEdit() {
+            if (!this.editing || this.saving) return;
+            if (this.blocked()) return;
+            if (this.state.step === "columns") {
+                const ok = await this.saveColumns(true);
+                if (!ok) return;
+            }
+            await this.ws.flush();
+            this.leaveEdit(this.editChanges());
+        }
+
+        leaveEdit(changed) {
+            this.editing = null;
+            this.state.marked = changed && changed.size ? changed : null;
+            this.state.step = "review";
+            this.state.seen.add("review");
+            remember(this.nb.id, "review");
+            this.plan = null;
+            this.paint("fade");
+        }
+
         async next() {
             const order = this.visible().map((s) => s.id);
             const step = this.state.step;
+            if (this.editing) return this.doneEdit();
             if (step === "review") return this.run();
             if (this.blocked()) return;
             if (step === "columns") {
@@ -453,6 +608,7 @@ window.ScimapSetup = (function () {
         }
 
         close() {
+            if (this.editing) { this.cancelEdit(() => this.ws.closeSetup()); return; }
             if (this.state.step === "columns" && Object.values(this.state.drafts).some((d) => d && d.dirty)) {
                 this.saveColumns(false).then((ok) => { if (ok) this.ws.closeSetup(); });
                 return;
@@ -460,12 +616,32 @@ window.ScimapSetup = (function () {
             this.ws.closeSetup();
         }
 
+        /** The checks Review shows: the setup's own problems, then the
+         *  prepared data's report when there is one. */
+        checks() {
+            const report = this.prepared() ? this.ws.view.checks : null;
+            const own = window.ScimapChecks.fromProblems(this.problems());
+            return Object.assign({}, report || {}, { issues: own.concat((report && report.issues) || []) });
+        }
+
+        /** Whether Prepare has made the data: an in-place AnnData has a
+         *  working file before it runs, but no report worth showing yet. */
+        prepared() {
+            const cell = this.prepare;
+            return Boolean((this.ws.view.working || {}).exists && cell && cell.run && cell.run.status === "done");
+        }
+
+        blockers() {
+            return window.ScimapChecks.blocking(this.checks().issues);
+        }
+
         run() {
-            if (this.problems().length) return;
+            if (this.problems().length || this.blockers().length) return;
             const cell = this.prepare;
             if (!cell) return;
             const body = {};
             if (this.state.sample && this.data.cap) body.sample = this.data.cap;
+            this.state.marked = null;
             this.runFrom = cell.run && cell.run.run_id;
             this.running = true;
             this.paint();
@@ -477,7 +653,7 @@ window.ScimapSetup = (function () {
             if (document.querySelector(".sm-menu, .sm-vpick, .sm-ui-pop, .sm-dialog, dialog[open]")) return false;
             const tag = (e.target && e.target.tagName) || "";
             const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag) || Boolean(e.target && e.target.isContentEditable);
-            if (e.key === "Escape" && !typing) { e.preventDefault(); this.close(); return true; }
+            if (e.key === "Escape" && !typing) { e.preventDefault(); if (this.editing) this.cancelEdit(); else this.close(); return true; }
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && this.state.step === "review" && !this.running) {
                 e.preventDefault();
                 this.run();
@@ -518,6 +694,17 @@ window.ScimapSetup = (function () {
         }
 
         paintRail() {
+            this.rail.classList.toggle("is-editing", Boolean(this.editing));
+            if (this.editing) {
+                const label = (STEPS.find((s) => s.id === this.state.step) || {}).label || "";
+                this.rail.innerHTML = "";
+                this.rail.append(h("div.sm-setup-crumbs", null,
+                    h("button.sm-setup-crumb", { type: "button", "data-tooltip": "Back to Review  Esc", onclick: () => this.cancelEdit() },
+                        icon("chevL", "xs"), h("span", null, "Review")),
+                    h("span.sm-setup-crumb-sep", { "aria-hidden": "true" }, "›"),
+                    h("span.sm-setup-crumb-here", { "aria-current": "page" }, h("span.sm-muted", null, "Editing: "), label)));
+                return;
+            }
             const steps = this.visible();
             const at = this.index(this.state.step);
             const list = h("ol.sm-setup-steps");
@@ -529,7 +716,9 @@ window.ScimapSetup = (function () {
                 const cls = (current ? ".is-current" : "") + (done ? ".is-done" : "") + (problem ? ".is-warn" : "");
                 list.append(h("li.sm-setup-steps-item" + cls, null,
                     h("button", { type: "button", "data-guide": "setup.step:" + s.id, "aria-current": current ? "step" : null,
-                        disabled: this.running || null, onclick: () => this.go(s.id) },
+                        disabled: this.running || null,
+                        // From Review, a step opens to be edited in place.
+                        onclick: () => (this.state.step === "review" && s.id !== "review" ? this.edit(s.id) : this.go(s.id)) },
                     h("span.sm-setup-dot", { "aria-hidden": "true" }, problem ? icon("warning", "xs") : done ? icon("check", "xs") : String(i + 1)),
                     h("span.sm-setup-steps-label", null, s.label))));
             });
@@ -559,7 +748,20 @@ window.ScimapSetup = (function () {
                 node.append(h("div.sm-failure", null, h("p", null, "This step could not be drawn: " + err.message)));
             }
             const old = this.stage.firstChild;
-            if (dir && old && !reduced()) {
+            if (dir === "fade" && old && !reduced()) {
+                // Into an edit and back: the old step fades out where it stood
+                // while the new one fades in, so the frame never moves.
+                this.stage.querySelectorAll(".sm-setup-step.is-leaving").forEach((n) => n.remove());
+                old.classList.add("is-leaving");
+                old.style.top = (old.offsetTop) + "px";
+                old.setAttribute("aria-hidden", "true");
+                node.classList.add("is-enter", "is-fade");
+                this.stage.append(node);
+                requestAnimationFrame(() => requestAnimationFrame(() => node.classList.remove("is-enter")));
+                setTimeout(() => old.remove(), 240);
+                const main = this.main;
+                if (main && main.scrollTop > 0) main.scrollTo({ top: 0, behavior: "smooth" });
+            } else if (dir && dir !== "fade" && old && !reduced()) {
                 node.classList.add("is-enter", dir === "back" ? "is-from-left" : "is-from-right");
                 this.stage.innerHTML = "";
                 this.stage.append(node);
@@ -581,6 +783,23 @@ window.ScimapSetup = (function () {
             }
             this.foot.classList.remove("is-hidden");
             const step = this.state.step;
+            this.foot.classList.toggle("is-editing", Boolean(this.editing));
+            if (this.editing) {
+                const why = busyText ? "" : this.blocked();
+                const changed = this.undoable().size > 0;
+                const note = h("span.sm-setup-note" + (why ? ".is-warn" : ""), { role: "status", "aria-live": "polite" });
+                if (busyText) note.append(h("span.sm-spin"), busyText);
+                else if (why) note.append(icon("warning", "xs"), why);
+                else if (changed) note.append(h("span.sm-setup-dirty", { "aria-hidden": "true" }), "Changed · Done keeps it, Cancel puts it back");
+                else note.append(h("span.sm-muted", null, "No changes yet"));
+                this.foot.append(
+                    h("button.sm-btn.sm-btn-quiet.sm-setup-foot-back", { type: "button", disabled: this.saving || null,
+                        "data-tooltip": "Put back what changed here  Esc", onclick: () => this.cancelEdit() }, h("span", null, "Cancel")),
+                    h("span.sm-spacer"), note,
+                    h("button.sm-btn.sm-btn-primary.sm-setup-go", { type: "button", disabled: Boolean(why) || this.saving || null,
+                        "data-tooltip": "Back to Review  ↵", onclick: () => this.doneEdit() }, icon("check", "xs"), h("span", null, "Done")));
+                return;
+            }
             const order = this.visible().map((s) => s.id);
             const first = order.indexOf(step) === 0 && !(step === "columns" && this.state.group > 0);
             const why = busyText ? "" : this.blocked();
@@ -607,9 +826,9 @@ window.ScimapSetup = (function () {
             }
             let primary;
             if (step === "review") {
-                const problems = this.problems();
+                const problems = this.blockers();
                 primary = h("button.sm-btn.sm-btn-primary.sm-setup-go", { type: "button", disabled: problems.length || this.saving || null,
-                    "data-guide": "setup.run", "data-tooltip": problems.length ? problems[0].text : "Prepare data  ⌘↵",
+                    "data-guide": "setup.run", "data-tooltip": problems.length ? problems[0].title : "Prepare data  ⌘↵",
                     onclick: () => this.run() }, icon("play", "xs"), h("span", null, "Prepare data"));
             } else {
                 const groups = this.groups();
@@ -640,6 +859,10 @@ window.ScimapSetup = (function () {
             if (this.state.split) node.append(this.splitCard());
             if (rows.length) {
                 node.append(this.projectsCard());
+                // Said plainly: there is nothing to save here, and so nothing for Cancel to undo.
+                node.append(h("p.sm-setup-asyougo", null, icon("info", "xs"), h("span", null,
+                    "Projects are added and removed as you go; there is nothing to save." +
+                    (this.editing ? " Cancel puts back the sample details, not the projects." : ""))));
                 node.append(this.dropZone(true));
                 node.append(this.samplesFold());
             } else {
@@ -1002,7 +1225,8 @@ window.ScimapSetup = (function () {
                         onclick: async () => {
                             if (i === this.state.group) return;
                             const was = this.state.group;
-                            const ok = await this.saveColumns(false);
+                            // While editing, every table's answers stay drafts until Done.
+                            const ok = this.editing ? true : await this.saveColumns(false);
                             if (!ok) return;
                             this.state.group = i;
                             this.paint(i > was ? "next" : "back");
@@ -1198,6 +1422,7 @@ window.ScimapSetup = (function () {
 
         refreshCounts() {
             (this.countNodes || []).forEach((fn) => fn());
+            if (this.editing) setTimeout(() => this.paintFoot(), 0);
         }
 
         // Scimap Pro matches whole names, so which channels it names depends
@@ -1345,12 +1570,15 @@ window.ScimapSetup = (function () {
             const rows = d.rows || [];
             const tables = rows.filter((r) => r.has_table);
             const params = (cell && cell.params) || {};
+            // An edit opens the section in this frame and comes back here; the
+            // rows it changed are marked until the data is prepared.
+            const marked = this.state.marked || new Set();
             const edit = (step, opts) => h("button.sm-btn.sm-btn-sm.sm-btn-quiet.sm-setup-edit", { type: "button",
-                "aria-label": "Edit", onclick: () => this.go(step, opts) }, icon("pen", "xs"), h("span", null, "Edit"));
+                "aria-label": "Edit", onclick: () => this.edit(step, opts) }, icon("pen", "xs"), h("span", null, "Edit"));
             const summary = h("div.sm-setup-sum");
-            const line = (iconName, label, value, action) => summary.append(h("div.sm-setup-sum-row", null,
+            const line = (iconName, label, value, action, key) => summary.append(h("div.sm-setup-sum-row" + (key && marked.has(key) ? ".is-marked" : ""), null,
                 h("span.sm-setup-sum-icon", null, icon(iconName, "sm")),
-                h("span.sm-setup-sum-k", null, label),
+                h("span.sm-setup-sum-k", null, label, key && marked.has(key) ? h("span.sm-setup-changed", null, "Changed") : null),
                 h("div.sm-setup-sum-v", null, value),
                 action || h("span")));
 
@@ -1359,13 +1587,13 @@ window.ScimapSetup = (function () {
                 ? h("span", null, h("strong", null, rows[0].project), h("span.sm-muted", null, " · " + (rows[0].kind || "no table")))
                 : h("span", null, h("strong", null, plural(rows.length, "project")),
                     h("span.sm-muted", null, " · " + some(rows.map((r) => r.project), 3) + (d.context.kind === "dataset" ? " · dataset " + d.context.name : "")));
-            line("fileTable", rows.length === 1 ? "Project" : "Projects", projectText, edit("data"));
+            line("fileTable", rows.length === 1 ? "Project" : "Projects", projectText, edit("data"), "projects");
             line("cluster", "Cells", h("strong.sm-setup-num", null, n(d.cells || 0)), null);
             const c = this.markerCounts();
             if (tables.length) {
                 const ad = ANNDATA.includes(tables[0].type);
                 line("grid", ad ? "Features" : "Markers", h("span", null, h("strong.sm-setup-num", null, n(this.tabular().length ? c.kept : c.common.length)),
-                    this.tabular().length && c.kept < c.common.length ? h("span.sm-muted", null, " of " + n(c.common.length)) : null), edit(this.tabular().length ? "preprocess" : "columns"));
+                    this.tabular().length && c.kept < c.common.length ? h("span.sm-muted", null, " of " + n(c.common.length)) : null), edit(this.tabular().length ? "preprocess" : "columns"), "markers");
                 // An answer not saved yet (a required role missing) is what the page shows.
                 const group = this.groups()[0];
                 const draft = group && this.state.drafts[group.key];
@@ -1374,7 +1602,7 @@ window.ScimapSetup = (function () {
                 const metaCount = TABULAR.includes(first.type)
                     ? Math.max(0, (first.metadata || []).length - roles.filter((r) => first.roles && first.roles[r]).length)
                     : (first.metadata || []).length;
-                line("tag", "Metadata", h("span", null, h("strong.sm-setup-num", null, n(metaCount)), h("span.sm-muted", null, metaCount === 1 ? " column" : " columns")), edit("columns"));
+                line("tag", "Metadata", h("span", null, h("strong.sm-setup-num", null, n(metaCount)), h("span.sm-muted", null, metaCount === 1 ? " column" : " columns")), edit("columns"), "metadata");
                 if (first.type !== "xenium") {
                     const map = h("div.sm-setup-map");
                     roles.forEach((r) => {
@@ -1384,7 +1612,7 @@ window.ScimapSetup = (function () {
                                 : h("span.sm-setup-map-v.is-none" + (r === "cell_id" || r === "x" || r === "y" ? ".is-missing" : ""), null,
                                     r === "image_id" ? "One image" : r === "cell_id" || r === "x" || r === "y" ? "Not chosen" : "None")));
                     });
-                    line("table", "Column mapping", map, edit("columns"));
+                    line("table", "Column mapping", map, edit("columns"), "mapping");
                 }
             }
             const sheet = d.samples || {};
@@ -1393,7 +1621,8 @@ window.ScimapSetup = (function () {
             line("list", "Sample details", cols.length
                 ? h("span", null, h("strong", null, plural(cols.length, "column")), h("span.sm-muted", null, " · " + cols.join(", ") + (m.images ? " · " + m.matched + " of " + plural(m.images, "image") + " matched" : "")))
                 : h("span.sm-muted", null, "None · optional"),
-            cols.length ? edit("data", { samples: true }) : h("button.sm-btn.sm-btn-sm.sm-btn-quiet.sm-setup-edit", { type: "button", onclick: () => this.go("data", { samples: true }) }, icon("plus", "xs"), h("span", null, "Add")));
+            cols.length ? edit("data", { samples: true }) : h("button.sm-btn.sm-btn-sm.sm-btn-quiet.sm-setup-edit", { type: "button", onclick: () => this.edit("data", { samples: true }) }, icon("plus", "xs"), h("span", null, "Add")),
+            "samples");
             const tags = h("div.sm-setup-tags");
             if (this.counts()) tags.append(h("span.sm-setup-tag", null, "Counts kept as they are"));
             else if (this.tabular().length) {
@@ -1404,21 +1633,21 @@ window.ScimapSetup = (function () {
                 if (c.dropped && c.channels.length) tags.append(h("span.sm-setup-tag", null, "DNA, AF and background left out"));
             } else tags.append(h("span.sm-setup-tag", null, "Read as it is"));
             if (this.state.sample && d.cap) tags.append(h("span.sm-setup-tag", null, "Sample of " + n(d.cap) + " cells"));
-            line("sliders", "Preprocessing", tags, edit("preprocess"));
+            line("sliders", "Preprocessing", tags, edit("preprocess"), "preprocessing");
 
-            // The right column: whether it can run, and what it makes.
-            const problems = this.problems();
-            const status = problems.length
-                ? h("div.sm-setup-status.is-warn", { role: "alert" },
-                    h("div.sm-setup-status-head", null, h("span.sm-setup-status-icon", null, icon("warning", "sm")),
-                        h("div", null, h("strong", null, problems.length === 1 ? "1 issue to resolve" : problems.length + " issues to resolve"),
-                            h("span", null, "Prepare data is available once these are fixed."))),
-                    h("ul.sm-setup-issues", null, problems.map((p) => h("li", null, h("span", null, p.text),
-                        p.licence ? h("button.sm-btn-link", { type: "button", onclick: () => this.ws.licenceDialog() }, "Add license")
-                            : p.step !== "review" ? h("button.sm-btn-link", { type: "button", onclick: () => this.go(p.step, { group: this.groupIndex(p.group) }) }, "Fix") : null))))
-                : h("div.sm-setup-status.is-ok", { role: "status" },
-                    h("div.sm-setup-status-head", null, h("span.sm-setup-status-icon", null, icon("check", "sm")),
-                        h("div", null, h("strong", null, "Ready to prepare"), h("span", null, "Every required answer is in place."))));
+            // The right column: the checks (what stops Prepare, what to look
+            // at), then what it makes. Before the data is prepared only what
+            // the setup can see is checked; afterwards the prepared data's own
+            // report joins it, with its fixes in place.
+            const w = this.ws.view.working || {};
+            const status = window.ScimapChecks.panel(this.ws, this.checks(), {
+                prepared: this.prepared(), before: !this.prepared(),
+                ready: { title: this.prepared() ? "Ready to prepare again" : "Ready to prepare",
+                    text: this.prepared() ? "The data's checks passed. Preparing again keeps your steps." : "Every required answer is in place." },
+                blockedText: "Prepare data is available once these are fixed.",
+                onSetup: (step, group) => this.edit(step, { group: this.groupIndex(group) }),
+                onChanged: () => { if (this.main && this.state.step === "review") { this.paintStage(); this.paintFoot(); } },
+            });
             const choice = this.logChoice();
             const layerName = this.counts() || !this.tabular().length ? "X" : choice.on ? "log" : "X";
             const outPath = this.plan ? this.plan.path : null;
@@ -1435,12 +1664,15 @@ window.ScimapSetup = (function () {
                     layerName === "log" ? h("span", null, "; the originals stay in ", h("code", null, "raw")) : null)),
                 h("li", null, icon("chip", "xs"), h("span", null, "Runs on this computer")),
                 h("li", null, icon("lock", "xs"), h("span", null, "Your original files are not changed")));
-            const output = Kit.card({ title: "Output", icon: null, actions: [h("button.sm-btn.sm-btn-sm.sm-btn-quiet.sm-setup-edit", { type: "button",
-                "aria-label": "Change the results folder", onclick: () => this.go("preprocess", { advanced: true }) }, icon("pen", "xs"), h("span", null, "Edit"))] },
+            const output = Kit.card({ title: "Output", icon: null, className: marked.has("output") ? "is-marked" : null,
+                actions: [marked.has("output") ? h("span.sm-setup-changed", null, "Changed") : null,
+                    h("button.sm-btn.sm-btn-sm.sm-btn-quiet.sm-setup-edit", { type: "button",
+                        "aria-label": "Change the results folder", onclick: () => this.edit("preprocess", { advanced: true }) }, icon("pen", "xs"), h("span", null, "Edit"))].filter(Boolean) },
             h("div.sm-kit-card-body", null, h("div.sm-setup-out", null, h("span.sm-setup-out-icon", null, icon("file", "sm")), outNode), facts));
             node.append(h("div.sm-setup-review", null,
                 Kit.card({ title: "Summary", className: "is-summary" }, summary),
                 h("div.sm-setup-side", null, status, output)));
+            node.append(this.imagesCard());
             if (!this.plan) {
                 const folder = d.results_dir || d.default_results_dir;
                 API.plan(this.nb.id, folder).then((a) => {
@@ -1451,6 +1683,44 @@ window.ScimapSetup = (function () {
                     }
                 }).catch(() => null);
             }
+        }
+
+        /** Project / image file / table image value / display name / status.
+         *  Before Prepare the values are what Prepare will write; afterwards
+         *  they are the image registry's (server/images.py), editable in
+         *  Edit data settings. */
+        imagesCard() {
+            const C = window.ScimapChecks;
+            const files = window.ScimapChecks.imageFiles(this.data.rows);
+            const body = h("div.sm-kit-card-body.sm-setup-images");
+            let desc;
+            if (this.prepared()) {
+                desc = "How each image value of the prepared table matches a project. The table's values are never renamed.";
+                const key = String(this.ws.view.notebook.revision || "") + ":" + JSON.stringify(this.ws.view.notebook.image_links || {});
+                if (!this.mapCache || this.mapCache.key !== key) this.mapCache = { key, promise: C.api.settings(this.ws) };
+                body.append(h("div.sm-setup-loading.is-inline", null, h("span.sm-spin"), "Reading the image matching…"));
+                this.mapCache.promise.then((a) => {
+                    const images = (a.settings || {}).images || {};
+                    body.innerHTML = "";
+                    body.append(C.mapping(this.ws, C.rowsFromMap(images, files), { column: images.column }));
+                }).catch((err) => {
+                    this.mapCache = null;
+                    body.innerHTML = "";
+                    body.append(h("p.sm-setup-small", null, icon("warning", "xs"), "The image matching could not be read: " + err.message));
+                });
+            } else {
+                desc = "Each project's cells carry its image's name, so results land on the right image.";
+                const rows = (this.data.rows || []).filter((r) => r.has_table).map((r) => {
+                    const sub = r.subset || {};
+                    const inPlace = ANNDATA.includes(r.type) && r.type !== "xenium" && !sub.value;
+                    return { project: r.project, file: files[r.project], value: inPlace ? null : (sub.value || r.project),
+                        display: r.project, status: inPlace ? "later" : "planned" };
+                });
+                body.append(C.mapping(this.ws, rows, {}));
+            }
+            return Kit.card({ title: "Images", desc, className: "is-images",
+                actions: this.prepared() ? [h("button.sm-btn.sm-btn-sm", { type: "button", onclick: () => window.ScimapSettings.open(this.ws, { focus: "images" }) },
+                    icon("sliders", "xs"), h("span", null, "Edit matching"))] : null }, body);
         }
 
         groupIndex(key) {

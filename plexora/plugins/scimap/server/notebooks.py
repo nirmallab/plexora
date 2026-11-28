@@ -225,6 +225,14 @@ def view(notebook_id, guide=True) -> dict:
     _workflow_into(out, notebook_id, document, work)
     prepared = any(c.get("tool") == "prepare" and (c.get("run") or {}).get("status") == "done"
                    for c in document.get("cells") or [])
+    if work.get("exists"):
+        # The image registry, so the page shows each image by its display name.
+        from plexora.plugins.scimap.server import images as _images
+
+        try:
+            out["images"] = _images.build(document, work)
+        except Exception:  # noqa: BLE001
+            out["images"] = None
     if work.get("exists") and prepared:
         # Before Prepare an in-place file is not yet read with its own
         # image column: its report would be about the wrong column.

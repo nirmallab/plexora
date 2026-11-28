@@ -3,6 +3,16 @@ tool: compare
 title: Compare groups of samples
 summary: Whether the share of each {identity} differs between conditions, counting each sample once.
 done_when: {cell: {tool: compare, is: result}}
+intro:
+  what: >-
+    Tests whether the share of each kind of {unit} differs between groups of samples, counting
+    each sample once.
+  why: >-
+    This is where a difference between conditions is tested. It needs several samples in each
+    group to mean anything.
+  how: >-
+    Choose the column that holds the condition and the groups to compare, then press Run. Read the
+    effect sizes with their intervals.
 steps:
   - id: why
     title: Does it differ between conditions?

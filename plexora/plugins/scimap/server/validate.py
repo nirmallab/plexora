@@ -197,8 +197,10 @@ def deep(document, work, say=None) -> dict:
 
     say("Checking the data")
     sm = scimappro()
+    from plexora.plugins.scimap.server.adapter import stream_mode
+
     found = sm.io.checkData(str(work["path"]), imageId=work.get("image_column") or "imageid",
-                            verbose=False) or {}
+                            verbose=False, streamData=stream_mode()) or {}
     out = {"ids": found.get("ids") or {}, "matrices": {}, "partial": bool(found.get("partial")),
            "n_obs": found.get("n_obs"), "n_vars": found.get("n_vars"),
            "declared": found.get("declared") or {}, "coordinates": found.get("coordinates") or []}

@@ -172,6 +172,16 @@ def streams():
     return bool(GUARD.allows(FEATURE_STREAMING))
 
 
+def stream_mode():
+    """`streamData` for a read Plexora makes itself: Scimap Pro's own choice
+    where the licence allows reading from disk, in memory where it does not
+    (Starter refuses `streamData="auto"` on a path)."""
+    try:
+        return "auto" if streams() else False
+    except Exception:  # noqa: BLE001 -- an older licence API: in memory is always allowed
+        return False
+
+
 class _InMemory:
     """An in-memory run's bookkeeping: what the table held before, what the run
     wrote, and writing that -- and only that -- back into the file.

@@ -89,6 +89,27 @@ def _tools_of(stage) -> list:
     return [stage["tool"]] if stage.get("tool") else []
 
 
+def _intros(guide_id, ctx):
+    """`intro_of(module_id) -> {what, why, how} | None`: each module's `intro:`
+    block, its words filled for this notebook's data (cells, spots or bins)."""
+    from plexora.plugins.scimap.server import guide
+
+    try:
+        _raw, cat = guide._definition(guide_id)
+        table = guide._slots(ctx)
+    except Exception:  # noqa: BLE001 -- a step without its intro still opens
+        return lambda _module: None
+
+    def intro_of(module_id):
+        block = (cat.modules.get(module_id) or {}).get("intro") if module_id else None
+        if not isinstance(block, dict):
+            return None
+        out = {key: guide._fill(" ".join(str(block[key]).split()), table)
+               for key in guide.INTRO_KEYS if block.get(key)}
+        return out or None
+    return intro_of
+
+
 def stages(document, work, bits, wf=None) -> list:
     """The workflow's stages in order with their derived status (see module doc)."""
     from plexora.plugins.scimap.server import guide
@@ -103,13 +124,16 @@ def stages(document, work, bits, wf=None) -> list:
     # The tool of each stage (and of each option), from the guide's own plan.
     ctx = guide._ctx(document, work, bits, progress, wf["guide"])
     _raw, _expanded, planned = guide._plan(wf["guide"], ctx)
-    tool_of = {}
+    tool_of, module_of = {}, {}
     for stage in planned:
         if stage["options"] is None:
             tool_of[stage["id"]] = stage["tool"]
+            module_of[stage["id"]] = stage.get("module")
         else:
             for option in stage["options"]:
                 tool_of[(stage["id"], option["id"])] = option["tool"]
+                module_of[(stage["id"], option["id"])] = option.get("module")
+    intro_of = _intros(wf["guide"], ctx)
     out = []
     for item in resolved["stages"]:
         sid = item["id"]
@@ -117,6 +141,7 @@ def stages(document, work, bits, wf=None) -> list:
         if item.get("choose"):
             options = [{"id": o["id"], "title": o["title"], "summary": o["summary"],
                         "tool": tool_of.get((sid, o["id"])),
+                        "intro": intro_of(module_of.get((sid, o["id"]))),
                         "recommended": bool((st.get("options") or {}).get(o["id"], {}).get("recommended")),
                         "done": bool((st.get("options") or {}).get(o["id"], {}).get("done"))}
                        for o in item["choose"]["options"]]
@@ -127,10 +152,12 @@ def stages(document, work, bits, wf=None) -> list:
             stage = {"id": sid, "title": item["title"], "summary": item["summary"], "optional": item["optional"],
                      "requires": item["requires"], "choose": {"prompt": item["choose"]["prompt"],
                                                               "options": options, "chosen": chosen},
-                     "tool": tool}
+                     "tool": tool,
+                     "intro": next((o["intro"] for o in options if o["id"] == chosen), None)}
         else:
             stage = {"id": sid, "title": item["title"], "summary": item["summary"], "optional": item["optional"],
-                     "requires": item["requires"], "choose": None, "tool": tool_of.get(sid)}
+                     "requires": item["requires"], "choose": None, "tool": tool_of.get(sid),
+                     "intro": intro_of(module_of.get(sid))}
         if not _tools_of(stage) and not stage["tool"]:
             continue  # a teaching stage with no step (welcome, export notes): not part of the workflow
         mine = [c for c in cells if c.get("tool") in (_tools_of(stage) or [stage["tool"]])]
@@ -154,6 +181,15 @@ def stages(document, work, bits, wf=None) -> list:
             status = None
         stage["status"] = status
         out.append(stage)
+    # Blocked means the data lacks what a stage reads although the stages it
+    # requires are resolved; while one of those is still to do, the stage is
+    # simply not open yet (it would otherwise count as resolved and move the
+    # pointer past steps nobody has done).
+    status_of = {s["id"]: s["status"] for s in out}
+    for stage in out:
+        if stage["status"] == "blocked" and any(status_of.get(r) not in RESOLVED for r in stage["requires"]):
+            stage["status"] = None
+            status_of[stage["id"]] = None
     # The pointer: the first required stage not resolved.
     pointer = next((i for i, s in enumerate(out) if not s["optional"] and s["status"] not in RESOLVED), len(out))
     reached = max(wf.get("reached") or 0, pointer)

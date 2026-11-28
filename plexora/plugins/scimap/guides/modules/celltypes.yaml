@@ -3,6 +3,15 @@ tool: celltypes
 title: Cell types from gates
 summary: Name each cell's type from your gates and a few rules, such as CD3+ is a T cell.
 done_when: {cell: {tool: celltypes, is: result}}
+intro:
+  what: >-
+    Names each {unit}'s type from your gates and a few rules, such as CD3+ is a T cell.
+  why: >-
+    Most later steps ask which types sit where. The rules are written down, so anyone can see why
+    a {unit} got its name.
+  how: >-
+    Start with the common cell types, or add a row for each type with the {features} it is
+    positive or negative for. Then press Run.
 steps:
   - id: add
     title: Which cells are which type?

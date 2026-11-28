@@ -68,9 +68,13 @@ window.ScimapGuide = (function () {
     }
 
     const ANCHORS = {
-        "tool": (t) => ws.root.querySelector('.sm-sidebar [data-guide="tool:' + t.tool + '"]'),
+        // A tool's row in the tool list, its step in the guided list, or (Regions,
+        // Subset) its button in the top bar.
+        "tool": (t) => ws.root.querySelector('.sm-sidebar [data-guide="tool:' + t.tool + '"]') ||
+            ws.root.querySelector('.sm-header [data-guide="tool:' + t.tool + '"]'),
         "suggest": (t) => ws.root.querySelector('[data-guide="suggest:' + t.tool + '"]'),
-        "header.guide": () => ws.root.querySelector('.sm-header [data-guide="header.guide"]'),
+        // The Guide button, at the foot of the plot sidebar.
+        "header.guide": () => ws.root.querySelector('[data-guide="header.guide"]'),
         "titlebar.runall": () => byText(ws.root, ".sm-title-actions button", [/^Run all$/]),
         "inspector": () => ws.root.querySelector("aside.sm-inspector"),
         "inspector.section": (t) => ws.root.querySelector('aside.sm-inspector [data-section="' + t.section + '"]') ||
@@ -78,7 +82,17 @@ window.ScimapGuide = (function () {
         "cell": (t, s) => s,
         "cell.head": (t, s) => s && s.querySelector(".sm-cell-head"),
         "cell.form": (t, s) => s && (s.querySelector(".sm-form") || s.querySelector(".sm-cell-body") || s),
-        "cell.field": (t, s) => s && (s.querySelector('[data-guide="field:' + t.field + '"]') || s.querySelector(".sm-form")),
+        "cell.field": (t, s) => {
+            if (!s) return null;
+            const field = s.querySelector('[data-guide="field:' + t.field + '"]');
+            // A field under "More settings" is shown before it is pointed at.
+            const fold = field && field.closest(".sm-more-body");
+            if (fold && fold.hidden) {
+                const open = fold.parentNode && fold.parentNode.querySelector(".sm-more");
+                if (open) open.click();
+            }
+            return field || s.querySelector(".sm-form");
+        },
         "cell.run": (t, s) => s && runButton(s),
         "cell.result": (t, s) => s && s.querySelector(".sm-result"),
         "cell.figure": (t, s) => s && ((t.panel && s.querySelector('figure.sm-view[data-panel="' + t.panel + '"]')) ||
@@ -115,7 +129,7 @@ window.ScimapGuide = (function () {
         if (anchor === "tool") {
             if (ws.collapsed) ws.toggleSidebar();
             if (ws.search) { ws.search = ""; ws.paintSidebar(); }
-        } else if (anchor.indexOf("inspector") === 0) {
+        } else if (anchor.indexOf("inspector") === 0 || anchor === "header.guide") {
             if (typeof ws.openInspector === "function") ws.openInspector(target.section);
         } else if (anchor === "cell" || anchor.indexOf("cell.") === 0 || anchor.indexOf("gate.") === 0) {
             const id = cellOf(anchor.indexOf("gate.") === 0 ? { ...target, tool: target.tool || "gate" } : target, ctx);
@@ -192,6 +206,20 @@ window.ScimapGuide = (function () {
             "data-guide": "header.guide", "data-tooltip": "Guided analysis", "data-tooltip-placement": "bottom",
             onclick: (e) => openBrowser(e.currentTarget) },
         icon("compass"), h("span.sm-chip-name", null, "Guide"), ring.node);
+        paintHeader(node);
+        return node;
+    }
+
+    /** The Guide button at the foot of the plot sidebar (the one way into the
+     *  guide browser). `compact` draws the icon and the ring only. */
+    function footButton(workspace, compact) {
+        if (!workspace) return null;
+        if (!ws) ws = workspace;
+        ring = window.ScimapUi.ring(0, 0);
+        const node = h("button.sm-insp-guide.sm-guide-btn" + (compact ? ".is-compact" : ""), { type: "button", "aria-haspopup": "dialog",
+            "aria-label": "Guided analysis", "data-guide": "header.guide", "data-tooltip": "Guided analysis",
+            onclick: (e) => openBrowser(e.currentTarget) },
+        icon("compass", "sm"), compact ? null : h("span", null, "Guide"), ring.node);
         paintHeader(node);
         return node;
     }
@@ -340,5 +368,5 @@ window.ScimapGuide = (function () {
         start(catalog.tools[cell.tool].guide, { cell: cell.id });
     }
 
-    return { view, attach, detach, headerButton, offerRow, has, forCell, resolve, ANCHORS };
+    return { view, attach, detach, headerButton, footButton, offerRow, has, forCell, resolve, ANCHORS };
 })();

@@ -61,6 +61,51 @@ window.ScimapCells = (function () {
             dot ? h("span.sm-dot") : null, label === "Draft" ? icon("file", "xs") : null, label);
     }
 
+    /** What View in tissue sends: the image the notebook's tissue plots show. */
+    function imageBody(extra) {
+        const image = window.ScimapImagePick ? window.ScimapImagePick.get() : null;
+        return Object.assign(image ? { image } : {}, extra || {});
+    }
+
+    // "Data changed": a done step whose data setting changed since it ran
+    // (`stale.kind == "data"`, server/facets.py). Keep as is hides the pill
+    // for this session only: the result was made under the old setting, and
+    // the next visit says so again.
+    const KEPT = "plexora.scimap.dataKept";
+
+    function keptKey(cell) {
+        return cell.id + ":" + ((cell.stale && cell.stale.facet) || "") + ":" + ((cell.run && cell.run.run_id) || "");
+    }
+
+    function isKept(cell) {
+        try { return (JSON.parse(window.sessionStorage.getItem(KEPT) || "[]") || []).includes(keptKey(cell)); } catch (err) { return false; }
+    }
+
+    function keep(cell) {
+        try {
+            const list = JSON.parse(window.sessionStorage.getItem(KEPT) || "[]") || [];
+            list.push(keptKey(cell));
+            window.sessionStorage.setItem(KEPT, JSON.stringify(list.slice(-200)));
+        } catch (err) { /* the pill comes back on the next draw */ }
+    }
+
+    function dataChanged(cell, ctx) {
+        if (cell.state !== "outdated" || !cell.stale || cell.stale.kind !== "data" || isKept(cell)) return null;
+        return h("button.sm-data-changed", { type: "button", "aria-haspopup": "dialog",
+            "data-tooltip": cell.stale.reason || "A data setting changed after this step ran",
+            onclick: (e) => {
+                e.stopPropagation();
+                const pop = h("div.sm-dc-pop", { role: "dialog", "aria-label": "Data changed" },
+                    h("strong", null, "Data changed"),
+                    h("p", null, (cell.stale.reason || "A data setting this step reads changed after it ran.") +
+                        " The result below was made with the old setting. Nothing is rerun until you choose to."),
+                    h("div.sm-dc-actions", null,
+                        button("Keep as is", { onclick: () => { window.ScimapUi.close(); keep(cell); ctx.rerender(cell.id); } }),
+                        button("Run again", { kind: "primary", icon: "refresh", onclick: () => { window.ScimapUi.close(); ctx.run(cell.id); } })));
+                window.ScimapUi.float(e.currentTarget, pop, { width: 300, align: "end" });
+            } }, h("span.sm-dot"), "Data changed");
+    }
+
     // -- the head ------------------------------------------------------------
 
     function head(cell, ctx, opts) {
@@ -112,20 +157,24 @@ window.ScimapCells = (function () {
             "aria-label": "View in the image viewer",
             title: viewable.ok ? "View in the image viewer" : viewable.why,
             disabled: !viewable.ok || null,
-            onclick: () => ctx.viewInViewer(cell.id, {}),
+            onclick: () => ctx.viewInViewer(cell.id, imageBody()),
         }, icon("tv"));
         if (tv) parts.push(tv);
-        if (cell.state !== "running" && cell.state !== "queued" && cell.tool !== "gate" && (cell.run || cell.tool === "prepare")) {
+        // Prepare's settings are the setup, reached from its menu and the top
+        // bar's Data settings; a cog here as well was the same thing twice.
+        if (cell.state !== "running" && cell.state !== "queued" && cell.tool !== "gate" && cell.tool !== "prepare" && cell.run) {
             const cog = iconButton("cog", "Settings", (e) => { e.stopPropagation(); openSettings(cell, ctx); });
             cog.classList.add("sm-cog");
             parts.push(cog);
         }
         let pill = statePill(cell.state, opts);
+        const changed = dataChanged(cell, ctx);
+        if (changed) pill = changed;
         // Gate cells: what is not saved yet, not whether it "ran".
         const gatePill = cell.tool === "gate" && !["running", "queued", "failed"].includes(cell.state)
             ? window.ScimapGate.pill(cell, ctx) : null;
         if (gatePill) pill = gatePill;
-        else if (run && ["done", "outdated"].includes(cell.state)) {
+        else if (run && ["done", "outdated"].includes(cell.state) && !changed) {
             // The state is also the way to when, where and with what it ran
             // (how long it took is there, not in the head).
             const shown = pill;
@@ -287,7 +336,10 @@ window.ScimapCells = (function () {
             items.push({ label: "History", icon: "history", onSelect: () => { ctx.local(cell.id).history = true; ctx.rerender(cell.id, true); } });
         }
         items.push({ label: "View in the image viewer", icon: "tv", disabled: !canView(cell, ctx).ok,
-                     onSelect: () => ctx.viewInViewer(cell.id, {}) });
+                     onSelect: () => ctx.viewInViewer(cell.id, imageBody()) });
+        // A guided step's introduction, again.
+        const about = ctx.aboutStep ? ctx.aboutStep(cell) : null;
+        if (about) items.push({ label: "About this step", icon: "info", onSelect: about });
         // A step whose tool has a guide of its own can be walked through
         // here, starting at what this step has not done yet.
         const guide = window.ScimapGuide;
@@ -369,9 +421,19 @@ window.ScimapCells = (function () {
                 field.unit ? h("span.sm-form-unit", null, unitText(field, ctx, Number(input.value))) : null);
         }
         case "label": {
-            const input = h("input.sm-input.is-mono", { "aria-label": field.label, value: values.label || "",
-                placeholder: ctx.defaultLabel(cell) || "", style: { width: "280px" }, spellcheck: "false" });
-            input.addEventListener("change", () => set(input.value.trim() || null, true));
+            // Filled with the name the run will use (unique among the data's
+            // columns), so the result's name is never a surprise; typing over
+            // it keeps the typed name, and clearing it goes back to the default.
+            const fallback = ctx.defaultLabel(cell) || "";
+            const input = h("input.sm-input.is-mono", { "aria-label": field.label, value: values.label || fallback,
+                placeholder: fallback, style: { width: "280px" }, spellcheck: "false" });
+            input.classList.toggle("is-default", !values.label);
+            input.addEventListener("change", () => {
+                const v = input.value.trim();
+                if (!v) input.value = fallback;
+                input.classList.toggle("is-default", !v || v === fallback);
+                set(v && v !== fallback ? v : null, true);
+            });
             return input;
         }
         case "column": {
@@ -379,20 +441,14 @@ window.ScimapCells = (function () {
             if (!choices.length) return h("span.sm-form-help", null, "Nothing to choose yet");
             const fallback = (cell.choice_defaults && cell.choice_defaults[field.name]) || choices[choices.length - 1];
             const current = value && choices.includes(value) ? value : (field.optional ? "" : fallback);
-            const select = h("select.sm-select.is-mono", { "aria-label": field.label, style: { minWidth: "220px" } },
-                field.optional ? h("option", { value: "" }, "Automatic") : null,
-                choices.map((c) => h("option", { value: c, selected: c === current || null }, c)));
-            select.addEventListener("change", () => set(select.value || null, true));
-            return select;
+            const items = (field.optional ? [{ value: "", label: "Automatic" }] : []).concat(choices.map((c) => ({ value: c, label: c })));
+            return pickField(field.label, items, current, (v) => set(v || null, true));
         }
         case "layer": {
             const layers = (ctx.work && ctx.work.layers) || [];
             const label = (l) => l === "raw" ? "raw (originals, logged on the fly)" : l === "log" ? "log (log1p values)" : l === "X" ? "X" + (ctx.work.x_logged ? " (logged)" : " (logged on the fly)") : l;
-            const select = h("select.sm-select.is-mono", { "aria-label": field.label, style: { minWidth: "220px" } },
-                h("option", { value: "" }, "Automatic"),
-                layers.map((l) => h("option", { value: l, selected: l === value || null }, label(l))));
-            select.addEventListener("change", () => set(select.value || null, true));
-            return select;
+            const items = [{ value: "", label: "Automatic" }].concat(layers.map((l) => ({ value: l, label: label(l) })));
+            return pickField(field.label, items, value && layers.includes(value) ? value : "", (v) => set(v || null, true));
         }
         case "markers":
             return markersControl(field, cell, ctx, values, set);
@@ -411,10 +467,21 @@ window.ScimapCells = (function () {
         }
     }
 
+    /** The notebook's one dropdown (ScimapUi.pickList) for a single choice in a form. */
+    function pickField(label, items, value, onChange) {
+        const U = window.ScimapUi;
+        const shown = (v) => { const it = items.find((x) => x.value === v); return it ? it.label : (v || "Automatic"); };
+        const field = U.field({ label, onOpen: (anchor) => U.pickList(anchor, { title: label, noun: "choices", items, value,
+            onChange: (v) => { value = v; field.set(shown(v)); onChange(v); } }) });
+        field.set(shown(value));
+        field.node.classList.add("is-mono", "sm-form-pick");
+        return field.node;
+    }
+
     function unitText(field, ctx, value) {
         const sizes = Object.values((ctx.work && ctx.work.pixel_size) || {}).filter(Boolean);
         if (field.unit === "px" && sizes.length && sizes.every((s) => s === sizes[0]) && value) {
-            return "px · " + (value * sizes[0]).toFixed(1) + " µm at " + sizes[0] + " µm/px";
+            return "px · " + (value * sizes[0]).toFixed(1) + " µm at " + window.ScimapFormat.pixel(sizes[0]);
         }
         return field.unit;
     }
@@ -467,13 +534,23 @@ window.ScimapCells = (function () {
                 ])));
             }
             if (advanced.length) {
-                // The form's own less-used fields sit with the rest: "Advanced"
-                // is the free-form box below, for anything the form does not ask.
-                out.push(h("div.sm-form", { style: { paddingTop: "0" } }, advanced.map((f) => [
+                // The less-used fields fold under "More settings", closed until
+                // opened (and open again on a redraw once opened): a beginner
+                // sees the few that matter. "Advanced" is still the free-form
+                // box below, for anything the form does not ask.
+                const body = h("div.sm-form.sm-more-body", { hidden: !local.more }, advanced.map((f) => [
                     h("span.sm-form-label", null, f.label),
                     h("div.sm-form-control", { "data-guide": "field:" + f.name }, fieldControl(f, cell, ctx, values, refresh),
                         f.help && f.kind !== "segmented" ? h("span.sm-form-help", null, f.help) : null),
-                ])));
+                ]));
+                const toggle = h("button.sm-more", { type: "button", "aria-expanded": String(Boolean(local.more)),
+                    onclick: () => {
+                        local.more = !local.more;
+                        body.hidden = !local.more;
+                        toggle.setAttribute("aria-expanded", String(local.more));
+                    } }, icon("chevR", "xs"), h("span", null, "More settings"),
+                h("span.sm-more-count", null, advanced.length + (advanced.length === 1 ? " setting" : " settings")));
+                out.push(h("div.sm-more-wrap", null, toggle, body));
             }
             return out;
         };
@@ -660,13 +737,17 @@ window.ScimapCells = (function () {
     function previewRow(cell, ctx, local, producer, g) {
         const host = h("div.sm-annot-preview-plot", null, h("p.sm-figure-wait", null, "Drawing the tissue…"));
         const images = ((ctx.work || {}).images || []).map(String);
-        const image = local.previewImage && images.includes(local.previewImage) ? local.previewImage : images[0];
-        const pick = images.length > 1 ? window.ScimapUi.segmented({ label: "Image", value: image,
-            choices: images.slice(0, 4).map((v) => ({ value: v, label: v })),
-            onChange: (v) => { local.previewImage = v; ctx.rerender(cell.id); } }) : null;
+        // The notebook's one current image, and its picker (scimapImagePick.js).
+        const Pick = window.ScimapImagePick;
+        const current = Pick ? Pick.get() : null;
+        const image = current && images.includes(current) ? current : images[0];
+        const pick = Pick ? Pick.control({ choices: images }) : null;
+        if (Pick && !local.previewWatch) {
+            local.previewWatch = Pick.watch(() => { if (local.preview) ctx.rerender(cell.id); });
+        }
         const row = h("div.sm-annot-previewrow", null,
-            h("div.sm-annot-preview-head", null, h("strong", null, "Cluster " + g.id), h("span.sm-muted", null, image ? "in " + image : ""),
-                pick ? pick.node : null),
+            h("div.sm-annot-preview-head", null, pick, h("strong", null, "Cluster " + g.id),
+                h("span.sm-muted", null, image && !pick ? "in " + (Pick ? Pick.display(image) : image) : "")),
             host);
         ctx.drawView(producer.id, "tissue", image ? { image } : {}).then((entry) => {
             host.textContent = "";
@@ -933,15 +1014,20 @@ window.ScimapCells = (function () {
             return b;
         };
         // Export, CSV and Figure Builder are the plot's, in the sidebar.
-        const actions = [act("View in tissue", "image", () => ctx.viewInViewer(cell.id, {}), !viewable.ok, viewable.why)];
+        // The image the tissue plots show is the one the viewer opens.
+        const actions = [act("View in tissue", "image", () => ctx.viewInViewer(cell.id, imageBody()), !viewable.ok, viewable.why)];
         return h("div.sm-cell-foot", null, h("div.sm-foot-actions", null, actions), nextPart(cell, ctx));
     }
 
     function nextIds(cell, ctx) {
         // Counts data has its own order (Normalize first); the server sends it.
+        // A guided analysis leads with its own "Next: Step 5" (scimapWorkflow.js).
+        if (ctx.guidedActive && ctx.guidedActive()) return [];
         const own = (ctx.view.next || {})[cell.tool];
         return (own || NEXT[cell.tool] || []).filter((id) => {
             const a = ctx.view.availability[id];
+            // In a guided analysis a tool that opens later is not suggested yet.
+            if (ctx.locked && ctx.locked(id)) return false;
             return a && a.enabled && !ctx.nb.cells.some((c) => c.tool === id && c.created_at > cell.created_at);
         });
     }
@@ -964,7 +1050,10 @@ window.ScimapCells = (function () {
 
     // -- states ----------------------------------------------------------------
 
+    // A running step: one line, its counts and time when the run reports them
+    // (scimapProgress.js).
     function progress(cell, ctx) {
+        if (window.ScimapProgress) return window.ScimapProgress.line(cell, ctx);
         const job = cell.job || {};
         const started = job.started_at ? job.started_at * 1000 : Date.now();
         const elapsed = h("span", null, clock((Date.now() - started) / 1000) + " elapsed");
@@ -994,6 +1083,21 @@ window.ScimapCells = (function () {
                     cell.tool === "prepare" ? button("Sample " + n(cap) + " cells", { onclick: () => ctx.run(cell.id, { sample: cap }) })
                         : button("Prepare a sample instead", { onclick: () => ctx.focusPrepare() })));
         }
+        // The refusal's own heading, message and way forward (scimapError.js):
+        // `data_settings` opens Edit data settings, `workflow` Custom analysis.
+        if (window.ScimapError && ctx.ws) {
+            const shown = Object.assign({}, err, {
+                title: err.title || {
+                    interrupted: "Plexora was closed while this step ran",
+                }[err.code] || window.ScimapError.TITLES[err.code] || "The step did not finish",
+            });
+            return h("div.sm-failure.has-err", null, window.ScimapError.node(shown, {
+                ws: ctx.ws, where: "step", retry: () => ctx.run(cell.id),
+                extra: [button(cell.tool === "prepare" ? "Edit the setup" : "Settings", { icon: "cog",
+                    onclick: () => openSettings(cell, ctx) })],
+                note: shownRun(cell) ? "Nothing was written. The previous result is still shown below." : "Nothing was written.",
+            }));
+        }
         const title = {
             license_required: "Scimap Pro's license does not allow this run.",
             precondition_missing: "Something this step reads is missing.",
@@ -1014,6 +1118,8 @@ window.ScimapCells = (function () {
     }
 
     function staleBanner(cell, ctx) {
+        // A data setting that changed is the head's small pill, not a banner.
+        if (cell.stale && cell.stale.kind === "data") return null;
         const text = h("span.sm-stale-text", { "data-tooltip": "This result was computed before; nothing is recomputed until you choose to." },
             cell.stale.reason || "An input changed.");
         return h("div.sm-stale", { role: "status" }, icon("warning"), text,
@@ -1043,6 +1149,12 @@ window.ScimapCells = (function () {
      *  menu (scimapPicker.js): the select stays as the value. */
     function render(...args) {
         const section = renderStep(...args);
+        const [cell, ctx] = args;
+        // A guided step ends on the way to the next one, and Skip.
+        if (section && ctx.stepFoot && section.classList.contains("is-open") && !section.classList.contains("is-settings")) {
+            const foot = ctx.stepFoot(cell);
+            if (foot) section.append(foot);
+        }
         if (section && window.ScimapPicker) window.ScimapPicker.upgrade(section, { theme: "light" });
         return section;
     }
@@ -1132,7 +1244,10 @@ window.ScimapCells = (function () {
             return section;
         }
         if (!run) return section;
-        if (cell.state === "outdated" && cell.stale) section.append(staleBanner(cell, ctx));
+        if (cell.state === "outdated" && cell.stale) {
+            const banner = staleBanner(cell, ctx);
+            if (banner) section.append(banner);
+        }
         if (cell.tool === "regions") {
             const pending = window.ScimapRegions.pendingBanner(cell, ctx);
             if (pending) section.append(pending);

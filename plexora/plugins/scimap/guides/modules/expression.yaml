@@ -3,6 +3,15 @@ tool: expression
 title: '{Feature} expression by group'
 summary: The mean {feature} expression of each group, to check that the labels mean what they say.
 done_when: {cell: {tool: expression, is: result}}
+intro:
+  what: >-
+    Shows the average level of each {feature} in each group, as a heatmap and other plots.
+  why: >-
+    If a group called T cells is not high in CD3, the label is probably wrong. This is a quick
+    check before you rely on the labels.
+  how: >-
+    Choose the groups and the {features} to show, press Run, and look for the {features} you
+    expect in each group.
 steps:
   - id: add
     title: Do the labels express what they should?
