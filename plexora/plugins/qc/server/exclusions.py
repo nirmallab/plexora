@@ -210,12 +210,16 @@ def _record(ds, mode, document, result):
     whole_reasons = _reason_counts(frame, whole_mask)
     n_whole = int(whole_mask.sum())
     notes, verdict = {}, {}
+    # Sorted once, not once per marker: one marker's lookup is a binary search.
+    whole_ids = np.unique(ids[whole_mask])
     for marker in list(getattr(ds.table, "markers", ()) or ()):
         extra_ids, extra_reasons = flagged.get(marker, (np.empty(0, np.int64), np.empty(0)))
         counts = dict(whole_reasons)
         extra = 0
         if extra_ids.size:
-            outside = ~np.isin(extra_ids, ids[whole_mask])
+            at = np.searchsorted(whole_ids, extra_ids)
+            outside = ~((at < whole_ids.size) & (whole_ids[np.minimum(at, max(whole_ids.size - 1, 0))] == extra_ids)) \
+                if whole_ids.size else np.ones(extra_ids.size, dtype=bool)
             extra = int(np.unique(extra_ids[outside]).size)
             for reason in extra_reasons[outside].tolist():
                 counts[reason] = counts.get(reason, 0) + 1

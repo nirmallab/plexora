@@ -8815,7 +8815,7 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 /* -- Subset: the conditions and what they keep ---------------------------------------- */
 
 .sm-sub {
-    --sm-sub-out: #cfd5df;
+    --sm-sub-out: #e5484d;
     align-items: start;
     display: grid;
     gap: 16px;
@@ -8945,7 +8945,7 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 .sm-sub-done-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .sm-sub-done-text strong { color: var(--sm-ink); font-size: 14px; font-weight: 650; }
 .sm-sub-done-text > span { color: var(--text-secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.sm-sub-done-head .sm-sub-sharebar { grid-column: 2; max-width: 360px; }
+.sm-sub-done-head .sm-sub-sharebar { grid-column: 2; }
 .sm-sub-chips.is-conds .sm-sub-chip { font-size: 12px; line-height: 22px; max-width: 320px; }
 
 @container (max-width: 760px) {
