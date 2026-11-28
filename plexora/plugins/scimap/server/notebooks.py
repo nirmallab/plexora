@@ -1347,6 +1347,28 @@ def subset_count(notebook_id, cell_id, where) -> dict:
     return {"count": n, "of": int(work.get("n_cells") or 0)}
 
 
+def subset_preview(notebook_id, cell_id, where, image=None, by=None) -> dict:
+    """The live preview of a Subset step's conditions (`subsetstep.preview`)."""
+    from plexora.plugins.scimap.server import errors, subsetstep
+
+    document = store.load(notebook_id)
+    work = work_for(document, cell_id) if cell_id else work_of(document)
+    if not work.get("exists"):
+        raise RunError("precondition_missing", "Prepare the data first.")
+    if not install.supports("subset"):
+        raise RunError("not_available", install.why_not("subset"))
+    try:
+        with _reading(work["path"]):
+            out = subsetstep.preview(document, work, where, image=image, by=by)
+    except RunError:
+        raise
+    except Exception as exc:  # noqa: BLE001 -- a preview that cannot be made is said, never a 500
+        raise errors.translate(exc) from exc
+    out["source"] = {"id": work.get("data_id") or MAIN, "name": work.get("data_name") or "All cells",
+                     "n_cells": work.get("n_cells"), "images": len(work.get("images") or [])}
+    return out
+
+
 def _drop_saved_drafts(cell, run):
     """Gate cells: a gate the viewer took (or already had) is no longer an
     unsaved change; one it refused (locked, changed since, not convertible)

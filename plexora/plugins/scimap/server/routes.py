@@ -735,6 +735,15 @@ class _nothing:
         return False
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/subset/preview", methods=["POST"])
+@_guarded
+def subset_preview(notebook_id):
+    body = _body()
+    where = body.get("where") if isinstance(body.get("where"), dict) else {}
+    return _ok(preview=notebooks.subset_preview(notebook_id, body.get("cell") or None, where,
+                                                image=body.get("image"), by=body.get("by")))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/dataview/structure", methods=["GET"])
 @_guarded
 def dataview_structure(notebook_id):

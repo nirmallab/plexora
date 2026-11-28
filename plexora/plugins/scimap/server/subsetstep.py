@@ -145,6 +145,31 @@ def count(document, work, where) -> int:
                             verbose=False, progress=False))
 
 
+def preview(document, work, where, *, image=None, by=None, sample=20000) -> dict:
+    """What the conditions keep, without making anything: `{kept, total,
+    share, steps, per_image, by, histograms, sample}`, from Scimap Pro's
+    preview of `tl.subset` (it reads obs only). With no condition yet,
+    everything is kept."""
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    where = clean_where(where, work)
+    column = work.get("image_column") or "imageid"
+    categories = {c["name"] for c in work.get("columns") or [] if c.get("kind") == "category"}
+    options = {"imageId": column, "sample": int(sample),
+               "xColumn": work.get("x_column") or "X_centroid", "yColumn": work.get("y_column") or "Y_centroid"}
+    if image is not None:
+        options["image"] = str(image)
+    if by and by in categories:
+        options["by"] = str(by)
+    sm = scimappro()
+    found = sm.tl.subset(str(work["path"]), where=where, preview=options, streamData="auto",
+                         verbose=False, progress=False) or {}
+    total = int(found.get("total") or work.get("n_cells") or 0)
+    kept = int(found.get("kept") if found.get("kept") is not None else total)
+    return {**found, "kept": kept, "total": total, "share": (kept / total) if total else 0.0,
+            "where": where, "conditions": describe(where)}
+
+
 def script_line(effective, source_var, var) -> str:
     """The export's line for a Subset step."""
     kwargs = effective.get("kwargs") or {}
