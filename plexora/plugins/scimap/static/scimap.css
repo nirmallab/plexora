@@ -6075,90 +6075,6 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
 
 /* Cards and rows inside a step. */
 .sm-setup-card {
-
-/* -- Guided analysis ---------------------------------------------------------
-   Core draws the ring and the card (.plx-guide-*, main.css) inside this page's
-   root, so they read the light tokens above. What is set here: the guide's
-   layer (above a fullscreen plot, below menus, dialogs and toasts), its
-   shadow, and the notebook's ways into a guide -- the header button, the
-   offer in an empty notebook and the guide browser. */
-.sm-workspace {
-    --plx-guide-z: 1150;
-    --plx-guide-shadow: var(--sm-float);
-    --plx-guide-ring: var(--sm-primary);
-    /* The notebook's primary is ink, not the app's blue accent. */
-    --plx-guide-accent: var(--sm-primary);
-    --plx-guide-accent-soft: rgba(43, 50, 75, 0.12);
-}
-
-.sm-header .sm-guide-btn {
-    gap: 6px;
-}
-
-.sm-header .sm-guide-btn .sm-ui-ring {
-    height: 14px;
-    width: 14px;
-}
-
-.sm-header .sm-guide-btn.is-active .sm-chip-name {
-    color: var(--sm-ink);
-}
-
-.sm-guide-offer {
-    align-items: center;
-    background: var(--surface-0);
-    border: 1px solid var(--border-subtle);
-    border-radius: 10px;
-    display: flex;
-    gap: 12px;
-    padding: 12px 14px;
-}
-
-.sm-guide-offer > .sm-ic,
-.sm-guide-offer > svg {
-    color: var(--sm-icon-ink);
-    flex: none;
-}
-
-.sm-guide-offer-text {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-}
-
-.sm-guide-offer-text strong {
-    color: var(--sm-ink);
-    font-size: 13px;
-    font-weight: 600;
-}
-
-.sm-guide-offer-text span {
-    color: var(--text-secondary);
-    font-size: 12.5px;
-    line-height: 1.45;
-}
-
-.sm-guide-browser {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    max-height: min(560px, calc(100vh - 120px));
-    overflow: auto;
-    padding: 12px;
-    width: 340px;
-}
-
-.sm-guide-label {
-    color: var(--text-muted);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    padding: 8px 4px 2px;
-}
-
-.sm-guide-resume {
     background: var(--surface-1);
     border: 1px solid var(--border-subtle);
     border-radius: 10px;
@@ -6431,6 +6347,94 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
 .sm-setup-applies.is-warn { color: var(--sm-warn-ink); }
 .sm-setup-applies.is-warn .sm-ic { color: var(--sm-warn-dot); }
 
+/* -- Guided analysis ---------------------------------------------------------
+   Core draws the ring and the card (.plx-guide-*, main.css) inside this page's
+   root, so they read the light tokens above. What is set here: the guide's
+   layer (above a fullscreen plot, below menus, dialogs and toasts), its
+   shadow, and the notebook's ways into a guide -- the header button, the
+   offer in an empty notebook and the guide browser. */
+.sm-workspace {
+    --plx-guide-z: 1150;
+    --plx-guide-shadow: var(--sm-float);
+    --plx-guide-ring: var(--sm-primary);
+    /* The notebook's primary is ink, not the app's blue accent. */
+    --plx-guide-accent: var(--sm-primary);
+    --plx-guide-accent-soft: rgba(43, 50, 75, 0.12);
+}
+
+.sm-header .sm-guide-btn {
+    gap: 6px;
+}
+
+.sm-header .sm-guide-btn .sm-ui-ring {
+    height: 14px;
+    width: 14px;
+}
+
+.sm-header .sm-guide-btn.is-active .sm-chip-name {
+    color: var(--sm-ink);
+}
+
+.sm-guide-offer {
+    align-items: center;
+    background: var(--surface-0);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    display: flex;
+    gap: 12px;
+    padding: 12px 14px;
+}
+
+.sm-guide-offer > .sm-ic,
+.sm-guide-offer > svg {
+    color: var(--sm-icon-ink);
+    flex: none;
+}
+
+.sm-guide-offer-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.sm-guide-offer-text strong {
+    color: var(--sm-ink);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.sm-guide-offer-text span {
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    line-height: 1.45;
+}
+
+.sm-guide-browser {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: min(560px, calc(100vh - 120px));
+    overflow: auto;
+    padding: 12px;
+    width: 340px;
+}
+
+.sm-guide-label {
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    padding: 8px 4px 2px;
+}
+
+.sm-guide-resume {
+    background: var(--surface-1);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
     gap: 6px;
     padding: 10px 12px;
 }
