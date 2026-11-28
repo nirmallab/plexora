@@ -5,7 +5,7 @@ id: core.getting-started
 title: Getting started with Plexora
 summary: Open an image, move around, set up channels and find the tools.
 level: start
-version: 3
+version: 4
 minutes: 3
 icon: compass
 order: 1
@@ -105,6 +105,11 @@ stages:
         prefer: right
         text: Click **Outlines** to show the segmented cells. **T** turns them on and off.
         complete: {fact: cells.shown}
+      - id: hide
+        target: {anchor: cells.none}
+        prefer: right
+        text: Click **None** to hide the cells again.
+        complete: {event: "plexora:cell-mode-changed", detail: {mode: none}}
   - id: add-cells
     title: Cells
     when: {not: {data: {segmentation: true}}}
@@ -118,9 +123,13 @@ stages:
   - id: around
     title: Find your way around
     steps:
+      - id: file
+        target: {anchor: nav.file}
+        prefer: right
+        text: Click **File**.
+        complete: {on: click}
       - id: samples
         target: {guide: nav.samples}
-        reveal: ["menu:file"]
         prefer: right
         text: Click **Samples** to see your projects.
         complete: {on: click}
@@ -130,8 +139,12 @@ stages:
         prefer: right
         text: Everything you do is saved automatically. Click your project to open it again.
         complete: {on: click}
-      - id: tools
+      - id: tools-menu
         target: {anchor: nav.tools}
-        reveal: ["menu:tools"]
         prefer: right
-        text: Analysis tools live in the **Tools** menu. Each one offers a short tutorial the first time it opens.
+        text: Click **Tools**.
+        complete: {on: click}
+      - id: tools
+        target: {anchor: nav.tools-menu}
+        prefer: right
+        text: Analysis tools live here. Each one offers a short tutorial the first time it opens.

@@ -87,6 +87,7 @@ stages:
     title: What QC changes
     steps:
       - id: strictness
+        when: {entitlement: "ai:qc"}
         title: How strict
         text: After an AI QC session, **Lenient**, **Standard** and **Strict** set which artifacts exclude cells. Regions you drew or approved keep their action.
       - id: downstream

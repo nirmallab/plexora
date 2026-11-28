@@ -487,3 +487,28 @@ def test_the_example_folder_unpacks_only_its_own_files(tmp_path, monkeypatch):
     assert sorted(p.name for p in (tmp_path / "ex").iterdir()) == [".plexora-sample", "image.ome.tif", "markers.csv"]
     assert path == samples.local_folder("ex") and not archive.exists()
     assert not (tmp_path / "escape.txt").exists()
+
+
+def test_a_feature_the_licence_lacks_is_not_listed_and_try_next_skips_it(own_dir, monkeypatch):
+    from plexora import licensing
+
+    _write(own_dir, "basic.yaml", BASIC.replace("tool: gating", "tool: gating\nrelated: [core.paid]"))
+    _write(own_dir, "paid.yaml", """
+id: core.paid
+title: Paid
+summary: A licensed feature.
+level: feature
+version: 1
+requires: {entitlement: ai}
+stages:
+  - id: one
+    title: One
+    steps:
+      - {id: a, text: "A step."}
+""")
+    monkeypatch.setattr(licensing, "allows", lambda grant: False)
+    items = {t["id"]: t for t in tutorials.catalog(tutorials.Context(None, None))["tutorials"]}
+    assert "core.paid" not in items and items["core.basic"]["related"] == []
+    monkeypatch.setattr(licensing, "allows", lambda grant: True)
+    items = {t["id"]: t for t in tutorials.catalog(tutorials.Context(None, None))["tutorials"]}
+    assert "core.paid" in items and items["core.basic"]["related"] == ["core.paid"]

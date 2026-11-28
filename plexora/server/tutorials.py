@@ -789,6 +789,9 @@ def _summary_entry(tid, raw, cat, ctx, progress, table):
     if not listed:
         return None
     why = _reason(raw["requires"], ctx) if "requires" in raw else None
+    # A feature this licence does not include is not listed at all: the browser shows what this user has.
+    if why is not None and why[1] == "licence":
+        return None
     total = done = 0
     if why is None:
         try:
@@ -835,6 +838,10 @@ def catalog(ctx, progress=None) -> dict:
             items.append(item)
     level_rank = {level: i for i, level in enumerate(LEVELS)}
     items.sort(key=lambda t: (level_rank[t["level"]], t["order"], t["title"]))
+    # "Try next" names only tutorials this user can see.
+    listed = {t["id"] for t in items}
+    for item in items:
+        item["related"] = [r for r in item["related"] if r in listed]
     return {"tutorials": items, "active": progress["active"], "hidden": progress["hidden"],
             "auto": auto_offers(), "errors": len(cat.errors)}
 

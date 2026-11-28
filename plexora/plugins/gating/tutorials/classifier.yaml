@@ -73,6 +73,7 @@ stages:
         prefer: right
         text: The eraser undoes the run and returns the marker to its threshold, keeping your examples. **Download Cells** saves the calls.
       - id: session
+        when: {entitlement: "ai:gating"}
         title: Automatic gating calls
         target: {guide: gating.clf-session}
         prefer: right

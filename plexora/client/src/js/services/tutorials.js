@@ -359,14 +359,32 @@
     };
 
     /** Close the navbar menus a step does not ask for (one an earlier step opened). */
-    function closeMenusBut(list) {
+    function closeMenusBut(list, target) {
+        // A menu the user opened for this step (its target is in it, or is it) stays open.
+        const spec = target || {};
+        let node = null;
+        if (spec.guide) node = doc().querySelector(`[data-guide="${spec.guide}"]`);
+        else if (spec.anchor && typeof CORE_ANCHORS[spec.anchor] === "string") node = doc().querySelector(CORE_ANCHORS[spec.anchor]);
         const keep = new Set((list || []).filter((x) => String(x).startsWith("menu:"))
             .map((x) => `navbar${String(x).slice(5).charAt(0).toUpperCase()}${String(x).slice(6)}Dropdown`));
         for (const menu of Array.from(doc().querySelectorAll("#topBar .dropdown-menu.show"))) {
             const toggle = menu.parentElement && menu.parentElement.querySelector("[data-bs-toggle='dropdown']");
             if (toggle && keep.has(toggle.id)) continue;
-            if (toggle) toggle.click();
-            else menu.classList.remove("show");
+            if (node && (menu === node || menu.contains(node))) continue;
+            closeMenu(menu, toggle);
+        }
+    }
+
+    /** Close one navbar menu outright. Not by clicking its toggle: a menu left open on a page the router
+     *  kept (the viewer, swapped back in) is one Bootstrap no longer thinks open, and a click opens it. */
+    function closeMenu(menu, toggle) {
+        const Dropdown = global.bootstrap && global.bootstrap.Dropdown;
+        const instance = toggle && Dropdown && Dropdown.getInstance ? Dropdown.getInstance(toggle) : null;
+        if (instance && typeof instance.hide === "function") instance.hide();
+        menu.classList.remove("show");
+        if (toggle) {
+            toggle.classList.remove("show");
+            toggle.setAttribute("aria-expanded", "false");
         }
     }
 
@@ -411,7 +429,7 @@
             root: () => doc().body,
             reveal: (target, ctx) => {
                 const list = (ctx && ctx.step && ctx.step.reveal) || [];
-                closeMenusBut(list);
+                closeMenusBut(list, target);
                 return runReveal(list);
             },
             obstacles: popups,
@@ -538,6 +556,8 @@
             return doc().querySelector(`dialog[open] [data-name="${quiet(() => global.CSS.escape(name), name)}"]`);
         },
         "explorer.open": "dialog[open] .plx-explorer-primary",
+        "nav.tools-menu": '#topBar .dropdown-menu[aria-labelledby="navbarToolsDropdown"]',
+        "cells.none": '#cell_display_control [data-cell-mode="none"]',
         "home.path": "#quick_view_path_input",
         "home.where": "#quick_view_where",
         "home.recent": ".quick-view-recent-open",
@@ -1277,6 +1297,7 @@
         // finds its page again.
         for (const name of ["plexora:viewer-shown", "plexora:viewer-hidden"]) {
             global.addEventListener(name, () => global.setTimeout(() => {
+                closeMenusBut([]);
                 if (guide && typeof guide.relayout === "function") guide.relayout();
                 afterChange();
             }, 50));
