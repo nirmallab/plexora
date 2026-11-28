@@ -13,6 +13,9 @@ already use, so a role set here means what it means on the edit page.
   file checked against the answer and put back when it will not read) and a
   new table through `plexora.datasets.configure_project`, then tells the open
   viewers (`core`/`dataset.changed`).
+- `preview_table` / `create_table_project` -- a cell table before it is a
+  project (its columns, the inferred split and roles, whether its values look
+  logged), and registering it as a project of its own.
 - `list_datasets` / `create_dataset` / `update_dataset` / `delete_dataset` --
   the folder a cohort lives in (`server/models/datasets.py`).
 - `records_stamp` -- a string that moves whenever any of the above changes
@@ -102,7 +105,14 @@ def project_info(name) -> dict:
         `{column, value}`, `{}` without one); `on_node` (the table is held by a
         data node); `pixel_size_effective` (µm per pixel as the scale bar uses
         it: the recorded calibration, else the image file's own, else None);
-        `last_opened_at` (ISO time the viewer last opened it, or None).
+        `last_opened_at` (ISO time the viewer last opened it, or None);
+        `single_image` (someone answered "this table is one image" instead of
+        naming an image column); `confirmed` (the requirement keys a person
+        answered, sorted -- `"markers"`, `"role:cell_id"`, ...; a role whose
+        key is missing was guessed when the table was read); `bundles` (the
+        vendor runs or stores the project was imported from, `[{format,
+        root, label}]` -- `format` `"xenium"`, `"visium"`, ...; `[]` for
+        loose files).
 
     Raises:
         KeyError: If no project is registered under `name`.
@@ -133,6 +143,10 @@ def project_info(name) -> dict:
         "on_node": _on_node(project),
         "pixel_size_effective": _effective_microns(project),
         "last_opened_at": getattr(project, "last_opened_at", None),
+        "single_image": bool(spec is not None and spec.single_image),
+        "confirmed": sorted(project.confirmed),
+        "bundles": [{"format": b.get("format"), "root": b.get("root"), "label": b.get("label")}
+                    for b in getattr(project, "bundles", ()) or () if b.get("root")],
     }
 
 
@@ -154,7 +168,7 @@ def _effective_microns(project):
 
 
 def update_project(name, *, roles=None, markers=None, metadata=None,
-                   pixel_size=None, table_src=None) -> dict:
+                   pixel_size=None, table_src=None, single_image=None) -> dict:
     """Edit a project's cell-table answers, as the edit page saves them.
 
     Each argument left None is left as it is. The answers are recorded as
@@ -176,6 +190,10 @@ def update_project(name, *, roles=None, markers=None, metadata=None,
         table_src (str, optional): A new cell-table file (a path, or a
             `node://` address), read as `plexora.configure_project(data=...)`
             reads it. Applied before the roles, which then name its columns.
+        single_image (bool, optional): True answers "the whole table is one
+            image" instead of naming an image column (the image role is
+            cleared). False is ignored: naming an image column in `roles`
+            is what withdraws the answer.
 
     Returns:
         dict: `project_info(name)` after the edit.
@@ -200,6 +218,9 @@ def update_project(name, *, roles=None, markers=None, metadata=None,
         if markers is not None or metadata is not None:
             payload["columns"] = {"markers": list(markers or ()),
                                   "metadata": list(metadata or ())}
+        if single_image:
+            payload.setdefault("roles", {})["image_id"] = ""
+            payload["single_image"] = True
         if payload:
             scripting._apply_columns(name, payload)
             # Which columns are markers, and which is the id or a position,
@@ -224,6 +245,249 @@ def update_project(name, *, roles=None, markers=None, metadata=None,
                        {"sections": list(dict.fromkeys(sections)),
                         "by": "update_project"})
     return project_info(name)
+
+
+# -- a table before it is a project ---------------------------------------
+
+#: Suffixes read as each table type; anything else delimited is read as CSV.
+_TABLE_TYPES = {".parquet": "parquet", ".pq": "parquet", ".h5ad": "anndata",
+                ".zarr": "anndata"}
+#: Rows sampled from a flat table to judge whether its values are logged.
+_VALUE_ROWS = 2000
+
+
+class TableSpansImages(ValueError):
+    """The table holds the cells of several images, and a Plexora project is
+    one image: `create_table_project(split_by=column)` makes one project per
+    image. `column` names the first candidate, `images` every candidate
+    column's values.
+
+    Args:
+        message (str): The sentence to show.
+        images (dict): `{column: [values]}`, each obs column that tells the
+            images apart and the images it names.
+    """
+
+    def __init__(self, message, images):
+        super().__init__(message)
+        self.images = dict(images)
+        self.column = next(iter(self.images), None)
+
+
+def _table_type(path) -> str:
+    from pathlib import Path
+
+    path = Path(str(path).rstrip("/"))
+    kind = _TABLE_TYPES.get(path.suffix.lower(), "csv")
+    if kind == "anndata" and (path / "tables").is_dir():
+        # A SpatialData store: its tables are AnnData groups under tables/.
+        return "spatialdata"
+    return kind
+
+
+def values_kind(samples) -> str:
+    """`raw`, `logged`, `scaled` or `unclear` for `{marker: values}`: the
+    rule the gating session uses (`plexora.agent.expression`), in one word.
+    Raw intensities or counts read `raw`; log1p-like values whose shape says
+    logged read `logged`; a matrix with negative values reads `scaled` (it was
+    transformed already and log1p of it is undefined); anything else
+    `unclear`."""
+    from plexora.agent import expression
+
+    stats = expression.classify_markers(samples)
+    kind = stats.get("kind")
+    says = (stats.get("shape") or {}).get("says")
+    if kind == "scaled":
+        return "scaled"
+    if kind in ("raw_counts", "raw_intensity"):
+        return "raw"
+    if kind == "log_like":
+        return {"logged": "logged", "raw": "raw"}.get(says, "unclear")
+    return "unclear"
+
+
+def preview_table(path, *, markers=None) -> dict:
+    """What a cell table holds and how Plexora would read it, before it is
+    registered. Reads the header and a few thousand rows, never the file.
+
+    The same inference a new project gets (`server/models/adapters`): column
+    dtypes, the marker/metadata split and the role guesses from the names.
+
+    Args:
+        path (str): A CSV, TSV, Parquet, `.h5ad`, AnnData `.zarr` or a
+            SpatialData store.
+        markers (list, optional): Judge `values` over these columns instead
+            of the ones inferred as markers (a project's confirmed markers).
+
+    Returns:
+        dict: `type` (`"csv"`, `"parquet"`, `"anndata"` or `"spatialdata"`,
+        whose first table is read); `columns`
+        (`[{name, dtype}]`, a flat table's columns or an AnnData's obs
+        columns); `markers`; `metadata`; `roles` (role -> guessed column,
+        `cell_id`/`x`/`y`/`image_id`/`celltype`...); `values` (`raw`,
+        `logged`, `scaled` or `unclear`, from a sample of the markers; None
+        for AnnData, whose matrices are not sampled here); `cells` (an
+        AnnData's cell count; None for a flat table, which is not counted);
+        `coordinates` (AnnData: where positions would be read from);
+        `images` (AnnData: `{column: [values]}` for each obs column that
+        splits the table into several images -- such a table is registered
+        one project per image, `create_table_project(split_by=)`).
+
+    Raises:
+        FileNotFoundError: If nothing is at `path`.
+        ValueError: If the file cannot be read as a table.
+    """
+    from pathlib import Path
+
+    from plexora.server.models.adapters import inspection
+
+    if not Path(path).exists():
+        raise FileNotFoundError(f"no file at {path}")
+    kind = _table_type(path)
+    try:
+        if kind in ("anndata", "spatialdata"):
+            source = Path(path)
+            if kind == "spatialdata":
+                tables = sorted(p.name for p in (source / "tables").iterdir() if p.is_dir())
+                if not tables:
+                    raise ValueError("the store holds no table")
+                source = source / "tables" / tables[0]
+            document = inspection.inspect_anndata(str(source))
+            spec = inspection.propose_read_spec(document)
+            return {"type": kind,
+                    "columns": [{"name": c.get("name"), "dtype": c.get("dtype")}
+                                for c in document.get("obs_columns") or ()],
+                    "markers": spec["markers"], "metadata": spec["metadata"],
+                    "roles": spec["roles"], "values": None,
+                    "cells": document.get("n_obs"),
+                    "coordinates": spec["coordinates"],
+                    "images": {c["name"]: list(c.get("values") or ())
+                               for c in document.get("obs_columns") or ()
+                               if c.get("name") in spec["ambiguous"]} if kind == "anndata" else {}}
+        document = inspection.inspect_flat_table(str(path), kind)
+    except FileNotFoundError:
+        raise
+    except Exception as exc:  # noqa: BLE001 -- one message for any unreadable file
+        raise ValueError(f"{Path(path).name} cannot be read as a table: {exc}") from exc
+    return {"type": kind, "columns": document["columns"],
+            "markers": document["markers"], "metadata": document["metadata"],
+            "roles": document["roles"],
+            "values": _flat_values(path, kind, list(markers) if markers else document["markers"]),
+            "cells": None, "coordinates": {}, "images": {}}
+
+
+def _flat_values(path, kind, markers):
+    import numpy as np
+
+    from plexora.server.models.adapters.flat_table import read_flat_table
+
+    if not markers:
+        return "unclear"
+    try:
+        frame = read_flat_table(str(path), kind, n_rows=_VALUE_ROWS)
+        samples = {}
+        for name in markers:
+            if name in frame.columns:
+                values = frame[name].cast(float, strict=False).to_numpy()
+                samples[name] = np.asarray(values, dtype=np.float64)
+        return values_kind(samples) if samples else "unclear"
+    except Exception:  # noqa: BLE001 -- a guess that cannot be made is unclear
+        return "unclear"
+
+
+def create_table_project(path, *, name=None, dataset=None, split_by=None) -> dict:
+    """Register a cell table on its own as a new project, and return it.
+
+    The project has no image (a blank frame the size of the cells' extent):
+    a CSV or Parquet is copied into the project's folder, an AnnData is read
+    where it is. Column roles are guessed, not confirmed, so the viewer's
+    requirements screen (or `update_project`) still settles them.
+
+    Args:
+        path (str): The table: CSV, TSV, Parquet, `.h5ad` or AnnData `.zarr`.
+        name (str, optional): The project's name (refused when taken);
+            derived from the file name when omitted, with a number added
+            when that name is taken.
+        dataset (str | dict, optional): File it under this dataset: an
+            existing dataset's id, or `{"new": "Name"}`.
+        split_by (str, optional): An AnnData whose cells come from several
+            images (`preview_table`'s `images`) is registered one project per
+            image, each reading its own cells (`subset`), named
+            `"<name> <image>"` and filed together in `dataset` -- a new
+            dataset named after the file when none is given.
+
+    Returns:
+        dict: `project_info` of the new project (the first one, when split),
+        plus `projects`: the names of every project made.
+
+    Raises:
+        FileNotFoundError: If nothing is at `path`.
+        TableSpansImages: If the table holds several images and `split_by`
+            does not say which column tells them apart. Nothing is registered.
+        ValueError: If the file is not a table Plexora can register.
+    """
+    from pathlib import Path
+
+    from plexora import datasets as scripting
+
+    if not Path(path).exists():
+        raise FileNotFoundError(f"no file at {path}")
+    base = name or Path(str(path).rstrip("/")).stem
+    taken = {n.casefold() for n in list_projects()}
+
+    def free(wanted):
+        # A name given is used as given (and refused when taken); a derived
+        # one steps aside: "tonsil 2" beside an older "tonsil".
+        if name is not None and wanted == name:
+            return wanted
+        out, i = wanted, 2
+        while out.casefold() in taken:
+            out, i = f"{wanted} {i}", i + 1
+        taken.add(out.casefold())
+        return out
+    images = preview_table(path).get("images") or {} if _table_type(path) == "anndata" else {}
+    if images and split_by is None:
+        column, values = next(iter(images.items()))
+        shown = ", ".join(str(v) for v in values[:4]) + (" ..." if len(values) > 4 else "")
+        raise TableSpansImages(f"{Path(path).name} holds {len(values)} images in the column "
+                               f"{column} ({shown}); a project is one image.", images)
+    try:
+        if split_by is None:
+            made = [scripting.import_sample(str(path), name=free(base), dataset=dataset, wait=True)]
+        else:
+            if split_by not in images:
+                raise ValueError(f"{split_by!r} is not a column that splits {Path(path).name} into images")
+            if not dataset:
+                # A dataset of its own, never one that happens to share the name.
+                names = {d["name"].casefold() for d in list_datasets()}
+                label, i = base, 2
+                while label.casefold() in names:
+                    label, i = f"{base} {i}", i + 1
+                dataset = {"new": label}
+            made = []
+            for value in images[split_by]:
+                project = scripting.import_sample(str(path), name=free(f"{base} {value}"), dataset=dataset, wait=True)
+                scripting.configure_project(project, data=str(path),
+                                            subset={"column": split_by, "value": str(value)})
+                made.append(project)
+                if isinstance(dataset, dict):
+                    # The first project made the dataset; the rest join it.
+                    dataset = _dataset_of(project) or dataset
+    except TableSpansImages:
+        raise
+    except Exception as exc:  # noqa: BLE001 -- one message for any refusal
+        raise ValueError(str(exc) or f"{Path(path).name} could not be registered") from exc
+    info = project_info(made[0])
+    if not info["has_table"]:
+        raise ValueError(f"{Path(path).name} was registered but holds no cell table")
+    return {**info, "projects": made}
+
+
+def _dataset_of(project):
+    for dataset in list_datasets():
+        if project in dataset.get("projects", ()):
+            return dataset["id"]
+    return None
 
 
 # -- datasets --------------------------------------------------------------

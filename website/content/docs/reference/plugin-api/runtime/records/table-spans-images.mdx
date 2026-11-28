@@ -1,0 +1,43 @@
+---
+title: "TableSpansImages"
+description: "The table holds the cells of several images, and a Plexora project is one image: create_table_project(split_by=column) makes one project per image. column names the first candidate, images every candidate column's values."
+generated: true
+symbol: "plexora.api.TableSpansImages"
+signature: "TableSpansImages(message, images)"
+badge: "exception"
+source:
+  end: 274
+  path: "plexora/api/records.py"
+  start: 259
+---
+
+{/* GENERATED from plexora.api.records.TableSpansImages. Edit the docstring or tools/docs/manifest.yaml, then run: python tools/docs/sync_docs.py generate */}
+
+```python
+from plexora.api import TableSpansImages
+```
+
+```python
+TableSpansImages(message, images)
+```
+
+Subclass of `ValueError`.
+
+## Constructor parameters
+
+<ParamTable>
+
+<Param name={"message"} type={"str"} required>
+
+The sentence to show.
+
+</Param>
+
+<Param name={"images"} type={"dict"} required>
+
+`{column: [values]}`, each obs column that tells the
+images apart and the images it names.
+
+</Param>
+
+</ParamTable>

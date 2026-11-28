@@ -185,6 +185,8 @@ window.ScimapCells = (function () {
     }
 
     function openSettings(cell, ctx) {
+        // Prepare's settings are its guided setup, a page of their own.
+        if (cell.tool === "prepare") { ctx.openSetup("review"); return; }
         const local = ctx.local(cell.id);
         // The cog toggles: a second press puts the step back.
         local.settings = !local.settings;
@@ -320,7 +322,7 @@ window.ScimapCells = (function () {
         }
         case "layer": {
             const layers = (ctx.work && ctx.work.layers) || [];
-            const label = (l) => l === "raw" ? "raw (logged on the fly)" : l === "X" ? "X" + (ctx.work.x_logged ? " (logged)" : " (logged on the fly)") : l;
+            const label = (l) => l === "raw" ? "raw (originals, logged on the fly)" : l === "log" ? "log (log1p values)" : l === "X" ? "X" + (ctx.work.x_logged ? " (logged)" : " (logged on the fly)") : l;
             const select = h("select.sm-select.is-mono", { "aria-label": field.label, style: { minWidth: "220px" } },
                 h("option", { value: "" }, "Automatic"),
                 layers.map((l) => h("option", { value: l, selected: l === value || null }, label(l))));
@@ -1087,5 +1089,5 @@ window.ScimapCells = (function () {
         return section;
     }
 
-    return { render, shownRun, NEXT, statePill, canDelete, openSettings };
+    return { render, shownRun, NEXT, statePill, canDelete, openSettings, failure };
 })();

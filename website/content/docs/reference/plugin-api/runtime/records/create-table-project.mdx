@@ -1,0 +1,97 @@
+---
+title: "create_table_project"
+description: "Register a cell table on its own as a new project, and return it."
+generated: true
+symbol: "plexora.api.create_table_project"
+signature: "create_table_project(path, *, name=None, dataset=None, split_by=None) -> dict"
+source:
+  end: 483
+  path: "plexora/api/records.py"
+  start: 398
+---
+
+{/* GENERATED from plexora.api.records.create_table_project. Edit the docstring or tools/docs/manifest.yaml, then run: python tools/docs/sync_docs.py generate */}
+
+```python
+from plexora.api import create_table_project
+```
+
+```python
+create_table_project(path, *, name=None, dataset=None, split_by=None) -> dict
+```
+
+The project has no image (a blank frame the size of the cells' extent):
+a CSV or Parquet is copied into the project's folder, an AnnData is read
+where it is. Column roles are guessed, not confirmed, so the viewer's
+requirements screen (or `update_project`) still settles them.
+
+## Parameters
+
+<ParamTable>
+
+<Param name={"path"} type={"str"} required>
+
+The table: CSV, TSV, Parquet, `.h5ad` or AnnData `.zarr`.
+
+</Param>
+
+<Param name={"name"} type={"str"} default={"None"} kind={"keyword-only"}>
+
+The project's name (refused when taken);
+derived from the file name when omitted, with a number added
+when that name is taken.
+
+</Param>
+
+<Param name={"dataset"} type={"str | dict"} default={"None"} kind={"keyword-only"}>
+
+File it under this dataset: an
+existing dataset's id, or `{"new": "Name"}`.
+
+</Param>
+
+<Param name={"split_by"} type={"str"} default={"None"} kind={"keyword-only"}>
+
+An AnnData whose cells come from several
+images (`preview_table`'s `images`) is registered one project per
+image, each reading its own cells (`subset`), named
+`"<name> <image>"` and filed together in `dataset` -- a new
+dataset named after the file when none is given.
+
+</Param>
+
+</ParamTable>
+
+## Returns
+
+<Returns type={"dict"}>
+
+`project_info` of the new project (the first one, when split),
+plus `projects`: the names of every project made.
+
+</Returns>
+
+## Raises
+
+<Raises>
+
+<Raise type={"FileNotFoundError"}>
+
+If nothing is at `path`.
+
+</Raise>
+
+<Raise type={"TableSpansImages"}>
+
+If the table holds several images and `split_by`
+does not say which column tells them apart. Nothing is registered.
+
+</Raise>
+
+<Raise type={"ValueError"}>
+
+If the file is not a table Plexora can register.
+
+</Raise>
+
+</Raises>

@@ -1,0 +1,81 @@
+---
+title: "preview_table"
+description: "What a cell table holds and how Plexora would read it, before it is registered. Reads the header and a few thousand rows, never the file."
+generated: true
+symbol: "plexora.api.preview_table"
+signature: "preview_table(path, *, markers=None) -> dict"
+source:
+  end: 376
+  path: "plexora/api/records.py"
+  start: 309
+---
+
+{/* GENERATED from plexora.api.records.preview_table. Edit the docstring or tools/docs/manifest.yaml, then run: python tools/docs/sync_docs.py generate */}
+
+```python
+from plexora.api import preview_table
+```
+
+```python
+preview_table(path, *, markers=None) -> dict
+```
+
+The same inference a new project gets (`server/models/adapters`): column
+dtypes, the marker/metadata split and the role guesses from the names.
+
+## Parameters
+
+<ParamTable>
+
+<Param name={"path"} type={"str"} required>
+
+A CSV, TSV, Parquet, `.h5ad`, AnnData `.zarr` or a
+SpatialData store.
+
+</Param>
+
+<Param name={"markers"} type={"list"} default={"None"} kind={"keyword-only"}>
+
+Judge `values` over these columns instead
+of the ones inferred as markers (a project's confirmed markers).
+
+</Param>
+
+</ParamTable>
+
+## Returns
+
+<Returns type={"dict"}>
+
+`type` (`"csv"`, `"parquet"`, `"anndata"` or `"spatialdata"`,
+whose first table is read); `columns`
+(`[{name, dtype}]`, a flat table's columns or an AnnData's obs
+columns); `markers`; `metadata`; `roles` (role -> guessed column,
+`cell_id`/`x`/`y`/`image_id`/`celltype`...); `values` (`raw`,
+`logged`, `scaled` or `unclear`, from a sample of the markers; None
+for AnnData, whose matrices are not sampled here); `cells` (an
+AnnData's cell count; None for a flat table, which is not counted);
+`coordinates` (AnnData: where positions would be read from);
+`images` (AnnData: `{column: [values]}` for each obs column that
+splits the table into several images -- such a table is registered
+one project per image, `create_table_project(split_by=)`).
+
+</Returns>
+
+## Raises
+
+<Raises>
+
+<Raise type={"FileNotFoundError"}>
+
+If nothing is at `path`.
+
+</Raise>
+
+<Raise type={"ValueError"}>
+
+If the file cannot be read as a table.
+
+</Raise>
+
+</Raises>

@@ -3,11 +3,11 @@ title: "update_project"
 description: "Edit a project's cell-table answers, as the edit page saves them."
 generated: true
 symbol: "plexora.api.update_project"
-signature: "update_project(name, *, roles=None, markers=None, metadata=None, pixel_size=None, table_src=None) -> dict"
+signature: "update_project(name, *, roles=None, markers=None, metadata=None, pixel_size=None, table_src=None, single_image=None) -> dict"
 source:
-  end: 226
+  end: 247
   path: "plexora/api/records.py"
-  start: 156
+  start: 170
 ---
 
 {/* GENERATED from plexora.api.records.update_project. Edit the docstring or tools/docs/manifest.yaml, then run: python tools/docs/sync_docs.py generate */}
@@ -25,6 +25,7 @@ update_project(
     metadata=None,
     pixel_size=None,
     table_src=None,
+    single_image=None,
 ) -> dict
 ```
 
@@ -77,6 +78,15 @@ Microns per pixel; 0 clears it.
 A new cell-table file (a path, or a
 `node://` address), read as [`plexora.configure_project(data=...)`](/docs/reference/python-api/projects/configure-project)
 reads it. Applied before the roles, which then name its columns.
+
+</Param>
+
+<Param name={"single_image"} type={"bool"} default={"None"} kind={"keyword-only"}>
+
+True answers "the whole table is one
+image" instead of naming an image column (the image role is
+cleared). False is ignored: naming an image column in `roles`
+is what withdraws the answer.
 
 </Param>
 
