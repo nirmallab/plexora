@@ -262,6 +262,13 @@
             return answer;
         },
         state: () => Promise.resolve(computeState()),
+        /** Started again: the steps marked done in the last run no longer count (the server forgets
+         *  them when the restart it was sent arrives). */
+        reset(ref, id) {
+            const entry = current && current.progress && current.progress.guides && current.progress.guides[id];
+            if (entry) entry.steps = {};
+            return computeState();
+        },
         skip(ref, step) {
             const name = step && step.skip;
             const fn = name && (CORE_SKIPS[name] || reveals.get(name));

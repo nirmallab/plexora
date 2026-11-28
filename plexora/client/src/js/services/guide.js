@@ -412,6 +412,16 @@
 
     // -- the overlay --------------------------------------------------------------
 
+    /** The state to start again from: the provider's, without the ticks of the run just thrown away.
+     *  The saved restart reaches the provider later; a state that still carries its marks would tick
+     *  a step the user has not done in this run (a provider with no `reset` keeps the last state). */
+    function stateAfterRestart(guideId) {
+        const impl = S && providers.get(S.provider);
+        const fresh = impl && typeof impl.reset === "function" ? call(() => impl.reset(S.ref, guideId)) : null;
+        if (fresh) S.state = fresh;
+        return S.state || {};
+    }
+
     function ensureOverlay() {
         if (overlay) return overlay;
         overlay = global.PlexoraGuideOverlay.create({ onAction, window: global, document: doc() });
@@ -1081,6 +1091,7 @@
                         const fresh = { status: "active", current: null, choices: {}, bindings: {}, steps: {}, stack: [] };
                         S.progress = { ...progress, guides: { ...(progress.guides || {}), [guide.id]: fresh } };
                         S.engine = global.PlexoraGuideEngine.create(guide, S.progress, engineOptions(null));
+                        stateAfterRestart(guide.id);
                     }
                 }
                 if (opts.mode === "start") {
@@ -1092,7 +1103,7 @@
                 } else {
                     S.hidden = opts.hidden !== undefined ? Boolean(opts.hidden) : Boolean(progress.hidden);
                 }
-                handle(S.engine.apply(state, clock.now()), false);
+                handle(S.engine.apply(S.state || state, clock.now()), false);
                 announceStep();
                 layoutSoon("open");
                 return true;
@@ -1478,7 +1489,7 @@
             S.dirty = true;
             S.arrive = true;
             S.revealPending = true;
-            handle(S.engine.apply(S.state || {}, clock.now()));
+            handle(S.engine.apply(stateAfterRestart(S.guideId), clock.now()));
             announceStep();
         },
 
