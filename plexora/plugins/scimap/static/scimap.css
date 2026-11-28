@@ -9231,6 +9231,26 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     min-width: 0;
 }
 
+/* Each label sits on its control's first line, not the middle of the control
+   and its help: both first lines are 36px, the control's held by a zero-width
+   strut (its gap cancelled). */
+.sm-form {
+    align-items: start;
+}
+
+.sm-form > .sm-form-label {
+    align-items: center;
+    display: flex;
+    min-height: 36px;
+}
+
+.sm-form > .sm-form-control::before {
+    content: "";
+    height: 36px;
+    margin-right: -10px;
+    width: 0;
+}
+
 .sm-wf-progress .sm-ui-ring {
     height: 20px;
     width: 20px;
