@@ -572,9 +572,12 @@ PlexoraPage.register(function () {
 
     /** A path the file browser handed back: open it, in the same gesture. */
     function take(path) {
+        const shape = kindOf(path);
+        if (shape) kind = shape;
+        const folderNode = nodeFolder(path);
         // A `.plexora` project file is not an image: the project import opens
         // it. A listener (a tutorial's sample) may take it over first.
-        if (/\.plexora$/i.test(String(path || "")) && checkable()) {
+        if (!folderNode && /\.plexora$/i.test(String(path || "")) && checkable()) {
             phase = "idle";
             paint();
             const picked = new CustomEvent("plexora:bundle-picked", { detail: { path }, cancelable: true });
@@ -585,9 +588,6 @@ PlexoraPage.register(function () {
         }
         pathInput.value = path;
         pathInput.scrollLeft = pathInput.scrollWidth;
-        const shape = kindOf(path);
-        if (shape) kind = shape;
-        const folderNode = nodeFolder(path);
         if (folderNode) {
             openFolderOnNode(path, folderNode);
             return;
