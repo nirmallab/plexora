@@ -507,8 +507,7 @@ window.ScimapSubset = (function () {
                         of ? " of " + fmt.count(of) + " in " + (source.name || "All cells") : "",
                         share !== null ? " · " + pctText(share) : "",
                         imagesKept !== null ? " · " + (imagesOf ? fmt.count(imagesKept) + " of " + plural(imagesOf, "image") : plural(imagesKept, "image")) : "",
-                        entry.saved ? " · saved" : " · in the notebook's folder until you save it")),
-                share !== null ? h("div.sm-sub-sharebar.is-small", { "aria-hidden": "true" }, h("span", { style: { width: (share * 100).toFixed(2) + "%" } })) : null),
+                        entry.saved ? " · saved" : " · in the notebook's folder until you save it"))),
             conditions.length ? h("div.sm-sub-chips.is-conds", null, conditions.map((t) => h("span.sm-sub-chip", null, t))) : null,
             h("div.sm-sub-actions", null,
                 button("Edit filters", { class: "sm-btn-sm", icon: "pen", onclick: () => {
