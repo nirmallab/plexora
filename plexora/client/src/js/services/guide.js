@@ -73,6 +73,8 @@
     const POPUPS = '[role="menu"],[role="listbox"],[role="dialog"],[role="alertdialog"]';
     const MENUS = ".plx-menu, .dropdown-menu.show";
     const TOASTS = ".plx-toast-host";
+    //: How long an action step waits before a pointer taps its control (compact cards).
+    const NUDGE_MS = 4500;
     const BINDING_NOTE = "The cell this step was on is gone, so the guide moved to the first step not done.";
 
     const clock = { now: () => Date.now() };
@@ -157,6 +159,16 @@
         const labels = S && S.guide && S.guide.labels;
         const value = labels && labels[key];
         return typeof value === "string" && value ? value : fallback;
+    }
+
+    /** Short cards (the app's tutorials): one line of text, no block headings, a pointer on the control
+     *  when nothing happens, and Skip that may do the step's fallback. The notebook's guide is not. */
+    function compact() {
+        return Boolean(S && S.guide && S.guide.labels && S.guide.labels.compact);
+    }
+
+    function acts(step) {
+        return Boolean(step && step.complete && (step.complete.has_when || step.complete.on));
     }
 
     function reducedMotion() {
@@ -484,6 +496,28 @@
         const firstOfOption = entry && entry.choose && step.option
             && (engine.stage(step.stage).choose.options.find((o) => o.id === step.option) || { steps: [] })
                 .steps.map((s) => s.id)[0] === step.id;
+        if (compact()) {
+            return {
+                id: step.id,
+                region: word("kicker", "Guided analysis"),
+                stage: (entry && entry.title) || "",
+                count: `${at + 1}/${n}`,
+                dots: [],
+                title: fill(step.title),
+                status: engine.statusOf(step.id),
+                offscreen: false,
+                notices: notices.filter((x) => x.kind !== "done"),
+                blocks: [{ label: "", text: fill(text.how) }],
+                more: "",
+                docs: [],
+                choose: null,
+                prev: index > 0,
+                next: last ? "Finish" : (done || !acts(step) ? "Next" : "Skip"),
+                showMe: false,
+                compact: true,
+                menu: menuItems(),
+            };
+        }
         return {
             id: step.id,
             region: word("kicker", "Guided analysis"),
@@ -716,8 +750,28 @@
         ov.setOffscreen(Boolean(step.target) && !rect);
         ov.ringTo(rect, { arrive: Boolean(S.arrive && rect), track: tracking });
         if (rect) S.arrive = false;
+        nudge(step, rect);
         lastRect = rect;
         place(rect, node, step, adapter);
+    }
+
+    /** A pointer that taps the control of an action step nobody has acted on yet. */
+    function nudge(step, rect) {
+        const ov = overlay;
+        if (!ov || typeof ov.pointAt !== "function") return;
+        if (!compact() || !rect || !acts(step) || S.engine.isDone(step.id)) {
+            ov.pointAt(null);
+            return;
+        }
+        if (S.nudgeStep !== step.id) {
+            S.nudgeStep = step.id;
+            S.nudgeAt = clock.now() + NUDGE_MS;
+            const id = step.id;
+            global.setTimeout(() => {
+                if (S && S.engine && S.engine.currentId() === id) layoutSoon("nudge");
+            }, NUDGE_MS + 30);
+        }
+        ov.pointAt(clock.now() >= S.nudgeAt ? rect : null);
     }
 
     /** Bring the step's target into view: the host's own way (unfold a
@@ -1093,7 +1147,7 @@
     function onAction(name, detail) {
         if (!S) return;
         switch (name) {
-        case "next": api.next(); break;
+        case "next": nextOrSkip(); break;
         // Skip a part that is somewhere else: every step in a row on that page.
         case "skippart": {
             const away = S.engine.current() && S.engine.current().host;
@@ -1136,6 +1190,21 @@
         case "intro-later": declineIntro(false); break;
         case "intro-never": declineIntro(true); break;
         default: break;
+        }
+    }
+
+    /** Next; on a compact card's action step not done yet, Skip, which also runs the step's own
+     *  fallback (`skip`, the provider's: the sample image opened for "open an image"). */
+    function nextOrSkip() {
+        const step = S.engine.current();
+        const impl = providers.get(S.provider);
+        const fallback = compact() && step && step.skip && !S.engine.isDone(step.id)
+            && impl && typeof impl.skip === "function";
+        const ref = S.ref;
+        api.next();
+        if (fallback) {
+            flushSaves();
+            call(impl.skip, ref, step);
         }
     }
 

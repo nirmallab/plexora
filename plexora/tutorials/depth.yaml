@@ -1,10 +1,9 @@
 id: core.depth-3d
 title: Z-stacks and 3-D
-summary: >-
-  Step through planes, look at sections through the stack, and turn the image into a 3-D volume.
+summary: Step through planes, view sections and see the stack in 3-D.
 level: feature
-version: 1
-minutes: 4
+version: 2
+minutes: 2
 icon: cube
 order: 50
 page: viewer
@@ -20,32 +19,16 @@ stages:
     title: Planes
     steps:
       - id: strip
-        title: Step through the stack
         target: {anchor: depth.strip}
-        text:
-          why: >-
-            A z-stack is a set of planes at different depths. A cell's marker can be in focus in one
-            plane and absent from the next.
-          how: >-
-            Drag along the strip, or press **[** and **]** for the plane above and below (**Shift**
-            moves ten).
+        text: Drag along the strip to change plane, or press **[** and **]**. Hold **Shift** to move ten planes.
       - id: sections
-        title: Sections through the stack
         target: {anchor: depth.sections}
-        text:
-          how: >-
-            **Sections** adds side views through the stack (XZ and YZ) at the point you choose, to
-            see how deep a structure runs.
+        text: "**Sections** adds side views (XZ and YZ) through the stack, to see how deep a structure runs."
         complete: {on: click}
   - id: volume
     title: In 3-D
     steps:
       - id: toggle
-        title: Turn it into a volume
         target: {anchor: depth.volume}
-        text:
-          how: Press **3-D** (or **V**). Drag to turn the volume, scroll to zoom.
-          look: >-
-            Brightness in 3-D adds up along the line of sight: a dim marker spread through the depth
-            can look as strong as a bright one in a single plane.
+        text: Press **3-D** (**V**), then drag to turn and scroll to zoom. Brightness adds up along the line of sight, so a dim marker spread through depth can look bright.
         complete: {on: click}

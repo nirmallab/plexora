@@ -416,6 +416,8 @@ window.PlexoraExplorerListing = (function () {
             node.setAttribute("role", "option");
             node.setAttribute("id", rowId(index));
             node.setAttribute("data-index", String(index));
+            // What a guided tutorial points at ("the sample file").
+            node.setAttribute("data-name", String(entry.name || ""));
             node.setAttribute("aria-posinset", String(index + 1));
             node.setAttribute("aria-setsize", String(state.rows.length));
             const kind = kindOf(entry);

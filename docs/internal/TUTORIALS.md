@@ -52,22 +52,17 @@ stages:
     when: {data: {segmentation: true}}   # stage dropped when false
     steps:
       - id: slider
-        title: Move the gate
+        title: Move the gate             # optional: only when the highlighted control is not enough
         host: viewer                     # optional; default the tutorial's page
         target: {guide: gating.slider}   # or {anchor: channels.slider}; `opens: below|above` for a popover
         reveal: ["tool:gating", "gating.threshold"]   # opened on the way in
         prefer: right                    # card side, a hint
-        text:
-          why: Why this step matters (the science, briefly).
-          how: What to do, naming controls in **bold**. {mod} reads ⌘ or Ctrl.
-          look: What to look for in the result.
-          next: What comes next (rarely needed).
-          more: Depth, folded under "More".
-          done: Shown once the step is done.
-        variants:                        # words for other situations, merged over text
+        text: Drag the handle to set the gate. {mod} reads ⌘ or Ctrl.   # one or two sentences, <= 160 chars
+        variants:                        # the first that holds replaces text
           - when: {backend: website}
-            text: {how: ...}
+            text: ...
         complete: {event: "plexora:gate-changed", detail: {marker: "CD3"}}
+        skip: sample                     # what Skip does besides moving on (core: sample; a plugin's <p>.<name>)
         writes: true                     # the card says doing this step saves a change
         docs: [...]
         questions: [...]
@@ -86,9 +81,13 @@ bool`; `entitlement: "<grant>"`; `plugin: <name>`; `tool: <name>` (offered for t
 | `complete:` | Done when | Card button |
 |---|---|---|
 | (none) | the user presses Next (a reading step) | Next |
-| `{on: click}` / `input` / `open` | the user clicks (or edits) the target | Next |
-| `{event: "plexora:<name>", detail}` | that window event fires while the step is current (`NAME` in capitals: a core ChannelList event on the body) | Next, then moves on by itself |
+| `{on: click}` / `input` / `open` | the user clicks (or edits) the target | Skip until done |
+| `{event: "plexora:<name>", detail}` | that window event fires while the step is current (`NAME` in capitals: a core ChannelList event on the body) | Skip until done, then moves on by itself |
 | `{fact: "<ns>.<name>"}` | the named fact is true; also already-true when the tutorial starts, so the step is skipped | Skip until done |
+
+A step that waits for an action shows a tapping pointer on its control after a few seconds of nothing
+happening. Skip moves on; with `skip:` it also runs that fallback (`sample` opens the example image and the
+tour carries on in its viewer). A plugin registers its own with `PlexoraTutorials.reveal("<p>.<name>", fn)`.
 
 Core events a step can wait for: `plexora:viewport-moved`, `plexora:channel-selected`,
 `plexora:channel-stepped`, `plexora:tool-shown {name}`, `plexora:tool-hidden {name}`,
@@ -115,15 +114,23 @@ me" row; Next always works.
 ### Reveal
 
 Core: `tool:<name>`, `sidebar`, `layer:<id>` (`__image__` for the image card), `menu:<file|tools|view|help>`,
-`histogram`, `minimap`, `bookmarks`. A plugin registers `<p>.<name>` with
+`histogram`, `minimap`, `bookmarks`, `sample` (the example file fetched into its folder, which the home page's
+Browse then opens during a tutorial), `browse` (the home page's file browser, if it is not open). A plugin registers `<p>.<name>` with
 `PlexoraTutorials.reveal("<p>.<name>", async () => {...})`.
 
 ## Writing
 
-- One action per step. Point at the control, say why, say what to do, say what to look for.
-- Plain and factual; no exclamation marks, no claims about speed or ease. Bold the control names.
-- Scientific steps say why the step exists and how to read the result, written against the tool's own
-  help text and `plexora/ai/skills/*`. Say what a result cannot show (one sample is descriptive).
+Onboarding is light contextual guidance, not a documentation page: the highlighted control does the
+teaching, the card says what to do.
+
+- One action per step, in one or two short sentences (the checker refuses more than two, or over 160
+  characters). No Why / Do this / Next: the card has no headings.
+- No title when the highlighted control already says what it is.
+- Say why only when it is not obvious ("This changes the display only, never your data.").
+- Do not repeat what the interface shows. No lists, no jargon. Bold the controls.
+- Plain and factual; no exclamation marks, no claims about speed or ease.
+- Scientific steps keep the one caution that matters (a gate goes in the valley; check it on the tissue),
+  written against the tool's own help text and `plexora/ai/skills/*`.
 - A tutorial never writes the user's data by itself. A step that asks the user to save something has
   `writes: true`.
 - Keep `start` tutorials to essentials; put depth in `feature` and `advanced`.

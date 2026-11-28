@@ -3,12 +3,10 @@
 # the card anchors, the reveal and the two events in static/transcriptsSidebarController.js.
 id: transcripts.layer
 title: Transcripts on the tissue
-summary: >-
-  Show the detected molecules of the genes you choose, each in its own colour, as points or as a
-  density map, and filter out low-quality calls.
+summary: Show genes' molecules on the tissue as points or density, filtered by quality.
 level: feature
-version: 1
-minutes: 4
+version: 2
+minutes: 3
 icon: dna
 order: 60
 page: viewer
@@ -25,66 +23,25 @@ stages:
     title: The transcript layer
     steps:
       - id: card
-        title: What the layer shows
         target: {anchor: transcripts.card}
         reveal: [sidebar, transcripts.card]
         prefer: right
-        text:
-          why: >-
-            Each point is one molecule of one gene's RNA, drawn where the instrument detected it. A
-            run holds tens to hundreds of millions of them, across a few hundred genes.
-          how: >-
-            The transcript layer has its own card in the sidebar. The line under its title says how
-            many molecules and genes it holds.
-          look: >-
-            Molecules are not cells. They are assigned to cells by the segmentation, so a molecule
-            near a cell's edge may belong to its neighbour.
+        text: Each point is one detected RNA molecule, not a cell. A molecule near a cell's edge may belong to its neighbour.
       - id: genes
-        title: Choose genes
         target: {guide: transcripts.genes}
         prefer: right
-        text:
-          how: >-
-            Search for a gene and pick it. It is added to the list below with the next colour; add
-            more the same way. A row's colour dot changes its colour, and its eye hides it.
-          look: >-
-            A gene's molecules gathering in one area points at the cells there; scattered single
-            molecules on their own are weak evidence of anything.
-          more: >-
-            The **+** beside the search makes gene groups, recolours the list and clears it.
-            **Circles** and **Icons** give every gene a dot or a shape of its own.
+        text: Search for a gene and pick it; each gene gets its own colour. Add more the same way.
         complete: {event: "plexora:transcripts-gene-added"}
       - id: eye
-        title: Turn the layer off and on
         target: {anchor: transcripts.eye}
         prefer: right
-        text:
-          how: Press the eye on the card's title row to hide every molecule, then again to show them.
-          look: Hiding the layer shows the tissue underneath; the genes and colours are kept.
+        text: Click the eye to hide every molecule. The genes and colours are kept.
         complete: {event: "plexora:transcripts-visibility"}
       - id: view
-        title: Points or density
         target: {guide: transcripts.view}
         prefer: right
-        text:
-          why: >-
-            Zoomed out, millions of points pile on top of each other and the picture says little.
-            Counted into squares, the same molecules show where a gene is high and where it is low.
-          how: >-
-            **Points** draws each molecule. **Density map** counts the chosen genes' molecules in
-            squares of the **Bin size** (in microns) and colours each square by its count.
-          look: >-
-            A bin of about 10 µm is roughly one cell; larger bins show neighbourhoods. A density map
-            is a count per area, not per cell.
+        text: "**Points** draws each molecule; **Density map** counts them in squares of the **Bin size**. A 10 µm bin is about one cell."
       - id: quality
-        title: Filter by quality
         target: {guide: transcripts.filter}
         prefer: right
-        text:
-          why: >-
-            Every molecule comes with a Q-score, the instrument's confidence that it read the right
-            gene. Low-scoring calls are more often wrong.
-          how: >-
-            **Min Q-score** hides molecules scored below it. It starts at 20, Xenium's own
-            recommendation, which keeps calls with about a 1 in 100 chance of being wrong.
-          look: Lowering it adds molecules, and with them more misread genes.
+        text: "**Min Q-score** hides less confident calls. The default of 20, Xenium's recommendation, keeps calls with about a 1 in 100 error rate."

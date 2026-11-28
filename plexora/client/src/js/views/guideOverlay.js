@@ -185,7 +185,17 @@
         pill.dataset.action = "pill";
         pill.hidden = true;
 
-        layer.append(ring, card, live);
+        // The tap pointer: drawn on a control nobody has used yet (pointAt).
+        const pointer = el("div", "plx-guide-pointer");
+        pointer.setAttribute("aria-hidden", "true");
+        pointer.hidden = true;
+        pointer.innerHTML = '<span class="plx-guide-pointer-ripple"></span>'
+            + '<svg class="plx-guide-pointer-hand" viewBox="0 0 24 24" width="30" height="30">'
+            + '<path d="M9 11.2V4.6a1.6 1.6 0 0 1 3.2 0v5.2l.3-.1a1.6 1.6 0 0 1 2.3 1.1l.1.2a1.6 1.6 0 0 1 '
+            + '2.4 1.1 1.6 1.6 0 0 1 2.3 1.4v3.6c0 3.1-2.3 5.5-5.4 5.5h-1.4c-1.9 0-3.4-.8-4.5-2.3L4.6 '
+            + '15.6a1.6 1.6 0 0 1 2.5-2l1.9 2.1z"/></svg>';
+
+        layer.append(ring, pointer, card, live);
 
         let offscreenRow = null;
         let model = null;
@@ -242,7 +252,7 @@
         function block(label, text) {
             if (!text) return null;
             const wrap = el("div", "plx-guide-block");
-            wrap.appendChild(el("div", "plx-guide-label", label));
+            if (label) wrap.appendChild(el("div", "plx-guide-label", label));
             rich(doc, wrap.appendChild(el("div", "plx-guide-text")), text);
             return wrap;
         }
@@ -320,14 +330,18 @@
                 drawHead(m);
                 drawMenu(m.menu);
                 body.replaceChildren();
-                const title = el("h3", "plx-guide-title");
-                if (m.status === "done") {
-                    const tick = el("span", "plx-guide-tick", "✓");
-                    tick.setAttribute("aria-label", "Done");
-                    title.appendChild(tick);
+                card.classList.toggle("is-short", Boolean(m.compact));
+                // A short card has a title only when the control alone would not say enough.
+                if (m.title || !m.compact) {
+                    const title = el("h3", "plx-guide-title");
+                    if (m.status === "done") {
+                        const tick = el("span", "plx-guide-tick", "✓");
+                        tick.setAttribute("aria-label", "Done");
+                        title.appendChild(tick);
+                    }
+                    title.appendChild(doc.createTextNode(m.title || ""));
+                    body.appendChild(title);
                 }
-                title.appendChild(doc.createTextNode(m.title || ""));
-                body.appendChild(title);
                 offscreenRow = notice("offscreen", "Off screen", { label: "Show me", action: "showme" });
                 offscreenRow.hidden = !m.offscreen;
                 body.appendChild(offscreenRow);
@@ -349,8 +363,9 @@
                 if (docs) body.appendChild(docs);
 
                 foot.replaceChildren();
-                const prev = button("plx-guide-btn", "Previous", "prev");
+                const prev = button("plx-guide-btn", m.compact ? "Back" : "Previous", "prev");
                 prev.disabled = !m.prev;
+                if (m.compact) prev.hidden = !m.prev;
                 const showMe = button("plx-guide-btn", "Show me", "showme");
                 showMe.hidden = !m.showMe;
                 const next = button("plx-guide-btn is-primary", m.next || "Next", "next");
@@ -414,6 +429,21 @@
                             button("plx-guide-btn is-primary", m.startLabel || "Start", "intro-start"));
             });
             show();
+        }
+
+        /** The tap pointer at a control's rect, or away with null. */
+        function pointAt(rect) {
+            if (!rect || card.hidden) {
+                pointer.hidden = true;
+                return;
+            }
+            // On a control, near its start (a row's name, a button's label); on a large area (the
+            // image), in its middle.
+            const large = rect.width > 400 && rect.height > 200;
+            const x = rect.left + (large ? rect.width / 2 : Math.min(rect.width / 2, 60));
+            const y = rect.top + (large ? rect.height / 2 : Math.min(rect.height / 2, 30));
+            pointer.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+            pointer.hidden = false;
         }
 
         function setOffscreen(on) {
@@ -513,6 +543,7 @@
             }
             card.hidden = true;
             arrow.hidden = true;
+            pointer.hidden = true;
             ringTo(null);
         }
 
@@ -747,7 +778,7 @@
         return {
             layer, card, ring, pill, live,
             mount, setZ, renderStep, renderTravel, renderIntro, setOffscreen, placeCard, cardSize,
-            ringTo, showPill, hidePill, hideCard, hideAll, standDown, announce, owns,
+            ringTo, pointAt, showPill, hidePill, hideCard, hideAll, standDown, announce, owns,
             pointerInside: () => pointerIn || Boolean(drag),
             menuOpen: () => !menu.hidden,
             cardVisible: () => !card.hidden,

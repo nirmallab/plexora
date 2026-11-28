@@ -1,11 +1,9 @@
 id: core.samples
 title: Projects, samples and datasets
-summary: >-
-  The Samples page: every project, datasets of samples, moving projects between computers, and where
-  everything is kept.
+summary: Find every project, group samples into datasets and move projects between computers.
 level: feature
-version: 1
-minutes: 4
+version: 2
+minutes: 3
 icon: folder-open
 order: 15
 page: samples
@@ -22,49 +20,22 @@ stages:
     title: Every project
     steps:
       - id: cards
-        title: One card per sample
         target: {anchor: samples.card}
-        text:
-          why: Each image you open becomes a project, with its mask, table, regions, gates and figures.
-          how: Open one with a click. Select several to move them into a dataset or export them.
+        text: Each image you open is a project. Click a card to open it, or select several to move them into a dataset or export them.
       - id: dataset
-        title: Datasets
         target: {anchor: samples.dataset}
-        text:
-          why: >-
-            A dataset groups the samples of one study, so tools can work across them: the same gate
-            applied to every sample, cell counts compared between samples.
-          how: >-
-            **New Dataset** makes one from a folder of images. In the viewer, **B** and **N** step to
-            the previous and next sample of the dataset.
-          look: >-
-            Comparisons between groups need several samples per group: the sample, not the cell, is
-            what is replicated.
+        text: "**New Dataset** groups a study's samples so tools can work across them. For comparisons, the sample, not the cell, is the replicate."
   - id: move
     title: Moving projects
     steps:
       - id: bundle
-        title: Import a project
         when: {not: {backend: website}}
         target: {anchor: samples.bundle}
-        text:
-          how: >-
-            A `.plexora` file packs a project, with its regions, gates and figures, to move it or send
-            it. **File > Export Project** makes one; this button opens one.
-          look: >-
-            Images travel by reference unless the sender included them: a colleague needs the
-            images too, or a shared drive both of you can reach.
+        text: "**File > Export Project** packs a project into a `.plexora` file; this button opens one. Images are included only if the sender chose to."
       - id: where
-        title: Where it is kept
         target: {anchor: nav.settings}
         reveal: ["menu:file"]
-        text:
-          how: >-
-            Every change saves as you go. **Settings > Data** shows the folder that holds your
-            projects; back it up like any other research data.
+        text: Your work saves as you go. **Settings > Data** shows the folder that holds your projects; back it up like other research data.
         variants:
           - when: {backend: website}
-            text:
-              how: >-
-                Projects are kept in this browser, or in a folder you chose (**Settings > Data**).
-                Clearing the browser's site data clears what is kept in the browser.
+            text: Projects are kept in this browser or a folder you chose in **Settings > Data**. Clearing the browser's site data clears what it keeps.

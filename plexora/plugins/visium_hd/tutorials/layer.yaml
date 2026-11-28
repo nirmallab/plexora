@@ -3,12 +3,10 @@
 # card anchors, the reveal and the two events in static/visiumHdSidebarController.js.
 id: visium_hd.layer
 title: Visium bins and spots
-summary: >-
-  Colour the squares of a Visium HD slide, or the spots of a standard Visium slide, by the genes you
-  choose, and set how coarse the squares are.
+summary: Colour Visium bins or spots by gene, and choose the bin size.
 level: feature
-version: 1
-minutes: 4
+version: 2
+minutes: 3
 icon: table-cells
 order: 61
 page: viewer
@@ -28,64 +26,26 @@ stages:
     title: The bin layer
     steps:
       - id: card
-        title: What a bin is
         target: {anchor: visium_hd.card}
         reveal: [sidebar, visium_hd.card]
         prefer: right
-        text:
-          why: >-
-            Visium counts RNA in fixed places on the slide, not in cells. Visium HD counts it on a grid
-            of 2 µm squares; a standard Visium slide in round spots 55 µm across. Each square or spot
-            holds a count of every gene captured there.
-          how: >-
-            The layer has its own card in the sidebar, drawn over the slide's H&E. The line under its
-            title says how many squares (or spots) and genes it holds.
-          look: >-
-            Bins are not cells. A cell covers many 2 µm squares, and a larger square or a spot takes
-            in parts of several cells, often of different types.
+        text: Visium counts RNA in squares or spots on the slide, not in cells. A square or spot can hold parts of several cells.
       - id: genes
-        title: Choose genes
         target: {guide: visium_hd.genes}
         prefer: right
-        text:
-          how: >-
-            Search for a gene and pick it. It is added to the list below with the next colour; add
-            more the same way. A row's colour dot changes its colour, and its eye hides it.
-          more: >-
-            The **+** beside the search makes gene groups, recolours the list and clears it.
+        text: Search for a gene and pick it; each gene gets its own colour. Add more the same way.
         complete: {event: "plexora:visium-hd-gene-added"}
       - id: eye
-        title: Turn the layer off and on
         target: {anchor: visium_hd.eye}
         prefer: right
-        text:
-          how: Press the eye on the card's title row to hide the layer, then again to show it.
-          look: Hiding the layer shows the H&E underneath; the genes and colours are kept.
+        text: Click the eye to hide the layer and see the H&E underneath. The genes and colours are kept.
         complete: {event: "plexora:visium-hd-visibility"}
       - id: mode
-        title: Heatmap or composition
         target: {guide: visium_hd.mode}
         prefer: right
-        text:
-          how: >-
-            **Heatmap** combines the chosen genes into one value per square and reads it off the
-            colour map; **Scale** stretches the counts linearly or on a log scale. **Composition**
-            splits each square among the genes by their share of it, in the genes' own colours.
-          look: >-
-            Log shows low counts that a linear scale leaves dark. Composition reads best with a few
-            genes or groups; past four the parts get too small to see.
+        text: "**Heatmap** shows the genes' combined counts; **Composition** splits each square by gene. Composition reads best with four genes or fewer."
       - id: bins
-        title: Bin size
         when: {data: {layers: [visium_bins]}}
         target: {guide: visium_hd.bins}
         prefer: right
-        text:
-          why: >-
-            A 2 µm square holds only a few molecules, so most squares read as zero or one. Pooling
-            squares into larger bins trades detail for counts that can be compared.
-          how: >-
-            Choose a size: the raw 2 µm grid, or squares pooled into 8 or 16 µm bins. It starts at
-            8 µm, Space Ranger's own default.
-          look: >-
-            8 µm is about one cell across; 16 µm shows neighbourhoods. A pattern at one size that
-            disappears at another is worth looking at more closely before it is believed.
+        text: Pooling 2 µm squares into larger bins trades detail for counts you can compare. The 8 µm default is about one cell across.

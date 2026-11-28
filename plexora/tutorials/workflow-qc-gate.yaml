@@ -1,12 +1,10 @@
 # A workflow: quality control first, then gating -- the order a study uses them, joined by the reason.
 id: core.workflow-qc-then-gate
 title: Check quality, then gate
-summary: >-
-  Find the parts of the image that should not be measured, then gate markers on the cells that are
-  left, so artefacts do not become positive cells.
+summary: Mark the areas that should not be measured, then gate the cells that are left.
 level: advanced
-version: 1
-minutes: 15
+version: 2
+minutes: 10
 icon: list-check
 order: 10
 page: viewer
@@ -21,29 +19,16 @@ stages:
     title: Why this order
     steps:
       - id: order
-        title: Quality before biology
         target: {anchor: viewer.canvas}
-        text:
-          why: >-
-            A fold, a bubble or an out-of-focus patch is bright in every channel. Gated first, those
-            cells read as positive for everything; checked first, they are left out before any gate is
-            set.
-          how: >-
-            This walkthrough runs a quality check and marks problem areas, then gates a marker on what
-            remains. Each part is the tool's own tutorial.
+        text: A fold or out-of-focus patch is bright in every channel, so its cells would gate as positive for everything. Mark those areas first, then gate.
   - {id: qc-checks, include: "qc.quality-control#checks"}
   - {id: qc-regions, include: "qc.quality-control#regions"}
   - id: between
     title: Then gate
     steps:
       - id: handoff
-        title: What gating now sees
         target: {anchor: viewer.canvas}
-        text:
-          why: >-
-            Cells inside the areas you marked are flagged, not deleted: Thresholding leaves them out of
-            its distributions and its automatic suggestions, and they stay in the table, marked, for
-            anyone checking the work.
+        text: Cells in marked areas are flagged, not deleted. Thresholding leaves them out of its distributions and suggestions.
   - {id: gate-pick, include: "gating.thresholding#marker"}
   - {id: gate-read, include: "gating.thresholding#read"}
   - {id: gate-set, include: "gating.thresholding#gate"}

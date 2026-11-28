@@ -108,7 +108,7 @@
         const api = state.api;
         if (!item.available) {
             if (item.need === "data" && api.sample && api.sample.available()) {
-                out.appendChild(button("plx-tutorial-row-button", "Open the sample", () => {
+                out.appendChild(button("plx-tutorial-row-button", "Open an example", () => {
                     close();
                     api.sample.open({ then: item.id });
                 }));

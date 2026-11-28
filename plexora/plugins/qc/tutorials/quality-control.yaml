@@ -2,12 +2,10 @@
 # cells. Offered on the first open of the Quality Control tool.
 id: qc.quality-control
 title: Check an image's quality
-summary: >-
-  Run an image check, mark an artifact as a region, review a finding, and see how QC flags cells
-  without deleting anything.
+summary: Run an image check, mark artifacts as regions, and review what QC flags.
 level: feature
-version: 1
-minutes: 8
+version: 2
+minutes: 5
 icon: clipboard-check
 order: 10
 tool: qc
@@ -27,186 +25,70 @@ stages:
     title: Run a check
     steps:
       - id: card
-        title: The checks
         target: {guide: qc.panel}
         reveal: ["tool:qc"]
         prefer: right
-        text:
-          why: >-
-            A fold, a blurred field, a cycle that shifted or a mask that merged two nuclei makes the
-            measurements of every cell in it wrong. Quality Control marks those parts so that
-            nothing downstream trusts them.
-          how: >-
-            Each check is folded under its own header: **Registration** (do the DNA channels of
-            each cycle line up?), **Blur** (which parts are out of focus?), **Artifacts** (folds,
-            tears, debris, saturation), **Segmentation** (does the mask hold its nuclei?) and
-            **ROI** (the regions marked as artifacts). **Run** starts a check; the eye hides
-            everything it draws.
+        text: Each check looks for one kind of problem, such as blur, misaligned cycles, folds or segmentation errors. **Run** starts a check.
       - id: run
-        title: Run Blur QC
         target: {guide: qc.blur-run}
         reveal: ["tool:qc", qc.blur]
         prefer: right
         writes: true
-        text:
-          why: >-
-            A blurred field looks like weak staining: its cells read dim in every marker, and the
-            segmentation in it is poor.
-          how: >-
-            Press **Run** on **Blur**. It scores each patch of tissue, on the DNA channels, against
-            the image's own sharpest tissue.
-          look: >-
-            A bar shows its progress; a large image takes a few minutes. The scores are saved with
-            the project, and the image itself is not changed.
+        text: Press **Run** on **Blur** to score the focus of the tissue on the DNA channels. The image itself is not changed.
         complete: {event: "plexora:qc-check-finished", detail: {check: blur}}
       - id: read
-        title: Read the result
         target: {guide: qc.blur-list}
         reveal: [qc.blur]
         prefer: right
-        text:
-          how: >-
-            One line per DNA channel: its share of blurred tissue and its threshold. Dragging a
-            threshold re-cuts the stored scores; nothing is measured again.
-          look: >-
-            Blur in one channel only points to that cycle's imaging; blur in every channel at the
-            same place points to the tissue (a fold, a lifted edge). A few blurred patches at the
-            tissue edge are common.
-          more: >-
-            The settings button at the end of the line above has **Add blurred regions to ROI
-            QC…**, which turns what is above the threshold into regions that flag their cells.
+        text: Each DNA channel shows its share of blurred tissue. Drag its threshold to re-cut the scores without measuring again.
       - id: heat
-        title: Where the blur is
         target: {guide: qc.blur-heat}
         prefer: right
-        text:
-          how: >-
-            Press **Heatmap** to colour the tissue from sharp to blurred.
-          look: >-
-            Zoom into the hottest patch and look at the DNA channel there: blurred nuclei have soft
-            edges and run into each other. If tissue counted as blurred looks sharp to you, move
-            that channel's threshold up, so less of it is counted.
+        text: Press **Heatmap** and zoom into the hottest patch. Blurred nuclei have soft edges; if the tissue looks sharp, raise the threshold.
         complete: {on: click}
       - id: others
-        title: The other checks
         target: {guide: qc.registration}
         prefer: right
-        text:
-          how: >-
-            The other checks run the same way. **Registration** compares each cycle's DNA with the
-            reference and flickers the misaligned areas (**F**). **Artifacts** outlines folds,
-            tears, debris and saturation, with a threshold per kind. **Segmentation** compares the
-            mask with the DNA stain: one cell holding two nuclei, or one nucleus cut in two.
-          look: >-
-            Only one check is open at a time. A check that was not run has not said the image is
-            clean.
+        text: The other checks run the same way. A check that was not run has not shown the image is clean.
 
   - id: regions
     title: Mark and review a region
     steps:
       - id: add
-        title: Pick what you are marking
         target: {guide: qc.add-roi, opens: below}
         reveal: [qc.roi]
         prefer: right
-        text:
-          why: >-
-            Every finding belongs to one of five categories: **Blur / focus**, **Registration**,
-            **Segmentation**, **Tissue / acquisition** (folds, tears, debris, bubbles, uneven
-            illumination, saturation) and **Staining / signal** (aggregates, high background,
-            autofluorescence, a failed stain). The category says why the cells in it cannot be
-            trusted.
-          how: >-
-            Press **Add ROIs** and pick the category of an artifact you can see, such as a fold or
-            a piece of debris. **Custom** takes a name of your own.
+        text: Press **Add ROIs** and pick the category of an artifact you can see, such as a fold or debris.
         complete: {on: click}
       - id: draw
-        title: Draw round the artifact
         target: {anchor: qc.drawbar}
         prefer: right
         writes: true
-        text:
-          how: >-
-            A bar appears on the image. Pick **Polygon**, **Freehand** or **Rectangle** and draw
-            round the artifact, or magic select (the wand, or **E**) and click it. **×** puts the
-            bar away when you are done.
-          look: >-
-            The region is saved with the project as an ordinary ROI, and the cells inside it are
-            flagged. Keep it snug: tissue inside the outline is flagged with the artifact.
-          more: >-
-            Magic select sets itself up the first time it is used (a short one-time download).
+        text: Draw round the artifact, or click it with magic select (**E**). Keep the outline snug, as the cells inside it are flagged.
         complete: {event: "plexora:qc-region-added"}
       - id: region
-        title: Go to a region
         target: {anchor: qc.region}
         prefer: right
-        text:
-          how: >-
-            Regions are listed under their category. Click one to fit the view to it.
-          look: >-
-            Check the outline against the tissue at full zoom: it should hold the artifact and as
-            little good tissue as possible.
+        text: Click a region to go to it. Its outline should hold the artifact and as little good tissue as possible.
         complete: {on: click}
       - id: review
-        title: Review a finding
         target: {anchor: qc.region-menu, opens: below}
         prefer: right
         writes: true
-        text:
-          why: >-
-            A region found by a check or by an AI session is a proposal until you have looked at
-            it. You decide what stays.
-          how: >-
-            Open the region's **⋯** menu. **Details** says why it was flagged. **Trace outline**
-            redraws it round the artifact's own pixels. **Approve as exclude** (or **as warn**)
-            keeps its action whatever the strictness, and locks its shape. **Delete region…**
-            removes a region that is not an artifact.
-          look: >-
-            A locked region shows a padlock on its row.
+        text: A finding is a proposal until you have looked at it. Use the **⋯** menu to see why it was flagged, approve it or delete it.
         complete: {event: "plexora:qc-finding-reviewed"}
       - id: cells
-        title: The cells it flagged
         when: {data: {table: true}}
         target: {guide: qc.tree}
         prefer: right
-        text:
-          why: >-
-            QC calls every cell pass or fail with its reasons. The cells a region covers take its
-            category; a check that reads single cells (segmentation errors, a cell far too large)
-            flags them one by one.
-          how: >-
-            Under each category, its flagged cells are listed by reason. Click a reason to frame
-            those cells on the image.
-          look: >-
-            A filled dot excludes; a ring only flags (the cell is kept, with a note). The eyes hide
-            what is drawn, never what is counted. A reason that is wrong is set aside with **Remove
-            this finding…** in its menu, and can be restored.
+        text: Click a reason to frame its cells on the image. A filled dot excludes a cell; a ring only flags it.
 
   - id: after
     title: What QC changes
     steps:
       - id: strictness
         title: How strict
-        text:
-          why: >-
-            After an AI QC session has decided regions, **Lenient**, **Standard** and **Strict**
-            appear above the list. Lenient excludes only severe, confident artifacts; Standard
-            moderate and severe ones; Strict every confirmed artifact.
-          how: >-
-            Changing it recomputes every cell's call from what was already measured and judged.
-            Regions you drew or approved keep the action you gave them.
+        text: After an AI QC session, **Lenient**, **Standard** and **Strict** set which artifacts exclude cells. Regions you drew or approved keep their action.
       - id: downstream
         title: Flags, not deletions
-        text:
-          why: >-
-            QC never deletes a cell or a pixel. It is a layer of notes over the image and the table:
-            excluded cells are left out of what is estimated from the data, and every export keeps
-            every row with its QC call beside it.
-          how: >-
-            Thresholding's **Auto threshold** fits on the cells QC passed and says how many it
-            left out; the gate itself still applies to every cell. Cell Explorer can show each
-            cell's QC status.
-          look: >-
-            The download button in the card's header saves the cell calls, the regions and the
-            findings, or writes QC's columns into the file the project was opened from, after
-            asking.
+        text: QC never deletes a cell or a pixel. Excluded cells are left out of what is estimated, and every export keeps every row with its QC call.

@@ -2,12 +2,10 @@
 # Offered on the first open of the Thresholding tool. The Single Cell Classifier is classifier.yaml.
 id: gating.thresholding
 title: Gate a marker
-summary: >-
-  Pick a marker, read its distribution, set the threshold that calls a cell positive, and check
-  the call against the stained cells in the image.
+summary: Set a marker's threshold on its distribution and check the call on the tissue.
 level: feature
-version: 1
-minutes: 8
+version: 2
+minutes: 5
 icon: sliders
 order: 20
 tool: gating
@@ -27,190 +25,67 @@ stages:
     title: Pick a marker
     steps:
       - id: pick
-        title: Choose a marker
         target: {guide: gating.marker}
         reveal: ["tool:gating"]
         prefer: right
-        text:
-          why: >-
-            A gate calls each cell positive or negative for one marker. Every antibody has its own
-            background and its own brightness, so every marker needs a threshold of its own.
-          how: >-
-            Open the **Marker** list and choose a marker you know well, such as a lineage marker
-            (CD45, CD3, a cytokeratin). Type to search the list.
-          look: >-
-            When the marker is also an image channel, it is put on screen in red beside the first
-            channel in blue, so the threshold can be checked against the picture.
+        text: Choose a marker from the **Marker** list. A lineage marker you know well, such as CD3, is a good first one.
         complete: {event: "plexora:gating-marker-changed"}
 
   - id: read
     title: Read the distribution
     steps:
       - id: distribution
-        title: The marker's distribution
         target: {guide: gating.distribution}
         prefer: right
-        text:
-          why: >-
-            The curve is how many cells have each value of this marker. Its shape says whether the
-            numbers alone can separate positive cells from negative ones.
-          how: >-
-            Read the shape before moving anything. Two humps: the negative cells and the positive
-            ones, and the gate belongs in the valley between them. One hump with a tail: the
-            positive cells are the tail, and the histogram cannot say where it starts; the tissue
-            decides.
-          look: >-
-            The axis is the table's own values. Intensities are best read on a log scale; if this
-            axis runs into the thousands, the table probably holds raw values, and the positive
-            cells are squeezed into a long flat tail at the right.
-          more: >-
-            A second hump is necessary, not sufficient: autofluorescent structures and bright
-            debris make humps too. Many exact zeros, or a spike at the top of the range, point to
-            background subtraction or saturation rather than biology.
+        text: "With two humps, the gate belongs in the valley between negative and positive cells. With one hump and a tail, the tissue decides where it goes."
 
   - id: gate
     title: Set the gate
     steps:
       - id: slider
-        title: Move the lower threshold
         target: {guide: gating.slider}
         prefer: right
         writes: true
-        text:
-          why: >-
-            Cells between the two handles are called positive. The lower handle is the threshold;
-            the upper one usually stays at the top of the range.
-          how: >-
-            Drag the left handle to where you read the gate, or click its number and type one. The
-            line on the plot below is the same gate: drag either.
-          look: >-
-            Positive cells are outlined in white on the image as you drag. The gate is saved with
-            this sample when you let go; there is nothing else to press.
-          more: >-
-            The **‹** and **›** in the plot's corner move the lower threshold one step at a time;
-            after a click, the arrow keys carry on from there.
+        text: Drag the left handle to set the threshold; positive cells are outlined on the image. The gate is saved when you let go.
         complete: {event: "plexora:gating-gate-changed"}
       - id: tissue
         title: Check the call on the tissue
         target: {anchor: viewer.canvas}
         prefer: right
-        text:
-          why: >-
-            A threshold is only right if the cells it calls positive are the stained ones. The
-            histogram cannot tell a stained cell from bright background, debris or a fold; the
-            image can.
-          how: >-
-            Zoom in on a few places, some dense and some sparse. Press **T** to hide the outlines
-            and see the stain underneath, and **T** again to bring them back.
-          look: >-
-            Outlined cells should carry the stain in the pattern the marker has (membrane, nucleus
-            or cytoplasm). Stained cells left out mean the gate is too high; outlined cells with
-            nothing in them, or with only a bright speck, mean it is too low.
-          more: >-
-            Set the gate where false positives start to rise steeply, even if a few faint true cells
-            fall below it. A gate can be right in one part of the tissue and wrong in another (a
-            staining gradient); that is worth noting rather than averaging away.
+        text: Zoom in and press **T** to see the stain under the outlines. Stained cells left out mean the gate is too high; empty outlines mean too low.
         variants:
           - when: {not: {data: {segmentation: true}}}
-            text:
-              how: >-
-                Zoom in on a few places, some dense and some sparse. Without a segmentation mask,
-                positive cells are drawn as dots at their centres; press **T** to hide them and see
-                the stain underneath.
+            text: Zoom in and press **T** to see the stain under the dots. Stained cells left out mean the gate is too high; dots on unstained cells mean too low.
         complete: {event: "plexora:viewport-moved"}
       - id: contrast
-        title: See the marker clearly
         target: {guide: gating.contrast}
         prefer: right
-        text:
-          why: >-
-            A gate is judged by eye, and only at a contrast that shows the marker. Faint real
-            staining hidden at a dark setting looks like a gate set too low.
-          how: >-
-            This is the marker's contrast window, beside the cells. Drag the right handle down
-            until faint stained cells show, and the left handle up until the background is dark.
-          look: >-
-            Contrast changes what you see, never the gate or the values it cuts. The window is the
-            same one as in Image Channels.
+        text: Set the contrast so faint stained cells show and the background is dark. This changes the display, never the gate.
         complete: {event: BRUSH_MOVE}
       - id: several
         title: A marker on more than one cell type
         target: {guide: gating.slider}
         prefer: right
-        text:
-          why: >-
-            Many markers are on more than one cell type, at different brightness. CD4 is bright on
-            helper T cells and much dimmer on monocytes and macrophages; smooth muscle actin is on
-            spindle-shaped cells and on round cells beside vessels.
-          how: >-
-            Gate to include every cell type the marker is genuinely on, the dimmest included, not
-            only its brightest population. Look at the dim cells of the other type on the image
-            before settling the gate.
-          look: >-
-            Which cell type a positive cell is comes later, from several markers together (CD4 with
-            CD3 for a helper T cell). The gate only says whether the marker is there.
+        text: Include every cell type the marker is on, the dimmest too. CD4, for example, is bright on helper T cells and dim on macrophages.
       - id: auto
-        title: A suggested threshold
         target: {guide: gating.auto}
         prefer: right
         writes: true
-        text:
-          why: >-
-            **Auto threshold** fits the marker's distribution and proposes a gate. It is a starting
-            point to check on the tissue, not an answer: a fit cannot see debris or a dim second
-            population.
-          how: >-
-            Press the wand. Pressing it again puts the previous threshold back.
-          look: >-
-            Check the new gate on the image as before. When Quality Control has been run, Auto fits
-            on the cells QC passed and says how many it left out under the plot; the gate still
-            applies to every cell.
-          more: >-
-            A gate set by an automatic gating session shows a line under the plot saying how it was
-            set and how sure it was, with **Approve** and **Lock**. The eraser beside the marker
-            clears its gate.
+        text: "**Auto threshold** proposes a gate; press it again to undo. Check the result on the tissue, since a fit cannot see debris."
         complete: {event: "plexora:gating-auto"}
 
   - id: keep
     title: Move on and keep the gates
     steps:
       - id: step
-        title: The next marker
         target: {guide: gating.steps}
         prefer: right
-        text:
-          how: >-
-            Press **X** for the next marker and **Z** for the previous one, or these buttons. Each
-            marker keeps its own gate.
-          look: >-
-            A dot beside a marker in the **Marker** list means it has a gate.
+        text: Press **X** and **Z** to move between markers. A dot in the **Marker** list means that marker has a gate.
         complete: {event: "plexora:gating-marker-changed", detail: {how: step}}
       - id: saved
-        title: What is saved
         target: {guide: gating.files}
         prefer: right
-        text:
-          why: >-
-            Gates are kept with the project, in Plexora's own storage, never in your original
-            files, so the sample reopens with the same gates.
-          how: >-
-            **Download Gates** writes a CSV with each marker's bounds and who set it; **Load Gates**
-            reads one back, for example from another sample. **•••** keeps a version of the gates
-            as they stand, or clears them all.
-          more: >-
-            For a project opened from an AnnData or SpatialData file, **Save Gates to Source File**
-            writes the gates into that file, after asking.
+        text: Gates are saved with the project, never in your original files. **Download Gates** exports a CSV and **Load Gates** reads one back.
       - id: identity
         title: Gating or clustering
-        text:
-          why: >-
-            Gates are the building blocks of cell types: a T cell is CD45 positive and CD3
-            positive, and so on down the lineage.
-          how: >-
-            Gate when the populations are known and the panel has real lineage markers: the calls
-            are explainable, and mean the same in every image. Cluster when the populations are
-            unknown; clusters then need naming from their markers, and a cluster number is not a
-            cell type.
-          look: >-
-            One image is a description of that sample. Comparing groups of samples needs several
-            samples in each group.
+        text: Gate when the cell types are known and the panel has lineage markers. Cluster when they are not, then name clusters from their markers.

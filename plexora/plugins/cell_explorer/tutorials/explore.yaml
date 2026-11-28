@@ -3,12 +3,10 @@
 # the foot of static/cellExplorerSidebarController.js, which also dispatches the two events.
 id: cell_explorer.explore
 title: Colour cells by a column
-summary: >-
-  Colour every cell on the tissue by a column of the cell table -- a phenotype, a cluster, a score --
-  read the legend, show and hide groups, and check the labels against the image.
+summary: Colour cells on the tissue by a column of the cell table, and check the labels against the image.
 level: feature
-version: 1
-minutes: 6
+version: 2
+minutes: 4
 icon: table-cells
 order: 40
 tool: cell_explorer
@@ -27,109 +25,42 @@ stages:
     title: Colour the cells
     steps:
       - id: column
-        title: Choose a column
         target: {guide: cell_explorer.column}
         reveal: ["tool:cell_explorer"]
         prefer: right
-        text:
-          why: >-
-            Every row of the cell table is one cell, and its other columns say things about it: a
-            phenotype from gating, a cluster from clustering, a region, an area, a score. Drawn on the
-            tissue, a column shows where each kind of cell is.
-          how: >-
-            Open **Overlay column** and pick one; type to search a long list. A phenotype or cluster
-            column is a good first choice.
-          look: The cells take the colours of the column's values, and a legend appears below.
+        text: Open **Overlay column** and pick a column, such as a phenotype or cluster. The cells take its colours and a legend appears.
         complete: {event: "plexora:cell-explorer-column"}
       - id: legend
-        title: Read the legend
         target: {anchor: cell_explorer.legend}
         prefer: right
-        text:
-          why: >-
-            A column holds either categories (cell types, cluster numbers, yes or no) or continuous
-            values (an area, an intensity, a score), and the two are drawn differently.
-          how: >-
-            For categories, each row is one value, with its colour and how many cells have it. For
-            continuous values, the bar maps the numbers to colours; drag its two handles to set the
-            range, and **Auto** puts it back.
-          look: >-
-            Cells with no value have a row of their own, last, in grey. A number column with only a
-            few whole values may have been read as the wrong kind: **Treat as** switches it.
-          more: >-
-            Changing colours or the range changes the picture only. The table is never edited here.
+        text: Categories get a colour each; numbers get a colour bar whose range you can drag. **Treat as** switches a column read as the wrong kind.
       - id: hide
-        title: Show and hide groups
         target: {anchor: cell_explorer.legend}
         prefer: right
-        text:
-          why: >-
-            With many cell types on screen at once, one pattern is hard to see. Hiding the rest
-            leaves only the cells you are asking about.
-          how: >-
-            Click a category's row to hide it, and again to show it. **Show all** and **Hide all**
-            act on every category; the colour dot changes a colour. For a number column, the eye at
-            the end of the bar hides the colours.
-          look: >-
-            The magnifying glass filters the list, not the image: typing a name never hides cells.
+        text: Click a category to hide or show it, or use **Show all** and **Hide all**. The search box filters the list, not the image.
         complete: {event: "plexora:cell-explorer-visibility"}
       - id: check
         title: Check a label on the tissue
         target: {anchor: viewer.canvas}
         prefer: right
-        text:
-          why: >-
-            A label is only as good as the gating or clustering that made it. The image is the
-            evidence: cells called T cells should sit where the CD3 staining is.
-          how: >-
-            Zoom in on a few places. Hide all but one cell type, then show the marker that defines it
-            in the image's **Channels** and compare.
-          look: >-
-            Look for labelled cells with no staining under them, and stained cells left out. A pattern
-            seen in one image describes that sample; whether it holds across patients or conditions
-            needs several samples in each.
+        text: Show one cell type with its defining marker in **Channels**. Labelled cells should sit on the stain, and stained cells should be labelled.
       - id: step
-        title: Step through columns
         target: {guide: cell_explorer.footer}
         prefer: right
-        text:
-          how: >-
-            Press **X** for the next column and **Z** for the previous one, in the order the list
-            shows them. The buttons here do the same.
-          look: Stepping through the columns at one place compares several labellings of the same cells.
+        text: Press **X** and **Z** to step through the columns and compare labellings of the same cells.
         complete: {event: "plexora:cell-explorer-column"}
 
   - id: cells
     title: Cells and regions
     steps:
       - id: pick
-        title: Pick cells
         target: {anchor: viewer.canvas}
         prefer: right
-        text:
-          how: >-
-            Right-click a cell on the image to pick it. Hold **Ctrl** while you right-click to add
-            more cells to the ones picked.
-          look: >-
-            Picked cells are marked on the image. A cell picked by mistake is replaced by the next
-            plain right-click.
+        text: Right-click a cell to pick it. Hold **Ctrl** and right-click to add more cells.
       - id: regions
-        title: Cells in a region
         target: {guide: cell_explorer.links}
         prefer: right
-        text:
-          why: >-
-            The question behind a region is usually what cells are in it: how much of this area is
-            tumour, how many immune cells sit at its edge.
-          how: >-
-            **Overlay ROI** opens the ROI tool beside this card. Rest the pointer on a region to see
-            its cells broken down by the column on screen.
-          look: >-
-            The breakdown counts only the categories that are shown, in their current colours.
+        text: "**Overlay ROI** opens the ROI tool. Rest the pointer on a region to see its cells broken down by this column."
         variants:
           - when: {plugin: scimap}
-            text:
-              more: >-
-                Once an analysis in the Analyze notebook has made an embedding (a UMAP) for this
-                project, an **Embedding** row appears here too. It opens the cells' embedding in a
-                window over the tissue, and a lasso drawn there picks the same cells on the image.
+            text: "**Overlay ROI** breaks a region's cells down by this column. Once the Analyze notebook has a UMAP, **Embedding** opens it over the tissue."

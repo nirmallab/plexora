@@ -1,9 +1,9 @@
 id: core.keyboard
 title: Work faster with the keyboard
-summary: The keys that move around the image, step through channels and open each tool.
+summary: The keys for moving around, stepping through channels and opening tools.
 level: advanced
-version: 1
-minutes: 3
+version: 2
+minutes: 2
 icon: keyboard
 order: 90
 page: viewer
@@ -17,36 +17,17 @@ stages:
     title: Keys
     steps:
       - id: image
-        title: The image
         target: {anchor: viewer.canvas}
-        text:
-          how: |-
-            - **B** goes back to the previous view
-            - **T** hides and shows the cells
-            - **M** saves the view as a bookmark
-            - **[** and **]** change plane in a z-stack, **V** turns 3-D on and off
-            - **,** and **.** step through a time series
+        text: "**B** goes back a view, **T** shows and hides cells, and **M** bookmarks the view. In a z-stack, **[** and **]** change plane and **V** toggles 3-D."
       - id: channels
-        title: Channels
         target: {anchor: channels.contrast}
         reveal: [sidebar]
-        text:
-          how: |-
-            - **J** and **K** step the selected row through every channel, **Esc** puts back what was showing
-            - In Thresholding, **Z** and **X** step through markers; in Cell Explorer, through columns
+        text: "**J** and **K** step through channels and **Esc** restores the view. In Thresholding and Cell Explorer, **Z** and **X** step through markers or columns."
       - id: tools
-        title: Tools
         target: {anchor: nav.tools}
         reveal: ["menu:tools"]
-        text:
-          how: >-
-            Each tool's shortcut is beside it in this menu ({mod} with a letter). **{mod}O** opens
-            Samples, **{mod}I** imports a sample.
+        text: Each tool's shortcut is beside it here. **{mod}O** opens Samples and **{mod}I** imports a sample.
       - id: sheet
-        title: The full list
         target: {anchor: nav.help}
         reveal: ["menu:help"]
-        text:
-          how: >-
-            **Help > Keyboard Shortcuts** ({mod}/) lists every shortcut, and each tool's **?** lists its
-            own.
+        text: "**Help > Keyboard Shortcuts** ({mod}/) lists them all, and each tool's **?** lists its own."

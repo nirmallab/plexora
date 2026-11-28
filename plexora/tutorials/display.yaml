@@ -1,11 +1,9 @@
 id: core.layers-display
 title: Display channels well
-summary: >-
-  The histogram behind the contrast bar, automatic contrast, log brightness, layer opacity, more
-  channels at once, and rotating the image.
+summary: Read the histogram, set contrast and brightness, and arrange the image layer.
 level: feature
-version: 1
-minutes: 5
+version: 2
+minutes: 3
 icon: sliders
 order: 10
 page: viewer
@@ -24,70 +22,33 @@ stages:
     title: Read the histogram
     steps:
       - id: open
-        title: Open the histogram
         target: {anchor: channels.histogram}
         reveal: [sidebar, "layer:__image__"]
         prefer: right
-        text:
-          why: >-
-            The histogram counts pixels at each intensity. It shows where the background ends and
-            the stained signal begins, which the image alone can hide.
-          how: Press the bars icon on the contrast bar.
-          look: >-
-            Most tissue pixels are background: a tall peak at the low end. Real staining is the long
-            tail to the right. Set the low handle just past the background peak.
+        text: Click the bars icon to open the histogram. Set the low handle just past the tall background peak; the long tail to the right is staining.
         complete: {on: click}
       - id: auto
-        title: Automatic contrast
         target: {anchor: channels.auto}
         prefer: right
-        text:
-          why: >-
-            Automatic contrast picks a window from the channel's own intensities, a good start for a
-            marker you have not seen yet.
-          how: Press the wand on a channel's row.
-          look: >-
-            Check it on the tissue: on a sparse marker it can stretch faint background into what
-            looks like signal. Contrast never changes the data or any measurement.
+        text: Click the wand for automatic contrast. On a sparse marker it can stretch faint background into what looks like signal, so check it on the tissue.
         complete: {on: click}
       - id: log
-        title: Log brightness
         target: {anchor: layers.menu, opens: below}
         prefer: right
-        text:
-          why: >-
-            Fluorescence spans a wide range: a linear scale that shows bright cells clearly can leave
-            dim ones black. Log brightness lifts the dim end without saturating the bright one.
-          how: >-
-            The **...** menu on the Image card has **Log brightness**, for one channel or every
-            channel. It changes the display only.
+        text: Choose **Log brightness** in this menu to lift dim signal without saturating bright cells. It changes the display only.
 
   - id: layout
     title: The image layer
     steps:
       - id: more
-        title: More channels at once
         target: {anchor: channels.add}
         prefer: right
-        text:
-          how: >-
-            Add a row to show another marker at the same time. Up to three or four colours read
-            clearly together; more make mixed colours hard to tell apart.
+        text: Add a row to show another marker at once. Three or four colours read clearly together; more become hard to tell apart.
       - id: opacity
-        title: Opacity
         target: {anchor: layers.opacity}
         prefer: right
-        text:
-          how: >-
-            Fade the whole image to see a mask, regions or another layer more clearly over it.
+        text: Fade the image to see a mask, regions or another layer more clearly on top.
       - id: rotate
-        title: Rotate or flip
         target: {anchor: nav.view}
         reveal: ["menu:view"]
-        text:
-          why: >-
-            A section scanned upside down, or a serial section to compare, reads better turned the
-            way you are used to.
-          how: >-
-            **View > Rotate & Flip** turns the display. Coordinates in the cell table are not changed,
-            so measurements stay comparable.
+        text: "**View > Rotate & Flip** turns the display. Cell coordinates do not change, so measurements stay comparable."

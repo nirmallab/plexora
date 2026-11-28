@@ -3,7 +3,7 @@ one into this Plexora.
 
 A sample is one `.plexora` file (a whole project, image included) pinned here by size and sha256, made by
 `tools/samples/build_exemplar.py` and hosted with Plexora's other public files. Opening it downloads the
-file into the data folder's `.samples/`, checks it, and imports it with the ordinary project import
+file into the data folder's `Example data/`, checks it, and imports it with the ordinary project import
 (server/models/bundles.py), so it arrives as a project like any other and can be deleted like one.
 
 On the website the page fetches the file itself and hands it to the import dialog
@@ -52,7 +52,17 @@ def base_url(sample_id: str) -> str:
 
 
 def folder() -> Path:
-    return paths.data_root() / ".samples"
+    """Where sample files are kept: a plain name, as the first-run tour opens it in the file browser."""
+    return paths.data_root() / "Example data"
+
+
+def local_file(sample_id: str):
+    """The sample's file here, once downloaded; else None (checked by size, not by hash, for speed)."""
+    path = folder() / SAMPLES[sample_id]["file"]
+    try:
+        return str(path) if path.stat().st_size == SAMPLES[sample_id]["bytes"] else None
+    except OSError:
+        return None
 
 
 def _recorded() -> dict:
@@ -79,8 +89,9 @@ def describe() -> dict:
         out.append({"id": sid, "title": sample["title"], "summary": sample["summary"],
                     "bytes": sample["bytes"], "attribution": sample["attribution"],
                     "sha256": sample["sha256"], "file": sample["file"],
-                    "project": installed(sid), "url": base_url(sid) + sample["file"]})
-    return {"samples": out, "job": job, "available": True}
+                    "project": installed(sid), "url": base_url(sid) + sample["file"],
+                    "local": local_file(sid)})
+    return {"samples": out, "job": job, "available": True, "folder": str(folder())}
 
 
 def _set(**fields):
@@ -88,7 +99,7 @@ def _set(**fields):
         _job.update(fields)
 
 
-def _run(sample_id: str, fresh: bool):
+def _run(sample_id: str, fresh: bool, fetch_only: bool = False):
     from plexora.server.models import bundles
     from plexora.vision import model_files
 
@@ -99,6 +110,9 @@ def _run(sample_id: str, fresh: bool):
         model_files.download(folder(), files, base_url(sample_id),
                              progress=lambda done, total, _name: _set(done=done, total=total),
                              cancelled=_cancel.is_set)
+        if fetch_only:
+            _set(state="fetched", path=str(folder() / sample["file"]))
+            return
         _set(state="importing")
         bundle = folder() / sample["file"]
         if fresh:
@@ -121,11 +135,18 @@ def _run(sample_id: str, fresh: bool):
         _set(state="failed", error=str(exc) or exc.__class__.__name__)
 
 
-def install(sample_id: str, *, fresh: bool = False) -> dict:
-    """Start putting the sample into this Plexora (or say where it already is). Returns the job."""
+def install(sample_id: str, *, fresh: bool = False, fetch_only: bool = False) -> dict:
+    """Start putting the sample into this Plexora (or say where it already is). Returns the job.
+    `fetch_only` downloads the file into `folder()` and stops there (the tour then opens it with Browse)."""
     if sample_id not in SAMPLES:
         raise UnknownSample(sample_id)
-    existing = None if fresh else installed(sample_id)
+    if fetch_only and local_file(sample_id):
+        with _job_lock:
+            if _job.get("state") not in ("downloading", "importing"):
+                _job.clear()
+                _job.update(state="fetched", sample=sample_id, path=local_file(sample_id), done=0, total=0)
+            return dict(_job)
+    existing = None if (fresh or fetch_only) else installed(sample_id)
     with _job_lock:
         if _job.get("state") in ("downloading", "importing"):
             return dict(_job)
@@ -136,7 +157,7 @@ def install(sample_id: str, *, fresh: bool = False) -> dict:
         _job.clear()
         _job.update(state="downloading", sample=sample_id, done=0, total=SAMPLES[sample_id]["bytes"])
     _cancel.clear()
-    threading.Thread(target=_run, args=(sample_id, fresh), name=f"sample-{sample_id}", daemon=True).start()
+    threading.Thread(target=_run, args=(sample_id, fresh, fetch_only), name=f"sample-{sample_id}", daemon=True).start()
     return describe()["job"]
 
 
@@ -149,4 +170,5 @@ def on_website() -> bool:
     return os.environ.get("PLEXORA_BACKEND") == "browser"
 
 
-__all__ = ["SAMPLES", "UnknownSample", "base_url", "cancel", "describe", "folder", "install", "installed"]
+__all__ = ["SAMPLES", "UnknownSample", "base_url", "cancel", "describe", "folder", "install", "installed",
+           "local_file"]

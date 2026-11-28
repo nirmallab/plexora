@@ -58,7 +58,8 @@ def tutorials_save():
 # -- sample projects (plexora/samples.py) -----------------------------------------------------------------------
 #
 #     GET  /samples/v1/status                        every sample, whether it is here, the running job
-#     POST /samples/v1/install  {sample, fresh?}      download, check and import one (a job; poll status)
+#     POST /samples/v1/install  {sample, fresh?, fetch_only?}  download, check and import one (a job; poll
+#                                                     status); fetch_only stops after the download
 #     POST /samples/v1/install/cancel
 
 
@@ -75,7 +76,8 @@ def samples_install():
 
     payload = request.get_json(silent=True) or {}
     try:
-        job = samples.install(str(payload.get("sample") or ""), fresh=bool(payload.get("fresh")))
+        job = samples.install(str(payload.get("sample") or ""), fresh=bool(payload.get("fresh")),
+                              fetch_only=bool(payload.get("fetch_only")))
     except samples.UnknownSample:
         return jsonify(success=False, error="no such sample"), 404
     return jsonify(success=True, job=job)

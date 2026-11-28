@@ -47,8 +47,8 @@ CORE_DIR = Path(__file__).resolve().parent.parent / "tutorials"
 LEVELS = ("start", "feature", "advanced")
 #: Pages a step can be on (a host, in the engine's words). A plugin's own page is `<plugin>.<page>`.
 CORE_HOSTS = ("home", "viewer", "samples", "settings")
-#: The card's fixed blocks, as the notebook's guide has them.
-TEXT_SLOTS = ("why", "how", "look", "next", "more", "done")
+#: A step says one thing: what to do, in a sentence or two (the highlighted control does the rest).
+TEXT_MAX = 160
 #: `{slot}`s the server fills from the project; `{mod}`, `{alt}` and `{shift}` are filled on the page,
 #: which knows the keyboard.
 DATA_SLOTS = ("project", "n_channels")
@@ -57,16 +57,18 @@ PAGE_SLOTS = ("mod", "alt", "shift")
 #: own `<plugin>.` names, nothing of another plugin's.
 CORE_NAMESPACES = frozenset({"viewer", "channels", "cells", "layers", "nav", "home", "samples", "settings",
                              "help", "sidebar", "bookmarks", "dataset", "depth", "time", "status", "tutorials",
-                             "import", "export", "remote", "ai"})
+                             "import", "export", "remote", "ai", "explorer"})
 #: What a step can open on its way in (services/tutorials.js REVEALS); a plugin may add `<plugin>.<name>`.
-CORE_REVEALS = frozenset({"tool", "sidebar", "layer", "menu", "histogram", "minimap", "bookmarks"})
+CORE_REVEALS = frozenset({"tool", "sidebar", "layer", "menu", "histogram", "minimap", "bookmarks", "sample", "browse"})
+#: What Skip does besides moving on (services/tutorials.js SKIPS); a plugin may add `<plugin>.<name>`.
+CORE_SKIPS = frozenset({"sample"})
 COMPLETE_ON = ("click", "input", "open")
 
 TUTORIAL_KEYS = {"id", "title", "summary", "level", "version", "minutes", "icon", "tool", "page", "order",
                  "listed_when", "requires", "questions", "related", "docs", "stages"}
 STAGE_KEYS = {"id", "title", "summary", "when", "steps", "include", "optional"}
 STEP_KEYS = {"id", "title", "host", "target", "reveal", "text", "variants", "complete", "advance", "prefer",
-             "writes", "docs", "when", "questions"}
+             "writes", "docs", "when", "questions", "skip"}
 TARGET_KEYS = {"guide", "anchor", "opens"}
 COMPLETE_KEYS = {"on", "event", "detail", "fact"}
 DATA_KEYS = {"table", "segmentation", "markers", "volume", "time", "on_node", "image", "layers", "channels"}
@@ -79,7 +81,7 @@ OPS = guides.ENTRY_OPS + TOP_OPS
 LABELS = {"kicker": "Guided tutorial", "found": "Already done", "pill": "Tutorial",
           "browse": "All tutorials", "restart": "Restart tutorial", "exit": "Exit tutorial",
           "never": "Don't show again", "binding": "",
-          "writes": "Doing this step saves a change, as it would outside the tutorial."}
+          "writes": "This saves a change to your project.", "compact": True}
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 _TUTORIAL_ID = re.compile(r"^[a-z0-9_]+\.[a-z0-9][a-z0-9_-]*$")
@@ -188,10 +190,18 @@ class _Checker(guides.Checker):
             if slot not in DATA_SLOTS and slot not in PAGE_SLOTS:
                 self.err(f"{at}: unknown slot {{{slot}}}")
 
-    def texts(self, value, at):
-        if self.keys(value, set(TEXT_SLOTS), (), at):
-            for slot in TEXT_SLOTS:
-                self.text(value.get(slot), f"{at}.{slot}")
+    def say(self, value, at):
+        """A step's words: one or two short sentences."""
+        if not isinstance(value, str) or not value.strip():
+            self.err(f"{at} must be one or two short sentences")
+            return
+        self.text(value, at)
+        plain = re.sub(r"\*\*|`", "", value.strip())
+        if len(plain) > TEXT_MAX:
+            self.err(f"{at} is {len(plain)} characters; keep it under {TEXT_MAX}")
+        # A sentence ends at a word's stop followed by a capital or the end ("Sample..." and "**.**" do not).
+        if len(re.findall(r"(?<=[A-Za-z0-9)\]\"'])[.!?](?=\s+[A-Z(*\"]|$)", plain)) > 2:
+            self.err(f"{at} is more than two sentences")
 
     def strings(self, value, at):
         if value is not None and (not isinstance(value, list) or not all(isinstance(x, str) and x for x in value)):
@@ -244,7 +254,7 @@ class _Checker(guides.Checker):
 
 
 def _check_step(c, step, at, stage_hosts):
-    if not c.keys(step, STEP_KEYS, ("id", "title", "text"), at):
+    if not c.keys(step, STEP_KEYS, ("id", "text"), at):
         return
     at = f"{at}[{step.get('id')}]"
     if not isinstance(step.get("id"), str) or not _ID.match(step["id"]):
@@ -273,11 +283,14 @@ def _check_step(c, step, at, stage_hosts):
                 if kind in CORE_REVEALS:
                     continue
                 c.owned(item, f"{at}.reveal", "reveal")
-    c.texts(step.get("text"), f"{at}.text")
+    c.say(step.get("text"), f"{at}.text")
     for j, variant in enumerate(step.get("variants") or []):
         if c.keys(variant, {"when", "text"}, ("when", "text"), f"{at}.variants[{j}]"):
             c.pred(variant["when"], f"{at}.variants[{j}].when")
-            c.texts(variant["text"], f"{at}.variants[{j}].text")
+            c.say(variant["text"], f"{at}.variants[{j}].text")
+    skip = step.get("skip")
+    if skip is not None and skip not in CORE_SKIPS:
+        c.owned(skip, f"{at}.skip", "skip")
     if step.get("variants") is not None and not isinstance(step["variants"], list):
         c.err(f"{at}.variants must be a list")
     complete = step.get("complete")
@@ -664,11 +677,11 @@ def _docs(items):
 
 
 def _resolved_step(sid, raw, ctx, table, default_host):
-    text = {slot: "" for slot in TEXT_SLOTS}
-    text.update({k: v for k, v in (raw.get("text") or {}).items() if v is not None})
+    said = raw.get("text") or ""
     for variant in raw.get("variants") or []:
         if _truth(variant["when"], ctx):
-            text.update({k: v for k, v in (variant.get("text") or {}).items() if v is not None})
+            said = variant["text"]
+            break
     target = None
     if raw.get("target"):
         target = {k: v for k, v in raw["target"].items()}
@@ -684,7 +697,7 @@ def _resolved_step(sid, raw, ctx, table, default_host):
     acted = has_when or on is not None
     return {"id": sid, "title": _fill(raw.get("title") or "", table), "host": raw.get("host") or default_host,
             "target": target, "reveal": list(raw.get("reveal") or []),
-            "text": {k: _fill(v, table) for k, v in text.items()},
+            "text": {"how": _fill(said, table)}, "skip": raw.get("skip"),
             "complete": {"has_when": has_when, "on": on, "skip_when": False, "fact": complete.get("fact"),
                          "event": complete.get("event"), "detail": dict(complete.get("detail") or {})},
             "advance": raw.get("advance") or ("auto" if acted else "manual"),

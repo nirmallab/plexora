@@ -17437,6 +17437,92 @@ html.plx-reduced-motion .plx-guide-card {
     animation: none;
 }
 
+/* The short card of the app's tutorials: one line to read, the control does the rest. */
+.plx-guide-card.is-short {
+    width: 280px;
+}
+
+.plx-guide-card.is-short .plx-guide-body {
+    gap: 6px;
+    padding-bottom: 4px;
+}
+
+.plx-guide-card.is-short .plx-guide-title {
+    font-size: 13.5px;
+    margin: 0;
+}
+
+.plx-guide-card.is-short .plx-guide-block .plx-guide-text {
+    color: var(--text-primary);
+    font-size: 13.5px;
+    line-height: 1.45;
+}
+
+.plx-guide-card.is-short .plx-guide-text strong {
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+.plx-guide-card.is-short .plx-guide-foot {
+    padding-top: 6px;
+}
+
+/* The tap pointer: a hand that presses the control, with a ripple. */
+.plx-guide-pointer {
+    left: 0;
+    pointer-events: none;
+    position: fixed;
+    top: 0;
+    z-index: calc(var(--plx-guide-z, 980) + 1);
+}
+
+.plx-guide-pointer-hand {
+    animation: plx-guide-tap 1.4s var(--ease-standard) infinite;
+    fill: #fff;
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
+    left: -9px;
+    position: absolute;
+    stroke: #111;
+    stroke-linejoin: round;
+    stroke-width: 1.3;
+    top: -2px;
+}
+
+.plx-guide-pointer-ripple {
+    animation: plx-guide-ripple 1.4s ease-out infinite;
+    border: 2px solid var(--plx-guide-ring, var(--accent-channel));
+    border-radius: 50%;
+    height: 34px;
+    left: -17px;
+    position: absolute;
+    top: -17px;
+    width: 34px;
+}
+
+@keyframes plx-guide-tap {
+    0%, 100% { transform: translate(10px, 14px); }
+    40% { transform: translate(0, 0) scale(0.92); }
+    55% { transform: translate(0, 0) scale(0.92); }
+}
+
+@keyframes plx-guide-ripple {
+    0%, 35% { opacity: 0; transform: scale(0.3); }
+    45% { opacity: 0.9; transform: scale(0.45); }
+    100% { opacity: 0; transform: scale(1.4); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .plx-guide-pointer-hand,
+    .plx-guide-pointer-ripple {
+        animation: none;
+    }
+}
+
+html.plx-reduced-motion .plx-guide-pointer-hand,
+html.plx-reduced-motion .plx-guide-pointer-ripple {
+    animation: none;
+}
+
 /* ---------------------------------------------------------------------------
    Guided Tutorials (services/tutorials.js, views/tutorialBrowser.js): the
    app's walkthroughs on the guided analysis's card and ring above, plus what

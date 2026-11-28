@@ -5,12 +5,10 @@
 # static/videoStudioSidebarController.js; -keyframe-added in videoPathEditor.js and videoTimeline.js.
 id: video_studio.videos
 title: Make a video
-summary: >-
-  Turn the view into a video: start from a preset, preview it in the viewer, set camera positions,
-  adjust the timeline, and export it with a record of every frame.
+summary: Make a video from a preset or your own camera path, and export it.
 level: feature
-version: 1
-minutes: 6
+version: 2
+minutes: 4
 icon: video
 order: 55
 tool: video_studio
@@ -27,106 +25,47 @@ related: [figure_builder.figures, core.depth-3d]
 stages:
   - id: quick
     title: Quick capture
-    summary: A whole move from one preset.
     steps:
       - id: preset
-        title: Choose a preset
         target: {guide: video_studio.preset}
         reveal: ["tool:video_studio"]
         prefer: below
-        text:
-          why: >-
-            A preset builds a complete move from the view on screen: a zoom, a pan, channels
-            revealed one after another; on a z-stack a sweep through its planes or a turn of the
-            volume; on a time series a time-lapse.
-          how: >-
-            Press the preset's name and choose one. Presets that do not suit this image are greyed,
-            with the reason beside them. Or press **Next** to keep the one chosen for you.
+        text: Choose a preset, such as a zoom, a pan or a sweep through planes. Presets that do not suit this image are greyed out.
         complete: {event: "plexora:video-studio-preset"}
       - id: settings
-        title: Set it up
         target: {guide: video_studio.settings}
         prefer: below
-        text:
-          how: >-
-            Each preset has a few settings: its length, pace and direction. For a zoom or a pan,
-            move the image to where the move should end and press **Set end view**.
-          look: >-
-            An unchanged preset starts from wherever the viewer is when you press Play, so frame the
-            starting view first.
+        text: Set the preset's length and pace. For a zoom or pan, move to where it should end and press **Set end view**.
       - id: play
-        title: Preview it
         target: {guide: video_studio.play}
         prefer: below
-        text:
-          how: Press **Space**, or Play.
-          look: >-
-            The preview plays in the viewer itself, framed at the video's shape. **L** repeats it;
-            **Esc** pauses, and pressed again puts back your own view.
+        text: Press **Space** to preview the video in the viewer. **Esc** pauses, and again returns to your own view.
         complete: {event: "plexora:video-studio-playing", detail: {playing: true}}
 
   - id: refine
     title: Keyframes and the timeline
-    summary: Your own camera path, and every track in one place.
     steps:
       - id: path
-        title: Set camera positions
         target: {guide: video_studio.add-position}
         reveal: ["tool:video_studio", "video_studio.path"]
         prefer: below
-        text:
-          why: >-
-            A keyframe is a position the camera passes through at a set time; the camera moves
-            smoothly from each one to the next.
-          how: >-
-            The camera path editor is open (**More > Camera path editor**, or **P**). Move the image
-            to a view and press **+ Add position** (**K**), then move and add again.
-          look: >-
-            Each position is numbered in the bar, two seconds after the one before. A turn from a
-            3-D preset is muted, not deleted, while your path drives the camera.
+        text: Move to a view and press **+ Add position** (**K**), then move and add again. The camera moves smoothly between positions.
         complete: {event: "plexora:video-studio-keyframe-added"}
       - id: timeline
-        title: The timeline
         target: {guide: video_studio.timeline}
         reveal: ["tool:video_studio", "video_studio.timeline"]
         prefer: above
-        text:
-          why: >-
-            Acquired data is never interpolated: planes and timepoints change in whole steps, and
-            only how they are shown (camera, contrast, colour) changes smoothly.
-          how: >-
-            Every track is on one timeline: camera, planes, timepoints, channels, captions. Drag a
-            keyframe to retime it, **Delete** removes the selected one, and {mod}Z undoes. **Capture
-            viewer state** keyframes everything on screen at the playhead.
-          look: >-
-            **T** opens and closes the timeline.
+        text: Drag a keyframe to retime it, and press **Delete** to remove it. **T** opens and closes the timeline.
 
   - id: export
     title: Export
     steps:
       - id: export
-        title: Export the video
         target: {guide: video_studio.export}
         prefer: below
         writes: true
-        text:
-          how: >-
-            Press **Export…** (**E**). Choose the size (1080p, 1440p or 4K), the frame rate, the
-            format and the quality, and which overlays to draw in: scale bar, plane and time, channel
-            legend.
-          look: >-
-            The dialog estimates the frames, the render time and the file size. Each frame is drawn
-            by the viewer once its tiles have loaded, and a manifest of what every frame shows is kept
-            with the video. The video is saved with the project: the preset menu lists it under
-            **Saved for this image**.
-          more: >-
-            MP4 (H.264) plays almost everywhere; WebM is smaller; GIF suits slides with no video
-            player; PNG frames are for editing elsewhere; ProRes (MOV) is for video editors.
+        text: Press **Export…** (**E**) and choose the size, frame rate and format. The video is saved with the project.
         variants:
           - when: {backend: website}
-            text:
-              more: >-
-                MP4 (H.264) plays almost everywhere; WebM is smaller; GIF suits slides with no video
-                player; PNG frames are for editing elsewhere. ProRes (MOV) is written by the desktop
-                app.
+            text: Press **Export…** (**E**) and choose the size, frame rate and format. ProRes is written by the desktop app only.
         complete: {event: "plexora:video-studio-exported"}

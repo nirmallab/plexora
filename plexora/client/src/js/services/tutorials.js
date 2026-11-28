@@ -262,6 +262,11 @@
             return answer;
         },
         state: () => Promise.resolve(computeState()),
+        skip(ref, step) {
+            const name = step && step.skip;
+            const fn = name && (CORE_SKIPS[name] || reveals.get(name));
+            if (typeof fn === "function") Promise.resolve(fn()).catch((error) => console.error(error));
+        },
         decline(ref, id, never) {
             if (!never) return;
             request("PUT", "tutorials", { ops: [{ op: "never", guide: id }] }).catch(() => {});
@@ -337,6 +342,20 @@
             const tray = quiet(() => global.__plexora.bookmarkTray, null);
             if (tray && typeof tray.setOpen === "function" && !tray.open) tray.setOpen(true);
         },
+        // The sample's file fetched into its folder (not imported), so Browse finds it there.
+        sample: () => { prefetchSample(); },
+        // The home page's file browser, for a step inside it reached without pressing Browse (a reload).
+        async browse() {
+            const go = doc().getElementById("quick_view_go");
+            if (!go || doc().querySelector("dialog[open]") || Date.now() - browsePressedAt < 3000) return;
+            await prefetchSample();
+            if (!doc().querySelector("dialog[open]")) go.click();
+        },
+    };
+
+    //: What Skip does besides moving on (a step's `skip`); a plugin's are registered with reveal().
+    const CORE_SKIPS = {
+        sample: () => sample.open({}),
     };
 
     async function runReveal(list) {
@@ -478,6 +497,13 @@
         "remote.globe": "#remote_globe",
         "ai.button": "#plexora_ai_button",
         "home.card": "#quick_view_card",
+        "home.browse": "#quick_view_go",
+        // The sample's file in the open file browser (explorerListing.js sets data-name on each row).
+        "explorer.sample": () => {
+            const name = (sampleState.file || (sampleInfo() || {}).file || "exemplar-001.plexora");
+            return doc().querySelector(`dialog[open] [data-name="${quiet(() => global.CSS.escape(name), name)}"]`);
+        },
+        "explorer.open": "dialog[open] .plx-explorer-primary",
         "home.path": "#quick_view_path_input",
         "home.where": "#quick_view_where",
         "home.recent": ".quick-view-recent-open",
@@ -640,12 +666,12 @@
         body.appendChild(title);
         if (finished) {
             body.appendChild(el("p", "plx-tutorial-end-text",
-                "Every tutorial stays in Help > Guided Tutorials, to look up again or restart."));
+                "Find it again under Help > Guided Tutorials."));
         }
         if (changed) {
             const row = el("div", "plx-guide-notice is-info");
             row.appendChild(el("span", "plx-guide-notice-text",
-                "The channels and cell display changed during the tutorial."));
+                "Your view changed during the tutorial."));
             const back = el("button", "plx-guide-btn plx-guide-notice-action", "Put my view back");
             back.type = "button";
             back.addEventListener("click", async () => {
@@ -657,7 +683,7 @@
             body.appendChild(row);
         }
         if (related.length) {
-            body.appendChild(el("div", "plx-guide-label", "Next, if you like"));
+            body.appendChild(el("div", "plx-guide-label", "Try next"));
             const list = el("div", "plx-tutorial-related");
             for (const item of related) {
                 const button = el("button", "plx-tutorial-related-item");
@@ -786,6 +812,54 @@
 
     const AFTER_SAMPLE_KEY = "plexora:tutorial-after-sample";
     let sampleCard = null;
+    //: The sample's folder and file here, once asked (`prefetchSample`).
+    const sampleState = { folder: "", file: "", local: "", fetching: null };
+    let browsePressedAt = 0;
+
+    /** Fetch the sample's file into its folder on this computer, without importing it. */
+    function prefetchSample() {
+        if (onWebsite() || !sampleInfo()) return Promise.resolve(null);
+        if (sampleState.fetching) return sampleState.fetching;
+        sampleState.fetching = (async () => {
+            const known = sampleInfo();
+            const status = await request("GET", "samples/v1/status");
+            const info = (status.samples || []).find((x) => x.id === known.id) || {};
+            sampleState.folder = status.folder || "";
+            sampleState.file = info.file || "";
+            sampleState.local = info.local || "";
+            if (!sampleState.local) {
+                let job = (await request("POST", "samples/v1/install", { sample: known.id, fetch_only: true })).job;
+                while (job && job.state === "downloading") {
+                    await wait(500);
+                    job = (await request("GET", "samples/v1/status")).job;
+                }
+                if (job && job.state === "fetched") sampleState.local = job.path || "";
+            }
+            return sampleState.local || null;
+        })().catch((error) => {
+            console.error("tutorials: the sample could not be fetched", error);
+            sampleState.fetching = null;
+            return null;
+        });
+        return sampleState.fetching;
+    }
+
+    /** Where Browse opens while a tutorial runs: the sample's folder. */
+    function browseStart() {
+        const s = guide && guide.session();
+        return s && s.provider === PROVIDER && sampleState.folder ? sampleState.folder : "";
+    }
+
+    /** The sample's file picked on the home page during a tutorial: opened as the sample, not imported
+     *  as a copy, and the tutorial carries on in its viewer. */
+    function onBundlePicked(event) {
+        const path = String((event && event.detail && event.detail.path) || "");
+        const s = guide && guide.session();
+        const name = sampleState.file || (sampleInfo() || {}).file;
+        if (!s || s.provider !== PROVIDER || !name || !path.endsWith(name)) return;
+        event.preventDefault();
+        sample.open({});
+    }
 
     function sampleInfo() {
         return fv().sample || null;
@@ -810,8 +884,8 @@
         const card = el("section", "plx-guide-card plx-tutorial-end plx-tutorial-sample");
         card.setAttribute("role", "status");
         const body = el("div", "plx-guide-body");
-        body.appendChild(el("div", "plx-guide-kicker", "Sample image"));
-        const title = el("h3", "plx-guide-title", "Opening the sample image");
+        body.appendChild(el("div", "plx-guide-kicker", "Example image"));
+        const title = el("h3", "plx-guide-title", "Opening the example image");
         const line = el("p", "plx-tutorial-end-text", "Starting…");
         const bar = el("div", "plx-tutorials-progress");
         const fill = el("span", "plx-tutorials-progress-fill");
@@ -835,7 +909,7 @@
                 line.textContent = words || `${megabytes(done)} of ${megabytes(total)}`;
             },
             fail(text) {
-                title.textContent = "The sample could not be opened";
+                title.textContent = "The example could not be opened";
                 line.textContent = text;
                 stop.textContent = "Close";
             },
@@ -1085,7 +1159,7 @@
             id: "discover.tutorials",
             target: "#navbarHelpDropdown",
             title: "Guided Tutorials",
-            text: "Each tool now has a short walkthrough on your own data. They are all under Help.",
+            text: "Short walkthroughs for every tool are under Help.",
             action: { label: "Show tutorials", run: () => browse() },
         }), 2500);
     }
@@ -1140,6 +1214,8 @@
         // A tutorial left running on another page carries on here.
         guide.resume().then((ok) => {
             if (ok) afterChange();
+            // A tour running on the home page: its example file ready for Browse.
+            if (ok && hostActive("home")) prefetchSample();
         });
         // Every event any step may wait for also asks the facts again.
         for (const name of ["plexora:cell-mode-changed", "plexora:bookmarks-changed", "plexora:tool-shown",
@@ -1147,6 +1223,11 @@
             global.addEventListener(name, pushSoon);
         }
         global.addEventListener("plexora:tool-shown", onToolShown);
+        global.addEventListener("plexora:bundle-picked", onBundlePicked);
+        const browseButton = doc().getElementById("quick_view_go");
+        if (browseButton) {
+            browseButton.addEventListener("click", () => { browsePressedAt = Date.now(); }, true);
+        }
         viewerReady().then(() => {
             watchViewport();
             pushSoon();
@@ -1198,6 +1279,8 @@
         runReveal,
         /** The sample project: `available()`, `info()`, `open({then, fresh})`. */
         sample,
+        /** The folder Browse opens in while a tutorial runs (views/quickViewLanding.js). */
+        browseStart,
         /** Ask the facts again now (a plugin whose state just changed). */
         refresh: pushSoon,
         /** Every tutorial-related setting and every record of progress, cleared. */

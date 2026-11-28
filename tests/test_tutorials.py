@@ -247,13 +247,13 @@ stages:
   - id: one
     title: One
     steps:
-      - {id: a, title: A, target: {anchor: viewer.canvas}, text: {how: "Press {mod}K."}}
-      - {id: b, title: B, text: {how: "On {project}."}, complete: {event: "plexora:thing", detail: {x: 1}}}
+      - {id: a, target: {anchor: viewer.canvas}, text: "Press {mod}K.", skip: sample}
+      - {id: b, title: B, text: "On {project}.", complete: {event: "plexora:thing", detail: {x: 1}}}
   - id: masked
     title: Only with a mask
     when: {data: {segmentation: true}}
     steps:
-      - {id: c, title: C, text: {how: Cells.}, complete: {fact: cells.shown}}
+      - {id: c, title: C, text: Cells., complete: {fact: cells.shown}}
 """
 
 
@@ -268,7 +268,24 @@ def test_a_tutorial_resolves_to_the_engines_shape(own_dir):
     assert b["text"]["how"] == "On this project."
     assert b["complete"]["on"] == "signal:ev:plexora:thing" and b["advance"] == "auto"
     assert b["complete"]["detail"] == {"x": 1}
-    assert resolved["labels"]["kicker"] == "Guided tutorial"
+    assert resolved["labels"]["kicker"] == "Guided tutorial" and resolved["labels"]["compact"] is True
+    assert a["title"] == "" and a["skip"] == "sample" and b["skip"] is None
+
+
+@pytest.mark.parametrize("text, words", [
+    ("{how: Old shape.}", "one or two short sentences"),
+    ("'" + "Far too long. " * 14 + "'", "keep it under"),
+    ("One. Two. Three.", "more than two sentences"),
+])
+def test_a_step_says_one_short_thing(own_dir, text, words):
+    _write(own_dir, "x.yaml", BASIC.replace('"Press {mod}K."', text))
+    errors = tutorials.validate_all(None)
+    assert any(words in e for e in errors), errors
+
+
+def test_a_skip_names_a_known_fallback(own_dir):
+    _write(own_dir, "x.yaml", BASIC.replace("skip: sample", "skip: gating.thing"))
+    assert any("belongs to another plugin" in e or "is not one of core's" in e for e in tutorials.validate_all(None))
 
 
 @pytest.mark.parametrize("bad, words", [
@@ -432,7 +449,8 @@ def test_find_answers_how_do_i_questions():
 
 def test_find_route(client):
     answer = client.get("/tutorials/find?q=create+a+publication+figure").get_json()
-    assert answer["results"] and answer["results"][0]["id"].startswith("figure_builder.")
+    # The figure walkthrough or the image-to-figure workflow, which is built on it.
+    assert answer["results"] and answer["results"][0]["id"] in ("figure_builder.figures", "core.workflow-image-to-figure")
 
 
 def test_the_agent_capabilities_are_registered():
