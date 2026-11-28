@@ -7,7 +7,7 @@ id: video_studio.videos
 title: Make a video
 summary: Make a video from a preset or your own camera path, and export it.
 level: feature
-version: 2
+version: 3
 minutes: 4
 icon: video
 order: 55
@@ -22,6 +22,12 @@ questions:
   - How do I add keyframes?
   - How do I export an MP4?
 related: [figure_builder.figures, core.depth-3d]
+about:
+  picture: video
+  purpose: "Video Studio makes a video of the image for talks and papers: a zoom, a pan, a sweep through planes, or your own path between views."
+  notes:
+    - "Presets that do not suit this image are greyed out."
+    - "Preview in the viewer before you export."
 stages:
   - id: quick
     title: Quick capture

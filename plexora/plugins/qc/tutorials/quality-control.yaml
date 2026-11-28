@@ -4,7 +4,7 @@ id: qc.quality-control
 title: Check an image's quality
 summary: Run an image check, mark artifacts as regions, and review what QC flags.
 level: feature
-version: 2
+version: 3
 minutes: 5
 icon: clipboard-check
 order: 10
@@ -20,6 +20,13 @@ questions:
   - How do I exclude a region from analysis?
 related: [gating.thresholding]
 docs: [{label: Quality Control, path: plugins/qc}]
+about:
+  picture: qc
+  purpose: "Quality control finds the parts of an image that should not be analysed: blur, folds and lost tissue, misaligned cycles, and segmentation errors. What it flags is left out of later analysis."
+  notes:
+    - "Each check scores the image; you decide where the cut-off lies."
+    - "Look at the flagged places on the tissue before you accept them."
+    - "Run QC before gating, so no gate is set on damaged tissue."
 stages:
   - id: checks
     title: Run a check

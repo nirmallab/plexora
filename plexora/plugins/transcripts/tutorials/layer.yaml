@@ -5,7 +5,7 @@ id: transcripts.layer
 title: Transcripts on the tissue
 summary: Show genes' molecules on the tissue as points or density, filtered by quality.
 level: feature
-version: 2
+version: 3
 minutes: 3
 icon: dna
 order: 60
@@ -18,6 +18,12 @@ questions:
   - What is the Q-score filter?
 related: [cell_explorer.explore]
 docs: [{label: Layers, path: features/layers}]
+about:
+  picture: transcripts
+  purpose: "Spatial transcriptomics records where each RNA molecule was detected. This layer draws the molecules on the tissue by gene, as points or as density."
+  notes:
+    - "A point is one molecule, not a cell."
+    - "Filter by quality to hide low-confidence detections."
 stages:
   - id: layer
     title: The transcript layer

@@ -528,3 +528,36 @@ stages:
     monkeypatch.setattr(licensing, "allows", lambda grant: True)
     items = {t["id"]: t for t in tutorials.catalog(tutorials.Context(None, None))["tutorials"]}
     assert "core.paid" in items and items["core.basic"]["related"] == ["core.paid"]
+
+
+TOOL_TUTORIALS = ("gating.thresholding", "gating.classifier", "qc.quality-control", "roi.regions",
+                  "cell_explorer.explore", "figure_builder.figures", "video_studio.videos", "transcripts.layer",
+                  "visium_hd.layer")
+
+
+def test_every_tool_tutorial_opens_with_what_the_tool_is_for(catalogue):
+    """A tool's tutorial starts with a centred card: its purpose, a picture the page can draw, and notes."""
+    page = (ROOT / "plexora" / "client" / "src" / "js" / "views" / "tutorialAbout.js").read_text(encoding="utf-8")
+    drawn = set(re.findall(r"^        (\w+): \(\) =>", page, flags=re.M))
+    assert drawn == set(tutorials.PICTURES)
+    for tid in TOOL_TUTORIALS:
+        if tid not in catalogue.tutorials:
+            # A plugin not loaded here (an optional one); the core tools must be.
+            assert tid.split(".")[0] not in ("gating", "qc", "roi", "cell_explorer", "figure_builder"), tid
+            continue
+        about = catalogue.tutorials[tid].get("about")
+        assert about and about["purpose"] and about.get("picture") in drawn, tid
+        resolved = tutorials.resolve(tid, tutorials.Context(None, None), catalogue)
+        assert resolved["about"]["purpose"] and resolved["about"]["picture"] == about["picture"]
+
+
+def test_a_tools_first_questions_have_a_walk_that_is_never_listed(catalogue):
+    """core.tool-setup is started by the form's own event, ends quietly, and is not in the browser or search."""
+    items = {t["id"] for t in tutorials.catalog(tutorials.Context(None, None))["tutorials"]}
+    assert "core.tool-setup" not in items
+    assert all(hit["id"] != "core.tool-setup" for hit in tutorials.find("tell plexora about your data",
+                                                                          tutorials.Context(None, None)))
+    resolved = tutorials.resolve("core.tool-setup", tutorials.Context(None, None), catalogue)
+    assert resolved["end"] == "quiet" and resolved["stages"][0]["steps"][-1]["complete"]["on"] == "click"
+    modal = (ROOT / "plexora" / "client" / "src" / "js" / "views" / "requirementsModal.js").read_text(encoding="utf-8")
+    assert "plexora:requirements-shown" in modal and "plexora:requirements-closed" in modal

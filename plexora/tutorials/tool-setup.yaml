@@ -1,0 +1,26 @@
+# What a tool asks the first time it opens on a project (views/requirementsModal.js): started by itself
+# the first time that form appears (services/tutorials.js), never listed, and it hands on quietly to
+# the tool and its own tutorial.
+id: core.tool-setup
+title: Tell Plexora about your data
+summary: The questions a tool asks the first time it opens on a project, and why.
+level: feature
+version: 1
+minutes: 1
+icon: list-check
+page: viewer
+listed: false
+end: quiet
+stages:
+  - id: setup
+    title: Before a tool opens
+    steps:
+      - id: form
+        target: {anchor: requirements.form}
+        prefer: right
+        text: A tool needs a few facts about your data first, such as which columns are markers. Plexora's guesses are filled in; check each one.
+      - id: continue
+        target: {anchor: requirements.continue}
+        prefer: above
+        text: Press **Continue**. You answer once per project, and every tool uses the same answers.
+        complete: {on: click}

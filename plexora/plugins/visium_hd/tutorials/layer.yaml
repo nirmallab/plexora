@@ -5,7 +5,7 @@ id: visium_hd.layer
 title: Visium bins and spots
 summary: Colour Visium bins or spots by gene, and choose the bin size.
 level: feature
-version: 2
+version: 3
 minutes: 3
 icon: table-cells
 order: 61
@@ -21,6 +21,12 @@ questions:
   - Are bins cells?
 related: [cell_explorer.explore]
 docs: [{label: Layers, path: features/layers}]
+about:
+  picture: bins
+  purpose: "Visium measures RNA in a grid of squares (bins) or spots on the slide. This layer colours them by gene, so you can see expression across the tissue and its H&E."
+  notes:
+    - "A bin or spot can hold parts of several cells."
+    - "Larger bins are less noisy but show less detail."
 stages:
   - id: layer
     title: The bin layer
