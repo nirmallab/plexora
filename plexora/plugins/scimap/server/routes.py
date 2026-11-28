@@ -385,7 +385,83 @@ def records_stamp():
         # viewer once the save says the viewer has the gates.
         out["running"] = [{"cell_id": j["cell_id"], "status": j["status"], "stage": j["stage"]}
                           for j in runner.active(notebook_id)]
+        # The guide's progress revision: a step marked in another window or on
+        # the viewer reaches the page on its existing poll.
+        from plexora.plugins.scimap.server import guide
+
+        try:
+            out["guide"] = guide.progress_of(notebook_id)["rev"] if store.exists(notebook_id) else 0
+        except Exception:  # noqa: BLE001 -- the stamp always answers
+            out["guide"] = 0
     return _ok(**out)
+
+
+# -- guided analysis -------------------------------------------------------
+
+
+def _guide_inputs(notebook_id):
+    """The notebook as the guide reads it: the same view the page draws (no guide state in it)."""
+    view = notebooks.view(notebook_id, guide=False)
+    return view["notebook"], view["working"], notebooks.guide_bits(view)
+
+
+def _guide_state(notebook_id, progress, guide_id=None):
+    from plexora.plugins.scimap.server import guide
+
+    guide_id = guide_id or progress.get("active")
+    if not guide_id or not guide.known(guide_id):
+        return None
+    document, work, bits = _guide_inputs(notebook_id)
+    return guide.state(guide_id, document, work, bits, progress)
+
+
+def _unknown_guide():
+    return jsonify(success=False, error="unknown_guide", message="That guide does not exist."), 404
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/guide", methods=["GET"])
+@_guarded
+def guide_catalog(notebook_id):
+    from plexora.plugins.scimap.server import guide
+
+    progress = guide.progress_of(notebook_id)
+    document, work, bits = _guide_inputs(notebook_id)
+    return _ok(catalog=guide.catalog(document, work, bits, progress), progress=progress, prefs_hint=None)
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/guide/state", methods=["GET"])
+@_guarded
+def guide_state(notebook_id):
+    from plexora.plugins.scimap.server import guide
+
+    progress = guide.progress_of(notebook_id)
+    return _ok(state=_guide_state(notebook_id, progress), progress=progress)
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/guide/<guide_id>", methods=["GET"])
+@_guarded
+def guide_resolved(notebook_id, guide_id):
+    from plexora.plugins.scimap.server import guide
+
+    progress = guide.progress_of(notebook_id)
+    if not guide.known(guide_id):
+        return _unknown_guide()
+    document, work, bits = _guide_inputs(notebook_id)
+    return _ok(guide=guide.resolve(guide_id, document, work, bits, progress),
+               state=guide.state(guide_id, document, work, bits, progress), progress=progress)
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/guide", methods=["PUT"])
+@_guarded
+def guide_ops(notebook_id):
+    from plexora.plugins.scimap.server import guide
+
+    body = _body()
+    try:
+        progress = guide.apply_ops(notebook_id, body.get("ops"))
+    except guide.UnknownGuide:
+        return _unknown_guide()
+    return _ok(progress=progress, state=_guide_state(notebook_id, progress))
 
 
 @scimap_bp.route("/api/tools/<tool_id>/functions", methods=["GET"])

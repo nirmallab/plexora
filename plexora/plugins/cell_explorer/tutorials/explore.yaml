@@ -1,0 +1,61 @@
+# Cell Explorer's walkthrough (offered on the tool's first open, and from Help > Guided Tutorials).
+# Targets: data-guide in templates/cell_explorer/panel.html, and the `cell_explorer.legend` anchor at
+# the foot of static/cellExplorerSidebarController.js, which also dispatches the two events.
+id: cell_explorer.explore
+title: Colour cells by a column
+summary: Colour cells on the tissue by a column of the cell table, and check the labels against the image.
+level: feature
+version: 2
+minutes: 4
+icon: table-cells
+order: 40
+tool: cell_explorer
+page: viewer
+requires: {data: {table: true}}
+questions:
+  - How do I colour cells by phenotype?
+  - How do I show clusters on the image?
+  - Where are my cell types on the tissue?
+  - How do I hide a cell type?
+  - How do I select cells?
+related: [roi.regions]
+docs: [{label: Cell Explorer, path: plugins/cell-explorer}]
+stages:
+  - id: colour
+    title: Colour the cells
+    steps:
+      - id: column
+        target: {guide: cell_explorer.column}
+        reveal: ["tool:cell_explorer"]
+        prefer: right
+        text: Open **Overlay column** and pick a column, such as a phenotype or cluster. The cells take its colours and a legend appears.
+        complete: {event: "plexora:cell-explorer-column"}
+      - id: legend
+        target: {anchor: cell_explorer.legend}
+        prefer: right
+        text: Categories get a colour each; numbers get a colour bar whose range you can drag. **Treat as** switches a column read as the wrong kind.
+      - id: hide
+        target: {anchor: cell_explorer.legend}
+        prefer: right
+        text: Click a category to hide or show it, or use **Show all** and **Hide all**. The search box filters the list, not the image.
+        complete: {event: "plexora:cell-explorer-visibility"}
+      - id: check
+        title: Check a label on the tissue
+        target: {anchor: viewer.canvas}
+        prefer: right
+        text: Show one cell type with its defining marker in **Channels**. Labelled cells should sit on the stain, and stained cells should be labelled.
+
+  - id: cells
+    title: Cells and regions
+    steps:
+      - id: pick
+        target: {anchor: viewer.canvas}
+        prefer: right
+        text: Right-click a cell to pick it. Hold **Ctrl** and right-click to add more cells.
+      - id: regions
+        target: {guide: cell_explorer.links}
+        prefer: right
+        text: "**Overlay ROI** opens the ROI tool. Rest the pointer on a region to see its cells broken down by this column."
+        variants:
+          - when: {plugin: scimap}
+            text: "**Overlay ROI** breaks a region's cells down by this column. Once the Analyze notebook has a UMAP, **Embedding** opens it over the tissue."

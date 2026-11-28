@@ -1,0 +1,54 @@
+id: core.layers-display
+title: Display channels well
+summary: Read the histogram, set contrast and brightness, and arrange the image layer.
+level: feature
+version: 2
+minutes: 3
+icon: sliders
+order: 10
+page: viewer
+requires: {project: true}
+questions:
+  - How do I adjust the contrast of a marker?
+  - How do I change the brightness of a channel?
+  - Why does my marker look saturated?
+  - How do I see the intensity histogram?
+  - How do I rotate or flip the image?
+  - How do I show more channels?
+related: [core.getting-started, gating.thresholding, figure_builder.figures]
+docs: [{label: Channels, path: features/channels}, {label: Layers, path: features/layers}]
+stages:
+  - id: histogram
+    title: Read the histogram
+    steps:
+      - id: open
+        target: {anchor: channels.histogram}
+        reveal: [sidebar, "layer:__image__"]
+        prefer: right
+        text: Click the bars icon to open the histogram. Set the low handle just past the tall background peak; the long tail to the right is staining.
+        complete: {on: click}
+      - id: auto
+        target: {anchor: channels.auto}
+        prefer: right
+        text: Click the wand for automatic contrast. On a sparse marker it can stretch faint background into what looks like signal, so check it on the tissue.
+        complete: {on: click}
+      - id: log
+        target: {anchor: layers.menu, opens: below}
+        prefer: right
+        text: Choose **Log brightness** in this menu to lift dim signal without saturating bright cells. It changes the display only.
+
+  - id: layout
+    title: The image layer
+    steps:
+      - id: more
+        target: {anchor: channels.add}
+        prefer: right
+        text: Add a row to show another marker at once. Three or four colours read clearly together; more become hard to tell apart.
+      - id: opacity
+        target: {anchor: layers.opacity}
+        prefer: right
+        text: Fade the image to see a mask, regions or another layer more clearly on top.
+      - id: rotate
+        target: {anchor: nav.view}
+        reveal: ["menu:view"]
+        text: "**View > Rotate & Flip** turns the display. Cell coordinates do not change, so measurements stay comparable."

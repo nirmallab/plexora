@@ -1894,6 +1894,9 @@ class FigureImagePanel {
             },
             label_delete: () => this.deleteRow(Number(argument)),
         }[act] || (() => {}))();
+        // For Guided Tutorials (../tutorials/figures.yaml): which of the
+        // image's controls was used -- a scale bar switched, a label added.
+        window.dispatchEvent?.(new CustomEvent("plexora:figure-builder-image-edited", { detail: { act } }));
     }
 
     /** Which popover a field wants, and what goes in it. Static and pure: one

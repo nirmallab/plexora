@@ -957,6 +957,15 @@ class Plugin:
     #: plugin's other routes, and its manual workflow, stay Free.
     endpoint_entitlements: Mapping[str, str] = field(default_factory=dict)
 
+    # Guided Tutorials (plexora/server/tutorials.py): a plugin's walkthroughs
+    # ship with it, so core never names one. Each file is a tutorial whose id
+    # starts with `<plugin>.`; its steps point at `data-guide="<plugin>.<name>"`
+    # attributes in the plugin's own markup and wait for its own `plexora:*`
+    # events. Help > Guided Tutorials lists them, and the first time the tool
+    # opens its tutorial is offered (never started).
+    #: Directories of tutorial YAML, usually `(str(Path(__file__).parent / "tutorials"),)`.
+    tutorials: tuple[str, ...] = ()
+
     def __post_init__(self):
         # Only a plugin that names an entitlement pays for checking one: a
         # Free plugin's descriptor imports nothing from licensing.

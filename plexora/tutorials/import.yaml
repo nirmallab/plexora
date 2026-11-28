@@ -1,0 +1,61 @@
+id: core.import
+title: Bring in your data
+summary: Open an image, add its mask and cell table, and open projects others share.
+level: start
+version: 2
+minutes: 3
+icon: file-import
+order: 2
+page: home
+questions:
+  - How do I import an image?
+  - How do I add a segmentation mask?
+  - How do I add single-cell data?
+  - How do I load a cell table?
+  - How do I open a .plexora file?
+  - How do I open a project from a colleague?
+related: [core.getting-started, core.samples, core.remote-data]
+docs: [{label: Opening data, path: features/opening-data}]
+stages:
+  - id: image
+    title: An image
+    steps:
+      - id: kind
+        target: {anchor: home.card}
+        text: Pick **File** or **Folder**, then paste a path or click **Browse**. A folder of several images opens as a dataset, one project per sample.
+      - id: where
+        when: {not: {backend: website}}
+        target: {anchor: home.where, opens: below}
+        text: "**Local** reads this computer. **Remote** reads a server or data node set up in **Settings**, without copying the data here."
+      - id: drop
+        target: {anchor: home.card}
+        text: Or drop an image, mask or cell table anywhere on Plexora. It works out what each file is and asks only what it cannot tell.
+        variants:
+          - when: {backend: website}
+            text: Or drop files on this page. Plexora reads them in the browser; nothing is uploaded.
+
+  - id: cells
+    title: A mask and a cell table
+    steps:
+      - id: dialog
+        target: {anchor: import.home}
+        text: "**Import Sample** adds an image with its mask and cell table from segmentation software. Plexora checks that cell ids and coordinates line up."
+        complete: {on: click}
+      - id: later
+        host: viewer
+        target: {anchor: cells.add}
+        reveal: [sidebar]
+        text: Or add a mask or cell table later, from here in an open project.
+
+  - id: projects
+    title: Projects from elsewhere
+    steps:
+      - id: bundle
+        when: {not: {backend: website}}
+        target: {anchor: import.project}
+        reveal: ["menu:file"]
+        text: "**File > Import Project** opens a `.plexora` file, a whole project in one file. Nothing you already have is overwritten without asking."
+      - id: samples
+        target: {guide: nav.samples}
+        reveal: ["menu:file"]
+        text: "**File > Samples** ({mod}O) lists every project and dataset."

@@ -1,0 +1,46 @@
+id: tissue
+title: Check a result on the tissue
+summary: Open any step's result in the image viewer, and come back to the notebook.
+steps:
+  - id: foot
+    title: Every result can be seen on the tissue
+    target: {anchor: cell.foot}
+    text:
+      why: >-
+        Every label, cluster and neighborhood is a claim about the tissue, and the image is where it
+        is checked. A cluster that matches a structure you can see is more convincing than one that
+        only looks clean on a heatmap.
+      how: >-
+        **View in tissue**, at the foot of a step with a result, opens the image viewer with the
+        {units} colored by that step's result. The step menu has the same as **View in the image
+        viewer**.
+    # Pressing it leaves this page, so the press is the step done.
+    complete: {on: click}
+    advance: auto
+  - id: canvas
+    title: Look at the image
+    host: viewer
+    target: {anchor: viewer.canvas}
+    text:
+      look: |-
+        Zoom in on a few regions, and look at the edge of the tissue as well as its center.
+
+        - Labels should sit on the cells whose stains match them.
+        - A label that follows a tissue fold, a bright artifact or the edge of the scan is a warning about the data, not a finding.
+    variants:
+      - when: {mode: [st-cell, st-spot, st-bin]}
+        text:
+          look: |-
+            Zoom in on a few regions, and look at the edge of the tissue as well as its center.
+
+            - Labels should follow structures you can see in the tissue.
+            - A label that follows a tissue fold or the edge of the capture area is a warning about the data, not a finding.
+    advance: manual
+  - id: back
+    title: Back to the notebook
+    text:
+      how: >-
+        Go back to the notebook; the card's button takes you there. The notebook is as you left
+        it; nothing reruns.
+    complete: {on: "surface:scimap.notebook"}
+    advance: manual

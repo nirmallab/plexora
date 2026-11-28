@@ -234,6 +234,13 @@ window.ScimapCells = (function () {
         }
         items.push({ label: "View in the image viewer", icon: "tv", disabled: !canView(cell, ctx).ok,
                      onSelect: () => ctx.viewInViewer(cell.id, {}) });
+        // A step whose tool has a guide of its own can be walked through
+        // here, starting at what this step has not done yet.
+        const guide = window.ScimapGuide;
+        if (guide && guide.has(cell.tool)) {
+            items.push({ label: "Guide me through " + (ctx.tools[cell.tool] || {}).name, icon: "compass",
+                         onSelect: () => guide.forCell(cell) });
+        }
         items.push({ sep: true });
         items.push({ label: "Move up", icon: "up", disabled: ctx.index(cell.id) <= 1,
                      onSelect: () => ctx.op({ op: "move_cell", id: cell.id, to: ctx.index(cell.id) - 2 }) });
@@ -397,7 +404,7 @@ window.ScimapCells = (function () {
             if (common.length) {
                 out.push(h("div.sm-form", null, common.map((f) => [
                     h("span.sm-form-label", null, f.label),
-                    h("div.sm-form-control", null, fieldControl(f, cell, ctx, values, refresh),
+                    h("div.sm-form-control", { "data-guide": "field:" + f.name }, fieldControl(f, cell, ctx, values, refresh),
                         f.help && f.kind !== "segmented" ? h("span.sm-form-help", null, f.help) : null),
                 ])));
             }
@@ -406,7 +413,7 @@ window.ScimapCells = (function () {
                 // is the free-form box below, for anything the form does not ask.
                 out.push(h("div.sm-form", { style: { paddingTop: "0" } }, advanced.map((f) => [
                     h("span.sm-form-label", null, f.label),
-                    h("div.sm-form-control", null, fieldControl(f, cell, ctx, values, refresh),
+                    h("div.sm-form-control", { "data-guide": "field:" + f.name }, fieldControl(f, cell, ctx, values, refresh),
                         f.help && f.kind !== "segmented" ? h("span.sm-form-help", null, f.help) : null),
                 ])));
             }
@@ -843,9 +850,10 @@ window.ScimapCells = (function () {
             local.csv = () => P().csv("spatial_distance.csv", ["image", "from", "to", "distance"],
                 body.images.flatMap((img) => body.categories.flatMap((a, i) => body.categories.map((b, j) => [img, a, b, body.matrices[img][i][j]]))));
         } else if (cell.tool === "interaction" && body.matrices) {
-            local.csv = () => P().csv("interaction.csv", ["image", "cell", "neighbor", "log_ratio", "p_adjusted"],
+            local.csv = () => P().csv("interaction.csv", ["image", "cell", "neighbor", "score", "log_ratio", "p_adjusted"],
                 body.images.flatMap((img) => body.categories.flatMap((a, i) => body.categories.map((b, j) =>
-                    [img, a, b, body.matrices[img].score[i][j], body.matrices[img].p[i][j]]))));
+                    [img, a, b, body.matrices[img].score[i][j], (body.matrices[img].log_ratio || [])[i]?.[j] ?? null,
+                     body.matrices[img].p[i][j]]))));
         } else if (body.composition && body.groups) {
             local.csv = () => P().csv("neighborhoods.csv", ["neighborhood"].concat(body.composition.kinds),
                 body.groups.map((g, i) => [g.id].concat(body.composition.fractions[i])));
@@ -887,7 +895,7 @@ window.ScimapCells = (function () {
             onclick: (e) => ctx.menu(e.currentTarget, ids.map((id) => ({ label: ctx.tools[id].name, icon: ctx.tools[id].icon || "plus",
                 onSelect: () => ctx.addTool(id, {}, cell.id) }))) }, "Next ▾");
         return h("div.sm-next", null, h("span.sm-next-label", null, "Suggested next"),
-            ids.map((id) => h("button.sm-btn.sm-btn-dashed.sm-next-step", { type: "button", onclick: () => ctx.addTool(id, {}, cell.id) },
+            ids.map((id) => h("button.sm-btn.sm-btn-dashed.sm-next-step", { type: "button", "data-guide": "next:" + id, onclick: () => ctx.addTool(id, {}, cell.id) },
                 "+ " + ctx.tools[id].name)), fold);
     }
 
@@ -1069,7 +1077,9 @@ window.ScimapCells = (function () {
             if (next) section.append(next);
             return section;
         }
-        const slot = h("div.sm-result");
+        // data-guide-state: whether the figures are in yet, the one signal a
+        // guide pointing at a plot has that the result is on screen.
+        const slot = h("div.sm-result", { "data-guide-state": "pending" });
         // Held at the height it last had while the figures come, so a step
         // that re-renders (a collapse, a poll) does not shrink and regrow.
         if (local.height) slot.style.minHeight = local.height + "px";
@@ -1089,8 +1099,10 @@ window.ScimapCells = (function () {
                 if (!slot.isConnected) return;
                 slot.style.minHeight = "";
                 local.height = slot.offsetHeight;
+                slot.dataset.guideState = "ready";
             });
         }).catch((err) => {
+            slot.dataset.guideState = "failed";
             slot.innerHTML = "";
             slot.style.minHeight = "";
             slot.append(h("div.sm-failure", null, h("p", null, err.message),

@@ -47,6 +47,29 @@
         "notebook_mode": false,
         "plugin_nav_items": [],
         "server_is_remote": false,
+        "tutorials": {
+          "active": null,
+          "auto": true,
+          "existing": true,
+          "hidden": false,
+          "index": {
+            "pages": {
+              "samples": "core.samples"
+            },
+            "tools": {
+              "qc": "qc.quality-control",
+              "roi": "roi.regions"
+            }
+          },
+          "never": [],
+          "offered": [],
+          "sample": {
+            "id": "exemplar-001",
+            "project": null
+          },
+          "seen": [],
+          "started": []
+        },
         "view_tools": []
       },
       "ids": [
@@ -74,6 +97,7 @@
         "nav_settings",
         "nav_shortcuts",
         "nav_toggle_scalebar",
+        "nav_tutorials",
         "nav_update_badge",
         "navbar-logo",
         "navbarFileDropdown",
@@ -108,7 +132,7 @@
       ],
       "scripts": [
         "/client/src/js/services/passVariablesToFrontend.js?v=20260910_unreachable_message",
-        "/client/src/js/services/desktopBridge.js?v=20261115_feedback",
+        "/client/src/js/services/desktopBridge.js?v=20261127_tutorials",
         "/client/src/js/services/backend.js?v=20261112_python_queue",
         "/client/src/js/services/appStatus.js?v=20261114_idr_merge",
         "/client/src/js/services/tileProgress.js?v=20261112_tile_progress",
@@ -152,16 +176,16 @@
         "/client/src/js/views/geneGroupModal.js?v=20261027_machine_chip",
         "/client/src/js/views/viewerControls.js?v=20261029_bucket_datasets",
         "/client/src/js/views/scaleCalibration.js?v=20260910_scalebar_pencil",
-        "/client/src/js/views/viewerSidebar.js?v=20261115_int1",
+        "/client/src/js/views/viewerSidebar.js?v=20261128_tour",
         "/client/src/js/views/layerChannelPanel.js?v=20261107_contrast_lands",
         "/client/src/js/views/layerManager.js?v=20261114_audit_leads2",
         "/client/src/js/views/layerSections.js?v=20260919_layer_cards",
         "/client/src/js/services/simpleEventHandler.js?v=20261114_audit",
         "/client/src/js/services/keyboardShortcuts.js?v=20260924_shortcuts_clipboard",
         "/client/src/js/views/navbarControls.js?v=20260925_desktop_app",
-        "/client/src/js/services/explorer/explorerTypes.js?v=20261111_ets",
+        "/client/src/js/services/explorer/explorerTypes.js?v=20261127_tutorials",
         "/client/src/js/services/explorer/floatingWindow.js?v=20261021_explorer_system",
-        "/client/src/js/services/explorer/explorerListing.js?v=20261020_file_explorer",
+        "/client/src/js/services/explorer/explorerListing.js?v=20261127_tutorials",
         "/client/src/js/services/explorer/explorerCrumbs.js?v=20261020_file_explorer",
         "/client/src/js/services/explorer/explorerSidebar.js?v=20261110_file_or_folder",
         "/client/src/js/services/explorer/fileExplorer.js?v=20261110_file_or_folder",
@@ -195,6 +219,11 @@
         "/client/src/js/services/handoffNotice.js?v=20261112_tile_progress",
         "/client/src/js/services/handoff.js?v=20261107_gcloud",
         "/client/src/js/services/tooltip.js?v=20261022_glass_tooltip",
+        "/client/src/js/services/guideEngine.js?v=20261127_tutorials",
+        "/client/src/js/services/guidePlacement.js?v=20261128_tour",
+        "/client/src/js/views/guideOverlay.js?v=20261128_min",
+        "/client/src/js/services/guide.js?v=20261128_min",
+        "/client/src/js/services/tutorials.js?v=20261128_tour3",
         "/client/src/js/services/proFeature.js?v=20261030_account",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
         "/client/src/js/views/datasetPicker.js?v=20260918_import_dataset",
@@ -207,7 +236,7 @@
         "/client/src/js/views/datasetBuilder.js?v=20261114_audit_leads2",
         "/client/src/js/views/projectExport.js?v=20261112_approximate_bundles",
         "/client/src/js/views/projectImport.js?v=20261114_audit_leads2",
-        "/client/src/js/views/toolLoader.js?v=20261114_audit",
+        "/client/src/js/views/toolLoader.js?v=20261127_tutorials",
         "/client/src/js/services/pageBoot.js?v=20260825_app_shell",
         "/client/src/js/services/appRouter.js?v=20261109_webperf",
         "/client/src/js/views/openProjectPage.js?v=20261124_left_on_disk"
@@ -215,7 +244,7 @@
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261127_r4",
+        "/client/src/css/main.css?v=20261128_glass",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
         "/client/src/css/openProject.css?v=20261103_select_all"
       ],
@@ -262,6 +291,29 @@
         "notebook_mode": false,
         "plugin_nav_items": [],
         "server_is_remote": false,
+        "tutorials": {
+          "active": null,
+          "auto": true,
+          "existing": true,
+          "hidden": false,
+          "index": {
+            "pages": {
+              "samples": "core.samples"
+            },
+            "tools": {
+              "qc": "qc.quality-control",
+              "roi": "roi.regions"
+            }
+          },
+          "never": [],
+          "offered": [],
+          "sample": {
+            "id": "exemplar-001",
+            "project": null
+          },
+          "seen": [],
+          "started": []
+        },
         "view_tools": [
           {
             "icon": "rotate",
@@ -323,6 +375,7 @@
         "nav_settings",
         "nav_shortcuts",
         "nav_toggle_scalebar",
+        "nav_tutorials",
         "nav_update_badge",
         "navbar-logo",
         "navbarFileDropdown",
@@ -356,7 +409,7 @@
       ],
       "scripts": [
         "/client/src/js/services/passVariablesToFrontend.js?v=20260910_unreachable_message",
-        "/client/src/js/services/desktopBridge.js?v=20261115_feedback",
+        "/client/src/js/services/desktopBridge.js?v=20261127_tutorials",
         "/client/src/js/services/backend.js?v=20261112_python_queue",
         "/client/src/js/services/appStatus.js?v=20261114_idr_merge",
         "/client/src/js/services/tileProgress.js?v=20261112_tile_progress",
@@ -400,16 +453,16 @@
         "/client/src/js/views/geneGroupModal.js?v=20261027_machine_chip",
         "/client/src/js/views/viewerControls.js?v=20261029_bucket_datasets",
         "/client/src/js/views/scaleCalibration.js?v=20260910_scalebar_pencil",
-        "/client/src/js/views/viewerSidebar.js?v=20261115_int1",
+        "/client/src/js/views/viewerSidebar.js?v=20261128_tour",
         "/client/src/js/views/layerChannelPanel.js?v=20261107_contrast_lands",
         "/client/src/js/views/layerManager.js?v=20261114_audit_leads2",
         "/client/src/js/views/layerSections.js?v=20260919_layer_cards",
         "/client/src/js/services/simpleEventHandler.js?v=20261114_audit",
         "/client/src/js/services/keyboardShortcuts.js?v=20260924_shortcuts_clipboard",
         "/client/src/js/views/navbarControls.js?v=20260925_desktop_app",
-        "/client/src/js/services/explorer/explorerTypes.js?v=20261111_ets",
+        "/client/src/js/services/explorer/explorerTypes.js?v=20261127_tutorials",
         "/client/src/js/services/explorer/floatingWindow.js?v=20261021_explorer_system",
-        "/client/src/js/services/explorer/explorerListing.js?v=20261020_file_explorer",
+        "/client/src/js/services/explorer/explorerListing.js?v=20261127_tutorials",
         "/client/src/js/services/explorer/explorerCrumbs.js?v=20261020_file_explorer",
         "/client/src/js/services/explorer/explorerSidebar.js?v=20261110_file_or_folder",
         "/client/src/js/services/explorer/fileExplorer.js?v=20261110_file_or_folder",
@@ -443,6 +496,11 @@
         "/client/src/js/services/handoffNotice.js?v=20261112_tile_progress",
         "/client/src/js/services/handoff.js?v=20261107_gcloud",
         "/client/src/js/services/tooltip.js?v=20261022_glass_tooltip",
+        "/client/src/js/services/guideEngine.js?v=20261127_tutorials",
+        "/client/src/js/services/guidePlacement.js?v=20261128_tour",
+        "/client/src/js/views/guideOverlay.js?v=20261128_min",
+        "/client/src/js/services/guide.js?v=20261128_min",
+        "/client/src/js/services/tutorials.js?v=20261128_tour3",
         "/client/src/js/services/proFeature.js?v=20261030_account",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
         "/client/src/js/views/datasetPicker.js?v=20260918_import_dataset",
@@ -455,7 +513,7 @@
         "/client/src/js/views/datasetBuilder.js?v=20261114_audit_leads2",
         "/client/src/js/views/projectExport.js?v=20261112_approximate_bundles",
         "/client/src/js/views/projectImport.js?v=20261114_audit_leads2",
-        "/client/src/js/views/toolLoader.js?v=20261114_audit",
+        "/client/src/js/views/toolLoader.js?v=20261127_tutorials",
         "/client/src/js/services/pageBoot.js?v=20260825_app_shell",
         "/client/src/js/services/appRouter.js?v=20261109_webperf",
         "/client/src/js/services/viewerLoader.js?v=20260915_center_loader",
@@ -515,14 +573,14 @@
         "/client/src/js/views/timeline.js?v=20261115_timeline",
         "/client/src/js/views/agentPanel.js?v=20261124_parallel_looks",
         "/client/src/js/views/chatPanel.js?v=20261123_chat_hidden",
-        "/client/src/js/services/agentBridge.js?v=20261114_audit_leads2",
+        "/client/src/js/services/agentBridge.js?v=20261127_tutorials",
         "/client/src/js/services/launchContext.js?v=20261005_bridge",
         "/client/src/js/main.js?v=20261115_timeline"
       ],
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261127_r4",
+        "/client/src/css/main.css?v=20261128_glass",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
         "/client/src/css/viewer.css?v=20261127_r4",
         "/client/src/css/quickView.css?v=20261021_native_drop",
@@ -547,22 +605,22 @@
           "tool_panel_slot": "qc/panel.html"
         },
         "active_tool_scripts": [
-          "/plugins/qc/static/qcApi.js?v=20261124_parallel_looks",
-          "/plugins/qc/static/qcTree.js?v=20261124_parallel_looks",
-          "/plugins/qc/static/qcLayers.js?v=20261124_parallel_looks",
-          "/plugins/qc/static/qcDraw.js?v=20261124_parallel_looks",
-          "/plugins/qc/static/qcHover.js?v=20261124_parallel_looks",
-          "/plugins/qc/static/qcRegistration.js?v=20261124_parallel_looks",
-          "/plugins/qc/static/qcBlur.js?v=20261124_parallel_looks",
-          "/plugins/qc/static/qcArtifacts.js?v=20261124_parallel_looks",
-          "/plugins/qc/static/qcSegmentation.js?v=20261124_parallel_looks",
-          "/plugins/qc/static/qcStack.js?v=20261124_parallel_looks",
-          "/plugins/qc/static/qcStaining.js?v=20261124_parallel_looks",
-          "/plugins/qc/static/qcSidebarController.js?v=20261124_parallel_looks",
-          "/plugins/qc/static/qcAgentBridge.js?v=20261124_parallel_looks"
+          "/plugins/qc/static/qcApi.js?v=20261127_tutorials",
+          "/plugins/qc/static/qcTree.js?v=20261127_tutorials",
+          "/plugins/qc/static/qcLayers.js?v=20261127_tutorials",
+          "/plugins/qc/static/qcDraw.js?v=20261127_tutorials",
+          "/plugins/qc/static/qcHover.js?v=20261127_tutorials",
+          "/plugins/qc/static/qcRegistration.js?v=20261127_tutorials",
+          "/plugins/qc/static/qcBlur.js?v=20261127_tutorials",
+          "/plugins/qc/static/qcArtifacts.js?v=20261127_tutorials",
+          "/plugins/qc/static/qcSegmentation.js?v=20261127_tutorials",
+          "/plugins/qc/static/qcStack.js?v=20261127_tutorials",
+          "/plugins/qc/static/qcStaining.js?v=20261127_tutorials",
+          "/plugins/qc/static/qcSidebarController.js?v=20261127_tutorials",
+          "/plugins/qc/static/qcAgentBridge.js?v=20261127_tutorials"
         ],
         "active_tool_styles": [
-          "/plugins/qc/static/qc.css?v=20261124_parallel_looks"
+          "/plugins/qc/static/qc.css?v=20261127_tutorials"
         ],
         "available_tools": [
           {
@@ -599,6 +657,29 @@
         "notebook_mode": false,
         "plugin_nav_items": [],
         "server_is_remote": false,
+        "tutorials": {
+          "active": null,
+          "auto": true,
+          "existing": true,
+          "hidden": false,
+          "index": {
+            "pages": {
+              "samples": "core.samples"
+            },
+            "tools": {
+              "qc": "qc.quality-control",
+              "roi": "roi.regions"
+            }
+          },
+          "never": [],
+          "offered": [],
+          "sample": {
+            "id": "exemplar-001",
+            "project": null
+          },
+          "seen": [],
+          "started": []
+        },
         "view_tools": [
           {
             "icon": "rotate",
@@ -660,6 +741,7 @@
         "nav_settings",
         "nav_shortcuts",
         "nav_toggle_scalebar",
+        "nav_tutorials",
         "nav_update_badge",
         "navbar-logo",
         "navbarFileDropdown",
@@ -812,7 +894,7 @@
       ],
       "scripts": [
         "/client/src/js/services/passVariablesToFrontend.js?v=20260910_unreachable_message",
-        "/client/src/js/services/desktopBridge.js?v=20261115_feedback",
+        "/client/src/js/services/desktopBridge.js?v=20261127_tutorials",
         "/client/src/js/services/backend.js?v=20261112_python_queue",
         "/client/src/js/services/appStatus.js?v=20261114_idr_merge",
         "/client/src/js/services/tileProgress.js?v=20261112_tile_progress",
@@ -856,16 +938,16 @@
         "/client/src/js/views/geneGroupModal.js?v=20261027_machine_chip",
         "/client/src/js/views/viewerControls.js?v=20261029_bucket_datasets",
         "/client/src/js/views/scaleCalibration.js?v=20260910_scalebar_pencil",
-        "/client/src/js/views/viewerSidebar.js?v=20261115_int1",
+        "/client/src/js/views/viewerSidebar.js?v=20261128_tour",
         "/client/src/js/views/layerChannelPanel.js?v=20261107_contrast_lands",
         "/client/src/js/views/layerManager.js?v=20261114_audit_leads2",
         "/client/src/js/views/layerSections.js?v=20260919_layer_cards",
         "/client/src/js/services/simpleEventHandler.js?v=20261114_audit",
         "/client/src/js/services/keyboardShortcuts.js?v=20260924_shortcuts_clipboard",
         "/client/src/js/views/navbarControls.js?v=20260925_desktop_app",
-        "/client/src/js/services/explorer/explorerTypes.js?v=20261111_ets",
+        "/client/src/js/services/explorer/explorerTypes.js?v=20261127_tutorials",
         "/client/src/js/services/explorer/floatingWindow.js?v=20261021_explorer_system",
-        "/client/src/js/services/explorer/explorerListing.js?v=20261020_file_explorer",
+        "/client/src/js/services/explorer/explorerListing.js?v=20261127_tutorials",
         "/client/src/js/services/explorer/explorerCrumbs.js?v=20261020_file_explorer",
         "/client/src/js/services/explorer/explorerSidebar.js?v=20261110_file_or_folder",
         "/client/src/js/services/explorer/fileExplorer.js?v=20261110_file_or_folder",
@@ -899,6 +981,11 @@
         "/client/src/js/services/handoffNotice.js?v=20261112_tile_progress",
         "/client/src/js/services/handoff.js?v=20261107_gcloud",
         "/client/src/js/services/tooltip.js?v=20261022_glass_tooltip",
+        "/client/src/js/services/guideEngine.js?v=20261127_tutorials",
+        "/client/src/js/services/guidePlacement.js?v=20261128_tour",
+        "/client/src/js/views/guideOverlay.js?v=20261128_min",
+        "/client/src/js/services/guide.js?v=20261128_min",
+        "/client/src/js/services/tutorials.js?v=20261128_tour3",
         "/client/src/js/services/proFeature.js?v=20261030_account",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
         "/client/src/js/views/datasetPicker.js?v=20260918_import_dataset",
@@ -911,22 +998,22 @@
         "/client/src/js/views/datasetBuilder.js?v=20261114_audit_leads2",
         "/client/src/js/views/projectExport.js?v=20261112_approximate_bundles",
         "/client/src/js/views/projectImport.js?v=20261114_audit_leads2",
-        "/client/src/js/views/toolLoader.js?v=20261114_audit",
+        "/client/src/js/views/toolLoader.js?v=20261127_tutorials",
         "/client/src/js/services/pageBoot.js?v=20260825_app_shell",
         "/client/src/js/services/appRouter.js?v=20261109_webperf",
-        "/plugins/qc/static/qcApi.js?v=20261124_parallel_looks",
-        "/plugins/qc/static/qcTree.js?v=20261124_parallel_looks",
-        "/plugins/qc/static/qcLayers.js?v=20261124_parallel_looks",
-        "/plugins/qc/static/qcDraw.js?v=20261124_parallel_looks",
-        "/plugins/qc/static/qcHover.js?v=20261124_parallel_looks",
-        "/plugins/qc/static/qcRegistration.js?v=20261124_parallel_looks",
-        "/plugins/qc/static/qcBlur.js?v=20261124_parallel_looks",
-        "/plugins/qc/static/qcArtifacts.js?v=20261124_parallel_looks",
-        "/plugins/qc/static/qcSegmentation.js?v=20261124_parallel_looks",
-        "/plugins/qc/static/qcStack.js?v=20261124_parallel_looks",
-        "/plugins/qc/static/qcStaining.js?v=20261124_parallel_looks",
-        "/plugins/qc/static/qcSidebarController.js?v=20261124_parallel_looks",
-        "/plugins/qc/static/qcAgentBridge.js?v=20261124_parallel_looks",
+        "/plugins/qc/static/qcApi.js?v=20261127_tutorials",
+        "/plugins/qc/static/qcTree.js?v=20261127_tutorials",
+        "/plugins/qc/static/qcLayers.js?v=20261127_tutorials",
+        "/plugins/qc/static/qcDraw.js?v=20261127_tutorials",
+        "/plugins/qc/static/qcHover.js?v=20261127_tutorials",
+        "/plugins/qc/static/qcRegistration.js?v=20261127_tutorials",
+        "/plugins/qc/static/qcBlur.js?v=20261127_tutorials",
+        "/plugins/qc/static/qcArtifacts.js?v=20261127_tutorials",
+        "/plugins/qc/static/qcSegmentation.js?v=20261127_tutorials",
+        "/plugins/qc/static/qcStack.js?v=20261127_tutorials",
+        "/plugins/qc/static/qcStaining.js?v=20261127_tutorials",
+        "/plugins/qc/static/qcSidebarController.js?v=20261127_tutorials",
+        "/plugins/qc/static/qcAgentBridge.js?v=20261127_tutorials",
         "/client/src/js/services/viewerLoader.js?v=20260915_center_loader",
         "/client/src/js/services/firstView.js?v=20261111_first_load",
         "/client/src/js/services/viewSnapshot.js?v=20261004_magic_select",
@@ -984,20 +1071,20 @@
         "/client/src/js/views/timeline.js?v=20261115_timeline",
         "/client/src/js/views/agentPanel.js?v=20261124_parallel_looks",
         "/client/src/js/views/chatPanel.js?v=20261123_chat_hidden",
-        "/client/src/js/services/agentBridge.js?v=20261114_audit_leads2",
+        "/client/src/js/services/agentBridge.js?v=20261127_tutorials",
         "/client/src/js/services/launchContext.js?v=20261005_bridge",
         "/client/src/js/main.js?v=20261115_timeline"
       ],
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261127_r4",
+        "/client/src/css/main.css?v=20261128_glass",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
         "/client/src/css/viewer.css?v=20261127_r4",
         "/client/src/css/quickView.css?v=20261021_native_drop",
         "/client/src/css/agentPanel.css?v=20261124_parallel_looks",
         "/client/src/css/chatPanel.css?v=20261011_fold",
-        "/plugins/qc/static/qc.css?v=20261124_parallel_looks"
+        "/plugins/qc/static/qc.css?v=20261127_tutorials"
       ],
       "tool_mounts": [
         [
@@ -1011,7 +1098,7 @@
       ]
     }
   },
-  "route_count": 341,
+  "route_count": 350,
   "routes": [
     "DELETE /nodes/<name>/resources/<resource_id>",
     "DELETE /project/<string:name>/layers/<path:layer_id>",
@@ -1079,6 +1166,7 @@
     "GET /get_saved_channel_list",
     "GET /get_segmentation_status",
     "GET /get_table_status",
+    "GET /guide_prefs",
     "GET /health",
     "GET /image_status",
     "GET /import/preview",
@@ -1129,6 +1217,7 @@
     "GET /remote_health",
     "GET /resource_routing",
     "GET /resource_status",
+    "GET /samples/v1/status",
     "GET /segment/v1/status",
     "GET /settings",
     "GET /settings/advanced",
@@ -1156,6 +1245,9 @@
     "GET /supported_data_formats",
     "GET /telemetry/preview",
     "GET /telemetry/status",
+    "GET /tutorials",
+    "GET /tutorials/<tutorial_id>",
+    "GET /tutorials/find",
     "GET /update/check",
     "GET /update/install/status",
     "GET /view_state/<string:datasource>",
@@ -1288,6 +1380,8 @@
     "POST /put_file",
     "POST /reload_datasource",
     "POST /rename_channels",
+    "POST /samples/v1/install",
+    "POST /samples/v1/install/cancel",
     "POST /save_channel_list",
     "POST /search_dir",
     "POST /segment/v1/install",
@@ -1350,7 +1444,9 @@
     "POST /volume/<string:datasource>/surfaces/import",
     "POST /volume/<string:datasource>/tracks",
     "POST /volume/_bench/flush",
+    "PUT /guide_prefs",
     "PUT /project/<string:name>/layers/order",
+    "PUT /tutorials",
     "PUT /view_state/<string:datasource>",
     "PUT /view_transform/<string:datasource>",
     "PUT /viewer_prefs"

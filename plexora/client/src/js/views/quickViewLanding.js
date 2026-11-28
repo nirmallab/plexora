@@ -572,11 +572,22 @@ PlexoraPage.register(function () {
 
     /** A path the file browser handed back: open it, in the same gesture. */
     function take(path) {
-        pathInput.value = path;
-        pathInput.scrollLeft = pathInput.scrollWidth;
         const shape = kindOf(path);
         if (shape) kind = shape;
         const folderNode = nodeFolder(path);
+        // A `.plexora` project file is not an image: the project import opens
+        // it. A listener (a tutorial's sample) may take it over first.
+        if (!folderNode && /\.plexora$/i.test(String(path || "")) && checkable()) {
+            phase = "idle";
+            paint();
+            const picked = new CustomEvent("plexora:bundle-picked", { detail: { path }, cancelable: true });
+            if (window.dispatchEvent(picked) && window.PlexoraProjectImport) {
+                window.PlexoraProjectImport.open({ path });
+            }
+            return;
+        }
+        pathInput.value = path;
+        pathInput.scrollLeft = pathInput.scrollWidth;
         if (folderNode) {
             openFolderOnNode(path, folderNode);
             return;
@@ -616,12 +627,17 @@ PlexoraPage.register(function () {
                 quiet: true,
                 // Read by the listing picker; the native dialog narrows its own
                 // file-type dropdown with it.
-                filter: "image",
+                // An image, or a `.plexora` project file (take() hands that
+                // to the project import).
+                filter: "open",
                 // Asked at click time: the machine decides whose filesystem is
                 // browsed.
                 node: location ? location.browseNode() : null,
-                // Where the listing picker opens if it is the one that runs.
-                start: pathInput.value.trim(),
+                // Where the listing picker opens if it is the one that runs:
+                // the box's path, or the folder a running tutorial names.
+                start: pathInput.value.trim()
+                    || (window.PlexoraTutorials && window.PlexoraTutorials.browseStart
+                        ? window.PlexoraTutorials.browseStart() || "" : ""),
                 onPicked: (path) => {
                     phase = "idle";
                     take(path);

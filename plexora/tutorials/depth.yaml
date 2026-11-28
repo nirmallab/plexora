@@ -1,0 +1,34 @@
+id: core.depth-3d
+title: Z-stacks and 3-D
+summary: Step through planes, view sections and see the stack in 3-D.
+level: feature
+version: 2
+minutes: 2
+icon: cube
+order: 50
+page: viewer
+listed_when: {data: {volume: true}}
+requires: {data: {volume: true}}
+questions:
+  - How do I view a z-stack?
+  - How do I see the image in 3D?
+  - How do I change planes?
+related: [core.layers-display]
+stages:
+  - id: planes
+    title: Planes
+    steps:
+      - id: strip
+        target: {anchor: depth.strip}
+        text: Drag along the strip to change plane, or press **[** and **]**. Hold **Shift** to move ten planes.
+      - id: sections
+        target: {anchor: depth.sections}
+        text: "**Sections** adds side views (XZ and YZ) through the stack, to see how deep a structure runs."
+        complete: {on: click}
+  - id: volume
+    title: In 3-D
+    steps:
+      - id: toggle
+        target: {anchor: depth.volume}
+        text: Press **3-D** (**V**), then drag to turn and scroll to zoom. Brightness adds up along the line of sight, so a dim marker spread through depth can look bright.
+        complete: {on: click}

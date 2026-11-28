@@ -388,6 +388,11 @@ class QcArtifactsQc {
             if (job.status === "done") {
                 this.job = null;
                 await this.refresh();
+                // A Guided Tutorial's step waits on this (plugins/qc/tutorials/).
+                if (typeof CustomEvent === "function") {
+                    window.dispatchEvent?.(new CustomEvent("plexora:qc-check-finished",
+                        { detail: { check: "artifacts" } }));
+                }
                 return;
             }
             if (job.status === "failed" || job.status === "cancelled") {

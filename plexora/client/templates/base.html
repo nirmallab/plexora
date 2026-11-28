@@ -8,7 +8,7 @@
     <link rel="apple-touch-icon" href="{{ data.base_url }}/client/src/img/apple-touch-icon.png">
     <!-- Styles -->
     <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/tokens.css?v=20261027_sidebar_radius">
-    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/main.css?v=20261127_r4">
+    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/main.css?v=20261128_glass">
     {# Here and not in a page block: the explorer opens from every page, and
        appRouter.adoptStyles turns page stylesheets off on navigation. #}
     <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/explorer.css?v=20261110_file_or_folder">
@@ -39,7 +39,7 @@
          window, null in any browser. Early and not deferred, so its
          subscriptions to the shell exist before a menu or a drop can arrive,
          and so every later script can feature-test it synchronously. -->
-    <script src="{{ data.base_url }}/client/src/js/services/desktopBridge.js?v=20261115_feedback" type="text/javascript"></script>
+    <script src="{{ data.base_url }}/client/src/js/services/desktopBridge.js?v=20261127_tutorials" type="text/javascript"></script>
     <!-- Who answers this page's requests: window.PlexoraBackend. Here the
          Plexora that served it, and the file is a pass-through (its fetch is
          window.fetch). Before appStatus.js and not deferred, so a static
@@ -129,7 +129,7 @@
     <script src="{{ data.base_url }}/client/src/js/views/geneGroupModal.js?v=20261027_machine_chip"></script>
     <script src="{{ data.base_url }}/client/src/js/views/viewerControls.js?v=20261029_bucket_datasets"></script>
     <script src="{{ data.base_url }}/client/src/js/views/scaleCalibration.js?v=20260910_scalebar_pencil"></script>
-    <script src="{{ data.base_url }}/client/src/js/views/viewerSidebar.js?v=20261115_int1"></script>
+    <script src="{{ data.base_url }}/client/src/js/views/viewerSidebar.js?v=20261128_tour"></script>
     {# After viewerSidebar (whose class it instantiates) and before
        layerManager (which mounts it). Both only have to be PRESENT -- the
        mount happens when a card is built -- but the order is what says so. #}
@@ -150,9 +150,9 @@
        drawing helpers first, the controller (PlexoraFileExplorer, alias
        PlexoraPathPicker) last -- and all before browsePicker. All deferred,
        so all are parsed before any runs; the order is for readers. #}
-    <script src="{{ data.base_url }}/client/src/js/services/explorer/explorerTypes.js?v=20261111_ets" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/services/explorer/explorerTypes.js?v=20261127_tutorials" defer></script>
     <script src="{{ data.base_url }}/client/src/js/services/explorer/floatingWindow.js?v=20261021_explorer_system" defer></script>
-    <script src="{{ data.base_url }}/client/src/js/services/explorer/explorerListing.js?v=20261020_file_explorer" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/services/explorer/explorerListing.js?v=20261127_tutorials" defer></script>
     <script src="{{ data.base_url }}/client/src/js/services/explorer/explorerCrumbs.js?v=20261020_file_explorer" defer></script>
     <script src="{{ data.base_url }}/client/src/js/services/explorer/explorerSidebar.js?v=20261110_file_or_folder" defer></script>
     <script src="{{ data.base_url }}/client/src/js/services/explorer/fileExplorer.js?v=20261110_file_or_folder" defer></script>
@@ -275,6 +275,24 @@
        element through PopoverPortal, placed inside the window, so no overflow
        box can clip it. #}
     <script src="{{ data.base_url }}/client/src/js/services/tooltip.js?v=20261022_glass_tooltip" defer></script>
+    {# Guided analysis (PlexoraGuide): the engine, the card's geometry, the
+       ring and card, and the facade a plugin registers its hosts and guides
+       with -- in that order, each reading the one before. On every page
+       because a guide walks the user from the notebook to the viewer and
+       back; inert until a guide starts (no element, no listener, no
+       request). The card's CSS is in main.css, because the router disables
+       a page's own sheets when it leaves. A plugin script that needs the
+       facade at load pushes onto window.PlexoraGuideReady: these are
+       deferred, and plugin scripts are not. #}
+    <script src="{{ data.base_url }}/client/src/js/services/guideEngine.js?v=20261127_tutorials" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/services/guidePlacement.js?v=20261128_tour" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/guideOverlay.js?v=20261128_min" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/services/guide.js?v=20261128_min" defer></script>
+    {# Guided Tutorials (PlexoraTutorials): the app's walkthroughs on the same
+       engine -- the provider, the hosts, offers and entry points. Inert on
+       load apart from deciding whether to offer one, from flaskVariables;
+       the browser (views/tutorialBrowser.js) is loaded on first use. #}
+    <script src="{{ data.base_url }}/client/src/js/services/tutorials.js?v=20261128_tour3" defer></script>
     {# The Pro-feature modal and badge (PlexoraPro). After confirmDialog,
        which it opens. Inert until a locked feature is asked for: no banner,
        no timer, no request at load. #}
@@ -325,7 +343,7 @@
        replaces; its jobs run in the host page (services/shell.js). #}
     <script src="{{ data.base_url }}/client/src/js/services/bundleWeb.js?v=20261114_audit_leads2" defer></script>
     {% endif %}
-    <script src="{{ data.base_url }}/client/src/js/views/toolLoader.js?v=20261114_audit" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/toolLoader.js?v=20261127_tutorials" defer></script>
     {# Not deferred: every page controller below calls PlexoraPage.register at
        the top level of its own file, so the registry has to exist before any of
        them is parsed -- including the ones a routed page loads later. #}
@@ -410,7 +428,8 @@
                             data-shortcut="mod+i">
                         <span class="fas fa-folder-plus nav-item-icon"></span>
                         <span class="nav-item-label">Import Sample&hellip;</span></button>
-                    <a class="dropdown-item" href="{{ data.base_url }}/open_project" data-shortcut="mod+o">
+                    <a class="dropdown-item" href="{{ data.base_url }}/open_project" data-shortcut="mod+o"
+                       data-guide="nav.samples">
                         <span class="fas fa-folder-open nav-item-icon"></span>
                         <span class="nav-item-label">Samples&hellip;</span></a>
                     {# Ways in that an installed plugin asked for. Data, not
@@ -662,6 +681,13 @@
                         <span class="nav-item-label">Check for Updates&hellip;</span>
                         <span class="nav-badge nav-badge-row" id="nav_update_badge" hidden
                               title="An update is available"></span></button>
+                    {# Guided Tutorials: browse, search, start and resume every
+                       walkthrough (services/tutorials.js opens the browser,
+                       views/tutorialBrowser.js, on first use). The desktop
+                       menu's "page:tutorials" clicks this row. #}
+                    <button type="button" class="dropdown-item" id="nav_tutorials" data-guide="help.tutorials">
+                        <span class="fas fa-compass nav-item-icon"></span>
+                        <span class="nav-item-label">Guided Tutorials</span></button>
                     <button type="button" class="dropdown-item" id="nav_shortcuts"
                             data-shortcut="mod+/">
                         <span class="fas fa-keyboard nav-item-icon"></span>

@@ -1,0 +1,95 @@
+# Quality Control: run a check, mark a region by hand, review what was found, and what QC does to the
+# cells. Offered on the first open of the Quality Control tool.
+id: qc.quality-control
+title: Check an image's quality
+summary: Run an image check, mark artifacts as regions, and review what QC flags.
+level: feature
+version: 2
+minutes: 5
+icon: clipboard-check
+order: 10
+tool: qc
+page: viewer
+listed_when: {plugin: qc}
+requires: {project: true}
+questions:
+  - How do I check an image for artifacts?
+  - How do I find blurred or folded tissue?
+  - How do I mark a fold or debris?
+  - What does QC do to my cells?
+  - How do I exclude a region from analysis?
+related: [gating.thresholding]
+docs: [{label: Quality Control, path: plugins/qc}]
+stages:
+  - id: checks
+    title: Run a check
+    steps:
+      - id: card
+        target: {guide: qc.panel}
+        reveal: ["tool:qc"]
+        prefer: right
+        text: Each check looks for one kind of problem, such as blur, misaligned cycles, folds or segmentation errors. **Run** starts a check.
+      - id: run
+        target: {guide: qc.blur-run}
+        reveal: ["tool:qc", qc.blur]
+        prefer: right
+        writes: true
+        text: Press **Run** on **Blur** to score the focus of the tissue on the DNA channels. The image itself is not changed.
+        complete: {event: "plexora:qc-check-finished", detail: {check: blur}}
+      - id: read
+        target: {guide: qc.blur-list}
+        reveal: [qc.blur]
+        prefer: right
+        text: Each DNA channel shows its share of blurred tissue. Drag its threshold to re-cut the scores without measuring again.
+      - id: heat
+        target: {guide: qc.blur-heat}
+        prefer: right
+        text: Press **Heatmap** and zoom into the hottest patch. Blurred nuclei have soft edges; if the tissue looks sharp, raise the threshold.
+        complete: {on: click}
+      - id: others
+        target: {guide: qc.registration}
+        prefer: right
+        text: The other checks run the same way. A check that was not run has not shown the image is clean.
+
+  - id: regions
+    title: Mark and review a region
+    steps:
+      - id: add
+        target: {guide: qc.add-roi, opens: below}
+        reveal: [qc.roi]
+        prefer: right
+        text: Press **Add ROIs** and pick the category of an artifact you can see, such as a fold or debris.
+        complete: {on: click}
+      - id: draw
+        target: {anchor: qc.drawbar}
+        prefer: right
+        writes: true
+        text: Draw round the artifact, or click it with magic select (**E**). Keep the outline snug, as the cells inside it are flagged.
+        complete: {event: "plexora:qc-region-added"}
+      - id: region
+        target: {anchor: qc.region}
+        prefer: right
+        text: Click a region to go to it. Its outline should hold the artifact and as little good tissue as possible.
+        complete: {on: click}
+      - id: review
+        target: {anchor: qc.region-menu, opens: below}
+        prefer: right
+        writes: true
+        text: A finding is a proposal until you have looked at it. Use the **⋯** menu to see why it was flagged, approve it or delete it.
+        complete: {event: "plexora:qc-finding-reviewed"}
+      - id: cells
+        when: {data: {table: true}}
+        target: {guide: qc.tree}
+        prefer: right
+        text: Click a reason to frame its cells on the image. A filled dot excludes a cell; a ring only flags it.
+
+  - id: after
+    title: What QC changes
+    steps:
+      - id: strictness
+        when: {entitlement: "ai:qc"}
+        title: How strict
+        text: After an AI QC session, **Lenient**, **Standard** and **Strict** set which artifacts exclude cells. Regions you drew or approved keep their action.
+      - id: downstream
+        title: Flags, not deletions
+        text: QC never deletes a cell or a pixel. Excluded cells are left out of what is estimated, and every export keeps every row with its QC call.

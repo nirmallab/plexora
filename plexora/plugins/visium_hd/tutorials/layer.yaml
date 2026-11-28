@@ -1,0 +1,51 @@
+# The Visium bin or spot layer, briefly. Listed only for a project with one (a Space Ranger run of a
+# Visium HD or standard Visium slide). Targets: data-guide in templates/visium_hd/panel.html, and the
+# card anchors, the reveal and the two events in static/visiumHdSidebarController.js.
+id: visium_hd.layer
+title: Visium bins and spots
+summary: Colour Visium bins or spots by gene, and choose the bin size.
+level: feature
+version: 2
+minutes: 3
+icon: table-cells
+order: 61
+page: viewer
+listed_when:
+  any:
+    - {data: {layers: [visium_bins]}}
+    - {data: {layers: [visium_spots]}}
+questions:
+  - How do I show a gene on a Visium slide?
+  - What is a Visium HD bin?
+  - What bin size should I use?
+  - Are bins cells?
+related: [cell_explorer.explore]
+docs: [{label: Layers, path: features/layers}]
+stages:
+  - id: layer
+    title: The bin layer
+    steps:
+      - id: card
+        target: {anchor: visium_hd.card}
+        reveal: [sidebar, visium_hd.card]
+        prefer: right
+        text: Visium counts RNA in squares or spots on the slide, not in cells. A square or spot can hold parts of several cells.
+      - id: genes
+        target: {guide: visium_hd.genes}
+        prefer: right
+        text: Search for a gene and pick it; each gene gets its own colour. Add more the same way.
+        complete: {event: "plexora:visium-hd-gene-added"}
+      - id: eye
+        target: {anchor: visium_hd.eye}
+        prefer: right
+        text: Click the eye to hide the layer and see the H&E underneath. The genes and colours are kept.
+        complete: {event: "plexora:visium-hd-visibility"}
+      - id: mode
+        target: {guide: visium_hd.mode}
+        prefer: right
+        text: "**Heatmap** shows the genes' combined counts; **Composition** splits each square by gene. Composition reads best with four genes or fewer."
+      - id: bins
+        when: {data: {layers: [visium_bins]}}
+        target: {guide: visium_hd.bins}
+        prefer: right
+        text: Pooling 2 µm squares into larger bins trades detail for counts you can compare. The 8 µm default is about one cell across.

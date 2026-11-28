@@ -355,7 +355,7 @@ def test_the_website_home_page_has_a_quiet_reconnect_card(empty, monkeypatch):
     finds the folder closed; between the footer and Recent."""
     monkeypatch.setenv("PLEXORA_BACKEND", "browser")
     html = empty.get("/").get_data(as_text=True)
-    card = html[html.index('id="quick_view_reconnect"') - 200:]
+    card = html[html.index('<section class="plx-onb-reconnect"'):]
     card = card[:card.index("</section>")]
     assert 'class="plx-onb-reconnect"' in card and " hidden" in card
     assert 'data-role="reconnect"' in card and ">Reconnect</button>" in card

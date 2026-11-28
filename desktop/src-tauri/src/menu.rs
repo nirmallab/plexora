@@ -116,11 +116,12 @@ pub fn build(app: &AppHandle, info: &serde_json::Value) -> tauri::Result<Menu<Wr
         tools_menu = tools_menu.item(&item(&format!("page:tool:{name}"), label)?);
     }
 
-    // The shortcut sheet, Report a Bug and Request a Feature are the page's
-    // own Help rows (helpMenu.js, feedbackDialog.js), reached the same way as
-    // every other `page:` item. Check
-    // for Updates sits under About in the app menu, where Mac users look.
+    // Guided Tutorials, the shortcut sheet, Report a Bug and Request a Feature
+    // are the page's own Help rows (tutorials.js, helpMenu.js,
+    // feedbackDialog.js), reached the same way as every other `page:` item.
+    // Check for Updates sits under About in the app menu, where Mac users look.
     let help = SubmenuBuilder::new(app, "Help")
+        .item(&item("page:tutorials", "Guided Tutorials")?)
         .item(&item("page:shortcuts", "Keyboard Shortcuts")?)
         .item(&item("docs", "Plexora Documentation")?)
         .item(&item("page:report_issue", "Report a Bug…")?)

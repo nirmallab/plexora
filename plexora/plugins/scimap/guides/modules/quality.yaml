@@ -1,0 +1,108 @@
+id: quality
+tool: quality
+title: Check quality
+summary: Flag the {units} whose position looks wrong, before any result depends on them.
+done_when: {column: {role: flags}}
+steps:
+  - id: add
+    title: Which {units} sit where no {unit} should?
+    target: {anchor: tool, tool: quality}
+    text:
+      why: >-
+        Segmentation and acquisition leave {units} in places no {unit} should be: isolated specks
+        on empty glass, pile-ups where a fold or a merged segmentation crowds many calls together.
+        Every spatial result counts neighbors, so these {units} change the answer.
+      how: Press **Check quality** in the tool list to add the step.
+    variants:
+      - when: {mode: [st-spot, st-bin]}
+        text:
+          why: >-
+            Some {units} sit apart from the tissue or in unusual crowding, from capture or processing
+            rather than biology. Every spatial result counts neighbors, so these {units} change the
+            answer.
+    complete: {when: {cell: {tool: quality, is: present}}, on: click}
+    bind: {cell: {tool: quality, pick: new}}
+    advance: auto
+    docs:
+      - {label: "sp.filterSpatialOutliers reference", url: "https://pro.scimap.xyz/api/sp/filterSpatialOutliers/"}
+      - {label: "sp.spatialQcMetrics reference", url: "https://pro.scimap.xyz/api/sp/spatialQcMetrics/"}
+  - id: radius
+    title: How far counts as a neighbor
+    target: {anchor: cell.field, cell: "@add", field: radius}
+    text:
+      why: >-
+        Each {unit}'s neighbors are counted within this radius, so the counts only mean something
+        relative to it.
+      how: >-
+        Leave the value the form opens with unless you know better: it is a value SCIMAP Pro
+        suggests for this data when it can, otherwise 30. The radius is in the units of the
+        coordinates ({coord_unit}).
+      more: >-
+        A {unit} with no neighbor inside the radius is flagged isolated. A radius below about one
+        {unit} diameter makes almost every {unit} isolated; a very large one hides small pile-ups.
+    advance: manual
+  - id: strict
+    title: How unusual a {unit} must be
+    target: {anchor: cell.field, cell: "@add", field: strict}
+    text:
+      why: >-
+        Strictness decides when a {unit} counts as crowded: how many median absolute deviations
+        above its {sample}'s median neighbor count it must be. Lenient is 7, Standard 5, Strict 3.
+      how: >-
+        Start with **Standard**. **Flag edge {units}**, under the form's other settings, also flags
+        {units} on the outer edge of the tissue, whose neighborhood is half missing.
+      more: >-
+        The bound is set from each {sample}'s own crowding, so a dense {sample} is not judged
+        against a sparse one.
+    advance: manual
+  - id: run
+    title: Run the check
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The flags are in the step's result column.
+      outdated: >-
+        Something this check read has changed. Run it again to flag the {units} as they are now,
+        or keep the earlier result.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: perimage
+    title: How many were flagged, and why
+    target: {anchor: cell.figure, cell: "@add", panel: perimage}
+    text:
+      look: |-
+        The headline counts the flagged {units} and the reason for each, such as isolated or crowded.
+
+        Compare the {sample}s: one far above the others is worth opening on the tissue.
+      more: >-
+        Nothing is deleted, and no later step leaves the flagged {units} out by itself. The flags
+        are a column you can show on the tissue, color plots by, or use to judge whether a result
+        rests on a problem area.
+    advance: manual
+  - id: tissue
+    title: Where the flagged {units} are
+    target: {anchor: cell.figure, cell: "@add", panel: tissue}
+    text:
+      look: >-
+        Look at the edge of the tissue, at folds and tears, and at empty background. Flags
+        scattered evenly through healthy tissue suggest the radius or strictness does not suit
+        this data.
+      more: >-
+        A sparse region is not always an artifact: an isolated {unit} in sparse stroma can be
+        real. Judge the flags against the image, not only the count.
+      next: >-
+        **View in tissue** below shows the same flags on the image itself.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: >-
+        Decide what each {unit} is next: from gates on {features} you know, or by clustering.
+    variants:
+      - when: {mode: [st-cell, st-spot, st-bin]}
+        text:
+          next: >-
+            Normalize the counts next: clustering, markers and the other expression steps read
+            the logged layer it writes.
+    advance: manual

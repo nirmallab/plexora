@@ -1,0 +1,95 @@
+# The ROI tool's walkthrough (offered on the tool's first open, and from Help > Guided Tutorials).
+# Targets: data-guide in templates/roi/panel.html; anchors and the roi.any fact at the foot of
+# static/roiSidebarController.js; events from RoiStore (static/roiState.js, announce / select).
+id: roi.regions
+title: Draw regions of interest
+summary: Draw regions in categories, manage them in the list, and use them in analysis.
+level: feature
+version: 2
+minutes: 5
+icon: draw-polygon
+order: 30
+tool: roi
+page: viewer
+requires: {project: true}
+questions:
+  - How do I draw a region?
+  - How do I annotate the tissue?
+  - How do I mark tumour and stroma?
+  - How do I use magic select?
+  - How do I lock a region?
+  - Which cells are in my region?
+related: [cell_explorer.explore]
+docs: [{label: Regions of interest, path: plugins/roi}]
+stages:
+  - id: categories
+    title: Categories
+    steps:
+      - id: category
+        target: {guide: roi.category-add}
+        reveal: ["tool:roi"]
+        prefer: right
+        writes: true
+        text: Type a name in **Add new category**, such as Tumour, and press **Enter**. Draw each category by the same rule on every sample.
+        complete: {event: "plexora:roi-category-created"}
+      - id: pick
+        target: {guide: roi.categories}
+        prefer: right
+        text: New regions go into the highlighted category. Click another row to draw into that one instead.
+
+  - id: draw
+    title: Draw
+    steps:
+      - id: tools
+        target: {anchor: roi.tools}
+        prefer: below
+        text: "**Select** (V) edits regions. **Polygon** (P), **Freehand** (F), **Rectangle** (R) and **Magic select** (E) draw them."
+      - id: draw
+        target: {anchor: viewer.canvas}
+        prefer: right
+        writes: true
+        text: Press **R** and drag a box, or press **P** and click round an area, then press **Enter** to close it.
+        complete: {fact: roi.any}
+      - id: magic
+        target: {anchor: roi.magic}
+        prefer: below
+        text: Press **E** and click a structure to outline it. Check the outline against the tissue, since it follows what is on screen.
+
+  - id: list
+    title: Your regions
+    steps:
+      - id: select
+        target: {anchor: roi.region}
+        prefer: right
+        text: Click a row to select a region, and double-click its name to rename it. **Backspace** deletes it.
+        complete: {event: "plexora:roi-selected"}
+      - id: eye
+        target: {anchor: roi.region-eye}
+        prefer: right
+        writes: true
+        text: Click the eye to hide the region. A hidden region is still used by anything that reads regions.
+        complete: {event: "plexora:roi-visibility"}
+      - id: lock
+        target: {anchor: roi.region-more, opens: below}
+        prefer: right
+        writes: true
+        text: Open the **⋯** menu and choose **Lock** so the outline cannot be moved or reshaped by accident.
+        complete: {event: "plexora:roi-locked"}
+      - id: undo
+        target: {guide: roi.history}
+        prefer: right
+        text: "**Undo** ({mod}Z) takes back the last change, and **Redo** puts it back."
+        complete: {on: click}
+
+  - id: use
+    title: What regions are for
+    steps:
+      - id: elsewhere
+        target: {guide: roi.actions}
+        prefer: right
+        text: Regions are saved with the sample. **Export** writes a GeoJSON file that QuPath can read, and **Import** reads one back.
+      - id: map
+        when: {data: {table: true}}
+        target: {guide: roi.map}
+        prefer: right
+        text: "**Map to cells** writes each cell's category and region into the cell table. It shows what it will write and asks first."

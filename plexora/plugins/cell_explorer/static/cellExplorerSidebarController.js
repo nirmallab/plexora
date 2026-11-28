@@ -29,6 +29,13 @@ class CellExplorerSidebarController {
      *  each only while its own card is the selected one (acceptsKeys). */
     static COLUMN_KEYS = { z: -1, x: 1 };
 
+    /** A window event a Guided Tutorial step can wait for. */
+    static announce(name, detail) {
+        if (typeof window === "undefined" || typeof window.dispatchEvent !== "function"
+                || typeof CustomEvent !== "function") return;
+        window.dispatchEvent(new CustomEvent(name, { detail }));
+    }
+
     //: Every block of the panel below the two empty states, in document order.
     //: Listed because the mask wait replaces all of them at once; render() puts
     //: each one back according to what the current column is. A block added to
@@ -85,6 +92,7 @@ class CellExplorerSidebarController {
                 this.recolor();
                 this.render();
                 this.scheduleSave();
+                CellExplorerSidebarController.announce("plexora:cell-explorer-visibility", { hidden });
             },
         });
 
@@ -113,6 +121,7 @@ class CellExplorerSidebarController {
                     this.recolor();
                     this.render();
                     this.scheduleSave();
+                    CellExplorerSidebarController.announce("plexora:cell-explorer-visibility", { hidden });
                 },
             });
 
@@ -484,6 +493,9 @@ class CellExplorerSidebarController {
             this.state.settings.selected = column;
             this.state.dirty = true;
             this.scheduleSave();
+            // For a Guided Tutorial step waiting on a column being chosen
+            // (plugins/cell_explorer/tutorials). That one was, never which.
+            if (column) CellExplorerSidebarController.announce("plexora:cell-explorer-column", {});
         }
         if (!column) {
             this.state.status = "idle";
@@ -701,6 +713,7 @@ class CellExplorerSidebarController {
             this.recolor();
             this.render();
             this.scheduleSave();
+            CellExplorerSidebarController.announce("plexora:cell-explorer-visibility", { hidden: hide });
         });
     }
 
@@ -1225,4 +1238,24 @@ if (window.Plexora) {
             return new CellExplorerSidebarController(ctx);
         },
     });
+}
+
+
+/**
+ * Guided Tutorials (docs/internal/TUTORIALS.md, plugins/cell_explorer/tutorials):
+ * `cell_explorer.legend` is whichever of the two legends is on screen -- the
+ * category list, or the bar of a number column. The panel's static controls
+ * carry `data-guide` in panel.html instead. Through `PlexoraGuideReady`, since
+ * guide.js is deferred and this script is not.
+ */
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+    const shownById = (id) => {
+        const node = document.getElementById(id);
+        return node && !node.hidden ? node : null;
+    };
+    const anchors = {
+        "cell_explorer.legend": () => shownById("cell_explorer_legend_section")
+            || shownById("cell_explorer_continuous"),
+    };
+    (window.PlexoraGuideReady = window.PlexoraGuideReady || []).push((guide) => guide.anchors("*", anchors));
 }

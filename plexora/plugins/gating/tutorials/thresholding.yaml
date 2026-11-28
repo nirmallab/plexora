@@ -1,0 +1,91 @@
+# Thresholding: one marker at a time, read on its distribution and checked on the tissue.
+# Offered on the first open of the Thresholding tool. The Single Cell Classifier is classifier.yaml.
+id: gating.thresholding
+title: Gate a marker
+summary: Set a marker's threshold on its distribution and check the call on the tissue.
+level: feature
+version: 2
+minutes: 5
+icon: sliders
+order: 20
+tool: gating
+page: viewer
+listed_when: {plugin: gating}
+requires: {data: {table: true}}
+questions:
+  - How do I gate a marker?
+  - How do I set a threshold?
+  - Which cells are positive for a marker?
+  - Where should the gate go?
+  - How do I use Thresholding?
+related: [gating.classifier, qc.quality-control]
+docs: [{label: Thresholding, path: plugins/thresholding}]
+stages:
+  - id: marker
+    title: Pick a marker
+    steps:
+      - id: pick
+        target: {guide: gating.marker}
+        reveal: ["tool:gating"]
+        prefer: right
+        text: Choose a marker from the **Marker** list. A lineage marker you know well, such as CD3, is a good first one.
+        complete: {event: "plexora:gating-marker-changed"}
+
+  - id: read
+    title: Read the distribution
+    steps:
+      - id: distribution
+        target: {guide: gating.distribution}
+        prefer: right
+        text: "With two humps, the gate belongs in the valley between negative and positive cells. With one hump and a tail, the tissue decides where it goes."
+
+  - id: gate
+    title: Set the gate
+    steps:
+      - id: slider
+        target: {guide: gating.slider}
+        prefer: right
+        writes: true
+        text: Drag the left handle to set the threshold; positive cells are outlined on the image. The gate is saved when you let go.
+        complete: {event: "plexora:gating-gate-changed"}
+      - id: tissue
+        title: Check the call on the tissue
+        target: {anchor: viewer.canvas}
+        prefer: right
+        text: Zoom in and press **T** to see the stain under the outlines. Stained cells left out mean the gate is too high; empty outlines mean too low.
+        variants:
+          - when: {not: {data: {segmentation: true}}}
+            text: Zoom in and press **T** to see the stain under the dots. Stained cells left out mean the gate is too high; dots on unstained cells mean too low.
+        complete: {event: "plexora:viewport-moved"}
+      - id: contrast
+        target: {guide: gating.contrast}
+        prefer: right
+        text: Set the contrast so faint stained cells show and the background is dark. This changes the display, never the gate.
+        complete: {event: BRUSH_MOVE}
+      - id: several
+        title: A marker on more than one cell type
+        target: {guide: gating.slider}
+        prefer: right
+        text: Include every cell type the marker is on, the dimmest too. CD4, for example, is bright on helper T cells and dim on macrophages.
+      - id: auto
+        target: {guide: gating.auto}
+        prefer: right
+        writes: true
+        text: "**Auto threshold** proposes a gate; press it again to undo. Check the result on the tissue, since a fit cannot see debris."
+        complete: {event: "plexora:gating-auto"}
+
+  - id: keep
+    title: Move on and keep the gates
+    steps:
+      - id: step
+        target: {guide: gating.steps}
+        prefer: right
+        text: Press **X** and **Z** to move between markers. A dot in the **Marker** list means that marker has a gate.
+        complete: {event: "plexora:gating-marker-changed", detail: {how: step}}
+      - id: saved
+        target: {guide: gating.files}
+        prefer: right
+        text: Gates are saved with the project, never in your original files. **Download Gates** exports a CSV and **Load Gates** reads one back.
+      - id: identity
+        title: Gating or clustering
+        text: Gate when the cell types are known and the panel has lineage markers. Cluster when they are not, then name clusters from their markers.

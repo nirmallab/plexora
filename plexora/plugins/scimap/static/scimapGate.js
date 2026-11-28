@@ -860,7 +860,8 @@ window.ScimapGate = (function () {
         view.refs[which] = { head, host, overlay, note, wrap };
         fillHead(view, which);
         drawFigure(view, which);
-        return h("div.sm-gate-plot", null, head, wrap);
+        // Guided analysis points at a plot by `gate.plot:dist` or `gate.plot:2d`.
+        return h("div.sm-gate-plot", { "data-guide": "gate.plot:" + (which === "two" ? "2d" : which) }, head, wrap);
     }
 
     function fillHead(view, which) {

@@ -167,8 +167,8 @@ def controls(c: Ctx) -> dict:
         "bars": {"label": "Values", "section": "statistic", "type": "segment",
                  "choices": _seg(("percent", "Share"), ("absolute", "Count")),
                  "note": "With some left out, the others still add to 100%."},
-        "prevalence": {"label": "% expressing", "section": "statistic", "type": "toggle",
-                       "note": "Adds the share of cells above each marker's threshold."},
+        "prevalence": {"label": "Cell counts", "section": "statistic", "type": "toggle",
+                       "note": "Writes the number of cells beside each row, so a small group stands out."},
         "order": {"label": "Order", "section": "order", "type": "segment",
                   "choices": _seg(("name", "By name"), ("cluster", "Clustered"))},
         "horizontal": {"label": "Orientation", "section": "style", "type": "segment",
@@ -223,7 +223,12 @@ def _heatmap(c, o):
     layer = _layer(c, o, "X")
     # Scimap Pro's heatmap has no `log`: figures._call draws it on a log1p
     # copy of the layer, made in memory (`_log`).
-    return dict(groupBy=c.group, standardScale=None if standard == "none" else standard,
+    from plexora.plugins.scimap.server import install
+
+    # The choice is stored as "column" (Marker) or "row" (Group); which
+    # `standardScale` gives that depends on the Scimap Pro release.
+    axis = {"column": "marker", "row": "group"}.get(standard)
+    return dict(groupBy=c.group, standardScale=install.heatmap_scale(axis),
                 subsetGroups=_clean(o, "groups"), subsetMarkers=_clean(o, "markers"),
                 showPrevalence=bool(o.get("prevalence")) or None,
                 clusterRows=_cluster(o, "cluster"), clusterColumns=_cluster(o, "cluster"),

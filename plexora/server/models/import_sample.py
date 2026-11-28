@@ -964,8 +964,17 @@ def import_sample(paths, *, answers=None, name=None, dataset=None, node=None,
         return {"name": sample.existing, "layers": [], "pending": False,
                 "existing": True}
     try:
-        return register_sample(sample, name=name, dataset=dataset,
-                               answers=answers, replace=replace, token=token)
+        result = register_sample(sample, name=name, dataset=dataset,
+                                 answers=answers, replace=replace, token=token)
+        # The example folder a tutorial opens (plexora/samples.py): its tools' column questions are
+        # answered here, so a tool tutorial on it opens straight into the tool.
+        if node is None and isinstance(result, dict) and result.get("name") and not result.get("pending"):
+            from plexora import samples
+
+            example = samples.example_of(paths)
+            if example:
+                samples.prepare(result["name"], example)
+        return result
     finally:
         # Registered (or not): what any remembered inspect said about
         # `existing` may be out of date now.

@@ -1,0 +1,82 @@
+id: compare
+tool: compare
+title: Compare groups of samples
+summary: Whether the share of each {identity} differs between conditions, counting each sample once.
+done_when: {cell: {tool: compare, is: result}}
+steps:
+  - id: why
+    title: Does it differ between conditions?
+    target: {anchor: tool, tool: compare}
+    text:
+      why: >-
+        A difference between conditions is a claim about samples, not about {units}. A tissue has
+        thousands of {units} but they are not independent: the sample, or the patient, is the unit
+        of replication, and each one is counted once.
+      how: |-
+        Compare groups needs three things, and the tool list says which is missing:
+
+        - several {sample}s in the data,
+        - a sample column with at least two groups, such as condition, added under **Sample metadata** in Prepare data,
+        - at least 3 samples in every group.
+      more: |-
+        With fewer than 3 samples in a group there is no test here, and that is the honest answer: two against two cannot separate a real difference from the spread between patients.
+
+        What you can still say is descriptive: the composition of each {sample}, shown side by side, and whether a difference is large and consistent enough to be worth a study with more samples.
+    advance: manual
+    docs:
+      - {label: "tl.compareGroups reference", url: "https://pro.scimap.xyz/api/tl/compareGroups/"}
+  - id: add
+    title: Add the comparison
+    target: {anchor: tool, tool: compare}
+    when: {tool: {id: compare, is: enabled}}
+    text:
+      how: Press **Compare groups** in the tool list to add the step.
+    complete: {when: {cell: {tool: compare, is: present}}, on: click}
+    bind: {cell: {tool: compare, pick: new}}
+    advance: auto
+  - id: by
+    title: What to compare, and what to count once
+    target: {anchor: cell.field, cell: "@add", field: by}
+    text:
+      how: |-
+        - **Compare**: the sample column whose groups are compared.
+        - **{Unit} labels**: the labels whose shares are compared.
+        - **Count each**: the unit of replication. Keep the {sample} when each comes from a different patient; choose the patient column when several {sample}s come from one patient, so that patient is counted once.
+      more: >-
+        **Against**, among the form's other settings, names one group as the baseline. Left empty,
+        every group is tested at once.
+    advance: manual
+  - id: run
+    title: Run the comparison
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The comparison is stored with the step.
+      outdated: >-
+        The labels or the sample table changed since this ran. Run it again for the current ones.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: forest
+    title: Read the differences
+    target: {anchor: cell.figure, cell: "@add", panel: forest}
+    text:
+      look: >-
+        One row per {identity}. With two groups, the point is the difference between the groups'
+        median shares, with a bootstrap 95% interval; an interval far from zero is a clearer
+        difference than one that crosses it. With three or more groups and no **Against**, one
+        rank test runs across all of them and there is no single difference to draw. The headline
+        counts the {identity} kinds with an adjusted p (Benjamini-Hochberg) below 0.05, and says how
+        many samples were counted.
+      more: >-
+        A share can change because another kind changed: if one kind doubles, every other kind's
+        share falls. Read the differences together, and check the counts in {Unit} composition.
+    advance: manual
+  - id: samples
+    title: The samples behind one type
+    target: {anchor: cell.figure, cell: "@add", panel: samples}
+    text:
+      look: >-
+        Each dot is one replicate: a {sample}, or a patient when **Count each** names a patient
+        column. A difference carried by one unusual sample is weaker than it looks
+        in the summary; a difference where the groups barely overlap is stronger.
+    advance: manual

@@ -1,0 +1,60 @@
+id: pca
+tool: pca
+title: PCA & neighbours
+summary: Reduce the {features} to their main axes of variation and link each {unit} to those most like it.
+done_when: {cell: {tool: pca, is: result}}
+steps:
+  - id: add
+    title: Which {units} are alike?
+    target: {anchor: tool, tool: pca}
+    text:
+      why: >-
+        With thousands of {features}, most of the variation between {units} lies along a few
+        axes. PCA finds them; the neighbor graph then links each {unit} to the {units} most like it
+        on those axes. Clustering and UMAP both read that graph.
+      how: Press **PCA & neighbours** in the tool list to add the step.
+    complete: {when: {cell: {tool: pca, is: present}}, on: click}
+    bind: {cell: {tool: pca, pick: new}}
+    advance: auto
+    docs:
+      - {label: "pp.pca reference", url: "https://pro.scimap.xyz/api/pp/pca/"}
+      - {label: "pp.neighbors reference", url: "https://pro.scimap.xyz/api/pp/neighbors/"}
+      - {label: "pp.highlyVariableGenes reference", url: "https://pro.scimap.xyz/api/pp/highlyVariableGenes/"}
+  - id: settings
+    title: Components and variable {features}
+    target: {anchor: cell.field, cell: "@add", field: components}
+    text:
+      how: |-
+        - **Components**: how many axes are kept. The form opens with SCIMAP Pro's standard workflow for this data.
+        - **Variable genes only**: on, the {features} that vary more than their expression level explains are found first and only they are reduced. Leave it on for a whole-transcriptome panel.
+        - **Neighbors**: how many {units} each {unit} is linked to.
+      more: >-
+        On a small targeted panel, every {feature} was chosen on purpose, so there is little to
+        select; turning **Variable genes only** off uses every {feature}.
+    advance: manual
+  - id: run
+    title: Run PCA & neighbours
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The components and the neighbor graph are in the working file.
+      outdated: >-
+        Normalize ran again since. Run this step again so Clustering and UMAP read the new values.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: components
+    title: The first components
+    target: {anchor: cell.figure, cell: "@add", panel: pca}
+    text:
+      look: >-
+        The {units} on the first two principal components, beside a panel of the share of variance
+        each component explains. Where that curve flattens says how much structure the kept
+        components carry. This is a check that the step ran on sensible values, not a result to
+        interpret.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: Clustering groups the {units} on this graph.
+    advance: manual

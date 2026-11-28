@@ -1,0 +1,25 @@
+id: core.workflow-image-to-figure
+title: From an image to a figure
+summary: Show the biology clearly, keep the views that matter and build a figure.
+level: advanced
+version: 2
+minutes: 8
+icon: images
+order: 20
+page: viewer
+requires: {project: true}
+questions:
+  - How do I create a publication-ready figure?
+  - How do I make a figure from my image?
+related: [core.layers-display]
+stages:
+  - {id: channels, include: "core.getting-started#channels"}
+  - {id: histogram, include: "core.layers-display#histogram"}
+  - id: honest
+    title: Show it honestly
+    steps:
+      - id: rules
+        target: {anchor: channels.contrast}
+        reveal: [sidebar]
+        text: Panels to be compared need the same contrast window for each marker. Set it once on the brightest panel and keep it for the others.
+  - {id: figure, include: "figure_builder.figures"}

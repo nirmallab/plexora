@@ -298,6 +298,52 @@ def summary(document) -> dict:
             "updated_at": document.get("updated_at")}
 
 
+# -- interface state beside the document ------------------------------------
+#
+# One person's interface state (the guide's progress) lives in the `meta`
+# table, not in the document: a write here bumps no revision and no
+# `updated_at`, does not reorder the notebook list, and is neither exported
+# nor duplicated with the notebook.
+
+
+def get_meta(notebook_id, key, default=None):
+    """The JSON value stored under `key`, or `default`."""
+    path = _db_path(notebook_id)
+    if not path.is_file():
+        raise UnknownNotebook(notebook_id)
+    with _lock, closing(_connect(path)) as con:
+        try:
+            row = con.execute("SELECT value FROM meta WHERE key = ?", (str(key),)).fetchone()
+        except sqlite3.OperationalError:
+            return default
+    if row is None or row[0] is None:
+        return default
+    try:
+        return json.loads(row[0])
+    except ValueError:
+        return default
+
+
+def put_meta(notebook_id, key, value) -> None:
+    """Store `value` (JSON) under `key`; the document and its revision are untouched."""
+    path = _db_path(notebook_id)
+    if not path.is_file():
+        raise UnknownNotebook(notebook_id)
+    with _lock, closing(_connect(path)) as con:
+        con.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
+        con.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                    (str(key), json.dumps(value, default=_jsonable)))
+
+
+def update_meta(notebook_id, key, change, default=None):
+    """Load `key`, `change(value)` -> new value, store it -- atomically with
+    respect to every other writer in this process. Returns the new value."""
+    with _lock:
+        value = change(get_meta(notebook_id, key, default))
+        put_meta(notebook_id, key, value)
+        return value
+
+
 # -- runs and result summaries ---------------------------------------------
 
 

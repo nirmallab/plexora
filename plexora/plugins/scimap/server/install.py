@@ -120,6 +120,44 @@ def why_not(feature: str) -> str:
     return "" if supports(feature) else NEEDS[feature][1]
 
 
+@functools.lru_cache(maxsize=1)
+def _marker_scale() -> str:
+    """The `pl.heatmap` `standardScale` value that z-scores each marker across
+    the groups. Scimap Pro up to 0.1.29 swapped `'row'` and `'column'`, so the
+    installed release is asked once, on two groups and two markers."""
+    try:
+        import anndata
+        import numpy as np
+        import pandas as pd
+
+        from plexora.plugins.scimap.server.adapter import scimappro
+
+        cells = anndata.AnnData(
+            X=np.array([[1.0, 10.0], [3.0, 50.0]]),
+            obs=pd.DataFrame({"group": ["a", "b"]}, index=["0", "1"]),
+            var=pd.DataFrame(index=["A", "B"]))
+        out = scimappro().pl.heatmap(cells, groupBy="group", standardScale="column", clusterRows=False,
+                                     clusterColumns=False, returnData=True, show=False, verbose=False)
+        out = out[0] if isinstance(out, tuple) else out
+        frame = out.loc[["a", "b"], ["A", "B"]].to_numpy(float)
+        # Group b has more of both markers: scaled per marker, a's row is flat.
+        return "column" if abs(frame[0, 0] - frame[0, 1]) < 1e-6 else "row"
+    except Exception:  # noqa: BLE001
+        return "column"
+
+
+def heatmap_scale(axis: str | None) -> str | None:
+    """`pl.heatmap`'s `standardScale` for scaling each `"marker"` across the
+    groups or each `"group"` across the markers, on the installed release."""
+    if axis not in ("marker", "group"):
+        return None
+    marker = _marker_scale()
+    if axis == "marker":
+        return marker
+    return "row" if marker == "column" else "column"
+
+
 def forget():
     """Drop the cached answer (a test, or after an install in place)."""
     _probe_cached.cache_clear()
+    _marker_scale.cache_clear()

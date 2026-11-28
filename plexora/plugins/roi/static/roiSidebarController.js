@@ -1493,3 +1493,42 @@ if (window.Plexora) {
         },
     });
 }
+
+
+/**
+ * Guided Tutorials (docs/internal/TUTORIALS.md, plugins/roi/tutorials): the
+ * names its steps point at that script builds -- the drawing bar over the
+ * image and the rows of the region tree -- and `roi.any`, so the "draw a
+ * region" step is already done for someone who has one. The panel's static
+ * controls carry `data-guide` in panel.html instead.
+ *
+ * The anchors go through `PlexoraGuideReady` (guide.js is deferred, this is
+ * not); the fact waits for DOMContentLoaded when tutorials.js has not run yet.
+ */
+(function registerRoiTutorials() {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    const live = () => window.__plexora?.plugins?.get?.("roi")?.sidebarController || null;
+    const tree = () => document.getElementById("roi_category_list");
+    // The selected region's row, else the first one shown.
+    const region = () => tree()?.querySelector(".roi-item.is-selected")
+        || tree()?.querySelector(".roi-item") || null;
+    const anchors = {
+        "roi.tools": "#roi_toolbar",
+        "roi.magic": "#roi_tool_magic",
+        "roi.region": () => region(),
+        "roi.region-eye": () => region()?.querySelector(".roi-row-eye") || null,
+        "roi.region-more": () => region()?.querySelector(".roi-row-more") || null,
+    };
+    (window.PlexoraGuideReady = window.PlexoraGuideReady || []).push((guide) => guide.anchors("*", anchors));
+
+    const facts = () => {
+        const tutorials = window.PlexoraTutorials;
+        if (!tutorials) return;
+        // A region the user drew: QC's own regions (`qc_*` categories) are not that.
+        tutorials.fact("roi.any", () => (live()?.store?.features || [])
+            .some((feature) => !String(feature.category_id || "").startsWith("qc_")));
+        window.addEventListener("plexora:roi-drawn", () => tutorials.refresh?.());
+    };
+    if (window.PlexoraTutorials) facts();
+    else document.addEventListener?.("DOMContentLoaded", facts, { once: true });
+})();

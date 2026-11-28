@@ -1,0 +1,47 @@
+# The transcript layer, briefly. Listed only for a project with a transcript layer (a Xenium run, or a
+# transcripts.parquet added as a layer). Targets: data-guide in templates/transcripts/panel.html, and
+# the card anchors, the reveal and the two events in static/transcriptsSidebarController.js.
+id: transcripts.layer
+title: Transcripts on the tissue
+summary: Show genes' molecules on the tissue as points or density, filtered by quality.
+level: feature
+version: 2
+minutes: 3
+icon: dna
+order: 60
+page: viewer
+listed_when: {data: {layers: [transcripts]}}
+questions:
+  - How do I show transcripts?
+  - How do I show a gene on the tissue?
+  - Where is this gene expressed?
+  - What is the Q-score filter?
+related: [cell_explorer.explore]
+docs: [{label: Layers, path: features/layers}]
+stages:
+  - id: layer
+    title: The transcript layer
+    steps:
+      - id: card
+        target: {anchor: transcripts.card}
+        reveal: [sidebar, transcripts.card]
+        prefer: right
+        text: Each point is one detected RNA molecule, not a cell. A molecule near a cell's edge may belong to its neighbour.
+      - id: genes
+        target: {guide: transcripts.genes}
+        prefer: right
+        text: Search for a gene and pick it; each gene gets its own colour. Add more the same way.
+        complete: {event: "plexora:transcripts-gene-added"}
+      - id: eye
+        target: {anchor: transcripts.eye}
+        prefer: right
+        text: Click the eye to hide every molecule. The genes and colours are kept.
+        complete: {event: "plexora:transcripts-visibility"}
+      - id: view
+        target: {guide: transcripts.view}
+        prefer: right
+        text: "**Points** draws each molecule; **Density map** counts them in squares of the **Bin size**. A 10 µm bin is about one cell."
+      - id: quality
+        target: {guide: transcripts.filter}
+        prefer: right
+        text: "**Min Q-score** hides less confident calls. The default of 20, Xenium's recommendation, keeps calls with about a 1 in 100 error rate."

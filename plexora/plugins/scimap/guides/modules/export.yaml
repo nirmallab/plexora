@@ -1,0 +1,31 @@
+id: export
+title: Export the plots and the analysis
+summary: Take a plot or the whole notebook out of Plexora, with every setting that made it.
+steps:
+  - id: plot
+    title: One plot
+    target: {anchor: inspector.section, section: export}
+    text:
+      how: |-
+        Select a plot, then use **Export** in the plot sidebar:
+
+        - **PNG**, **SVG** or **PDF**: the figure as SCIMAP Pro draws it.
+        - **CSV**: the numbers behind the plot.
+        - **Figure Builder**, at the foot of the sidebar, sends the plot to a figure; the copy button beside it copies the SCIMAP Pro call that draws it.
+    advance: manual
+  - id: notebook
+    title: The whole notebook
+    target: {anchor: inspector}
+    text:
+      how: |-
+        **Export** at the top of the page writes the whole notebook:
+
+        - **Jupyter notebook** (.ipynb) or **Python script** (.py): the same SCIMAP Pro calls with every setting and seed, to rerun elsewhere. Scripts read the cell table from a data folder beside them.
+        - **Report** (.html): the plots' numbers, tables and settings to read.
+        - **Plexora notebook** (.scimap): to reopen in Plexora, with the workflow only, or with results, or with the cell data too.
+      more: >-
+        Every export includes the settings, seeds and the SCIMAP Pro version each step ran with.
+        Images, masks, license keys, server addresses and paths on this computer are never included.
+        A .scimap file with results contains per-{unit} labels; with cell data it contains every
+        {unit}'s values and position, so treat it like the data itself.
+    advance: manual

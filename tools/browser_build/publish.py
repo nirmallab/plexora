@@ -408,6 +408,65 @@ def models(args) -> int:
     return 1 if problems else 0
 
 
+def _sample_pins() -> dict:
+    """plexora/samples.py's SAMPLES from this checkout."""
+    root = Path(__file__).resolve().parents[2]
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    from plexora import samples
+
+    return samples.SAMPLES
+
+
+def samples(args) -> int:
+    """Put a sample's files in the bucket at `samples/<path><file>`, the way `models` puts model files
+    there: each checked against its pin first (the `.plexora` file, or the example folder's zip), never
+    replacing a different file, and read back through the public address (with CORS for the website)."""
+    pins = _sample_pins()
+    if args.sample not in pins:
+        raise SystemExit(f"no sample {args.sample!r}; plexora/samples.py has {', '.join(pins)}")
+    sample = pins[args.sample]
+    wanted = {sample["file"]: sample}
+    if sample.get("folder"):
+        wanted[sample["folder"]["file"]] = sample["folder"]
+    results = []
+    failed = False
+    for given in args.file:
+        source = Path(given)
+        pin = wanted.get(source.name)
+        if pin is None:
+            raise SystemExit(f"{source.name}: not one of this sample's files ({', '.join(wanted)})")
+        found = hashlib.sha256(source.read_bytes()).hexdigest() if source.is_file() else None
+        if found != pin["sha256"] or source.stat().st_size != pin["bytes"]:
+            raise SystemExit(f"{source}: sha256 {found}, not the pinned {pin['sha256']} -- build it with "
+                             "tools/samples/build_exemplar*.py and pin what it prints")
+        key = f"samples/{sample['path']}{source.name}"
+        url = (args.base if args.base.endswith("/") else args.base + "/") + key
+        status, headers, _ = _public(url, "HEAD")
+        if status == 200 and int(headers.get("Content-Length") or -1) == pin["bytes"]:
+            state = "already there"
+        elif status not in (404, 403):
+            raise SystemExit(f"{url}: {status} with {headers.get('Content-Length')} bytes; not the pinned file "
+                             "and not absent -- a new build gets a new path (v2), never the same one")
+        else:
+            done = run(wrangler(args.wrangler) + ["r2", "object", "put", f"{args.bucket}/{key}",
+                                                  "--file", str(source), "--cache-control", IMMUTABLE,
+                                                  "--content-type", "application/zip"])
+            if done.returncode:
+                raise SystemExit(f"{key}: {(done.stderr or done.stdout)[-400:]}")
+            state = "uploaded"
+        status, headers, body = _public(url)
+        problems = []
+        if status != 200 or hashlib.sha256(body).hexdigest() != pin["sha256"]:
+            problems.append(f"{status}, {len(body)} bytes")
+        elif headers.get("Access-Control-Allow-Origin") not in ("*", ORIGIN):
+            problems.append(f"no CORS for {ORIGIN}")
+        failed = failed or bool(problems)
+        results.append({"url": url, "state": state, "problems": problems})
+    print(json.dumps(results, indent=1))
+    return 1 if failed else 0
+
+
 def changed_flags(current: dict, viewer=None, min_site_version=None, message=None, models=()) -> dict:
     """`current` with what was asked changed: `viewer` one of VIEWER;
     `min_site_version` X.Y.Z, or "" to drop it; `message` a sentence, or "" to
@@ -507,6 +566,14 @@ def main(argv=None) -> int:
     weights.add_argument("--bucket", default=BUCKET)
     weights.add_argument("--base", default=PUBLIC, help="the bucket's public address")
     weights.set_defaults(fn=models)
+    sample = commands.add_parser("samples", help="put a sample project (plexora/samples.py) in the bucket")
+    sample.add_argument("--sample", default="exemplar-001")
+    sample.add_argument("--file", required=True, action="append",
+                        help="a file to put: the .plexora file (tools/samples/build_exemplar.py) or the example "
+                             "folder's zip (tools/samples/build_exemplar_folder.py); give --file once for each")
+    sample.add_argument("--bucket", default=BUCKET)
+    sample.add_argument("--base", default=PUBLIC, help="the bucket's public address")
+    sample.set_defaults(fn=samples)
     switches = commands.add_parser("flags", help="the site's switches (the kill switch)")
     switches.add_argument("--viewer", default=None, choices=VIEWER)
     switches.add_argument("--min-site-version", default=None, help="X.Y.Z, or '' to drop it")

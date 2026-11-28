@@ -359,6 +359,11 @@ plexora = [
     # Bundled plugins ship their own templates and client assets.
     "plugins/*/templates/**/*.html",
     "plugins/*/static/**/*",
+    # Guided analysis: the guides and their modules (plugins/scimap/server/guide.py).
+    "plugins/*/guides/**/*.yaml",
+    # Guided Tutorials: core's and each plugin's (plexora/server/tutorials.py).
+    "tutorials/*.yaml",
+    "plugins/*/tutorials/*.yaml",
     # The agents' scientific skills and their manifest (plexora/ai).
     "ai/skill_manifest.yaml",
     "ai/skills/**/*.md",

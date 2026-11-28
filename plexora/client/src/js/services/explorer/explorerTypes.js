@@ -38,11 +38,14 @@ window.PlexoraExplorerTypes = (function () {
         channels: [".csv", ".tsv", ".txt", ".xlsx", ".xlsm"],
         any: null,
     };
+    // The home page's Browse: an image, or a `.plexora` project file.
+    EXTENSIONS.open = [...EXTENSIONS.image, ".plexora"];
 
     //: How the footer explains a greyed file, per filter. A list of seventeen
     //: suffixes is not an explanation.
     const FILTER_WORDS = {
         image: "an image (.ome.tiff, .svs, .ndpi, .png, …)",
+        open: "an image or a .plexora file",
         csv: "a .csv table",
         h5ad: "an .h5ad file",
         data: "a table (.csv, .tsv, .parquet or .h5ad)",
@@ -54,6 +57,7 @@ window.PlexoraExplorerTypes = (function () {
     //: them: Import Sample's Browse is where a Xenium run is the whole point.
     const DATASET_FILTERS = {
         image: ["zarr", "spatialdata", "dicom"],
+        open: ["zarr", "spatialdata", "dicom"],
         data: ["zarr", "spatialdata"],
         any: true,
     };

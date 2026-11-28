@@ -1,0 +1,71 @@
+id: name_groups
+tool: name_groups
+title: Name groups
+summary: Give each cluster or neighborhood a name; the same name on several groups joins them.
+done_when: {cell: {tool: name_groups, is: result}}
+steps:
+  - id: add
+    title: What is each group?
+    target: {anchor: tool, tool: name_groups}
+    text:
+      why: >-
+        Naming is where a clustering becomes biology, and it is a judgment you make from the
+        evidence: each group's {features}, its size, and where it sits in the tissue.
+      how: Press **Name groups** in the tool list to add the step.
+    variants:
+      - when: {mode: [st-spot, st-bin]}
+        text:
+          why: >-
+            Naming is where a clustering becomes biology. A {unit} holds several cells, so name a
+            group by the tissue region or mixture it represents rather than by one cell type.
+    complete: {when: {cell: {tool: name_groups, is: present}}, on: click}
+    bind: {cell: {tool: name_groups, pick: new}}
+    advance: auto
+    docs:
+      - {label: "tl.rename reference", url: "https://pro.scimap.xyz/api/tl/rename/"}
+  - id: table
+    title: Name each group
+    target: {anchor: cell.form, cell: "@add"}
+    text:
+      how: |-
+        **Groups to name** opens on the latest clustering; each row is one of its groups with its size and **Top markers**. Type a **Name** for each.
+
+        - The same name on several groups joins them into one.
+        - A group you leave without a name keeps its old label in the new column.
+        - The eye in **Preview** shows where that group is in the tissue.
+      look: >-
+        Top markers here are a quick read from the group means. For a ranking of each group against
+        the others, use Find markers.
+      more: >-
+        Keep a group that looks like an artifact, such as debris or out-of-focus {units}, with a name
+        that says so rather than folding it into a real type; you can leave it out of
+        interpretation later and still see where it was.
+    advance: manual
+  - id: run
+    title: Save the names
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: >-
+        Press **Save names**. A new column is written; the groups' own column stays as it is.
+      done: The names are in the column {@add.label}.
+      outdated: >-
+        The groups it names have changed, so the names may no longer fit. Check them and save
+        again, or keep the earlier result.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: heatmap
+    title: Check the named groups
+    target: {anchor: cell.figure, cell: "@add", panel: heatmap}
+    text:
+      look: >-
+        Each named group should stand out for the {features} its name implies. A name that does
+        not match its row is the place to look again.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: >-
+        With named groups, the composition shows what the tissue is made of, and the spatial steps
+        where the groups sit relative to each other.
+    advance: manual

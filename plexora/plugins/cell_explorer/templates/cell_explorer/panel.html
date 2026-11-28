@@ -61,7 +61,7 @@
        everything on it belongs to the legend, and the legend is not there. #}
     <div id="cell_explorer_toolbar" class="cex-toolbar">
         <p class="control-label">Overlay column</p>
-        <div id="cell_explorer_variable" class="cex-variable plx-panel-field"></div>
+        <div id="cell_explorer_variable" class="cex-variable plx-panel-field" data-guide="cell_explorer.column"></div>
         <div id="cell_explorer_category_controls" class="cex-category-controls" hidden>
             <div class="cex-summary-row">
                 {# One slot, two occupants: the counts, and the filter that takes
@@ -160,7 +160,7 @@
        one sentence about what hovering a region does is on its tooltip, where
        the person reaching for it will find it, rather than on the panel for
        every session that never does. #}
-    <div id="cell_explorer_roi_launch" class="cex-roi-launch">
+    <div id="cell_explorer_roi_launch" class="cex-roi-launch" data-guide="cell_explorer.links">
         <button id="cell_explorer_open_roi" class="cex-roi-action" type="button"
                 title="Open ROI beside Cell Explorer. Rest the pointer on a region to see its cells broken down by this column.">
             <span class="fas fa-shapes cex-roi-action-icon" aria-hidden="true"></span>
@@ -184,7 +184,8 @@
        Thresholding steps its marker, this steps the overlay column, along the
        dropdown's own list. Each is a button too, for the hand that stayed on
        the mouse: a click steps exactly as the key does (stepColumn). #}
-    <footer id="cell_explorer_footer" class="plx-panel-footer" aria-label="Previous and next overlay column" hidden>
+    <footer id="cell_explorer_footer" class="plx-panel-footer" aria-label="Previous and next overlay column" hidden
+            data-guide="cell_explorer.footer">
         <button type="button" class="plx-panel-shortcut" data-column-step="-1"
                 title="Previous overlay column (Z)"><kbd class="plx-kbd">Z</kbd> Previous column</button>
         <button type="button" class="plx-panel-shortcut" data-column-step="1"

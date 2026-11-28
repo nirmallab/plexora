@@ -49,7 +49,7 @@
    each has its bar on the image while a category is in hand.
    `data-mode` on the section (loading / empty / result)
    says whether there is anything in ROI QC yet. #}
-<section class="sidebar-section qc-panel" id="qc_panel_section" data-mode="loading">
+<section class="sidebar-section qc-panel" id="qc_panel_section" data-mode="loading" data-guide="qc.panel">
     {# Lifted into the card's header (`data-tool-extras`, toolLoader.liftExtras):
        the whole result's downloads and "Save into file", in reach while every
        tool below is folded. #}
@@ -59,7 +59,7 @@
     </div>
 
     {# -- Registration QC ------------------------------------------------------ #}
-    <div class="qc-tool" id="qc_tool_reg" data-tool="reg" data-open="true" data-state="inactive">
+    <div class="qc-tool" id="qc_tool_reg" data-tool="reg" data-open="true" data-state="inactive" data-guide="qc.registration">
         <div class="qc-tool-head">
             <button class="qc-tool-fold" id="qc_reg_fold" type="button" aria-expanded="true"
                     aria-controls="qc_reg_body" title="Registration QC: do the DNA channels line up?">
@@ -178,7 +178,7 @@
             </button>
             <span class="qc-tool-summary" id="qc_blur_summary"></span>
             <span class="qc-tool-actions">
-                <button id="qc_blur_run" class="qc-tool-run qc-tool-play" type="button"
+                <button id="qc_blur_run" class="qc-tool-run qc-tool-play" type="button" data-guide="qc.blur-run"
                         title="Run Blur QC" aria-label="Run Blur QC"><span class="fas fa-play" aria-hidden="true"></span><span class="qc-tool-run-label">Run</span></button>
                 <button id="qc_blur_eye" class="qc-tool-eye qc-eye" type="button" aria-pressed="true"
                         title="Hide everything Blur QC draws"><span class="far fa-eye"></span><span class="far fa-eye-slash"></span></button>
@@ -190,7 +190,7 @@
             <div class="qc-views">
                 <button id="qc_blur_add" class="layer-card-action qc-view" type="button"
                         title="Add a channel" aria-label="Add a channel"><span class="fas fa-plus" aria-hidden="true"></span><span class="layer-card-action-text">Add channel</span></button>
-                <button id="qc_blur_view_heat" class="layer-card-action qc-view" type="button" aria-pressed="false"
+                <button id="qc_blur_view_heat" class="layer-card-action qc-view" type="button" aria-pressed="false" data-guide="qc.blur-heat"
                         title="Blur map: how blurred each part of the tissue is"><span class="fas fa-fire" aria-hidden="true"></span><span class="layer-card-action-text">Heatmap</span></button>
                 <button id="qc_blur_edit" class="qc-line-action qc-views-edit" type="button" aria-haspopup="true"
                         aria-expanded="false" title="Blur QC settings"
@@ -208,7 +208,7 @@
                scores, never a pixel re-read -- an eye and a remove. The first
                three nuclear channels until someone picks; the header's + adds
                the next. Drawn by qcBlur.js. #}
-            <div class="qc-lines" id="qc_blur_list" role="list" aria-label="DNA channels checked for blur"></div>
+            <div class="qc-lines" id="qc_blur_list" role="list" aria-label="DNA channels checked for blur" data-guide="qc.blur-list"></div>
             <div class="qc-tool-note" id="qc_blur_status" hidden></div>
         </div>
     </div>
@@ -375,7 +375,7 @@
     </div>
 
     {# -- ROI QC --------------------------------------------------------------- #}
-    <div class="qc-tool" id="qc_tool_roi" data-tool="roi" data-open="true">
+    <div class="qc-tool" id="qc_tool_roi" data-tool="roi" data-open="true" data-guide="qc.roi">
         <div class="qc-tool-head">
             <button class="qc-tool-fold" id="qc_roi_fold" type="button" aria-expanded="true"
                     aria-controls="qc_roi_body" title="ROI QC: the regions of the tissue marked as artifacts">
@@ -396,7 +396,7 @@
                         aria-label="Take in ROI edits"><span class="fas fa-arrows-rotate"></span></button>
                 {# Pick (or name) what you are marking; the drawing bar on the
                    image then has every way to draw it, by hand or magic select. #}
-                <button id="qc_add_roi" class="qc-add-roi" type="button" aria-pressed="false"
+                <button id="qc_add_roi" class="qc-add-roi" type="button" aria-pressed="false" data-guide="qc.add-roi"
                         aria-haspopup="true" aria-expanded="false"
                         title="Pick what you are marking, then draw it with the tools on the image"><span class="fas fa-plus" aria-hidden="true"></span><span>Add ROIs</span></button>
                 <button id="qc_roi_eye" class="qc-tool-eye qc-eye" type="button" aria-pressed="true"
@@ -418,7 +418,7 @@
                             title="Strict: exclude every confirmed artifact">Strict</button>
                 </div>
             </div>
-            <div id="qc_tree" class="qc-tree" role="tree" aria-label="QC regions"></div>
+            <div id="qc_tree" class="qc-tree" role="tree" aria-label="QC regions" data-guide="qc.tree"></div>
             <div class="qc-tool-note is-empty" id="qc_roi_empty">No QC regions</div>
         </div>
     </div>

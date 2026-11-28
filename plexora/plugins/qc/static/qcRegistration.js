@@ -471,6 +471,11 @@ class QcRegistration {
         if (failed) this.error = `${failed} channel${failed === 1 ? "" : "s"} could not be measured`;
         this.render();
         this.overlay?.invalidate?.();
+        // A Guided Tutorial's step waits on this (plugins/qc/tutorials/).
+        if (typeof CustomEvent === "function") {
+            window.dispatchEvent?.(new CustomEvent("plexora:qc-check-finished",
+                { detail: { check: "registration" } }));
+        }
     }
 
     // -- the viewer --------------------------------------------------------------

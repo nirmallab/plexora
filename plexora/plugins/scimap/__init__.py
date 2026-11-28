@@ -29,6 +29,8 @@ Desktop only: on the website the page renders the desktop-app notice and runs
 nothing (`browser/routes.py` FEATURES["scimap.workspace"]).
 """
 
+from pathlib import Path
+
 from plexora.api.plugin import NavItem, Plugin, Requires
 
 VERSION = "20261128_int061"
@@ -79,6 +81,8 @@ PLUGIN = Plugin(
         "scimapViews.js",
         "scimapInspector.js",
         "scimapGate.js",
+        "scimapGuideStore.js",
+        "scimapGuide.js",
         "scimapCells.js",
         "scimapColumns.js",
         "scimapSetup.js",
@@ -90,8 +94,10 @@ PLUGIN = Plugin(
     # to the notebook. Asks the server nothing until a step has been viewed.
     # And the floating embedding (scimapEmbedWindow.js): a notebook's UMAP in
     # a window over the tissue, opened from Cell Explorer or a UMAP step.
+    # And the guide's provider (scimapGuideStore.js), so a guided analysis
+    # that sends the user to the tissue carries on there and back.
     viewer_scripts=("scimapViewerReturn.js", "scimapPicker.js", "scimapScatterGL.js", "scimapEmbed.js",
-                    "scimapEmbedWindow.js"),
+                    "scimapEmbedWindow.js", "scimapGuideStore.js"),
     requires=Requires(),
     icon="chart-simple",
     order=60,
@@ -110,4 +116,6 @@ PLUGIN = Plugin(
     # Explorer colours by it; it never writes the user's table.
     cell_annotations_factory=_annotations,
     owns_cell_layer=False,
+    # Guided Tutorials (Help > Guided Tutorials): tutorials/analyze.yaml.
+    tutorials=(str(Path(__file__).parent / "tutorials"),),
 )

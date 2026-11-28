@@ -1,0 +1,40 @@
+id: core.plexora-ai
+title: Gating and QC with Plexora AI
+summary: Let Plexora AI propose gates or check image quality, then review what it did.
+level: feature
+version: 2
+minutes: 3
+icon: wand-magic-sparkles
+order: 30
+page: viewer
+listed_when: {entitlement: ai}
+requires: {data: {table: true}}
+questions:
+  - How do I gate automatically?
+  - How do I gate this marker with AI?
+  - How do I run AI quality control?
+  - How do I phenotype cells automatically?
+related: [gating.thresholding, qc.quality-control]
+stages:
+  - id: start
+    title: Start a run
+    steps:
+      - id: open
+        target: {anchor: ai.button}
+        reveal: [sidebar]
+        prefer: right
+        text: Click **AI** to open Plexora AI.
+        complete: {on: click}
+      - id: choose
+        target: {anchor: ai.launcher}
+        text: Pick a task. The card shows what it covers and an estimate before anything runs; a run uses your organisation's AI credits.
+      - id: note
+        target: {anchor: ai.note}
+        text: Optionally say what to focus on, such as "only CD3 and CD8" or "the tissue is tonsil".
+  - id: review
+    title: Review
+    steps:
+      - id: gates
+        title: Review every result
+        target: {anchor: viewer.canvas}
+        text: Proposed gates appear in **Thresholding**, QC findings in **Quality Control**. Check each one, especially markers that are dim or on several cell types.

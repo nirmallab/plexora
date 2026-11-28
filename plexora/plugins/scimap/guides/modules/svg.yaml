@@ -1,0 +1,63 @@
+id: svg
+tool: svg
+title: Spatially variable {features}
+summary: Rank the {features} whose expression is patterned in the tissue, each {sample} on its own.
+done_when: {cell: {tool: svg, is: result}}
+steps:
+  - id: add
+    title: Which {features} are patterned in space?
+    target: {anchor: tool, tool: svg}
+    text:
+      why: >-
+        Some {features} vary across the tissue rather than at random between neighboring {units}:
+        high in one region, low in another. This step ranks every {feature} by how organized its
+        expression is in space, before you have defined any regions.
+      how: Press **Spatially variable {features}** in the tool list to add the step.
+    complete: {when: {cell: {tool: svg, is: present}}, on: click}
+    bind: {cell: {tool: svg, pick: new}}
+    advance: auto
+    docs:
+      - {label: "sp.spatiallyVariableFeatures reference", url: "https://pro.scimap.xyz/api/sp/spatiallyVariableFeatures/"}
+  - id: method
+    title: The statistic
+    target: {anchor: cell.field, cell: "@add", field: method}
+    text:
+      how: >-
+        **Moran's I** and **Geary's C** both compare each {unit}'s value with its neighbors'. The
+        form opens with SCIMAP Pro's standard workflow for this data; either is a sound first
+        choice. **Neighbors** defines the neighbors, by default the nearest few {units}.
+      more: >-
+        The two run in opposite directions: a high Moran's I is the organized end, a high Geary's C
+        the unstructured end. The ranking moves with the neighbors chosen, so compare only runs
+        built the same way. Leave **{Features}** empty to rank every {feature}.
+    advance: manual
+  - id: run
+    title: Rank the {features}
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**. Each {sample} is ranked on its own.
+      done: The ranking is stored with the step.
+      outdated: The data changed since this ran. Run it again for the current values.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: table
+    title: Read the ranking
+    target: {anchor: cell.figure, cell: "@add", panel: table}
+    text:
+      look: >-
+        One row per {feature} and {sample}, the most organized first, with the statistic, its
+        z-score and an adjusted p-value. Each p-value is about one {sample} and is adjusted within
+        it. The headline counts the pairs below 0.05.
+      more: >-
+        This is a ranking to follow up, not a comparison: it says which {features} are patterned in
+        each {sample}, not that a pattern differs between conditions. A {feature} can come out
+        patterned only because it marks a kind of {unit} that sits in one region.
+    advance: manual
+  - id: tissue
+    title: See a {feature} on the tissue
+    target: {anchor: cell.figure, cell: "@add", panel: tissue}
+    text:
+      look: >-
+        Choose a top {feature} in the map's picker. Its pattern should be visible as regions of high
+        and low expression; ask which structure of the tissue it follows.
+    advance: manual

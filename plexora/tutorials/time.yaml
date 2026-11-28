@@ -1,0 +1,22 @@
+id: core.time-series
+title: Time series
+summary: Move through the frames of a time-lapse, and play it.
+level: feature
+version: 2
+minutes: 1
+icon: film
+order: 51
+page: viewer
+listed_when: {data: {time: true}}
+requires: {data: {time: true}}
+questions:
+  - How do I play a time-lapse?
+  - How do I change frames?
+related: [core.depth-3d]
+stages:
+  - id: frames
+    title: Frames
+    steps:
+      - id: strip
+        target: {anchor: time.frame}
+        text: Drag the handle to a frame, or step with the comma and period keys. **Shift+Space** plays and pauses.

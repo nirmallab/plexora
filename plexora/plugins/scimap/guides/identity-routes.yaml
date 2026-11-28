@@ -1,0 +1,34 @@
+id: identity-routes
+title: Cell types, from gates or by clustering
+summary: >-
+  The two ways to decide what each cell is: gates on markers you know, or clusters you read and
+  name.
+version: 1
+applies: {mode: [imaging]}
+docs:
+  - {label: "SCIMAP tutorials", url: "https://scimap.xyz/tutorials/md/spatial_biology_scimap/"}
+stages:
+  - id: identity
+    title: Decide how to name the cells
+    choose:
+      prompt: How do you want to decide what each cell is?
+      options:
+        - id: gating
+          title: Gate on the data
+          summary: >-
+            Set each marker's gate on its distribution in the notebook, then check it on the tissue.
+          module: gate
+          recommend_when: {gates: {min: 1}}
+        - id: viewer
+          title: Gate in the image viewer
+          summary: Set each marker's gate while looking at the stained cells.
+          module: gating
+        - id: clustering
+          title: By clustering
+          summary: Group cells by their marker profiles, then read and name the groups.
+          module: cluster
+          recommend_when: {column: {role: clusters}}
+  - {id: celltypes, title: Cell types from gates, module: celltypes, requires: [identity], when: {gates: {min: 1}}}
+  - {id: markers, title: Find what sets each cluster apart, module: markers, requires: [identity], when: {column: {role: clusters}}}
+  - {id: name_groups, title: Name the clusters, module: name_groups, requires: [identity], when: {column: {role: clusters}}}
+  - {id: expression, title: Check the labels by expression, module: expression, requires: [identity], optional: true}

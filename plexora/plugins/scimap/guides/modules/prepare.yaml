@@ -1,0 +1,80 @@
+id: prepare
+tool: prepare
+title: Prepare the data
+summary: Make the one working AnnData file every other step reads and writes.
+done_when: {cell: {tool: prepare, is: result}}
+steps:
+  - id: add
+    title: Start with Prepare data
+    target: {anchor: tool, tool: prepare}
+    text:
+      why: >-
+        SCIMAP Pro works on one AnnData file. Prepare data makes it from the project's cell
+        table, once; the other tools stay off until it exists.
+      how: >-
+        Press **Prepare data** in the tool list. If the notebook already has this step, the
+        button takes you to it.
+      done: The working file exists. Every later step reads and writes it.
+    complete: {when: {cell: {tool: prepare, is: present}}, on: click}
+    bind: {cell: {tool: prepare, pick: new}}
+    advance: auto
+  - id: columns
+    title: Sort the columns
+    target: {anchor: setup, guide: "setup.step:columns"}
+    text:
+      why: >-
+        What is left out here is left out of every later step, so this is where you decide which
+        {features} the analysis can see.
+      how: >-
+        Open **Columns** in the list of setup pages. Check the cell ID, X, Y and image columns,
+        then separate the {features} from the metadata. Suggestions come from the column names.
+      more: >-
+        A dataset of several projects is joined on the {features} they share; any {feature} not
+        in every project is listed as left out. Pixel size and the X and Y columns come from the
+        project; distances and radii later are in those coordinates.
+    advance: manual
+  - id: samples
+    title: Describe the samples
+    target: {anchor: setup, guide: "setup.step:samples"}
+    text:
+      how: >-
+        Optional: on **Samples**, add columns such as patient or condition, one row per image.
+        You need them later to compare groups.
+    advance: manual
+  - id: values
+    title: How the values are read
+    target: {anchor: setup, guide: "setup.step:preprocess"}
+    text:
+      how: >-
+        On **Preprocess**, choose the {features} to keep. Keep **Log-transform (log1p)** on
+        unless the values are logged already; the setup says what the values look like.
+      more: The raw values are kept beside the logged ones.
+    variants:
+      - when: {mode: [st-cell, st-spot, st-bin]}
+        text:
+          how: Counts are kept as they are on **Preprocess**; the Normalize step scales and logs them.
+    advance: manual
+  - id: run
+    title: Prepare data
+    target: {anchor: setup, guide: "setup.run"}
+    text:
+      how: >-
+        On **Review**, check the summary and press **Prepare data**. It runs on this computer;
+        the project tables themselves are not changed.
+      done: The working file is made.
+      outdated: >-
+        The data was prepared again or its settings changed. Steps that read the old file are
+        marked out of date; each one says so and offers Keep as is or Run again.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: result
+    title: Read what was made
+    target: {anchor: cell, cell: "@add"}
+    text:
+      look: |-
+        - **Images**: every image you expect should be listed.
+        - **Left out when joining**: {features} that were not in every project.
+        - **Sample metadata**: the columns now written onto every {unit}.
+      next: >-
+        Check quality next, before any result depends on {units} whose position is wrong.
+    advance: manual

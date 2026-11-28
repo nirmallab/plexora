@@ -1,0 +1,39 @@
+id: core.remote-data
+title: Remote servers and data nodes
+summary: Work on images that live on a cluster or a workstation.
+level: feature
+version: 2
+minutes: 2
+icon: network-wired
+order: 40
+page: settings
+questions:
+  - How do I connect to a remote data node?
+  - How do I open an image on a cluster?
+  - Can I use Plexora on HPC?
+  - What is a data node?
+related: [core.import, core.samples]
+docs: [{label: Remote servers, path: remote}, {label: Data nodes, path: remote/data-nodes}]
+stages:
+  - id: kinds
+    title: Two ways to reach data
+    steps:
+      - id: remotes
+        target: {anchor: settings.remotes}
+        text: A remote server runs the whole app on another machine over SSH, for data and computing on a cluster. Click **Remote servers** to add one.
+        complete: {on: click}
+      - id: nodes
+        target: {anchor: settings.nodes}
+        text: A data node only serves files, read in tiles as you look, while your projects stay here. Click **Data nodes** to add one.
+        complete: {on: click}
+  - id: use
+    title: Using them
+    steps:
+      - id: chip
+        host: home
+        when: {not: {backend: website}}
+        target: {anchor: home.where, opens: below}
+        text: "**Remote** on any path field browses the chosen server or node instead of this computer."
+      - id: globe
+        target: {anchor: remote.globe}
+        text: The globe lists your servers and nodes and whether each is reachable.

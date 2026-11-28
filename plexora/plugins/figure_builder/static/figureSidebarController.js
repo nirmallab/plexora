@@ -140,7 +140,13 @@ class FigureBuilderSidebarController {
         this.capture = new FigureCaptureTool(ctx, {
             toolName: FigureBuilderSidebarController.TOOL,
             onCapture: (rect, screenRect, preview) => this.onCaptured(rect, preview),
-            onStateChange: () => this.renderDock(),
+            onStateChange: (armed) => {
+                this.renderDock();
+                // For Guided Tutorials (../tutorials/figures.yaml): capture
+                // mode turned on or off, by the orb, C, or leaving it.
+                window.dispatchEvent?.(new CustomEvent("plexora:figure-builder-capture-mode",
+                    { detail: { armed: Boolean(armed) } }));
+            },
             // The lock is the selection: when the frame stops being on a
             // capture, the strip and the boxes stop saying it is.
             onUnpin: () => this.deselect(),
@@ -537,6 +543,9 @@ class FigureBuilderSidebarController {
         capture.stored = true;
         if (preview) await this.bin.putPreview(capture.id, preview.blob, preview);
         this.setStatus("Kept in captures");
+        // For Guided Tutorials: a capture is in the bin (saved, not just taken).
+        window.dispatchEvent?.(new CustomEvent("plexora:figure-builder-captured",
+            { detail: { capture_id: capture.id, datasource: this.datasource } }));
         return true;
     }
 

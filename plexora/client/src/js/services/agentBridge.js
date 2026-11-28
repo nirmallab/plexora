@@ -2503,6 +2503,21 @@ window.PlexoraAgentBridge = (function () {
             return Object.assign({ handled_by: answer.by }, answer.result || {});
         },
 
+        /** Open a guided tutorial here (services/tutorials.js), on one step
+         *  when asked: what Plexora AI does with a how-do-I question. A card,
+         *  nothing of the project changes, so no lease. */
+        async start_tutorial(args) {
+            const tutorials = window.PlexoraTutorials;
+            if (!tutorials || typeof tutorials.start !== "function") {
+                throw unsupported("this tab has no guided tutorials");
+            }
+            const started = await tutorials.start(String(args.tutorial || ""),
+                                                  args.step ? { at: String(args.step) } : {});
+            if (!started) throw new Error(`the tutorial ${args.tutorial} could not be opened`);
+            const session = tutorials.session();
+            return { started: true, tutorial: args.tutorial, step: session ? session.step : null };
+        },
+
         async open_tool(args) {
             const tools = loader();
             const name = toolName(args);

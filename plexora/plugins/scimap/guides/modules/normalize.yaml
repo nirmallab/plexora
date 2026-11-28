@@ -1,0 +1,60 @@
+id: normalize
+tool: normalize
+title: Normalize the counts
+summary: Scale each {unit} to the same total count and log it, so {units} compare with each other.
+done_when: {cell: {tool: normalize, is: result}}
+steps:
+  - id: add
+    title: Are counts comparable between {units}?
+    target: {anchor: tool, tool: normalize}
+    text:
+      why: >-
+        A {unit} with twice the captured transcripts shows about twice the counts for every
+        {feature}, for reasons that have nothing to do with the tissue. Scaling each {unit} to the
+        same total, then taking the log, removes most of that before anything compares {units}.
+      how: Press **Normalize** in the tool list to add the step.
+    complete: {when: {cell: {tool: normalize, is: present}}, on: click}
+    bind: {cell: {tool: normalize, pick: new}}
+    advance: auto
+    docs:
+      - {label: "pp.normalizeTotal reference", url: "https://pro.scimap.xyz/api/pp/normalizeTotal/"}
+  - id: target
+    title: The total each {unit} is scaled to
+    target: {anchor: cell.field, cell: "@add", field: target}
+    text:
+      how: >-
+        Leave **Counts per {unit}** at the value the form opens with: the total SCIMAP Pro's
+        standard workflow sets for this data when it sets one, otherwise 10,000, which makes the
+        values counts per ten thousand.
+      more: >-
+        The raw counts are left as they are. The scaled counts go into a layer named
+        `normalized`, and the logged result into a layer named `log`.
+    advance: manual
+  - id: run
+    title: Normalize
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: >-
+        The layer `log` exists. Clustering, Find markers, UMAP and the other expression steps read
+        it from here on.
+      outdated: >-
+        The data changed since this ran. Run it again, then the steps that read the `log` layer.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: histograms
+    title: The distributions after normalizing
+    target: {anchor: cell.figure, cell: "@add", panel: histograms}
+    text:
+      look: >-
+        Each histogram is one {feature} over all {units}, normalized and logged. Many {units} at
+        zero is normal for sparse counts; what matters is that expressed {features} show a spread
+        above zero.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: >-
+        PCA & neighbours is next: it builds the graph that Clustering and UMAP read.
+    advance: manual

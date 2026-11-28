@@ -51,3 +51,8 @@ WEBSITE_URL = "https://viewer.plexoraapp.com/"
 #: "desktop-only" when it is paused. The desktop app shows "Open on the
 #: Website" only while it says "on".
 WEBSITE_FLAGS_URL = "https://assets.plexoraapp.com/flags.json"
+
+#: Sample projects (plexora/samples.py): `.plexora` files on the same public
+#: bucket as the website's Python, read by the desktop app and the website
+#: alike. Always ends in a slash.
+SAMPLES_URL = "https://assets.plexoraapp.com/samples/"

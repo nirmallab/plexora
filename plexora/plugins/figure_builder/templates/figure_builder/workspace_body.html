@@ -31,7 +31,7 @@
         {# The library is where this goes by default. It is retargeted at the
            VIEWER, in JavaScript, when the note left by figureSidebarController
            says that is where the user came from. #}
-        <a class="fb-back" id="fb_back" href="{{ data.figure_builder_url }}/figures"
+        <a class="fb-back" id="fb_back" data-guide="figure_builder.back" href="{{ data.figure_builder_url }}/figures"
            title="Back to figures" aria-label="Back to figures">
             <span class="fb-ic-slot" data-ic="chevL"></span>
         </a>
@@ -83,7 +83,8 @@
             <span class="fb-preview-word">Preview</span>
             <kbd class="fb-preview-only fb-preview-key">Esc</kbd>
         </button>
-        <button type="button" id="fb_export_open" class="fb-button fb-button-primary">
+        <button type="button" id="fb_export_open" class="fb-button fb-button-primary"
+                data-guide="figure_builder.export">
             <span class="fb-ic-slot" data-ic="exp"></span> Export
         </button>
     </header>
@@ -110,7 +111,7 @@
                 aria-haspopup="true" aria-expanded="false">
             <span class="fb-ic-slot" data-ic="plus"></span> Add
         </button>
-        <button type="button" id="fb_menu_layouts" class="fb-button fb-button-quiet"
+        <button type="button" id="fb_menu_layouts" class="fb-button fb-button-quiet" data-guide="figure_builder.layouts"
                 aria-haspopup="true" aria-expanded="false">
             <span class="fb-ic-slot" data-ic="grid"></span> Layouts
         </button>
@@ -209,10 +210,10 @@
        the width back. Below 1100px they stop being columns and float over the
        canvas instead, one at a time (see `.fb-body` in the stylesheet). #}
     <div class="fb-body" id="fb_body">
-        <aside class="fb-left" id="fb_left" aria-label="Document">
+        <aside class="fb-left" id="fb_left" aria-label="Document" data-guide="figure_builder.left">
             <div class="fb-tabs" role="tablist" aria-label="Sidebar">
                 {# Assets first, and open by default: it is where a figure starts. #}
-                <button type="button" class="fb-tab is-active" role="tab" id="fb_tab_assets"
+                <button type="button" class="fb-tab is-active" role="tab" id="fb_tab_assets" data-guide="figure_builder.assets"
                         data-tab="assets" aria-selected="true" aria-controls="fb_tray_panel">
                     <span class="fb-ic-slot" data-ic="image"></span> Assets
                     <span class="fb-tab-count" id="fb_tray_badge"></span>
@@ -434,7 +435,7 @@
            the arrangement of several); the four object panels below it are the
            detailed settings of whatever kind is selected, and each shows itself
            only when that kind is. #}
-        <aside class="fb-right" id="fb_right" aria-label="Properties">
+        <aside class="fb-right" id="fb_right" aria-label="Properties" data-guide="figure_builder.inspector">
             {# What is selected, in two lines, and (for the page) which page
                and its menu on the right. #}
             <header class="fb-inspector-head">

@@ -1,0 +1,34 @@
+# A workflow: quality control first, then gating -- the order a study uses them, joined by the reason.
+id: core.workflow-qc-then-gate
+title: Check quality, then gate
+summary: Mark the areas that should not be measured, then gate the cells that are left.
+level: advanced
+version: 2
+minutes: 10
+icon: list-check
+order: 10
+page: viewer
+requires: {data: {table: true}}
+questions:
+  - In what order should I do QC and gating?
+  - How do I keep artefacts out of my gates?
+  - How do I identify poorly segmented cells?
+related: [core.workflow-image-to-figure, cell_explorer.explore]
+stages:
+  - id: why
+    title: Why this order
+    steps:
+      - id: order
+        target: {anchor: viewer.canvas}
+        text: A fold or out-of-focus patch is bright in every channel, so its cells would gate as positive for everything. Mark those areas first, then gate.
+  - {id: qc-checks, include: "qc.quality-control#checks"}
+  - {id: qc-regions, include: "qc.quality-control#regions"}
+  - id: between
+    title: Then gate
+    steps:
+      - id: handoff
+        target: {anchor: viewer.canvas}
+        text: Cells in marked areas are flagged, not deleted. Thresholding leaves them out of its distributions and suggestions.
+  - {id: gate-pick, include: "gating.thresholding#marker"}
+  - {id: gate-read, include: "gating.thresholding#read"}
+  - {id: gate-set, include: "gating.thresholding#gate"}

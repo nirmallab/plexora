@@ -1,0 +1,44 @@
+id: welcome
+title: How this guide works
+summary: What the guide does, and how to hide it, come back to it or leave it.
+steps:
+  - id: intro
+    title: A guide through your own analysis
+    target: {anchor: header.guide}
+    text:
+      why: >-
+        This guide walks you through an analysis of the data in this notebook: why each step
+        exists, which settings matter, what to look for in the result, and what it sets up next.
+      how: |-
+        Every step you add is an ordinary notebook step: it keeps its settings, can be run again, and is exported with the notebook. The guide only points at it.
+
+        You can leave the order at any time. Steps already in the notebook are recognized, and the guide starts at the first one not done.
+      next: >-
+        Next opens the following step; while a step is not done yet it reads Skip.
+    variants:
+      - when: {images: {min: 2}}
+        text:
+          why: >-
+            This guide walks you through an analysis of the data in this notebook, {n_cells}
+            {units} with {n_features} {features} in {n_images} {sample}s: why each step exists,
+            which settings matter, what to look for in the result, and what it sets up next.
+      - when: {images: {max: 1}}
+        text:
+          why: >-
+            This guide walks you through an analysis of the data in this notebook, {n_cells}
+            {units} with {n_features} {features} in one {sample}: why each step exists, which
+            settings matter, what to look for in the result, and what it sets up next.
+    advance: manual
+  - id: controls
+    title: Hide it, come back, or leave
+    target: {anchor: header.guide}
+    text:
+      how: |-
+        - **Hide** folds the guide away; it waits at the foot of the tool list and opens again on the same step.
+        - **Show me** brings the step's control back into view after you have scrolled away.
+        - The menu on the guide card has **Exit guide**, **Restart guide**, **Browse guides** and **Show automatically**.
+        - This button opens the outline: every stage, which are done, which are out of date, and the other guides.
+      more: >-
+        Progress is kept with this notebook, so another notebook on the same data has its own.
+        The guide never runs a step by itself; nothing runs until you press Run.
+    advance: manual

@@ -1,0 +1,13 @@
+id: compare-groups
+title: Compare groups of samples
+summary: >-
+  Whether the make-up of the tissue differs between conditions, with each sample counted once and
+  at least 3 samples in every group.
+version: 1
+applies: {mode: [imaging, st-cell, st-spot, st-bin]}
+when: {images: {min: 2}}
+docs:
+  - {label: "tl.compareGroups reference", url: "https://pro.scimap.xyz/api/tl/compareGroups/"}
+stages:
+  - {id: composition, title: The composition of each sample, module: composition, optional: true}
+  - {id: compare, title: Compare the groups, module: compare}

@@ -67,6 +67,9 @@ window.ScimapWorkspace = (function () {
 
         set view(value) {
             this._view = value;
+            // Every server answer passes here (apply does not see them all),
+            // so the guide reads its state from this one place.
+            if (value && window.ScimapGuide) window.ScimapGuide.view(this, value);
             if (!value || !value.catalog || !this.allTools) return;
             this.catalog = value.catalog;
             this.tools = Object.assign({}, this.allTools);
@@ -127,6 +130,7 @@ window.ScimapWorkspace = (function () {
             this.setupOpen = this.wantsSetup();
             this.renderShell();
             this.restoreReturn();
+            if (window.ScimapGuide) window.ScimapGuide.attach(this);
             this.schedulePoll();
             this.watchRecords();
             API.warm().catch(() => null);
@@ -152,6 +156,7 @@ window.ScimapWorkspace = (function () {
 
         destroy() {
             this.destroyed = true;
+            if (window.ScimapGuide) window.ScimapGuide.detach(this);
             this.flush();
             clearTimeout(this.pollTimer);
             clearTimeout(this.recordsTimer);
@@ -211,6 +216,8 @@ window.ScimapWorkspace = (function () {
             // The notebook leads the actions; a dataset is made from the File
             // menu or managed from its chip.
             if (o.notebook && this.view) {
+                const guide = window.ScimapGuide ? window.ScimapGuide.headerButton(this) : null;
+                if (guide) parts.push(guide);
                 parts.push(h("button.sm-chip-btn", { type: "button", "aria-haspopup": "menu",
                     onclick: (e) => this.notebookMenu(e.currentTarget) },
                 icon("book"), h("span.sm-chip-name", null, this.view.notebook.title), icon("chevD", "sm")));
@@ -591,7 +598,7 @@ window.ScimapWorkspace = (function () {
                     if (ci) side.append(h("span.sm-rail-rule"));
                     cat.tools.forEach((t) => {
                         const a = avail[t.id] || {};
-                        side.append(h("button.sm-rail-btn", { type: "button", "aria-label": t.name,
+                        side.append(h("button.sm-rail-btn", { type: "button", "aria-label": t.name, "data-guide": "tool:" + t.id,
                             title: t.name + (a.reason ? " — " + a.reason : ""), "aria-disabled": String(!a.enabled),
                             onclick: () => this.pickTool(t.id) }, icon(t.icon)));
                     });
@@ -642,7 +649,7 @@ window.ScimapWorkspace = (function () {
                         tail.push(h("span.sm-tool-link", null, "Add it"));
                     }
                     list.append(h("button.sm-tool" + (t.id === "prepare" && a.start ? ".is-start" : ""), {
-                        type: "button", "aria-disabled": String(!a.enabled), title: t.summary,
+                        type: "button", "aria-disabled": String(!a.enabled), title: t.summary, "data-guide": "tool:" + t.id,
                         onclick: () => this.pickTool(t.id),
                     }, icon(t.icon),
                     h("span.sm-tool-text", null, h("span.sm-tool-name", null, t.name),
@@ -795,7 +802,7 @@ window.ScimapWorkspace = (function () {
                 return;
             }
             const a = this.view.availability;
-            const card = (id, iconName, title, text) => h("button", { type: "button", disabled: !(a[id] && a[id].enabled) || null,
+            const card = (id, iconName, title, text) => h("button", { type: "button", disabled: !(a[id] && a[id].enabled) || null, "data-guide": "suggest:" + id,
                 title: a[id] && a[id].reason ? a[id].reason : null, onclick: () => this.addTool(id, {}) },
             h("strong", null, icon(iconName), title), h("span", null, text));
             const w = this.view.working;
@@ -806,6 +813,7 @@ window.ScimapWorkspace = (function () {
                     card("quality", "shield", "Check quality", "Flag cells whose position looks wrong before anything else."),
                     card("celltypes", "tag", "Name cell types", "From your gates and a few rules, such as CD3+ is a T cell."),
                     card("cluster", "cluster", "Cluster cells", "Group cells by marker expression, then name the groups.")),
+                window.ScimapGuide ? window.ScimapGuide.offerRow(this) : null,
                 w && w.exists ? h("div.sm-after", { style: { padding: 0 } }, icon("check", "sm"),
                     "Data is ready: " + n(w.n_cells) + " cells and " + (w.markers || []).length + " markers in " + w.file + ".") : null);
             if (this.emptyNode) this.emptyNode.replaceWith(empty);
@@ -1327,6 +1335,7 @@ window.ScimapWorkspace = (function () {
 
         go(href) {
             this.flush();
+            if (window.PlexoraGuide) window.PlexoraGuide.flush();
             if (window.PlexoraRouter && typeof window.PlexoraRouter.go === "function") window.PlexoraRouter.go(href);
             else window.location.href = href;
         }

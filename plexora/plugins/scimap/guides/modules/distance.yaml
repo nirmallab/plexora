@@ -1,0 +1,85 @@
+id: distance
+tool: distance
+title: How far apart the kinds are
+summary: The distance from each {unit} to the nearest {unit} of each other kind, summarized per {sample}.
+done_when: {cell: {tool: distance, is: result}}
+steps:
+  - id: add
+    title: How far apart are the types?
+    target: {anchor: tool, tool: distance}
+    text:
+      why: >-
+        For every {unit}, the step measures the distance to the nearest {unit} of each kind. It is a
+        first look at organization, before choosing a radius for anything else, and it needs no
+        radius itself.
+      how: Press **Spatial distance** in the tool list to add the step.
+      more: >-
+        Nothing is shuffled here, so there is no test against chance; Cell–cell interaction is the
+        step that has one.
+    complete: {when: {cell: {tool: distance, is: present}}, on: click}
+    bind: {cell: {tool: distance, pick: new}}
+    advance: auto
+    docs:
+      - {label: "sp.spatialDistance reference", url: "https://pro.scimap.xyz/api/sp/spatialDistance/"}
+  - id: settings
+    title: Labels and summary
+    target: {anchor: cell.field, cell: "@add", field: statistic}
+    text:
+      how: >-
+        **{Unit} labels** opens on the latest labels. **Summary** sets how each {sample}'s
+        distances become one number in the per-{sample} table stored with the result, the table a
+        comparison between conditions would use. Keep **Median**: nearest distances are skewed, and
+        a few isolated {units} pull the mean much further than the median. The matrix plot has its
+        own setting, **Average**.
+    advance: manual
+  - id: run
+    title: Measure the distances
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The distances are stored with the step.
+      outdated: The labels changed since this ran. Run it again to measure the current labels.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: matrix
+    title: Read the matrix
+    target: {anchor: cell.figure, cell: "@add", panel: matrix}
+    text:
+      look: |-
+        Rows are the kind measured from, columns the kind measured to. The matrix is not symmetric: the distance from each tumor cell to its nearest T cell is not the distance from each T cell to its nearest tumor cell.
+
+        Distances are in the units of the coordinates ({coord_unit}). **Scale** set to Log in the plot sidebar spreads out the short distances, where most of the differences are.
+      more: >-
+        A short distance can come from two kinds that touch, or from one kind being everywhere. A
+        very common kind is near everything; compare with Cell–cell interaction before reading
+        attraction into it.
+    variants:
+      - when: {images: {min: 2}}
+        text:
+          more: >-
+            With several {sample}s, **Average** set to Images takes a median per {sample} and then
+            the mean of those; Cells pools every {unit} and takes the mean, so the largest {sample}
+            decides most of it. **By image** shows one {sample} at a time.
+            A short distance can come from two kinds that touch, or from one kind being everywhere.
+      - when: {images: {max: 1}}
+        text:
+          more: >-
+            With one {sample} this describes that {sample}. A short distance can come from two kinds
+            that touch, or from one kind being everywhere; compare with Cell–cell interaction before
+            reading attraction into it.
+    advance: manual
+  - id: tissue
+    title: See one distance on the tissue
+    target: {anchor: cell.foot, cell: "@add"}
+    text:
+      how: >-
+        The **Tissue map** view colors each {unit} by its distance to one kind (**Distance to**).
+        **View in tissue** shows the result in the image viewer.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: >-
+        Cell–cell interaction asks which kinds are neighbors more or less often than chance.
+    advance: manual

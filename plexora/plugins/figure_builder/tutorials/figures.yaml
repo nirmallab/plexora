@@ -1,0 +1,96 @@
+# Figure Builder's walkthrough (offered on the tool's first open, and from Help > Guided Tutorials).
+# Targets: data-guide on the dock and the shutter (static/figureCaptureDock.js, figureCaptureTool.js) and in
+# templates/figure_builder/workspace_body.html; anchors, the canvas host and the figure_builder.placed fact
+# in static/figureTutorials.js. Events: plexora:figure-builder-capture-mode and -captured
+# (figureSidebarController.js), -image-edited (figureImagePanel.js), -exported (figureExportUi.js).
+id: figure_builder.figures
+title: Build a figure
+summary: Capture views, arrange them on a page, label them and export at print resolution.
+level: feature
+version: 2
+minutes: 5
+icon: images
+order: 50
+tool: figure_builder
+page: viewer
+listed_when: {plugin: figure_builder}
+requires: {project: true}
+questions:
+  - How do I make a figure?
+  - How do I capture a view for a figure?
+  - How do I add a scale bar?
+  - How do I label the channels in a figure?
+  - How do I export a figure as PDF or TIFF?
+  - How do I arrange panels in a grid?
+related: [core.layers-display, video_studio.videos]
+docs: [{label: Figure Builder, path: plugins/figure-builder}]
+stages:
+  - id: capture
+    title: Capture views
+    steps:
+      - id: dock
+        target: {guide: figure_builder.dock}
+        reveal: ["tool:figure_builder"]
+        prefer: left
+        text: Capture fields of the image here, then arrange them on the **Figure Canvas**. Captures are kept when you close the dock.
+      - id: arm
+        target: {guide: figure_builder.capture}
+        prefer: left
+        text: Press **C** to turn on capture mode.
+        complete: {event: "plexora:figure-builder-capture-mode", detail: {armed: true}}
+      - id: shoot
+        target: {guide: figure_builder.shutter}
+        prefer: left
+        writes: true
+        text: Drag a frame on the image, then press **S**. A capture keeps full-resolution pixels and the channels on screen, not a screenshot.
+        complete: {event: "plexora:figure-builder-captured"}
+      - id: bookmark
+        target: {anchor: bookmarks.button}
+        writes: true
+        text: Press **M** to bookmark this view; bookmarks can be placed on the canvas too. Press **Next** to skip.
+        complete: {event: "plexora:bookmarks-changed", detail: {reason: added}}
+      - id: canvas
+        target: {guide: figure_builder.canvas}
+        prefer: left
+        text: Tick the captures you want and press **Figure Canvas**. They arrive in the figure's **Assets**.
+        complete: {on: click}
+
+  - id: arrange
+    title: Arrange the figure
+    steps:
+      - id: place
+        host: figure_builder.workspace
+        target: {guide: figure_builder.left}
+        prefer: right
+        writes: true
+        text: Drag a view from **Assets** onto the page, which is shown at its printed size. The figure saves as you edit.
+        complete: {fact: figure_builder.placed}
+      - id: layouts
+        host: figure_builder.workspace
+        target: {guide: figure_builder.layouts}
+        text: Select several images and choose an arrangement from **Layouts**.
+        complete: {on: click}
+      - id: labels
+        host: figure_builder.workspace
+        target: {anchor: figure_builder.labels}
+        prefer: left
+        writes: true
+        text: With an image selected, choose **Channels** in **Channel labels** and press **+** to name each channel in its own colour.
+        complete: {event: "plexora:figure-builder-image-edited", detail: {act: add_label}}
+      - id: scalebar
+        host: figure_builder.workspace
+        target: {anchor: figure_builder.scalebar}
+        prefer: left
+        writes: true
+        text: Turn on **Scale bar** and set its length. It uses the image's pixel size, so check that value against the microscope.
+        complete: {event: "plexora:figure-builder-image-edited", detail: {act: scalebar_visible}}
+
+  - id: export
+    title: Export
+    steps:
+      - id: export
+        host: figure_builder.workspace
+        target: {guide: figure_builder.export}
+        prefer: below
+        text: Press **Export** and choose a format and resolution. Panels are redrawn from the source images, so keep the images where they are.
+        complete: {event: "plexora:figure-builder-exported"}

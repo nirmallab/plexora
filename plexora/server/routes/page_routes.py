@@ -229,6 +229,11 @@ def template_data(**values):
         # refuses a Pro action whatever the page believes. Read without any
         # network call, and for a Free user it is one missing-file stat.
         'license': _license_summary(),
+        # Guided Tutorials, as far as a page load needs: whether to offer one
+        # by itself and which were offered or turned off already, so the
+        # offer is decided without a request (services/tutorials.js). Read
+        # from the settings file, which every render already stats.
+        'tutorials': _tutorials_summary(),
     }
     # Who answers the page's requests, said only when it is not the server
     # that rendered it: on the website the same app runs in the page's own
@@ -237,6 +242,38 @@ def template_data(**values):
         data['backend'] = os.environ["PLEXORA_BACKEND"]
     data.update(values)
     return data
+
+
+def _tutorials_summary():
+    """`tutorials.page_summary`, never failing a page: a problem offers nothing."""
+    try:
+        from plexora.server import tutorials
+
+        summary = tutorials.page_summary(get_config_names(), app)
+        if summary.pop('unfixed', False):
+            # Whether this person used Plexora before tutorials existed is
+            # answered once, at the first page after the update -- before a new
+            # user's first import can make them look like an old one.
+            tutorials.remember_existing(summary['existing'])
+        summary['sample'] = _sample_summary()
+        return summary
+    except Exception:
+        return {'auto': False, 'offered': [], 'never': [], 'seen': [], 'active': None, 'hidden': False,
+                'existing': True, 'started': [], 'index': {'tools': {}, 'pages': {}}}
+
+
+def _sample_summary():
+    """The sample project a new user can open (plexora/samples.py) and the project it became if it is here
+    already; None without one."""
+    try:
+        from plexora import samples
+
+        # Which sample, and whether it is here: its size, address and checksum are asked for when it is
+        # opened (/samples/v1/status), so a rebuilt sample changes nothing a page is rendered with.
+        sid = next(iter(samples.SAMPLES))
+        return {'id': sid, 'project': samples.installed(sid)}
+    except Exception:
+        return None
 
 
 def _license_summary():

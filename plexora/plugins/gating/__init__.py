@@ -10,9 +10,11 @@ at install time so that reading the descriptor does not drag in
 scipy/sklearn/anndata/h5py.
 """
 
+from pathlib import Path
+
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261127_gate_sync2"
+VERSION = "20261128_int061"
 
 
 def _blueprint():
@@ -97,4 +99,6 @@ PLUGIN = Plugin(
     owns_cell_layer=True,
     # What an external agent may ask of this plugin -- see capabilities.py.
     capabilities_factory=_capabilities,
+    # Guided Tutorials: Thresholding, and the Single Cell Classifier.
+    tutorials=(str(Path(__file__).parent / "tutorials"),),
 )

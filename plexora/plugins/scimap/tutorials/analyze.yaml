@@ -1,0 +1,38 @@
+# A pointer to the Analyze notebook (Help > Guided Tutorials). The notebook is a page of its own with its
+# own guided analyses (../guides/, the Guide button in its header), so this only shows the way in.
+# Points at core's nav.file anchor; no anchors or events of its own.
+id: scimap.analyze
+title: Analyze cells across samples
+summary: Where the Analyze notebook is, and how to start its guided analyses.
+level: feature
+version: 2
+minutes: 1
+icon: chart-simple
+order: 60
+page: viewer
+listed_when: {plugin: scimap}
+requires: {data: {table: true}}
+questions:
+  - How do I analyze my cell table?
+  - How do I cluster cells?
+  - How do I compare groups of samples?
+  - Where is SCIMAP?
+  - How do I find cell neighbourhoods?
+related: [core.samples]
+stages:
+  - id: open
+    title: The Analyze notebook
+    steps:
+      - id: where
+        target: {anchor: nav.file}
+        reveal: ["menu:file"]
+        text: "**File > Analyze…** opens the notebook, where SCIMAP Pro analyses the cell table. **Tools > Analyze** ({mod}{shift}A) does the same."
+        variants:
+          - when: {backend: website}
+            text: "**File > Analyze…** leads to the notebook, which runs in the Plexora desktop app only."
+      - id: guide
+        title: Guided analyses
+        text: In the notebook, press **Guide** to be taken through one question step by step. Comparing groups needs several samples per group.
+        variants:
+          - when: {backend: website}
+            text: In the desktop app, press **Guide** in the notebook to be taken through one question step by step.

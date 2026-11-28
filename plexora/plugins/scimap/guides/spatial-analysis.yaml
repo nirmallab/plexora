@@ -1,0 +1,14 @@
+id: spatial-analysis
+title: Where the {units} are
+summary: >-
+  How far apart the kinds of {unit} are, which are neighbors more or less than chance, and which
+  mixtures recur.
+version: 1
+applies: {mode: [imaging, st-cell, st-spot, st-bin]}
+docs:
+  - {label: "SCIMAP tutorials", url: "https://scimap.xyz/tutorials/md/spatial_biology_scimap/"}
+stages:
+  - {id: distance, title: How far apart the kinds are, module: distance}
+  - {id: interaction, title: Who is next to whom, module: interaction}
+  - {id: neighborhoods, title: Recurring neighborhoods, module: neighborhoods}
+  - {id: tissue, title: Check results on the tissue, module: tissue, optional: true}

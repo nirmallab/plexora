@@ -1,0 +1,71 @@
+# Video Studio's walkthrough (offered on the tool's first open, and from Help > Guided Tutorials).
+# Targets: data-guide on the Quick Capture bar (static/videoStudioBar.js), the path editor's
+# + Add position (videoPathEditor.js) and the timeline (videoTimeline.js). Reveals video_studio.path and
+# video_studio.timeline, and the events plexora:video-studio-preset / -playing / -exported, are in
+# static/videoStudioSidebarController.js; -keyframe-added in videoPathEditor.js and videoTimeline.js.
+id: video_studio.videos
+title: Make a video
+summary: Make a video from a preset or your own camera path, and export it.
+level: feature
+version: 2
+minutes: 4
+icon: video
+order: 55
+tool: video_studio
+page: viewer
+listed_when: {entitlement: "plugin:video_studio"}
+requires: {project: true}
+questions:
+  - How do I make a video?
+  - How do I make a movie of a z-stack?
+  - How do I record a zoom into the tissue?
+  - How do I add keyframes?
+  - How do I export an MP4?
+related: [figure_builder.figures, core.depth-3d]
+stages:
+  - id: quick
+    title: Quick capture
+    steps:
+      - id: preset
+        target: {guide: video_studio.preset}
+        reveal: ["tool:video_studio"]
+        prefer: below
+        text: Choose a preset, such as a zoom, a pan or a sweep through planes. Presets that do not suit this image are greyed out.
+        complete: {event: "plexora:video-studio-preset"}
+      - id: settings
+        target: {guide: video_studio.settings}
+        prefer: below
+        text: Set the preset's length and pace. For a zoom or pan, move to where it should end and press **Set end view**.
+      - id: play
+        target: {guide: video_studio.play}
+        prefer: below
+        text: Press **Space** to preview the video in the viewer. **Esc** pauses, and again returns to your own view.
+        complete: {event: "plexora:video-studio-playing", detail: {playing: true}}
+
+  - id: refine
+    title: Keyframes and the timeline
+    steps:
+      - id: path
+        target: {guide: video_studio.add-position}
+        reveal: ["tool:video_studio", "video_studio.path"]
+        prefer: below
+        text: Move to a view and press **+ Add position** (**K**), then move and add again. The camera moves smoothly between positions.
+        complete: {event: "plexora:video-studio-keyframe-added"}
+      - id: timeline
+        target: {guide: video_studio.timeline}
+        reveal: ["tool:video_studio", "video_studio.timeline"]
+        prefer: above
+        text: Drag a keyframe to retime it, and press **Delete** to remove it. **T** opens and closes the timeline.
+
+  - id: export
+    title: Export
+    steps:
+      - id: export
+        target: {guide: video_studio.export}
+        prefer: below
+        writes: true
+        text: Press **Export…** (**E**) and choose the size, frame rate and format. The video is saved with the project.
+        variants:
+          - when: {backend: website}
+            text: Press **Export…** (**E**) and choose the size, frame rate and format. ProRes is written by the desktop app only.
+        complete: {event: "plexora:video-studio-exported"}

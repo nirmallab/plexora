@@ -218,6 +218,9 @@ class FigureCaptureDock {
 
         const root = document.createElement("div");
         root.className = "fb-dock";
+        // Guided Tutorials points at the dock and its controls by these names
+        // (../tutorials/figures.yaml).
+        root.setAttribute("data-guide", "figure_builder.dock");
         // Core's canvas popups (the dataset thumbnail grid) read this to keep
         // off the dock without core naming a plugin class.
         root.setAttribute("data-viewer-furniture", "");
@@ -235,7 +238,7 @@ class FigureCaptureDock {
         root.innerHTML = `
             <div class="fb-dock-head">
                 <div class="fb-dock-caption" data-role="caption"></div>
-                <button class="fb-orb" type="button" data-role="orb"
+                <button class="fb-orb" type="button" data-role="orb" data-guide="figure_builder.capture"
                         aria-pressed="false" title="Capture mode (C)">
                     <span class="fas fa-crop-simple" aria-hidden="true"></span>
                     <span class="fb-visually-hidden">Capture mode</span>
@@ -249,7 +252,7 @@ class FigureCaptureDock {
 
             <p class="fb-dock-error" data-role="error" hidden></p>
 
-            <section class="fb-strip" data-role="strip">
+            <section class="fb-strip" data-role="strip" data-guide="figure_builder.captures">
                 <button class="fb-strip-toggle" type="button" data-role="collapse"
                         aria-expanded="true">
                     <span class="fas fa-chevron-down fb-strip-chevron" aria-hidden="true"></span>
@@ -290,7 +293,8 @@ class FigureCaptureDock {
                             </button>
                         </div>
                         <span class="fb-strip-meta" data-role="meta"></span>
-                        <button class="fb-strip-go" type="button" data-role="canvas"></button>
+                        <button class="fb-strip-go" type="button" data-role="canvas"
+                                data-guide="figure_builder.canvas"></button>
                     </div>
                 </div>
             </section>
