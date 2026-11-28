@@ -276,10 +276,12 @@ def leave_out(notebook_id, document, made, say=None) -> dict | None:
                                         "layers": True}, derives=True)
     from plexora.plugins.scimap.server import working
 
-    kept = int(working.describe(target).get("n_cells") or 0)
+    info = working.describe(target, image_column=made.get("image_column"))
+    kept = int(info.get("n_cells") or 0)
     total = int(made.get("n_cells") or 0)
     return {"data": {"id": VALID_ID, "name": VALID_NAME, "kind": "subset", "system": True, "path": target,
                      "saved": False, "source": "main", "where": where, "n_cells": kept,
+                     "n_images": len(info["images"]) if isinstance(info.get("images"), list) else None,
                      "made_at": time.time()},
             "left_out": {"cells": max(0, total - kept), "column": FLAG_COLUMN, "policy": "leave_out",
                          "reason": "unmeasured or invalid values", "calls": ["pp.flagInvalid", "tl.subset"]}}

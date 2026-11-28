@@ -325,6 +325,8 @@ window.ScimapSubset = (function () {
             card.append(h("div.sm-sub-head", null,
                 h("div.sm-sub-big", null, h("strong", { "data-tooltip": n(p.kept) + " cells" }, n(p.kept)),
                     h("span", null, " of " + n(p.total) + " cells kept"), h("span.sm-sub-share", null, " · " + pctText(share))),
+                p.images_total ? h("div.sm-sub-imgs", null, icon("image", "xs"),
+                    h("span", null, n(p.images_kept) + " of " + plural(p.images_total, "image"))) : null,
                 h("div.sm-sub-sharebar", { role: "img", "aria-label": pctText(share) + " kept" }, h("span", { style: { width: (share * 100).toFixed(2) + "%" } }))));
             const steps = (p.steps || []).filter(Boolean);
             if (steps.length) card.append(section("Each condition", waterfall(steps, p.total)));
@@ -504,6 +506,9 @@ window.ScimapSubset = (function () {
         const source = (ctx.view.data || []).find((d) => d.id === sourceId) || {};
         const of = source.n_cells !== undefined && source.n_cells !== null ? source.n_cells : (sourceId === "main" ? ctx.work.n_cells : null);
         const kept = entry.n_cells;
+        const imagesOf = source.n_images !== undefined && source.n_images !== null ? source.n_images
+            : (sourceId === "main" ? (ctx.work.images || []).length : null);
+        const imagesKept = entry.n_images !== undefined && entry.n_images !== null ? entry.n_images : null;
         const later = ctx.nb.cells.slice(ctx.index(cell.id)).filter((c) => c.tool !== "prepare" && c.data_id !== made.id);
         const conditions = eff.conditions || [];
         const share = kept !== undefined && kept !== null && of ? kept / of : null;
@@ -516,6 +521,7 @@ window.ScimapSubset = (function () {
                     h("span", null, kept !== undefined && kept !== null ? fmt.node(kept, "cell") : null,
                         of ? " of " + fmt.count(of) + " in " + (source.name || "All cells") : "",
                         share !== null ? " · " + pctText(share) : "",
+                        imagesKept !== null ? " · " + (imagesOf ? fmt.count(imagesKept) + " of " + plural(imagesOf, "image") : plural(imagesKept, "image")) : "",
                         entry.saved ? " · saved" : " · in the notebook's folder until you save it")),
                 share !== null ? h("div.sm-sub-sharebar.is-small", { "aria-hidden": "true" }, h("span", { style: { width: (share * 100).toFixed(2) + "%" } })) : null),
             conditions.length ? h("div.sm-sub-chips.is-conds", null, conditions.map((t) => h("span.sm-sub-chip", null, t))) : null,

@@ -146,6 +146,33 @@ def test_the_crc_file_prepares_with_one_image_and_its_unmeasured_cells_left_out(
     count = _ok(client.post(f"/plugins/scimap/api/notebooks/{nb}/subset/count",
                             json={"where": {"area_px": {"min": 100}}}))
     assert count["count"] == preview["kept"]
+    assert preview["images_total"] == 1 and preview["images_kept"] == 1
+
+    # Measured cells says how many images it holds, for the top bar.
+    data = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}"))["view"]["data"]
+    assert next(d for d in data if d["id"] == "d_valid")["n_images"] == 1
+
+    # The coordinate picker draws a seeded sample of the pair's positions on the image.
+    drawn = _ok(client.post(f"/plugins/scimap/api/notebooks/{nb}/settings/points",
+                            json={"x_column": "X_centroid", "y_column": "Y_centroid"}))["points"]
+    assert drawn["image"] == VALUE and drawn["project"] == PROJECT
+    assert drawn["of"] == N and drawn["n"] == len(drawn["x"]) == len(drawn["y"]) <= N
+    if drawn["width"]:
+        assert drawn["on_image"] > 0.99
+    again = _ok(client.post(f"/plugins/scimap/api/notebooks/{nb}/settings/points",
+                            json={"x_column": "X_centroid", "y_column": "Y_centroid"}))["points"]
+    assert again["x"] == drawn["x"], "the sample is seeded"
+    refused = client.post(f"/plugins/scimap/api/notebooks/{nb}/settings/points",
+                          json={"x_column": "nope", "y_column": "Y_centroid"})
+    assert refused.status_code == 400 and refused.get_json()["error"] == "invalid_input"
+
+    # A step's intro, once read, is remembered with the notebook (not the browser).
+    seen = _ok(client.post(f"/plugins/scimap/api/notebooks/{nb}/intros", json={"stage": "quality"}))["seen"]
+    assert seen == ["quality"]
+    _ok(client.post(f"/plugins/scimap/api/notebooks/{nb}/intros", json={"stage": ["quality", "identity"]}))
+    view = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}"))["view"]
+    assert view["workflow"]["intros_seen"] == ["quality", "identity"]
+    assert client.post(f"/plugins/scimap/api/notebooks/{nb}/intros", json={}).status_code == 400
 
     # View data reads the structure.
     shape = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}/dataview/structure"))["structure"]

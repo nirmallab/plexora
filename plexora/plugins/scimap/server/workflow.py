@@ -228,6 +228,37 @@ def view(document, work, bits) -> dict:
     return out
 
 
+#: Which guided steps' intros were read: one person's interface state, kept
+#: in the notebook's `meta` table beside the document (no revision, never
+#: exported), so a reopen, a second tab or another browser agree.
+INTROS_KEY = "intros_seen"
+
+
+def intros_seen(notebook_id) -> list:
+    from plexora.plugins.scimap.server import store
+
+    try:
+        value = store.get_meta(notebook_id, INTROS_KEY, [])
+    except Exception:  # noqa: BLE001 -- shown again, never an error
+        return []
+    return [str(v) for v in value] if isinstance(value, list) else []
+
+
+def mark_intro_seen(notebook_id, stage) -> list:
+    """Remember that `stage`'s intro (or several, a list) was read; the list."""
+    from plexora.plugins.scimap.server import store
+
+    asked = stage if isinstance(stage, list) else [stage]
+    asked = [str(s) for s in asked if isinstance(s, str) and s and len(s) <= 80][:64]
+    if not asked:
+        raise RunError("invalid_input", "Name the step whose intro was read.")
+
+    def add(value):
+        listed = [str(v) for v in value] if isinstance(value, list) else []
+        return listed + [s for s in asked if s not in listed]
+    return store.update_meta(notebook_id, INTROS_KEY, add, [])
+
+
 def sync(document, work, bits) -> dict | None:
     """The stored changes the derived state calls for (a pointer that moved
     on, completion), or None. Applied by the caller in one write."""

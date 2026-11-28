@@ -602,12 +602,157 @@ window.ScimapSettings = (function () {
                     choose(base.obsm ? "obsm:" + base.obsm : base.x_column + "|" + base.y_column, Object.assign({}, base, { unit: v }));
                 } });
             const empty = !pairs.length && !obsm.length;
+            const shownSel = pending ? Object.assign({}, pending)
+                : { x_column: coords.x_column, y_column: coords.y_column, unit: coords.unit || "px" };
             return Kit().card({ title: "Cell positions", icon: "crosshair", className: "sm-set-card", attrs: { "data-card": "coords" },
                 desc: "The columns that hold each cell's x and y. Spatial steps and the image overlay read them." },
             h("div.sm-kit-card-body", null,
-                empty ? h("p.sm-set-empty", null, "No pair of number columns looks like positions.") : list,
+                h("div.sm-set-coords", null,
+                    empty ? h("p.sm-set-empty", null, "No pair of number columns looks like positions.") : list,
+                    empty ? null : pointsPanel(s, shownSel)),
                 h("div.sm-set-line", null, h("span.sm-set-line-k", null, "Unit"), unitSeg.node,
-                    h("span.sm-set-hint", null, "Ranges alone cannot tell micrometres from pixels: check the share on the image."))));
+                    h("span.sm-set-hint", null, "Check where the cells land."))));
+        }
+
+        // -- where a pair puts the cells, drawn over the image ---------------------------
+
+        /** The images a preview can be drawn on: each project's own image value. */
+        function previewImages(s) {
+            const projects = ((s.images || {}).projects) || {};
+            const entries = ((s.images || {}).entries) || [];
+            return Object.keys(projects).map((p) => {
+                const value = projects[p].primary;
+                if (!value) return null;
+                const e = entries.find((x) => x.value === value) || {};
+                return { value, project: p, label: e.display || p };
+            }).filter(Boolean);
+        }
+
+        function pointsKey(sel, image) {
+            return [sel.obsm ? "obsm:" + sel.obsm + ":" + (sel.axes || [0, 1]).join(",") : sel.x_column + "|" + sel.y_column,
+                sel.unit || "px", image || ""].join("~");
+        }
+
+        function pointsPanel(s, sel) {
+            const imgs = previewImages(s);
+            const P = state.points || (state.points = { cache: {}, image: null, seq: 0 });
+            if (!P.image || !imgs.some((i) => i.value === P.image)) P.image = imgs.length ? imgs[0].value : null;
+            const stage = h("div.sm-set-pts-stage", { role: "img", "aria-label": "Sampled cells drawn over the image" });
+            const caption = h("div.sm-set-pts-cap", { role: "status", "aria-live": "polite" });
+            const head = h("div.sm-set-pts-head", null, h("span.sm-set-pts-title", null, "Where they land"));
+            if (imgs.length > 1) {
+                const pick = Kit().select({ value: P.image, items: imgs.map((i) => ({ value: i.value, label: i.label })),
+                    title: "Image", noun: "images", label: "Image shown", icon: "image", onChange: (v) => { P.image = v; paint(); } });
+                pick.node.classList.add("is-compact");
+                head.append(pick.node);
+            }
+            const panel = h("div.sm-set-pts", null, head, stage, caption);
+            if (!imgs.length) {
+                stage.append(h("div.sm-set-pts-empty", null, icon("image", "sm"), h("span", null, "No matched image")));
+                return panel;
+            }
+            const key = pointsKey(sel, P.image);
+            const known = P.cache[key];
+            if (known) fill(stage, caption, known, imgs);
+            else {
+                stage.append(h("div.sm-set-pts-wait", null, h("span.sm-spin"), h("span", null, "Reading positions…")));
+                const seq = ++P.seq;
+                const body = Object.assign({ image: P.image }, sel);
+                window.ScimapApi.settingsPoints(ws.view.notebook.id, body).then((a) => {
+                    P.cache[key] = { ok: a.points };
+                }).catch((err) => {
+                    P.cache[key] = { error: err };
+                }).then(() => {
+                    if (state.closed || seq !== P.seq || !stage.isConnected) return;
+                    stage.innerHTML = "";
+                    fill(stage, caption, P.cache[key], imgs);
+                });
+            }
+            return panel;
+        }
+
+        function fill(stage, caption, entry, imgs) {
+            caption.innerHTML = "";
+            if (entry.error) {
+                stage.append(h("div.sm-set-pts-empty.is-error", null, icon("warning", "sm"), h("span", null, entry.error.message || "The positions could not be read.")));
+                return;
+            }
+            const p = entry.ok;
+            drawPoints(stage, p);
+            const parts = [];
+            if (p.on_image !== null && p.on_image !== undefined) {
+                parts.push(meter(p.on_image, "on the image"));
+                if (p.on_image < 0.999) parts.push(h("span.sm-set-pts-key", null, h("i", { "aria-hidden": "true" }), "off the image"));
+            }
+            else if (!p.width) parts.push(h("span.sm-muted", null, "Image size unknown"));
+            parts.push(h("span.sm-muted", null, C().fmt.count(p.n) + " cells shown"));
+            caption.append(...parts);
+            if (imgs.length > 1) stage.setAttribute("data-tooltip", p.display || p.project);
+        }
+
+        /** The image's thumbnail in its frame, the sampled cells over it; cells off the image in the warning colour. */
+        function drawPoints(stage, p) {
+            const css = getComputedStyle(stage);
+            const ink = css.getPropertyValue("--sm-primary").trim() || "#3b82f6";
+            const warn = css.getPropertyValue("--sm-warn-dot").trim() || "#d97706";
+            const xs = p.x || [], ys = p.y || [];
+            const W = p.width || null, H = p.height || null;
+            // The extent: the image's frame and every drawn cell, so cells off the image still show.
+            let x0 = W ? 0 : Infinity, x1 = W || -Infinity, y0 = H ? 0 : Infinity, y1 = H || -Infinity;
+            for (let i = 0; i < xs.length; i++) {
+                if (xs[i] === null || ys[i] === null) continue;
+                if (xs[i] < x0) x0 = xs[i]; if (xs[i] > x1) x1 = xs[i];
+                if (ys[i] < y0) y0 = ys[i]; if (ys[i] > y1) y1 = ys[i];
+            }
+            if (!isFinite(x0) || x1 <= x0 || y1 <= y0) {
+                stage.append(h("div.sm-set-pts-empty", null, icon("info", "sm"), h("span", null, "No positions")));
+                return;
+            }
+            const pad = 0.02 * Math.max(x1 - x0, y1 - y0);
+            x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
+            const maxW = 300, maxH = 240;
+            const scale = Math.min(maxW / (x1 - x0), maxH / (y1 - y0));
+            const cw = Math.max(40, Math.round((x1 - x0) * scale)), ch = Math.max(40, Math.round((y1 - y0) * scale));
+            const dpr = window.devicePixelRatio || 1;
+            const canvas = h("canvas.sm-set-pts-canvas", { width: Math.round(cw * dpr), height: Math.round(ch * dpr) });
+            canvas.style.width = cw + "px";
+            canvas.style.height = ch + "px";
+            stage.append(canvas);
+            const g = canvas.getContext("2d");
+            if (!g) return;
+            g.scale(dpr, dpr);
+            const tx = (v) => (v - x0) * scale, ty = (v) => (v - y0) * scale;
+            const dots = () => {
+                const r = Math.max(0.8, Math.min(1.6, 900 / Math.sqrt(Math.max(1, xs.length)) / 20));
+                g.globalAlpha = 0.75;
+                for (let i = 0; i < xs.length; i++) {
+                    if (xs[i] === null || ys[i] === null) continue;
+                    const off = W && H && (xs[i] < 0 || xs[i] > W || ys[i] < 0 || ys[i] > H);
+                    g.fillStyle = off ? warn : ink;
+                    g.fillRect(tx(xs[i]) - r / 2, ty(ys[i]) - r / 2, r, r);
+                }
+                g.globalAlpha = 1;
+            };
+            const frame = () => {
+                if (!W || !H) return;
+                g.strokeStyle = css.getPropertyValue("--border-strong").trim() || "rgba(127,127,127,0.7)";
+                g.lineWidth = 1;
+                g.strokeRect(tx(0) + 0.5, ty(0) + 0.5, W * scale - 1, H * scale - 1);
+            };
+            if (W && H && p.project) {
+                const img = new Image();
+                img.onload = () => {
+                    if (!canvas.isConnected) return;
+                    g.clearRect(0, 0, cw, ch);
+                    g.drawImage(img, tx(0), ty(0), W * scale, H * scale);
+                    frame();
+                    dots();
+                };
+                img.onerror = () => { /* drawn without the picture */ };
+                img.src = "/project_thumbnail/" + encodeURIComponent(p.project);
+            }
+            frame();
+            dots();
         }
 
         function pairFacts(p) {

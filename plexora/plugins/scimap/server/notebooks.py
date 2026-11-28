@@ -278,6 +278,7 @@ def _workflow_into(out, notebook_id, document, work):
             document = {**document, "workflow": {**document["workflow"], **change}}
             out["notebook"]["workflow"] = document["workflow"]
         out["workflow"] = workflow.view(document, work, bits)
+        out["workflow"]["intros_seen"] = workflow.intros_seen(notebook_id)
     except Exception:  # noqa: BLE001 -- the workflow never stops the notebook from opening
         import logging
 
@@ -305,10 +306,20 @@ def _data_view(document) -> list:
     import os
 
     out = []
+    column = (document.get("working") or {}).get("image_column")
     for entry in data_list(document):
         path = entry.get("path")
-        out.append({**entry, "exists": bool(path) and os.path.exists(path),
-                    "missing": bool(path) and not os.path.exists(path)})
+        exists = bool(path) and os.path.exists(path)
+        shown = {**entry, "exists": exists, "missing": bool(path) and not exists}
+        if exists and entry.get("kind") != "main" and shown.get("n_images") is None:
+            # A data object from before images were counted: read once,
+            # cached on the file's modification time.
+            try:
+                images = working.describe(path, image_column=column).get("images")
+                shown["n_images"] = len(images) if isinstance(images, list) else None
+            except Exception:  # noqa: BLE001 -- shown without the count
+                pass
+        out.append(shown)
     return out
 
 
@@ -1208,12 +1219,14 @@ def _register_subset(document, cell, run, previous):
     made = (run.get("effective") or {}).get("data") or {}
     if not made.get("id"):
         return
-    info = working.describe(made["path"]) if made.get("path") else {}
+    column = (document.get("working") or {}).get("image_column")
+    info = working.describe(made["path"], image_column=column) if made.get("path") else {}
     entries = [d for d in document.get("data") or [] if isinstance(d, dict)]
     old = next((d for d in entries if d.get("id") == made["id"]), None)
     entry = {**(old or {}), "id": made["id"], "name": made.get("name") or "Subset", "kind": "subset",
              "path": made["path"], "saved": bool((old or {}).get("saved")), "source": made.get("source"),
              "where": made.get("where"), "cell_id": cell["id"], "n_cells": info.get("n_cells"),
+             "n_images": len(info["images"]) if isinstance(info.get("images"), list) else None,
              "made_at": run.get("finished_at")}
     document["data"] = [entry if d.get("id") == made["id"] else d for d in entries] if old else [*entries, entry]
     if old is None:

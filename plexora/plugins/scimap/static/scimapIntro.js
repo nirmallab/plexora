@@ -5,36 +5,59 @@
 // The words are the guide's own (each module's `intro:` block in
 // guides/modules/*.yaml, filled for the data on the server), so the notebook
 // and the coach card never disagree about what a step is for. Which intros
-// were seen is a convenience of this browser: kept in localStorage, and a
-// private window simply shows them again.
+// were read is kept with the notebook on the server (`view.workflow.
+// intros_seen`, `POST .../intros`), so a reopen, a second tab or another
+// browser does not show one again. Lists an earlier version kept in this
+// browser's localStorage are sent up once and then removed.
 window.ScimapIntro = (function () {
     "use strict";
     const { h, icon, button, iconButton } = window.ScimapDom;
 
-    function key(ws) {
+    function legacyKey(ws) {
         return "plexora.scimap.intro." + (ws && ws.notebookId ? ws.notebookId : "");
     }
 
-    function read(ws) {
+    /** Stages marked here and not yet in a view from the server. */
+    const pending = new Set();
+
+    function listed(ws) {
+        const wf = (ws && ws.view && ws.view.workflow) || {};
+        return Array.isArray(wf.intros_seen) ? wf.intros_seen : [];
+    }
+
+    function send(ws, stages) {
+        if (!ws || !ws.notebookId || !stages.length) return Promise.resolve(null);
+        return window.ScimapApi.introsSeen(ws.notebookId, stages).then((answer) => {
+            const wf = ws.view && ws.view.workflow;
+            if (wf && answer && Array.isArray(answer.seen)) wf.intros_seen = answer.seen;
+            return answer;
+        }).catch(() => null); // shown again next time; never an error
+    }
+
+    /** An earlier version's per-browser list, moved to the notebook once. */
+    function migrate(ws) {
+        let list = [];
         try {
-            const raw = window.localStorage.getItem(key(ws));
-            const list = raw ? JSON.parse(raw) : [];
-            return new Set(Array.isArray(list) ? list : []);
-        } catch (err) {
-            return new Set();
-        }
+            const raw = window.localStorage.getItem(legacyKey(ws));
+            list = raw ? JSON.parse(raw) : [];
+        } catch (err) { return; }
+        if (!Array.isArray(list) || !list.length) return;
+        list.forEach((s) => pending.add(ws.notebookId + ":" + s));
+        send(ws, list.filter((s) => typeof s === "string")).then((answer) => {
+            if (!answer) return;
+            try { window.localStorage.removeItem(legacyKey(ws)); } catch (err) { /* kept; sent again */ }
+        });
     }
 
     function seen(ws, stageId) {
-        return read(ws).has(stageId);
+        migrate(ws);
+        return listed(ws).includes(stageId) || pending.has((ws && ws.notebookId) + ":" + stageId);
     }
 
     function markSeen(ws, stageId) {
-        try {
-            const set = read(ws);
-            set.add(stageId);
-            window.localStorage.setItem(key(ws), JSON.stringify(Array.from(set)));
-        } catch (err) { /* a private window shows it again next time */ }
+        if (seen(ws, stageId)) return;
+        pending.add((ws && ws.notebookId) + ":" + stageId);
+        send(ws, [stageId]);
     }
 
     /** The intro's three parts, falling back to the stage's own summary. */

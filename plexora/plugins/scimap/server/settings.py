@@ -102,6 +102,108 @@ def _measure(document, work, pairs) -> None:
         table.close()
 
 
+#: The most cells one positions preview draws.
+POINTS = 4000
+
+
+def _pixel_size(work, project) -> float | None:
+    """Micrometres per pixel of `project`'s image, when known."""
+    pixel = (work or {}).get("pixel_size")
+    value = pixel.get(project) if isinstance(pixel, dict) else pixel
+    if isinstance(value, dict):
+        value = value.get("x") or value.get("value")
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+def points(document, work, *, x_column=None, y_column=None, obsm=None, axes=(0, 1), unit=None,
+           image=None, limit=POINTS) -> dict:
+    """Where a candidate pair puts the cells of one image, to draw over that
+    image's thumbnail: a seeded sample of positions in image pixels (µm are
+    divided by the image's pixel size), the image's size and its project.
+
+    `{image, project, width, height, unit, pixel_size, n, of, on_image,
+    x: [...], y: [...]}`; `x`/`y` are None where the position is missing.
+    Read through Scimap Pro's table reader; nothing is written.
+    """
+    import numpy as np
+    from scimappro._store import openTable
+
+    from plexora.plugins.scimap.server import images as _images
+
+    if not (work or {}).get("exists"):
+        raise RunError("precondition_missing", "Prepare the data first.")
+    shown = _images.image_scope(document, work)
+    if not shown:
+        raise RunError("image_unresolved", "No image of this data is matched to a project's image.")
+    target = next((s for s in shown if image in (s.get("name"), s.get("project"))), None) if image else shown[0]
+    if target is None:
+        raise RunError("invalid_input", f"{image} is not an image of this notebook.")
+    project = target["project"]
+    try:
+        from plexora.plugins.roi.server.repository import ROIRepository
+
+        width, height = ROIRepository(project).image_size()
+    except Exception:  # noqa: BLE001 -- drawn without the image's frame
+        width, height = None, None
+    numbers = {c["name"] for c in work.get("columns") or [] if c.get("kind") == "number"}
+    if obsm:
+        if obsm not in (work.get("obsm") or []):
+            raise RunError("invalid_input", f"The data has no obsm[{obsm!r}].")
+    else:
+        x_column = str(x_column or work.get("x_column") or "")
+        y_column = str(y_column or work.get("y_column") or "")
+        for name in (x_column, y_column):
+            if name not in numbers:
+                raise RunError("invalid_input", f"The data has no number column {name!r} for the positions.")
+    unit = unit or (_unit_of(str(obsm)) if obsm else (_unit_of(x_column) or _unit_of(y_column))) or "px"
+    per_pixel = _pixel_size(work, project)
+
+    table = openTable(str(work["path"]), path="", writable=False)
+    try:
+        column = work.get("image_column") or "imageid"
+        rows = None
+        if table.hasObs(column):
+            names = np.asarray(table.obsValues(column)).astype(str)
+            rows = np.flatnonzero(names == str(target["name"]))
+        if obsm:
+            a, b = (int(v) for v in list(axes or (0, 1))[:2])
+            block = np.asarray(table.obsm(obsm, rows=rows), dtype=float)
+            xs, ys = block[:, a], block[:, b]
+        else:
+            xs = np.asarray(table.obsValues(x_column, rows=rows), dtype=float)
+            ys = np.asarray(table.obsValues(y_column, rows=rows), dtype=float)
+    finally:
+        table.close()
+    if unit == "um":
+        if not per_pixel:
+            raise RunError("precondition_missing",
+                           "These positions are in µm and the image has no pixel size to place them with.")
+        xs, ys = xs / per_pixel, ys / per_pixel
+    finite = np.isfinite(xs) & np.isfinite(ys)
+    on_image = None
+    if width and height and finite.any():
+        inside = finite & (xs >= 0) & (xs <= width) & (ys >= 0) & (ys <= height)
+        on_image = float(inside.sum() / max(1, finite.sum()))
+    n = len(xs)
+    pick = np.arange(n)
+    if n > limit:
+        pick = np.sort(np.random.default_rng(0).choice(n, size=int(limit), replace=False))
+
+    def listed(values):
+        return [round(float(v), 1) if np.isfinite(v) else None for v in values[pick]]
+
+    return {"image": target["name"], "project": project, "display": target.get("display") or project,
+            "width": width, "height": height, "unit": unit, "pixel_size": per_pixel,
+            "n": int(len(pick)), "of": int(n), "on_image": on_image,
+            "range": ({"x": [float(xs[finite].min()), float(xs[finite].max())],
+                       "y": [float(ys[finite].min()), float(ys[finite].max())]} if finite.any() else None),
+            "x": listed(xs), "y": listed(ys)}
+
+
 def options(document, work) -> dict:
     """What the form offers: the current settings and the choices."""
     from plexora.plugins.scimap.server import images as _images

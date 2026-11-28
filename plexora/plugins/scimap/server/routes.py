@@ -709,6 +709,33 @@ def data_settings(notebook_id):
         return _ok(settings=settings.options(document, work))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/settings/points", methods=["POST"])
+@_guarded
+def data_settings_points(notebook_id):
+    """Where a candidate pair of position columns puts one image's cells."""
+    from plexora.plugins.scimap.server import settings
+
+    body = _body()
+    document = store.load(notebook_id)
+    work = notebooks.work_of(document)
+    with notebooks._reading(work["path"]) if work.get("exists") else _nothing():
+        return _ok(points=settings.points(
+            document, work, x_column=body.get("x_column"), y_column=body.get("y_column"),
+            obsm=body.get("obsm"), axes=body.get("axes") or (0, 1), unit=body.get("unit"),
+            image=body.get("image")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/intros", methods=["POST"])
+@_guarded
+def intros_seen(notebook_id):
+    """A guided step's intro was read: remembered with the notebook, so a
+    reopen, another tab or another browser does not show it again."""
+    from plexora.plugins.scimap.server import workflow
+
+    body = _body()
+    return _ok(seen=workflow.mark_intro_seen(notebook_id, body.get("stage")))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/settings/preview", methods=["POST"])
 @_guarded
 def data_settings_preview(notebook_id):

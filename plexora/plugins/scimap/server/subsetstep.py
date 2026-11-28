@@ -170,7 +170,12 @@ def preview(document, work, where, *, image=None, by=None, sample=20000) -> dict
                          verbose=False, progress=False) or {}
     total = int(found.get("total") or work.get("n_cells") or 0)
     kept = int(found.get("kept") if found.get("kept") is not None else total)
+    # Images that keep at least one cell, of the images the data holds.
+    per = [v for v in (found.get("per_image") or {}).get("values") or [] if isinstance(v, dict)]
+    images_total = len(per) if per else len(work.get("images") or [])
+    images_kept = sum(1 for v in per if (v.get("kept") or 0) > 0) if per else (images_total if kept else 0)
     return {**found, "kept": kept, "total": total, "share": (kept / total) if total else 0.0,
+            "images_kept": images_kept, "images_total": images_total,
             "where": where, "conditions": describe(where)}
 
 

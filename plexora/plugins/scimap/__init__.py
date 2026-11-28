@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261128_notebook_ui"
+VERSION = "20261128_notebook_points"
 
 
 def _blueprint():

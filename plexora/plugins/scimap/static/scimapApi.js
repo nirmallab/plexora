@@ -139,6 +139,8 @@ window.ScimapApi = (function () {
         rebuildObject: (id, dataId) => request("POST", nb(id) + "/objects/rebuild", { data_id: dataId }),
         // Guided or Custom analysis (server/workflow.py).
         workflow: (id, ops) => request("POST", nb(id) + "/workflow", { ops }),
+        settingsPoints: (id, body) => request("POST", nb(id) + "/settings/points", body || {}),
+        introsSeen: (id, stages) => request("POST", nb(id) + "/intros", { stage: stages }),
         skipEffects: (id, stage) => request("GET", nb(id) + "/workflow/skip-effects?stage=" + encodeURIComponent(stage)),
         // Edit data settings (server/settings.py).
         settings: (id) => request("GET", nb(id) + "/settings"),

@@ -8764,6 +8764,18 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 .sm-set-now { background: var(--sm-ok-fill); color: var(--sm-ok-ink); }
 .sm-set-option-facts { align-items: center; color: var(--text-secondary); display: flex; flex-wrap: wrap; font-size: 12px; gap: 6px 16px; }
 .sm-set-range { font-variant-numeric: tabular-nums; }
+.sm-set-coords { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) 316px; align-items: start; }
+@media (max-width: 760px) { .sm-set-coords { grid-template-columns: minmax(0, 1fr); } }
+.sm-set-pts { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+.sm-set-pts-head { align-items: center; display: flex; gap: 8px; justify-content: space-between; min-height: 24px; }
+.sm-set-pts-title { color: var(--text-secondary); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.sm-set-pts-stage { align-items: center; background: var(--surface-2); border-radius: 6px; display: flex; justify-content: center; min-height: 160px; overflow: hidden; }
+.sm-set-pts-canvas { display: block; }
+.sm-set-pts-wait, .sm-set-pts-empty { align-items: center; color: var(--text-secondary); display: flex; font-size: 12px; gap: 8px; padding: 16px; text-align: center; }
+.sm-set-pts-empty.is-error { color: var(--sm-warn-ink); }
+.sm-set-pts-cap { align-items: center; color: var(--text-secondary); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 12px; min-height: 18px; }
+.sm-set-pts-key { align-items: center; display: inline-flex; gap: 5px; }
+.sm-set-pts-key > i { background: var(--sm-warn-dot); border-radius: 50%; display: inline-block; height: 6px; width: 6px; }
 .sm-set-meter { align-items: center; display: inline-flex; font-variant-numeric: tabular-nums; gap: 7px; }
 .sm-set-meter-bar { background: var(--surface-2); border-radius: 3px; display: inline-block; height: 6px; overflow: hidden; width: 64px; }
 .sm-set-meter-bar > span { background: var(--sm-ok-dot); border-radius: 3px; display: block; height: 100%; }
@@ -8873,6 +8885,7 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 .sm-sub-big { color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
 .sm-sub-big strong { color: var(--sm-ink); font-size: 24px; font-weight: 650; letter-spacing: -0.01em; }
 .sm-sub-share { color: var(--sm-ink); font-weight: 600; }
+.sm-sub-imgs { display: flex; align-items: center; gap: 6px; margin-top: 2px; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
 .sm-sub-sharebar { background: var(--surface-2); border-radius: 4px; height: 8px; overflow: hidden; }
 .sm-sub-sharebar > span { background: var(--sm-ink); border-radius: 4px; display: block; height: 100%; transition: width 260ms var(--sm-ease); }
 .sm-sub-sharebar.is-small { height: 6px; margin-top: 2px; width: 100%; }
