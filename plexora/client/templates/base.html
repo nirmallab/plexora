@@ -8,7 +8,7 @@
     <link rel="apple-touch-icon" href="{{ data.base_url }}/client/src/img/apple-touch-icon.png">
     <!-- Styles -->
     <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/tokens.css?v=20261027_sidebar_radius">
-    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/main.css?v=20261128_lav2">
+    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/main.css?v=20261128_lav9">
     {# Here and not in a page block: the explorer opens from every page, and
        appRouter.adoptStyles turns page stylesheets off on navigation. #}
     <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/explorer.css?v=20261110_file_or_folder">
@@ -286,13 +286,13 @@
        deferred, and plugin scripts are not. #}
     <script src="{{ data.base_url }}/client/src/js/services/guideEngine.js?v=20261127_tutorials" defer></script>
     <script src="{{ data.base_url }}/client/src/js/services/guidePlacement.js?v=20261128_tour" defer></script>
-    <script src="{{ data.base_url }}/client/src/js/views/guideOverlay.js?v=20261128_lav4" defer></script>
-    <script src="{{ data.base_url }}/client/src/js/services/guide.js?v=20261128_lav5" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/guideOverlay.js?v=20261128_lav9" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/services/guide.js?v=20261128_lav9" defer></script>
     {# Guided Tutorials (PlexoraTutorials): the app's walkthroughs on the same
        engine -- the provider, the hosts, offers and entry points. Inert on
        load apart from deciding whether to offer one, from flaskVariables;
        the browser (views/tutorialBrowser.js) is loaded on first use. #}
-    <script src="{{ data.base_url }}/client/src/js/services/tutorials.js?v=20261128_lav8" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/services/tutorials.js?v=20261128_lav10" defer></script>
     {# The Pro-feature modal and badge (PlexoraPro). After confirmDialog,
        which it opens. Inert until a locked feature is asked for: no banner,
        no timer, no request at load. #}

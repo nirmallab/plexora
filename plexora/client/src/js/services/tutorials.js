@@ -315,6 +315,14 @@
     }
 
     const CORE_REVEALS = {
+        /** The selected channel's colour picker, open (a step about its colours, entered by Back). */
+        async swatch() {
+            // Open already when its button says so (the popover's is-open class comes a frame later).
+            const button = doc().querySelector("#channel_slot_list .channel-slot.is-selected .channel-color-swatch");
+            if (!button || button.getAttribute("aria-expanded") === "true") return;
+            button.click();
+            await wait(200);
+        },
         async tool(name) {
             const loader = global.PlexoraToolLoader;
             if (!loader || !name) return;
@@ -417,7 +425,7 @@
 
     function popups() {
         return Array.from(doc().querySelectorAll(".plx-menu, .dropdown-menu.show, .plx-toast-host, .plx-bookmark-tray, "
-            + ".marker-combobox-menu.is-open"))
+            + ".marker-combobox-menu.is-open, .color-swatch-popover.is-open"))
             .filter((node) => shown(node) && !(guide && guide.owns(node)));
     }
 
@@ -489,9 +497,30 @@
         return { left: r.left, top: r.top, width: r.width, height: r.height };
     }
 
+    /** A two-handle range's drags, for the hand to show (`gesture: range`): the low handle left (more of
+     *  the faint background shows), then the high handle left (the channel gets brighter). Read from the
+     *  range's fill, which runs from one handle to the other. */
+    function rangeDrags(node) {
+        const rail = node && node.querySelector ? node.querySelector(".plx-slider-rail") : null;
+        const fill = node && node.querySelector ? node.querySelector(".plx-slider-fill") : null;
+        if (!rail || !fill) return null;
+        const r = rail.getBoundingClientRect();
+        const f = fill.getBoundingClientRect();
+        if (!r.width) return null;
+        const y = r.top + r.height / 2;
+        const reach = Math.max(28, r.width * 0.22);
+        const low = f.left;
+        const high = f.right;
+        return [
+            { from: { x: low, y }, to: { x: Math.max(r.left + 2, low - reach), y }, label: "More background" },
+            { from: { x: high, y }, to: { x: Math.max(low + 18, high - reach), y }, label: "Brighter" },
+        ];
+    }
+
     function viewerHost() {
         const host = baseHost(onViewer);
         return baseHost(onViewer, {
+            gesture: (kind, node) => (kind === "range" ? rangeDrags(node) : null),
             // The tissue image is never dimmed: its colours are the data.
             keep: () => {
                 const image = doc().getElementById("openseadragon_wrapper");
@@ -569,6 +598,7 @@
         "channels.eye": "#channel_slot_list .channel-slot.is-selected .channel-slot-eye",
         "channels.name": "#channel_slot_list .channel-slot.is-selected .marker-combobox",
         "channels.color": "#channel_slot_list .channel-slot.is-selected .color-swatch-mount",
+        "channels.green": '.color-swatch-popover.is-open .color-swatch-option[title="Green"]',
         "channels.auto": "#channel_slot_list .channel-slot.is-selected .channel-slot-auto",
         "channels.contrast": "#viewer_sidebar .channel-contrast",
         "channels.slider": "#viewer_sidebar .channel-contrast .channel-contrast-range",

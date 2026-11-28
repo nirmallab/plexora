@@ -793,6 +793,17 @@
             ov.pointAt(null);
             return;
         }
+        // A control used by dragging (a two-handle range) is shown being dragged, at once: a tap
+        // would teach the wrong movement.
+        const gesture = step.target && step.target.gesture;
+        if (gesture && typeof ov.dragAt === "function") {
+            const adapter = activeHost(step.host);
+            const paths = call(adapter && adapter.gesture, gesture, resolveTarget(step, adapter), rect);
+            if (paths && paths.length) {
+                ov.dragAt(paths);
+                return;
+            }
+        }
         if (S.nudgeStep !== step.id) {
             S.nudgeStep = step.id;
             S.nudgeAt = clock.now() + NUDGE_MS;

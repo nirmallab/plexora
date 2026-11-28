@@ -118,7 +118,8 @@ me" row; Next always works.
 Core: `tool:<name>`, `sidebar`, `layer:<id>` (`__image__` for the image card), `menu:<file|tools|view|help>`,
 `histogram`, `minimap`, `bookmarks`, `sample` (the example folder -- image, cell mask, cell table,
 markers.csv -- downloaded and unpacked into `<data>/Example data/exemplar-001/`, where the home page's Browse
-opens during a tutorial), `browse` (the home page's file browser, if it is not open).
+opens during a tutorial), `browse` (the home page's file browser, if it is not open), `swatch` (the
+selected channel's colour picker, open).
 
 ## The example data
 

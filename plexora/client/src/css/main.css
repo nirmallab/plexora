@@ -18969,3 +18969,34 @@ html.plx-reduced-motion .plx-guide-card .plx-guide-dot {
     right: 16px;
     top: 58px;
 }
+
+/* The hand showing a drag (guideOverlay.js dragAt): no tap while it slides, and a label where it ends. */
+.plx-guide-pointer.is-dragging .plx-guide-pointer-hand {
+    animation: none;
+}
+
+.plx-guide-pointer.is-dragging .plx-guide-pointer-ripple {
+    display: none;
+}
+
+.plx-guide-drag-label {
+    background: var(--plx-tut-bg);
+    border: 1px solid var(--plx-tut-border);
+    border-radius: 999px;
+    box-shadow: 0 6px 16px -8px rgba(40, 35, 56, 0.5);
+    color: var(--plx-tut-brand);
+    font: 600 11.5px/1 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    left: 0;
+    opacity: 0;
+    padding: 5px 9px;
+    pointer-events: none;
+    position: fixed;
+    top: 0;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    z-index: calc(var(--plx-guide-z, 980) + 2);
+}
+
+.plx-guide-drag-label::before {
+    content: "\2190\00a0";
+}

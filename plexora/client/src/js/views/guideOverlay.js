@@ -507,9 +507,89 @@
             hideButton.title = exits ? "Exit tutorial" : "Hide";
         }
 
+        // -- the drag gesture: the hand shows a drag instead of a tap ------------------------
+
+        const dragLabels = [];
+        let dragAnims = [];
+        let dragKey = "";
+
+        function stopDrag() {
+            for (const a of dragAnims) quietCancel(a);
+            dragAnims = [];
+            dragKey = "";
+            pointer.classList.remove("is-dragging");
+            for (const l of dragLabels) l.hidden = true;
+        }
+
+        function quietCancel(animation) {
+            try { animation.cancel(); } catch (error) { /* already gone */ }
+        }
+
+        /** Show drags: `paths` is [{from: {x, y}, to: {x, y}, label}], played one after another in one
+         *  calm cycle (press, slide, let go), each with its label beside where it ends. Repeats until the
+         *  step is done (pointAt(null) or another call); the same paths again change nothing. */
+        function dragAt(paths) {
+            paths = (paths || []).filter((p) => p && p.from && p.to);
+            if (!paths.length || card.hidden || typeof pointer.animate !== "function") {
+                stopDrag();
+                pointer.hidden = true;
+                return;
+            }
+            const key = JSON.stringify(paths.map((p) => [Math.round(p.from.x), Math.round(p.from.y),
+                                                           Math.round(p.to.x), Math.round(p.to.y), p.label || ""]));
+            if (key === dragKey && !pointer.hidden) return;
+            stopDrag();
+            dragKey = key;
+            pointer.hidden = false;
+            pointer.classList.add("is-dragging");
+            pointer.style.transform = "";
+            const n = paths.length;
+            const span = 1 / n;
+            const frames = [];
+            const at = (p, scale) => `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) scale(${scale})`;
+            paths.forEach((p, i) => {
+                const o = i * span;
+                frames.push({ offset: o, transform: at(p.from, 1), opacity: 0 });
+                frames.push({ offset: o + span * 0.12, transform: at(p.from, 1), opacity: 1 });
+                frames.push({ offset: o + span * 0.24, transform: at(p.from, 0.9), opacity: 1 });
+                frames.push({ offset: o + span * 0.7, transform: at(p.to, 0.9), opacity: 1, easing: "ease-out" });
+                frames.push({ offset: o + span * 0.8, transform: at(p.to, 1), opacity: 1 });
+                frames.push({ offset: o + span * 0.96, transform: at(p.to, 1), opacity: 0 });
+            });
+            frames.push({ offset: 1, transform: at(paths[n - 1].to, 1), opacity: 0 });
+            for (const f of frames) f.easing = f.easing || "ease-in-out";
+            const duration = 2600 * n;
+            const once = reduced();
+            dragAnims.push(pointer.animate(frames, { duration, iterations: once ? 1 : Infinity, fill: "forwards" }));
+            paths.forEach((p, i) => {
+                let label = dragLabels[i];
+                if (!label) {
+                    label = el("div", "plx-guide-drag-label");
+                    label.setAttribute("aria-hidden", "true");
+                    layer.appendChild(label);
+                    dragLabels[i] = label;
+                }
+                label.textContent = p.label || "";
+                label.hidden = !p.label;
+                label.style.left = `${Math.round(p.to.x)}px`;
+                label.style.top = `${Math.round(p.to.y - 34)}px`;
+                const o = i * span;
+                dragAnims.push(label.animate([
+                    { offset: 0, opacity: 0 },
+                    { offset: Math.max(0, o + span * 0.3), opacity: 0 },
+                    { offset: o + span * 0.45, opacity: 1 },
+                    { offset: o + span * 0.92, opacity: 1 },
+                    { offset: Math.min(1, o + span * 0.99), opacity: 0 },
+                    { offset: 1, opacity: 0 },
+                ], { duration, iterations: once ? 1 : Infinity, fill: "forwards" }));
+            });
+            for (let i = paths.length; i < dragLabels.length; i += 1) dragLabels[i].hidden = true;
+        }
+
         /** The tap pointer at a control's rect, or away with null. `where`: "start" (near a name or a
          *  label; the default), "middle", or "space" (the empty part of a row, after its words). */
         function pointAt(rect, where) {
+            stopDrag();
             if (!rect || card.hidden) {
                 pointer.hidden = true;
                 return;
@@ -731,6 +811,7 @@
             leave();
             card.hidden = true;
             arrow.hidden = true;
+            stopDrag();
             pointer.hidden = true;
             placedFor = null;
             ringTo(null);
@@ -988,7 +1069,7 @@
         return {
             layer, card, ring, pill, live,
             mount, setZ, renderStep, renderTravel, renderIntro, setOffscreen, placeCard, cardSize,
-            ringTo, pointAt, setExits, setKeep, showPill, hidePill, hideCard, hideAll, standDown, announce, owns,
+            ringTo, pointAt, dragAt, setExits, setKeep, showPill, hidePill, hideCard, hideAll, standDown, announce, owns,
             pointerInside: () => pointerIn || Boolean(drag),
             menuOpen: () => !menu.hidden,
             cardVisible: () => !card.hidden,
