@@ -91,6 +91,8 @@ window.ScimapIcons = (function () {
         compare: '<path d="M12 3v18"/><rect x="3" y="9" width="6" height="11" rx=".8"/><rect x="15" y="5" width="6" height="15" rx=".8"/>',
         shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.3 7.5 9.5 4.3-1.2 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/>',
         forest: '<path d="M12 3v18"/><path d="M5 7h9M8 12h10M4 17h7"/><circle cx="9.5" cy="7" r="1.4"/><circle cx="13" cy="12" r="1.4"/><circle cx="7.5" cy="17" r="1.4"/>',
+        filter: '<path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/>',
+        save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4"/><rect x="8" y="13" width="8" height="5" rx=".6"/>',
     };
 
     function svg(name, extra) {

@@ -5778,7 +5778,12 @@ deliberately left out and what should be built next.
   operation id, so a multi-project gate apply is auditable per project.
   ROI's headless path is `plugins/roi/server/service.py`, through the same
   revision-checked `ROIRepository.apply` the panel's autosave uses;
-  `count_cells_in_roi` takes a `qc` mode and adds `n_qc_excluded`/
+  `service.digest`/`ROIRepository.digest` (sha1 of the stored bytes, "" with
+  none) and `service.inventory` (categories and features, no geometry) serve
+  pollers. Panel saves and GeoJSON imports broadcast `roi.saved` with the
+  revision, because a second tab and the Analyze notebook otherwise kept the
+  old regions; the writing tab skips its own echo (`RoiApi.written`,
+  `roiAgentBridge.js`). `count_cells_in_roi` takes a `qc` mode and adds `n_qc_excluded`/
   `n_cells_passing` and the `qc` block beside the region's count, never
   removing a cell from it. ROI's `adapters._assign_column` keys a file's obs
   by the raw id column under a table correction (the corrected ids would
@@ -9003,6 +9008,52 @@ spans projects and needs the width.
   plexora.plugins.scimap.server import guide; print(guide.validate_all())"`
   must print `[]`. Tests: `plexora/plugins/scimap/tests/
   test_guide_engine_server.py`, `test_guide_flow.py`.
+- **Regions from the viewer** (tool `regions`, `server/regionstep.py`
+  `setup`/`plan`/`current`): the ROI store is the one record of a region, so
+  the step never labels a cell itself -- its run is one
+  `hl.syncFromViewer(what="regions", regionOptions=...)` per project.
+  `server/regions.py` answers the page from the ROI store: `images_of`,
+  `digest` (store bytes hashed, cheap enough for the stamp poll),
+  `inventory`, `fingerprint`/`diff` (of only the categories a step uses, so
+  an edit elsewhere changes nothing), `frames` (working-file coordinates to
+  image pixels), `on_image` (an image's cells must land on it, `MIN_ON_IMAGE`,
+  or the labels would be wrong without looking wrong) and `existing`.
+  `/api/stamp` returns `regions` and `regions_pending` and calls
+  `notebooks.sync_regions`: a change is written into the step at once
+  (`regions_pending`), and once it holds still `SETTLE_SECONDS` with nothing
+  running the step reruns with `auto=True`, replacing its current version
+  rather than adding one; its readers go outdated, never rerun. And
+  `_regions_first` puts those calls in `before` for any step reading a
+  stale region column (`_columns_made`), so no run, page or agent, reads
+  old regions. Column role `regions` is offered after the labels and never
+  the default; `region_enrichment` (`sp.roiEnrichment`) and
+  `region_expression` (`sp.roiPseudobulkDE`) read it. Route `GET
+  /api/notebooks/<id>/regions/setup`; client `static/scimapRegions.js`.
+- **Data objects and Subset** (tool `subset`, `server/subsetstep.py`):
+  `tl.subset` runs with `adapter.execute(..., derives=True)` -- it writes a
+  new file and only reads the working file -- and its file becomes a data
+  object. `notebooks.data_list` (`main`, then `document["data"]`),
+  `data_object`, `data_id_of` (per-cell `data_id`; a step whose data was
+  removed refuses rather than moving silently to all cells), `work_for`,
+  `work_of(document, data_id)`; new steps start on `document["data_current"]`.
+  Ops `set_data` (the result goes outdated, not rerun) and `rename_data`;
+  `save_data` (through `io.writeH5ad`: a subset moves, `main` is copied),
+  `check_data` (a file found by name nearby is taken up silently; the rest
+  feed the page's missing-files modal), `locate_data`, `remove_data`,
+  `rebuild_data`, `subset_count`. Routes `/api/notebooks/<id>/objects/
+  check|save|locate|remove|rebuild`, `/subset/count`. `_followups` makes
+  Check quality's result offer "Leave flagged cells out" (a prefilled Subset).
+  Client: `static/scimapSubset.js`, a data chip and follow-ups row in
+  `scimapCells.js`, and `scimapWorkspace.js`'s Save data dialog in place of
+  the Export button. `install.NEEDS` `regions` and `subset` need SCIMAP Pro
+  0.1.31; guide modules `regions.yaml`, `subset.yaml`.
+- **The working file's record is `uns["plexora_analysis"]`**
+  (`working.RECORD_KEY`), because `uns["plexora"]` is the viewer's own -- the
+  ROI panel writes regions there as a mapping, and a string under that key
+  made it refuse to save. Older files are still read (`RECORD_KEYS`).
+- Tests: `plexora/plugins/scimap/tests/test_region_step.py`,
+  `test_data_objects.py`, `test_regions_flow.py` (needs SCIMAP Pro 0.1.31 on
+  `PYTHONPATH`), `plexora/plugins/roi/tests/test_roi_save_is_broadcast.py`.
 - Supersedes Scimap Pro's own `scimappro` entry point (`plugins.SUPERSEDED`).
   Packaging: entry point `scimap`, `MANIFEST.in` static/templates lines.
 

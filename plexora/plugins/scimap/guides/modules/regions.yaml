@@ -1,0 +1,38 @@
+id: regions
+tool: regions
+title: Regions from the viewer
+summary: Label each {unit} with the region it is in, from the regions drawn in the viewer.
+done_when: {column: {role: regions}}
+steps:
+  - id: add
+    title: Bring in the regions drawn on the tissue
+    target: {anchor: tool, tool: regions}
+    text:
+      why: >-
+        Regions drawn in the viewer, a tumour bed, a margin, a structure someone outlined, are
+        kept by the viewer. This step makes them columns, so every step can group, compare or
+        subset by them. Nothing is exported or imported by hand.
+      how: Press **Regions from the viewer** in the tool list to add the step.
+    complete: {when: {cell: {tool: regions, is: present}}, on: click}
+    bind: {cell: {tool: regions, pick: new}}
+    advance: auto
+    docs:
+      - {label: "hl.syncFromViewer reference", url: "https://pro.scimap.xyz/api/hl/syncFromViewer/"}
+      - {label: "hl.addExternalROI reference", url: "https://pro.scimap.xyz/api/hl/addExternalROI/"}
+  - id: run
+    title: Choose the regions and bring them in
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: >-
+        Tick the categories to use. Quality-control regions, when there are any, go in a column of
+        their own. Choose what a {unit} inside two regions is called, then press **Bring the
+        regions in**.
+      more: >-
+        A {unit} is in a region when its centre is. {Units} in no region are labelled Outside, and
+        those of a {sample} with no regions are labelled No regions, so an unannotated {sample} is
+        never counted as outside. When the regions are drawn, reshaped or deleted in the viewer
+        later, the columns follow by themselves once the notebook is idle, and the steps that read
+        them are marked outdated.
+      done: The regions are in the step's columns.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto

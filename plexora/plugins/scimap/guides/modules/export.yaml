@@ -18,7 +18,7 @@ steps:
     target: {anchor: inspector}
     text:
       how: |-
-        **Export** at the top of the page writes the whole notebook:
+        **Save data**, at the top of the page and at the foot of the sidebar, keeps the data (subsets included) among your files and writes the whole notebook:
 
         - **Jupyter notebook** (.ipynb) or **Python script** (.py): the same SCIMAP Pro calls with every setting and seed, to rerun elsewhere. Scripts read the cell table from a data folder beside them.
         - **Report** (.html): the plots' numbers, tables and settings to read.

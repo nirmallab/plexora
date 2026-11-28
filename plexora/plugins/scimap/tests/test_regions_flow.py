@@ -1,0 +1,174 @@
+"""Regions and Subset from start to finish, with the real Scimap Pro, over the
+routes the page uses.
+
+Regions are drawn through the ROI plugin's own route (as the panel saves
+them), brought in by Regions from the viewer, followed when one is deleted
+(the notebook notes it on the poll and reruns when idle), and used to make a
+subset that a step is switched onto. Skipped where the installed Scimap Pro
+has no regionOptions / tl.subset (0.1.31).
+"""
+
+from __future__ import annotations
+
+import json
+import time
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import plexora
+from plexora.server import plugins as plugin_registry
+from tests.helpers import ALL_CONFIRMED, csv_spec, image_spec, project, use_data_root
+
+sm = pytest.importorskip("scimappro")
+if not hasattr(sm.tl, "subset"):  # pragma: no cover - the installed release is older
+    pytest.skip("needs Scimap Pro 0.1.31 (tl.subset, regionOptions)", allow_module_level=True)
+
+MARKERS = ["CD3", "CD8", "PANCK"]
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    use_data_root(monkeypatch, tmp_path)
+    table = tmp_path / "tables" / "cells.csv"
+    table.parent.mkdir()
+    rng = np.random.default_rng(1)
+    n = 2000
+    frame = pd.DataFrame(rng.gamma(2.0, 30.0, (n, len(MARKERS))), columns=MARKERS)
+    frame.insert(0, "CellID", np.arange(1, n + 1))
+    frame["X_centroid"] = rng.uniform(0, 1000, n)
+    frame["Y_centroid"] = rng.uniform(0, 1000, n)
+    frame.to_csv(table, index=False)
+    spec = csv_spec(str(table), markers=MARKERS)
+    (tmp_path / "config.json").write_text(json.dumps({
+        "tonsil": project("tonsil", dataset=spec, image=image_spec(channels=("DNA", "CD3"), width=1000, height=1000),
+                          confirmed=ALL_CONFIRMED).to_entry(),
+    }), encoding="utf-8")
+    if plugin_registry.find(plexora.app, "scimap") is None:  # pragma: no cover
+        pytest.skip("scimap is not installed")
+    c = plexora.app.test_client()
+    c.frame = frame
+    return c
+
+
+def _ok(response):
+    body = response.get_json()
+    assert response.status_code == 200, body
+    assert body["success"], body
+    return body
+
+
+def _wait(client, nb, cell, timeout=300):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        view = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}"))["view"]
+        step = next(c for c in view["notebook"]["cells"] if c["id"] == cell)
+        if step["state"] not in ("queued", "running"):
+            return view, step
+        time.sleep(0.2)
+    raise AssertionError("step did not finish")
+
+
+def _add(client, nb, tool, params=None):
+    body = _ok(client.patch(f"/plugins/scimap/api/notebooks/{nb}",
+                            json={"ops": [{"op": "add_cell", "tool": tool, "params": params or {}}]}))
+    return body["created"][0]
+
+
+def _run(client, nb, cell):
+    _ok(client.post(f"/plugins/scimap/api/notebooks/{nb}/cells/{cell}/run", json={}))
+    view, step = _wait(client, nb, cell)
+    assert step["state"] == "done", (step.get("run") or {}).get("error")
+    return view, step
+
+
+def _roi(client, operations):
+    state = client.get("/plugins/roi/api/state?datasource=tonsil").get_json()
+    answer = client.post("/plugins/roi/api/operations", data=json.dumps({
+        "datasource": "tonsil", "base_revision": state["revision"], "operations": operations}),
+        content_type="application/json")
+    assert answer.status_code == 200, answer.get_json()
+
+
+def _square(fid, x0, y0, x1, y1, category, name=""):
+    return {"op": "roi.create", "feature": {
+        "id": fid, "category_id": category, "name": name,
+        "geometry": {"type": "Polygon", "coordinates": [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}}}
+
+
+def _values(client, nb, column):
+    summary = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}/column?name={column}"))["summary"]
+    return {g["id"]: g["count"] for g in summary["groups"]}
+
+
+def test_regions_follow_the_viewer_and_make_a_subset(client):
+    _roi(client, [
+        {"op": "category.create", "category": {"id": "tumor", "label": "Tumor", "color": "#ff0000"}},
+        {"op": "category.create", "category": {"id": "stroma", "label": "Stroma", "color": "#00aa00"}},
+        _square("roi_t1", 0, 0, 500, 1000, "tumor"),
+        _square("roi_s1", 400, 0, 1000, 1000, "stroma", name="Right"),
+    ])
+    made = _ok(client.post("/plugins/scimap/api/notebooks", json={"kind": "project", "ref": "tonsil"}))
+    nb = made["notebook_id"]
+    _run(client, nb, made["view"]["notebook"]["cells"][0]["id"])
+
+    setup = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}/regions/setup"))["setup"]
+    assert {c["label"] for c in setup["categories"]} == {"Tumor", "Stroma"}
+    assert setup["images"][0]["regions"] == 2 and not setup["images"][0]["problem"]
+
+    regions = _add(client, nb, "regions", {"categories": ["Tumor", "Stroma"]})
+    view, step = _run(client, nb, regions)
+    values = _values(client, nb, "ROI")
+    x = client.frame["X_centroid"]
+    assert values["Tumor"] == int((x < 400).sum())
+    assert values["Stroma"] == int((x > 500).sum())
+    assert values["Stroma_Tumor"] == int(((x > 400) & (x < 500)).sum()), "the overlap carries both names"
+    names = _values(client, nb, "ROI_name")
+    assert "Tumor 1" in names and "Right" in names, "an unnamed region is called by its category"
+    assert view["roles"]["ROI"] == "regions"
+
+    # A step that reads the regions, then the regions change in the viewer.
+    composition = _add(client, nb, "composition", {"source": "ROI"})
+    _run(client, nb, composition)
+    _roi(client, [{"op": "roi.delete", "id": "roi_s1"}])
+    stamp = _ok(client.get(f"/plugins/scimap/api/stamp?notebook={nb}"))
+    assert stamp["regions_pending"][regions]["text"] == "1 deleted"
+    time.sleep(3.2)
+    _ok(client.get(f"/plugins/scimap/api/stamp?notebook={nb}"))  # held still: reruns now
+    view, step = _wait(client, nb, regions)
+    assert step["state"] == "done" and not step.get("pending")
+    assert step["versions"] == 1, "following the viewer replaces the version"
+    assert set(_values(client, nb, "ROI")) == {"Tumor", "Outside"}
+    reader = next(c for c in view["notebook"]["cells"] if c["id"] == composition)
+    assert reader["state"] == "outdated" and reader["stale"]["reason"] == "The regions changed in the viewer."
+
+    # A subset of the tumour, and a step switched onto it.
+    count = _ok(client.post(f"/plugins/scimap/api/notebooks/{nb}/subset/count", json={"where": {"ROI": ["Tumor"]}}))
+    assert count["count"] == int((x < 500).sum()) and count["of"] == 2000
+    subset = _add(client, nb, "subset", {"where": {"ROI": ["Tumor"]}, "name": "Tumour"})
+    view, step = _run(client, nb, subset)
+    data = {d["id"]: d for d in view["data"]}
+    assert data[f"d_{subset}"]["n_cells"] == count["count"] and data[f"d_{subset}"]["saved"] is False
+    later = _add(client, nb, "composition", {"source": "ROI"})
+    view = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}"))["view"]
+    assert next(c for c in view["notebook"]["cells"] if c["id"] == later)["data_id"] == f"d_{subset}"
+
+    # Saved among the user's files, then moved: found or asked for on open.
+    folder = view["notebook"]["results_dir"]
+    saved = _ok(client.post(f"/plugins/scimap/api/notebooks/{nb}/objects/save",
+                            json={"items": [{"data_id": f"d_{subset}", "path": folder + "/tumour.h5ad"}]}))["view"]
+    entry = next(d for d in saved["data"] if d["id"] == f"d_{subset}")
+    assert entry["saved"] and entry["path"].endswith("tumour.h5ad") and entry["exists"]
+    import os
+    os.rename(entry["path"], entry["path"] + ".moved")
+    missing = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}/objects/check"))["missing"]
+    assert [m["id"] for m in missing] == [f"d_{subset}"] and missing[0]["rebuild"]
+    _ok(client.post(f"/plugins/scimap/api/notebooks/{nb}/objects/locate",
+                    json={"data_id": f"d_{subset}", "path": entry["path"] + ".moved"}))
+    assert _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}/objects/check"))["missing"] == []
+
+    # The script names each data object.
+    script = client.get(f"/plugins/scimap/api/notebooks/{nb}/export?format=py").get_data(as_text=True)
+    assert "adata_tumour = sm.tl.subset(adata, where={\"ROI\": [\"Tumor\"]}" in script
+    assert "sm.hl.syncFromViewer(adata" in script

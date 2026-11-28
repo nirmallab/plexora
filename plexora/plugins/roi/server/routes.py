@@ -75,6 +75,20 @@ def _mismatch_response(exc):
     ), 422
 
 
+def _broadcast(datasource, revision):
+    """Tell every other reader of these regions that they changed.
+
+    The panel's own saves used to say nothing, so a second viewer tab and the
+    Analyze notebook (which re-labels its cells when the regions change) went
+    on showing the old regions. The writing tab knows the revision it wrote
+    (RoiApi.written) and skips its own echo.
+    """
+    try:
+        api.notify_viewers(datasource, "roi", "roi.saved", {"revision": revision})
+    except Exception:  # noqa: BLE001 - a broadcast never fails the save
+        pass
+
+
 def _image_id_or_none(datasource):
     """This project's image id, swallowing the ambiguous case.
 
@@ -173,6 +187,7 @@ def post_operations():
     except ValueError as exc:
         return jsonify(success=False, error=str(exc)), 400
 
+    _broadcast(body.get('datasource'), revision)
     return jsonify(success=True, revision=revision)
 
 
@@ -240,6 +255,7 @@ def import_geojson():
     except ValueError as exc:
         return jsonify(success=False, error=str(exc)), 400
 
+    _broadcast(body.get('datasource'), revision)
     return jsonify(success=True, revision=revision, operation=operation, **report)
 
 

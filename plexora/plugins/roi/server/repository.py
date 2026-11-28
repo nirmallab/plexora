@@ -108,6 +108,19 @@ class ROIRepository:
             raise ValueError(f"stored ROI annotations could not be read: {exc}") from exc
         return schema.normalize_state(raw, width, height)
 
+    def digest(self):
+        """A cheap fingerprint of the stored document, without parsing it.
+
+        Changes whenever anything is written -- a region, a category, the
+        remembered destination -- and is "" for a project with no regions
+        stored. Readers that poll (the Analyze notebook's stamp) compare it
+        instead of loading and normalising the whole document every time.
+        """
+        import hashlib
+
+        blob = self._store.get_state()
+        return hashlib.sha1(blob).hexdigest() if blob else ""
+
     def status(self, state=None):
         """What the client needs before it draws anything.
 

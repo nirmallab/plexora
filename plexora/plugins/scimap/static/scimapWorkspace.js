@@ -134,6 +134,8 @@ window.ScimapWorkspace = (function () {
             this.schedulePoll();
             this.watchRecords();
             API.warm().catch(() => null);
+            // Data the notebook made or saved, whose file has moved since.
+            if (!this.setupOpen) this.checkMissingData();
         }
 
         // A notebook whose data was never prepared opens on the setup; one that
@@ -224,7 +226,7 @@ window.ScimapWorkspace = (function () {
                 parts.push(h("span.sm-vrule"));
             }
             if (o.actions && context && !this.setupOpen) {
-                parts.push(button("Export", { icon: "download", onclick: () => this.exportDialog() }));
+                parts.push(button("Save data", { icon: "save", onclick: () => this.saveDataDialog() }));
             }
             if (context && kind !== "none") {
                 parts.push(button("Image viewer", { kind: "primary", icon: "image", onclick: () => this.openViewer() }));
@@ -911,6 +913,7 @@ window.ScimapWorkspace = (function () {
                 goStep: (id) => { this.select(id); this.focusCell(id, true); },
                 runAll: () => this.runAll(),
                 exportNotebook: () => this.exportDialog(),
+                saveData: () => this.saveDataDialog(),
                 notebook: () => this.view && this.view.notebook,
                 working: () => (this.view && this.view.working) || {},
                 closeFloating: () => this.closeFloating(),
@@ -1186,6 +1189,7 @@ window.ScimapWorkspace = (function () {
                     .then((a) => { this.view = a.view; }).catch(() => {});
             }
             requestAnimationFrame(() => this.stage(id));
+            return id;
         }
 
         stage(cellId) {
@@ -1270,6 +1274,19 @@ window.ScimapWorkspace = (function () {
                                 this.view.notebook.cells.filter((c) => c.tool === "gate")
                                     .forEach((c) => window.ScimapGate.reload(c, ctx));
                             }
+                        }
+                        // Regions changed in the viewer: the notebook noted it
+                        // (and follows when idle); the steps say what changed.
+                        const regionsMoved = this.regionsStamp !== undefined && answer.regions !== this.regionsStamp;
+                        const pendingNow = JSON.stringify(answer.regions_pending || {});
+                        const pendingMoved = this.regionsPending !== undefined && pendingNow !== this.regionsPending;
+                        this.regionsStamp = answer.regions;
+                        this.regionsPending = pendingNow;
+                        if ((regionsMoved || pendingMoved) && !gatesMoved) {
+                            if (window.ScimapRegions) window.ScimapRegions.reset();
+                            this.apply((await API.view(this.notebookId)).view);
+                            this.view.notebook.cells.filter((c) => c.tool === "regions").forEach((c) => this.rerender(c.id));
+                            if (this.busy()) this.schedulePoll();
                         }
                         if (this.recordsStamp && answer.stamp !== this.recordsStamp) {
                             this.recordsStamp = answer.stamp;
@@ -1675,6 +1692,138 @@ window.ScimapWorkspace = (function () {
                 }
             });
             input.click();
+        }
+
+        /** Save data: which of the notebook's data objects go among your files,
+         *  and where; with the notebook itself in one of the export formats. */
+        async saveDataDialog() {
+            await this.flush();
+            const nb = this.view.notebook;
+            const data = this.view.data || [];
+            const folder = nb.results_dir || "";
+            const picks = new Map();
+            data.forEach((d) => {
+                const file = (d.path || "").split(/[\\/]/).pop() || (d.id + ".h5ad");
+                picks.set(d.id, { on: d.kind === "subset" && !d.saved && !d.missing,
+                                  path: d.saved && d.path ? d.path : (folder ? folder.replace(/[\\/]$/, "") + "/" + file : file) });
+            });
+            let format = null;
+            const rows = data.map((d) => {
+                const pick = picks.get(d.id);
+                const where = h("input.sm-input.is-mono.sm-save-where", { type: "text", value: pick.path, spellcheck: "false",
+                    "aria-label": "Where to save " + d.name, disabled: !pick.on || null,
+                    oninput: (e) => { pick.path = e.target.value; } });
+                const box = h("input.sm-check", { type: "checkbox", checked: pick.on || null, disabled: d.missing || null,
+                    "aria-label": "Save " + d.name,
+                    onchange: (e) => { pick.on = e.target.checked; where.disabled = !pick.on; } });
+                const state = d.missing ? "File missing" : d.kind === "main" ? "Saved · the working file"
+                    : d.saved ? "Saved" : "Not saved";
+                return h("div.sm-save-row", null, box,
+                    h("span.sm-region-name", null, d.name),
+                    h("span.sm-save-state", null, d.n_cells ? n(d.n_cells) + " cells" : ""),
+                    h("span.sm-save-state" + (state === "Not saved" ? ".is-unsaved" : ""), null, state),
+                    where);
+            });
+            const formats = [[null, "Not now", "", "Only the data."],
+                ["ipynb", "Jupyter notebook", ".ipynb", "Rerun it in Jupyter with Scimap Pro."],
+                ["py", "Python script", ".py", "Run it anywhere, a cluster included."],
+                ["html", "Report", ".html", "Plots' numbers, tables and settings to read."],
+                ["scimap", "Plexora notebook", ".scimap", "Reopen it in Plexora, here or elsewhere."]];
+            const grid = h("div.sm-formats", { role: "radiogroup", "aria-label": "The notebook" });
+            const paint = () => {
+                grid.innerHTML = "";
+                formats.forEach(([id, name, ext, text]) => grid.append(h("button.sm-format", { type: "button", role: "radio",
+                    "aria-checked": String(format === id), onclick: () => { format = id; paint(); } },
+                h("strong", null, name + (ext ? " " : ""), ext ? h("code", null, ext) : null), h("span", null, text))));
+            };
+            paint();
+            const message = h("p", { style: { color: "var(--sm-fail-ink)", fontSize: "12px" }, hidden: true });
+            this.dialog((close) => [
+                h("div.sm-dialog-head", null,
+                    h("div", null, h("h1", null, "Save data"),
+                        h("p", null, "Subsets stay in the notebook's folder until you save them here.")),
+                    iconButton("x", "Close", close)),
+                h("div.sm-dialog-body", null,
+                    h("div.sm-save-section", null, h("span.sm-section-label", null, "Data"), rows),
+                    h("div.sm-save-section", null, h("span.sm-section-label", null, "The notebook"), grid),
+                    message),
+                h("div.sm-dialog-foot", null,
+                    h("span.sm-foot-note", null, "A saved subset is read from where you save it from then on."),
+                    button("Cancel", { onclick: close }),
+                    button("Save", { kind: "primary", icon: "save", onclick: async () => {
+                        const items = data.filter((d) => picks.get(d.id).on && picks.get(d.id).path.trim())
+                            .map((d) => ({ data_id: d.id, path: picks.get(d.id).path.trim() }));
+                        try {
+                            if (items.length) {
+                                const answer = await API.saveObjects(nb.id, items);
+                                this.apply(answer.view || answer);
+                                this.paintColumn();
+                            }
+                        } catch (err) {
+                            message.textContent = err.message;
+                            message.hidden = false;
+                            return;
+                        }
+                        close();
+                        if (format) {
+                            const a = document.createElement("a");
+                            a.href = API.exportUrl(nb.id, format, "workflow");
+                            a.download = "";
+                            document.body.appendChild(a);
+                            a.click();
+                            a.remove();
+                        }
+                        if (items.length) this.toast("Saved " + items.length + (items.length === 1 ? " data object." : " data objects."));
+                    } })),
+            ], { width: 640 });
+        }
+
+        /** On opening: data whose file is gone. One modal: locate it, rebuild
+         *  a subset from its step, or take it out of the notebook. */
+        async checkMissingData() {
+            let missing = [];
+            try { missing = (await API.checkObjects(this.notebookId)).missing || []; } catch (err) { return; }
+            if (!missing.length) return;
+            const nb = this.view.notebook;
+            const rows = h("div");
+            const paint = (close) => {
+                rows.innerHTML = "";
+                if (!missing.length) { close(); this.loadView().catch(() => null); return; }
+                missing.forEach((m) => {
+                    const path = h("input.sm-input.is-mono", { type: "text", value: m.path, spellcheck: "false",
+                        "aria-label": "Where " + m.name + " is now" });
+                    const why = h("p", { style: { color: "var(--sm-fail-ink)", fontSize: "12px" }, hidden: true });
+                    const done = () => { missing = missing.filter((x) => x.id !== m.id); paint(close); };
+                    const fail = (err) => { why.textContent = err.message; why.hidden = false; };
+                    rows.append(h("div.sm-missing-row", null,
+                        h("div.sm-missing-text", null, h("strong", null, m.name),
+                            m.n_cells ? h("span.sm-save-state", null, " · " + n(m.n_cells) + " cells") : null,
+                            h("div", null, h("code", null, m.path))),
+                        path,
+                        button("Locate", { class: "sm-btn-sm", onclick: () => API.locateObject(nb.id, m.id, path.value.trim())
+                            .then((a) => { this.apply(a.view || a); done(); }).catch(fail) }),
+                        m.rebuild ? button("Rebuild", { class: "sm-btn-sm", onclick: () => API.rebuildObject(nb.id, m.id)
+                            .then(() => done()).catch(fail) }) : null,
+                        m.kind === "subset" ? button("Remove", { class: "sm-btn-sm", onclick: () => API.removeObject(nb.id, m.id)
+                            .then((a) => { this.apply(a.view || a); done(); }).catch(fail) }) : null,
+                        why));
+                });
+            };
+            this.dialog((close) => {
+                paint(close);
+                return [
+                    h("div.sm-dialog-head", null,
+                        h("div", null, h("h1", null, missing.length === 1 ? "A data file is not available" : "Some data files are not available"),
+                            h("p", null, (missing.length === 1 ? "It is" : "They are") + " not where the notebook left "
+                                + (missing.length === 1 ? "it" : "them") + ", nor beside it. Point to where "
+                                + (missing.length === 1 ? "it is" : "each is") + " now, rebuild a subset from its step, "
+                                + "or remove it from the notebook.")),
+                        iconButton("x", "Close", close)),
+                    h("div.sm-dialog-body", null, rows),
+                    h("div.sm-dialog-foot", null, h("span.sm-foot-note", null, "A step whose data is missing asks for it before it runs."),
+                        button("Later", { onclick: close })),
+                ];
+            }, { width: 640 });
         }
 
         async exportDialog() {

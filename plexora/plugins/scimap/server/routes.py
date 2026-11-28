@@ -381,6 +381,15 @@ def records_stamp():
             out["gates"] = gates.revision(store.load(notebook_id))
         except Exception:  # noqa: BLE001 -- a notebook gone or unreadable has no gates to watch
             out["gates"] = None
+        # The regions drawn in the viewer: a change is recorded in the
+        # notebook at once and Regions from the viewer follows it when idle.
+        try:
+            from plexora.plugins.scimap.server import regions as _regions
+
+            out["regions"] = _regions.digest(store.load(notebook_id))
+            out["regions_pending"] = notebooks.sync_regions(notebook_id)
+        except Exception:  # noqa: BLE001 -- the stamp always answers
+            out["regions"] = None
         # What runs now, and at which stage: Save and view leaves for the
         # viewer once the save says the viewer has the gates.
         out["running"] = [{"cell_id": j["cell_id"], "status": j["status"], "stage": j["stage"]}
@@ -624,6 +633,57 @@ def gate_setup(notebook_id):
     log = request.args.get("log")
     return _ok(setup=gatestep.setup(notebook_id, request.args.get("layer") or None,
                                     None if log is None else log == "1"))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/objects/check", methods=["GET"])
+@_guarded
+def objects_check(notebook_id):
+    """The data objects whose file is gone (the page's missing-files modal);
+    those found by name nearby are taken up without asking."""
+    return _ok(missing=notebooks.check_data(notebook_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/objects/save", methods=["POST"])
+@_guarded
+def objects_save(notebook_id):
+    body = _body()
+    items = body.get("items") if isinstance(body.get("items"), list) else []
+    return _ok(view=notebooks.save_data(notebook_id, items))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/objects/locate", methods=["POST"])
+@_guarded
+def objects_locate(notebook_id):
+    body = _body()
+    return _ok(view=notebooks.locate_data(notebook_id, str(body.get("data_id") or ""), body.get("path")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/objects/remove", methods=["POST"])
+@_guarded
+def objects_remove(notebook_id):
+    return _ok(view=notebooks.remove_data(notebook_id, str(_body().get("data_id") or "")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/objects/rebuild", methods=["POST"])
+@_guarded
+def objects_rebuild(notebook_id):
+    return _ok(**notebooks.rebuild_data(notebook_id, str(_body().get("data_id") or "")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/subset/count", methods=["POST"])
+@_guarded
+def subset_count(notebook_id):
+    body = _body()
+    where = body.get("where") if isinstance(body.get("where"), dict) else {}
+    return _ok(**notebooks.subset_count(notebook_id, body.get("cell") or None, where))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/regions/setup", methods=["GET"])
+@_guarded
+def regions_setup(notebook_id):
+    from plexora.plugins.scimap.server import regionstep
+
+    return _ok(setup=regionstep.setup(notebook_id, request.args.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/gate/draw", methods=["POST"])

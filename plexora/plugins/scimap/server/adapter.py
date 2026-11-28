@@ -290,13 +290,16 @@ def _whole_file_refusal(key, path, why, sections):
 MEMORY = {"auto": "auto", "memory": False, "stream": True}
 
 
-def execute(path, key, kwargs, *, label=None, say=None, run_id=None, memory="auto", writes=()):
+def execute(path, key, kwargs, *, label=None, say=None, run_id=None, memory="auto", writes=(), derives=False):
     """Run `key` on the working file at `path` with exactly `kwargs`.
 
     Returns `{outputs, mode, warnings, experimental_unit, written, revision}`.
     The kwargs are the step's effective arguments: the caller has already
     filled in the implicit ones (`imageId`, `randomState`, `label`, ...), so
     what is stored with the run is what was called, and what an export writes.
+
+    `derives`: the function returns a new dataset and writes it itself
+    (`tl.subset`'s outputDir); the working file is only read.
     """
     say = say or (lambda message: None)
     sm = scimappro()
@@ -348,7 +351,7 @@ def execute(path, key, kwargs, *, label=None, say=None, run_id=None, memory="aut
     revision = None
     returned = None
     try:
-        if not streaming and namespace != "pl":
+        if not streaming and namespace != "pl" and not derives:
             memory = _InMemory(handle, record, call, function, label)
         missing = _missing(record, handle, call)
         if missing:

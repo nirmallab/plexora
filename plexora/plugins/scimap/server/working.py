@@ -14,7 +14,7 @@ folder by default):
   markers (`imageid` = each project's name, so every spatial graph stays inside
   one image), as `<results>/<dataset>.h5ad`.
 
-What Prepare decided is written into the file (`uns["plexora"]`) as well as
+What Prepare decided is written into the file (`uns["plexora_analysis"]`) as well as
 into the notebook, so the file explains itself to anyone who opens it in
 Jupyter, and an exported script can rely on the same columns.
 """
@@ -448,15 +448,23 @@ def _add_metadata(path, metadata, image_column, say):
     return {"metadata": samples.write_into(path, metadata, image_column)}
 
 
+#: Where the record lives in the file. `uns["plexora"]` is the viewer's own
+#: (the ROI panel writes regions there, as a mapping); a string under that key
+#: made the panel refuse to save. Files written before 0.0.62 keep it there,
+#: and are still read (`RECORD_KEYS`).
+RECORD_KEY = "plexora_analysis"
+RECORD_KEYS = (RECORD_KEY, "plexora")
+
+
 def write_record(path, record):
-    """`uns["plexora"]`: what made this file, one JSON string (h5ad cannot hold
-    a list of records; it reads the same in Jupyter), written by Scimap Pro's
-    store."""
+    """`uns["plexora_analysis"]`: what made this file, one JSON string (h5ad
+    cannot hold a list of records; it reads the same in Jupyter), written by
+    Scimap Pro's store."""
     from scimappro._store import openTable
 
     table = openTable(str(path), path="", writable=True)
     try:
-        table.writeUns("plexora", json.dumps(_uns_safe(record)))
+        table.writeUns(RECORD_KEY, json.dumps(_uns_safe(record)))
     finally:
         table.close()
 
@@ -581,7 +589,8 @@ def _matrix_facts(backed) -> dict:
     has_raw = backed.raw is not None or "raw" in (backed.layers.keys() if backed.layers is not None else [])
     logged = None
     try:
-        record = backed.uns.get("plexora")
+        record = next((backed.uns.get(k) for k in RECORD_KEYS if isinstance(backed.uns.get(k), str)), None) \
+            or backed.uns.get("plexora")
         if isinstance(record, str):
             import json
 

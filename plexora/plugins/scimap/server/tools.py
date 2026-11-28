@@ -25,11 +25,11 @@ import re
 #: Sidebar order, by category: the order a first analysis runs in. Ids are
 #: stable: they are stored in notebooks.
 CATEGORIES = (
-    ("prepare", "Prepare", ("prepare", "quality", "normalize", "pca")),
+    ("prepare", "Prepare", ("prepare", "regions", "quality", "subset", "normalize", "pca")),
     ("celltypes", "Cell types", ("gate", "gating", "celltypes", "cluster", "markers", "name_groups")),
     ("explore", "Explore", ("umap", "composition", "expression")),
-    ("spatial", "Spatial", ("distance", "interaction", "neighborhoods", "svg")),
-    ("compare", "Compare", ("compare",)),
+    ("spatial", "Spatial", ("distance", "interaction", "neighborhoods", "region_enrichment", "svg")),
+    ("compare", "Compare", ("compare", "region_expression")),
 )
 
 #: The layer Normalize writes and every expression step reads on counts data:
@@ -233,6 +233,41 @@ TOOLS = {
                    _f("markers", "Genes", "markers", None, help="Leave empty to rank every gene."),
                    _f("label", "Result name", "label", None)],
     },
+    "regions": {
+        "name": "Regions from the viewer", "icon": "map", "call": "hl.syncFromViewer", "produces": "regions",
+        "summary": "Labels each cell with the region it is in, from the regions drawn in the viewer. "
+                   "Follows the viewer: a region drawn, reshaped or deleted there updates the labels.",
+        "fields": [],
+    },
+    "subset": {
+        "name": "Subset", "icon": "filter", "call": "tl.subset", "produces": "data",
+        "summary": "Keeps the cells that meet your conditions, as data of its own for the steps that follow. "
+                   "Nothing is deleted.",
+        "fields": [],
+    },
+    "region_enrichment": {
+        "name": "Cell types by region", "icon": "pie", "call": "sp.roiEnrichment", "produces": "table",
+        "summary": "Which cell types are over- or under-represented in each region, image by image.",
+        "fields": [_f("roi", "Regions", "column", None, role="regions"),
+                   _f("source", "Cell labels", "column", None, role="labels"),
+                   _f("min_cells", "Fewest cells", "number", 10, min=1, max=1000, step=1, group="advanced",
+                      help="A region with fewer cells than this is left out."),
+                   _f("label", "Result name", "label", None)],
+    },
+    "region_expression": {
+        "name": "Expression between regions", "icon": "compare", "call": "sp.roiPseudobulkDE",
+        "produces": "table",
+        "summary": "Which markers differ between two regions, each sample counted once.",
+        "fields": [_f("roi", "Regions", "column", None, role="regions"),
+                   _f("target", "Region", "text", None, help="The region to test, as the Regions column names it."),
+                   _f("reference", "Against", "text", None, help="The region to compare it with."),
+                   _f("by_type", "Within each cell type", "toggle", True,
+                      help="Compare the regions within each cell type of the latest cell labels, which is "
+                           "usually the question worth asking. Off pools every cell of a region."),
+                   _f("replicate", "Count each", "column", None, role="replicates", optional=True,
+                      help="The unit of replication: a patient when several images come from one patient."),
+                   _f("label", "Result name", "label", None)],
+    },
     "quality": {
         "name": "Check quality", "icon": "shield", "call": "sp.filterSpatialOutliers", "produces": "flags",
         "summary": "Flags cells whose position looks wrong, such as isolated specks and crowded pile-ups. Nothing is deleted.",
@@ -249,6 +284,7 @@ TOOLS = {
 
 #: Which tool's result a "Requires …" reason names.
 ROLE_WORDS = {"clusters": "clusters", "neighborhoods": "neighborhoods", "labels": "cell labels",
+              "regions": "regions (Regions from the viewer)",
               "clusters_first": "clusters or neighborhoods", "samples": "a sample column with two groups or more"}
 
 #: Strictness, as `filterSpatialOutliers`' `nDeviations`.
@@ -306,6 +342,15 @@ def column_roles(document, work) -> dict:
     for name in sample_columns(document):
         if name in present:
             roles[name] = "samples"
+    # Regions already in the file: a viewer's Map to cells, QC regions, a
+    # column named for regions. Grouped and compared like the step's own.
+    try:
+        from plexora.plugins.scimap.server import regions as _regions
+
+        for found in _regions.existing(document, work or {}):
+            roles[found["name"]] = "regions"
+    except Exception:  # noqa: BLE001 -- a role guess never stops the page
+        pass
     for cell in document.get("cells") or []:
         run = cell.get("run") or {}
         if run.get("status") != "done":
@@ -317,6 +362,11 @@ def column_roles(document, work) -> dict:
             produces = roles.get((eff.get("inputs") or {}).get("source"))
         if produces in ("clusters", "neighborhoods") and column in present:
             roles[column] = produces
+        elif produces == "regions":
+            for spec in run.get("outputs") or []:
+                kind, _, name = str(spec).partition(":")
+                if kind == "obs" and name in present:
+                    roles[name] = "regions"
         elif produces == "flags":
             for spec in run.get("outputs") or []:
                 kind, _, name = str(spec).partition(":")
@@ -384,7 +434,10 @@ def too_few_samples(document, columns) -> str:
 
 def columns_for(role, roles, work=None) -> list:
     if role == "labels":
-        return [c for c, r in roles.items() if r in ("labels", "clusters", "neighborhoods")]
+        # Regions group cells too: offered after the cell labels, never chosen
+        # by default (`default_choice`).
+        return ([c for c, r in roles.items() if r in ("labels", "clusters", "neighborhoods")]
+                + [c for c, r in roles.items() if r == "regions"])
     if role == "clusters_first":
         order = {"clusters": 0, "neighborhoods": 1, "labels": 2}
         return sorted((c for c, r in roles.items() if r in order), key=lambda c: order[roles[c]])
@@ -429,6 +482,18 @@ def availability(tool_id, document, work, status) -> dict:
         return off("Requires normalized counts", "normalize")
     if _rna(work) and tool_id in READS_GRAPH and "X_pca" not in (work.get("obsm") or []):
         return off("Requires PCA & neighbours", "pca")
+    if tool_id == "regions":
+        from plexora.plugins.scimap.server import install
+
+        if not install.supports("regions"):
+            return off(install.why_not("regions"))
+        return {"enabled": True, "reason": "", "link": None}
+    if tool_id == "subset":
+        from plexora.plugins.scimap.server import install
+
+        if not install.supports("subset"):
+            return off(install.why_not("subset"))
+        return {"enabled": True, "reason": "", "link": None}
     if tool_id == "gate":
         from plexora.plugins.scimap.server import install
 
@@ -464,6 +529,8 @@ def availability(tool_id, document, work, status) -> dict:
             return off("Requires clusters", "cluster")
         if needed == "clusters_first":
             return off("Requires clusters or neighborhoods", "cluster")
+        if needed == "regions":
+            return off("Requires regions", "regions")
         return off("Requires cell labels", "cluster")
     return {"enabled": True, "reason": "", "link": None}
 
@@ -506,6 +573,10 @@ def default_label(tool_id, params, taken, source=None) -> str:
         base = "spatialCooccurrence"
     elif tool_id == "neighborhoods":
         base = "neighborhoods"
+    elif tool_id == "region_enrichment":
+        base = "roiEnrichment"
+    elif tool_id == "region_expression":
+        base = "roiPseudobulkDE"
     else:
         base = tool_id
     return _unique(base, taken)
@@ -567,6 +638,16 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         from plexora.plugins.scimap.server import gatestep
 
         made = gatestep.plan(document, work, p, image)
+        return {**made, "extra": {}, "advanced": {}, "display": {}}
+    if tool_id == "regions":
+        from plexora.plugins.scimap.server import regionstep
+
+        made = regionstep.plan(document, work, p, image, cell_id)
+        return {**made, "extra": {}, "advanced": {}, "display": {}}
+    if tool_id == "subset":
+        from plexora.plugins.scimap.server import subsetstep
+
+        made = subsetstep.plan(document, work, p, cell_id)
         return {**made, "extra": {}, "advanced": {}, "display": {}}
     xy = {"xCoordinate": work.get("x_column") or "X_centroid",
           "yCoordinate": work.get("y_column") or "Y_centroid"}
@@ -686,6 +767,31 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         kwargs = {"metrics": qc, "nDeviations": STRICTNESS.get(p.get("strict"), 5.0),
                   "dropEdge": bool(p.get("edge")), "removeCells": False, "label": label,
                   "imageId": image}
+    elif tool_id in ("region_enrichment", "region_expression"):
+        found = columns_for("regions", roles, work)
+        roi = p.get("roi") if p.get("roi") in found else (_latest(found, document) if found else None)
+        if roi is None:
+            raise ValueError(f"{tool['name']} needs regions first: run Regions from the viewer.")
+        inputs["roi"] = roi
+        if tool_id == "region_enrichment":
+            kwargs = {"roi": roi, "feature": source, "imageId": image, "perImage": True,
+                      "exclude": ["Outside", "No regions"], "minCells": int(p.get("min_cells", 10)),
+                      "label": label}
+        else:
+            target = str(p.get("target") or "").strip()
+            reference = str(p.get("reference") or "").strip()
+            if not target or not reference:
+                raise ValueError("Name the region to test and the region to compare it with.")
+            if target == reference:
+                raise ValueError("Compare a region with a different one.")
+            replicate = p.get("replicate") if p.get("replicate") in columns_for("replicates", roles, work) else image
+            kwargs = {"roiColumn": roi, "target": target, "reference": reference,
+                      "replicateBy": replicate, "label": label, **_rank_layer(work)}
+            plain = [c for c in columns_for("labels", roles) if roles.get(c) != "regions"]
+            if p.get("by_type", True) and plain:
+                # Collapsed per region and cell type: the test runs within each type.
+                kwargs["cellType"] = _latest(plain, document)
+                inputs["labels"] = kwargs["cellType"]
     elif tool_id == "distance":
         kwargs = {"phenotype": source, "summary": p.get("statistic", "median"), "label": label,
                   "imageId": image, **xy}
@@ -830,6 +936,9 @@ def default_choice(role, choices, roles, document):
     Find markers and Name groups the latest clusters before any neighborhoods."""
     if not choices:
         return None
+    if role == "labels":
+        plain = [c for c in choices if roles.get(c) != "regions"]
+        choices = plain or choices
     if role == "clusters_first":
         for kind in ("clusters", "neighborhoods"):
             own = [c for c in choices if roles.get(c) == kind]
@@ -946,6 +1055,22 @@ def chips(tool_id, eff, work) -> list:
         out += ["Geary's C" if k.get("method") == "geary" else "Moran's I",
                 _radius_chip(k, work) if k.get("graphMethod") == "radius" else f"{k.get('knn')} nearest",
                 f"{len(k['genes'])} genes" if k.get("genes") else "Every gene"]
+    elif tool_id == "regions":
+        used = eff.get("regions") or {}
+        cats = list(used.get("categories") or [])
+        n = len(used.get("features") or [])
+        out += [f"{n} region" + ("" if n == 1 else "s"),
+                (", ".join(cats[:3]) + (f" and {len(cats) - 3} more" if len(cats) > 3 else "")) if cats else "QC only",
+                {"combine": "Overlaps: both names", "smallest": "Overlaps: smallest region",
+                 "order": "Overlaps: category order"}.get(used.get("overlap"), "Overlaps: both names")]
+        if used.get("qc"):
+            out.append(f"QC in {eff.get('label')}_qc")
+    elif tool_id == "subset":
+        out += list(eff.get("conditions") or [])
+    elif tool_id == "region_enrichment":
+        out += [f"Regions {k.get('roi')}", f"Of {k.get('feature')}", "Per image"]
+    elif tool_id == "region_expression":
+        out += [f"{k.get('target')} against {k.get('reference') or 'the rest'}", f"Each {k.get('replicateBy')} once"]
     elif tool_id == "quality":
         word = {7.0: "Lenient", 5.0: "Standard", 3.0: "Strict"}.get(float(k.get("nDeviations", 5.0)), "Custom")
         out += [word, "Edge cells flagged" if k.get("dropEdge") else "Edge cells kept"]

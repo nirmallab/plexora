@@ -94,6 +94,9 @@ NEEDS = {
     "metadata": (("tl.addMetadata", "overwrite"), "Sample metadata needs a newer Scimap Pro (tl.addMetadata)."),
     "gated_layer": (("pp.rescale", "targetLayer"), "Cell types from gates needs a newer Scimap Pro (pp.rescale with targetLayer)."),
     "labels": (("tl.labelCells", None), "Naming chosen cells needs a newer Scimap Pro (tl.labelCells)."),
+    "regions": (("hl.syncFromViewer", "regionOptions"),
+                "Regions from the viewer needs Scimap Pro 0.1.31 or newer (hl.syncFromViewer with regionOptions)."),
+    "subset": (("tl.subset", None), "Subset needs Scimap Pro 0.1.31 or newer (tl.subset)."),
     # What the data is, which analyses fit it and the standard workflow for it
     # (`sm.ai.facts`, `sm.ai.roadmap`, `sm.ai.recipe`): what the notebook lists
     # and the defaults of the counts steps.

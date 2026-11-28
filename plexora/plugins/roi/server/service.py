@@ -22,8 +22,8 @@ from plexora.plugins.roi.server import geometry as geometry_rules
 from plexora.plugins.roi.server import mapping, schema
 from plexora.plugins.roi.server.repository import ConflictError, ROIRepository
 
-__all__ = ["ConflictError", "cells_in_roi", "create_roi", "delete_roi", "get_roi",
-           "list_rois", "update_roi", "summarize"]
+__all__ = ["ConflictError", "cells_in_roi", "create_roi", "delete_roi", "digest",
+           "get_roi", "inventory", "list_rois", "update_roi", "summarize"]
 
 
 def new_id(prefix="roi"):
@@ -173,6 +173,60 @@ def _label_box(ds, wanted, t, volume):
                 min(found[0], box[0]), max(found[1], box[1]), min(found[2], box[2]),
                 max(found[3], box[3]), min(found[4], box[4]), max(found[5], box[5]))
     return found
+
+
+def digest(project):
+    """A fingerprint of a project's stored regions; "" when it has none.
+
+    Cheap: the stored bytes are hashed, not parsed. For readers that poll, such
+    as the Analyze notebook's stamp, to notice a change without loading every
+    project's document every few seconds.
+    """
+    return ROIRepository(project).digest()
+
+
+def _shape_hash(geometry):
+    import hashlib
+    import json
+
+    text = json.dumps(geometry, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
+
+
+def inventory(project):
+    """What regions a project has, small enough to compare and show.
+
+    Returns:
+        dict: `revision`, `categories` (id, label, color, `qc` for a QC
+        category, `count`), and `features` (id, name, category_id, `hash` of
+        the outline, `planes` when it covers only some planes of a stack,
+        `solid` when it has a 3-D shape of its own). No geometry: a reader
+        that wants the outlines exports the document.
+    """
+    state = ROIRepository(project).load()
+    features = _features(state)
+    counts = {}
+    for feature in features:
+        counts[feature["category_id"]] = counts.get(feature["category_id"], 0) + 1
+    return {
+        "revision": state["revision"],
+        "categories": [{
+            "id": category["id"],
+            "label": category["label"],
+            "color": category.get("color"),
+            "qc": str(category["id"]).startswith("qc_"),
+            "count": counts.get(category["id"], 0),
+        } for category in state["categories"]],
+        "features": [{
+            "id": feature["id"],
+            "name": feature.get("name") or "",
+            "category_id": feature["category_id"],
+            "hash": _shape_hash(feature["geometry"]),
+            **({"planes": list(schema.extent_planes(feature["extent"]))}
+               if feature.get("extent") and schema.extent_planes(feature["extent"]) else {}),
+            **({"solid": True} if feature.get("solid") else {}),
+        } for feature in features],
+    }
 
 
 def list_rois(ds):

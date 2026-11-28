@@ -1,0 +1,127 @@
+"""The Subset step: the cells that meet a set of conditions, as data of their own.
+
+The run is Scimap Pro's `tl.subset`, which reads the step's data (all cells, or
+another subset) and writes the kept cells to a file of their own in the
+notebook's folder. That file is one of the notebook's data objects
+(`notebooks.data_list`): steps can be switched onto it, and Save data asks
+whether to keep it among the user's files.
+
+A condition is one column and what to keep from it: a list of values for a
+category, a range for a number. Every condition must hold (AND).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+
+
+def _slug(text) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "_", str(text or "")).strip("_").lower()[:40] or "subset"
+
+
+def clean_where(where, work) -> dict:
+    """The step's conditions, checked against the data's columns."""
+    columns = {c["name"]: c for c in (work or {}).get("columns") or []}
+    out = {}
+    for column, rule in (where or {}).items():
+        column = str(column)
+        if column not in columns:
+            raise ValueError(f"The data has no column {column}; choose another.")
+        if isinstance(rule, dict):
+            kept = {}
+            for key in ("min", "max"):
+                if rule.get(key) not in (None, ""):
+                    try:
+                        kept[key] = float(rule[key])
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError(f"{column}: {key} must be a number.") from exc
+            for key in ("in", "not"):
+                if rule.get(key):
+                    kept[key] = [str(v) for v in rule[key]]
+            if kept:
+                out[column] = kept
+        elif isinstance(rule, (list, tuple)):
+            if rule:
+                out[column] = [str(v) for v in rule]
+        elif rule not in (None, ""):
+            out[column] = [str(rule)]
+    return out
+
+
+def describe(where) -> list:
+    """Each condition in words, for the step's settings line."""
+    out = []
+    for column, rule in (where or {}).items():
+        if isinstance(rule, dict):
+            if "min" in rule and "max" in rule:
+                out.append(f"{column} {rule['min']:g} to {rule['max']:g}")
+            elif "min" in rule:
+                out.append(f"{column} at least {rule['min']:g}")
+            elif "max" in rule:
+                out.append(f"{column} at most {rule['max']:g}")
+            if rule.get("in"):
+                out.append(f"{column}: {_values(rule['in'])}")
+            if rule.get("not"):
+                out.append(f"{column} not {_values(rule['not'])}")
+        else:
+            out.append(f"{column}: {_values(rule)}")
+    return out
+
+
+def _values(values) -> str:
+    values = list(values)
+    return ", ".join(values[:3]) + (f" and {len(values) - 3} more" if len(values) > 3 else "")
+
+
+def data_id(cell_id) -> str:
+    """The data object a Subset step makes: one per step, rerun in place."""
+    return f"d_{cell_id}"
+
+
+def target(document, cell_id, name) -> str:
+    """Where a Subset step's file goes before it is saved: the notebook's own
+    folder, so a restart keeps it. Once saved, it lives where it was saved."""
+    from plexora.plugins.scimap.server import notebooks, store
+
+    existing = notebooks.data_object(document, data_id(cell_id))
+    if existing and existing.get("saved") and existing.get("path"):
+        return existing["path"]
+    folder = store.notebook_dir(document["id"]) / "data"
+    folder.mkdir(parents=True, exist_ok=True)
+    return str(folder / f"{_slug(name)}-{cell_id}.h5ad")
+
+
+def plan(document, work, p, cell_id) -> dict:
+    where = clean_where(p.get("where"), work)
+    if not where:
+        raise ValueError("Add a condition: a column and what to keep from it.")
+    name = str(p.get("name") or "").strip()[:60] or "Subset"
+    path = target(document, cell_id, name)
+    kwargs = {"where": where, "label": _slug(name), "outputDir": path, "layers": True}
+    return {"key": "tl.subset", "kwargs": kwargs, "label": None, "before": [],
+            # The columns it reads: a rewrite of any of them (regions updated,
+            # cell types rerun) marks it outdated by the usual rule.
+            "inputs": {f"where:{column}": column for column in where},
+            "derives": True, "conditions": describe(where),
+            "data": {"id": data_id(cell_id), "name": name, "path": path, "where": where,
+                     "source": work.get("data_id") or "main"}}
+
+
+def count(document, work, where) -> int:
+    """How many cells the conditions keep, without making anything."""
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    where = clean_where(where, work)
+    if not where:
+        return int(work.get("n_cells") or 0)
+    sm = scimappro()
+    return int(sm.tl.subset(str(work["path"]), where=where, countOnly=True, streamData="auto",
+                            verbose=False, progress=False))
+
+
+def script_line(effective, source_var, var) -> str:
+    """The export's line for a Subset step."""
+    kwargs = effective.get("kwargs") or {}
+    return (f"{var} = sm.tl.subset({source_var}, where={json.dumps(kwargs.get('where'))}, "
+            f"label={kwargs.get('label')!r})")

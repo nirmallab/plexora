@@ -59,7 +59,7 @@ HOSTS = ("scimap.notebook", "viewer")
 TEXT_SLOTS = ("why", "how", "look", "next", "more", "done", "outdated")
 CELL_STATES = ("present", "queued", "running", "result", "failed", "outdated")
 TOOL_STATES = ("enabled", "listed", "blocked")
-ROLES = ("labels", "clusters", "neighborhoods", "clusters_first", "samples", "flags", "replicates")
+ROLES = ("labels", "clusters", "neighborhoods", "clusters_first", "samples", "flags", "replicates", "regions")
 #: The dataset's own numbers a text may name, besides the lexicon's words.
 DATA_SLOTS = ("n_images", "n_cells", "n_features", "feature_examples", "coord_unit")
 WORD_SLOTS = frozenset(lexicon.words(lexicon.DEFAULT))

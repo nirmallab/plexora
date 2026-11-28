@@ -89,6 +89,8 @@ window.ScimapCells = (function () {
             parts.push(h("span.sm-code-chip", null, label));
         }
         if (cell.tool === "prepare" && ctx.work.exists) parts.push(h("span.sm-code-chip", null, ctx.work.file));
+        const chip = dataChip(cell, ctx);
+        if (chip) parts.push(chip);
         // The version chip: this step's history.
         if (cell.versions && cell.tool !== "prepare") {
             const current = cell.version || cell.versions;
@@ -152,6 +154,58 @@ window.ScimapCells = (function () {
             parts.push(menu);
         }
         return h("div.sm-cell-head", null, parts);
+    }
+
+    /** The data a step works on, once the notebook has more than the prepared
+     *  data: a click lists the others to switch to (the result goes outdated). */
+    function dataChip(cell, ctx) {
+        const data = (ctx.view && ctx.view.data) || [];
+        if (cell.tool === "prepare" || data.length < 2) return null;
+        const mine = cell.data_id || "main";
+        const entry = data.find((d) => d.id === mine);
+        const madeHere = cell.tool === "subset" ? "d_" + cell.id : null;
+        const name = entry ? entry.name + (entry.n_cells ? " · " + n(entry.n_cells) + " cells" : "") : "Data removed";
+        const chip = h("button.sm-data-chip" + (mine !== "main" ? ".is-subset" : "") + (!entry || entry.missing ? ".is-missing" : ""), {
+            type: "button", "aria-label": "Data: " + name + ". Choose other data",
+            "data-tooltip": cell.tool === "subset" ? "The data this subset is made from" : "The data this step works on",
+            onclick: (e) => {
+                e.stopPropagation();
+                ctx.menu(e.currentTarget, data.filter((d) => d.id !== madeHere).map((d) => ({
+                    label: d.name + (d.n_cells ? " · " + n(d.n_cells) + " cells" : "") + (d.missing ? " · file missing" : ""),
+                    icon: d.id === mine ? "check" : (d.kind === "main" ? "table" : "filter"),
+                    disabled: d.id === mine,
+                    onSelect: () => ctx.op({ op: "set_data", id: cell.id, data_id: d.id }),
+                })));
+            } }, icon(mine === "main" ? "table" : "filter", "xs"), h("span", null, name));
+        return chip;
+    }
+
+    /** The actions a result offers next (Check quality: leave the flagged cells out). */
+    function followups(cell, ctx) {
+        const offers = cell.followups || [];
+        // On a current result only: flags that are out of date would build a stale subset.
+        if (!offers.length || cell.state !== "done") return null;
+        return offers.map((offer) => {
+            const text = h("span.sm-banner-text", null, "Leave the flagged cells out of the steps that follow.");
+            const act = button(offer.label, { class: "sm-btn-sm", onclick: async () => {
+                const id = await ctx.addTool(offer.tool, offer.params, cell.id);
+                if (id && offer.run) ctx.run(id);
+            } });
+            if (offer.count && window.ScimapSubset) {
+                window.ScimapSubset.count(ctx, cell.id, offer.count).then((a) => {
+                    const left = a.of - a.count;
+                    if (!left) {
+                        // A subset of every cell would only copy the data.
+                        text.textContent = "No cells were flagged.";
+                        act.remove();
+                        return;
+                    }
+                    text.textContent = n(left) + " of " + n(a.of) + " cells flagged. Leave them out of the steps that follow; "
+                        + n(a.count) + " stay. Nothing is deleted.";
+                }).catch(() => null);
+            }
+            return h("div.sm-followups", null, icon(offer.tool === "subset" ? "filter" : "plus"), text, act);
+        });
     }
 
     /** When, where and with what a run ran: behind the (i) in the head, not
@@ -1012,6 +1066,8 @@ window.ScimapCells = (function () {
             section.append(head(cell, ctx, { settings: true }));
             if (cell.tool === "prepare") section.append(window.ScimapPrepare.manager(cell, ctx));
             else if (cell.tool === NAMES_TOOL) section.append(...mappingBody(cell, ctx));
+            else if (cell.tool === "regions") section.append(window.ScimapRegions.form(cell, ctx));
+            else if (cell.tool === "subset") section.append(window.ScimapSubset.form(cell, ctx));
             else section.append(...form(cell, ctx, {}).filter(Boolean));
             return section;
         }
@@ -1066,11 +1122,22 @@ window.ScimapCells = (function () {
         if (configure) {
             if (cell.tool === "prepare") section.append(window.ScimapPrepare.manager(cell, ctx));
             else if (cell.tool === NAMES_TOOL) section.append(...mappingBody(cell, ctx));
+            else if (cell.tool === "regions") section.append(window.ScimapRegions.form(cell, ctx));
+            else if (cell.tool === "subset") section.append(window.ScimapSubset.form(cell, ctx));
             else section.append(...form(cell, ctx, {}).filter(Boolean));
             return section;
         }
         if (!run) return section;
         if (cell.state === "outdated" && cell.stale) section.append(staleBanner(cell, ctx));
+        if (cell.tool === "regions") {
+            const pending = window.ScimapRegions.pendingBanner(cell, ctx);
+            if (pending) section.append(pending);
+        }
+        if (cell.tool === "subset") {
+            // Its result is data, not a figure: what it kept and the way onto it.
+            section.append(window.ScimapSubset.done(cell, ctx));
+            return section;
+        }
         if (cell.tool === "prepare") {
             section.append(window.ScimapPrepare.done(cell, ctx));
             const next = nextRow(cell, ctx);
@@ -1086,6 +1153,8 @@ window.ScimapCells = (function () {
         else slot.append(h("div.sm-headline", null, h("p.sm-unit", null, "Drawing the figures…")));
         section.append(slot);
         section.append(resultFoot(cell, ctx, run));
+        const next = followups(cell, ctx);
+        if (next) section.append(...next);
         Promise.all([ctx.result(cell.id, run.run_id),
             // The views on offer and the panels the step shows; a UMAP's
             // embedding is drawn by the page, so nothing is drawn for it here.
