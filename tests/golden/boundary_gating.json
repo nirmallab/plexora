@@ -597,18 +597,18 @@
           "tool_panel_slot": "gating/panel.html"
         },
         "active_tool_scripts": [
-          "/plugins/gating/static/gatingApi.js?v=20261127_tutorials",
-          "/plugins/gating/static/csvGatingList.js?v=20261127_tutorials",
-          "/plugins/gating/static/gatingPlanes.js?v=20261127_tutorials",
-          "/plugins/gating/static/gatingClassifier.js?v=20261127_tutorials",
-          "/plugins/gating/static/gatingReviewChannels.js?v=20261127_tutorials",
-          "/plugins/gating/static/gatingReviewNotes.js?v=20261127_tutorials",
-          "/plugins/gating/static/gatingSidebarController.js?v=20261127_tutorials",
-          "/plugins/gating/static/gatingAgentShow.js?v=20261127_tutorials",
-          "/plugins/gating/static/gatingAgentBridge.js?v=20261127_tutorials"
+          "/plugins/gating/static/gatingApi.js?v=20261128_int061",
+          "/plugins/gating/static/csvGatingList.js?v=20261128_int061",
+          "/plugins/gating/static/gatingPlanes.js?v=20261128_int061",
+          "/plugins/gating/static/gatingClassifier.js?v=20261128_int061",
+          "/plugins/gating/static/gatingReviewChannels.js?v=20261128_int061",
+          "/plugins/gating/static/gatingReviewNotes.js?v=20261128_int061",
+          "/plugins/gating/static/gatingSidebarController.js?v=20261128_int061",
+          "/plugins/gating/static/gatingAgentShow.js?v=20261128_int061",
+          "/plugins/gating/static/gatingAgentBridge.js?v=20261128_int061"
         ],
         "active_tool_styles": [
-          "/plugins/gating/static/gating.css?v=20261127_tutorials"
+          "/plugins/gating/static/gating.css?v=20261128_int061"
         ],
         "available_tools": [
           {
@@ -933,15 +933,15 @@
         "/client/src/js/views/toolLoader.js?v=20261127_tutorials",
         "/client/src/js/services/pageBoot.js?v=20260825_app_shell",
         "/client/src/js/services/appRouter.js?v=20261109_webperf",
-        "/plugins/gating/static/gatingApi.js?v=20261127_tutorials",
-        "/plugins/gating/static/csvGatingList.js?v=20261127_tutorials",
-        "/plugins/gating/static/gatingPlanes.js?v=20261127_tutorials",
-        "/plugins/gating/static/gatingClassifier.js?v=20261127_tutorials",
-        "/plugins/gating/static/gatingReviewChannels.js?v=20261127_tutorials",
-        "/plugins/gating/static/gatingReviewNotes.js?v=20261127_tutorials",
-        "/plugins/gating/static/gatingSidebarController.js?v=20261127_tutorials",
-        "/plugins/gating/static/gatingAgentShow.js?v=20261127_tutorials",
-        "/plugins/gating/static/gatingAgentBridge.js?v=20261127_tutorials",
+        "/plugins/gating/static/gatingApi.js?v=20261128_int061",
+        "/plugins/gating/static/csvGatingList.js?v=20261128_int061",
+        "/plugins/gating/static/gatingPlanes.js?v=20261128_int061",
+        "/plugins/gating/static/gatingClassifier.js?v=20261128_int061",
+        "/plugins/gating/static/gatingReviewChannels.js?v=20261128_int061",
+        "/plugins/gating/static/gatingReviewNotes.js?v=20261128_int061",
+        "/plugins/gating/static/gatingSidebarController.js?v=20261128_int061",
+        "/plugins/gating/static/gatingAgentShow.js?v=20261128_int061",
+        "/plugins/gating/static/gatingAgentBridge.js?v=20261128_int061",
         "/client/src/js/services/viewerLoader.js?v=20260915_center_loader",
         "/client/src/js/services/firstView.js?v=20261111_first_load",
         "/client/src/js/services/viewSnapshot.js?v=20261004_magic_select",
@@ -1012,7 +1012,7 @@
         "/client/src/css/quickView.css?v=20261021_native_drop",
         "/client/src/css/agentPanel.css?v=20261124_parallel_looks",
         "/client/src/css/chatPanel.css?v=20261011_fold",
-        "/plugins/gating/static/gating.css?v=20261127_tutorials"
+        "/plugins/gating/static/gating.css?v=20261128_int061"
       ],
       "tool_mounts": [
         [
