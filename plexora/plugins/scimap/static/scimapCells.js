@@ -415,7 +415,7 @@ window.ScimapCells = (function () {
         case "seed": {
             const input = h("input.sm-input.is-number", { type: "number", "aria-label": field.label,
                 value: String(value ?? ""), min: field.min ?? null, max: field.max ?? null, step: field.step ?? 1,
-                style: { width: field.kind === "seed" ? "80px" : "96px" } });
+                placeholder: field.placeholder || null, style: { width: field.kind === "seed" ? "80px" : "96px" } });
             input.addEventListener("change", () => set(input.value === "" ? null : Number(input.value), true));
             return h("div.sm-form-control", null, input,
                 field.unit ? h("span.sm-form-unit", null, unitText(field, ctx, Number(input.value))) : null);

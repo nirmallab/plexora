@@ -9,8 +9,9 @@ Scimap Pro argument name.
 The arguments a tool passes are the ones that make a run reproducible and
 fast, said explicitly rather than left to defaults that may change:
 
-* every random step gets a stored seed (`randomState`) -- Scimap Pro's UMAP
-  defaults to none, which would make every rerun different;
+* every random step gets a stored seed (`randomState`), except UMAP: none by
+  default, so it runs fastest; Scimap Pro then warns that the layout changes
+  each run;
 * `useGraph=True` lets UMAP reuse the neighbour graph clustering built;
 * `fitSample="auto"` fits on a stratified sample of a large table and projects
   the rest, which is Scimap Pro's own speed path;
@@ -118,7 +119,7 @@ TOOLS = {
             _f("neighbors", "Neighbors", "number", 15, min=2, max=200, step=1),
             _f("min_dist", "Minimum distance", "slider", 0.1, min=0.0, max=1.0, step=0.05),
             _f("label", "Result name", "label", None),
-            _f("seed", "Seed", "seed", 0),
+            _f("seed", "Seed", "seed", None, optional=True, placeholder="None"),
             _f("color", "Color by", "column", None, role="labels", display=True, optional=True),
             _f("fit", "Fit on", "segmented", "auto", group="advanced",
                choices=[["auto", "A sample of large tables"], ["all", "Every cell"]]),
@@ -873,8 +874,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             kwargs = {**_recipe(said, "tl.cluster"), **kwargs}
     elif tool_id == "umap":
         kwargs = {"nNeighbors": int(p.get("neighbors", 15)), "minDist": float(p.get("min_dist", 0.1)),
-                  "randomState": int(p.get("seed", 0)), "label": label, "imageId": image,
-                  "useGraph": True, "fitSample": "auto" if p.get("fit", "auto") == "auto" else None,
+                  "randomState": None if p.get("seed") in (None, "") else int(p["seed"]),
+                  "label": label, "imageId": image, "useGraph": True, "fitSample": "auto" if p.get("fit", "auto") == "auto" else None,
                   **expression_layer(work, p.get("layer"))}
     elif tool_id == "name_groups":
         names = {str(k): str(v).strip() for k, v in (p.get("names") or {}).items() if str(v).strip()}
@@ -1217,7 +1218,7 @@ def chips(tool_id, eff, work) -> list:
         out += _matrix_chip(k, work)
     elif tool_id == "umap":
         out += [f"{k.get('nNeighbors')} neighbors", f"Minimum distance {k.get('minDist'):g}",
-                f"Seed {k.get('randomState')}"]
+                "No seed" if k.get("randomState") is None else f"Seed {k.get('randomState')}"]
         out += _matrix_chip(k, work)
     elif tool_id in ("distance",):
         out += [f"From {k.get('phenotype')}", k.get("summary", "median").capitalize()]
