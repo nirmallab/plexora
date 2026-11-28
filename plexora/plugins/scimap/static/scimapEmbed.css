@@ -435,6 +435,27 @@
     display: none;
 }
 
+/* The same legend over a tissue map (scimapFigures.js groupLegend): a layer
+   over the plot that only the legend itself takes clicks in. */
+.sm-plotly-wrap {
+    position: relative;
+}
+
+.sm-emb.sm-fig-legend {
+    background: none;
+    inset: 0;
+    pointer-events: none;
+    position: absolute;
+}
+
+/* At the top: a map is drawn as tall as the tissue, so its foot is often
+   below the fold. */
+.sm-fig-legend .sm-emb-legend {
+    bottom: auto;
+    pointer-events: auto;
+    top: 8px;
+}
+
 .sm-emb-swatch {
     border-radius: 2px;
     display: inline-block;

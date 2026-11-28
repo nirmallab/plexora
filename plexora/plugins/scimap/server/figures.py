@@ -20,7 +20,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 17
+FIGURE_VERSION = 19
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -158,9 +158,28 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
             if thinned:
                 note = (note + " · " if note else "") + thinned
             entry.update(note=note, figure=fig)
+            if view.fn == "spatialScatterPlot" and data is None:
+                entry["legend"] = _map_legend(spec, work)
     except Exception as exc:  # noqa: BLE001 -- one figure must not cost the others
         entry["error"] = _first_line(exc)
     return entry
+
+
+def _map_legend(spec, work):
+    """A tissue map colored by a label column carries the UMAP's legend
+    (embedding.legend): the page draws it in place of plotly's."""
+    from plexora.plugins.scimap.server import embedding
+
+    kw = spec["kwargs"]
+    color = kw.get("colorBy")
+    column = color[0] if isinstance(color, (list, tuple)) and len(color) == 1 else color
+    image = (kw.get("subset") or [None])[0]
+    if not isinstance(column, str):
+        return None
+    try:
+        return embedding.legend(work, column, image)
+    except Exception:  # noqa: BLE001 -- the figure stands without it: plotly's legend shows
+        return None
 
 
 def call_text(spec) -> str:

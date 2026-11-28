@@ -92,7 +92,7 @@ def test_before_prepare_the_records_decide_and_nothing_is_guessed(tmp_path):
     hd = _table(tmp_path / "hd.h5ad", tenx=HD_BINS)
     found = facts.detect(None, context=facts.context_for({"type": "h5ad", "table": hd}), n_features=18085)
     assert found["mode"] == "st-bin" and found["source"] == "records"
-    assert found["chip"] == "Visium HD · 8 µm bins · 18,085 genes · µm"
+    assert found["chip"] == "Visium HD · 8 µm bins · 18,085 genes · px"
     # 400 features and no record: Plexora guesses nothing from a count (SCIMAP Pro reads the data).
     panel = facts.detect(None, context={}, n_features=400)
     assert panel["mode"] is None and "modality" in panel["unknown"]
@@ -115,7 +115,7 @@ def test_an_imaging_table_stays_imaging(tmp_path):
     found = facts.detect(path, context={"modality": "imaging", "coordinate_unit": "px", "microns_per_unit": 0.65,
                                         "by": {"modality": "decision"}})
     assert found["mode"] == "imaging"
-    assert found["chip"] == "multiplexed imaging · 20 markers · µm"
+    assert found["chip"] == "multiplexed imaging · 20 markers · px"
 
 
 @pytest.mark.parametrize("mode, text", [

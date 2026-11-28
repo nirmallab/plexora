@@ -272,7 +272,14 @@ class GatingApi {
                 ? fetch(address, { ...init, keepalive: true }).catch(() => fetch(address, init))
                 : fetch(address, init));
             let response_data = await response.json();
-            if (response_data && response_data.revision) this.revision = response_data.revision;
+            if (response_data && response_data.revision) {
+                this.revision = response_data.revision;
+                // The save is broadcast as gating.saved; this tab's own
+                // revisions are not news to it (gatingAgentBridge).
+                this.written = this.written || new Set();
+                this.written.add(response_data.revision);
+                if (this.written.size > 50) this.written.delete(this.written.values().next().value);
+            }
             return response_data;
         } catch (e) {
             console.log("Error Saving Gating List", e);

@@ -62,6 +62,9 @@
         }
         const live = controller();
         if (!live?.reloadFromServer) return;
+        // This tab's own slider save, echoed back: nothing to take on, and a
+        // reload here would land in the middle of a drag.
+        if (detail.kind === "gating.saved" && live.api?.written?.has(detail.payload?.revision)) return;
         // A look still playing goes on showing its gate over the stored one.
         live.reloadFromServer().then(() => window.PlexoraGatingShow?.repaint?.()).catch((error) => {
             console.error("gating: could not take on the agent's gates", error);
@@ -347,4 +350,51 @@
             gates: live.getCustomGatedChannels(),
         });
     });
+
+    // The Analyze notebook's Gate cells step, "View in viewer": it leaves
+    // `{project, marker, at}` here and opens this project with the gating
+    // panel. The panel comes up on that marker once its saved list is on
+    // screen; a note for another project, or older than two minutes, is
+    // left alone (and an old one dropped).
+    const HANDOFF_KEY = "plexora:gating-handoff";
+
+    function takeHandoff() {
+        let note = null;
+        try {
+            note = JSON.parse(window.sessionStorage.getItem(HANDOFF_KEY) || "null");
+        } catch (err) { return; }
+        if (!note || !note.marker) return;
+        if (Date.now() - Number(note.at || 0) > 120000) {
+            try { window.sessionStorage.removeItem(HANDOFF_KEY); } catch (err) { /* ignore */ }
+            return;
+        }
+        const here = window.flaskVariables?.datasource || document.body?.dataset?.plexoraDatasource || "";
+        if (note.project && here && note.project !== here) return;
+        try { window.sessionStorage.removeItem(HANDOFF_KEY); } catch (err) { /* ignore */ }
+        const marker = String(note.marker);
+        const deadline = Date.now() + 30000;
+        // The panel restores its own saved marker once its list arrives, which
+        // can land after the first try: the marker is set again until it has
+        // stayed for two checks in a row.
+        let held = 0;
+        (function attempt() {
+            const live = controller();
+            const ready = live && !live.sidebar?.isRestoring?.() && live.getGateMarkerNames?.().length;
+            if (ready && !live.getGateMarkerNames().includes(marker)) return;
+            if (ready && live.gateMarker === marker) {
+                held += 1;
+                if (held >= 2) return;
+            } else if (ready) {
+                held = 0;
+                live.setGateMarker(marker, { persist: false });
+            }
+            if (Date.now() < deadline) setTimeout(attempt, ready ? 1000 : 250);
+        })();
+    }
+
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", takeHandoff);
+    else takeHandoff();
+    // The router keeps the viewer alive behind other pages: a later handoff
+    // arrives with the viewer coming back, not with a page load.
+    window.addEventListener("plexora:viewer-shown", takeHandoff);
 })();

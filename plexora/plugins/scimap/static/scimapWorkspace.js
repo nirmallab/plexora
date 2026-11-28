@@ -183,22 +183,22 @@ window.ScimapWorkspace = (function () {
             } else {
                 parts.push(h("span", { style: { fontSize: "13px", color: "var(--text-muted)" } }, "No project open"));
             }
+            // Whether the notebook is saved, beside what it is about.
             if (o.notebook && this.view) {
-                parts.push(h("span.sm-vrule"));
-                parts.push(h("button.sm-chip-btn", { type: "button", "aria-haspopup": "menu",
-                    onclick: (e) => this.notebookMenu(e.currentTarget) },
-                icon("book"), h("span.sm-chip-name", null, this.view.notebook.title), icon("chevD", "sm")));
                 this.savedNode = h("span.sm-saved", { role: "status", "aria-live": "polite" });
                 this.paintSaved();
                 parts.push(this.savedNode);
             }
             parts.push(h("span.sm-spacer"));
+            // The notebook leads the actions; a dataset is made from the File
+            // menu or managed from its chip.
+            if (o.notebook && this.view) {
+                parts.push(h("button.sm-chip-btn", { type: "button", "aria-haspopup": "menu",
+                    onclick: (e) => this.notebookMenu(e.currentTarget) },
+                icon("book"), h("span.sm-chip-name", null, this.view.notebook.title), icon("chevD", "sm")));
+                parts.push(h("span.sm-vrule"));
+            }
             if (o.actions && context) {
-                if (context.kind === "project") {
-                    parts.push(button("Create dataset", { icon: "layers", onclick: () => this.createDataset() }));
-                } else {
-                    parts.push(button("Manage dataset", { icon: "layers", onclick: () => this.manageDataset() }));
-                }
                 parts.push(button("Export", { icon: "download", onclick: () => this.exportDialog() }));
             }
             if (context && kind !== "none") {
@@ -555,6 +555,13 @@ window.ScimapWorkspace = (function () {
             const a = this.view.availability[toolId] || {};
             if (toolId === "gating") {
                 this.openViewer({ tool: "gating" });
+                return;
+            }
+            // One Gate cells step holds every marker's gates: go to it.
+            const gateStep = toolId === "gate" && this.view.notebook.cells.find((c) => c.tool === "gate");
+            if (gateStep) {
+                this.select(gateStep.id);
+                this.focusCell(gateStep.id, true);
                 return;
             }
             if (!a.enabled) {
@@ -1119,7 +1126,20 @@ window.ScimapWorkspace = (function () {
             this.recordsTimer = setTimeout(async () => {
                 if (!document.hidden) {
                     try {
-                        const answer = await API.stamp();
+                        const answer = await API.stamp(this.notebookId);
+                        // Gates moved in the viewer (or by an agent): the view
+                        // marks Cell types from gates outdated, and an open
+                        // Gate cells step takes the stored gates on.
+                        const gatesMoved = this.gatesStamp !== undefined && answer.gates !== this.gatesStamp;
+                        this.gatesStamp = answer.gates;
+                        if (gatesMoved) {
+                            this.apply((await API.view(this.notebookId)).view);
+                            if (window.ScimapGate) {
+                                const ctx = this.ctx();
+                                this.view.notebook.cells.filter((c) => c.tool === "gate")
+                                    .forEach((c) => window.ScimapGate.reload(c, ctx));
+                            }
+                        }
                         if (this.recordsStamp && answer.stamp !== this.recordsStamp) {
                             this.recordsStamp = answer.stamp;
                             const fresh = await API.view(this.notebookId);
@@ -1191,7 +1211,10 @@ window.ScimapWorkspace = (function () {
             try {
                 const answer = await API.show(this.notebookId, cellId, body || {});
                 this.leaveReturn();
-                const query = answer.annotation ? "tool=cell_explorer" : "";
+                // Gate cells opens the viewer's gating panel, its quadrant
+                // shown as the selection over it.
+                const query = body && body.tool ? "tool=" + encodeURIComponent(body.tool)
+                    : answer.annotation ? "tool=cell_explorer" : "";
                 this.go(this.viewerHref(answer.project, query));
             } catch (err) {
                 this.toast(err.message);

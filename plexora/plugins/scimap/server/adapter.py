@@ -60,7 +60,45 @@ def scimappro():
             import scimappro as sm
     except ImportError as exc:
         raise RunError("not_installed", "Scimap Pro is not installed here.") from exc
+    _offer_this_plexora()
     return sm
+
+
+def _offer_this_plexora():
+    """Plexora as Scimap Pro's in-process viewer (`peer="inprocess"`): a step's
+    hl.syncFromViewer / hl.syncToViewer reaches this server's own gate store,
+    with its receipts, and open tabs hear the writes. Registered once."""
+    try:
+        from spatialbridge import client
+    except ImportError:
+        return
+    if "plexora" in getattr(client, "_INPROCESS", {}):
+        return
+
+    def factory():
+        from plexora import api
+        from plexora.agent import registry
+        from plexora.agent.bridge_provider import PlexoraProvider
+
+        # The catalogue is filled the first time an agent route is used; a
+        # notebook may ask before any has been (the gating plugin's tools
+        # included: get_all_gates, set_gate).
+        try:
+            registry.get("set_gate")
+            registry.get("inspect_expression_sources")
+        except Exception:  # noqa: BLE001 -- not registered in this process yet
+            try:
+                from flask import current_app
+
+                app = current_app._get_current_object()
+            except RuntimeError:  # a run's thread: no request around it
+                import plexora
+
+                app = plexora.app
+            registry.discover_installed(app)
+        return PlexoraProvider(notify=api.notify_viewers, origin=None)
+
+    client.register_inprocess("plexora", factory)
 
 
 def function_for(sm, key):
@@ -308,6 +346,7 @@ def execute(path, key, kwargs, *, label=None, say=None, run_id=None, memory="aut
     memory = None
     written_sections = None
     revision = None
+    returned = None
     try:
         if not streaming and namespace != "pl":
             memory = _InMemory(handle, record, call, function, label)
@@ -335,6 +374,7 @@ def execute(path, key, kwargs, *, label=None, say=None, run_id=None, memory="aut
             try:
                 with writing as written, contextlib.redirect_stdout(sys.stderr):
                     output = function(handle, **call)
+                    returned = _returned_table(output)
                     if memory is not None:
                         say("Writing the result")
                         written_sections = memory.write_back(output, path, key, writes)
@@ -360,8 +400,22 @@ def execute(path, key, kwargs, *, label=None, say=None, run_id=None, memory="aut
                                   if w.category.__name__ in ("UserWarning", "RuntimeWarning")})[:20]}
     if written_sections is not None:
         result["written"] = written_sections
+    if returned is not None:
+        result["returned"] = returned
     result.update(evidence(path, label))
     return result
+
+
+def _returned_table(output, limit=5000):
+    """A table a function returns rather than writes (hl.syncToViewer's
+    receipts), as JSON rows: kept with the run, the data is not touched."""
+    import pandas as pd
+
+    if not isinstance(output, pd.DataFrame):
+        return None
+    rows = output.head(limit).astype(object).where(output.head(limit).notna(), None)
+    return [{str(k): (v.item() if hasattr(v, "item") else v) for k, v in row.items()}
+            for row in rows.to_dict(orient="records")]
 
 
 def as_frame(value):
@@ -371,7 +425,10 @@ def as_frame(value):
         import pandas as pd
 
         spec = value["__frame__"]
-        return pd.DataFrame(spec.get("rows") or [], columns=spec.get("columns") or None)
+        frame = pd.DataFrame(spec.get("rows") or [], columns=spec.get("columns") or None)
+        if spec.get("index") is not None:
+            frame.index = [str(i) for i in spec["index"]]
+        return frame
     return value
 
 

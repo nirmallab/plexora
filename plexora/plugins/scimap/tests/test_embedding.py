@@ -97,6 +97,30 @@ def test_a_colour_is_codes_for_labels_and_values_for_a_marker(client, notebook):
     assert arrays["values"].dtype == np.float32 and arrays["values"].size == 3000
 
 
+def test_gate_values_read_the_chosen_layer(client, notebook):  # noqa: F811
+    """The Gate cells step plots a marker as stored in the layer it was asked
+    for: X (log of the intensities, as Prepare made it) or raw."""
+    url = f"/plugins/scimap/api/notebooks/{notebook}/gate/values?marker=CD20"
+    meta, arrays = unpack(client.get(url).data)
+    x = arrays["values"]
+    assert meta["layer"] == "X" and x.size == 3000
+    meta, arrays = unpack(client.get(url + "&layer=raw").data)
+    raw = arrays["values"]
+    assert meta["layer"] == "raw" and raw.size == 3000
+    assert np.allclose(np.log1p(raw), x, atol=1e-3), "X is log1p(raw) in the tonsil file"
+    assert meta["range"][0] <= float(raw.min()) and meta["range"][1] >= float(raw.max())
+
+    assert client.get(url + "&layer=nonsense").status_code == 400
+    assert client.get(f"/plugins/scimap/api/notebooks/{notebook}/gate/values?marker=NOPE").status_code == 400
+
+
+def test_the_stamp_names_the_notebooks_gates(client, notebook):  # noqa: F811
+    plain = _ok(client.get("/plugins/scimap/api/stamp"))
+    assert "gates" not in plain
+    with_gates = _ok(client.get(f"/plugins/scimap/api/stamp?notebook={notebook}"))
+    assert with_gates["stamp"] == plain["stamp"] and isinstance(with_gates["gates"], str)
+
+
 def _labels_or_skip(client, url, rows):
     """Labelling is Scimap Pro's tl.labelCells: on a release without it the
     notebook refuses, saying so, and the rest of the test has nothing to test."""

@@ -408,6 +408,11 @@ def _busy(notebook_id, cell):
     return job if job is not None and job.id == cell.get("job_id") else None
 
 
+#: Stages a Gate cells save says once the viewer has answered its writes.
+VIEWER_SAVED = "Saved to the viewer"
+VIEWER_REFUSED = "The viewer refused some gates"
+
+
 def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer") -> dict:
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
@@ -525,7 +530,8 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
         versions.write_params(_version_dir(notebook_id, cell, stamp["version"]), record)
     reused = None
     try:
-        if tool_id != "prepare" and effective.get("key") and effective.get("label"):
+        # A save (Gate cells) is never an earlier answer: it writes the viewer.
+        if tool_id not in ("prepare", "gate") and effective.get("key") and effective.get("label"):
             reused = _reuse(notebook_id, cell, record, job)
         if reused is not None:
             outcome = reused
@@ -554,16 +560,26 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                 # Calls the step makes first (Check quality measures before it
                 # flags; Cell types from gates rescales a copy of the raw values;
                 # Normalize scales the counts before it logs them).
+                receipts = []
                 for step in effective.get("before") or []:
                     if job.cancel_requested:
                         raise runner.Cancelled()
                     job.say(f"Running {step['key']}")
-                    adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
-                                    say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
-                                    writes=step.get("writes") or ())
+                    ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
+                                          say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
+                                          writes=step.get("writes") or ())
+                    if step.get("receipts"):
+                        receipts.extend(ran.get("returned") or [])
+                    if step.get("viewer_done"):
+                        # The last write to the viewer: a page waiting to show
+                        # the gates there goes now (the rest is the notebook's).
+                        took = all(r.get("status") in ("written", "unchanged") for r in receipts)
+                        job.say(VIEWER_SAVED if took else VIEWER_REFUSED)
                 outcome = adapter.execute(work["path"], effective["key"], effective["kwargs"],
                                           label=effective.get("label"), say=job.say, run_id=run_id,
                                           memory=document.get("memory") or "auto")
+                if receipts:
+                    outcome["receipts"] = receipts
             if job.cancel_requested and outcome.get("mode") == "out-of-core" and effective.get("label"):
                 adapter.drop_result(work["path"], effective["label"])
                 raise runner.Cancelled()
@@ -589,6 +605,8 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
             "mode": outcome.get("mode"), "experimental_unit": outcome.get("experimental_unit"),
             "cache": outcome.get("cache") or {"kind": "computed"},
             "result_of": outcome.get("result_of") or run_id}
+    if outcome.get("receipts"):
+        done["receipts"] = outcome["receipts"]
     effective["experimental_unit"] = outcome.get("experimental_unit")
     if tool_id == "prepare":
         done["working"] = {k: v for k, v in outcome["working"].items() if k != "columns"}
@@ -614,6 +632,8 @@ def _finish(notebook_id, cell_id, run):
         if run["status"] == "done":
             cell["run"] = run
             cell["stale"] = None
+            if cell["tool"] == "gate":
+                _drop_saved_drafts(cell, run)
             if cell["tool"] == "prepare":
                 # Done once, read rarely: the design folds it to one line.
                 cell["collapsed"] = True
@@ -641,6 +661,22 @@ def _finish(notebook_id, cell_id, run):
             kept = dict(previous) if previous.get("status") == "done" else {}
             cell["run"] = {**run, "previous": kept} if kept else run
     store.mutate(notebook_id, change)
+
+
+def _drop_saved_drafts(cell, run):
+    """Gate cells: a gate the viewer took (or already had) is no longer an
+    unsaved change; one it refused (locked, changed since, not convertible)
+    stays, with the reason on the step."""
+    done = {(str(r.get("marker")), str(r.get("image"))) for r in run.get("receipts") or []
+            if r.get("status") in ("written", "unchanged")}
+    drafts = dict((cell.get("params") or {}).get("drafts") or {})
+    for marker in list(drafts):
+        per = {img: v for img, v in (drafts[marker] or {}).items() if (marker, img) not in done}
+        if per:
+            drafts[marker] = per
+        else:
+            drafts.pop(marker)
+    cell["params"] = {**(cell.get("params") or {}), "drafts": drafts}
 
 
 def _notify(notebook_id, label):
@@ -922,8 +958,10 @@ def lasso(notebook_id, cell_id, polygon, color=None) -> dict:
 # -- the viewer -----------------------------------------------------------
 
 
-def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project=None) -> dict:
-    """Record what to colour, and where to open the viewer."""
+def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project=None, cells=None) -> dict:
+    """Record what to colour, and where to open the viewer. `cells`: a bitmask
+    over the working file's rows the page chose (Gate cells' quadrant), kept
+    as the step's selection first."""
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
     run = _shown_run(cell)
@@ -939,8 +977,16 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
         column = (effective.get("inputs") or {}).get("source")
     elif tool_id == "umap":
         column = _umap_color(cell, document, work)
-    if run is None and tool_id != "prepare":
+    if run is None and tool_id not in ("prepare", "gate"):
         raise RunError("invalid_input", "Run this step first.")
+    if cells is not None:
+        import numpy as np
+
+        from plexora.plugins.scimap.server import embedding
+
+        chosen = embedding.rows_from_bitmask(cells, int(work.get("n_cells") or 0))
+        np.save(store.notebook_dir(notebook_id) / f"selection_{cell_id}.npy", np.flatnonzero(chosen))
+        selection = True
     context = document["context"]
     projects = list(context["projects"])
     record = {"notebook_id": notebook_id, "cell_id": cell_id, "path": work["path"],
@@ -1551,6 +1597,25 @@ def embedding_color(notebook_id, column) -> bytes:
         raise RunError("invalid_input", f"The working file has no column {column}.") from exc
     except ValueError as exc:
         raise RunError("invalid_input", str(exc)) from exc
+    return embedding.pack(meta, [("values", values)])
+
+
+def gate_values(notebook_id, marker, layer=None) -> bytes:
+    """One marker's value per cell in `layer`, for the Gate cells step's live
+    plots and counts (the cells' images come from `embedding_identity`)."""
+    import numpy as np
+
+    from plexora.plugins.scimap.server import embedding
+
+    _, work = _embedding_work(notebook_id)
+    try:
+        with _reading(work["path"]):
+            values = embedding.marker_values(work, marker, layer)
+    except KeyError as exc:
+        raise RunError("invalid_input", f"The working file has no {exc.args[0]} to gate on.") from exc
+    finite = values[np.isfinite(values)]
+    meta = {"marker": marker, "layer": layer or "X",
+            "range": [float(finite.min()), float(finite.max())] if finite.size else [0.0, 1.0]}
     return embedding.pack(meta, [("values", values)])
 
 

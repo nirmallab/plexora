@@ -338,10 +338,24 @@ def notebook_project_edit(notebook_id, name):
 @_guarded
 def records_stamp():
     """Changes whenever a project or dataset record changes anywhere, so the
-    page redraws its data from Plexora."""
+    page redraws its data from Plexora. With `notebook`, also the revision of
+    its projects' stored gates: a gate moved in the viewer reaches the page
+    within one poll (Gate cells reloads, Cell types from gates goes stale)."""
     from plexora import api
+    from plexora.plugins.scimap.server import gates
 
-    return _ok(stamp=api.records_stamp())
+    out = {"stamp": api.records_stamp()}
+    notebook_id = request.args.get("notebook")
+    if notebook_id:
+        try:
+            out["gates"] = gates.revision(store.load(notebook_id))
+        except Exception:  # noqa: BLE001 -- a notebook gone or unreadable has no gates to watch
+            out["gates"] = None
+        # What runs now, and at which stage: Save and view leaves for the
+        # viewer once the save says the viewer has the gates.
+        out["running"] = [{"cell_id": j["cell_id"], "status": j["status"], "stage": j["stage"]}
+                          for j in runner.active(notebook_id)]
+    return _ok(**out)
 
 
 @scimap_bp.route("/api/tools/<tool_id>/functions", methods=["GET"])
@@ -496,6 +510,50 @@ def embedding_coords(notebook_id):
     return _binary(notebooks.embedding_coords(notebook_id, key, dims if len(dims) == 2 else (0, 1)))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/gate/setup", methods=["GET"])
+@_guarded
+def gate_setup(notebook_id):
+    from plexora.plugins.scimap.server import gatestep
+
+    log = request.args.get("log")
+    return _ok(setup=gatestep.setup(notebook_id, request.args.get("layer") or None,
+                                    None if log is None else log == "1"))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/gate/draw", methods=["POST"])
+@_guarded
+def gate_draw(notebook_id):
+    from plexora.plugins.scimap.server import gatestep
+
+    body = _body()
+    opts = body.get("opts") if isinstance(body.get("opts"), dict) else {}
+    return _ok(figure=gatestep.draw(notebook_id, str(body.get("view") or ""), opts))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/gate/gmm", methods=["GET"])
+@_guarded
+def gate_gmm(notebook_id):
+    """Gates Scimap Pro's mixture proposes for `markers` (comma separated), on
+    the step's values; shown to accept, never saved here."""
+    from plexora.plugins.scimap.server import gatestep
+
+    markers = [m for m in (request.args.get("markers") or "").split(",") if m]
+    log = request.args.get("log")
+    try:
+        found = gatestep.gmm(notebook_id, markers, layer=request.args.get("layer") or None,
+                             log=None if log is None else log == "1")
+    except ValueError as exc:
+        raise RunError("not_available", str(exc)) from exc
+    return _ok(gmm=found)
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/gate/values", methods=["GET"])
+@_guarded
+def gate_values(notebook_id):
+    return _binary(notebooks.gate_values(notebook_id, request.args.get("marker") or "",
+                                         request.args.get("layer") or None))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/embedding/identity", methods=["GET"])
 @_guarded
 def embedding_identity(notebook_id):
@@ -564,9 +622,20 @@ def embedding_for_project():
 @_guarded
 def cell_view(notebook_id, cell_id):
     body = _body()
+    cells = None
+    if body.get("cells"):
+        import base64
+        import binascii
+
+        try:
+            cells = base64.b64decode(str(body["cells"]), validate=True)
+        except (binascii.Error, ValueError):
+            raise RunError("invalid_input", "The selection could not be read.")
+        if len(cells) > 64 * 1024 * 1024:
+            raise RunError("invalid_input", "The selection is too large.")
     shown = notebooks.show_in_viewer(notebook_id, cell_id, focus=body.get("focus"),
                                      selection=bool(body.get("selection")),
-                                     project=body.get("project"))
+                                     project=body.get("project"), cells=cells)
     return _ok(**shown)
 
 

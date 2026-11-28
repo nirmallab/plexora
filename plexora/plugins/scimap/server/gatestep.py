@@ -1,0 +1,371 @@
+"""The Gate cells step: gating on the data, over the viewer's own gates.
+
+Plexora's gate store (the gating plugin) is the one record of a gate. This
+module answers the step's reads; nothing here converts or counts:
+
+* `setup`: the markers, the layers to gate on, the images and the project
+  each one is in the viewer, and the viewer's gates *on the step's values*
+  (a layer, logged or not). The conversion is Scimap Pro's own:
+  `hl.syncFromViewer(layer=, log=)` on a copy of the working file held in
+  memory, so the file is not written by looking. Whether gates set on those
+  values can go back to the viewer is Scimap Pro's answer too.
+* `draw`: the step's two plots, Scimap Pro's `pl.distPlot` and
+  `pl.densityPlot2D` (the page puts the gate lines on them).
+* `plan`: the run, which is the save: `hl.syncToViewer` writes the unsaved
+  gates through the viewer's store, `hl.syncFromViewer` brings `uns["gates"]`
+  in line, `tl.gateSummary` counts the positive cells.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+
+#: The working file in memory, for `setup` (one at a time, by its stamp).
+_COPY: dict = {}
+_COPY_LOCK = threading.Lock()
+
+
+def _copy(path):
+    """The working file loaded in memory; reused while the file is unchanged."""
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    key = (str(path), os.stat(path).st_mtime_ns)
+    with _COPY_LOCK:
+        if _COPY.get("key") == key:
+            return _COPY["adata"]
+        sm = scimappro()
+        adata = sm.io.init(str(path), streamData=False, verbose=False)
+        _COPY.clear()
+        _COPY.update(key=key, adata=adata)
+        return adata
+
+
+def scale_label(layer, log) -> str:
+    name = "raw" if layer == "raw" else ("X" if layer in (None, "", "X") else str(layer))
+    return f"log({name} + 1)" if log else name
+
+
+def defaults(work) -> tuple[str, bool]:
+    """Raw intensities, logged, when the file keeps them (what the viewer
+    reads); else X as it is."""
+    layers = work.get("layers") or ["X"]
+    if "raw" in layers:
+        return "raw", True
+    return "X", not bool(work.get("x_logged"))
+
+
+def _images(document, work) -> list[dict]:
+    from plexora.plugins.scimap.server import gates
+
+    projects = [str(p) for p in ((document.get("context") or {}).get("projects") or [])]
+    names = [str(i) for i in work.get("images") or []] or projects[:1]
+    try:
+        mapping = gates.sources(document, work)["projects"]
+    except ValueError:
+        mapping = {}
+    out = []
+    for image in names:
+        project = mapping.get(image) or (image if image in projects else (projects[0] if len(projects) == 1 else image))
+        out.append({"name": image, "project": project})
+    return out
+
+
+def _viewer_state(project) -> dict:
+    """`{status: {marker: locked|approved}, revision}` from the store."""
+    from plexora import api
+    from plexora.plugins.gating.server import model, provenance
+
+    ds = api.project_data(project)
+    return {"status": provenance.protected(ds.name), "revision": model.revision(ds)}
+
+
+def _stored(adata, images, layer, log, image_column):
+    """`({marker: {image: value}}, savable, reason)`: the viewer's gates on the
+    step's values, through Scimap Pro's hl.syncFromViewer."""
+    import math
+
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    sm = scimappro()
+    out = {}
+    reason = ""
+    # Only what the viewer holds now: a gates table the file already had (an
+    # earlier run's, on its own scale) must not show through.
+    for key in ("gates", "gates_provenance"):
+        adata.uns.pop(key, None)
+    for image in images:
+        try:
+            sm.hl.syncFromViewer(adata, what="gates", viewer="plexora", project=image["project"],
+                                 subset=[image["name"]], imageId=image_column, overwrite=True,
+                                 layer=None if layer in (None, "", "X") else layer, log=bool(log),
+                                 recompute=True, peer="inprocess", verbose=False, progress=False)
+        except ValueError as exc:
+            reason = str(exc).splitlines()[0][:300]
+            continue
+        except Exception as exc:  # noqa: BLE001 -- a bridge refusal: said, not raised
+            reason = reason or (str(exc).splitlines() or [type(exc).__name__])[0][:300]
+            continue
+        table = adata.uns.get("gates")
+        if table is None or image["name"] not in getattr(table, "columns", []):
+            continue
+        for marker, value in table[image["name"]].items():
+            if value is None or (isinstance(value, float) and math.isnan(value)):
+                continue
+            out.setdefault(str(marker), {})[image["name"]] = float(value)
+    return out, reason
+
+
+def _savable(work, layer) -> tuple[bool, str]:
+    """Whether gates on `layer` can be turned back into the viewer's values.
+
+    Scimap Pro decides when it writes (hl.syncToViewer reports a layer it
+    cannot convert); here only the layers that are plainly not a transform
+    of the intensities are named before the user works on them."""
+    if layer in (None, "", "X", "raw"):
+        return True, ""
+    name = str(layer).lower()
+    if name in ("gated", "normalized", "log") or "rescal" in name or "scaled" in name:
+        return False, (f"Gates set on {layer} cannot be turned back into the viewer's values "
+                       "(it is not a fixed transform of the intensities): explore here, save on raw or X.")
+    return True, ""
+
+
+def setup(notebook_id, layer=None, log=None) -> dict:
+    from plexora.plugins.scimap.server import notebooks
+
+    document, work = notebooks._embedding_work(notebook_id)
+    layers = list(work.get("layers") or ["X"])
+    d_layer, d_log = defaults(work)
+    layer = layer if layer in layers else d_layer
+    log = d_log if log is None else bool(log)
+    images = _images(document, work)
+    image_column = work.get("image_column") or "imageid"
+
+    status, revision, refused = {}, {}, ""
+    for image in images:
+        try:
+            state = _viewer_state(image["project"])
+        except Exception as exc:  # noqa: BLE001
+            refused = f"{image['project']} could not be read in the viewer: {exc}"
+            continue
+        revision[image["name"]] = state["revision"]
+        for marker, value in state["status"].items():
+            status[marker] = value
+
+    savable, why = _savable(work, layer)
+    with notebooks._reading(work["path"]):
+        adata = _copy(work["path"])
+    with _GMM_LOCK:  # the same copy tl.gmmGate works on
+        stored, reason = _stored(adata, images, layer, log, image_column)
+    if reason and savable and not stored:
+        savable, why = False, reason
+
+    by_project = {}
+    for image in images:
+        by_project.setdefault(image["project"], []).append(image["name"])
+    sharing = [names for names in by_project.values() if len(names) > 1]
+    shares = ("Images that share one cell table in the viewer share one gate: "
+              + "; ".join(", ".join(n) for n in sharing) + ".") if sharing else ""
+
+    names = {"raw": "raw", "X": "X"}
+    hints = {"raw": "intensities", "X": "the matrix the steps read"}
+    return {
+        "markers": list(work.get("markers") or []),
+        "layer": layer, "log": log, "scale_label": scale_label(layer, log),
+        "layers": [{"name": name, "label": names.get(name, name), "hint": hints.get(name, ""),
+                    "savable": _savable(work, name)[0]} for name in layers],
+        "images": images,
+        "stored": stored,
+        "status": status,
+        "revision": revision,
+        "savable": savable,
+        "reason": why,
+        "note": refused,
+        "shares": shares,
+    }
+
+
+# -- gates proposed by a mixture ------------------------------------------------
+
+#: One Scimap Pro call at a time on the shared copy (setup reads it too).
+_GMM_LOCK = threading.Lock()
+
+
+def gmm(notebook_id, markers, layer=None, log=None) -> dict:
+    """`{marker: {image: gate}}`: Scimap Pro's `tl.gmmGate` on the step's
+    values, per image, on the copy held in memory (the file is not written).
+    A proposal only: the page shows it to accept; nothing is saved here."""
+    import math
+
+    from plexora.plugins.scimap.server import notebooks
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    sm = scimappro()
+    if not hasattr(sm.tl, "gmmGate"):
+        raise ValueError("This Scimap Pro has no tl.gmmGate; update Scimap Pro to propose gates.")
+    document, work = notebooks._embedding_work(notebook_id)
+    known = set(work.get("markers") or [])
+    wanted = [m for m in markers if m in known]
+    if not wanted:
+        return {}
+    layers = list(work.get("layers") or ["X"])
+    d_layer, d_log = defaults(work)
+    layer = layer if layer in layers else d_layer
+    log = d_log if log is None else bool(log)
+    image_column = work.get("image_column") or "imageid"
+    images = [i["name"] for i in _images(document, work)]
+    with notebooks._reading(work["path"]):
+        adata = _copy(work["path"])
+    out = {}
+    with _GMM_LOCK:
+        sm.tl.gmmGate(adata, markers=wanted, layer=None if layer in (None, "", "X") else layer, log=log,
+                      imageId=image_column, subset=images, label="gmmGate", recompute=True,
+                      verbose=False, progress=False)
+        table = adata.uns.get("gmmGate")
+        for image in images:
+            if table is None or image not in getattr(table, "columns", []):
+                continue
+            for marker, value in table[image].items():
+                if marker in wanted and value is not None and not (isinstance(value, float) and math.isnan(value)):
+                    out.setdefault(str(marker), {})[image] = float(value)
+    return out
+
+
+# -- the plots ------------------------------------------------------------------
+
+
+def spec(which, opts, work) -> dict:
+    """The Scimap Pro call one plot makes."""
+    layer = opts.get("layer")
+    layer = None if layer in (None, "", "X") else str(layer)
+    image_column = work.get("image_column") or "imageid"
+    images = [str(i) for i in opts.get("images") or []] or None
+    log = True if opts.get("log") else None
+    if which == "dist":
+        kwargs = {"markers": [str(opts.get("marker"))], "layer": layer, "subset": images,
+                  "imageId": image_column, "plotGrid": False, "_log": log}
+        if opts.get("byImage"):
+            kwargs["groupBy"] = image_column
+        return {"fn": "distPlot", "title": str(opts.get("marker")), "kwargs": kwargs}
+    return {"fn": "densityPlot2D", "title": f"{opts.get('marker')} against {opts.get('markerB')}",
+            "kwargs": {"markerA": str(opts.get("marker")), "markerB": str(opts.get("markerB")),
+                       "layer": layer, "subset": images, "imageId": image_column,
+                       "hline": None, "vline": None, "_log": log}}
+
+
+def draw(notebook_id, which, opts) -> dict:
+    """One of the step's plots as the page draws it: `{figure}` or `{error}`."""
+    import inspect
+    import json
+
+    from plexora.plugins.scimap.server import figures, notebooks
+    from plexora.plugins.scimap.server.adapter import scimappro
+    from plexora.plugins.scimap.server.notebooks import RunError
+
+    if which not in ("dist", "two"):
+        raise RunError("invalid_input", "The Gate cells plots are dist and two.")
+    document, work = notebooks._embedding_work(notebook_id)
+    markers = set(work.get("markers") or [])
+    if opts.get("marker") not in markers or (which == "two" and opts.get("markerB") not in markers):
+        raise RunError("invalid_input", "Choose markers of the working file.")
+    made = spec(which, opts, work)
+    fn = getattr(scimappro().pl, made["fn"])
+    accepted = inspect.signature(inspect.unwrap(fn)).parameters
+    # A release without per-image overlays draws the images pooled.
+    made["kwargs"] = {k: v for k, v in made["kwargs"].items() if k.startswith("_") or k in accepted}
+
+    def work_fn(job):
+        try:
+            with notebooks._reading(work["path"]):
+                out = figures._call(made, work["path"], interactive=True, returnFig=True)
+            figure = out[0] if isinstance(out, tuple) else out
+            fig, _note = figures.restyle(json.loads(figure.to_json()), made, {})
+            # The gate lines are the page's own (dragged, linked across both
+            # plots); lines the plot draws by itself ("auto") would sit
+            # beside them as a second, stale gate.
+            fig.setdefault("layout", {})["shapes"] = []
+            fig["layout"]["annotations"] = [a for a in fig["layout"].get("annotations") or []
+                                            if not str(a.get("text") or "").strip().replace(".", "").isdigit()]
+            fig.setdefault("layout", {})["showlegend"] = bool(made["kwargs"].get("groupBy"))
+            return {"figure": fig, "title": made["title"], "call": figures.call_text(made)}
+        except Exception as exc:  # noqa: BLE001 -- said on the plot, not raised
+            return {"error": figures._first_line(exc), "title": made["title"]}
+
+    return notebooks._on_runner("view", work_fn, notebook_id, None, 120)
+
+
+# -- the run: the save --------------------------------------------------------------
+
+
+def plan(document, work, p, image_column) -> dict:
+    """`{before, key, kwargs, label, receipts}`: the calls Save makes."""
+    import math
+
+    from plexora.plugins.scimap.server import tools
+
+    drafts = p.get("drafts") or {}
+    # Save writes the gate being worked on unless asked for all: the other
+    # drafts stay in the step, unsaved.
+    only = p.get("only")
+    if isinstance(only, str):
+        only = [only]
+    if only:
+        drafts = {m: per for m, per in drafts.items() if m in set(map(str, only))}
+    markers = list(work.get("markers") or [])
+    layers = list(work.get("layers") or ["X"])
+    d_layer, d_log = defaults(work)
+    layer = p.get("layer") if p.get("layer") in layers else d_layer
+    log = d_log if p.get("log") is None else bool(p.get("log"))
+    images = {i["name"]: i["project"] for i in _images(document, work)}
+    table = {}
+    for marker, per in drafts.items():
+        if marker not in markers or not isinstance(per, dict):
+            continue
+        for image, entry in per.items():
+            value = entry.get("value") if isinstance(entry, dict) else entry
+            try:
+                value = float(value)
+            except (TypeError, ValueError):
+                continue
+            if image in images and math.isfinite(value):
+                table.setdefault(image, {})[marker] = value
+    if not table:
+        raise ValueError("Move a gate first: there is nothing to save.")
+    savable, why = _savable(work, layer)
+    if not savable:
+        raise ValueError(why)
+    gated = sorted({m for per in table.values() for m in per})
+    columns = sorted(table)
+    frame = tools.frame(columns, [[table[c].get(m) for c in columns] for m in gated])
+    frame["__frame__"]["index"] = gated
+    expected = {str(k): str(v) for k, v in (p.get("revisions") or {}).items() if k in table}
+    layer_arg = None if layer == "X" else layer
+    before = []
+    for project in sorted({images[c] for c in columns}):
+        shown = [c for c in columns if images[c] == project]
+        before.append({"key": "hl.syncToViewer", "label": None, "receipts": True,
+                       "kwargs": {"what": "gates", "gates": frame, "layer": layer_arg, "log": log,
+                                  "viewer": "plexora", "imageId": image_column, "subset": shown,
+                                  "project": project, "markers": gated,
+                                  "expectedRevision": expected or None, "overwrite": True,
+                                  "peer": "inprocess"}})
+        before.append({"key": "hl.syncFromViewer", "label": None,
+                       "kwargs": {"what": ["gates"], "viewer": "plexora", "project": project,
+                                  "subset": shown, "imageId": image_column, "overwrite": True,
+                                  "layer": layer_arg, "log": log, "recompute": True,
+                                  "peer": "inprocess"}})
+    writes = [i for i, step in enumerate(before) if step["key"] == "hl.syncToViewer"]
+    if writes:
+        before[writes[-1]]["viewer_done"] = True
+    pairs = [[p["marker"], p["markerB"]]] if p.get("marker") in markers and p.get("markerB") in markers else None
+    # gates left out: uns["gates"], just brought in line with the viewer.
+    kwargs = {"layer": layer_arg, "log": log, "markers": gated, "pairs": pairs,
+              "imageId": image_column, "subset": columns, "label": "gateSummary", "recompute": True,
+              # The viewer's rule: positive above the gate, not at it.
+              "strict": True}
+    return {"key": "tl.gateSummary", "kwargs": {k: v for k, v in kwargs.items() if v is not None or k == "layer"},
+            "label": "gateSummary", "before": before,
+            # `inputs` names the columns a step reads (staleness): none here.
+            "inputs": {},
+            "gate": {"layer": layer, "log": log, "images": columns, "markers": gated}}

@@ -261,3 +261,52 @@ def test_switching_and_narrowing_a_view_never_reruns_the_step(flow):
                      + json.dumps({"markers": ["CD3"]}))
     assert png.status_code == 200 and png.data[:8] == b"\x89PNG\r\n\x1a\n"
     assert "violin" in png.headers["Content-Disposition"]
+
+
+def test_a_umaps_tissue_map_can_be_colored_by_any_category():
+    c = views.context("umap", {"label": "umap"}, WORK, display={"color": "kmeans"})
+    tissue = next(v for v in views.offered("umap", c) if v.id == "tissue")
+    controls = views.catalogue("umap", c)["controls"]
+    assert "color" in tissue.controls and controls["color"]["choices"] == ["kmeans", "patient", "nbh"]
+    # It starts on the step's own color, and a choice recolors it.
+    assert views.spec("umap", tissue, c, {})["kwargs"]["colorBy"] == ["kmeans"]
+    chosen = views.spec("umap", tissue, c, {"color": "patient"})
+    assert chosen["kwargs"]["colorBy"] == ["patient"] and chosen["title"].endswith("colored by patient")
+    # A column the file no longer has falls back to the step's.
+    assert views.spec("umap", tissue, c, {"color": "gone"})["kwargs"]["colorBy"] == ["kmeans"]
+    # With no color settled yet, the map still has one to show.
+    bare = views.context("umap", {"label": "umap"}, WORK)
+    assert views.spec("umap", tissue, bare, {})["kwargs"]["colorBy"] == ["kmeans"]
+
+
+def test_every_control_is_a_setting_that_is_kept():
+    # A control whose key clean_opts drops changes nothing: the draw and the
+    # saved notebook never see it.
+    c = _ctx("umap", "umap")
+    assert set(views.controls(c)) <= views._KEYS
+    assert views.clean_opts({"color": "kmeans"}) == {"color": "kmeans"}
+
+
+def test_a_tissue_maps_legend_is_the_umaps_for_its_image(tmp_path):
+    import anndata as ad
+    import numpy as np
+    import pandas as pd
+
+    from plexora.plugins.scimap.server import embedding, figures
+
+    obs = pd.DataFrame({"imageid": pd.Categorical(["a", "a", "a", "b", "b"]),
+                        "kmeans": pd.Categorical(["1", "0", "1", "0", "2"])},
+                       index=[str(i) for i in range(5)])
+    path = tmp_path / "w.h5ad"
+    ad.AnnData(X=np.zeros((5, 1), dtype="float32"), obs=obs).write_h5ad(path)
+    work = {"path": str(path), "image_column": "imageid",
+            "columns": [{"name": "imageid", "kind": "category"}, {"name": "kmeans", "kind": "category"}]}
+    whole = embedding.color(work, "kmeans")[0]
+    one = embedding.legend(work, "kmeans", "a")
+    # The same groups and colours as the UMAP's, counted over image a only.
+    assert one["categories"] == whole["categories"] == ["0", "1", "2"]
+    assert one["colors"] == whole["colors"]
+    assert one["counts"] == [1, 2, 0] and one["n"] == 3
+    assert embedding.legend(work, "imageid") is not None and embedding.legend(work, "nothing") is None
+    spec = {"kwargs": {"colorBy": ["kmeans"], "subset": ["b"]}}
+    assert figures._map_legend(spec, work)["counts"] == [1, 0, 1]
