@@ -361,6 +361,16 @@ def _cell_view(cell, document, work, roles):
     if job and job["status"] in ("queued", "running"):
         out["state"] = job["status"]
         out["job"] = job
+    elif job and time.time() - (job.get("finished_at") or 0) < 5:
+        # The step still names a job that has just finished: this view read
+        # the notebook before its result was recorded. Still running, so the
+        # page asks again.
+        out["state"] = "running"
+        out["job"] = job
+    elif job and job["status"] == "failed" and not cell.get("run"):
+        # A job that failed before it could record a run: its error, not idle.
+        out["state"] = "failed"
+        out["run"] = {"status": "failed", "error": job.get("error") or {}}
     else:
         run = cell.get("run") or {}
         status = run.get("status")

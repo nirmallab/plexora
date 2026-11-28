@@ -120,6 +120,8 @@ TEXT = {
 # -- SCIMAP Pro's advice for one notebook ----------------------------------------------------------------------
 
 _cache: dict = {}
+#: The last reading of each file, for a poll made while a step writes it.
+_last: dict = {}
 _lock = threading.Lock()
 
 
@@ -141,11 +143,28 @@ def advice(document, work) -> dict:
     with _lock:
         if key in _cache:
             return _cache[key]
-    found = _read(path, context, work, infos)
+    # Scimap Pro opens the file to read it. While a step writes it, HDF5
+    # refuses that step's write if anyone else holds a handle: never read
+    # it then; answer from the last reading of this file instead.
+    from plexora.plugins.scimap.server import working
+
+    held = None
+    if path and str(path).endswith((".h5ad", ".h5")):
+        held = working._file_lock(path)
+        if not held.acquire(blocking=False):
+            with _lock:
+                return _last.get(path) or {"facts": None, "states": {}, "recipe": {}}
+    try:
+        found = _read(path, context, work, infos)
+    finally:
+        if held is not None:
+            held.release()
     with _lock:
         if len(_cache) > 32:
             _cache.clear()
         _cache[key] = found
+        if path:
+            _last[path] = found
     return found
 
 
