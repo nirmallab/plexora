@@ -17546,108 +17546,6 @@ html.plx-reduced-motion .plx-guide-pointer-ripple {
     animation: none;
 }
 
-/* The app's tutorials wear their own colours, so a tutorial never reads as part of the interface:
-   the highlight is orange, the complement of the interface's sky blue, and the card is frosted
-   white glass with dark text. The notebook's guided analysis keeps the host's colours (guide.js
-   puts is-tutorial on the layer only for a compact provider). */
-.plx-guide-layer.is-tutorial,
-.plx-tutorial-end-layer,
-.plx-tutorial-discover-layer {
-    --plx-guide-ring: #ff8c42;
-    --plx-guide-accent: #ff8c42;
-    --plx-guide-accent-soft: rgba(255, 140, 66, 0.4);
-    --plx-guide-accent-ink: #b9500f;
-    --plx-guide-glass: rgba(246, 247, 250, 0.84);
-}
-
-.plx-guide-layer.is-tutorial .plx-guide-ring {
-    border-width: 2.5px;
-    box-shadow: 0 0 0 3px rgba(255, 140, 66, 0.22), 0 0 18px 2px rgba(255, 140, 66, 0.45);
-}
-
-.plx-guide-layer.is-tutorial .plx-guide-card,
-.plx-tutorial-end-layer .plx-guide-card,
-.plx-tutorial-discover-layer .plx-guide-card {
-    --text-primary: #12161d;
-    --text-secondary: #2c333e;
-    --text-muted: #5f6774;
-    --surface-1: var(--plx-guide-glass);
-    --surface-2: rgba(18, 22, 29, 0.06);
-    --border-subtle: rgba(18, 22, 29, 0.1);
-    --border-strong: rgba(18, 22, 29, 0.18);
-    --panel-hover-ground: rgba(18, 22, 29, 0.08);
-    -webkit-backdrop-filter: blur(18px) saturate(160%);
-    backdrop-filter: blur(18px) saturate(160%);
-    background: var(--plx-guide-glass);
-    border: 1px solid rgba(255, 255, 255, 0.75);
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.18),
-                inset 0 1px 0 rgba(255, 255, 255, 0.8);
-    color: var(--text-secondary);
-}
-
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .plx-guide-layer.is-tutorial,
-    .plx-tutorial-end-layer,
-    .plx-tutorial-discover-layer {
-        --plx-guide-glass: rgba(244, 245, 248, 0.97);
-    }
-}
-
-/* Its point: only the half outside the card, so the glass is not doubled where they overlap. */
-.plx-guide-layer.is-tutorial .plx-guide-arrow {
-    -webkit-backdrop-filter: blur(18px) saturate(160%);
-    backdrop-filter: blur(18px) saturate(160%);
-    background: var(--plx-guide-glass);
-    border-color: rgba(255, 255, 255, 0.75);
-}
-
-.plx-guide-layer.is-tutorial .plx-guide-arrow[data-side="left"] { clip-path: polygon(0 0, 0 100%, 100% 100%); }
-.plx-guide-layer.is-tutorial .plx-guide-arrow[data-side="right"] { clip-path: polygon(0 0, 100% 0, 100% 100%); }
-.plx-guide-layer.is-tutorial .plx-guide-arrow[data-side="top"] { clip-path: polygon(0 0, 100% 0, 0 100%); }
-.plx-guide-layer.is-tutorial .plx-guide-arrow[data-side="bottom"] { clip-path: polygon(100% 0, 100% 100%, 0 100%); }
-
-/* On the light glass, orange as text needs its darker ink; as a fill it keeps the bright tone. */
-.plx-guide-layer.is-tutorial .plx-guide-doc,
-.plx-guide-layer.is-tutorial .plx-guide-menu-item[aria-checked]::after,
-.plx-tutorial-end-layer .plx-tutorial-related-icon,
-.plx-tutorial-discover-layer .plx-guide-kicker {
-    color: var(--plx-guide-accent-ink);
-}
-
-.plx-guide-layer.is-tutorial .plx-guide-btn,
-.plx-tutorial-end-layer .plx-guide-btn,
-.plx-tutorial-discover-layer .plx-guide-btn {
-    background: rgba(255, 255, 255, 0.6);
-    border-color: rgba(18, 22, 29, 0.14);
-}
-
-.plx-guide-layer.is-tutorial .plx-guide-btn.is-primary,
-.plx-tutorial-end-layer .plx-guide-btn.is-primary,
-.plx-tutorial-discover-layer .plx-guide-btn.is-primary {
-    background: var(--plx-guide-accent);
-    border-color: transparent;
-    color: #1a0e04;
-}
-
-.plx-guide-layer.is-tutorial .plx-guide-btn.is-quiet,
-.plx-tutorial-end-layer .plx-guide-btn.is-quiet,
-.plx-tutorial-discover-layer .plx-guide-btn.is-quiet {
-    background: none;
-    border-color: transparent;
-}
-
-.plx-guide-layer.is-tutorial .plx-guide-menu {
-    background: #fbfcfd;
-}
-
-.plx-tutorial-end-layer .plx-tutorial-related-item {
-    background: rgba(255, 255, 255, 0.55);
-}
-
-.plx-tutorial-end-layer .plx-tutorial-related-item:focus-visible {
-    box-shadow: 0 0 0 3px var(--plx-guide-accent-soft);
-}
-
 /* ---------------------------------------------------------------------------
    Guided Tutorials (services/tutorials.js, views/tutorialBrowser.js): the
    app's walkthroughs on the guided analysis's card and ring above, plus what
@@ -18398,4 +18296,707 @@ html.plx-reduced-motion .plx-tutorials-switch,
 html.plx-reduced-motion .plx-tutorials-switch::before,
 html.plx-reduced-motion .plx-tutorials-progress-fill {
     transition: none;
+}
+
+/* ---------------------------------------------------------------------------
+   Plexora Guide: the one look of every guide surface -- the app's tutorials,
+   the notebook's guided analysis, offers, the end and "new" cards, the pill,
+   the Guided Tutorials browser and the home page's row. Soft lavender, the
+   same in the light notebook and the dark viewer, so a guide never reads as
+   another control panel. Reserved for guides: nothing else uses these tokens.
+   The ring, the spotlight's veil (holes for the control, the tissue image and
+   open menus) and the dashed line to a distant control are drawn by
+   views/guideOverlay.js. */
+:root {
+    --plx-tut-bg: #E4E1F2;
+    --plx-tut-bg-raised: #EDEBF7;
+    --plx-tut-ink: #282338;
+    --plx-tut-body: #554E65;
+    --plx-tut-muted: #756B88;
+    --plx-tut-brand: #62548C;
+    --plx-tut-primary: #62548C;
+    --plx-tut-primary-hover: #514377;
+    --plx-tut-on-primary: #FFFFFF;
+    --plx-tut-icon: #827993;
+    --plx-tut-progress: #8170B2;
+    --plx-tut-progress-off: #CBC4DB;
+    --plx-tut-border: #D1C9E4;
+    --plx-tut-spot: #C1AFE9;
+    --plx-tut-link: #BAA6E5;
+    --plx-tut-veil: rgba(8, 6, 18, 0.5);
+    --plx-tut-shadow: 0 22px 48px -14px rgba(40, 35, 56, 0.5), 0 6px 16px -6px rgba(40, 35, 56, 0.24);
+    --plx-tut-radius: 18px;
+    --plx-tut-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Every guide surface reads the app's own tokens; here they are the guide's. */
+.plx-guide-layer,
+.plx-guide-pill,
+.plx-dialog.plx-tutorials,
+.plx-tutorial-home {
+    --plx-guide-ring: var(--plx-tut-spot);
+    --plx-guide-accent: var(--plx-tut-progress);
+    --plx-guide-accent-soft: rgba(129, 112, 178, 0.32);
+    --plx-guide-dim: transparent;
+}
+
+.plx-guide-card,
+.plx-guide-pill,
+.plx-dialog.plx-tutorials,
+.plx-tutorial-home {
+    --text-primary: var(--plx-tut-ink);
+    --text-secondary: var(--plx-tut-body);
+    --text-muted: var(--plx-tut-muted);
+    --surface-0: var(--plx-tut-bg);
+    --surface-1: var(--plx-tut-bg);
+    --surface-2: rgba(98, 84, 140, 0.08);
+    --border-subtle: var(--plx-tut-border);
+    --border-strong: #C6BCDD;
+    --accent-channel: var(--plx-tut-brand);
+    --accent-channel-soft: rgba(98, 84, 140, 0.26);
+    --accent-success: #4F8A6A;
+    --accent-warning: #B7863A;
+    --accent-danger: #B4566A;
+    --panel-hover-ground: rgba(98, 84, 140, 0.08);
+    color-scheme: light;
+}
+
+/* -- The card ----------------------------------------------------------------- */
+.plx-guide-layer .plx-guide-card,
+.plx-tutorial-end-layer .plx-guide-card,
+.plx-tutorial-discover-layer .plx-guide-card {
+    background: var(--plx-tut-bg);
+    border: 1px solid var(--plx-tut-border);
+    border-radius: var(--plx-tut-radius);
+    box-shadow: var(--plx-tut-shadow);
+    color: var(--plx-tut-body);
+    font: 400 14px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    letter-spacing: -0.003em;
+}
+
+@keyframes plx-guide-in {
+    from { opacity: 0; transform: translateY(6px) scale(0.985); }
+    to { opacity: 1; transform: none; }
+}
+
+.plx-guide-layer .plx-guide-card {
+    animation: plx-guide-in 280ms var(--plx-tut-ease);
+}
+
+/* A new step's place is glided to (guideOverlay.js placeCard). */
+.plx-guide-card.is-gliding {
+    transition: left 400ms var(--plx-tut-ease), top 400ms var(--plx-tut-ease);
+}
+
+/* A card that goes away fades where it was (an inert copy of it). */
+.plx-guide-card.is-leaving {
+    animation: plx-tut-leave 200ms ease-in forwards;
+    pointer-events: none;
+}
+
+@keyframes plx-tut-leave {
+    to { opacity: 0; transform: translateY(6px) scale(0.97); }
+}
+
+.plx-guide-body.is-entering {
+    animation: plx-tut-words 260ms var(--plx-tut-ease);
+}
+
+@keyframes plx-tut-words {
+    from { opacity: 0; transform: translateY(3px); }
+    to { opacity: 1; transform: none; }
+}
+
+/* -- Head: the mark, then the progress ------------------------------------------- */
+.plx-guide-card .plx-guide-head {
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 12px 6px 20px;
+}
+
+.plx-guide-brand-row {
+    align-items: center;
+    display: flex;
+    gap: 2px;
+    width: 100%;
+}
+
+.plx-guide-brand {
+    align-items: center;
+    color: var(--plx-tut-brand);
+    display: inline-flex;
+    font-size: 12px;
+    font-weight: 600;
+    gap: 7px;
+    letter-spacing: 0.01em;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.plx-guide-compass {
+    flex: none;
+}
+
+.plx-guide-body > .plx-guide-brand {
+    margin-bottom: 2px;
+}
+
+.plx-guide-card .plx-guide-head-text {
+    gap: 6px;
+    padding: 0 8px 0 0;
+    width: 100%;
+}
+
+.plx-guide-card .plx-guide-stage {
+    color: var(--plx-tut-ink);
+    font-size: 12.5px;
+}
+
+.plx-guide-card .plx-guide-count {
+    color: var(--plx-tut-muted);
+    font-size: 12px;
+}
+
+/* The progress: one segment a step. */
+.plx-guide-card .plx-guide-dots {
+    flex-wrap: nowrap;
+    gap: 3px;
+}
+
+.plx-guide-card .plx-guide-dot,
+.plx-guide-card .plx-guide-dot.is-current {
+    background: var(--plx-tut-progress-off);
+    border-radius: 2px;
+    box-shadow: none;
+    flex: 1 1 0;
+    height: 4px;
+    max-width: 30px;
+    min-width: 4px;
+    transition: background-color 300ms var(--plx-tut-ease);
+    width: auto;
+}
+
+.plx-guide-card .plx-guide-dot.is-done,
+.plx-guide-card .plx-guide-dot.is-current {
+    background: var(--plx-tut-progress);
+}
+
+.plx-guide-card .plx-guide-dot.is-current {
+    box-shadow: 0 0 0 2px rgba(129, 112, 178, 0.22);
+}
+
+.plx-guide-card .plx-guide-dot.is-skipped {
+    background: var(--plx-tut-progress-off);
+    opacity: 0.55;
+}
+
+/* A tutorial's short card: the segments and "3 of 14" on one line. */
+.plx-guide-card.is-short .plx-guide-head-text {
+    align-items: center;
+    flex-direction: row;
+    gap: 10px;
+}
+
+.plx-guide-card.is-short .plx-guide-dots {
+    flex: 1 1 auto;
+    order: 0;
+}
+
+.plx-guide-card.is-short .plx-guide-kicker {
+    flex: none;
+    order: 1;
+}
+
+.plx-guide-card.is-short .plx-guide-stage:empty {
+    display: none;
+}
+
+.plx-guide-card .plx-guide-icon {
+    border-radius: 8px;
+    color: var(--plx-tut-icon);
+    height: 26px;
+    transition: background-color 150ms ease, color 150ms ease;
+    width: 26px;
+}
+
+.plx-guide-card .plx-guide-icon:hover,
+.plx-guide-card .plx-guide-icon[aria-expanded="true"] {
+    background: rgba(98, 84, 140, 0.1);
+    color: var(--plx-tut-brand);
+}
+
+/* -- Body --------------------------------------------------------------------------- */
+.plx-guide-card .plx-guide-body {
+    padding: 4px 20px 6px;
+}
+
+.plx-guide-card .plx-guide-title {
+    color: var(--plx-tut-ink);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+
+.plx-guide-card .plx-guide-text,
+.plx-guide-card.is-short .plx-guide-block .plx-guide-text {
+    color: var(--plx-tut-body);
+}
+
+.plx-guide-card.is-short .plx-guide-block .plx-guide-text {
+    font-size: 15px;
+    line-height: 1.55;
+}
+
+.plx-guide-card .plx-guide-text strong,
+.plx-guide-card .plx-guide-notice-text strong {
+    color: var(--plx-tut-ink);
+    font-weight: 600;
+}
+
+.plx-guide-card .plx-guide-label {
+    color: var(--plx-tut-brand);
+    font-size: 11px;
+    letter-spacing: 0.02em;
+}
+
+.plx-guide-card .plx-guide-kicker {
+    color: var(--plx-tut-muted);
+}
+
+.plx-guide-card .plx-guide-notice {
+    background: rgba(98, 84, 140, 0.07);
+    border-color: var(--plx-tut-border);
+    border-radius: 10px;
+}
+
+.plx-guide-card .plx-guide-doc,
+.plx-guide-card .plx-guide-menu-item[aria-checked]::after,
+.plx-tutorial-related-icon {
+    color: var(--plx-tut-brand);
+}
+
+.plx-guide-card .plx-guide-option {
+    background: rgba(255, 255, 255, 0.4);
+    border-color: var(--plx-tut-border);
+    border-radius: 12px;
+}
+
+/* -- Foot: no rule above it, and the guide's own buttons ------------------------- */
+.plx-guide-card .plx-guide-foot,
+.plx-guide-card.is-short .plx-guide-foot {
+    border-top: none;
+    gap: 8px;
+    padding: 10px 20px 18px;
+}
+
+.plx-guide-card .plx-guide-btn,
+.plx-guide-card.is-short .plx-guide-btn {
+    align-items: center;
+    background: transparent;
+    border: 1px solid var(--plx-tut-border);
+    border-radius: 10px;
+    color: var(--plx-tut-body);
+    display: inline-flex;
+    font-size: 13.5px;
+    font-weight: 500;
+    height: 34px;
+    justify-content: center;
+    min-width: 68px;
+    padding: 0 15px;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.plx-guide-card .plx-guide-btn:hover:not(:disabled) {
+    background: rgba(98, 84, 140, 0.08);
+    border-color: #C6BCDD;
+    color: var(--plx-tut-ink);
+    text-decoration: none;
+}
+
+.plx-guide-card .plx-guide-btn.is-primary,
+.plx-guide-card.is-short .plx-guide-btn.is-primary {
+    background: var(--plx-tut-primary);
+    border-color: transparent;
+    box-shadow: 0 1px 2px rgba(40, 35, 56, 0.18);
+    color: var(--plx-tut-on-primary);
+    font-weight: 600;
+}
+
+.plx-guide-card .plx-guide-btn.is-primary:hover:not(:disabled) {
+    background: var(--plx-tut-primary-hover);
+    border-color: transparent;
+    color: var(--plx-tut-on-primary);
+    filter: none;
+}
+
+.plx-guide-card .plx-guide-btn.is-quiet {
+    border-color: transparent;
+    color: var(--plx-tut-muted);
+    min-width: 0;
+    padding: 0 6px;
+}
+
+.plx-guide-card .plx-guide-btn:focus-visible,
+.plx-guide-card .plx-guide-icon:focus-visible {
+    box-shadow: 0 0 0 3px rgba(129, 112, 178, 0.38);
+    outline: none;
+}
+
+/* -- The point, the menu ---------------------------------------------------------- */
+.plx-guide-card .plx-guide-arrow {
+    background: var(--plx-tut-bg);
+    border-color: var(--plx-tut-border);
+}
+
+.plx-guide-card .plx-guide-menu {
+    background: var(--plx-tut-bg-raised);
+    border: 1px solid var(--plx-tut-border);
+    border-radius: 12px;
+    box-shadow: 0 12px 28px -10px rgba(40, 35, 56, 0.4);
+    right: 12px;
+    top: 42px;
+}
+
+.plx-guide-card .plx-guide-menu-item {
+    border-radius: 8px;
+    color: var(--plx-tut-body);
+    font-size: 12.5px;
+}
+
+.plx-guide-card .plx-guide-menu-item:hover,
+.plx-guide-card .plx-guide-menu-item:focus-visible {
+    background: rgba(98, 84, 140, 0.1);
+    color: var(--plx-tut-ink);
+}
+
+/* -- The spotlight: a lavender ring, a soft veil, a dashed line ----------------- */
+.plx-guide-layer .plx-guide-ring {
+    border: 2px solid var(--plx-tut-spot);
+    border-radius: 10px;
+    box-shadow: 0 0 0 4px rgba(193, 175, 233, 0.22), 0 0 24px 2px rgba(193, 175, 233, 0.45);
+}
+
+.plx-guide-layer .plx-guide-ring.is-arriving {
+    animation: plx-tut-arrive 900ms var(--plx-tut-ease) both;
+}
+
+@keyframes plx-tut-arrive {
+    from { box-shadow: 0 0 0 14px rgba(193, 175, 233, 0.5), 0 0 24px 2px rgba(193, 175, 233, 0.45); }
+    to { box-shadow: 0 0 0 4px rgba(193, 175, 233, 0.22), 0 0 24px 2px rgba(193, 175, 233, 0.45); }
+}
+
+.plx-guide-spot,
+.plx-guide-link {
+    height: 100vh;
+    left: 0;
+    overflow: visible;
+    pointer-events: none;
+    position: fixed;
+    top: 0;
+    width: 100vw;
+    z-index: var(--plx-guide-z, 980);
+}
+
+.plx-guide-spot .plx-guide-veil {
+    fill: var(--plx-tut-veil);
+}
+
+.plx-guide-spot {
+    opacity: 0;
+    transition: opacity 360ms ease;
+}
+
+.plx-guide-spot.is-on {
+    opacity: 1;
+}
+
+.plx-guide-link-line {
+    fill: none;
+    stroke: var(--plx-tut-link);
+    stroke-dasharray: 5 6;
+    stroke-linecap: round;
+    stroke-width: 1.75;
+}
+
+.plx-guide-link-dot {
+    fill: var(--plx-tut-link);
+}
+
+/* Drawn in once when it appears or the step moves it; then it rests. */
+.plx-guide-link.is-drawing {
+    animation: plx-tut-fade 300ms ease both;
+}
+
+.plx-guide-link.is-drawing .plx-guide-link-line {
+    animation: plx-tut-march 1.2s linear 2;
+}
+
+@keyframes plx-tut-march {
+    from { stroke-dashoffset: 22; }
+    to { stroke-dashoffset: 0; }
+}
+
+@keyframes plx-tut-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.plx-guide-layer .plx-guide-pointer-ripple {
+    border-color: var(--plx-tut-spot);
+}
+
+.plx-guide-layer .plx-guide-pointer-hand {
+    stroke: var(--plx-tut-ink);
+}
+
+/* -- The pill a paused guide leaves ----------------------------------------------- */
+.plx-guide-pill {
+    animation: plx-tut-pill 240ms var(--plx-tut-ease);
+    background: var(--plx-tut-bg);
+    border: 1px solid var(--plx-tut-border);
+    border-radius: 999px;
+    box-shadow: 0 10px 24px -10px rgba(40, 35, 56, 0.5);
+    color: var(--plx-tut-brand);
+    gap: 8px;
+    height: 34px;
+    padding: 0 16px 0 12px;
+}
+
+.plx-guide-pill::before {
+    background: var(--plx-tut-brand);
+    border-radius: 0;
+    height: 16px;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='8.2' fill='none' stroke='black' stroke-width='1.5'/%3E%3Cpath d='M12.9 7.1 11.1 11.1 7.1 12.9 8.9 8.9z'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='8.2' fill='none' stroke='black' stroke-width='1.5'/%3E%3Cpath d='M12.9 7.1 11.1 11.1 7.1 12.9 8.9 8.9z'/%3E%3C/svg%3E") center / contain no-repeat;
+    width: 16px;
+}
+
+.plx-guide-pill:hover {
+    background: var(--plx-tut-bg-raised);
+    border-color: var(--plx-tut-spot);
+    color: var(--plx-tut-primary-hover);
+}
+
+@keyframes plx-tut-pill {
+    from { opacity: 0; transform: translateY(4px) scale(0.94); }
+    to { opacity: 1; transform: none; }
+}
+
+/* -- Cards drawn by tutorials.js: the end, the example's download, "new" ------------ */
+.plx-tutorial-end .plx-guide-head,
+.plx-tutorial-discover .plx-guide-head {
+    cursor: default;
+}
+
+.plx-tutorial-end .plx-guide-kicker,
+.plx-tutorial-discover .plx-guide-kicker {
+    color: var(--plx-tut-brand);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.plx-tutorial-end-layer .plx-tutorial-related-item {
+    background: rgba(255, 255, 255, 0.42);
+    border-color: var(--plx-tut-border);
+    border-radius: 12px;
+}
+
+.plx-tutorial-end-layer .plx-tutorial-related-item:hover {
+    background: rgba(255, 255, 255, 0.7);
+}
+
+.plx-tutorial-end-layer .plx-tutorials-progress {
+    background: var(--plx-tut-progress-off);
+}
+
+.plx-tutorial-end-layer .plx-tutorials-progress-fill {
+    background: var(--plx-tut-progress);
+}
+
+/* -- The Guided Tutorials browser ----------------------------------------------------- */
+.plx-dialog.plx-tutorials {
+    background: var(--plx-tut-bg);
+    border: 1px solid var(--plx-tut-border);
+    border-radius: 20px;
+    box-shadow: 0 30px 70px -20px rgba(20, 16, 36, 0.6);
+    color: var(--plx-tut-body);
+}
+
+.plx-dialog.plx-tutorials::backdrop {
+    background: rgba(24, 20, 40, 0.45);
+}
+
+.plx-dialog.plx-tutorials .plx-guide-brand {
+    margin-bottom: 8px;
+}
+
+.plx-dialog.plx-tutorials .plx-dialog-title {
+    color: var(--plx-tut-ink);
+}
+
+.plx-dialog.plx-tutorials .plx-tutorials-search,
+.plx-dialog.plx-tutorials .plx-tutorial-row,
+.plx-dialog.plx-tutorials .plx-tutorials-continue {
+    background: rgba(255, 255, 255, 0.42);
+    border-color: var(--plx-tut-border);
+}
+
+.plx-dialog.plx-tutorials .plx-tutorial-row:hover {
+    background: rgba(255, 255, 255, 0.72);
+}
+
+.plx-dialog.plx-tutorials .plx-tutorials-search:focus-within {
+    border-color: var(--plx-tut-progress);
+    box-shadow: 0 0 0 3px rgba(129, 112, 178, 0.25);
+}
+
+.plx-dialog.plx-tutorials .plx-tutorial-row-icon,
+.plx-dialog.plx-tutorials .plx-tutorial-row-icon.is-accent {
+    background: rgba(98, 84, 140, 0.1);
+    color: var(--plx-tut-brand);
+}
+
+.plx-dialog.plx-tutorials .plx-tutorials-progress {
+    background: var(--plx-tut-progress-off);
+}
+
+.plx-dialog.plx-tutorials .plx-tutorials-progress-fill {
+    background: var(--plx-tut-progress);
+}
+
+.plx-dialog.plx-tutorials .plx-tutorials-sub.is-done::before {
+    color: var(--plx-tut-brand);
+}
+
+/* -- The home page's row and a tool's compass ---------------------------------------- */
+.plx-tutorial-home {
+    background: var(--plx-tut-bg);
+    border: 1px solid var(--plx-tut-border);
+    border-radius: 16px;
+    box-shadow: 0 10px 28px -14px rgba(40, 35, 56, 0.45);
+    color: var(--plx-tut-body);
+}
+
+.plx-tutorial-home .plx-tutorial-home-icon {
+    background: rgba(98, 84, 140, 0.12);
+    color: var(--plx-tut-brand);
+}
+
+.plx-tutorial-home .plx-tutorial-home-title {
+    color: var(--plx-tut-ink);
+}
+
+.plx-tutorial-home .plx-tutorial-home-button {
+    background: transparent;
+    border-color: var(--plx-tut-border);
+    color: var(--plx-tut-body);
+}
+
+.plx-tutorial-home .plx-tutorial-home-button.is-primary {
+    background: var(--plx-tut-primary);
+    border-color: transparent;
+    color: var(--plx-tut-on-primary);
+}
+
+.plx-tutorial-home .plx-tutorial-home-button.is-primary:hover {
+    background: var(--plx-tut-primary-hover);
+}
+
+.tool-card-tutorial,
+.plx-tutorial-entry {
+    color: var(--plx-tut-link);
+}
+
+/* Motion: none of it under reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+    .plx-guide-layer .plx-guide-card,
+    .plx-guide-card.is-leaving,
+    .plx-guide-body.is-entering,
+    .plx-guide-layer .plx-guide-ring.is-arriving,
+    .plx-guide-link.is-drawing,
+    .plx-guide-link.is-drawing .plx-guide-link-line,
+    .plx-guide-pill {
+        animation: none;
+    }
+
+    .plx-guide-card.is-gliding,
+    .plx-guide-spot,
+    .plx-guide-card .plx-guide-dot {
+        transition: none;
+    }
+}
+
+html.plx-reduced-motion .plx-guide-layer .plx-guide-card,
+html.plx-reduced-motion .plx-guide-card.is-leaving,
+html.plx-reduced-motion .plx-guide-body.is-entering,
+html.plx-reduced-motion .plx-guide-layer .plx-guide-ring.is-arriving,
+html.plx-reduced-motion .plx-guide-link.is-drawing,
+html.plx-reduced-motion .plx-guide-link.is-drawing .plx-guide-link-line,
+html.plx-reduced-motion .plx-guide-pill {
+    animation: none;
+}
+
+html.plx-reduced-motion .plx-guide-card.is-gliding,
+html.plx-reduced-motion .plx-guide-spot,
+html.plx-reduced-motion .plx-guide-card .plx-guide-dot {
+    transition: none;
+}
+
+/* The end and "new" cards fade in their own way (is-in), not with the step card's entry. */
+.plx-tutorial-end-layer .plx-guide-card,
+.plx-tutorial-discover-layer .plx-guide-card {
+    animation: none;
+}
+
+/* The step the user is on: the brand's deeper lavender, a touch taller than the steps done. */
+.plx-guide-card .plx-guide-dots {
+    align-items: center;
+}
+
+.plx-guide-card .plx-guide-dot.is-current {
+    background: var(--plx-tut-brand);
+    height: 6px;
+    border-radius: 3px;
+}
+
+/* A paused tutorial's pill: top right under the navbar, clear of the viewer's own controls along
+   the bottom (the cell modes, the minimap). The notebook docks its own pill. */
+.plx-guide-layer.is-tutorial .plx-guide-pill.is-floating {
+    bottom: auto;
+    left: auto;
+    right: 16px;
+    top: 58px;
+}
+
+/* The hand showing a drag (guideOverlay.js dragAt): no tap while it slides, and a label where it ends. */
+.plx-guide-pointer.is-dragging .plx-guide-pointer-hand {
+    animation: none;
+}
+
+.plx-guide-pointer.is-dragging .plx-guide-pointer-ripple {
+    display: none;
+}
+
+.plx-guide-drag-label {
+    background: var(--plx-tut-bg);
+    border: 1px solid var(--plx-tut-border);
+    border-radius: 999px;
+    box-shadow: 0 6px 16px -8px rgba(40, 35, 56, 0.5);
+    color: var(--plx-tut-brand);
+    font: 600 11.5px/1 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    left: 0;
+    opacity: 0;
+    padding: 5px 9px;
+    pointer-events: none;
+    position: fixed;
+    top: 0;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    z-index: calc(var(--plx-guide-z, 980) + 2);
+}
+
+.plx-guide-drag-label::before {
+    content: "\2190\00a0";
 }

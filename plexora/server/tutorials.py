@@ -59,7 +59,8 @@ CORE_NAMESPACES = frozenset({"viewer", "channels", "cells", "layers", "nav", "ho
                              "help", "sidebar", "bookmarks", "dataset", "depth", "time", "status", "tutorials",
                              "import", "export", "remote", "ai", "explorer"})
 #: What a step can open on its way in (services/tutorials.js REVEALS); a plugin may add `<plugin>.<name>`.
-CORE_REVEALS = frozenset({"tool", "sidebar", "layer", "menu", "histogram", "minimap", "bookmarks", "sample", "browse"})
+CORE_REVEALS = frozenset({"tool", "sidebar", "layer", "menu", "histogram", "minimap", "bookmarks", "sample", "browse",
+                          "swatch"})
 #: What Skip does besides moving on (services/tutorials.js SKIPS); a plugin may add `<plugin>.<name>`.
 CORE_SKIPS = frozenset({"sample"})
 COMPLETE_ON = ("click", "input", "open")
@@ -69,7 +70,12 @@ TUTORIAL_KEYS = {"id", "title", "summary", "level", "version", "minutes", "icon"
 STAGE_KEYS = {"id", "title", "summary", "when", "steps", "include", "optional"}
 STEP_KEYS = {"id", "title", "host", "target", "reveal", "text", "variants", "complete", "advance", "prefer",
              "writes", "docs", "when", "questions", "skip"}
-TARGET_KEYS = {"guide", "anchor", "opens"}
+TARGET_KEYS = {"guide", "anchor", "opens", "point", "gesture"}
+#: A movement the hand shows instead of a tap: `range` drags a two-handle range's handles.
+GESTURES = ("range",)
+#: Where the tap pointer presses a target: near its start (a name, a label), its middle, or the
+#: empty space after its words (a row that a click on its name would do something else in).
+POINTS = ("start", "middle", "space")
 COMPLETE_KEYS = {"on", "event", "detail", "fact"}
 DATA_KEYS = {"table", "segmentation", "markers", "volume", "time", "on_node", "image", "layers", "channels"}
 
@@ -273,6 +279,10 @@ def _check_step(c, step, at, stage_hosts):
                 c.owned(target[key], f"{at}.target.{key}", "target")
         if target.get("opens", "below") not in ("above", "below"):
             c.err(f"{at}.target.opens must be above or below")
+        if target.get("point", "start") not in POINTS:
+            c.err(f"{at}.target.point must be one of {', '.join(POINTS)}")
+        if "gesture" in target and target["gesture"] not in GESTURES:
+            c.err(f"{at}.target.gesture must be one of {', '.join(GESTURES)}")
     reveal = step.get("reveal")
     if reveal is not None:
         if not isinstance(reveal, list):
@@ -1008,7 +1018,10 @@ def page_summary(datasources=None, app=None) -> dict:
     existing = bool(stored["existing"]) if fixed else bool(datasources)
     out = {"auto": auto, "offered": sorted(p["offered"]), "never": sorted(p["never"]),
            "seen": sorted(p["seen"]), "active": p["active"], "hidden": p["hidden"], "existing": existing,
-           "started": sorted(gid for gid, e in p["guides"].items() if e.get("started"))}
+           "started": sorted(gid for gid, e in p["guides"].items() if e.get("started")),
+           # No project at all now (a new user, or one who deleted the example): the home page offers
+           # the tour again, whatever was started before.
+           "empty": datasources is not None and not list(datasources)}
     try:
         out["index"] = page_index(app)
     except Exception:  # noqa: BLE001 -- no index offers nothing; the browser still lists every tutorial

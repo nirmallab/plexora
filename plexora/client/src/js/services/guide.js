@@ -412,6 +412,16 @@
 
     // -- the overlay --------------------------------------------------------------
 
+    /** The state to start again from: the provider's, without the ticks of the run just thrown away.
+     *  The saved restart reaches the provider later; a state that still carries its marks would tick
+     *  a step the user has not done in this run (a provider with no `reset` keeps the last state). */
+    function stateAfterRestart(guideId) {
+        const impl = S && providers.get(S.provider);
+        const fresh = impl && typeof impl.reset === "function" ? call(() => impl.reset(S.ref, guideId)) : null;
+        if (fresh) S.state = fresh;
+        return S.state || {};
+    }
+
     function ensureOverlay() {
         if (overlay) return overlay;
         overlay = global.PlexoraGuideOverlay.create({ onAction, window: global, document: doc() });
@@ -448,6 +458,10 @@
     function pillText() {
         const step = S && S.engine ? S.engine.current() : null;
         if (!step) return word("pill", "Guide");
+        if (compact()) {
+            const path = S.engine.path();
+            return `${word("pill", "Guide")} · ${path.indexOf(step.id) + 1} of ${path.length}`;
+        }
         const { entry, at, n } = positionOf(step);
         return `${word("pill", "Guide")} \u00B7 ${(entry && entry.title) || ""} ${at + 1}/${n}`.replace(/\s+/g, " ");
     }
@@ -501,9 +515,11 @@
             return {
                 id: step.id,
                 region: word("kicker", "Guided analysis"),
-                stage: (entry && entry.title) || "",
-                count: `${at + 1}/${n}`,
-                dots: [],
+                // The whole tutorial as segments and a counter; the stage's name is left to the
+                // control, which says where the user is.
+                stage: "",
+                count: `${index + 1} of ${path.length}`,
+                dots: path.map((id) => (id === step.id ? "current" : engine.statusOf(id))),
                 title: fill(step.title),
                 status: engine.statusOf(step.id),
                 offscreen: false,
@@ -692,11 +708,16 @@
             const travel = call(other.adapter.travel, step.host, step) || call(routes.get(step.host), step) || null;
             S.travel = travel;
             const { entry, at, n } = positionOf(step);
+            const path = S.engine.path();
+            const index = path.indexOf(step.id);
             if (S.dirty || ov.mode() !== "travel") {
                 ov.renderTravel({
                     region: word("kicker", "Guided analysis"),
-                    stage: (entry && entry.title) || "",
-                    count: `${at + 1} of ${n}`,
+                    // A tutorial's card shows the whole tutorial's progress, as its steps do.
+                    stage: compact() ? "" : (entry && entry.title) || "",
+                    count: compact() ? `${index + 1} of ${path.length}` : `${at + 1} of ${n}`,
+                    dots: compact() ? path.map((id) => (id === step.id ? "current" : S.engine.statusOf(id))) : [],
+                    compact: compact(),
                     title: S.engine.fill(step.title),
                     text: (travel && travel.text) || "This step is on another page.",
                     label: (travel && travel.label) || "",
@@ -755,6 +776,8 @@
 
         const rect = node ? visibleRect(node) : null;
         ov.setOffscreen(Boolean(step.target) && !rect);
+        // The spotlight leaves clear what the host asks: the tissue image, menus and popovers open now.
+        if (typeof ov.setKeep === "function") ov.setKeep(call(adapter.keep, node) || []);
         ov.ringTo(rect, { arrive: Boolean(S.arrive && rect), track: tracking });
         if (rect) S.arrive = false;
         nudge(step, rect);
@@ -770,6 +793,17 @@
             ov.pointAt(null);
             return;
         }
+        // A control used by dragging (a two-handle range) is shown being dragged, at once: a tap
+        // would teach the wrong movement.
+        const gesture = step.target && step.target.gesture;
+        if (gesture && typeof ov.dragAt === "function") {
+            const adapter = activeHost(step.host);
+            const paths = call(adapter && adapter.gesture, gesture, resolveTarget(step, adapter), rect);
+            if (paths && paths.length) {
+                ov.dragAt(paths);
+                return;
+            }
+        }
         if (S.nudgeStep !== step.id) {
             S.nudgeStep = step.id;
             S.nudgeAt = clock.now() + NUDGE_MS;
@@ -778,7 +812,7 @@
                 if (S && S.engine && S.engine.currentId() === id) layoutSoon("nudge");
             }, NUDGE_MS + 30);
         }
-        ov.pointAt(clock.now() >= S.nudgeAt ? rect : null);
+        ov.pointAt(clock.now() >= S.nudgeAt ? rect : null, step.target && step.target.point);
     }
 
     /** Bring the step's target into view: the host's own way (unfold a
@@ -1068,6 +1102,7 @@
                         const fresh = { status: "active", current: null, choices: {}, bindings: {}, steps: {}, stack: [] };
                         S.progress = { ...progress, guides: { ...(progress.guides || {}), [guide.id]: fresh } };
                         S.engine = global.PlexoraGuideEngine.create(guide, S.progress, engineOptions(null));
+                        stateAfterRestart(guide.id);
                     }
                 }
                 if (opts.mode === "start") {
@@ -1079,7 +1114,7 @@
                 } else {
                     S.hidden = opts.hidden !== undefined ? Boolean(opts.hidden) : Boolean(progress.hidden);
                 }
-                handle(S.engine.apply(state, clock.now()), false);
+                handle(S.engine.apply(S.state || state, clock.now()), false);
                 announceStep();
                 layoutSoon("open");
                 return true;
@@ -1465,7 +1500,7 @@
             S.dirty = true;
             S.arrive = true;
             S.revealPending = true;
-            handle(S.engine.apply(S.state || {}, clock.now()));
+            handle(S.engine.apply(stateAfterRestart(S.guideId), clock.now()));
             announceStep();
         },
 

@@ -262,6 +262,13 @@
             return answer;
         },
         state: () => Promise.resolve(computeState()),
+        /** Started again: the steps marked done in the last run no longer count (the server forgets
+         *  them when the restart it was sent arrives). */
+        reset(ref, id) {
+            const entry = current && current.progress && current.progress.guides && current.progress.guides[id];
+            if (entry) entry.steps = {};
+            return computeState();
+        },
         skip(ref, step) {
             const name = step && step.skip;
             const fn = name && (CORE_SKIPS[name] || reveals.get(name));
@@ -308,6 +315,14 @@
     }
 
     const CORE_REVEALS = {
+        /** The selected channel's colour picker, open (a step about its colours, entered by Back). */
+        async swatch() {
+            // Open already when its button says so (the popover's is-open class comes a frame later).
+            const button = doc().querySelector("#channel_slot_list .channel-slot.is-selected .channel-color-swatch");
+            if (!button || button.getAttribute("aria-expanded") === "true") return;
+            button.click();
+            await wait(200);
+        },
         async tool(name) {
             const loader = global.PlexoraToolLoader;
             if (!loader || !name) return;
@@ -409,7 +424,8 @@
     }
 
     function popups() {
-        return Array.from(doc().querySelectorAll(".plx-menu, .dropdown-menu.show, .plx-toast-host, .plx-bookmark-tray"))
+        return Array.from(doc().querySelectorAll(".plx-menu, .dropdown-menu.show, .plx-toast-host, .plx-bookmark-tray, "
+            + ".marker-combobox-menu.is-open, .color-swatch-popover.is-open"))
             .filter((node) => shown(node) && !(guide && guide.owns(node)));
     }
 
@@ -433,6 +449,9 @@
                 return runReveal(list);
             },
             obstacles: popups,
+            // Never dimmed by the spotlight: open menus and an open dialog the step is in.
+            keep: () => [...popups(), ...Array.from(doc().querySelectorAll('dialog[open], [class$="-popover"]'))
+                .filter((n) => shown(n) && !(guide && guide.owns(n)))].map(boxOf),
             insets: () => ({ top: navBottom(), right: 0, bottom: 0, left: 0 }),
             pillMount: () => null,
             z: 1090,
@@ -440,16 +459,73 @@
         };
     }
 
-    const onViewer = () => Boolean(doc().getElementById("openseadragon_wrapper"))
-        && !doc().documentElement.classList.contains("plx-viewer-hidden");
+    // A page is here when its own element is on screen: the router keeps a page it swapped out in
+    // the document, hidden (appRouter.js).
+    const onPage = (id) => () => {
+        const node = doc().getElementById(id);
+        if (!shown(node)) return false;
+        const style = global.getComputedStyle ? global.getComputedStyle(node) : null;
+        return !style || style.visibility !== "hidden";
+    };
+
+    // The viewer is on screen, not merely in the page: going home inside the app keeps the last
+    // image's viewer in the document, hidden by the router (appRouter.js: `plexora-view-hidden` on
+    // #container, which makes it visibility: hidden) under the home page's landing.
+    const onViewer = () => {
+        const image = doc().getElementById("openseadragon_wrapper");
+        if (!image) return false;
+        const host = doc().getElementById("container");
+        if (host && host.classList.contains("plexora-view-hidden")) return false;
+        const style = global.getComputedStyle ? global.getComputedStyle(image) : null;
+        return !style || (style.visibility !== "hidden" && style.display !== "none");
+    };
 
     function inTopBar(node) {
         const bar = doc().getElementById("topBar");
         return Boolean(node && bar && bar.contains(node));
     }
 
+    /** The guide's mark, the same on every guide card (guideOverlay.js draws it). */
+    function brandMark() {
+        const overlay = global.PlexoraGuideOverlay;
+        if (overlay && typeof overlay.brand === "function") return overlay.brand(doc());
+        return el("div", "plx-guide-brand", "Plexora Guide");
+    }
+
+    function boxOf(node) {
+        const r = node.getBoundingClientRect();
+        return { left: r.left, top: r.top, width: r.width, height: r.height };
+    }
+
+    /** A two-handle range's drags, for the hand to show (`gesture: range`): the low handle left (more of
+     *  the faint background shows), then the high handle left (the channel gets brighter). Read from the
+     *  range's fill, which runs from one handle to the other. */
+    function rangeDrags(node) {
+        const rail = node && node.querySelector ? node.querySelector(".plx-slider-rail") : null;
+        const fill = node && node.querySelector ? node.querySelector(".plx-slider-fill") : null;
+        if (!rail || !fill) return null;
+        const r = rail.getBoundingClientRect();
+        const f = fill.getBoundingClientRect();
+        if (!r.width) return null;
+        const y = r.top + r.height / 2;
+        const reach = Math.max(28, r.width * 0.22);
+        const low = f.left;
+        const high = f.right;
+        return [
+            { from: { x: low, y }, to: { x: Math.max(r.left + 2, low - reach), y }, label: "More background" },
+            { from: { x: high, y }, to: { x: Math.max(low + 18, high - reach), y }, label: "Brighter" },
+        ];
+    }
+
     function viewerHost() {
+        const host = baseHost(onViewer);
         return baseHost(onViewer, {
+            gesture: (kind, node) => (kind === "range" ? rangeDrags(node) : null),
+            // The tissue image is never dimmed: its colours are the data.
+            keep: () => {
+                const image = doc().getElementById("openseadragon_wrapper");
+                return [...host.keep(), ...(image && shown(image) ? [boxOf(image)] : [])];
+            },
             // The viewer's floating controls stay readable: the card goes around them.
             // Not the overview map: a card may cover it (it is the only room beside the cell
             // controls). Nothing of the viewer's for a card about the navbar, which sits under it.
@@ -470,16 +546,33 @@
 
     function registerHosts() {
         guide.host("viewer", viewerHost());
-        guide.host("home", baseHost(() => Boolean(doc().getElementById("quick_view_card"))));
-        guide.host("samples", baseHost(() => Boolean(doc().getElementById("dataset-create"))));
-        guide.host("settings", baseHost(() => Boolean(doc().getElementById("settings_rail"))));
+        guide.host("home", baseHost(onPage("quick_view_card")));
+        guide.host("samples", baseHost(onPage("dataset-create")));
+        guide.host("settings", baseHost(onPage("settings_rail")));
         // How to get to each page from another. The viewer is a project: from elsewhere the user picks one.
         guide.route("home", () => routeTo(url(""), "This part is on the home page.", "Go to the home page"));
         guide.route("samples", () => routeTo(url("open_project"), "This part is on the Samples page.", "Open Samples"));
         guide.route("settings", () => routeTo(url("settings"), "This part is in Settings.", "Open Settings"));
         guide.route("viewer", () => {
-            const last = quiet(() => JSON.parse(global.sessionStorage.getItem("plexora:tutorial-last-project")), null);
-            if (last && last.href) return routeTo(last.href, "This part is in the image viewer.", `Open ${last.name}`);
+            const last = quiet(() => JSON.parse(global.sessionStorage.getItem(LAST_PROJECT_KEY)), null);
+            if (last && last.href) {
+                const route = routeTo(last.href, "This part is in the image viewer.", `Open ${last.name}`);
+                const go = route.go;
+                // The project may have been deleted since: then the example, opened again (re-imported,
+                // or downloaded again when its files went too), never a page that is not there.
+                route.go = async () => {
+                    if (await projectExists(last.href)) return go();
+                    quiet(() => global.sessionStorage.removeItem(LAST_PROJECT_KEY));
+                    // A download that fails says so on its own card; only with no example at all, Samples.
+                    if (sample.available()) sample.open({});
+                    else global.location.href = url("open_project");
+                };
+                return route;
+            }
+            if (sample.available()) {
+                return { text: "This part is in the image viewer, on an image.", label: "Open the example",
+                         go: () => { if (guide) guide.flush(); sample.open({}); } };
+            }
             return routeTo(url("open_project"), "This part is in the image viewer: open an image first.", "Open Samples");
         });
         guide.anchors("*", CORE_ANCHORS);
@@ -503,7 +596,9 @@
         "channels.other": () => Array.from(doc().querySelectorAll("#channel_slot_list .channel-slot"))
             .find((row) => !row.classList.contains("is-selected") && shown(row)) || null,
         "channels.eye": "#channel_slot_list .channel-slot.is-selected .channel-slot-eye",
+        "channels.name": "#channel_slot_list .channel-slot.is-selected .marker-combobox",
         "channels.color": "#channel_slot_list .channel-slot.is-selected .color-swatch-mount",
+        "channels.green": '.color-swatch-popover.is-open .color-swatch-option[title="Green"]',
         "channels.auto": "#channel_slot_list .channel-slot.is-selected .channel-slot-auto",
         "channels.contrast": "#viewer_sidebar .channel-contrast",
         "channels.slider": "#viewer_sidebar .channel-contrast .channel-contrast-range",
@@ -545,7 +640,7 @@
         "home.folder": '#quick_view_kind [data-kind="directory"]',
         // The project the tour was on, on the Samples page (or the first one there).
         "samples.project": () => {
-            const last = quiet(() => JSON.parse(global.sessionStorage.getItem("plexora:tutorial-last-project")), null);
+            const last = quiet(() => JSON.parse(global.sessionStorage.getItem(LAST_PROJECT_KEY)), null);
             const name = last && last.name;
             const mine = name ? doc().querySelector(`[data-project-name="${quiet(() => global.CSS.escape(name), name)}"] a`) : null;
             return mine || doc().querySelector("[data-project-name] a");
@@ -709,7 +804,9 @@
         close.type = "button";
         close.setAttribute("aria-label", "Close");
         close.addEventListener("click", closeEnd);
-        head.append(headText, close);
+        const brandRow = el("div", "plx-guide-brand-row");
+        brandRow.append(brandMark(), el("span", "plx-guide-spacer"), close);
+        head.append(brandRow, headText);
         const body = el("div", "plx-guide-body");
         const title = el("h3", "plx-guide-title");
         if (finished) {
@@ -839,7 +936,7 @@
             const ds = datasource();
             if (ds) {
                 try {
-                    global.sessionStorage.setItem("plexora:tutorial-last-project",
+                    global.sessionStorage.setItem(LAST_PROJECT_KEY,
                         JSON.stringify({ name: ds, href: global.location.pathname + global.location.search }));
                 } catch (error) { /* none */ }
             }
@@ -857,14 +954,24 @@
     }
 
     function hostActive(host) {
-        return { home: () => Boolean(doc().getElementById("quick_view_card")),
-                 samples: () => Boolean(doc().getElementById("dataset-create")),
-                 settings: () => Boolean(doc().getElementById("settings_rail")) }[host]?.() || false;
+        return { home: onPage("quick_view_card"), samples: onPage("dataset-create"),
+                 settings: onPage("settings_rail") }[host]?.() || false;
     }
 
     // -- the sample project ------------------------------------------------------------
 
     const AFTER_SAMPLE_KEY = "plexora:tutorial-after-sample";
+    const LAST_PROJECT_KEY = "plexora:tutorial-last-project";
+
+    /** Whether a project's viewer page is there (a deleted project's address answers 404). */
+    async function projectExists(href) {
+        try {
+            const answer = await global.fetch(href, { method: "HEAD", credentials: "same-origin" });
+            return answer.ok;
+        } catch (error) {
+            return true;      // offline or refused: let the page itself say
+        }
+    }
     let sampleCard = null;
     //: The sample's folder and file here, once asked (`prefetchSample`).
     const sampleState = { folder: "", file: "", local: "", fetching: null };
@@ -892,8 +999,10 @@
             return sampleState.local || null;
         })().catch((error) => {
             console.error("tutorials: the sample could not be fetched", error);
-            sampleState.fetching = null;
             return null;
+        }).finally(() => {
+            // Asked again next time: the folder may have been deleted (then it is downloaded again).
+            sampleState.fetching = null;
         });
         return sampleState.fetching;
     }
@@ -938,6 +1047,7 @@
         const card = el("section", "plx-guide-card plx-tutorial-end plx-tutorial-sample");
         card.setAttribute("role", "status");
         const body = el("div", "plx-guide-body");
+        body.appendChild(brandMark());
         body.appendChild(el("div", "plx-guide-kicker", "Example image"));
         const title = el("h3", "plx-guide-title", "Opening the example image");
         const line = el("p", "plx-tutorial-end-text", "Starting…");
@@ -1029,17 +1139,19 @@
                 await wait(400);
                 job = (await request("GET", "samples/v1/status")).job;
             }
-            if (stopped) return;
+            if (stopped) return false;
             if (!job || job.state !== "done" || !job.project) {
                 ui.fail((job && job.error) || "The download did not finish.");
-                return;
+                return false;
             }
             ui.set(1, 1, "Opening…");
             afterSample(then);
             if (guide) guide.flush();
             global.location.href = url(encodeURIComponent(job.project));
+            return true;
         } catch (error) {
             ui.fail(error && error.message ? error.message : "The download did not finish.");
+            return false;
         }
     }
 
@@ -1149,11 +1261,41 @@
         if (button && help) slot.insertBefore(button, help);
     }
 
+    // -- the tour's last step: a tool picked from the Tools menu -------------------------
+
+    //: When the first-run tour ended because the user picked a tool from the menu it pointed at.
+    let toolPickedAt = 0;
+    const TOOL_PICK_MS = 6000;
+
+    /** The tour's last step points at the open Tools menu and says each tool offers a tutorial: a
+     *  tool picked there ends the tour (no list of tutorials over the tool), and that tool's own
+     *  tutorial starts when it opens (onToolShown). */
+    function onToolsMenuPick(event) {
+        const s = guide && guide.session();
+        if (!s || s.provider !== PROVIDER || s.guide !== FIRST_RUN || !/\/tools$/.test(s.step || "")) return;
+        const menu = doc().querySelector(CORE_ANCHORS["nav.tools-menu"]);
+        const item = event.target && event.target.closest ? event.target.closest("a, button, [role='menuitem']") : null;
+        if (!menu || !item || !menu.contains(item)) return;
+        toolPickedAt = Date.now();
+        guide.next();
+    }
+
+    function toolJustPicked() {
+        return toolPickedAt && Date.now() - toolPickedAt < TOOL_PICK_MS;
+    }
+
     function onToolShown(event) {
         const name = event && event.detail && event.detail.name;
         if (!name) return;
         toolEntry(name);
         const id = (index().tools || {})[name];
+        if (id && toolJustPicked() && !(guide && guide.session())) {
+            // Picked from the tour's last step: its tutorial now, not an offer of it.
+            toolPickedAt = 0;
+            global.setTimeout(() => start(id), 400);
+            pushSoon();
+            return;
+        }
         if (id) offerSoon(id);
         // A tutorial waiting for this tool to open moves on.
         pushSoon();
@@ -1181,6 +1323,7 @@
         card.setAttribute("role", "region");
         card.setAttribute("aria-label", spec.title || "New");
         const body = el("div", "plx-guide-body");
+        body.appendChild(brandMark());
         body.appendChild(el("div", "plx-guide-kicker", "New"));
         body.appendChild(el("h3", "plx-guide-title", spec.title || ""));
         if (spec.text) body.appendChild(el("p", "plx-tutorial-end-text", spec.text));
@@ -1269,7 +1412,9 @@
             catalogCache = null;
             const local = fv();
             local.active = null;
-            if (detail.finished) {
+            if (detail.finished && toolJustPicked()) {
+                // Ended by picking a tool: that tool opens with its own tutorial, nothing over it.
+            } else if (detail.finished) {
                 // The viewer left to explore, and what to learn next in the middle of it.
                 settleViewer();
                 const title = current && current.guide && current.guide.id === detail.guide ? current.guide.title : "";
@@ -1292,6 +1437,7 @@
             global.addEventListener(name, pushSoon);
         }
         global.addEventListener("plexora:tool-shown", onToolShown);
+        doc().addEventListener("click", onToolsMenuPick, true);
         global.addEventListener("plexora:bundle-picked", onBundlePicked);
         // The router swaps the viewer and the home page without a load: a tutorial on one of them
         // finds its page again.

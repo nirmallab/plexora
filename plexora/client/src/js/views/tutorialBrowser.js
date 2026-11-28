@@ -243,6 +243,9 @@
         const title = el("h2", "plx-dialog-title", "Guided Tutorials");
         title.id = "plx_tutorials_title";
         const sub = el("p", "plx-tutorials-sub", SUB);
+        // The guide's mark, as on every guide card.
+        const overlay = global.PlexoraGuideOverlay;
+        if (overlay && typeof overlay.brand === "function") titles.appendChild(overlay.brand(document));
         titles.append(title, sub);
         const x = button("plx-tutorials-close", "", close);
         x.setAttribute("aria-label", "Close");
