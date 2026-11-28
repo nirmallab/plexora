@@ -735,6 +735,27 @@ class _nothing:
         return False
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/workflow", methods=["POST"])
+@_guarded
+def workflow_events(notebook_id):
+    ops = _body().get("ops")
+    if not isinstance(ops, list):
+        raise RunError("invalid_input", "ops must be a list")
+    return _ok(view=notebooks.workflow_ops(notebook_id, ops))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/workflow/skip-effects", methods=["GET"])
+@_guarded
+def workflow_skip_effects(notebook_id):
+    from plexora.plugins.scimap.server import workflow
+
+    out = notebooks.view(notebook_id, guide=False)
+    document = store.load(notebook_id)
+    effects = workflow.skip_effects(document, notebooks.work_of(document), notebooks.guide_bits(out),
+                                    str(request.args.get("stage") or ""))
+    return _ok(blocks=effects)
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/gate/draw", methods=["POST"])
 @_guarded
 def gate_draw(notebook_id):

@@ -45,11 +45,16 @@ def software() -> dict:
 # -- creating and reading -------------------------------------------------
 
 
-def create(kind, ref, title=None) -> dict:
+def create(kind, ref, title=None, workflow_mode=None) -> dict:
+    """A new notebook. Made from the page it asks Guided or Custom first
+    (`workflow_mode` None); an agent's starts Custom."""
+    from plexora.plugins.scimap.server import workflow
+
     context = ctx.resolve(kind, ref)
     folder = ctx.default_results_dir(context)
     document = {"title": title or _default_title(context), "context": context,
-                "results_dir": folder, "working": None, "cells": []}
+                "results_dir": folder, "working": None, "cells": [],
+                "workflow": {**workflow.new_notebook(), "mode": workflow_mode}}
     path, _mode = working.target(context, folder)
     if path:
         from pathlib import Path
@@ -217,7 +222,45 @@ def view(notebook_id, guide=True) -> dict:
         out["dependents"] = depends
     if guide:
         _guide_into(out, notebook_id, document, work)
+    _workflow_into(out, notebook_id, document, work)
     return out
+
+
+def _workflow_into(out, notebook_id, document, work):
+    """The guided workflow's derived state; a pointer that moved on, or a
+    workflow just completed, is stored once (completion is sticky)."""
+    from plexora.plugins.scimap.server import workflow
+
+    try:
+        bits = guide_bits(out)
+        change = workflow.sync(document, work, bits)
+        if change:
+            def keep(doc):
+                if isinstance(doc.get("workflow"), dict):
+                    doc["workflow"].update(change)
+            store.mutate(notebook_id, keep)
+            document = {**document, "workflow": {**document["workflow"], **change}}
+            out["notebook"]["workflow"] = document["workflow"]
+        out["workflow"] = workflow.view(document, work, bits)
+    except Exception:  # noqa: BLE001 -- the workflow never stops the notebook from opening
+        import logging
+
+        logging.getLogger(__name__).exception("workflow state for %s", notebook_id)
+        out["workflow"] = {"mode": workflow.CUSTOM, "error": True}
+
+
+def workflow_ops(notebook_id, ops) -> dict:
+    """Guided/Custom, skip, unskip, choose: applied in one write."""
+    from plexora.plugins.scimap.server import workflow
+
+    document = store.load(notebook_id)
+    work = work_of(document)
+
+    def change(doc):
+        for op in ops or []:
+            workflow.apply(doc, op, work)
+    store.mutate(notebook_id, change)
+    return view(notebook_id)
 
 
 def _data_view(document) -> list:
@@ -412,6 +455,9 @@ def _apply(document, op):
         tool_id = op.get("tool")
         if tool_id not in tools.TOOLS or tools.TOOLS[tool_id].get("viewer"):
             raise RunError("invalid_input", f"unknown tool {tool_id!r}")
+        from plexora.plugins.scimap.server import workflow
+
+        workflow.check_add(document, tool_id)
         cell = _new_cell(tool_id, op.get("params"))
         # A new step starts on the data last used (a subset just made, or the
         # one a step was switched to), unless the page says which.
