@@ -433,6 +433,22 @@ def test_the_page_is_told_whether_to_offer_and_someone_who_had_projects_is_an_ex
     assert tutorials.page_summary([], plexora.app)["index"]["tools"].get("gating")
 
 
+def test_with_no_project_left_the_home_page_offers_the_tour_again():
+    """Someone who deleted the example (their only project) sees "New to Plexora?" again, even though
+    they started the tour before; × on that row and "Don't show again" still hold."""
+    from plexora import paths
+
+    paths.write_settings({})
+    tutorials.remember_existing(False)
+    tutorials.apply_ops([{"op": "start", "guide": "core.getting-started"}], plexora.app)
+    assert tutorials.page_summary([], plexora.app)["empty"] is True
+    assert tutorials.page_summary(["exemplar-001"], plexora.app)["empty"] is False
+    assert "core.getting-started" in tutorials.page_summary([], plexora.app)["started"]
+    template = (ROOT / "plexora" / "client" / "templates" / "index.html").read_text(encoding="utf-8")
+    condition = template[template.index("{% if tut.auto"):template.index('<section class="plx-tutorial-home"')]
+    assert "tut.empty or" in condition and "'home.welcome' not in" in condition and "tut.never" in condition
+
+
 def test_flask_variables_carry_the_summary(client):
     html = client.get("/").get_data(as_text=True)
     assert '"tutorials":' in html and '"index":' in html

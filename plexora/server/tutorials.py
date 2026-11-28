@@ -1013,7 +1013,10 @@ def page_summary(datasources=None, app=None) -> dict:
     existing = bool(stored["existing"]) if fixed else bool(datasources)
     out = {"auto": auto, "offered": sorted(p["offered"]), "never": sorted(p["never"]),
            "seen": sorted(p["seen"]), "active": p["active"], "hidden": p["hidden"], "existing": existing,
-           "started": sorted(gid for gid, e in p["guides"].items() if e.get("started"))}
+           "started": sorted(gid for gid, e in p["guides"].items() if e.get("started")),
+           # No project at all now (a new user, or one who deleted the example): the home page offers
+           # the tour again, whatever was started before.
+           "empty": datasources is not None and not list(datasources)}
     try:
         out["index"] = page_index(app)
     except Exception:  # noqa: BLE001 -- no index offers nothing; the browser still lists every tutorial

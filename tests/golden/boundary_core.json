@@ -47,6 +47,7 @@
         "tutorials": {
           "active": null,
           "auto": true,
+          "empty": false,
           "existing": true,
           "hidden": false,
           "index": {
@@ -217,7 +218,7 @@
         "/client/src/js/services/guidePlacement.js?v=20261128_tour",
         "/client/src/js/views/guideOverlay.js?v=20261128_lav4",
         "/client/src/js/services/guide.js?v=20261128_lav5",
-        "/client/src/js/services/tutorials.js?v=20261128_lav5",
+        "/client/src/js/services/tutorials.js?v=20261128_lav7",
         "/client/src/js/services/proFeature.js?v=20261030_account",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
         "/client/src/js/views/datasetPicker.js?v=20260918_import_dataset",
@@ -275,6 +276,7 @@
         "tutorials": {
           "active": null,
           "auto": true,
+          "empty": false,
           "existing": true,
           "hidden": false,
           "index": {
@@ -477,7 +479,7 @@
         "/client/src/js/services/guidePlacement.js?v=20261128_tour",
         "/client/src/js/views/guideOverlay.js?v=20261128_lav4",
         "/client/src/js/services/guide.js?v=20261128_lav5",
-        "/client/src/js/services/tutorials.js?v=20261128_lav5",
+        "/client/src/js/services/tutorials.js?v=20261128_lav7",
         "/client/src/js/services/proFeature.js?v=20261030_account",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
         "/client/src/js/views/datasetPicker.js?v=20260918_import_dataset",
@@ -606,6 +608,7 @@
         "tutorials": {
           "active": null,
           "auto": true,
+          "empty": false,
           "existing": true,
           "hidden": false,
           "index": {
@@ -808,7 +811,7 @@
         "/client/src/js/services/guidePlacement.js?v=20261128_tour",
         "/client/src/js/views/guideOverlay.js?v=20261128_lav4",
         "/client/src/js/services/guide.js?v=20261128_lav5",
-        "/client/src/js/services/tutorials.js?v=20261128_lav5",
+        "/client/src/js/services/tutorials.js?v=20261128_lav7",
         "/client/src/js/services/proFeature.js?v=20261030_account",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
         "/client/src/js/views/datasetPicker.js?v=20260918_import_dataset",

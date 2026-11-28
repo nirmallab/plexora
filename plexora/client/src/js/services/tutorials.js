@@ -525,8 +525,25 @@
         guide.route("samples", () => routeTo(url("open_project"), "This part is on the Samples page.", "Open Samples"));
         guide.route("settings", () => routeTo(url("settings"), "This part is in Settings.", "Open Settings"));
         guide.route("viewer", () => {
-            const last = quiet(() => JSON.parse(global.sessionStorage.getItem("plexora:tutorial-last-project")), null);
-            if (last && last.href) return routeTo(last.href, "This part is in the image viewer.", `Open ${last.name}`);
+            const last = quiet(() => JSON.parse(global.sessionStorage.getItem(LAST_PROJECT_KEY)), null);
+            if (last && last.href) {
+                const route = routeTo(last.href, "This part is in the image viewer.", `Open ${last.name}`);
+                const go = route.go;
+                // The project may have been deleted since: then the example, opened again (re-imported,
+                // or downloaded again when its files went too), never a page that is not there.
+                route.go = async () => {
+                    if (await projectExists(last.href)) return go();
+                    quiet(() => global.sessionStorage.removeItem(LAST_PROJECT_KEY));
+                    // A download that fails says so on its own card; only with no example at all, Samples.
+                    if (sample.available()) sample.open({});
+                    else global.location.href = url("open_project");
+                };
+                return route;
+            }
+            if (sample.available()) {
+                return { text: "This part is in the image viewer, on an image.", label: "Open the example",
+                         go: () => { if (guide) guide.flush(); sample.open({}); } };
+            }
             return routeTo(url("open_project"), "This part is in the image viewer: open an image first.", "Open Samples");
         });
         guide.anchors("*", CORE_ANCHORS);
@@ -593,7 +610,7 @@
         "home.folder": '#quick_view_kind [data-kind="directory"]',
         // The project the tour was on, on the Samples page (or the first one there).
         "samples.project": () => {
-            const last = quiet(() => JSON.parse(global.sessionStorage.getItem("plexora:tutorial-last-project")), null);
+            const last = quiet(() => JSON.parse(global.sessionStorage.getItem(LAST_PROJECT_KEY)), null);
             const name = last && last.name;
             const mine = name ? doc().querySelector(`[data-project-name="${quiet(() => global.CSS.escape(name), name)}"] a`) : null;
             return mine || doc().querySelector("[data-project-name] a");
@@ -889,7 +906,7 @@
             const ds = datasource();
             if (ds) {
                 try {
-                    global.sessionStorage.setItem("plexora:tutorial-last-project",
+                    global.sessionStorage.setItem(LAST_PROJECT_KEY,
                         JSON.stringify({ name: ds, href: global.location.pathname + global.location.search }));
                 } catch (error) { /* none */ }
             }
@@ -914,6 +931,17 @@
     // -- the sample project ------------------------------------------------------------
 
     const AFTER_SAMPLE_KEY = "plexora:tutorial-after-sample";
+    const LAST_PROJECT_KEY = "plexora:tutorial-last-project";
+
+    /** Whether a project's viewer page is there (a deleted project's address answers 404). */
+    async function projectExists(href) {
+        try {
+            const answer = await global.fetch(href, { method: "HEAD", credentials: "same-origin" });
+            return answer.ok;
+        } catch (error) {
+            return true;      // offline or refused: let the page itself say
+        }
+    }
     let sampleCard = null;
     //: The sample's folder and file here, once asked (`prefetchSample`).
     const sampleState = { folder: "", file: "", local: "", fetching: null };
@@ -941,8 +969,10 @@
             return sampleState.local || null;
         })().catch((error) => {
             console.error("tutorials: the sample could not be fetched", error);
-            sampleState.fetching = null;
             return null;
+        }).finally(() => {
+            // Asked again next time: the folder may have been deleted (then it is downloaded again).
+            sampleState.fetching = null;
         });
         return sampleState.fetching;
     }
@@ -1079,17 +1109,19 @@
                 await wait(400);
                 job = (await request("GET", "samples/v1/status")).job;
             }
-            if (stopped) return;
+            if (stopped) return false;
             if (!job || job.state !== "done" || !job.project) {
                 ui.fail((job && job.error) || "The download did not finish.");
-                return;
+                return false;
             }
             ui.set(1, 1, "Opening…");
             afterSample(then);
             if (guide) guide.flush();
             global.location.href = url(encodeURIComponent(job.project));
+            return true;
         } catch (error) {
             ui.fail(error && error.message ? error.message : "The download did not finish.");
+            return false;
         }
     }
 
