@@ -77,7 +77,8 @@ steps:
       more: >-
         Nothing is deleted, and no later step leaves the flagged {units} out by itself. The flags
         are a column you can show on the tissue, color plots by, or use to judge whether a result
-        rests on a problem area.
+        rests on a problem area. **Leave flagged cells out**, under the result, adds a Subset step
+        that keeps the {units} that passed, for the steps that follow.
     advance: manual
   - id: tissue
     title: Where the flagged {units} are

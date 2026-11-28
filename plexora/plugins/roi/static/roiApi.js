@@ -56,7 +56,21 @@ class RoiApi {
                 operations: operations
             })
         });
-        return this._read(response);
+        return this._remember(await this._read(response));
+    }
+
+    /**
+     * A save is broadcast as `roi.saved` with its revision; this tab's own
+     * revisions are not news to it (roiAgentBridge skips them).
+     */
+    _remember(answer) {
+        const revision = answer?.data?.revision;
+        if (answer?.ok && revision !== undefined && revision !== null) {
+            this.written = this.written || new Set();
+            this.written.add(revision);
+            if (this.written.size > 50) this.written.delete(this.written.values().next().value);
+        }
+        return answer;
     }
 
     async importGeojson(document, baseRevision, acceptDimensionMismatch) {
@@ -70,7 +84,7 @@ class RoiApi {
                 accept_dimension_mismatch: Boolean(acceptDimensionMismatch)
             })
         });
-        return this._read(response);
+        return this._remember(await this._read(response));
     }
 
     /**

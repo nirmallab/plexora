@@ -1,0 +1,34 @@
+id: subset
+tool: subset
+title: Subset
+summary: Keep the {units} that meet your conditions, as data of its own for the steps that follow.
+done_when: {cell: {tool: subset, is: result}}
+steps:
+  - id: add
+    title: Work on part of the data
+    target: {anchor: tool, tool: subset}
+    text:
+      why: >-
+        Some questions are about part of the tissue or one population: the tumour region only, the
+        immune {units}, the {units} that passed quality control.
+      how: Press **Subset** in the tool list to add the step.
+    complete: {when: {cell: {tool: subset, is: present}}, on: click}
+    bind: {cell: {tool: subset, pick: new}}
+    advance: auto
+    docs:
+      - {label: "tl.subset reference", url: "https://pro.scimap.xyz/api/tl/subset/"}
+  - id: run
+    title: Say which {units} to keep
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: >-
+        Add a condition per column: the values to keep (or leave out) for a category, a range for a
+        number. A {unit} is kept when it meets every condition; the count beside the name says how
+        many. Name the subset and press **Make the subset**.
+      more: >-
+        Nothing is deleted. New steps start on the subset, and the chip in each step's head says
+        which data it works on and switches it. The subset stays in the notebook's folder until you
+        keep it among your files with **Save data**.
+      done: The subset is made; the steps after it can use it.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto

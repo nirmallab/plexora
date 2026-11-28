@@ -82,10 +82,22 @@ def for_context(kind, ref) -> list:
             and (n.get("context") or {}).get("id") == ref]
 
 
-def work_of(document) -> dict:
+def work_of(document, data_id=None) -> dict:
     """The working file as the page and the tools see it: the record Prepare
-    left, plus what the file holds now. `exists` False before Prepare."""
+    left, plus what the file holds now. `exists` False before Prepare.
+
+    `data_id` names one of the notebook's data objects (`data_list`): a
+    subset is read from its own file, with the main file's record (its
+    columns' roles, its coordinates) carried over."""
     record = dict(document.get("working") or {})
+    if data_id and data_id != MAIN:
+        obj = data_object(document, data_id)
+        if obj is None or not record.get("path"):
+            return {"exists": False, "missing": True, "data_id": data_id}
+        from pathlib import Path
+
+        record = {**record, "path": obj["path"], "file": Path(obj["path"]).name,
+                  "data_id": data_id, "data_name": obj.get("name")}
     path = record.get("path")
     if not path:
         return {"exists": False}
@@ -100,6 +112,45 @@ def work_of(document) -> dict:
     # The kind of data (imaging, single-cell RNA, spots, bins) and the unit of
     # its coordinates: which matrix a step reads, what a radius is in.
     return {**work, **modes.work_facts(document, work)}
+
+
+#: The id of the data Prepare made: every cell of every image.
+MAIN = "main"
+
+
+def data_list(document) -> list:
+    """The notebook's data objects: the prepared data (`main`) first, then
+    each subset a Subset step made. A notebook from before data objects has
+    only `main`, made from its working record."""
+    record = document.get("working") or {}
+    main = {"id": MAIN, "name": "All cells", "kind": "main", "path": record.get("path"),
+            "saved": True, "source": None, "n_cells": record.get("n_cells")}
+    stored = [d for d in document.get("data") or [] if isinstance(d, dict) and d.get("id") != MAIN]
+    for entry in document.get("data") or []:
+        if isinstance(entry, dict) and entry.get("id") == MAIN:
+            main = {**main, **{k: v for k, v in entry.items() if k in ("name", "n_cells")}}
+    return [main, *stored]
+
+
+def data_object(document, data_id) -> dict | None:
+    for entry in data_list(document):
+        if entry["id"] == (data_id or MAIN):
+            return entry
+    return None
+
+
+def data_id_of(document, cell_or_id) -> str:
+    """The data a step works on. A step whose data was removed keeps asking
+    for it (its run refuses with the reason) rather than moving silently to
+    all cells."""
+    cell = cell_or_id if isinstance(cell_or_id, dict) else next(
+        (c for c in document.get("cells") or [] if c["id"] == cell_or_id), None)
+    return (cell or {}).get("data_id") or MAIN
+
+
+def work_for(document, cell_or_id) -> dict:
+    """`work_of` the data a step works on."""
+    return work_of(document, data_id_of(document, cell_or_id))
 
 
 def view(notebook_id, guide=True) -> dict:
@@ -128,7 +179,16 @@ def view(notebook_id, guide=True) -> dict:
     counts = {}
     for run in store.runs(notebook_id):
         counts[run["cell_id"]] = counts.get(run["cell_id"], 0) + 1
-    cells = [_cell_view(c, document, work, roles) for c in document["cells"]]
+    works = {MAIN: (work, roles)}
+
+    def for_cell(cell):
+        data_id = data_id_of(document, cell)
+        if data_id not in works:
+            other = work_of(document, data_id)
+            works[data_id] = (other, tools.column_roles(document, other) if other.get("exists") else {})
+        return works[data_id]
+
+    cells = [_cell_view(c, document, *for_cell(c)) for c in document["cells"]]
     for cell in cells:
         # The chip in the head (v3) and the Run button's "Run as v4".
         n = counts.get(cell["id"], 0)
@@ -141,6 +201,7 @@ def view(notebook_id, guide=True) -> dict:
         cell["versions"] = n
         cell["next_version"] = max(n, current or 0) + 1
     out = {"notebook": {**document, "cells": cells}, "working": _public_work(work),
+           "data": _data_view(document),
            "availability": availability, "roles": roles,
            "catalog": modes.catalog(said), "data_type": data_type, "next": modes.next_steps(said),
            "running": runner.active(notebook_id), "warmed": runner.warmed()}
@@ -150,6 +211,19 @@ def view(notebook_id, guide=True) -> dict:
         out["dependents"] = depends
     if guide:
         _guide_into(out, notebook_id, document, work)
+    return out
+
+
+def _data_view(document) -> list:
+    """The data objects as the page lists them: name, cells, saved or not,
+    where, which step made each, and whether its file is still there."""
+    import os
+
+    out = []
+    for entry in data_list(document):
+        path = entry.get("path")
+        out.append({**entry, "exists": bool(path) and os.path.exists(path),
+                    "missing": bool(path) and not os.path.exists(path)})
     return out
 
 
@@ -207,6 +281,9 @@ def _cell_view(cell, document, work, roles):
         status = run.get("status")
         if status == "done":
             out["state"] = "outdated" if cell.get("stale") else "done"
+            if cell["tool"] == "regions" and cell.get("regions_pending"):
+                # The viewer's regions changed: said at once, rerun when idle.
+                out["pending"] = cell["regions_pending"]
             if out["state"] == "done" and cell["tool"] == "celltypes":
                 changed = _gates_changed(cell, document)
                 if changed:
@@ -230,7 +307,30 @@ def _cell_view(cell, document, work, roles):
         from plexora.plugins.scimap.server import gates
 
         out["gated"] = sorted(gates.state(document))
+    out["data_id"] = data_id_of(document, cell)
+    followups = _followups(cell, document)
+    if followups:
+        out["followups"] = followups
     return out
+
+
+def _followups(cell, document) -> list:
+    """Actions a result offers next, each a prefilled step to add after it:
+    `[{label, tool, params, count}]`. Check quality offers to leave the
+    flagged cells out (a Subset step keeping `keep`)."""
+    run = cell.get("run") or {}
+    if run.get("status") != "done" or cell.get("tool") != "quality":
+        return []
+    label = (run.get("effective") or {}).get("label")
+    if not label:
+        return []
+    where = {label: ["keep"]}
+    for other in document.get("cells") or []:
+        if other.get("tool") == "subset" and ((other.get("params") or {}).get("where") or {}) == where:
+            return []  # offered once: the step is there
+    return [{"label": "Leave flagged cells out", "tool": "subset",
+             "params": {"where": where, "name": "Passed quality"}, "count": where,
+             "run": True}]
 
 
 def _gates_changed(cell, document) -> str:
@@ -300,6 +400,12 @@ def _apply(document, op):
         if tool_id not in tools.TOOLS or tools.TOOLS[tool_id].get("viewer"):
             raise RunError("invalid_input", f"unknown tool {tool_id!r}")
         cell = _new_cell(tool_id, op.get("params"))
+        # A new step starts on the data last used (a subset just made, or the
+        # one a step was switched to), unless the page says which.
+        wanted = op.get("data_id") or document.get("data_current")
+        # Regions from the viewer labels the data itself: it starts on all cells.
+        if tool_id not in ("prepare", "regions") and wanted and data_object(document, wanted) is not None:
+            cell["data_id"] = wanted
         after = op.get("after")
         index = len(document["cells"])
         if after:
@@ -360,6 +466,31 @@ def _apply(document, op):
             from plexora.plugins.scimap.server import gates
 
             kept["gates_kept"] = gates.revision(document)
+    elif kind == "set_data":
+        # Which data a step works on. A result made on other data no longer
+        # matches it: outdated, with the reason, never rerun by itself.
+        cell = _find(document, op["id"])
+        wanted = op.get("data_id") or MAIN
+        target = data_object(document, wanted)
+        if target is None:
+            raise RunError("invalid_input", "That data is no longer in the notebook.")
+        if cell.get("tool") == "prepare":
+            raise RunError("invalid_input", "Prepare data makes the data; it does not work on it.")
+        if cell.get("tool") == "subset" and wanted == f"d_{cell['id']}":
+            raise RunError("invalid_input", "A subset cannot be made from itself.")
+        before = data_id_of(document, cell)
+        cell["data_id"] = wanted
+        document["data_current"] = wanted
+        if before != wanted and (cell.get("run") or {}).get("status") == "done":
+            cell["stale"] = {"reason": f"Now on {target['name']}; this result was made on other data.",
+                             "at": time.time()}
+    elif kind == "rename_data":
+        name = str(op.get("name") or "").strip()[:60]
+        if not name:
+            raise RunError("invalid_input", "Give the data a name.")
+        for entry in document.get("data") or []:
+            if entry.get("id") == op.get("data_id"):
+                entry["name"] = name
     elif kind == "set_title":
         title = str(op.get("title") or "").strip()[:120]
         if title:
@@ -410,6 +541,17 @@ def _apply(document, op):
         raise RunError("invalid_input", f"unknown operation {kind!r}")
 
 
+def _columns_made(run) -> set:
+    """The columns a run's result is: its label, and for Regions from the
+    viewer each column it writes (`ROI`, `ROI_name`, `ROI_qc`)."""
+    effective = (run or {}).get("effective") or {}
+    made = {effective.get("label")} - {None}
+    if (run or {}).get("tool") == "regions" or effective.get("regions"):
+        made |= {str(s).partition(":")[2] for s in (run or {}).get("outputs") or [] if str(s).startswith("obs:")}
+        made |= {str(s).partition(":")[2] for s in effective.get("writes_columns") or []}
+    return made
+
+
 def _reads(cell) -> set:
     """The columns a step's current run read: its inputs, and the column its plot is colored by."""
     effective = (cell.get("run") or {}).get("effective") or {}
@@ -448,7 +590,9 @@ def dependents(document) -> dict:
             hit = [c["id"] for c in document["cells"]
                    if c["id"] != cell["id"] and (c.get("run") or {}).get("status") == "done"]
         else:
-            hit = [c["id"] for c in _readers(document, (run.get("effective") or {}).get("label"), skip=cell["id"])]
+            hit = []
+            for column in sorted(_columns_made(run)):
+                hit += [c["id"] for c in _readers(document, column, skip=cell["id"]) if c["id"] not in hit]
         if hit:
             direct[cell["id"]] = hit
     out = {}
@@ -465,7 +609,7 @@ def dependents(document) -> dict:
 
 
 def _drop_column(document, cell, label):
-    work = work_of(document)
+    work = work_for(document, cell)
     if not work.get("exists"):
         return
     still = any(label in set(((c.get("run") or {}).get("effective") or {}).get("inputs", {}).values())
@@ -495,7 +639,10 @@ VIEWER_SAVED = "Saved to the viewer"
 VIEWER_REFUSED = "The viewer refused some gates"
 
 
-def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer") -> dict:
+def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer", auto=False) -> dict:
+    """Queue a step's run. `auto` is Regions from the viewer following the
+    viewer: the run replaces the current version instead of adding one, and
+    the steps that read its columns go outdated with the viewer as the reason."""
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
     if _busy(notebook_id, cell):
@@ -520,6 +667,11 @@ def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer") -> dic
     stamp = {"version": max([r["version"] for r in known] or [0]) + 1,
              "parent": cell.get("base") or current,
              "params": dict(cell.get("params") or {})}
+    if auto and shown.get("run_id"):
+        run_id = shown["run_id"]
+        stamp = {"version": current or stamp["version"] - 1, "parent": shown.get("parent"),
+                 "params": dict(cell.get("params") or {}), "auto": True}
+        store.drop_result_cache(notebook_id, run_id)
 
     def work_fn(job):
         try:
@@ -533,11 +685,13 @@ def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer") -> dic
         return _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp)
 
     job = runner.Job("run", work_fn, notebook_id=notebook_id, cell_id=cell_id,
-                     label=tools.TOOLS[tool_id]["name"])
+                     label=tools.TOOLS[tool_id]["name"] + (" (following the viewer)" if auto else ""))
 
     def mark(document):
         c = _find(document, cell_id)
         c["job_id"] = job.id
+        if auto:
+            c["regions_running"] = (c.get("regions_pending") or {}).get("fingerprint")
         c["collapsed"] = False
         c.pop("base", None)
         if not c.get("folder"):
@@ -551,7 +705,7 @@ def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer") -> dic
 def _effective_now(document, cell_id, tool_id, sample=None) -> dict:
     """The step's exact call, from the notebook as it is now, or a refusal."""
     cell = _find(document, cell_id)
-    work = work_of(document)
+    work = work_for(document, cell_id)
     if tool_id == "prepare":
         folder = document.get("results_dir")
         params = cell.get("params") or {}
@@ -565,9 +719,23 @@ def _effective_now(document, cell_id, tool_id, sample=None) -> dict:
                             "drop_dna": bool(params.get("drop_dna")),
                             "metadata": _sample_metadata(document)}}
     if not work.get("exists"):
+        data_id = data_id_of(document, cell)
+        if data_id != MAIN:
+            obj = data_object(document, data_id)
+            if obj is None:
+                raise RunError("precondition_missing",
+                               "This step's data was removed from the notebook; choose other data for it.")
+            raise RunError("precondition_missing",
+                           f"The file of {obj['name']} is missing; locate it, or rebuild it from its Subset step.")
         raise RunError("precondition_missing", "Prepare the data first.")
     try:
         effective = tools.effective(tool_id, cell.get("params"), work, document, cell_id)
+        # A step that reads region columns while the viewer's regions have
+        # changed since they were written runs the Regions calls first: no
+        # run, from the page or from an agent, reads old regions.
+        first = _regions_first(document, work, effective, cell_id)
+        if first:
+            effective["before"] = first + list(effective.get("before") or [])
     except ValueError as exc:
         raise RunError("invalid_input", str(exc)) from exc
     cap = licence.max_cells()
@@ -577,6 +745,96 @@ def _effective_now(document, cell_id, tool_id, sample=None) -> dict:
                        f"{work['n_cells']:,}. Add a license, or prepare a sample of the cells.",
                        {"reason": "limit_exceeded", "max_cells": cap, "n_cells": work["n_cells"]})
     return effective
+
+
+def _regions_first(document, work, effective, cell_id) -> list:
+    """The Regions from the viewer calls a step must make before its own:
+    those of every Regions step whose columns it reads and whose regions
+    changed in the viewer since it ran."""
+    reads = set((effective.get("inputs") or {}).values()) | {(effective.get("display") or {}).get("color")}
+    reads |= set(effective.get("reads_columns") or [])
+    reads.discard(None)
+    if not reads:
+        return []
+    from plexora.plugins.scimap.server import regionstep
+
+    calls = []
+    for other in document.get("cells") or []:
+        run = other.get("run") or {}
+        if other.get("tool") != "regions" or other["id"] == cell_id or run.get("status") != "done":
+            continue
+        if not (_columns_made(run) & reads):
+            continue
+        try:
+            if regionstep.current(document, work, other) is None:
+                continue
+            plan = tools.effective("regions", other.get("params"), work, document, other["id"])
+        except ValueError:
+            continue
+        calls += list(plan.get("before") or []) + [{"key": plan["key"], "kwargs": plan["kwargs"], "label": None}]
+    return calls
+
+
+#: Seconds the viewer's regions must stay unchanged before Regions from the
+#: viewer follows them: a reshape is several saves, and one rerun is enough.
+SETTLE_SECONDS = 3.0
+
+
+def sync_regions(notebook_id) -> dict:
+    """Follow the viewer's regions: `{cell_id: pending}` for the page.
+
+    Called from the page's poll. A change to the regions a Regions step uses
+    is written into the notebook at once (`regions_pending`, with what
+    changed); once it has held still for SETTLE_SECONDS and nothing of this
+    notebook is running, the step reruns by itself, replacing its current
+    version. Its readers go outdated; they are not rerun."""
+    from plexora.plugins.scimap.server import regions as _regions
+    from plexora.plugins.scimap.server import regionstep
+
+    document = store.load(notebook_id)
+    cells = [c for c in document.get("cells") or []
+             if c.get("tool") == "regions" and (c.get("run") or {}).get("status") == "done"]
+    if not cells:
+        return {}
+    now_digest = _regions.digest(document)
+    if all(c.get("regions_seen") == now_digest and not c.get("regions_pending") for c in cells):
+        return {}
+    work = work_of(document)
+    if not work.get("exists"):
+        return {}
+    updates, start = {}, []
+    busy = bool(runner.active(notebook_id))
+    for cell in cells:
+        if cell.get("job_id"):
+            continue
+        change = regionstep.current(document, work, cell)
+        if change is None:
+            updates[cell["id"]] = {"regions_seen": now_digest, "regions_pending": None}
+            continue
+        pending = cell.get("regions_pending") or {}
+        if pending.get("fingerprint") == change["fingerprint"]:
+            if not busy and time.time() - float(pending.get("at") or 0) >= SETTLE_SECONDS:
+                start.append(cell["id"])
+            updates[cell["id"]] = {"regions_seen": now_digest}
+            continue
+        updates[cell["id"]] = {"regions_seen": now_digest, "regions_pending": {
+            "fingerprint": change["fingerprint"], "diff": change["diff"],
+            "text": _regions.describe_diff(change["diff"]) or "Regions changed", "at": time.time()}}
+
+    if updates:
+        def change_fn(doc):
+            for c in doc.get("cells") or []:
+                for key, value in (updates.get(c["id"]) or {}).items():
+                    c[key] = value
+        store.mutate(notebook_id, change_fn)
+    for cell_id in start[:1]:  # one at a time: the next poll starts the next
+        try:
+            run_cell(notebook_id, cell_id, initiated_by="sync", auto=True)
+        except RunError:
+            pass
+    document = store.load(notebook_id)
+    return {c["id"]: c.get("regions_pending") for c in document.get("cells") or []
+            if c.get("tool") == "regions" and c.get("regions_pending")}
 
 
 def run_all(notebook_id) -> list:
@@ -615,7 +873,8 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
     reused = None
     try:
         # A save (Gate cells) is never an earlier answer: it writes the viewer.
-        if tool_id not in ("prepare", "gate") and effective.get("key") and effective.get("label"):
+        if tool_id not in ("prepare", "gate") and not (stamp or {}).get("auto") \
+                and effective.get("key") and effective.get("label"):
             reused = _reuse(notebook_id, cell, record, job)
         if reused is not None:
             outcome = reused
@@ -638,9 +897,10 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
             outcome = {"outputs": [], "experimental_unit": None, "warnings": [], "working": made}
         elif effective.get("key"):
             document = store.load(notebook_id)
-            work = work_of(document)
+            work = work_for(document, cell_id)
             with working.writing(work["path"]):
-                _keep_current(notebook_id, _find(document, cell_id), work["path"], job)
+                if not (stamp or {}).get("auto"):
+                    _keep_current(notebook_id, _find(document, cell_id), work["path"], job)
                 # Calls the step makes first (Check quality measures before it
                 # flags; Cell types from gates rescales a copy of the raw values;
                 # Normalize scales the counts before it logs them).
@@ -661,7 +921,8 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                         job.say(VIEWER_SAVED if took else VIEWER_REFUSED)
                 outcome = adapter.execute(work["path"], effective["key"], effective["kwargs"],
                                           label=effective.get("label"), say=job.say, run_id=run_id,
-                                          memory=document.get("memory") or "auto")
+                                          memory=document.get("memory") or "auto",
+                                          derives=bool(effective.get("derives")))
                 if receipts:
                     outcome["receipts"] = receipts
             if job.cancel_requested and outcome.get("mode") == "out-of-core" and effective.get("label"):
@@ -718,6 +979,8 @@ def _finish(notebook_id, cell_id, run):
             cell["stale"] = None
             if cell["tool"] == "gate":
                 _drop_saved_drafts(cell, run)
+            if cell["tool"] == "subset":
+                _register_subset(document, cell, run, previous)
             if cell["tool"] == "prepare":
                 # Done once, read rarely: the design folds it to one line.
                 cell["collapsed"] = True
@@ -726,20 +989,218 @@ def _finish(notebook_id, cell_id, run):
                 for other in document["cells"]:
                     if other["id"] != cell_id and (other.get("run") or {}).get("status") == "done":
                         other["stale"] = {"reason": "The data was prepared again.", "at": time.time()}
+            elif run.get("auto"):
+                # Following the viewer: the columns are new, the version is not.
+                cell["regions_pending"] = None
+                cell.pop("regions_running", None)
+                for column in sorted(_columns_made(run)):
+                    for other in _readers(document, column, skip=cell_id):
+                        other["stale"] = {"reason": "The regions changed in the viewer.", "at": time.time(),
+                                          "input": column}
             else:
                 label = (run.get("effective") or {}).get("label")
                 same = run.get("result_of") and run.get("result_of") == previous.get("result_of", previous.get("run_id"))
+                if cell["tool"] == "regions":
+                    cell["regions_pending"] = None
                 if label and previous.get("status") == "done" and not same:
                     name = tools.TOOLS[cell["tool"]]["name"]
                     stamp = time.strftime("%H:%M", time.localtime(run["finished_at"]))
-                    for other in _readers(document, label, skip=cell_id):
-                        other["stale"] = {"reason": f"{name} was rerun at {stamp}.", "at": time.time(),
-                                          "input": label}
+                    for column in sorted(_columns_made(run) | {label}):
+                        for other in _readers(document, column, skip=cell_id):
+                            other["stale"] = {"reason": f"{name} was rerun at {stamp}.", "at": time.time(),
+                                              "input": column}
         else:
             # A failed or cancelled run keeps the previous result on show.
             kept = dict(previous) if previous.get("status") == "done" else {}
             cell["run"] = {**run, "previous": kept} if kept else run
     store.mutate(notebook_id, change)
+
+
+def _register_subset(document, cell, run, previous):
+    """A Subset step's file becomes (or stays) one of the notebook's data
+    objects. The first time, new steps start on it; on a rerun, the steps
+    working on it go outdated."""
+    made = (run.get("effective") or {}).get("data") or {}
+    if not made.get("id"):
+        return
+    info = working.describe(made["path"]) if made.get("path") else {}
+    entries = [d for d in document.get("data") or [] if isinstance(d, dict)]
+    old = next((d for d in entries if d.get("id") == made["id"]), None)
+    entry = {**(old or {}), "id": made["id"], "name": made.get("name") or "Subset", "kind": "subset",
+             "path": made["path"], "saved": bool((old or {}).get("saved")), "source": made.get("source"),
+             "where": made.get("where"), "cell_id": cell["id"], "n_cells": info.get("n_cells"),
+             "made_at": run.get("finished_at")}
+    document["data"] = [entry if d.get("id") == made["id"] else d for d in entries] if old else [*entries, entry]
+    if old is None:
+        document["data_current"] = made["id"]
+    elif previous.get("status") == "done":
+        for other in document["cells"]:
+            if other.get("data_id") == made["id"] and (other.get("run") or {}).get("status") == "done":
+                other["stale"] = {"reason": f"The subset {entry['name']} was rebuilt.", "at": time.time()}
+
+
+# -- data objects: saving, finding, locating -----------------------------------------
+
+
+def save_data(notebook_id, items) -> dict:
+    """Save each `{data_id, path}` among the user's files, through Scimap
+    Pro's `io.writeH5ad`. A subset moves there and the notebook then reads it
+    from there; the prepared data is copied (its file stays the working file).
+    Returns the page's view."""
+    import os
+
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    document = store.load(notebook_id)
+    sm = scimappro()
+    done = {}
+    for item in items or []:
+        obj = data_object(document, item.get("data_id"))
+        dest = str(item.get("path") or "").strip()
+        if obj is None or not dest:
+            continue
+        dest = os.path.abspath(os.path.expanduser(dest))
+        if not dest.lower().endswith(".h5ad"):
+            dest = os.path.join(dest, os.path.basename(obj["path"] or f"{obj['id']}.h5ad"))
+        if obj.get("path") and os.path.abspath(obj["path"]) == dest:
+            done[obj["id"]] = dest
+            continue
+        if not obj.get("path") or not os.path.exists(obj["path"]):
+            raise RunError("precondition_missing", f"The file of {obj['name']} is missing; locate it first.")
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with working.reading(obj["path"]):
+            sm.io.writeH5ad(obj["path"], outputDir=dest, overwrite=bool(item.get("overwrite")),
+                            verbose=False, progress=False)
+        done[obj["id"]] = dest
+    if not done:
+        return view(notebook_id)
+    moved = []
+
+    def change(doc):
+        entries = [d for d in doc.get("data") or [] if isinstance(d, dict)]
+        for data_id, dest in done.items():
+            if data_id == MAIN:
+                entries = [d for d in entries if d.get("id") != MAIN] + [
+                    {**(next((d for d in entries if d.get("id") == MAIN), {})), "id": MAIN, "copy": dest}]
+                continue
+            for entry in entries:
+                if entry.get("id") == data_id:
+                    if entry.get("path") and entry["path"] != dest and not entry.get("saved"):
+                        moved.append(entry["path"])
+                    entry.update(path=dest, saved=True, saved_at=time.time())
+        doc["data"] = entries
+    store.mutate(notebook_id, change)
+    for old in moved:  # the unsaved copy in the notebook's folder
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+    return view(notebook_id)
+
+
+def check_data(notebook_id) -> list:
+    """The data objects whose file is not where the notebook left it.
+
+    Each is looked for first at its path, then under its own file name in the
+    results folder and the notebook's folder; one found there is taken up
+    without asking. What is left is for the page's missing-files modal."""
+    import os
+
+    document = store.load(notebook_id)
+    missing, found = [], {}
+    for obj in data_list(document):
+        path = obj.get("path")
+        if not path or os.path.exists(path):
+            continue
+        name = os.path.basename(path)
+        places = [document.get("results_dir"), str(store.notebook_dir(notebook_id) / "data"),
+                  str(store.notebook_dir(notebook_id))]
+        hit = next((os.path.join(p, name) for p in places if p and os.path.exists(os.path.join(p, name))), None)
+        if hit:
+            found[obj["id"]] = hit
+        else:
+            missing.append({"id": obj["id"], "name": obj["name"], "kind": obj["kind"], "path": path,
+                            "n_cells": obj.get("n_cells"), "rebuild": obj["kind"] == "subset"
+                            and bool(obj.get("cell_id"))})
+    if found:
+        store.mutate(notebook_id, lambda doc: _repoint(doc, found))
+    return missing
+
+
+def _repoint(document, found):
+    from pathlib import Path
+
+    for data_id, path in found.items():
+        if data_id == MAIN:
+            record = dict(document.get("working") or {})
+            record.update(path=path, file=Path(path).name)
+            document["working"] = record
+            continue
+        for entry in document.get("data") or []:
+            if entry.get("id") == data_id:
+                entry["path"] = path
+
+
+def locate_data(notebook_id, data_id, path) -> dict:
+    """Point a data object at a file found elsewhere, if it holds the same
+    cells (count and names); refused with the reason otherwise."""
+    import os
+
+    document = store.load(notebook_id)
+    obj = data_object(document, data_id)
+    if obj is None:
+        raise RunError("invalid_input", "That data is no longer in the notebook.")
+    path = os.path.abspath(os.path.expanduser(str(path or "")))
+    if not os.path.isfile(path):
+        raise RunError("invalid_input", "There is no file there.")
+    info = working.describe(path)
+    expected = obj.get("n_cells") or (working.describe(obj["path"]).get("n_cells") if obj.get("path")
+                                      and os.path.exists(obj["path"]) else None)
+    if data_id == MAIN and not expected:
+        expected = ((document.get("working") or {}).get("n_cells"))
+    if expected and int(info.get("n_cells") or 0) != int(expected):
+        raise RunError("invalid_input", f"That file has {int(info.get('n_cells') or 0):,} cells; "
+                                        f"{obj['name']} had {int(expected):,}. It is not the same data.")
+    store.mutate(notebook_id, lambda doc: _repoint(doc, {data_id: path}))
+    return view(notebook_id)
+
+
+def remove_data(notebook_id, data_id) -> dict:
+    """Take a subset out of the notebook. Its steps stay, asking for data."""
+    if data_id == MAIN:
+        raise RunError("invalid_input", "The prepared data cannot be removed; prepare it again instead.")
+
+    def change(doc):
+        doc["data"] = [d for d in doc.get("data") or [] if d.get("id") != data_id]
+        if doc.get("data_current") == data_id:
+            doc["data_current"] = MAIN
+    store.mutate(notebook_id, change)
+    return view(notebook_id)
+
+
+def rebuild_data(notebook_id, data_id) -> dict:
+    """Run again the Subset step that made a data object whose file is gone."""
+    document = store.load(notebook_id)
+    obj = data_object(document, data_id)
+    if obj is None or not obj.get("cell_id"):
+        raise RunError("invalid_input", "Only a subset made in this notebook can be rebuilt.")
+    return run_cell(notebook_id, obj["cell_id"])
+
+
+def subset_count(notebook_id, cell_id, where) -> dict:
+    """`{count, of}`: how many cells of a step's data its conditions keep."""
+    from plexora.plugins.scimap.server import subsetstep
+
+    document = store.load(notebook_id)
+    work = work_for(document, cell_id) if cell_id else work_of(document)
+    if not work.get("exists"):
+        raise RunError("precondition_missing", "Prepare the data first.")
+    with _reading(work["path"]):
+        try:
+            n = subsetstep.count(document, work, where)
+        except ValueError as exc:
+            raise RunError("invalid_input", str(exc)) from exc
+    return {"count": n, "of": int(work.get("n_cells") or 0)}
 
 
 def _drop_saved_drafts(cell, run):
@@ -811,7 +1272,7 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
         cached = store.get_result(notebook_id, run["run_id"])
         if cached is not None and cached.get("v") == SUMMARY_VERSION:
             return cached
-    work = work_of(document)
+    work = work_for(document, cell_id)
     if cell["tool"] == "prepare":
         body = {"working": _public_work({k: v for k, v in work.items() if k != "columns"}),
                 "unit": None}
@@ -843,7 +1304,7 @@ def _figure_inputs(notebook_id, cell_id):
     run = _shown_run(cell)
     if run is None or cell["tool"] == "prepare":
         raise RunError("invalid_input", "This step has no figures.")
-    work = work_of(document)
+    work = work_for(document, cell_id)
     if not work.get("exists"):
         raise RunError("precondition_missing", "The working file is missing.")
     effective = dict(run.get("effective") or {})
@@ -996,7 +1457,7 @@ def color_codes(notebook_id, cell_id, column) -> dict:
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
     run = _shown_run(cell)
-    work = work_of(document)
+    work = work_for(document, cell_id)
     if run is None or not work.get("exists"):
         raise RunError("invalid_input", "This step has no result yet.")
     label = (run.get("effective") or {}).get("label")
@@ -1018,7 +1479,7 @@ def lasso(notebook_id, cell_id, polygon, color=None) -> dict:
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
     run = _shown_run(cell)
-    work = work_of(document)
+    work = work_for(document, cell_id)
     if run is None or not work.get("exists"):
         raise RunError("invalid_input", "This step has no result yet.")
     label = (run.get("effective") or {}).get("label")
@@ -1044,7 +1505,7 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
     run = _shown_run(cell)
-    work = work_of(document)
+    work = work_for(document, cell_id)
     if not work.get("exists"):
         raise RunError("invalid_input", "Prepare the data first.")
     tool_id = cell["tool"]
@@ -1174,6 +1635,7 @@ def _identity(document, effective) -> str:
     body = {"key": effective.get("key"), "kwargs": effective.get("kwargs"), "inputs": inputs,
             "advanced": effective.get("advanced"), "before": effective.get("before") or None,
             "gates": effective.get("gates"),
+            "regions": (effective.get("regions") or {}).get("fingerprint"),
             "data": _prepare_run(document).get("run_id")}
     return hashlib.sha1(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -1221,7 +1683,7 @@ def _reuse(notebook_id, cell, record, job):
         return None
     current = cell.get("run") or {}
     document = store.load(notebook_id)
-    work = work_of(document)
+    work = work_for(document, cell)
     match = next((r for r in known if r["run_id"] == current.get("run_id")), None)
     if match is not None and not cell.get("stale") and current.get("status") == "done":
         source = match  # the working file already holds it
@@ -1278,7 +1740,7 @@ def history(notebook_id, cell_id) -> dict:
     the page draws (children under their parent)."""
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
-    work = work_of(document)
+    work = work_for(document, cell_id)
     known = _versions(notebook_id, cell_id)
     by_version = {r["version"]: r for r in known}
     current = (cell.get("run") or {}).get("run_id")
@@ -1379,7 +1841,7 @@ def make_current(notebook_id, cell_id, version, timeout=600) -> dict:
     def work_fn(job):
         doc = store.load(notebook_id)
         c = _find(doc, cell_id)
-        work = work_of(doc)
+        work = work_for(doc, cell_id)
         with working.writing(work["path"]):
             _keep_current(notebook_id, c, work["path"], job)
             job.say(f"Putting back v{run['version']}")
@@ -1424,7 +1886,7 @@ def compare(notebook_id, cell_id, a, b) -> dict:
     index, 1 being the same partition)."""
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
-    work = work_of(document)
+    work = work_for(document, cell_id)
     known = {r["version"]: r for r in _versions(notebook_id, cell_id)}
     left, right = known.get(int(a)), known.get(int(b))
     if left is None or right is None:

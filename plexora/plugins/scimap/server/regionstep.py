@@ -1,0 +1,153 @@
+"""The Regions from the viewer step: the regions drawn in Plexora, as columns.
+
+Plexora's ROI store is the one record of a region. The step's run is Scimap
+Pro's `hl.syncFromViewer(what="regions")`, one call per project, which reads
+the regions out of this Plexora and labels each cell by the region its centre
+is in. This module answers the step's reads and builds the call:
+
+* `setup`: the categories (QC ones apart), how many regions each image has,
+  the columns that already hold regions, and whether each image's cells land
+  on the image once their coordinates are mapped (they must, or the labels
+  would be wrong without anything looking wrong);
+* `plan`: the calls, with the step's choices -- categories, the overlap rule,
+  the QC column -- and the fingerprint of the regions used, so a later edit in
+  the viewer can be told apart from an edit to a category the step ignores.
+"""
+
+from __future__ import annotations
+
+from plexora.plugins.scimap.server import regions
+
+#: How a cell inside two regions is labelled, in the form's words.
+OVERLAPS = (("combine", "Both names"), ("smallest", "Smallest region"), ("order", "Category order"))
+
+
+def _own_outputs(document, cell_id) -> list:
+    for cell in document.get("cells") or []:
+        if cell.get("id") == cell_id:
+            run = cell.get("run") or {}
+            prev = run if run.get("status") == "done" else run.get("previous") or {}
+            return [str(s).partition(":")[2] for s in prev.get("outputs") or [] if str(s).startswith("obs:")]
+    return []
+
+
+def setup(notebook_id, cell_id=None) -> dict:
+    from plexora.plugins.scimap.server import notebooks
+
+    document, work = notebooks._embedding_work(notebook_id)
+    inv = regions.inventory(document, work)
+    made = regions.frames(document, work)
+    with notebooks._reading(work["path"]):
+        try:
+            shares = regions.on_image(document, work, made)
+        except Exception:  # noqa: BLE001 -- the guard says it could not look
+            shares = {}
+    own = _own_outputs(document, cell_id) if cell_id else []
+    existing = [c for c in regions.existing(document, work) if c["name"] not in own]
+    params = {}
+    if cell_id:
+        for cell in document.get("cells") or []:
+            if cell.get("id") == cell_id:
+                params = cell.get("params") or {}
+    plain, qc = regions.selected(params, inv)
+    images = []
+    for image in inv["images"]:
+        frame = made.get(image["name"]) or {}
+        share = shares.get(image["name"])
+        problem = frame.get("error") or (
+            f"Only {share:.0%} of {image['name']}'s cells land on its image with these coordinates; "
+            "its regions would label the wrong cells." if share is not None and share < regions.MIN_ON_IMAGE
+            and image["regions"] else "")
+        images.append({**image, "on_image": share, "problem": problem})
+    return {
+        "categories": inv["categories"],
+        "images": images,
+        "chosen": plain,
+        "qc_chosen": qc,
+        "existing": existing,
+        "label": regions.free_label(params.get("label") or regions.DEFAULT_LABEL, work, own),
+        "overlaps": [{"value": v, "label": t} for v, t in OVERLAPS],
+        "unit": "µm" if (work or {}).get("coordinates") == "um" else "px",
+        "digest": regions.digest(document),
+    }
+
+
+def plan(document, work, p, image_column, cell_id=None) -> dict:
+    """`{key, kwargs, before, label, regions}`: the calls the step's run makes."""
+    inv = regions.inventory(document, work)
+    plain, qc = regions.selected(p, inv)
+    if not plain and not qc:
+        if not inv["categories"]:
+            raise ValueError("No regions are drawn in the viewer yet. Draw some with Regions in the viewer, "
+                             "then run this step.")
+        raise ValueError("Choose at least one category of regions.")
+    own = _own_outputs(document, cell_id) if cell_id else []
+    label = str(p.get("label") or "").strip() or regions.free_label(regions.DEFAULT_LABEL, work, own)
+    taken = {c["name"] for c in work.get("columns") or []} - set(own)
+    for name in (label, f"{label}_name", f"{label}_qc"):
+        if name in taken:
+            raise ValueError(f"The working file has a column named {name} that this step did not make; "
+                             "choose another name.")
+    overlap = p.get("overlap") if p.get("overlap") in {v for v, _ in OVERLAPS} else "combine"
+    made = regions.frames(document, work)
+    counts = {i["name"]: i["regions"] for i in inv["images"]}
+    for image, frame in made.items():
+        if frame.get("error") and counts.get(image):
+            raise ValueError(frame["error"])
+    if work.get("path"):
+        # Refused rather than mislabelled: cells that do not land on their
+        # image under the mapping would be given the wrong regions silently.
+        try:
+            shares = regions.on_image(document, work, made)
+        except Exception:  # noqa: BLE001 -- the file cannot be read here; the run will say
+            shares = {}
+        for image, share in shares.items():
+            if share is not None and share < regions.MIN_ON_IMAGE and counts.get(image):
+                raise ValueError(f"Only {share:.0%} of {image}'s cells land on its image with these coordinates, "
+                                 "so its regions would label the wrong cells. Check the project's pixel size "
+                                 "or its table correction in the viewer.")
+    shown = {i["name"] for i in inv["images"] if i["shown"]}
+    by_project = {}
+    for image in regions.images_of(document, work):
+        if image["name"] in shown:
+            by_project.setdefault(image["project"], []).append(image["name"])
+
+    def call(project, names, column, categories, name_column):
+        options = {"overlap": overlap, "outsideLabel": regions.OUTSIDE, "noRegionsLabel": regions.NO_REGIONS,
+                   "categories": categories,
+                   "transform": {n: made[n]["xy"] for n in names if "xy" in (made.get(n) or {})}}
+        if name_column:
+            options["nameLabel"] = name_column
+        return {"key": "hl.syncFromViewer", "label": None,
+                "kwargs": {"what": ["regions"], "viewer": "plexora", "project": project, "subset": names,
+                           "imageId": image_column, "regionsLabel": column, "regionsBy": "category",
+                           "regionOptions": options, "recompute": True, "peer": "inprocess"}}
+
+    calls = []
+    for project, names in sorted(by_project.items()):
+        if plain:
+            calls.append(call(project, names, label, plain, f"{label}_name"))
+        if qc:
+            calls.append(call(project, names, f"{label}_qc", qc, None))
+    main = calls[-1]
+    rows = regions.features(document, work, plain + qc)
+    outputs = ([f"obs:{label}", f"obs:{label}_name"] if plain else []) + ([f"obs:{label}_qc"] if qc else [])
+    return {"key": main["key"], "kwargs": main["kwargs"], "label": label, "before": calls[:-1],
+            "inputs": {}, "writes_columns": outputs,
+            "regions": {"fingerprint": regions.fingerprint(rows), "features": rows,
+                        "digest": regions.digest(document), "categories": plain, "qc": qc,
+                        "overlap": overlap}}
+
+
+def current(document, work, cell) -> dict | None:
+    """`{fingerprint, features, diff}` of the regions a done step uses now,
+    or None when they are the ones it ran with (or it has not run)."""
+    run = cell.get("run") or {}
+    used = (run.get("effective") or {}).get("regions") or {}
+    if run.get("status") != "done" or not used:
+        return None
+    rows = regions.features(document, work, list(used.get("categories") or []) + list(used.get("qc") or []))
+    now = regions.fingerprint(rows)
+    if now == used.get("fingerprint"):
+        return None
+    return {"fingerprint": now, "features": rows, "diff": regions.diff(used.get("features"), rows)}

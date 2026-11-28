@@ -181,8 +181,8 @@ window.ScimapInspector = (function () {
                 nb.cells.length ? h("button.sm-insp-reset", { type: "button", "data-tooltip": "Run every step in order",
                     onclick: () => this.ctx.runAll() }, icon("playAll", "sm"), h("span", null, "Run all")) : null,
                 h("span.sm-spacer"),
-                h("button.sm-insp-fb", { type: "button", "data-tooltip": "Notebook, Python, report or native file",
-                    "data-tooltip-align": "right", onclick: () => this.ctx.exportNotebook() }, icon("download", "sm"), h("span", null, "Export")));
+                h("button.sm-insp-fb", { type: "button", "data-tooltip": "Keep the data, subsets included, among your files; and the notebook",
+                    "data-tooltip-align": "right", onclick: () => this.ctx.saveData() }, icon("save", "sm"), h("span", null, "Save data")));
             this.root.append(this.grip, h("div.sm-insp-head", null,
                 h("div.sm-insp-titles", null, h("span.sm-insp-eyebrow", null, "Notebook"), h("strong", null, nb.title || "Notebook")),
                 this.closeButton()), this.body, foot);

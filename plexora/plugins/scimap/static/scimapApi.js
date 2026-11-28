@@ -127,6 +127,12 @@ window.ScimapApi = (function () {
         // progress (scimapGuideStore.js does the rest, on the viewer too).
         guideCatalog: (id) => request("GET", nb(id) + "/guide"),
         stamp: (id) => request("GET", "/api/stamp" + (id ? "?notebook=" + encodeURIComponent(id) : "")),
+        // The notebook's data objects (the prepared data and each subset).
+        checkObjects: (id) => request("GET", nb(id) + "/objects/check"),
+        saveObjects: (id, items) => request("POST", nb(id) + "/objects/save", { items }),
+        locateObject: (id, dataId, path) => request("POST", nb(id) + "/objects/locate", { data_id: dataId, path }),
+        removeObject: (id, dataId) => request("POST", nb(id) + "/objects/remove", { data_id: dataId }),
+        rebuildObject: (id, dataId) => request("POST", nb(id) + "/objects/rebuild", { data_id: dataId }),
         overlay: () => request("GET", "/api/overlay"),
         clearOverlay: () => request("DELETE", "/api/overlay"),
     };

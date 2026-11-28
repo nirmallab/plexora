@@ -6618,3 +6618,294 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
     margin-top: 6px;
     padding: 10px 4px 2px;
 }
+
+/* -- Regions from the viewer, Subset, data chip, Save data ------------------ */
+
+.sm-regions,
+.sm-subset {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 4px 16px 16px;
+}
+
+.sm-regions .sm-form-label,
+.sm-subset .sm-form-label {
+    margin-top: 6px;
+}
+
+.sm-form-hint {
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+.sm-form-actions {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.sm-region-list,
+.sm-region-images {
+    border: 1px solid var(--sm-rule);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+}
+
+.sm-region-row,
+.sm-region-image {
+    align-items: center;
+    border-top: 1px solid var(--sm-rule);
+    display: flex;
+    gap: 10px;
+    min-height: 32px;
+    padding: 4px 10px;
+}
+
+.sm-region-row:first-child,
+.sm-region-image:first-child {
+    border-top: 0;
+}
+
+.sm-region-row {
+    cursor: pointer;
+}
+
+.sm-region-row:hover {
+    background: var(--sm-hover);
+}
+
+.sm-region-swatch {
+    border-radius: 50%;
+    flex: none;
+    height: 10px;
+    width: 10px;
+}
+
+.sm-region-name {
+    color: var(--text-primary);
+    font-weight: 500;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sm-region-meta {
+    color: var(--text-secondary);
+    font-size: 12px;
+    margin-left: auto;
+    white-space: nowrap;
+}
+
+.sm-region-image.is-warn {
+    background: var(--sm-warn-fill);
+}
+
+.sm-region-warn {
+    align-items: center;
+    color: var(--sm-warn-ink);
+    display: inline-flex;
+    font-size: 12px;
+    gap: 4px;
+    max-width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sm-regions .sm-banner,
+.sm-cell .sm-regions-pending,
+.sm-followups {
+    border: 1px solid var(--sm-warn-edge);
+    border-radius: 6px;
+    min-height: 0;
+    padding: 8px 12px;
+}
+
+.sm-cell .sm-regions-pending {
+    margin: 8px 16px 0;
+}
+
+.sm-regions .sm-banner.is-quiet {
+    background: var(--surface-1, var(--surface-0));
+    border-color: var(--sm-rule);
+    color: var(--text-secondary);
+}
+
+.sm-regions .sm-banner.is-quiet .sm-ic {
+    color: var(--sm-icon-ink);
+}
+
+.sm-subset-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.sm-subset-row {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.sm-subset-and {
+    color: var(--text-secondary);
+    font-size: 12px;
+    width: 44px;
+}
+
+.sm-subset-row .sm-select {
+    max-width: 220px;
+}
+
+.sm-subset-range {
+    align-items: center;
+    display: inline-flex;
+    gap: 6px;
+}
+
+.sm-subset-num {
+    width: 96px;
+}
+
+.sm-subset-name {
+    align-items: center;
+    display: flex;
+    gap: 12px;
+}
+
+.sm-subset-name .sm-input {
+    max-width: 260px;
+}
+
+.sm-subset-count {
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.sm-subset-count.is-empty {
+    color: var(--sm-fail-ink);
+}
+
+.sm-subset-done {
+    padding: 8px 16px 16px;
+}
+
+.sm-followups {
+    align-items: center;
+    background: var(--sm-tint-solid);
+    border-color: var(--sm-rule);
+    display: flex;
+    gap: 10px;
+    margin: 8px 16px 0;
+}
+
+.sm-followups .sm-banner-text {
+    flex: 1;
+}
+
+.sm-data-chip {
+    align-items: center;
+    background: transparent;
+    border: 1px solid var(--sm-field-edge);
+    border-radius: 999px;
+    color: var(--sm-icon-ink);
+    cursor: pointer;
+    display: inline-flex;
+    font-size: 12px;
+    gap: 4px;
+    height: 22px;
+    max-width: 220px;
+    padding: 0 8px;
+}
+
+.sm-data-chip:hover {
+    background: var(--sm-hover);
+}
+
+.sm-data-chip.is-subset {
+    background: var(--sm-tint);
+    border-color: transparent;
+    color: var(--sm-run-ink);
+}
+
+.sm-data-chip.is-missing {
+    background: var(--sm-fail-fill);
+    border-color: var(--sm-fail-edge);
+    color: var(--sm-fail-ink);
+}
+
+.sm-data-chip span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sm-save-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 16px;
+}
+
+.sm-save-row {
+    align-items: center;
+    border-top: 1px solid var(--sm-rule);
+    display: grid;
+    gap: 10px;
+    grid-template-columns: 20px minmax(0, 1fr) auto auto;
+    min-height: 36px;
+    padding: 4px 0;
+}
+
+.sm-save-row:first-of-type {
+    border-top: 0;
+}
+
+.sm-save-row .sm-save-where {
+    grid-column: 2 / -1;
+}
+
+.sm-save-state {
+    color: var(--text-secondary);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.sm-save-state.is-unsaved {
+    color: var(--sm-warn-ink);
+}
+
+.sm-missing-row {
+    align-items: center;
+    border-top: 1px solid var(--sm-rule);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 0;
+}
+
+.sm-missing-row:first-of-type {
+    border-top: 0;
+}
+
+.sm-missing-row .sm-missing-text {
+    flex: 1 1 100%;
+}
+
+.sm-missing-row > .sm-input {
+    flex: 1;
+    min-width: 200px;
+}
+
+.sm-missing-row code {
+    color: var(--text-secondary);
+    font-family: var(--sm-mono);
+    font-size: 11px;
+    word-break: break-all;
+}

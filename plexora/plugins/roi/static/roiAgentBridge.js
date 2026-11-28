@@ -31,6 +31,8 @@
         if (detail.plugin !== PLUGIN) return;
         const live = controller();
         if (!live?.reloadFromServer) return;
+        // This tab's own save, echoed back: nothing to take on.
+        if (detail.kind === "roi.saved" && live.api?.written?.has(detail.payload?.revision)) return;
         live.reloadFromServer().catch((error) => {
             console.error("ROI: could not take on the agent's regions", error);
         });

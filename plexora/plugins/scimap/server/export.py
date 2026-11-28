@@ -21,6 +21,7 @@ from __future__ import annotations
 import html
 import io
 import json
+import re
 import time
 import zipfile
 from pathlib import Path
@@ -72,6 +73,19 @@ def _call_lines(cell, run, work):
         else:
             lines.append(f'adata = sm.io.init(str(DATA / {made.get("file", "working.h5ad")!r}), streamData=False)')
         lines.append(f'adata.obs["imageid"] = adata.obs["imageid"].astype(str).astype("category")')
+        return lines
+    if tool_id == "subset":
+        from plexora.plugins.scimap.server import subsetstep
+
+        return [subsetstep.script_line(effective, "adata", "__TARGET__")]
+    if tool_id == "regions":
+        # Regions are read out of Plexora; outside it there is no viewer to
+        # ask, so the script says so and keeps the calls for a run inside.
+        lines = ["# The regions were read out of Plexora's viewer. These calls need Plexora running;",
+                 "# elsewhere, export the regions as GeoJSON and use sm.hl.addExternalROI."]
+        for step in [*(effective.get("before") or []), {"key": key, "kwargs": kwargs}]:
+            call = {k: v for k, v in (step.get("kwargs") or {}).items() if k != "peer"}
+            lines.append(f"sm.{step['key']}(adata, {_args(call, lines)})")
         return lines
     if key:
         lines = []
@@ -171,6 +185,7 @@ def _program(document, work):
              f"Context: {head['context']}" + (f" ({', '.join(head['projects'])})" if len(head['projects']) > 1 else "")
              + f".\n\nRan with {versions}." if versions else "")
     blocks = [(intro, preamble)]
+    names = _variables(document)
     for index, cell, run in _done_cells(document):
         name = tools.TOOLS.get(cell["tool"], {}).get("name", cell["tool"])
         unit = run.get("experimental_unit") or {}
@@ -178,10 +193,39 @@ def _program(document, work):
         if unit.get("unit"):
             note += f"\n\nExperimental unit: {unit['unit']} · {unit.get('nReplicates')} replicate(s)."
         lines = _call_lines(cell, run, work)
+        if cell["tool"] != "prepare":
+            # Each data object is its own variable: a step on a subset reads
+            # `adata_<name>`, and a Subset step makes one.
+            var = names.get(notebooks.data_id_of(document, cell), "adata")
+            made = names.get(((run.get("effective") or {}).get("data") or {}).get("id"), "adata_subset")
+            lines = [re.sub(r"\badata\b", var, line).replace("__TARGET__", made) for line in lines]
         if lines:
             blocks.append((note, "\n".join(lines)))
-    blocks.append(("## Save", "adata.write_h5ad(ROOT / 'results.h5ad')"))
+    saves = ["adata.write_h5ad(ROOT / 'results.h5ad')"]
+    for data_id, var in names.items():
+        if data_id != notebooks.MAIN:
+            saves.append(f"{var}.write_h5ad(ROOT / '{var[len('adata_'):]}.h5ad')")
+    blocks.append(("## Save", "\n".join(saves)))
     return blocks
+
+
+def _variables(document) -> dict:
+    """`{data_id: variable}`: `adata` for the prepared data, `adata_<name>`
+    for each subset, unique."""
+    out, taken = {notebooks.MAIN: "adata"}, {"adata"}
+    for entry in notebooks.data_list(document)[1:]:
+        base = "adata_" + (re.sub(r"[^A-Za-z0-9]+", "_", str(entry.get("name") or "subset")).strip("_").lower()
+                           or "subset")
+        name, i = base, 2
+        while name in taken:
+            name, i = f"{base}_{i}", i + 1
+        taken.add(name)
+        out[entry["id"]] = name
+    # A Subset step that ran before its data was registered still gets a name.
+    for cell in document.get("cells") or []:
+        if cell.get("tool") == "subset":
+            out.setdefault(f"d_{cell['id']}", f"adata_subset_{cell['id'][-4:]}")
+    return out
 
 
 def script(document, work) -> str:

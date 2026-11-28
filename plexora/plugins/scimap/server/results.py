@@ -438,6 +438,48 @@ def svg_summary(path, label, work):
                       "rows": rows}}
 
 
+#: Rows a region analysis shows; the CSV of the table has them all.
+REGION_ROWS = 500
+
+
+def region_table(path, label, effect, noun, rest, p=0.05):
+    """A region analysis' table (`uns[label]`, Scimap Pro's own columns), the
+    largest effects first, and how many pass an adjusted p below `p`."""
+    frame = _uns_frame(path, label)
+    if not hasattr(frame, "columns"):
+        return {"headline": {"strong": "No table", "rest": " was written."}}
+    frame = frame.reset_index(drop=True)
+    import pandas as pd
+
+    for column in frame.columns:  # counts read back from h5ad as text
+        if frame[column].dtype == object:
+            numbers = pd.to_numeric(frame[column], errors="coerce")
+            if numbers.notna().all():
+                frame[column] = numbers
+    padj = next((c for c in ("pval_adj", "padj", "fdr", "qval") if c in frame.columns), None)
+    if effect in frame.columns:
+        frame = frame.iloc[(-frame[effect].abs()).argsort(kind="stable")]
+    hits = int((frame[padj] < p).sum()) if padj else None
+    columns = [{"key": str(c), "label": str(c), "num": bool(str(frame[c].dtype)[0] in "fiu")} for c in frame.columns]
+    import numpy as np
+
+    def cell(v):
+        if isinstance(v, (bool, np.bool_)):
+            return bool(v)
+        if isinstance(v, (int, np.integer)):
+            return int(v)
+        if isinstance(v, (float, np.floating)):
+            return _num(float(v), 4)
+        return str(v)
+
+    rows = [[cell(v) for v in record] for record in frame.head(REGION_ROWS).itertuples(index=False)]
+    strong = (f"{hits:,} of {len(frame):,} {noun}" if hits is not None else f"{len(frame):,} rows")
+    more = f" Showing the {REGION_ROWS:,} largest effects." if len(frame) > REGION_ROWS else ""
+    return {"headline": {"strong": strong, "rest": f" at an adjusted p below {p:g}, {rest}.{more}"
+                         if hits is not None else f", {rest}.{more}"},
+            "table": {"columns": columns, "rows": rows}}
+
+
 def pca_summary(eff, work):
     """PCA & neighbours: what was run, as it was called."""
     pca = next((s.get("kwargs") or {} for s in eff.get("before") or () if s.get("key") == "pp.pca"), {})
@@ -501,6 +543,13 @@ def summarize(tool_id, eff, path, work) -> dict:
         body = interaction(path, label, source, work)
     elif tool_id == "neighborhoods":
         body = neighborhoods(path, label, source, work)
+    elif tool_id == "region_enrichment":
+        body = region_table(path, label, "log2Ratio", "region–cell type pairs over- or under-represented",
+                            f"in {kwargs.get('roi')}, each image on its own")
+    elif tool_id == "region_expression":
+        body = region_table(path, label, "logFC", "markers differ",
+                            f"between {kwargs.get('target')} and {kwargs.get('reference')}, each "
+                            f"{kwargs.get('replicateBy') or 'image'} counted once")
     else:
         body = {}
     unit = body.pop("experimental_unit", None) or eff.get("experimental_unit")
