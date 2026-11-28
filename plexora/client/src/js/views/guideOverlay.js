@@ -446,7 +446,8 @@
             keepFocus(() => {
                 card.dataset.mode = "travel";
                 card.setAttribute("aria-label", m.region || "Guided analysis");
-                drawHead({ stage: m.stage, count: m.count, dots: [] });
+                card.classList.toggle("is-short", Boolean(m.compact));
+                drawHead({ stage: m.stage, count: m.count, dots: m.dots || [] });
                 drawMenu(m.menu);
                 body.replaceChildren();
                 offscreenRow = null;

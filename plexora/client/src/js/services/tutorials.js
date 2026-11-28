@@ -443,8 +443,26 @@
         };
     }
 
-    const onViewer = () => Boolean(doc().getElementById("openseadragon_wrapper"))
-        && !doc().documentElement.classList.contains("plx-viewer-hidden");
+    // A page is here when its own element is on screen: the router keeps a page it swapped out in
+    // the document, hidden (appRouter.js).
+    const onPage = (id) => () => {
+        const node = doc().getElementById(id);
+        if (!shown(node)) return false;
+        const style = global.getComputedStyle ? global.getComputedStyle(node) : null;
+        return !style || style.visibility !== "hidden";
+    };
+
+    // The viewer is on screen, not merely in the page: going home inside the app keeps the last
+    // image's viewer in the document, hidden by the router (appRouter.js: `plexora-view-hidden` on
+    // #container, which makes it visibility: hidden) under the home page's landing.
+    const onViewer = () => {
+        const image = doc().getElementById("openseadragon_wrapper");
+        if (!image) return false;
+        const host = doc().getElementById("container");
+        if (host && host.classList.contains("plexora-view-hidden")) return false;
+        const style = global.getComputedStyle ? global.getComputedStyle(image) : null;
+        return !style || (style.visibility !== "hidden" && style.display !== "none");
+    };
 
     function inTopBar(node) {
         const bar = doc().getElementById("topBar");
@@ -491,9 +509,9 @@
 
     function registerHosts() {
         guide.host("viewer", viewerHost());
-        guide.host("home", baseHost(() => Boolean(doc().getElementById("quick_view_card"))));
-        guide.host("samples", baseHost(() => Boolean(doc().getElementById("dataset-create"))));
-        guide.host("settings", baseHost(() => Boolean(doc().getElementById("settings_rail"))));
+        guide.host("home", baseHost(onPage("quick_view_card")));
+        guide.host("samples", baseHost(onPage("dataset-create")));
+        guide.host("settings", baseHost(onPage("settings_rail")));
         // How to get to each page from another. The viewer is a project: from elsewhere the user picks one.
         guide.route("home", () => routeTo(url(""), "This part is on the home page.", "Go to the home page"));
         guide.route("samples", () => routeTo(url("open_project"), "This part is on the Samples page.", "Open Samples"));
@@ -880,9 +898,8 @@
     }
 
     function hostActive(host) {
-        return { home: () => Boolean(doc().getElementById("quick_view_card")),
-                 samples: () => Boolean(doc().getElementById("dataset-create")),
-                 settings: () => Boolean(doc().getElementById("settings_rail")) }[host]?.() || false;
+        return { home: onPage("quick_view_card"), samples: onPage("dataset-create"),
+                 settings: onPage("settings_rail") }[host]?.() || false;
     }
 
     // -- the sample project ------------------------------------------------------------

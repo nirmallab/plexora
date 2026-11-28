@@ -698,11 +698,16 @@
             const travel = call(other.adapter.travel, step.host, step) || call(routes.get(step.host), step) || null;
             S.travel = travel;
             const { entry, at, n } = positionOf(step);
+            const path = S.engine.path();
+            const index = path.indexOf(step.id);
             if (S.dirty || ov.mode() !== "travel") {
                 ov.renderTravel({
                     region: word("kicker", "Guided analysis"),
-                    stage: (entry && entry.title) || "",
-                    count: `${at + 1} of ${n}`,
+                    // A tutorial's card shows the whole tutorial's progress, as its steps do.
+                    stage: compact() ? "" : (entry && entry.title) || "",
+                    count: compact() ? `${index + 1} of ${path.length}` : `${at + 1} of ${n}`,
+                    dots: compact() ? path.map((id) => (id === step.id ? "current" : S.engine.statusOf(id))) : [],
+                    compact: compact(),
                     title: S.engine.fill(step.title),
                     text: (travel && travel.text) || "This step is on another page.",
                     label: (travel && travel.label) || "",
