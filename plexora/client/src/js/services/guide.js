@@ -648,6 +648,8 @@
     function layoutNow() {
         if (!S || !S.engine) return;
         const ov = ensureOverlay();
+        // The app's tutorials draw in their own colours (main.css), apart from the interface's.
+        ov.layer.classList.toggle("is-tutorial", compact());
         const step = S.engine.current();
 
         if (S.intro) {

@@ -220,7 +220,7 @@
         "/client/src/js/services/guideEngine.js?v=20261127_tutorials",
         "/client/src/js/services/guidePlacement.js?v=20261128_tour",
         "/client/src/js/views/guideOverlay.js?v=20261128_tour",
-        "/client/src/js/services/guide.js?v=20261128_tour2",
+        "/client/src/js/services/guide.js?v=20261128_glass",
         "/client/src/js/services/tutorials.js?v=20261128_tour3",
         "/client/src/js/services/proFeature.js?v=20261030_account",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
@@ -242,7 +242,7 @@
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261128_tour2",
+        "/client/src/css/main.css?v=20261128_glass",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
         "/client/src/css/openProject.css?v=20261103_select_all"
       ],
@@ -490,7 +490,7 @@
         "/client/src/js/services/guideEngine.js?v=20261127_tutorials",
         "/client/src/js/services/guidePlacement.js?v=20261128_tour",
         "/client/src/js/views/guideOverlay.js?v=20261128_tour",
-        "/client/src/js/services/guide.js?v=20261128_tour2",
+        "/client/src/js/services/guide.js?v=20261128_glass",
         "/client/src/js/services/tutorials.js?v=20261128_tour3",
         "/client/src/js/services/proFeature.js?v=20261030_account",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
@@ -571,7 +571,7 @@
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261128_tour2",
+        "/client/src/css/main.css?v=20261128_glass",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
         "/client/src/css/viewer.css?v=20261127_r4",
         "/client/src/css/quickView.css?v=20261021_native_drop",
@@ -870,7 +870,7 @@
         "/client/src/js/services/guideEngine.js?v=20261127_tutorials",
         "/client/src/js/services/guidePlacement.js?v=20261128_tour",
         "/client/src/js/views/guideOverlay.js?v=20261128_tour",
-        "/client/src/js/services/guide.js?v=20261128_tour2",
+        "/client/src/js/services/guide.js?v=20261128_glass",
         "/client/src/js/services/tutorials.js?v=20261128_tour3",
         "/client/src/js/services/proFeature.js?v=20261030_account",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
@@ -960,7 +960,7 @@
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261128_tour2",
+        "/client/src/css/main.css?v=20261128_glass",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
         "/client/src/css/viewer.css?v=20261127_r4",
         "/client/src/css/quickView.css?v=20261021_native_drop",
