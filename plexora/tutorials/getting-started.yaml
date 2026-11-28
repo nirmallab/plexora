@@ -77,8 +77,13 @@ stages:
       - id: eye
         target: {anchor: channels.eye}
         prefer: right
-        text: Click the **eye** to hide or show a channel.
-        complete: {event: CHANNELS_CHANGE}
+        text: Click the **eye** to turn this channel off.
+        complete: {event: "plexora:channel-toggled", detail: {on: false}}
+      - id: eye-on
+        target: {anchor: channels.eye}
+        prefer: right
+        text: Click the **eye** again to turn it back on.
+        complete: {event: "plexora:channel-toggled", detail: {on: true}}
       - id: color
         target: {anchor: channels.color, opens: below}
         prefer: right
@@ -94,16 +99,21 @@ stages:
         prefer: right
         text: Press **J** and **K** to step through channels one at a time. **Esc** restores the view.
         complete: {event: "plexora:channel-stepped"}
+      - id: add-channel
+        target: {anchor: channels.add}
+        prefer: right
+        text: Click **+** to show another marker. Click a channel's name to choose a different one.
+        complete: {event: "plexora:channel-added"}
 
   - id: cells
     title: Cells
     when: {data: {segmentation: true}}
     steps:
       - id: mode
-        target: {anchor: cells.control}
+        target: {anchor: cells.outlines}
         reveal: [sidebar]
         prefer: right
-        text: Choose **Outlines** to show the segmented cells. **T** turns them on and off.
+        text: Click **Outlines** to show the segmented cells. **T** turns them on and off.
         complete: {fact: cells.shown}
   - id: add-cells
     title: Cells
@@ -124,10 +134,6 @@ stages:
         writes: true
         text: Press **M** to bookmark this view.
         complete: {event: "plexora:bookmarks-changed"}
-      - id: export
-        target: {anchor: export.image}
-        reveal: ["menu:file"]
-        text: "**Export Image** saves what is on screen as a picture."
 
   - id: around
     title: Find your way around
@@ -139,7 +145,8 @@ stages:
       - id: tools
         target: {anchor: nav.tools}
         reveal: ["menu:tools"]
-        text: Analysis tools live here. Each one offers a short tutorial the first time it opens.
+        prefer: right
+        text: Analysis tools live in the **Tools** menu. Each one offers a short tutorial the first time it opens.
       - id: saved
         target: {anchor: status.chip}
         text: Your work is saved as you go. There is no Save button.

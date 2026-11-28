@@ -90,7 +90,7 @@ happening. Skip moves on; with `skip:` it also runs that fallback (`sample` open
 tour carries on in its viewer). A plugin registers its own with `PlexoraTutorials.reveal("<p>.<name>", fn)`.
 
 Core events a step can wait for: `plexora:viewport-moved`, `plexora:channel-selected`,
-`plexora:channel-stepped`, `plexora:tool-shown {name}`, `plexora:tool-hidden {name}`,
+`plexora:channel-stepped`, `plexora:channel-toggled {on}`, `plexora:channel-added`, `plexora:tool-shown {name}`, `plexora:tool-hidden {name}`,
 `plexora:cell-mode-changed`, `plexora:bookmarks-changed`, `plexora:layer-ready`, `BRUSH_MOVE`,
 `COLOR_TRANSFER_CHANGE`, `CHANNELS_CHANGE`, `CURVE_CHANGE`; plus any `plexora:*` a plugin dispatches.
 

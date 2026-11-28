@@ -358,6 +358,18 @@
         sample: () => sample.open({}),
     };
 
+    /** Close the navbar menus a step does not ask for (one an earlier step opened). */
+    function closeMenusBut(list) {
+        const keep = new Set((list || []).filter((x) => String(x).startsWith("menu:"))
+            .map((x) => `navbar${String(x).slice(5).charAt(0).toUpperCase()}${String(x).slice(6)}Dropdown`));
+        for (const menu of Array.from(doc().querySelectorAll("#topBar .dropdown-menu.show"))) {
+            const toggle = menu.parentElement && menu.parentElement.querySelector("[data-bs-toggle='dropdown']");
+            if (toggle && keep.has(toggle.id)) continue;
+            if (toggle) toggle.click();
+            else menu.classList.remove("show");
+        }
+    }
+
     async function runReveal(list) {
         for (const item of list || []) {
             const [kind, arg] = String(item).split(/:(.*)/s);
@@ -397,7 +409,11 @@
             active,
             mount: () => doc().body,
             root: () => doc().body,
-            reveal: (target, ctx) => runReveal(ctx && ctx.step && ctx.step.reveal),
+            reveal: (target, ctx) => {
+                const list = (ctx && ctx.step && ctx.step.reveal) || [];
+                closeMenusBut(list);
+                return runReveal(list);
+            },
             obstacles: popups,
             insets: () => ({ top: navBottom(), right: 0, bottom: 0, left: 0 }),
             pillMount: () => null,
@@ -409,16 +425,26 @@
     const onViewer = () => Boolean(doc().getElementById("openseadragon_wrapper"))
         && !doc().documentElement.classList.contains("plx-viewer-hidden");
 
+    function inTopBar(node) {
+        const bar = doc().getElementById("topBar");
+        return Boolean(node && bar && bar.contains(node));
+    }
+
     function viewerHost() {
         return baseHost(onViewer, {
             // The viewer's floating controls stay readable: the card goes around them.
-            obstacles: () => [...popups(), ...Array.from(doc().querySelectorAll(
-                "[data-viewer-furniture], [data-canvas-dock], #viewer_mini_map, .viewer-nav-controls"))
-                .filter((node) => shown(node) && !(guide && guide.owns(node)))],
-            // A card about a sidebar control sits beside the sidebar, never on it.
-            insets: () => {
+            // Not the overview map: a card may cover it (it is the only room beside the cell
+            // controls). Nothing of the viewer's for a card about the navbar, which sits under it.
+            obstacles: (node) => (inTopBar(node) ? popups() : [...popups(), ...Array.from(doc().querySelectorAll(
+                "[data-viewer-furniture], [data-canvas-dock], .viewer-nav-controls"))
+                .filter((n) => shown(n) && !(guide && guide.owns(n))
+                        && !n.closest("#viewer_mini_map") && !n.querySelector("#viewer_mini_map"))]),
+            // A card about a sidebar control sits beside the sidebar, never on it; one about the
+            // navbar may sit over the sidebar, under its menu.
+            insets: (node) => {
                 const side = doc().getElementById("viewer_sidebar");
-                const left = side && side.offsetWidth ? Math.max(0, side.getBoundingClientRect().right) : 0;
+                const left = !inTopBar(node) && side && side.offsetWidth
+                    ? Math.max(0, side.getBoundingClientRect().right) : 0;
                 return { top: navBottom(), right: 0, bottom: 0, left };
             },
         });
@@ -1191,6 +1217,13 @@
         });
     }
 
+    /** A finished tour leaves the viewer as a place to explore: menus it opened closed, the whole image
+     *  in view. */
+    function settleViewer() {
+        closeMenusBut([]);
+        if (onViewer()) quiet(() => global.__plexora.seaDragonViewer.viewer.viewport.goHome(false), null);
+    }
+
     function register(api) {
         guide = api;
         guide.provider(PROVIDER, provider);
@@ -1207,6 +1240,7 @@
             catalogCache = null;
             const local = fv();
             local.active = null;
+            if (detail.finished) settleViewer();
             if (!detail.declined) showEnd(Boolean(detail.finished));
             if (detail.declined === "never") local.never = [...(local.never || []), detail.guide];
         });

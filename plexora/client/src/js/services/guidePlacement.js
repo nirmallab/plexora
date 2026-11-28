@@ -91,13 +91,17 @@
                 let left;
                 let top;
                 if (side === "right" || side === "left") {
-                    left = side === "right" ? right(target) + gap : target.left - gap - w;
+                    // Beside the target, or as near as the safe area lets it come (a control in a
+                    // sidebar the safe area leaves out): never nearer, so never over the target.
+                    left = side === "right" ? Math.max(right(target) + gap, safe.left)
+                        : Math.min(target.left - gap - w, right(safe) - w);
                     top = align === "start" ? target.top
                         : align === "end" ? bottom(target) - h
                             : target.top + target.height / 2 - h / 2;
                     top = clamp(top, safe.top, bottom(safe) - h);
                 } else {
-                    top = side === "bottom" ? bottom(target) + gap : target.top - gap - h;
+                    top = side === "bottom" ? Math.max(bottom(target) + gap, safe.top)
+                        : Math.min(target.top - gap - h, bottom(safe) - h);
                     left = align === "start" ? target.left
                         : align === "end" ? right(target) - w
                             : target.left + target.width / 2 - w / 2;
@@ -197,6 +201,15 @@
         const tooBig = size.width > safe.width || size.height > safe.height;
         if (!tooBig) {
             const candidates = target ? around(target, size, safe, gap) : [];
+            // Beside the zone a popover opens into, too: next to a menu rather than in a corner.
+            if (target && keepOut) {
+                const l = Math.min(target.left, keepOut.left);
+                const t = Math.min(target.top, keepOut.top);
+                const both = { left: l, top: t,
+                               width: Math.max(right(target), right(keepOut)) - l,
+                               height: Math.max(bottom(target), bottom(keepOut)) - t };
+                candidates.push(...around(both, size, safe, gap).map((c) => ({ ...c, kind: `menu-${c.kind}` })));
+            }
             candidates.push(...corners(size, safe));
 
             const score = (c) => {

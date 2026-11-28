@@ -1011,6 +1011,10 @@ class ViewerSidebar {
         this.syncSlotDom(slot);
         this.updateSelectedCount();
         this.scheduleSaveChannels();
+        // A channel turned off or on (a guided tutorial's step waits for each).
+        if (wasEnabled !== enabled && typeof CustomEvent === "function") {
+            window.dispatchEvent(new CustomEvent("plexora:channel-toggled", { detail: { on: Boolean(enabled), index: slotIndex } }));
+        }
     }
 
     setSlotColor(slotIndex, hex, userColorChanged) {
@@ -2921,6 +2925,10 @@ class ViewerSidebar {
         if (!slot) return null;
         this.setSlotMarker(slot.index, next.name, { keepColor: true, enable: true });
         this.selectSlot(slot.index, { enable: false });
+        // A channel slot added (a guided tutorial's step waits for it).
+        if (typeof CustomEvent === "function") {
+            window.dispatchEvent(new CustomEvent("plexora:channel-added", { detail: { index: slot.index, name: next.name } }));
+        }
         return slot;
     }
 

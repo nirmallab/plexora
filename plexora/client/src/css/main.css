@@ -17439,7 +17439,7 @@ html.plx-reduced-motion .plx-guide-card {
 
 /* The short card of the app's tutorials: one line to read, the control does the rest. */
 .plx-guide-card.is-short {
-    width: 280px;
+    width: 330px;
 }
 
 .plx-guide-card.is-short .plx-guide-body {
@@ -17448,14 +17448,24 @@ html.plx-reduced-motion .plx-guide-card {
 }
 
 .plx-guide-card.is-short .plx-guide-title {
-    font-size: 13.5px;
+    font-size: 16px;
     margin: 0;
 }
 
 .plx-guide-card.is-short .plx-guide-block .plx-guide-text {
     color: var(--text-primary);
-    font-size: 13.5px;
-    line-height: 1.45;
+    font-size: 15.5px;
+    line-height: 1.5;
+}
+
+.plx-guide-card.is-short .plx-guide-stage,
+.plx-guide-card.is-short .plx-guide-count {
+    font-size: 12.5px;
+}
+
+.plx-guide-card.is-short .plx-guide-btn {
+    font-size: 14px;
+    padding: 6px 14px;
 }
 
 .plx-guide-card.is-short .plx-guide-text strong {

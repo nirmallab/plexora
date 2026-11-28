@@ -97,6 +97,7 @@
     let tracking = false;
     let wired = false;
     let lastPlace = null;
+    let lastPlaceFor = null;
     let naturalSize = null;
     let portaled = false;
     let resizeObserver = null;
@@ -355,7 +356,7 @@
     }
 
     function obstacleRects(adapter, target) {
-        const nodes = [...(call(adapter && adapter.obstacles) || []), ...popupNodes(true)];
+        const nodes = [...(call(adapter && adapter.obstacles, target) || []), ...popupNodes(true)];
         const seen = new Set();
         const out = [];
         for (const node of nodes) {
@@ -616,7 +617,7 @@
 
     function place(rect, node, step, adapter) {
         const view = viewport();
-        const insets = call(adapter && adapter.insets) || {};
+        const insets = call(adapter && adapter.insets, node) || {};
         const l = (Number(insets.left) || 0) + EDGE;
         const t = (Number(insets.top) || 0) + EDGE;
         const safe = {
@@ -634,11 +635,13 @@
             obstacles: obstacleRects(adapter, node),
             size,
             prefer: (step && step.prefer) || null,
-            previous: lastPlace,
+            // A short card starts each step beside its own control, not where the last one was.
+            previous: compact() && step && lastPlaceFor !== step.id ? null : lastPlace,
             pinned: overlay.pin(),
         });
         overlay.placeCard(pos);
         lastPlace = pos;
+        lastPlaceFor = step ? step.id : null;
         return pos;
     }
 
