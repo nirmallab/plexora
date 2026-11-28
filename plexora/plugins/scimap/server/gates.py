@@ -30,7 +30,9 @@ def _rows_of(project):
     from plexora.plugins.gating.server import model
 
     ds = api.project_data(project)
-    rows = model.gate_rows(ds)
+    # Only gates narrowed from the marker's full range: a row the panel seeded
+    # by visiting a marker is not a gate (`model.active_gates`).
+    rows = [{"channel": marker} for marker in model.active_gates(ds)]
     logged = bool(getattr(ds.project, "log_transformed", False))
     return rows, logged, model.revision(ds)
 

@@ -557,6 +557,13 @@ window.ScimapWorkspace = (function () {
                 this.openViewer({ tool: "gating" });
                 return;
             }
+            // One Gate cells step holds every marker's gates: go to it.
+            const gateStep = toolId === "gate" && this.view.notebook.cells.find((c) => c.tool === "gate");
+            if (gateStep) {
+                this.select(gateStep.id);
+                this.focusCell(gateStep.id, true);
+                return;
+            }
             if (!a.enabled) {
                 if (a.link && this.view.availability[a.link] && this.view.availability[a.link].enabled) {
                     this.addTool(a.link, {});
@@ -1119,7 +1126,20 @@ window.ScimapWorkspace = (function () {
             this.recordsTimer = setTimeout(async () => {
                 if (!document.hidden) {
                     try {
-                        const answer = await API.stamp();
+                        const answer = await API.stamp(this.notebookId);
+                        // Gates moved in the viewer (or by an agent): the view
+                        // marks Cell types from gates outdated, and an open
+                        // Gate cells step takes the stored gates on.
+                        const gatesMoved = this.gatesStamp !== undefined && answer.gates !== this.gatesStamp;
+                        this.gatesStamp = answer.gates;
+                        if (gatesMoved) {
+                            this.apply((await API.view(this.notebookId)).view);
+                            if (window.ScimapGate) {
+                                const ctx = this.ctx();
+                                this.view.notebook.cells.filter((c) => c.tool === "gate")
+                                    .forEach((c) => window.ScimapGate.reload(c, ctx));
+                            }
+                        }
                         if (this.recordsStamp && answer.stamp !== this.recordsStamp) {
                             this.recordsStamp = answer.stamp;
                             const fresh = await API.view(this.notebookId);
@@ -1191,7 +1211,10 @@ window.ScimapWorkspace = (function () {
             try {
                 const answer = await API.show(this.notebookId, cellId, body || {});
                 this.leaveReturn();
-                const query = answer.annotation ? "tool=cell_explorer" : "";
+                // Gate cells opens the viewer's gating panel, its quadrant
+                // shown as the selection over it.
+                const query = body && body.tool ? "tool=" + encodeURIComponent(body.tool)
+                    : answer.annotation ? "tool=cell_explorer" : "";
                 this.go(this.viewerHref(answer.project, query));
             } catch (err) {
                 this.toast(err.message);

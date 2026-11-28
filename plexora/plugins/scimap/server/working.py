@@ -504,7 +504,9 @@ def _matrix_facts(backed) -> dict:
             logged = bool(finite.size) and float(finite.min()) >= 0 and float(finite.max()) <= 30
         except Exception:  # noqa: BLE001
             logged = False
-    named = [str(k) for k in (backed.layers.keys() if backed.layers is not None else []) if str(k) != "raw"]
+    # A key of None is the reader's name for X itself, not a layer.
+    named = [str(k) for k in (backed.layers.keys() if backed.layers is not None else [])
+             if k is not None and str(k) != "raw"]
     layers = (["raw"] if has_raw else []) + ["X"] + named
     return {"raw": bool(has_raw), "x_logged": bool(logged), "layers": layers}
 

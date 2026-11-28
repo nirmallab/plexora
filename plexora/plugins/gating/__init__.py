@@ -12,7 +12,7 @@ scipy/sklearn/anndata/h5py.
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261124_parallel_looks"
+VERSION = "20261127_gate_sync2"
 
 
 def _blueprint():

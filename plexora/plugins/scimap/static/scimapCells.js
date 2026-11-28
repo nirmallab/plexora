@@ -113,13 +113,17 @@ window.ScimapCells = (function () {
             onclick: () => ctx.viewInViewer(cell.id, {}),
         }, icon("tv"));
         if (tv) parts.push(tv);
-        if (cell.state !== "running" && cell.state !== "queued" && (cell.run || cell.tool === "prepare")) {
+        if (cell.state !== "running" && cell.state !== "queued" && cell.tool !== "gate" && (cell.run || cell.tool === "prepare")) {
             const cog = iconButton("cog", "Settings", (e) => { e.stopPropagation(); openSettings(cell, ctx); });
             cog.classList.add("sm-cog");
             parts.push(cog);
         }
         let pill = statePill(cell.state, opts);
-        if (run && ["done", "outdated"].includes(cell.state)) {
+        // Gate cells: what is not saved yet, not whether it "ran".
+        const gatePill = cell.tool === "gate" && !["running", "queued", "failed"].includes(cell.state)
+            ? window.ScimapGate.pill(cell, ctx) : null;
+        if (gatePill) pill = gatePill;
+        else if (run && ["done", "outdated"].includes(cell.state)) {
             // The state is also the way to when, where and with what it ran
             // (how long it took is there, not in the head).
             const shown = pill;
@@ -1003,7 +1007,8 @@ window.ScimapCells = (function () {
         }
         let sub = "";
         const opts = {};
-        if (cell.state === "queued") sub = queuedSub(cell, ctx);
+        if (cell.tool === "gate" && !cell.collapsed) sub = "Gates on marker values, shared with the image viewer";
+        else if (cell.state === "queued") sub = queuedSub(cell, ctx);
         else if (configure && cell.tool === NAMES_TOOL) {
             // A draft keeps its progress when folded.
             opts.draftText = "Draft";
@@ -1043,6 +1048,11 @@ window.ScimapCells = (function () {
             return section;
         }
         if (cell.state === "failed") section.append(failure(cell, ctx));
+        if (cell.tool === "gate") {
+            // Always the gating view: its run is a save, not a result to show.
+            section.append(window.ScimapGate.body(cell, ctx));
+            return section;
+        }
         if (configure) {
             if (cell.tool === "prepare") section.append(window.ScimapPrepare.manager(cell, ctx));
             else if (cell.tool === NAMES_TOOL) section.append(...mappingBody(cell, ctx));

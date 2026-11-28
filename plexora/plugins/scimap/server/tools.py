@@ -26,7 +26,7 @@ import re
 #: stable: they are stored in notebooks.
 CATEGORIES = (
     ("prepare", "Prepare", ("prepare", "quality", "normalize", "pca")),
-    ("celltypes", "Cell types", ("gating", "celltypes", "cluster", "markers", "name_groups")),
+    ("celltypes", "Cell types", ("gate", "gating", "celltypes", "cluster", "markers", "name_groups")),
     ("explore", "Explore", ("umap", "composition", "expression")),
     ("spatial", "Spatial", ("distance", "interaction", "neighborhoods", "svg")),
     ("compare", "Compare", ("compare",)),
@@ -74,9 +74,15 @@ TOOLS = {
         "summary": "Makes the working AnnData every other step reads and writes.",
         "fields": [],
     },
+    "gate": {
+        "name": "Gate on the data", "icon": "sliders", "call": "hl.syncToViewer", "produces": "table",
+        "summary": "A marker's distribution and two markers against each other, with the gate dragged on them. "
+                   "Saves to the viewer's gates, which Gate in the viewer shows too.",
+        "fields": [],
+    },
     "gating": {
-        "name": "Gating", "icon": "sliders", "call": None, "viewer": True,
-        "summary": "Opens Plexora's gating in the image viewer.",
+        "name": "Gate in the viewer", "icon": "image", "call": None, "viewer": True,
+        "summary": "Opens Plexora's gating in the image viewer, on the tissue: the same gates as Gate on the data.",
         "fields": [],
     },
     "celltypes": {
@@ -423,6 +429,14 @@ def availability(tool_id, document, work, status) -> dict:
         return off("Requires normalized counts", "normalize")
     if _rna(work) and tool_id in READS_GRAPH and "X_pca" not in (work.get("obsm") or []):
         return off("Requires PCA & neighbours", "pca")
+    if tool_id == "gate":
+        from plexora.plugins.scimap.server import install
+
+        if not (install.has_function("hl.syncToViewer") and install.has_function("tl.gateSummary")):
+            return off("Needs a newer Scimap Pro")
+        if not work.get("markers"):
+            return off("Requires markers")
+        return {"enabled": True, "reason": "", "link": None}
     if tool_id == "celltypes":
         from plexora.plugins.scimap.server import gates, install
 
@@ -548,6 +562,11 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     p = {**defaults(tool_id), **(_field_defaults(said, tool_id) if said else {}),
          **{k: v for k, v in (params or {}).items() if v not in (None, "")}}
     image = work.get("image_column") or "imageid"
+    if tool_id == "gate":
+        from plexora.plugins.scimap.server import gatestep
+
+        made = gatestep.plan(document, work, p, image)
+        return {**made, "extra": {}, "advanced": {}, "display": {}}
     xy = {"xCoordinate": work.get("x_column") or "X_centroid",
           "yCoordinate": work.get("y_column") or "Y_centroid"}
     roles = column_roles(document, work)

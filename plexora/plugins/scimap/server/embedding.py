@@ -345,36 +345,70 @@ def categorical_codes(path, column) -> tuple[list, np.ndarray]:
     return ordered, codes
 
 
-def _numbers(work, column) -> np.ndarray:
-    """A numeric obs column, or one marker's column of X, as float32 (cached
-    on the file's modification time: X is read in row blocks)."""
+def _numbers(work, column, layer=None) -> np.ndarray:
+    """A numeric obs column, or one marker's column of X (or of `layer`:
+    "raw", "X" or a named layer), as float32 (cached on the file's
+    modification time: the matrix is read in row blocks)."""
     from plexora.plugins.scimap.server import results
 
     path = work["path"]
     stamp = os.stat(path).st_mtime_ns
-    key = (str(path), column, stamp)
+    layer = None if layer in (None, "", "X") else str(layer)
+    key = (str(path), column, layer, stamp)
     with _lock:
         if key in _values_cache:
             return _values_cache[key]
     markers = list(work.get("markers") or [])
-    if column in markers:
-        values = _marker(path, markers.index(column))
+    if column in markers or layer is not None:
+        values = _marker(path, column if layer else markers.index(column), layer)
     else:
         values = np.asarray(results.obs_column(path, column), dtype=np.float32)
     with _lock:
-        if len(_values_cache) > 8:
+        if len(_values_cache) > 16:
             _values_cache.clear()
         _values_cache[key] = values
     return values
 
 
-def _marker(path, j) -> np.ndarray:
+def marker_values(work, marker, layer=None) -> np.ndarray:
+    """One marker's value per cell, as stored in `layer` (no transform: the
+    Gate step logs on the page when asked, the way the plots draw it)."""
+    if marker not in set(work.get("markers") or []):
+        raise KeyError(marker)
+    if layer not in (None, "", "X") and layer not in (work.get("layers") or []):
+        raise KeyError(layer)
+    return _numbers(work, marker, layer)
+
+
+def _layer_node(f, layer):
+    """`(matrix node, var group)` for `layer`: "raw" is `layers/raw` when the
+    file has one, else `.raw` (whose genes may be more than X's)."""
+    if layer is None:
+        return f["X"], f["var"]
+    if layer == "raw" and not ("layers" in f and "raw" in f["layers"]):
+        return f["raw/X"], f["raw/var"]
+    return f["layers"][layer], f["var"]
+
+
+def _var_index(var, name):
+    from anndata.io import read_elem
+
+    index_key = var.attrs.get("_index", "_index")
+    names = [str(v) for v in read_elem(var[index_key])]
+    return names.index(str(name))
+
+
+def _marker(path, j, layer=None) -> np.ndarray:
+    """Column `j` of X; with `layer`, `j` is the marker's name, looked up in
+    that layer's own genes."""
     import h5py
     import scipy.sparse as sp
     from anndata.io import read_elem
 
     with h5py.File(str(path), "r") as f:
-        X = f["X"]
+        X, var = _layer_node(f, layer)
+        if layer is not None:
+            j = _var_index(var, j)
         if isinstance(X, h5py.Dataset):
             n = X.shape[0]
             out = np.empty(n, dtype=np.float32)

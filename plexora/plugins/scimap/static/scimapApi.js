@@ -121,7 +121,7 @@ window.ScimapApi = (function () {
             form.append("file", file);
             return request("POST", nb(id) + "/samples/import", form);
         },
-        stamp: () => request("GET", "/api/stamp"),
+        stamp: (id) => request("GET", "/api/stamp" + (id ? "?notebook=" + encodeURIComponent(id) : "")),
         overlay: () => request("GET", "/api/overlay"),
         clearOverlay: () => request("DELETE", "/api/overlay"),
     };

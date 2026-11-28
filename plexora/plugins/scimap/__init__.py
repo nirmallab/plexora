@@ -31,7 +31,7 @@ nothing (`browser/routes.py` FEATURES["scimap.workspace"]).
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261127_r28"
+VERSION = "20261127_r42_gmm"
 
 
 def _blueprint():
@@ -78,6 +78,7 @@ PLUGIN = Plugin(
         "scimapUi.js",
         "scimapViews.js",
         "scimapInspector.js",
+        "scimapGate.js",
         "scimapCells.js",
         "scimapWorkspace.js",
     ),
@@ -96,8 +97,9 @@ PLUGIN = Plugin(
     page="/notebook",
     # A for Analyze. mod+a is select-all and alt changes the key on a Mac.
     shortcut="mod+shift+a",
+    # Tools carries Analyze in the navbar; a File row as well was the same
+    # entry twice. The Open Project tab stays: that page has no Tools menu.
     nav_items=(
-        NavItem(menu="file", label="Analyze…", path="/notebook", icon="chart-simple"),
         NavItem(menu="open_project", label="Analyze", path="/notebook"),
     ),
     capabilities_factory=_capabilities,

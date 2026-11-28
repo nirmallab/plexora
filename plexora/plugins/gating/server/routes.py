@@ -212,6 +212,10 @@ def save_gating_list():
         reverted = _restore_locked(datasource)
         revision = gating_model.saved_gating_list_at(datasource)[1]
 
+    # Other tabs on the project and the Analyze notebook hear a slider save as
+    # they hear an agent's: they reload the stored gates. The writing tab knows
+    # its own revisions (gatingApi.written) and skips the echo.
+    api.notify_viewers(datasource, PLUGIN_NAME, "gating.saved", {"revision": revision})
     resp = jsonify(success=True, reverted=reverted, revision=revision)
     return resp
 
