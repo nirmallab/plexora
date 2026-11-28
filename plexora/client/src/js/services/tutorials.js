@@ -433,6 +433,9 @@
                 return runReveal(list);
             },
             obstacles: popups,
+            // Never dimmed by the spotlight: open menus and an open dialog the step is in.
+            keep: () => [...popups(), ...Array.from(doc().querySelectorAll('dialog[open], [class$="-popover"]'))
+                .filter((n) => shown(n) && !(guide && guide.owns(n)))].map(boxOf),
             insets: () => ({ top: navBottom(), right: 0, bottom: 0, left: 0 }),
             pillMount: () => null,
             z: 1090,
@@ -448,8 +451,26 @@
         return Boolean(node && bar && bar.contains(node));
     }
 
+    /** The guide's mark, the same on every guide card (guideOverlay.js draws it). */
+    function brandMark() {
+        const overlay = global.PlexoraGuideOverlay;
+        if (overlay && typeof overlay.brand === "function") return overlay.brand(doc());
+        return el("div", "plx-guide-brand", "Plexora Guide");
+    }
+
+    function boxOf(node) {
+        const r = node.getBoundingClientRect();
+        return { left: r.left, top: r.top, width: r.width, height: r.height };
+    }
+
     function viewerHost() {
+        const host = baseHost(onViewer);
         return baseHost(onViewer, {
+            // The tissue image is never dimmed: its colours are the data.
+            keep: () => {
+                const image = doc().getElementById("openseadragon_wrapper");
+                return [...host.keep(), ...(image && shown(image) ? [boxOf(image)] : [])];
+            },
             // The viewer's floating controls stay readable: the card goes around them.
             // Not the overview map: a card may cover it (it is the only room beside the cell
             // controls). Nothing of the viewer's for a card about the navbar, which sits under it.
@@ -709,7 +730,9 @@
         close.type = "button";
         close.setAttribute("aria-label", "Close");
         close.addEventListener("click", closeEnd);
-        head.append(headText, close);
+        const brandRow = el("div", "plx-guide-brand-row");
+        brandRow.append(brandMark(), el("span", "plx-guide-spacer"), close);
+        head.append(brandRow, headText);
         const body = el("div", "plx-guide-body");
         const title = el("h3", "plx-guide-title");
         if (finished) {
@@ -938,6 +961,7 @@
         const card = el("section", "plx-guide-card plx-tutorial-end plx-tutorial-sample");
         card.setAttribute("role", "status");
         const body = el("div", "plx-guide-body");
+        body.appendChild(brandMark());
         body.appendChild(el("div", "plx-guide-kicker", "Example image"));
         const title = el("h3", "plx-guide-title", "Opening the example image");
         const line = el("p", "plx-tutorial-end-text", "Starting…");
@@ -1181,6 +1205,7 @@
         card.setAttribute("role", "region");
         card.setAttribute("aria-label", spec.title || "New");
         const body = el("div", "plx-guide-body");
+        body.appendChild(brandMark());
         body.appendChild(el("div", "plx-guide-kicker", "New"));
         body.appendChild(el("h3", "plx-guide-title", spec.title || ""));
         if (spec.text) body.appendChild(el("p", "plx-tutorial-end-text", spec.text));

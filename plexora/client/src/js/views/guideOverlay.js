@@ -44,6 +44,17 @@
     //: Space between the target's edge and the ring.
     const RING_PAD = 4;
     const ARRIVE_MS = 950;
+    //: How long a card that goes away takes to fade (the ghost left in its place).
+    const LEAVE_MS = 200;
+    //: A spotlit control larger than this share of the window is the work itself: nothing is dimmed.
+    const SPOT_MAX_SHARE = 0.35;
+    //: Below this gap the card's point is enough; beyond it a dashed line joins card and control.
+    const LINK_MIN = 36;
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const COMPASS_SVG = '<svg class="plx-guide-compass" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">'
+        + '<circle cx="10" cy="10" r="8.2" fill="none" stroke="currentColor" stroke-width="1.5"/>'
+        + '<path d="M12.9 7.1 11.1 11.1 7.1 12.9 8.9 8.9z" fill="currentColor"/>'
+        + '<circle cx="10" cy="10" r="1" fill="var(--plx-tut-bg, #E4E1F2)"/></svg>';
 
     function storage(win) {
         try {
@@ -169,7 +180,13 @@
         minButton.setAttribute("aria-label", "Minimise");
         minButton.title = "Minimise (pause)";
         minButton.hidden = true;
-        head.append(headText, menuToggle, minButton, hideButton);
+        // The guide's mark: a compass and "Plexora Guide", on every guide card and nowhere else.
+        const brand = el("div", "plx-guide-brand");
+        brand.innerHTML = COMPASS_SVG;
+        brand.appendChild(el("span", "plx-guide-brand-name", "Plexora Guide"));
+        const brandRow = el("div", "plx-guide-brand-row");
+        brandRow.append(brand, el("span", "plx-guide-spacer"), menuToggle, minButton, hideButton);
+        head.append(brandRow, headText);
 
         const menu = el("div", "plx-guide-menu");
         menu.setAttribute("role", "menu");
@@ -202,10 +219,46 @@
             + '2.4 1.1 1.6 1.6 0 0 1 2.3 1.4v3.6c0 3.1-2.3 5.5-5.4 5.5h-1.4c-1.9 0-3.4-.8-4.5-2.3L4.6 '
             + '15.6a1.6 1.6 0 0 1 2.5-2l1.9 2.1z"/></svg>';
 
-        layer.append(ring, pointer, card, live);
+        // The spotlight: a soft veil over everything but the control, the host's own places to keep
+        // clear (the tissue image, open menus) and what the control opens.
+        const svg = (tag, cls) => {
+            const node = doc.createElementNS ? doc.createElementNS(SVG_NS, tag) : doc.createElement(tag);
+            if (cls) node.setAttribute("class", cls);
+            return node;
+        };
+        // A mask, not an even-odd path: holes that overlap (the control inside the image) stay holes.
+        const spot = svg("svg", "plx-guide-spot");
+        spot.setAttribute("aria-hidden", "true");
+        const maskId = `plx-guide-spot-${Math.random().toString(36).slice(2, 10)}`;
+        const defs = svg("defs");
+        const mask = svg("mask");
+        mask.setAttribute("id", maskId);
+        mask.setAttribute("maskUnits", "userSpaceOnUse");
+        defs.appendChild(mask);
+        const veil = svg("rect", "plx-guide-veil");
+        veil.setAttribute("x", "0");
+        veil.setAttribute("y", "0");
+        veil.setAttribute("mask", `url(#${maskId})`);
+        spot.append(defs, veil);
+        spot.style.display = "none";
+        // The connector: a dashed line from the card to a control it is not beside.
+        const link = svg("svg", "plx-guide-link");
+        link.setAttribute("aria-hidden", "true");
+        const linkPath = svg("path", "plx-guide-link-line");
+        const linkDot = svg("circle", "plx-guide-link-dot");
+        linkDot.setAttribute("r", "3.5");
+        link.append(linkPath, linkDot);
+        link.style.display = "none";
+
+        layer.append(spot, link, ring, pointer, card, live);
 
         let offscreenRow = null;
         let model = null;
+        let target = null;          // the control's rect, as the ring has it
+        let keep = [];              // rects the spotlight leaves clear
+        let cardBox = null;         // where the card was put (not where a glide has it now)
+        let placedFor = null;       // the step the card was last put for
+        let glideTimer = null;
         let pointerIn = false;
         let returnFocus = null;
         let arriveTimer = null;
@@ -379,6 +432,12 @@
                 foot.append(prev, showMe, el("span", "plx-guide-spacer"), next);
             });
             if (scrolled) body.scrollTop = scrolled;
+            // A new step's words arrive softly; a redraw of the same step does not flicker.
+            if (!sameStep && !card.hidden && !reduced()) {
+                body.classList.remove("is-entering");
+                void body.offsetWidth;
+                body.classList.add("is-entering");
+            }
             show();
         }
 
@@ -469,6 +528,18 @@
 
         function placeCard(pos) {
             if (!pos) return;
+            // A new step's place is glided to; a scroll or a resize follows at once.
+            const forStep = model ? `${model.mode}:${model.id || ""}` : "";
+            if (placedFor !== null && placedFor !== forStep && cardBox && !card.hidden && !drag && !reduced()) {
+                card.classList.add("is-gliding");
+                if (glideTimer) win.clearTimeout(glideTimer);
+                glideTimer = win.setTimeout(() => { glideTimer = null; card.classList.remove("is-gliding"); }, 420);
+            }
+            placedFor = forStep;
+            const size = cardSize();
+            cardBox = { left: pos.left, top: pos.top,
+                        width: pos.mode === "compact" ? pos.width : size.width,
+                        height: pos.mode === "compact" ? Math.min(pos.height, size.height) : size.height };
             card.style.left = `${Math.round(pos.left)}px`;
             card.style.top = `${Math.round(pos.top)}px`;
             const compact = pos.mode === "compact";
@@ -485,6 +556,100 @@
                 arrow.style.left = vertical ? "" : `${pos.arrow.offset}px`;
             } else {
                 arrow.hidden = true;
+            }
+            drawLink();
+        }
+
+        // -- the spotlight and the connector -----------------------------------
+
+        function viewSize() {
+            return { w: win.innerWidth || 1024, h: win.innerHeight || 768 };
+        }
+
+        /** Rects the spotlight leaves clear besides the control (the host's, and what the control opens). */
+        function setKeep(rects) {
+            keep = (rects || []).filter((r) => r && r.width > 0 && r.height > 0);
+            drawSpot();
+        }
+
+        function drawSpot() {
+            const { w, h } = viewSize();
+            const share = target ? (target.width * target.height) / (w * h) : 1;
+            if (!target || card.hidden || share > SPOT_MAX_SHARE) {
+                spot.classList.remove("is-on");
+                spot.style.display = "none";
+                return;
+            }
+            spot.setAttribute("viewBox", `0 0 ${w} ${h}`);
+            spot.setAttribute("width", String(w));
+            spot.setAttribute("height", String(h));
+            const pad = RING_PAD + 2;
+            const holes = [{ left: target.left - pad, top: target.top - pad,
+                             width: target.width + 2 * pad, height: target.height + 2 * pad }, ...keep];
+            const rect = (x, y, rw, rh, fill, r) => {
+                const node = svg("rect");
+                node.setAttribute("x", String(Math.round(x)));
+                node.setAttribute("y", String(Math.round(y)));
+                node.setAttribute("width", String(Math.max(0, Math.round(rw))));
+                node.setAttribute("height", String(Math.max(0, Math.round(rh))));
+                node.setAttribute("fill", fill);
+                if (r) node.setAttribute("rx", String(r));
+                return node;
+            };
+            mask.replaceChildren(rect(0, 0, w, h, "white"),
+                                 ...holes.map((r) => rect(r.left, r.top, r.width, r.height, "black", 10)));
+            veil.setAttribute("width", String(w));
+            veil.setAttribute("height", String(h));
+            const was = spot.style.display !== "none";
+            spot.style.display = "";
+            if (!was) { void spot.getBoundingClientRect(); }
+            spot.classList.add("is-on");
+        }
+
+        /** The point of `r` nearest to (x, y). */
+        function nearest(r, x, y) {
+            return { x: Math.max(r.left, Math.min(x, r.left + r.width)),
+                     y: Math.max(r.top, Math.min(y, r.top + r.height)) };
+        }
+
+        function drawLink() {
+            if (!target || !cardBox || card.hidden || drag) {
+                link.style.display = "none";
+                return;
+            }
+            const t = { left: target.left - RING_PAD, top: target.top - RING_PAD,
+                        width: target.width + 2 * RING_PAD, height: target.height + 2 * RING_PAD };
+            const from = nearest(cardBox, t.left + t.width / 2, t.top + t.height / 2);
+            const to = nearest(t, from.x, from.y);
+            const length = Math.hypot(to.x - from.x, to.y - from.y);
+            // Beside the control the card's point says enough; inside it there is nothing to join.
+            if (length < LINK_MIN || !arrow.hidden) {
+                link.style.display = "none";
+                return;
+            }
+            const { w, h } = viewSize();
+            link.setAttribute("viewBox", `0 0 ${w} ${h}`);
+            link.setAttribute("width", String(w));
+            link.setAttribute("height", String(h));
+            // A gentle bow, not a ruler line.
+            const mx = (from.x + to.x) / 2, my = (from.y + to.y) / 2;
+            const bow = Math.min(40, length * 0.18);
+            let nx = -(to.y - from.y) / length, ny = (to.x - from.x) / length;
+            // Bowed toward the middle of the window, away from the edge the controls line.
+            if (nx * (w / 2 - mx) + ny * (h / 2 - my) < 0) { nx = -nx; ny = -ny; }
+            const d = `M${from.x.toFixed(1)},${from.y.toFixed(1)}Q${(mx + nx * bow).toFixed(1)},${(my + ny * bow).toFixed(1)} `
+                + `${to.x.toFixed(1)},${to.y.toFixed(1)}`;
+            const changed = linkPath.getAttribute("d") !== d;
+            linkPath.setAttribute("d", d);
+            linkDot.setAttribute("cx", to.x.toFixed(1));
+            linkDot.setAttribute("cy", to.y.toFixed(1));
+            const wasShown = link.style.display !== "none";
+            link.style.display = "";
+            // It draws itself in when it is new or the step moved it, then rests.
+            if ((!wasShown || (changed && card.classList.contains("is-gliding"))) && !reduced()) {
+                link.classList.remove("is-drawing");
+                void link.getBoundingClientRect();
+                link.classList.add("is-drawing");
             }
         }
 
@@ -505,6 +670,9 @@
         }
 
         function ringTo(rect, opts = {}) {
+            target = rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null;
+            drawSpot();
+            drawLink();
             if (!rect) {
                 ring.hidden = true;
                 ring.classList.remove("is-arriving", "is-tracking");
@@ -557,10 +725,27 @@
                 if (back && back.focus && back.isConnected !== false) back.focus({ preventScroll: true });
                 else if (doc.activeElement && doc.activeElement.blur) doc.activeElement.blur();
             }
+            leave();
             card.hidden = true;
             arrow.hidden = true;
             pointer.hidden = true;
+            placedFor = null;
             ringTo(null);
+        }
+
+        /** A card that goes away (closed, minimised) fades where it was: an inert copy of it does,
+         *  so the card itself is hidden at once and nothing that reads it waits. */
+        function leave() {
+            if (card.hidden || reduced() || !card.cloneNode || !layer.isConnected) return;
+            const ghost = card.cloneNode(true);
+            ghost.removeAttribute("id");
+            ghost.setAttribute("aria-hidden", "true");
+            ghost.setAttribute("inert", "");
+            ghost.tabIndex = -1;
+            ghost.classList.add("is-leaving");
+            ghost.classList.remove("is-gliding");
+            layer.appendChild(ghost);
+            win.setTimeout(() => ghost.remove(), LEAVE_MS + 40);
         }
 
         function hideAll() {
@@ -730,6 +915,7 @@
             card.style.left = `${Math.round(left)}px`;
             card.style.top = `${Math.round(top)}px`;
             arrow.hidden = true;
+            link.style.display = "none";
         }
 
         function onPointerUp() {
@@ -738,6 +924,10 @@
             drag = null;
             card.classList.remove("is-dragging");
             if (!moved) return;
+            const size = cardSize();
+            cardBox = { left: parseFloat(card.style.left) || 0, top: parseFloat(card.style.top) || 0,
+                        width: size.width, height: size.height };
+            drawLink();
             const vw = win.innerWidth || 1024;
             const vh = win.innerHeight || 768;
             const pinned = { x: (parseFloat(card.style.left) || 0) / vw, y: (parseFloat(card.style.top) || 0) / vh };
@@ -787,6 +977,7 @@
         function destroy() {
             closeMenu(false);
             if (arriveTimer) win.clearTimeout(arriveTimer);
+            if (glideTimer) win.clearTimeout(glideTimer);
             layer.remove();
             pill.remove();
         }
@@ -794,7 +985,7 @@
         return {
             layer, card, ring, pill, live,
             mount, setZ, renderStep, renderTravel, renderIntro, setOffscreen, placeCard, cardSize,
-            ringTo, pointAt, setExits, showPill, hidePill, hideCard, hideAll, standDown, announce, owns,
+            ringTo, pointAt, setExits, setKeep, showPill, hidePill, hideCard, hideAll, standDown, announce, owns,
             pointerInside: () => pointerIn || Boolean(drag),
             menuOpen: () => !menu.hidden,
             cardVisible: () => !card.hidden,
@@ -804,7 +995,19 @@
         };
     }
 
-    const api = { create, rich: (doc, parent, text) => rich(doc, parent, text), PIN_KEY };
+    /** The guide's mark (compass and "Plexora Guide"), for a guide card drawn elsewhere. */
+    function brand(doc) {
+        const node = doc.createElement("div");
+        node.className = "plx-guide-brand";
+        node.innerHTML = COMPASS_SVG;
+        const name = doc.createElement("span");
+        name.className = "plx-guide-brand-name";
+        name.textContent = "Plexora Guide";
+        node.appendChild(name);
+        return node;
+    }
+
+    const api = { create, brand, rich: (doc, parent, text) => rich(doc, parent, text), PIN_KEY };
     global.PlexoraGuideOverlay = api;
     if (typeof globalThis !== "undefined" && globalThis !== global) {
         globalThis.PlexoraGuideOverlay = api;

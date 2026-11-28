@@ -448,6 +448,10 @@
     function pillText() {
         const step = S && S.engine ? S.engine.current() : null;
         if (!step) return word("pill", "Guide");
+        if (compact()) {
+            const path = S.engine.path();
+            return `${word("pill", "Guide")} · ${path.indexOf(step.id) + 1} of ${path.length}`;
+        }
         const { entry, at, n } = positionOf(step);
         return `${word("pill", "Guide")} \u00B7 ${(entry && entry.title) || ""} ${at + 1}/${n}`.replace(/\s+/g, " ");
     }
@@ -501,9 +505,11 @@
             return {
                 id: step.id,
                 region: word("kicker", "Guided analysis"),
-                stage: (entry && entry.title) || "",
-                count: `${at + 1}/${n}`,
-                dots: [],
+                // The whole tutorial as segments and a counter; the stage's name is left to the
+                // control, which says where the user is.
+                stage: "",
+                count: `${index + 1} of ${path.length}`,
+                dots: path.map((id) => (id === step.id ? "current" : engine.statusOf(id))),
                 title: fill(step.title),
                 status: engine.statusOf(step.id),
                 offscreen: false,
@@ -755,6 +761,8 @@
 
         const rect = node ? visibleRect(node) : null;
         ov.setOffscreen(Boolean(step.target) && !rect);
+        // The spotlight leaves clear what the host asks: the tissue image, menus and popovers open now.
+        if (typeof ov.setKeep === "function") ov.setKeep(call(adapter.keep, node) || []);
         ov.ringTo(rect, { arrive: Boolean(S.arrive && rect), track: tracking });
         if (rect) S.arrive = false;
         nudge(step, rect);
