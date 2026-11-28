@@ -227,7 +227,8 @@ def view(notebook_id) -> dict:
         "rows": rows,
         "available": available,
         "dataset": {"id": context["id"], "name": context["name"]} if context["kind"] == "dataset" else None,
-        "markers": {"common": common, "left_out": extra},
+        "markers": {"common": common, "left_out": extra,
+                    "channels": working.non_marker_channels(common, _prepare_params(document).get("strip"))},
         "samples": table,
         "images": images,
         "match": samples.matched(table, images),
@@ -241,6 +242,11 @@ def view(notebook_id) -> dict:
         "cap": _cap(),
         "stamp": api.records_stamp(),
     }
+
+
+def _prepare_params(document) -> dict:
+    prepare = next((c for c in document.get("cells") or [] if c["tool"] == "prepare"), None)
+    return (prepare or {}).get("params") or {}
 
 
 def _log_problem(document, rows) -> list:

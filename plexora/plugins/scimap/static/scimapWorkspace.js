@@ -358,7 +358,7 @@ window.ScimapWorkspace = (function () {
             const area = window.ScimapSetup.dropArea(this, open, async () => {
                 const path = await window.ScimapSetup.pickTable();
                 if (path) open([path]);
-            }, true);
+            }, false);
             return area.node;
         }
 
@@ -926,7 +926,7 @@ window.ScimapWorkspace = (function () {
                 toast: (text) => this.toast(text),
                 colorOf: (column) => this.colorOf(column),
                 defaultLabel: (cell) => this.defaultLabel(cell),
-                chooseMarkers: (anchor, all, chosen, done) => this.chooseMarkers(anchor, all, chosen, done),
+                chooseMarkers: (anchor, all, chosen, done, onClose) => this.chooseMarkers(anchor, all, chosen, done, onClose),
                 browseFolder: (id, start) => this.browseFolder(id, start),
                 setResultsDir: (id, path) => this.setResultsDir(id, path),
                 deleteStep: (id) => this.deleteStep(id),
@@ -1528,33 +1528,17 @@ window.ScimapWorkspace = (function () {
             });
         }
 
-        chooseMarkers(anchor, all, chosen, done) {
-            this.closeFloating();
-            const picked = new Set(chosen);
-            const filter = h("input.sm-input", { placeholder: "Filter markers", style: { width: "100%", marginBottom: "8px" } });
-            const list = h("div.sm-checklist");
-            const paint = () => {
-                list.innerHTML = "";
-                const q = filter.value.trim().toLowerCase();
-                all.filter((m) => !q || m.toLowerCase().includes(q)).forEach((m) => {
-                    const box = h("input.sm-check", { type: "checkbox", checked: picked.has(m) || null });
-                    box.addEventListener("change", () => { box.checked ? picked.add(m) : picked.delete(m); count.textContent = picked.size + " of " + all.length; });
-                    list.append(h("label", null, box, m));
-                });
-            };
-            const count = h("span.sm-form-help", { style: { marginRight: "auto" } }, picked.size + " of " + all.length);
-            filter.addEventListener("input", paint);
-            paint();
-            const node = h("div.sm-popover", { role: "dialog", "aria-label": "Choose markers" }, filter, list,
-                h("div.sm-pop-actions", null, count,
-                    button("All", { kind: "quiet", onclick: () => { all.forEach((m) => picked.add(m)); paint(); count.textContent = picked.size + " of " + all.length; } }),
-                    button("None", { kind: "quiet", onclick: () => { picked.clear(); paint(); count.textContent = "0 of " + all.length; } }),
-                    button("Done", { kind: "primary", onclick: () => {
-                        this.closeFloating();
-                        done(all.filter((m) => picked.has(m)));
-                    } })));
-            this.place(node, anchor);
-            filter.focus();
+        // Markers for a step: the notebook's one list picker (scimapUi.js) --
+        // search, round marks, Select all and Clear selection, a drag across
+        // rows, two or three columns for a long panel. It applies as it
+        // changes, and a second press on the button closes it.
+        chooseMarkers(anchor, all, chosen, done, onClose) {
+            this.closeOwnFloating();
+            window.ScimapUi.pickList(anchor, {
+                title: "Markers", noun: "markers", multiple: true, items: all, value: chosen,
+                onChange: (values) => done(all.filter((m) => values.includes(m))),
+                onClose,
+            });
         }
 
         dialog(content, options) {

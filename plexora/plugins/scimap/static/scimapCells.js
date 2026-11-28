@@ -431,12 +431,16 @@ window.ScimapCells = (function () {
         const note = h("span.sm-form-help", null,
             values[field.name] && values[field.name].length ? (out.length && out.length <= 3 ? out.join(", ") + " left out" : "chosen by hand")
                 : (left ? (out.length <= 3 ? out.join(", ") + " left out" : "nuclear and background channels left out") : "every marker"));
+        // The notebook's one list picker: it applies as it changes, and the
+        // step is drawn again once it closes.
+        let changed = false;
         const choose = button("Choose", {
             onclick: (e) => ctx.chooseMarkers(e.currentTarget, all, chosen, (picked) => {
+                changed = true;
                 set(picked.length === all.filter((m) => !NUCLEAR.test(m)).length &&
                     picked.every((m) => !NUCLEAR.test(m)) ? null : picked, true);
-                ctx.rerender(cell.id);
-            }),
+                summary.textContent = picked.length + " of " + all.length;
+            }, () => { if (changed) ctx.rerender(cell.id); }),
         });
         return h("div.sm-form-control", null, summary, note, choose);
     }

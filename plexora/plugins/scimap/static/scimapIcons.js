@@ -93,6 +93,12 @@ window.ScimapIcons = (function () {
         forest: '<path d="M12 3v18"/><path d="M5 7h9M8 12h10M4 17h7"/><circle cx="9.5" cy="7" r="1.4"/><circle cx="13" cy="12" r="1.4"/><circle cx="7.5" cy="17" r="1.4"/>',
         filter: '<path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/>',
         save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4"/><rect x="8" y="13" width="8" height="5" rx=".6"/>',
+        // Prepare's setup: a drag handle, the move arrows, a nucleus, a table file.
+        grip: '<circle cx="9" cy="6" r="1" fill="currentColor"/><circle cx="15" cy="6" r="1" fill="currentColor"/><circle cx="9" cy="12" r="1" fill="currentColor"/><circle cx="15" cy="12" r="1" fill="currentColor"/><circle cx="9" cy="18" r="1" fill="currentColor"/><circle cx="15" cy="18" r="1" fill="currentColor"/>',
+        arrowR: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
+        arrowL: '<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>',
+        nucleus: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/>',
+        fileTable: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h8M12 13v4"/>',
     };
 
     function svg(name, extra) {

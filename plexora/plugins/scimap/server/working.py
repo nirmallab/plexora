@@ -158,6 +158,26 @@ def _already_logged(values) -> bool:
     return values in ("logged", "scaled")
 
 
+def non_marker_channels(names, strip=None) -> list:
+    """The channels that mark no cell type, as Scimap Pro names them:
+    `scimappro._channels.suspectChannels` (the list its reader warns with) --
+    nuclear stains, A488-style blank and secondary channels,
+    autofluorescence, background and isotype controls. Prepare leaves them
+    out of the markers unless switched off; they stay in the table.
+
+    Its patterns match whole names, so text the reader will remove from
+    every name (`strip`) is removed first. Its duplicates (Ki67_570 beside
+    Ki67) are not included: which copy to keep is the scientist's call."""
+    try:
+        from scimappro._channels import suspectChannels
+    except ImportError:  # an older Scimap Pro: nothing is suggested
+        return []
+    names = [str(n) for n in names or ()]
+    cut = [n.replace(strip, "") if strip else n for n in names]
+    found = set((suspectChannels(cut) or {}).get("background") or ())
+    return [n for n, c in zip(names, cut) if c in found]
+
+
 def log_default(info) -> bool:
     """Whether Prepare logs a flat table's values when nobody chose: yes
     unless they look logged already (`ctx.values_of`). The viewer's
@@ -222,6 +242,11 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         if options.get("strip"):
             kwargs["removeStringFromName"] = str(options["strip"])
         markers = [m for m in (options.get("markers") or []) if m in info["markers"]] or info["markers"]
+        if options.get("drop_dna"):
+            # Scimap Pro's own list of channels that are no marker is left out
+            # of the markers; they stay in the table as metadata columns.
+            out = set(non_marker_channels(markers, options.get("strip")))
+            markers = [m for m in markers if m not in out] or markers
         if markers:
             kwargs["markers"] = list(markers)
         else:

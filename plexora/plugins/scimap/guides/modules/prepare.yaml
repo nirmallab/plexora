@@ -38,8 +38,8 @@ steps:
     target: {anchor: setup, guide: "setup.step:samples"}
     text:
       how: >-
-        Optional: on **Samples**, add columns such as patient or condition, one row per image.
-        You need them later to compare groups.
+        Optional: on **Data**, open **Sample details** and add columns such as patient or
+        condition, one row per image. You need them later to compare groups.
     advance: manual
   - id: values
     title: How the values are read

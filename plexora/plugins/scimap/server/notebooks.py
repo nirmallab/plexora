@@ -716,7 +716,8 @@ def _effective_now(document, cell_id, tool_id, sample=None) -> dict:
                 "results_dir": folder, "sample": sample,
                 "options": {"markers": params.get("markers") or None, "log": params.get("log"),
                             "strip": str(params.get("strip") or "").strip() or None,
-                            "drop_dna": bool(params.get("drop_dna")),
+                            # On unless switched off: DNA, AF and background are no markers.
+                            "drop_dna": params.get("drop_dna") is not False,
                             "metadata": _sample_metadata(document)}}
     if not work.get("exists"):
         data_id = data_id_of(document, cell)

@@ -128,6 +128,23 @@ window.ScimapUi = (function () {
     // -- the list picker --------------------------------------------------------
 
     const SHORT = 11; // names this long or shorter sit in a two-column grid
+
+    /** Columns for a list: a long list of names sits in two or three, the
+     *  shorter the names the more; a short list stays one. */
+    function columnsFor(labels) {
+        const longest = labels.reduce((m, t) => Math.max(m, t.length), 0);
+        if (labels.length >= 10) return longest <= 10 ? 3 : longest <= 26 ? 2 : 1;
+        if (labels.length >= 8 && longest <= SHORT) return 2;
+        return 1;
+    }
+
+    /** The popover's width for that many columns of those names. */
+    function widthFor(cols, labels) {
+        const longest = labels.reduce((m, t) => Math.max(m, t.length), 0);
+        if (cols === 1) return 280;
+        const cell = Math.min(240, Math.max(118, 46 + longest * 7.2));
+        return Math.round(cols * cell + (cols - 1) * 4 + 26);
+    }
     const EDGE = 32; // px from the list's edge where a drag starts scrolling
 
     function mark() {
@@ -160,7 +177,8 @@ window.ScimapUi = (function () {
         const all = items.map((it) => it.value);
         const multiple = Boolean(o.multiple);
         const picked = new Set(multiple ? (Array.isArray(o.value) && (o.value.length || o.allowEmpty) ? o.value : all) : []);
-        const grid = items.length >= 8 && items.every((it) => String(it.label).length <= SHORT);
+        const cols = columnsFor(items.map((it) => String(it.label)));
+        const grid = cols > 1;
         const searchable = items.length > 8;
         let query = "";
         let tab = "all";
@@ -187,7 +205,7 @@ window.ScimapUi = (function () {
         const left = h("button.sm-ui-link", { type: "button" });
         const right = h("button.sm-ui-link.is-quiet", { type: "button" });
         const actions = multiple ? h("div.sm-ui-pop-actions", null, left, right) : null;
-        const list = h("div.sm-ui-pop-list" + (grid ? ".is-grid" : ""), { role: "listbox", tabindex: "0",
+        const list = h("div.sm-ui-pop-list" + (grid ? ".is-grid" : ""), { role: "listbox", tabindex: "0", style: grid ? { "--cols": String(cols) } : null,
             "aria-multiselectable": multiple ? "true" : null, "aria-label": o.title });
         const hint = h("span.sm-ui-pop-hint");
         const undoBtn = h("button.sm-ui-link", { type: "button", hidden: true, onclick: () => back() }, icon("undo", "xs"), "Undo");
@@ -233,7 +251,7 @@ window.ScimapUi = (function () {
             wipe.hidden = !query;
             list.textContent = "";
             rows = visible().map((it, i) => {
-                const row = h("div.sm-ui-opt", { role: "option" }, mark(), marked(String(it.label), query),
+                const row = h("div.sm-ui-opt", { role: "option", title: String(it.label) }, mark(), marked(String(it.label), query),
                     multiple && all.length > 2 ? h("button.sm-ui-only", { type: "button", tabindex: "-1",
                         "data-tooltip": "Only this one", onclick: (e) => { e.stopPropagation(); only(it.value); } }, "Only") : null);
                 row._value = it.value;
@@ -420,7 +438,7 @@ window.ScimapUi = (function () {
 
         paint();
         const opened = float(anchor, node, {
-            width: o.width || (grid ? 300 : 280), maxHeight: 520, align: o.align, reanchor: o.reanchor,
+            width: Math.max(o.width || 0, widthFor(cols, items.map((it) => String(it.label)))), maxHeight: 520, align: o.align, reanchor: o.reanchor,
             onClose: () => { clearTimeout(timer); if (multiple) commit("now"); if (o.onClose) o.onClose(); },
         });
         if (!opened) return null;
@@ -875,5 +893,5 @@ window.ScimapUi = (function () {
             html: '<svg viewBox="0 0 64 40" preserveAspectRatio="xMidYMid meet">' + PREVIEWS[kind](rng(seed)) + "</svg>" });
     }
 
-    return { float, close, isOpen, pickList, segmented, toggle, field, Accordion, preview, combo, ring };
+    return { float, close, isOpen, pickList, segmented, toggle, field, Accordion, preview, combo, ring, mark, columnsFor };
 })();
