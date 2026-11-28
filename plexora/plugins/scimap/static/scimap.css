@@ -6409,6 +6409,7 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
 .sm-cb-say { color: var(--text-muted); font-size: 12px; }
 .sm-cb-map { display: grid; gap: 8px 12px; grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .sm-cb-map.is-few { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sm-cb-map.is-pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 760px; }
 .sm-cb-field {
     border: 1px solid transparent; border-radius: 10px; display: flex; flex-direction: column; gap: 7px; margin: -6px; min-width: 0;
     padding: 6px; transition: background-color var(--sm-fast) var(--sm-ease), border-color var(--sm-fast) var(--sm-ease);
@@ -9228,6 +9229,26 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 .sm-form-control:has(> .sm-ui-switch) > .sm-form-help {
     flex: 1;
     min-width: 0;
+}
+
+/* Each label sits on its control's first line, not the middle of the control
+   and its help: both first lines are 36px, the control's held by a zero-width
+   strut (its gap cancelled). */
+.sm-form {
+    align-items: start;
+}
+
+.sm-form > .sm-form-label {
+    align-items: center;
+    display: flex;
+    min-height: 36px;
+}
+
+.sm-form > .sm-form-control::before {
+    content: "";
+    height: 36px;
+    margin-right: -10px;
+    width: 0;
 }
 
 .sm-wf-progress .sm-ui-ring {
