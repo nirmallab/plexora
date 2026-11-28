@@ -30,6 +30,14 @@
 window.ScimapPicker = (function () {
     "use strict";
 
+    function roundMark() {
+        const span = document.createElement("span");
+        span.className = "sm-pick-mark";
+        span.setAttribute("aria-hidden", "true");
+        span.innerHTML = '<svg viewBox="0 0 16 16"><path d="M4.2 8.3 6.9 11 11.9 5.6"/></svg>';
+        return span;
+    }
+
     const LIMIT = 300;
     let openOne = null;
 
@@ -262,12 +270,18 @@ window.ScimapPicker = (function () {
                     row.setAttribute("role", "option");
                     row.setAttribute("aria-selected", String(it.value === this.value));
                     const sw = swatchOf(it);
+                    // The round mark of every list in the notebook (scimapUi.js
+                    // pickList); a swatch or a ramp says enough on its own.
                     if (sw) row.append(sw);
+                    else row.append(roundMark());
                     const text = marked(it.label, q);
                     if (this.o.mono || it.mono) text.classList.add("is-mono");
                     row.append(text);
                     if (it.hint) row.append(el("span", "sm-pick-hint", it.hint));
-                    if (it.value === this.value) row.append(el("span", "sm-pick-check"));
+                    if (it.value === this.value) {
+                        row.classList.add("is-on");
+                        if (sw) row.append(el("span", "sm-pick-check"));
+                    }
                     const index = this.flat.length;
                     row.addEventListener("pointermove", () => this.highlight(index, false));
                     row.addEventListener("click", () => this.pick(it));

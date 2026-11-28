@@ -1,342 +1,525 @@
-// The column board of Prepare's Columns step: a flat table's columns sorted
-// into the roles Scimap Pro reads (cell ID, position, image, cell type), the
-// markers and the rest (metadata).
+// The Columns step of Prepare's setup: which columns identify a cell (the
+// mapping), and which are markers and which metadata (two lists).
 //
-// Columns are chips. A click selects one, Shift extends the selection over a
-// range, Cmd/Ctrl toggles one; dragging a selected chip carries the whole
-// selection. The drag is the pointer-event drag core uses in the desktop app
-// (services/pointerDrag.js), which works the same in a browser. Every drag has
-// a keyboard and click path too: the selection bar moves the selection, a
-// double-click moves one chip, a role slot opens a searchable list.
+// Mapping: Cell ID, X and Y are required; Image and Cell type are not. Each
+// is a searchable dropdown, and a drop target for a column dragged from the
+// lists. Detect reads the roles from the column names again.
 //
-// The board edits a draft and says so through `onChange`; saving it to the
-// project is the setup's job (scimapSetup.js), never the board's.
+// Lists: the same list as every dropdown in the notebook (scimapUi.js
+// pickList) -- round marks, Select all and Clear selection, two or three
+// columns for a long list. A press on a row selects it; Shift extends from
+// the last one pressed; pressing and dragging selects every row the pointer
+// passes over (or, from a selected row, deselects them), also from empty
+// space in the list. A row's handle drags it, or
+// the whole selection when it is selected, to the other list or onto a role.
+// The arrows between the lists do the same without dragging. Undo steps back
+// one change, Reset returns to how the step opened.
+//
+// The drag is core's pointer-event drag (services/pointerDrag.js), which the
+// desktop app needs and which works the same in a browser. The board edits a
+// draft and says so through `onChange`; saving it to the project is the
+// setup's job (scimapSetup.js), never the board's.
 window.ScimapColumns = (function () {
     "use strict";
     const { h, icon } = window.ScimapDom;
+    const Kit = window.ScimapKit;
 
     const ROLES = [
-        { key: "cell_id", label: "Cell ID", icon: "key2", required: true,
-          help: "The column that names each cell, such as CellID or Object. Each value appears once per image; it is how a cell in the analysis is found again on the image." },
-        { key: "x", label: "X position", icon: "crosshair", required: true,
-          help: "The cell's horizontal centre, in pixels of the image, such as X_centroid. Every spatial step and the overlay on the image use it." },
-        { key: "y", label: "Y position", icon: "crosshair", required: true,
-          help: "The cell's vertical centre, in pixels of the image, such as Y_centroid." },
-        { key: "image_id", label: "Image", icon: "image", empty: "One image",
-          help: "Which image (sample, ROI or core) each row comes from, when one table holds several, such as imageid. Leave it as One image when the whole table is one image." },
-        { key: "celltype", label: "Cell type", icon: "tag", empty: "None", optional: true,
-          help: "Cell labels you already have, from another tool or a past analysis. Optional: the notebook can also name cell types from gates or clusters." },
+        { key: "cell_id", label: "Cell ID", short: "ID", required: true,
+          help: "Names each cell, such as CellID. It is how a cell in the analysis is found again on the image." },
+        { key: "x", label: "X position", short: "X", required: true,
+          help: "The cell's horizontal centre in image pixels, such as X_centroid." },
+        { key: "y", label: "Y position", short: "Y", required: true,
+          help: "The cell's vertical centre in image pixels, such as Y_centroid." },
+        { key: "image_id", label: "Image ID", short: "Image", empty: "One image",
+          help: "Which image (sample, ROI or core) each row comes from, when one table holds several. Leave it as One image otherwise." },
+        { key: "celltype", label: "Cell type", short: "Type", empty: "None",
+          help: "Cell labels you already have, from another tool. The notebook can also name cell types from gates or clusters." },
     ];
     const WORDS = { markers: "Markers", metadata: "Metadata" };
-    const BOX_HELP = {
-        markers: "The expression measurements: one column per stain (or gene), such as CD3 or PanCK. Clustering, gating and every expression plot read these.",
-        metadata: "Everything else about a cell: its area, shape, the ID and position columns, and any labels. Kept with each cell, never analyzed as expression.",
+    const HELP = {
+        markers: "Expression columns, one per stain or gene. Clustering, gating and every expression plot read these.",
+        metadata: "Everything else about a cell: area, shape, IDs and labels. Kept with each cell, never analyzed as expression.",
     };
-
-    function helpDot(label, text) {
-        return h("span.sm-colboard-help", { tabindex: "0", role: "img", "aria-label": label + ": " + text, "data-tooltip": text }, "?");
-    }
+    // Read from a column's name; the first column that matches wins.
+    const DETECT = {
+        cell_id: /^(cell[ _]?id|object([ _]?id)?|object[ _]?number|cell[ _]?index|label|id)$/i,
+        x: /^(x|x[ _]?centroid|centroid[ _]?x|cell[ _]?x|x[ _]?(position|coord|coordinate|location)|center[ _]?x|x[ _]?um|x_?centroid[ _]?um)$/i,
+        y: /^(y|y[ _]?centroid|centroid[ _]?y|cell[ _]?y|y[ _]?(position|coord|coordinate|location)|center[ _]?y|y[ _]?um|y_?centroid[ _]?um)$/i,
+        image_id: /^(image[ _]?id|imageid|sample[ _]?id|sample|image|roi|core|fov)$/i,
+        celltype: /^(cell[ _]?type|celltype|phenotype|cell[ _]?label|annotation)$/i,
+    };
+    // Shape and position measurements: metadata, whatever their type.
+    const SHAPE = /^(area|eccentricity|solidity|extent|orientation|perimeter|major[ _]?axis[ _]?length|minor[ _]?axis[ _]?length|convex[ _]?area|equivalent[ _]?diameter|euler[ _]?number|compactness|circularity|roundness|nucleus[ _]?area|cell[ _]?area|[xyz][ _]?centroid|centroid[ _]?[xyz]|[xyz])$/i;
 
     /**
      * @param container - emptied and filled with the board.
      * @param o - {columns, markers, metadata, roles, singleImage, suggested,
-     *   name, onChange(value)}. `columns` is the table's header in its own
-     *   order; `markers` and `metadata` split it; `roles` name metadata
-     *   columns; `suggested` lists the role keys (and "markers") that were
-     *   guessed and not confirmed.
+     *   onChange(value)}. `columns` is the table's header in its own order;
+     *   `markers` and `metadata` split it; `roles` name metadata columns;
+     *   `suggested` lists the role keys (and "markers") that were read from
+     *   the table and not confirmed.
      * @returns {value(), destroy(), focus()}
      */
     function mount(container, o) {
-        const order = new Map((o.columns || []).concat(o.markers || [], o.metadata || []).map((c, i) => [c, i]));
+        const header = (o.columns || []).slice();
+        const order = new Map(header.concat(o.markers || [], o.metadata || []).map((c, i) => [c, i]));
         const byOrder = (a, b) => (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9);
         const state = {
             markers: (o.markers || []).slice(),
             metadata: (o.metadata || []).slice(),
             roles: Object.assign({ cell_id: null, x: null, y: null, image_id: null, celltype: null }, o.roles || {}),
             single: Boolean(o.singleImage),
-            suggested: new Set(o.suggested || []),
         };
         // A column the record lists in neither group (a header read since)
         // is metadata until someone says otherwise.
-        (o.columns || []).forEach((c) => {
+        header.forEach((c) => {
             if (!state.markers.includes(c) && !state.metadata.includes(c)) state.metadata.push(c);
         });
-        const sel = { box: null, names: new Set(), anchor: null };
-        let query = "";
+        state.metadata.sort(byOrder);
+        const suggested = new Set(o.suggested || []);
+        const initial = snapshot();
+        const history = [];
+        const sel = { markers: new Set(), metadata: new Set() };
+        const anchor = { markers: null, metadata: null };
+        const active = { markers: -1, metadata: -1 };
+        const query = { markers: "", metadata: "" };
+        let detectNote = "";
 
-        const root = h("div.sm-colboard", { "data-guide": "setup.columns" });
-        const slots = h("div.sm-colboard-roles", { role: "group", "aria-label": "Roles" });
-        const search = h("input", { type: "search", placeholder: "Filter columns", "aria-label": "Filter columns",
-            spellcheck: "false", autocomplete: "off" });
-        const bar = h("div.sm-colboard-bar", { role: "status", "aria-live": "polite" });
-        const boxes = {};
+        // -- the frame ------------------------------------------------------------
+
+        const root = h("div.sm-cb", { "data-guide": "setup.columns" });
+        const fields = h("div.sm-cb-map", { role: "group", "aria-label": "Column mapping" });
+        const detectBtn = h("button.sm-btn.sm-btn-sm", { type: "button", "data-tooltip": "Fill the mapping from the column names",
+            onclick: () => detect() }, icon("wand", "xs"), h("span", null, "Detect"));
+        const detectSay = h("span.sm-cb-say", { role: "status", "aria-live": "polite" });
+        const undoBtn = h("button.sm-btn.sm-btn-sm.sm-btn-quiet", { type: "button", "data-tooltip": "Undo the last change  ⌘Z",
+            onclick: () => undo() }, icon("undo", "xs"), h("span", null, "Undo"));
+        const resetBtn = h("button.sm-btn.sm-btn-sm.sm-btn-quiet", { type: "button", "data-tooltip": "Back to how this step opened",
+            onclick: () => reset() }, icon("refresh", "xs"), h("span", null, "Reset"));
+        const listSugg = h("span");
+
+        const panes = {};
         const lists = {};
+        const heads = {};
+        const acts = {};
         ["markers", "metadata"].forEach((key) => {
-            lists[key] = h("div.sm-colboard-chips", { role: "listbox", "aria-multiselectable": "true",
-                "aria-label": WORDS[key], tabindex: "0" });
-            boxes[key] = h("section.sm-colboard-box.is-" + key, { "data-drop": key }, lists[key]);
+            const search = Kit.input({ icon: "search", placeholder: "Search " + WORDS[key].toLowerCase(), label: "Search " + WORDS[key].toLowerCase(), clearable: true });
+            search.input.type = "search";
+            search.input.addEventListener("input", () => { query[key] = search.input.value.trim().toLowerCase(); active[key] = -1; paintPane(key); });
+            heads[key] = h("div.sm-cb-pane-head");
+            acts[key] = { all: h("button.sm-ui-link", { type: "button", onclick: () => selectShown(key, true) }),
+                none: h("button.sm-ui-link.is-quiet", { type: "button", onclick: () => selectShown(key, false) }) };
+            lists[key] = h("div.sm-cb-list", { role: "listbox", "aria-multiselectable": "true", "aria-label": WORDS[key], tabindex: "0", "data-pane": key });
+            panes[key] = h("section.sm-cb-pane.is-" + key, { "data-drop": key, "aria-label": WORDS[key] },
+                heads[key], h("div.sm-cb-pane-search", null, search.node),
+                h("div.sm-cb-pane-acts", null, acts[key].all, acts[key].none), lists[key]);
         });
+        const toMeta = h("button.sm-cb-arrow", { type: "button", "aria-label": "Move the selected markers to Metadata",
+            "data-tooltip": "Move to Metadata", onclick: () => move(selected("markers"), "metadata") }, icon("arrowR", "sm"));
+        const toMarkers = h("button.sm-cb-arrow", { type: "button", "aria-label": "Move the selected metadata columns to Markers",
+            "data-tooltip": "Move to Markers", onclick: () => move(selected("metadata"), "markers") }, icon("arrowL", "sm"));
+
         root.append(
-            h("div.sm-colboard-section", null,
-                h("strong", null, "1. Name the columns Scimap Pro needs"),
-                h("span", null, "Drop a column on each role, or click a role to choose one. Hover ", h("span.sm-colboard-help.is-inline", null, "?"), " for what a role means.")),
-            slots,
-            h("div.sm-colboard-section", null,
-                h("strong", null, "2. Separate the markers from the metadata"),
-                h("span", null, "Markers are the expression columns that are analyzed; metadata is everything else. Numeric columns start as markers, so move area, shape and other measurements to Metadata.")),
-            h("div.sm-colboard-tools", null,
-                h("label.sm-colboard-search", null, icon("search", "xs"), search),
-                bar),
-            h("div.sm-colboard-boxes", null, boxes.markers, boxes.metadata));
+            Kit.card({ title: "Column mapping", desc: "The columns that identify each cell and where it is.",
+                actions: [detectSay, detectBtn], className: "is-map" }, h("div.sm-kit-card-body", null, fields)),
+            Kit.card({ title: "Markers and metadata", desc: "Markers are analyzed as expression. Metadata stays with each cell.",
+                actions: [listSugg, undoBtn, resetBtn], className: "is-lists" },
+            h("div.sm-kit-card-body", null,
+                h("div.sm-cb-panes", null, panes.markers, h("div.sm-cb-arrows", null, toMeta, toMarkers), panes.metadata),
+                h("p.sm-cb-hint", null, "Shift-click selects a range · drag across rows to select · drag ",
+                    h("span.sm-cb-hint-grip", null, icon("grip", "xs")), " to move"))));
         container.innerHTML = "";
         container.append(root);
 
         const roleOf = (column) => ROLES.find((r) => state.roles[r.key] === column);
-        const shown = (key) => (key === "metadata"
-            ? state.metadata.filter((c) => !roleOf(c)) : state.markers)
-            .filter((c) => !query || c.toLowerCase().includes(query));
+        const all = (key) => (key === "markers" ? state.markers : state.metadata);
+        const shown = (key) => all(key).filter((c) => !query[key] || c.toLowerCase().includes(query[key]));
+        const selected = (key) => shown(key).filter((c) => sel[key].has(c));
 
-        // -- painting ----------------------------------------------------------
+        // -- painting --------------------------------------------------------------
 
         function paint() {
-            paintSlots();
-            paintBox("markers");
-            paintBox("metadata");
-            paintBar();
+            paintMap();
+            paintPane("markers");
+            paintPane("metadata");
+            paintTools();
         }
 
-        function paintSlots() {
-            slots.innerHTML = "";
+        function paintMap() {
+            fields.innerHTML = "";
+            const items = header.length ? header : state.metadata.concat(state.markers);
             ROLES.forEach((r) => {
                 const column = state.roles[r.key];
                 const missing = r.required && !column;
-                const suggested = column && state.suggested.has(r.key);
-                const body = column
-                    ? h("span.sm-chip-col.is-role", { "data-col": column, "data-from": "role:" + r.key, title: column }, column)
-                    : h("span.sm-colboard-slot-empty", null, r.empty || "Drop a column");
-                const choose = h("button.sm-colboard-slot-body", { type: "button",
-                    "aria-label": r.label + ": " + (column || r.empty || "not set") + ". Choose a column",
-                    onclick: (e) => pick(e.currentTarget, r) }, body);
-                const slot = h("div.sm-colboard-slot" + (missing ? ".is-missing" : "") + (column ? ".is-set" : ""), {
-                    "data-drop": "role:" + r.key, "data-role": r.key, role: "group", "aria-label": r.label,
-                },
-                h("span.sm-colboard-slot-head", null, icon(r.icon, "xs"), h("span", null, r.label),
-                    helpDot(r.label, r.help),
-                    r.required ? null : h("span.sm-colboard-opt", null, "optional"),
-                    suggested ? h("span.sm-colboard-sugg", { "data-tooltip": "Read from the column names; saved when you continue" }, "Suggested") : null),
-                choose);
-                slots.append(slot);
+                const choices = (r.required ? [] : [{ value: "", label: r.empty }]).concat(items.map((c) => ({ value: c, label: c })));
+                const pick = Kit.select({ value: column || "", items: choices, empty: r.required ? "Choose a column" : r.empty,
+                    title: r.label, noun: "columns", label: r.label, mono: Boolean(column),
+                    onChange: (v) => { if (v) move([v], "role:" + r.key); else unset(r.key); } });
+                fields.append(h("div.sm-cb-field" + (missing ? ".is-missing" : ""), { "data-role": r.key, "data-drop": "role:" + r.key },
+                    h("div.sm-cb-field-label", null,
+                        h("span.sm-cb-field-name", null, r.label),
+                        Kit.tip(r.label, r.help),
+                        h("span.sm-spacer"),
+                        column && suggested.has(r.key) ? h("span.sm-cb-detected", { "data-tooltip": "Read from the column names; saved when you continue" }, "Detected")
+                            : h("span.sm-cb-req" + (r.required ? ".is-required" : ""), null, r.required ? "Required" : "Optional")),
+                    pick.node));
             });
         }
 
-        function paintBox(key) {
-            const list = lists[key];
+        function paintPane(key) {
             const items = shown(key);
-            const total = key === "metadata" ? state.metadata.filter((c) => !roleOf(c)).length : state.markers.length;
-            const box = boxes[key];
-            const head = box.querySelector(".sm-colboard-head") || h("div.sm-colboard-head");
+            const total = all(key).length;
+            const head = heads[key];
             head.innerHTML = "";
-            const allPicked = items.length > 0 && sel.box === key && items.every((c) => sel.names.has(c));
-            head.append(...[
-                h("span.sm-colboard-title", null, WORDS[key]),
-                helpDot(WORDS[key], BOX_HELP[key]),
-                h("span.sm-colboard-count", null, query ? items.length + " of " + total : String(total)),
-                key === "markers" && state.suggested.has("markers")
-                    ? h("span.sm-colboard-sugg", { "data-tooltip": "Numeric columns, read from the table; saved when you continue" }, "Suggested") : null,
+            head.append(
+                h("strong.sm-cb-pane-title", null, WORDS[key]),
+                Kit.badge(query[key] ? items.length + " of " + total : total),
+                Kit.tip(WORDS[key], HELP[key]),
                 h("span.sm-spacer"),
-                items.length ? h("button.sm-btn-link", { type: "button", onclick: () => {
-                    if (allPicked) clear();
-                    else { sel.box = key; sel.names = new Set(items); sel.anchor = items[0]; paint(); }
-                } }, allPicked ? "Clear" : "Select all") : null].filter(Boolean));
-            if (!head.isConnected) box.prepend(head);
+                sel[key].size ? h("span.sm-cb-picked", null, sel[key].size + " selected") : h("span.sm-cb-picked.is-none"));
+            const a = acts[key];
+            a.all.textContent = query[key] ? "Select results" : "Select all";
+            a.none.textContent = query[key] ? "Clear results" : "Clear selection";
+            a.all.disabled = !items.some((c) => !sel[key].has(c));
+            a.none.disabled = !items.some((c) => sel[key].has(c));
+            const list = lists[key];
+            // A long list sits in two or three columns, as the dropdowns do.
+            const cols = window.ScimapUi && window.ScimapUi.columnsFor ? window.ScimapUi.columnsFor(items) : 1;
+            list.classList.toggle("is-grid", cols > 1);
+            list.style.setProperty("--cols", String(cols));
             list.innerHTML = "";
-            items.forEach((c) => {
-                const on = sel.box === key && sel.names.has(c);
-                list.append(h("span.sm-chip-col" + (on ? ".is-selected" : ""), {
-                    role: "option", "aria-selected": String(on), "data-col": c, "data-from": key, title: c,
-                }, c));
+            items.forEach((c, i) => {
+                const on = sel[key].has(c);
+                const role = roleOf(c);
+                list.append(h("div.sm-cb-item" + (on ? ".is-selected" : "") + (i === active[key] ? ".is-active" : ""), {
+                    role: "option", "aria-selected": String(on), "data-col": c, "data-pane": key, "data-i": String(i), title: c,
+                },
+                window.ScimapUi.mark(),
+                h("span.sm-cb-name", null, c),
+                role ? h("span.sm-cb-role", null, role.short) : h("span"),
+                h("span.sm-cb-handle", { "aria-hidden": "true", "data-tooltip": "Drag to move" }, icon("grip", "sm"))));
             });
             if (!items.length) {
-                list.append(h("span.sm-colboard-empty", null, query ? "No column matches."
-                    : key === "markers" ? "No markers. Drag the expression columns here." : "Nothing else."));
+                list.append(h("div.sm-cb-empty", null, query[key] ? "No column matches “" + query[key] + "”."
+                    : key === "markers" ? "No markers yet. Move the expression columns here." : "No metadata columns."));
             }
         }
 
-        function paintBar() {
-            bar.innerHTML = "";
-            const count = sel.names.size;
-            if (!count) {
-                bar.append(h("span.sm-colboard-hint", null, "Click to select · Shift for a range · drag to move"));
-                return;
-            }
-            const other = sel.box === "markers" ? "metadata" : "markers";
-            bar.append(h("span.sm-colboard-n", null, count + " selected"),
-                h("button.sm-btn.sm-btn-sm", { type: "button", onclick: () => move(Array.from(sel.names), other) },
-                    icon(other === "markers" ? "up" : "down", "xs"), h("span", null, "Move to " + WORDS[other])),
-                h("button.sm-btn-link", { type: "button", onclick: clear }, "Clear"));
+        function selectShown(key, on) {
+            shown(key).forEach((c) => { if (on) sel[key].add(c); else sel[key].delete(c); });
+            paintPane(key);
+            paintTools();
         }
 
-        // -- edits ----------------------------------------------------------------
+        function paintTools() {
+            toMeta.disabled = !selected("markers").length;
+            toMarkers.disabled = !selected("metadata").length;
+            undoBtn.disabled = !history.length;
+            resetBtn.disabled = same(snapshot(), initial);
+            listSugg.innerHTML = "";
+            if (suggested.has("markers")) listSugg.append(Kit.pill("todo", "Detected from the table"));
+            detectSay.textContent = detectNote;
+        }
+
+        // Selection changed under a drag: classes only, so the list is not rebuilt per move.
+        function paintSelection(key) {
+            lists[key].querySelectorAll(".sm-cb-item").forEach((row) => {
+                const on = sel[key].has(row.dataset.col);
+                row.classList.toggle("is-selected", on);
+                row.setAttribute("aria-selected", String(on));
+            });
+        }
+
+        // -- edits ------------------------------------------------------------------
+
+        function snapshot() {
+            return { markers: state.markers.slice(), metadata: state.metadata.slice(), roles: Object.assign({}, state.roles), single: state.single };
+        }
+
+        function same(a, b) {
+            return JSON.stringify(a) === JSON.stringify(b);
+        }
+
+        function restore(s) {
+            state.markers = s.markers.slice();
+            state.metadata = s.metadata.slice();
+            state.roles = Object.assign({}, s.roles);
+            state.single = s.single;
+        }
 
         function changed() {
             if (o.onChange) o.onChange(value());
         }
 
-        function clear() {
-            sel.names = new Set();
-            sel.box = null;
-            sel.anchor = null;
+        function remember() {
+            history.push(snapshot());
+            if (history.length > 100) history.shift();
+        }
+
+        function undo() {
+            if (!history.length) return;
+            restore(history.pop());
+            detectNote = "";
+            clearSelection();
             paint();
+            changed();
+        }
+
+        function reset() {
+            if (same(snapshot(), initial)) return;
+            remember();
+            restore(initial);
+            detectNote = "";
+            clearSelection();
+            paint();
+            changed();
+        }
+
+        function clearSelection() {
+            sel.markers.clear();
+            sel.metadata.clear();
+        }
+
+        function assign(key, column) {
+            ROLES.forEach((r) => { if (state.roles[r.key] === column) state.roles[r.key] = null; });
+            state.roles[key] = column;
+            suggested.delete(key);
+            if (key === "image_id") state.single = false;
+            if (state.markers.includes(column)) {
+                state.markers = state.markers.filter((c) => c !== column);
+                state.metadata.push(column);
+                state.metadata.sort(byOrder);
+            }
         }
 
         /** Move columns into "markers", "metadata" or "role:<key>". */
         function move(names, where) {
-            names = names.filter(Boolean);
+            names = (names || []).filter(Boolean);
             if (!names.length) return;
+            remember();
+            detectNote = "";
             if (where.startsWith("role:")) {
-                const key = where.slice(5);
-                const column = names[0];
-                ROLES.forEach((r) => { if (state.roles[r.key] === column) state.roles[r.key] = null; });
-                state.roles[key] = column;
-                state.suggested.delete(key);
-                if (key === "image_id") state.single = false;
-                if (state.markers.includes(column)) {
-                    state.markers = state.markers.filter((c) => c !== column);
-                    state.metadata.push(column);
-                    state.metadata.sort(byOrder);
-                }
+                assign(where.slice(5), names[0]);
             } else {
                 names.forEach((column) => {
-                    // A column leaving its role clears the role it filled.
-                    ROLES.forEach((r) => {
-                        if (state.roles[r.key] === column) {
-                            state.roles[r.key] = null;
-                            state.suggested.delete(r.key);
-                            if (r.key === "image_id") state.single = true;
-                        }
-                    });
+                    // A column leaving Metadata clears the role it filled.
+                    if (where === "markers") {
+                        ROLES.forEach((r) => {
+                            if (state.roles[r.key] === column) {
+                                state.roles[r.key] = null;
+                                suggested.delete(r.key);
+                                if (r.key === "image_id") state.single = true;
+                            }
+                        });
+                    }
                     state.markers = state.markers.filter((c) => c !== column);
                     state.metadata = state.metadata.filter((c) => c !== column);
                     (where === "markers" ? state.markers : state.metadata).push(column);
                 });
                 state.markers.sort(byOrder);
                 state.metadata.sort(byOrder);
-                state.suggested.delete("markers");
+                suggested.delete("markers");
             }
-            sel.names = new Set();
-            sel.box = null;
-            sel.anchor = null;
+            clearSelection();
             paint();
             flash(names);
             changed();
         }
 
         function unset(key) {
+            if (!state.roles[key]) return;
+            remember();
             if (key === "image_id") state.single = true;
             state.roles[key] = null;
-            state.suggested.delete(key);
+            suggested.delete(key);
             paint();
+            changed();
+        }
+
+        function detect() {
+            const columns = header.length ? header : state.metadata.concat(state.markers);
+            const before = snapshot();
+            remember();
+            const found = [];
+            ROLES.forEach((r) => {
+                const hit = columns.find((c) => DETECT[r.key].test(String(c).trim()));
+                if (hit && state.roles[r.key] !== hit && !roleOf(hit)) { assign(r.key, hit); found.push(r.label); }
+                else if (hit && state.roles[r.key] === hit) found.push(r.label);
+            });
+            const shape = state.markers.filter((c) => SHAPE.test(String(c).trim()));
+            if (shape.length) {
+                state.markers = state.markers.filter((c) => !shape.includes(c));
+                state.metadata = state.metadata.concat(shape).sort(byOrder);
+            }
+            if (same(before, snapshot())) history.pop();
+            detectNote = found.length ? "Found " + found.length + " of " + ROLES.length : "No match in the names";
+            clearSelection();
+            paint();
+            if (shape.length) flash(shape);
             changed();
         }
 
         function flash(names) {
             requestAnimationFrame(() => names.forEach((c) => {
-                const node = root.querySelector('.sm-chip-col[data-col="' + cssEscape(c) + '"]');
+                const node = root.querySelector('.sm-cb-item[data-col="' + cssEscape(c) + '"]');
                 if (node) {
                     node.classList.add("is-landed");
-                    setTimeout(() => node.classList.remove("is-landed"), 600);
+                    setTimeout(() => node.classList.remove("is-landed"), 700);
                 }
             }));
         }
 
-        function pick(anchor, r) {
-            const ui = window.ScimapUi;
-            const candidates = (o.columns && o.columns.length ? o.columns : state.metadata.concat(state.markers)).slice();
-            const items = [];
-            if (!r.required) items.push({ value: "", label: r.empty || "None" });
-            candidates.forEach((c) => items.push({ value: c, label: c }));
-            if (!ui || typeof ui.pickList !== "function") return;
-            ui.pickList(anchor, {
-                title: r.label, noun: "columns", items, value: state.roles[r.key] || "",
-                onChange: (v) => {
-                    if (v) move([v], "role:" + r.key);
-                    else unset(r.key);
-                },
-            });
+        // -- selecting --------------------------------------------------------------
+        //
+        // A press on a row (not its handle) toggles it; moving on with the
+        // button down paints that state over every row passed. Shift extends
+        // from the last row pressed instead.
+
+        let paintRun = null;
+
+        function rowAt(key, x, y) {
+            const el = document.elementFromPoint(x, y);
+            const row = el && el.closest && el.closest(".sm-cb-item");
+            return row && row.dataset.pane === key ? row : null;
         }
 
-        // -- selection ------------------------------------------------------------
+        function touch(row) {
+            const run = paintRun;
+            if (!row || run.seen.has(row.dataset.col)) return;
+            run.seen.add(row.dataset.col);
+            if (run.on) sel[run.key].add(row.dataset.col); else sel[run.key].delete(row.dataset.col);
+            run.changed = true;
+        }
 
-        function onClick(e) {
-            const chip = e.target.closest(".sm-chip-col");
-            if (!chip || !root.contains(chip)) return;
-            const from = chip.dataset.from;
-            if (!from || from.startsWith("role:")) return;
+        function onDown(e) {
+            if (e.button !== 0) return;
+            const list = e.target.closest && e.target.closest(".sm-cb-list");
+            if (!list || !root.contains(list) || e.target.closest(".sm-cb-handle")) return;
+            const key = list.dataset.pane;
+            const row = e.target.closest(".sm-cb-item");
+            const items = shown(key);
             e.preventDefault();
-            const c = chip.dataset.col;
-            if (sel.box !== from) { sel.box = from; sel.names = new Set(); sel.anchor = null; }
-            if (e.shiftKey && sel.anchor) {
-                const items = shown(from);
-                const a = items.indexOf(sel.anchor);
-                const b = items.indexOf(c);
-                if (a >= 0 && b >= 0) {
-                    const [lo, hi] = a < b ? [a, b] : [b, a];
-                    if (!(e.metaKey || e.ctrlKey)) sel.names = new Set();
-                    items.slice(lo, hi + 1).forEach((x) => sel.names.add(x));
-                }
-            } else if (e.metaKey || e.ctrlKey) {
-                if (sel.names.has(c)) sel.names.delete(c); else sel.names.add(c);
-                sel.anchor = c;
-            } else if (sel.names.size === 1 && sel.names.has(c)) {
-                sel.names = new Set();
-                sel.anchor = null;
-            } else {
-                sel.names = new Set([c]);
-                sel.anchor = c;
+            list.classList.remove("is-keys");
+            list.focus({ preventScroll: true });
+            if (row) active[key] = Number(row.dataset.i);
+            if (row && e.shiftKey && anchor[key] && items.includes(anchor[key])) {
+                const from = items.indexOf(anchor[key]);
+                const at = items.indexOf(row.dataset.col);
+                const [lo, hi] = from < at ? [from, at] : [at, from];
+                items.slice(lo, hi + 1).forEach((x) => sel[key].add(x));
+                paintPane(key);
+                paintTools();
+                return;
             }
-            if (!sel.names.size) sel.box = null;
-            paint();
+            // From a row: its state decides whether the sweep selects or
+            // clears. From empty space in the list: it selects.
+            const on = row ? !sel[key].has(row.dataset.col) : true;
+            if (row) anchor[key] = row.dataset.col;
+            paintRun = { key, on, seen: new Set(), x: e.clientX, y: e.clientY, changed: false };
+            touch(row);
+            paintSelection(key);
+            window.addEventListener("pointermove", onMoveSel, true);
+            window.addEventListener("pointerup", onUpSel, true);
+            window.addEventListener("pointercancel", onUpSel, true);
         }
 
-        function onDouble(e) {
-            const chip = e.target.closest(".sm-chip-col");
-            if (!chip || !root.contains(chip)) return;
-            const from = chip.dataset.from;
-            if (from === "markers") move([chip.dataset.col], "metadata");
-            else if (from === "metadata") move([chip.dataset.col], "markers");
-            else if (from && from.startsWith("role:")) move([chip.dataset.col], "metadata");
+        // Every row the pointer crossed since the last move, not only where it is.
+        function onMoveSel(e) {
+            const run = paintRun;
+            if (!run) return;
+            const list = lists[run.key];
+            const r = list.getBoundingClientRect();
+            // Near an edge, the list scrolls on.
+            if (e.clientY < r.top + 24) list.scrollTop -= 10;
+            else if (e.clientY > r.bottom - 24) list.scrollTop += 10;
+            const cx = Math.max(r.left + 2, Math.min(r.right - 2, e.clientX));
+            const cy = Math.max(r.top + 2, Math.min(r.bottom - 2, e.clientY));
+            const dx = cx - run.x;
+            const dy = cy - run.y;
+            const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 6));
+            for (let i = 1; i <= steps; i += 1) touch(rowAt(run.key, run.x + dx * i / steps, run.y + dy * i / steps));
+            run.x = cx;
+            run.y = cy;
+            paintSelection(run.key);
+        }
+
+        function onUpSel() {
+            window.removeEventListener("pointermove", onMoveSel, true);
+            window.removeEventListener("pointerup", onUpSel, true);
+            window.removeEventListener("pointercancel", onUpSel, true);
+            const key = paintRun && paintRun.key;
+            paintRun = null;
+            if (key) { paintPane(key); paintTools(); }
         }
 
         function onKey(e) {
-            if (e.key === "Escape" && sel.names.size) { e.stopPropagation(); clear(); return; }
-            if ((e.key === "a" || e.key === "A") && (e.metaKey || e.ctrlKey)) {
-                const list = e.target.closest(".sm-colboard-chips");
-                if (!list) return;
+            const list = e.target.closest && e.target.closest(".sm-cb-list");
+            if ((e.key === "z" || e.key === "Z") && (e.metaKey || e.ctrlKey) && !e.shiftKey && !/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) {
                 e.preventDefault();
-                const key = list.closest("[data-drop]").dataset.drop;
-                sel.box = key;
-                sel.names = new Set(shown(key));
-                paint();
+                undo();
+                return;
+            }
+            if (!list) return;
+            const key = list.dataset.pane;
+            const items = shown(key);
+            if (/^Arrow|^ $/.test(e.key)) list.classList.add("is-keys");
+            if (e.key === "Escape" && sel[key].size) {
+                e.preventDefault();
+                e.stopPropagation();
+                sel[key].clear();
+                paintPane(key);
+                paintTools();
+            } else if ((e.key === "a" || e.key === "A") && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                items.forEach((c) => sel[key].add(c));
+                paintPane(key);
+                paintTools();
+            } else if (/^Arrow(Down|Up|Left|Right)$/.test(e.key)) {
+                e.preventDefault();
+                const cols = Number(list.style.getPropertyValue("--cols")) || 1;
+                const step = { ArrowDown: cols, ArrowUp: -cols, ArrowRight: 1, ArrowLeft: -1 }[e.key];
+                const next = Math.max(0, Math.min(items.length - 1, active[key] + step));
+                active[key] = next;
+                if (e.shiftKey && items[next]) sel[key].add(items[next]);
+                paintPane(key);
+                paintTools();
+                const row = list.querySelector('.sm-cb-item[data-i="' + next + '"]');
+                if (row) row.scrollIntoView({ block: "nearest" });
+            } else if (e.key === " " && items[active[key]]) {
+                e.preventDefault();
+                const c = items[active[key]];
+                if (sel[key].has(c)) sel[key].delete(c); else sel[key].add(c);
+                anchor[key] = c;
+                paintPane(key);
+                paintTools();
+            } else if (e.key === "Enter") {
+                // Moves the selection across; never the setup's Next.
+                e.preventDefault();
+                e.stopPropagation();
+                move(selected(key), key === "markers" ? "metadata" : "markers");
             }
         }
 
-        root.addEventListener("click", onClick);
-        root.addEventListener("dblclick", onDouble);
+        root.addEventListener("pointerdown", onDown);
         root.addEventListener("keydown", onKey);
-        search.addEventListener("input", () => { query = search.value.trim().toLowerCase(); paint(); });
 
-        // -- drag ---------------------------------------------------------------------
+        // -- dragging -----------------------------------------------------------------
 
         const drag = window.PlexoraPointerDrag && typeof window.PlexoraPointerDrag.attach === "function"
             ? window.PlexoraPointerDrag.attach(root, {
-                source: ".sm-chip-col",
+                source: ".sm-cb-handle",
                 payload: (el) => {
-                    const from = el.dataset.from;
-                    const c = el.dataset.col;
-                    if (!c) return null;
-                    const names = from === sel.box && sel.names.has(c)
-                        ? shown(from).filter((x) => sel.names.has(x)) : [c];
+                    const row = el.closest(".sm-cb-item");
+                    if (!row) return null;
+                    const from = row.dataset.pane;
+                    const c = row.dataset.col;
+                    const names = sel[from].has(c) ? selected(from) : [c];
                     root.classList.add("is-dragging");
+                    names.forEach((x) => {
+                        const n = lists[from].querySelector('.sm-cb-item[data-col="' + cssEscape(x) + '"]');
+                        if (n) n.classList.add("is-carried");
+                    });
                     return { names, from };
                 },
                 label: (data) => (data.names.length === 1 ? data.names[0] : data.names.length + " columns"),
@@ -352,7 +535,10 @@ window.ScimapColumns = (function () {
                 onDrop: (target, data) => move(data.names, target.dataset.drop),
             })
             : () => {};
-        const endDrag = () => root.classList.remove("is-dragging");
+        const endDrag = () => {
+            root.classList.remove("is-dragging");
+            root.querySelectorAll(".is-carried").forEach((n) => n.classList.remove("is-carried"));
+        };
         window.addEventListener("pointerup", endDrag, true);
         window.addEventListener("pointercancel", endDrag, true);
 
@@ -371,9 +557,10 @@ window.ScimapColumns = (function () {
 
         return {
             value,
-            focus: () => search.focus(),
+            focus: () => lists.markers.focus(),
             destroy: () => {
                 drag();
+                onUpSel();
                 window.removeEventListener("pointerup", endDrag, true);
                 window.removeEventListener("pointercancel", endDrag, true);
             },

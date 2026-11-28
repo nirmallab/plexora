@@ -1435,8 +1435,8 @@
 
 .sm-pick-search:focus-within {
     background: #ffffff;
-    border-color: #0284c7;
-    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.18);
+    border-color: #c3cad5;
+    box-shadow: 0 0 0 3px rgba(43, 50, 75, 0.10);
 }
 
 .sm-pick-menu.is-glass .sm-pick-search {
@@ -1593,7 +1593,7 @@
 }
 
 .sm-pick-item.is-create {
-    color: #0284c7;
+    color: #1d2939;
     font-weight: 600;
 }
 
@@ -1620,9 +1620,78 @@
     font-size: 11px;
 }
 
+/* The chosen row: shaded and bold, with the round mark every list in the
+   notebook uses (scimap.css .sm-ui-mark, scimapUi.js pickList). */
+.sm-pick-item.is-on {
+    background: #eef1f5;
+    font-weight: 700;
+}
+
+.sm-pick-item.is-on.is-active {
+    background: #e7ebf1;
+}
+
+.sm-pick-menu.is-glass .sm-pick-item.is-on {
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.sm-pick-mark {
+    align-items: center;
+    border: 1.5px solid #c3cad5;
+    border-radius: 50%;
+    display: inline-flex;
+    flex: none;
+    height: 18px;
+    justify-content: center;
+    transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), border-color 140ms cubic-bezier(0.2, 0, 0, 1);
+    width: 18px;
+}
+
+.sm-pick-mark svg {
+    fill: none;
+    height: 12px;
+    opacity: 0;
+    stroke: #ffffff;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2.2;
+    width: 12px;
+}
+
+.sm-pick-item.is-active .sm-pick-mark {
+    border-color: #9aa5b6;
+}
+
+.sm-pick-item.is-on .sm-pick-mark {
+    background: #2b324b;
+    border-color: #2b324b;
+}
+
+.sm-pick-item.is-on .sm-pick-mark svg {
+    opacity: 1;
+}
+
+.sm-pick-menu.is-glass .sm-pick-mark {
+    border-color: rgba(255, 255, 255, 0.35);
+}
+
+.sm-pick-menu.is-glass .sm-pick-item.is-on .sm-pick-mark {
+    background: #eef1f6;
+    border-color: #eef1f6;
+}
+
+.sm-pick-menu.is-glass .sm-pick-item.is-on .sm-pick-mark svg {
+    stroke: #1d2939;
+}
+
+.sm-pick-item {
+    gap: 10px;
+    min-height: 32px;
+}
+
 .sm-pick-check {
-    border-bottom: 2px solid #0284c7;
-    border-right: 2px solid #0284c7;
+    border-bottom: 2px solid #2b324b;
+    border-right: 2px solid #2b324b;
     flex: none;
     height: 9px;
     margin: 0 3px 3px 2px;
@@ -1631,7 +1700,7 @@
 }
 
 .sm-pick-menu.is-glass .sm-pick-check {
-    border-color: #38bdf8;
+    border-color: #eef1f6;
 }
 
 .sm-pick-swatch {
