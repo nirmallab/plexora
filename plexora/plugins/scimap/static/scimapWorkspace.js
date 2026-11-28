@@ -1382,8 +1382,13 @@ window.ScimapWorkspace = (function () {
 
         apply(view) {
             if (!view || this.destroyed) return;
+            const before = this.view;
             this.view = view;
             this.followDataCurrent();
+            if (window.ScimapWorkflow && window.ScimapWorkflow.advance) {
+                // After the redraw below, so the next step lands in a drawn column.
+                setTimeout(() => window.ScimapWorkflow.advance(this, before), 0);
+            }
             if (window.ScimapImagePick) window.ScimapImagePick.bind(this);
             if (this.setupOpen) {
                 this.paintHeader();
