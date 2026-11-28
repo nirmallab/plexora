@@ -650,6 +650,8 @@
         const ov = ensureOverlay();
         // The app's tutorials draw in their own colours (main.css), apart from the interface's.
         ov.layer.classList.toggle("is-tutorial", compact());
+        // There, × ends the tutorial and the minimise button pauses it; the notebook's × hides.
+        ov.setExits(compact());
         const step = S.engine.current();
 
         if (S.intro) {
@@ -1167,6 +1169,7 @@
         case "prev": api.prev(); break;
         case "showme": showMe(); break;
         case "hide": api.hide(); break;
+        case "close": api.exit(); break;
         case "pill": {
             // The pill is a guide control: pressed from the keyboard, focus
             // follows it into the card rather than falling to the page.

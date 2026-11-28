@@ -162,7 +162,14 @@
         const hideButton = button("plx-guide-icon plx-guide-hide", "×", "hide");
         hideButton.setAttribute("aria-label", "Hide guide");
         hideButton.title = "Hide";
-        head.append(headText, menuToggle, hideButton);
+        // Where × ends the guide (setExits), this pauses it to the pill instead.
+        const minButton = button("plx-guide-icon plx-guide-minimise", "", "hide");
+        minButton.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">'
+            + '<path d="M3.5 8.5h9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+        minButton.setAttribute("aria-label", "Minimise");
+        minButton.title = "Minimise (pause)";
+        minButton.hidden = true;
+        head.append(headText, menuToggle, minButton, hideButton);
 
         const menu = el("div", "plx-guide-menu");
         menu.setAttribute("role", "menu");
@@ -429,6 +436,15 @@
                             button("plx-guide-btn is-primary", m.startLabel || "Start", "intro-start"));
             });
             show();
+        }
+
+        /** × ends the guide and a minimise button pauses it (true), or × hides it (false). */
+        function setExits(exits) {
+            exits = Boolean(exits);
+            minButton.hidden = !exits;
+            hideButton.dataset.action = exits ? "close" : "hide";
+            hideButton.setAttribute("aria-label", exits ? "Exit tutorial" : "Hide guide");
+            hideButton.title = exits ? "Exit tutorial" : "Hide";
         }
 
         /** The tap pointer at a control's rect, or away with null. */
@@ -778,7 +794,7 @@
         return {
             layer, card, ring, pill, live,
             mount, setZ, renderStep, renderTravel, renderIntro, setOffscreen, placeCard, cardSize,
-            ringTo, pointAt, showPill, hidePill, hideCard, hideAll, standDown, announce, owns,
+            ringTo, pointAt, setExits, showPill, hidePill, hideCard, hideAll, standDown, announce, owns,
             pointerInside: () => pointerIn || Boolean(drag),
             menuOpen: () => !menu.hidden,
             cardVisible: () => !card.hidden,
