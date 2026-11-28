@@ -142,6 +142,7 @@ window.ScimapWorkspace = (function () {
             }
             if (Load) Load.phase("view", "Drawing the steps…");
             this.dataCurrent = this.view.notebook.data_current || "main";
+            this.serverCurrent = this.dataCurrent;
             this.setupOpen = this.wantsSetup();
             this.renderShell();
             // The setup draws once its data has come (renderSetup reports the
@@ -1382,6 +1383,7 @@ window.ScimapWorkspace = (function () {
         apply(view) {
             if (!view || this.destroyed) return;
             this.view = view;
+            this.followDataCurrent();
             if (window.ScimapImagePick) window.ScimapImagePick.bind(this);
             if (this.setupOpen) {
                 this.paintHeader();
@@ -1486,7 +1488,18 @@ window.ScimapWorkspace = (function () {
         // A tool picked from the list (or a suggestion) takes the stage: every
         // other step folds to its one-line head, and the new one opens at the
         // top of the column, ready to set up.
+        /** The server moved the data new steps start on (Prepare left cells
+         *  out, a Subset was made): follow it. A pick in the top bar holds until then. */
+        followDataCurrent() {
+            const server = (this.view && this.view.notebook && this.view.notebook.data_current) || "main";
+            if (server !== this.serverCurrent) {
+                this.serverCurrent = server;
+                this.dataCurrent = server;
+            }
+        }
+
         async addTool(toolId, params, after) {
+            this.followDataCurrent();
             const op = { op: "add_cell", tool: toolId, params: params || {}, after: after || null };
             // The data the top bar's picker names, unless it is the server's own choice already.
             const known = (this.view.data || []).some((d) => d.id === this.dataCurrent);
