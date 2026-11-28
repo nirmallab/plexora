@@ -1,7 +1,7 @@
 id: quality
 tool: quality
 title: Check quality
-summary: Flag the {units} whose position looks wrong, before any result depends on them.
+summary: Flag the {units} that image QC left out, that sit where no {unit} should, or that look like debris, before any result depends on them.
 done_when: {column: {role: flags}}
 steps:
   - id: add
@@ -26,6 +26,8 @@ steps:
     docs:
       - {label: "sp.filterSpatialOutliers reference", url: "https://pro.scimap.xyz/api/sp/filterSpatialOutliers/"}
       - {label: "sp.spatialQcMetrics reference", url: "https://pro.scimap.xyz/api/sp/spatialQcMetrics/"}
+      - {label: "pp.filterCells reference", url: "https://pro.scimap.xyz/api/pp/filterCells/"}
+      - {label: "hl.syncFromViewer reference", url: "https://pro.scimap.xyz/api/hl/syncFromViewer/"}
   - id: radius
     title: How far counts as a neighbor
     target: {anchor: cell.field, cell: "@add", field: radius}
@@ -53,7 +55,26 @@ steps:
         {units} on the outer edge of the tissue, whose neighborhood is half missing.
       more: >-
         The bound is set from each {sample}'s own crowding, so a dense {sample} is not judged
-        against a sparse one.
+        against a sparse one. Strictness also sets how much of the size and nuclear-stain extremes
+        is flagged: 0.5%, 1% or 2% at each end.
+    advance: manual
+  - id: checks
+    title: Image QC, size and nuclear stain
+    target: {anchor: cell.field, cell: "@add", field: image_qc}
+    text:
+      why: >-
+        Position is one sign of a bad {unit}. Two others are folded into the same column of reasons.
+        **Plexora image QC** brings back the {units} the viewer's QC excluded: artifact regions,
+        blur and lost tissue that only the image shows. **Size and nuclear stain** flags the
+        smallest and largest {units}, often debris or merged outlines, and those with the faintest
+        nuclear stain, often an outline with no nucleus in it.
+      how: >-
+        Leave both on. {Sample}s with no QC in the viewer are skipped; run QC there and check
+        quality again to add it.
+      more: >-
+        Size and stain flag a fixed share of the {units} at each extreme, so some {units} are
+        flagged even in clean data. Each {unit} gets one reason: image QC first, then position,
+        then size, then a faint nucleus. Each check's own verdict stays in its own column.
     advance: manual
   - id: run
     title: Run the check
@@ -71,7 +92,8 @@ steps:
     target: {anchor: cell.figure, cell: "@add", panel: perimage}
     text:
       look: |-
-        The headline counts the flagged {units} and the reason for each, such as isolated or crowded.
+        The headline counts the flagged {units} and the reason for each: image QC, isolated,
+        crowded, size or a faint nucleus. It also says which {sample}s had image QC to bring back.
 
         Compare the {sample}s: one far above the others is worth opening on the tissue.
       more: >-

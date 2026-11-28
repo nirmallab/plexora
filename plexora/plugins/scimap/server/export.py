@@ -78,6 +78,13 @@ def _call_lines(cell, run, work):
         synced = False
         for step in effective.get("before") or []:
             kwargs = dict(step.get("kwargs") or {})
+            if step["key"] == "hl.syncFromViewer" and "qc" in (kwargs.get("what") or ()):
+                # Plexora's image QC: the script reads it from a running
+                # Plexora (over its bridge, not inside this server).
+                kwargs.pop("peer", None)
+                lines.append("# Plexora's image QC; needs Plexora running with this project open.")
+                lines.append(f"sm.{step['key']}(adata, {_args(kwargs, lines)})")
+                continue
             if step["key"] == "hl.syncFromViewer":
                 # Run outside Plexora, the script has no viewer to read the
                 # gates from: it carries the ones the working file holds.
@@ -88,6 +95,8 @@ def _call_lines(cell, run, work):
                 continue
             lines.append(f"sm.{step['key']}(adata, {_args(kwargs, lines)})")
         lines.append(f"sm.{key}(adata, {_args(kwargs, lines)})")
+        for step in effective.get("after") or []:
+            lines.append(f"sm.{step['key']}(adata, {_args(dict(step.get('kwargs') or {}), lines)})")
         return lines
     if tool_id == "composition":
         return [f"counts = sm.pl.barplot(adata, xAxis={kwargs.get('imageId', 'imageid')!r}, "

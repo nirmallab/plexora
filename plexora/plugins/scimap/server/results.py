@@ -355,7 +355,34 @@ def markers_summary(path, label, source, work, top=5):
                       "rows": rows}}
 
 
-def quality_summary(path, label, work):
+def _reason_word(reason) -> str:
+    """A reason as a column heading: its first letter raised, the rest as written ("faint nucleus")."""
+    text = str(reason)
+    return text[:1].upper() + text[1:]
+
+
+def _quality_checks_note(eff) -> str:
+    """What Check quality's other checks did, in a sentence: which images had
+    Plexora QC to bring back, and what the size and stain cut-offs read."""
+    checks = (eff or {}).get("checks") or {}
+    if checks.get("missing"):
+        return f" {checks['missing']}"
+    parts = []
+    if "image" in checks:
+        n = len(checks["image"])
+        parts.append(f"Plexora's image QC for {n} image" + ("" if n == 1 else "s") if n
+                     else "no image QC in Plexora yet (run QC in the viewer to add it)")
+    measured = [w for w in ("size" if checks.get("size") else None,
+                            f"{checks['dna']} stain" if checks.get("dna") else None) if w]
+    if measured:
+        parts.append(f"the extreme {checks.get('tail', 1.0):g}% of " + " and ".join(measured)
+                     + " (flagged by definition)")
+    elif "tail" in checks:
+        parts.append("no area column or nuclear stain to check size and stain")
+    return f" Also read: {'; '.join(parts)}." if parts else ""
+
+
+def quality_summary(path, label, work, eff=None):
     """Check quality: how many cells were flagged, and why, per image."""
     table = counts_by_image(path, label, work)
     kinds = [k for k in table.columns if k != "keep"]
@@ -369,11 +396,11 @@ def quality_summary(path, label, work):
     why = ", ".join(f"{int(table[k].sum()):,} {k}" for k in kinds) if kinds else "none"
     return {"headline": {"strong": f"{flagged:,} of {total:,} cells flagged",
                          "rest": f" ({100 * flagged / max(total, 1):.1f}%): {why}. Nothing was deleted; the "
-                                 f"flags are in {label}."},
+                                 f"flags are in {label}." + _quality_checks_note(eff)},
             "flagged": flagged, "n_cells": total, "column": label,
             "table": {"columns": [{"key": "image", "label": "Image"}, {"key": "n", "label": "Cells", "num": True},
                                   {"key": "flagged", "label": "Flagged", "num": True}]
-                      + [{"key": k, "label": k.capitalize(), "num": True} for k in kinds]
+                      + [{"key": k, "label": _reason_word(k), "num": True} for k in kinds]
                       + [{"key": "pct", "label": "% flagged", "num": True}],
                       "rows": rows}}
 
@@ -478,7 +505,7 @@ def summarize(tool_id, eff, path, work) -> dict:
     elif tool_id == "compare":
         body = compare_summary(path, label, work)
     elif tool_id == "quality":
-        body = quality_summary(path, label, work)
+        body = quality_summary(path, label, work, eff)
     elif tool_id == "svg":
         body = svg_summary(path, label, work)
     elif tool_id == "normalize":

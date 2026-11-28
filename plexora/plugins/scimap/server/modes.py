@@ -84,11 +84,18 @@ TEXT = {
     "compare": {"summary": "Whether the share of each {identity} differs between groups of samples, counting "
                            "each sample once.",
                 "fields": {"source": {"label": "{Unit} labels"}}},
-    "quality": {"summary": "Flags {units} whose position looks wrong, such as isolated specks and crowded "
-                           "pile-ups. Nothing is deleted.",
+    "quality": {"summary": "Flags {units} in regions Plexora's image QC left out, {units} whose position looks "
+                           "wrong (isolated specks, crowded pile-ups), and {units} of odd size or with a faint "
+                           "nuclear stain. Nothing is deleted.",
                 "fields": {"radius": {"help": "How far around each {unit} its neighbors are counted."},
                            "strict": {"help": "How far from the {sample}'s usual crowding a {unit} must be to be "
+                                              "flagged, and how much of the size and nuclear-stain extremes is "
                                               "flagged."},
+                           "image_qc": {"help": "Flag the {units} Plexora's image QC excluded: artifact regions, "
+                                                "blur, lost tissue. {Sample}s with no QC in the viewer are "
+                                                "skipped."},
+                           "cells": {"help": "Flag the smallest and largest {units} and those with the faintest "
+                                             "nuclear stain."},
                            "edge": {"label": "Flag edge {units}",
                                     "help": "Also flag {units} on the outer edge of the tissue."}}},
     "normalize": {"summary": "Scales each {unit} to the same total count, then logs it, into a layer every later "

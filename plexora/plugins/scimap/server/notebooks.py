@@ -662,6 +662,15 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                 outcome = adapter.execute(work["path"], effective["key"], effective["kwargs"],
                                           label=effective.get("label"), say=job.say, run_id=run_id,
                                           memory=document.get("memory") or "auto")
+                # Calls on what the step wrote (Check quality folds its other
+                # checks into the reasons it wrote).
+                for step in effective.get("after") or []:
+                    if job.cancel_requested:
+                        raise runner.Cancelled()
+                    job.say(f"Running {step['key']}")
+                    adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
+                                    say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
+                                    writes=step.get("writes") or ())
                 if receipts:
                     outcome["receipts"] = receipts
             if job.cancel_requested and outcome.get("mode") == "out-of-core" and effective.get("label"):
@@ -1173,7 +1182,10 @@ def _identity(document, effective) -> str:
         inputs[name] = (run or {}).get("result_of") or (run or {}).get("run_id")
     body = {"key": effective.get("key"), "kwargs": effective.get("kwargs"), "inputs": inputs,
             "advanced": effective.get("advanced"), "before": effective.get("before") or None,
+            "after": effective.get("after") or None,
             "gates": effective.get("gates"),
+            **({"qc": (effective.get("checks") or {}).get("qc_revision")}
+               if (effective.get("checks") or {}).get("qc_revision") else {}),
             "data": _prepare_run(document).get("run_id")}
     return hashlib.sha1(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
 

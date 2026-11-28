@@ -94,6 +94,11 @@ NEEDS = {
     "metadata": (("tl.addMetadata", "overwrite"), "Sample metadata needs a newer Scimap Pro (tl.addMetadata)."),
     "gated_layer": (("pp.rescale", "targetLayer"), "Cell types from gates needs a newer Scimap Pro (pp.rescale with targetLayer)."),
     "labels": (("tl.labelCells", None), "Naming chosen cells needs a newer Scimap Pro (tl.labelCells)."),
+    # Check quality folds Plexora's image QC and the size and nuclear-stain
+    # cut-offs into its one column of reasons (`tl.labelCells(where=)`).
+    "quality_checks": (("tl.labelCells", "where"),
+                       "Image QC and the size and nuclear-stain checks need a newer Scimap Pro "
+                       "(tl.labelCells with where)."),
     # What the data is, which analyses fit it and the standard workflow for it
     # (`sm.ai.facts`, `sm.ai.roadmap`, `sm.ai.recipe`): what the notebook lists
     # and the defaults of the counts steps.
