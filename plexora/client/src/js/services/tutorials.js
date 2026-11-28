@@ -524,6 +524,14 @@
         "ai.button": "#plexora_ai_button",
         "home.card": "#quick_view_card",
         "home.browse": "#quick_view_go",
+        "home.folder": '#quick_view_kind [data-kind="directory"]',
+        // The project the tour was on, on the Samples page (or the first one there).
+        "samples.project": () => {
+            const last = quiet(() => JSON.parse(global.sessionStorage.getItem("plexora:tutorial-last-project")), null);
+            const name = last && last.name;
+            const mine = name ? doc().querySelector(`[data-project-name="${quiet(() => global.CSS.escape(name), name)}"] a`) : null;
+            return mine || doc().querySelector("[data-project-name] a");
+        },
         // The sample's file in the open file browser (explorerListing.js sets data-name on each row).
         "explorer.sample": () => {
             const name = (sampleState.file || (sampleInfo() || {}).file || "exemplar-001.plexora");
@@ -855,7 +863,7 @@
             sampleState.local = info.local || "";
             if (!sampleState.local) {
                 let job = (await request("POST", "samples/v1/install", { sample: known.id, fetch_only: true })).job;
-                while (job && job.state === "downloading") {
+                while (job && (job.state === "downloading" || job.state === "unpacking")) {
                     await wait(500);
                     job = (await request("GET", "samples/v1/status")).job;
                 }
@@ -870,10 +878,10 @@
         return sampleState.fetching;
     }
 
-    /** Where Browse opens while a tutorial runs: the sample's folder. */
+    /** Where Browse opens while a tutorial runs: inside the example folder, its four files in view. */
     function browseStart() {
         const s = guide && guide.session();
-        return s && s.provider === PROVIDER && sampleState.folder ? sampleState.folder : "";
+        return s && s.provider === PROVIDER ? sampleState.local || sampleState.folder || "" : "";
     }
 
     /** The sample's file picked on the home page during a tutorial: opened as the sample, not imported
@@ -994,9 +1002,10 @@
         });
         try {
             let job = (await request("POST", "samples/v1/install", { sample: info.id, fresh: Boolean(fresh) })).job;
-            while (!stopped && job && (job.state === "downloading" || job.state === "importing")) {
-                ui.set(job.done || 0, job.total || info.bytes,
-                       job.state === "importing" ? "Adding it to your projects…" : null);
+            while (!stopped && job && ["downloading", "unpacking", "importing"].includes(job.state)) {
+                ui.set(job.done || 0, job.total || info.folder_bytes || info.bytes,
+                       job.state === "importing" ? "Adding it to your projects…"
+                           : job.state === "unpacking" ? "Unpacking…" : null);
                 await wait(400);
                 job = (await request("GET", "samples/v1/status")).job;
             }
@@ -1240,8 +1249,14 @@
             catalogCache = null;
             const local = fv();
             local.active = null;
-            if (detail.finished) settleViewer();
-            if (!detail.declined) showEnd(Boolean(detail.finished));
+            if (detail.finished) {
+                // The viewer left to explore, and what to learn next in the middle of it.
+                settleViewer();
+                const title = current && current.guide && current.guide.id === detail.guide ? current.guide.title : "";
+                browse({ finished: title || "the tutorial" });
+            } else if (!detail.declined) {
+                showEnd(false);
+            }
             if (detail.declined === "never") local.never = [...(local.never || []), detail.guide];
         });
         guide.on("browse", () => browse());
@@ -1258,6 +1273,14 @@
         }
         global.addEventListener("plexora:tool-shown", onToolShown);
         global.addEventListener("plexora:bundle-picked", onBundlePicked);
+        // The router swaps the viewer and the home page without a load: a tutorial on one of them
+        // finds its page again.
+        for (const name of ["plexora:viewer-shown", "plexora:viewer-hidden"]) {
+            global.addEventListener(name, () => global.setTimeout(() => {
+                if (guide && typeof guide.relayout === "function") guide.relayout();
+                afterChange();
+            }, 50));
+        }
         const browseButton = doc().getElementById("quick_view_go");
         if (browseButton) {
             browseButton.addEventListener("click", () => { browsePressedAt = Date.now(); }, true);

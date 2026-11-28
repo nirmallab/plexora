@@ -1400,6 +1400,16 @@
             refetch();
         },
 
+        /** Lay the card out again: the page under it changed without a load (the app's router
+         *  swapped the viewer for the home page), so the host it is on may have come or gone. */
+        relayout() {
+            if (!S) return;
+            S.dirty = true;
+            S.arrive = true;
+            S.revealPending = true;
+            lastRect = null;
+            layoutSoon("route");
+        },
         next: () => act("next"),
         prev: () => act("prev"),
         skip: () => act("skip"),

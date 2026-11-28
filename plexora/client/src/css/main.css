@@ -17463,9 +17463,22 @@ html.plx-reduced-motion .plx-guide-card {
     font-size: 12.5px;
 }
 
+/* The app's own button proportions (plx-button): a 30px row, the label centred, not bold-black. */
 .plx-guide-card.is-short .plx-guide-btn {
-    font-size: 14px;
-    padding: 6px 14px;
+    align-items: center;
+    display: inline-flex;
+    font-size: 13px;
+    font-weight: 500;
+    height: 30px;
+    justify-content: center;
+    min-width: 64px;
+    padding: 0 14px;
+}
+
+.plx-guide-card.is-short .plx-guide-btn.is-primary {
+    background: var(--accent-channel);
+    color: #05070a;
+    font-weight: 600;
 }
 
 .plx-guide-card.is-short .plx-guide-text strong {
@@ -17853,6 +17866,18 @@ html.plx-reduced-motion .plx-guide-pointer-ripple {
     color: var(--text-muted);
     font-size: 12.5px;
     margin: 3px 0 0;
+}
+
+/* Opened at the end of a tutorial. */
+.plx-tutorials-sub.is-done {
+    color: var(--text-primary);
+    font-size: 13.5px;
+}
+
+.plx-tutorials-sub.is-done::before {
+    color: var(--success, #3fb950);
+    content: "\2713\00a0";
+    font-weight: 700;
 }
 
 .plx-tutorials-close {

@@ -458,3 +458,32 @@ def test_the_agent_capabilities_are_registered():
 
     names = {c.name for c in core_capabilities()}
     assert {"tutorials.search", "viewer.start_tutorial"} <= names
+
+
+# -- the example folder ----------------------------------------------------------------------------------------------
+
+
+def test_the_example_folder_unpacks_only_its_own_files(tmp_path, monkeypatch):
+    import zipfile
+
+    from plexora import samples
+    from plexora.vision import model_files
+
+    archive = tmp_path / "ex.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("ex/image.ome.tif", b"img")
+        zf.writestr("ex/markers.csv", b"marker_name\nCD3\n")
+        zf.writestr("ex/../escape.txt", b"no")
+        zf.writestr("ex/sub/nested.txt", b"no")
+        zf.writestr("other/x.txt", b"no")
+        zf.writestr("ex/.hidden", b"no")
+    monkeypatch.setattr(samples, "folder", lambda: tmp_path)
+    monkeypatch.setitem(samples.SAMPLES, "ex", {"title": "ex", "summary": "", "file": "ex.plexora", "path": "ex/v1/",
+                                                "bytes": 1, "sha256": "x", "attribution": "",
+                                                "folder": {"name": "ex", "file": "ex.zip", "bytes": 1, "sha256": "y"}})
+    monkeypatch.setattr(model_files, "download", lambda *a, **k: None)
+    assert samples.local_folder("ex") is None
+    path = samples._unpack("ex")
+    assert sorted(p.name for p in (tmp_path / "ex").iterdir()) == [".plexora-sample", "image.ome.tif", "markers.csv"]
+    assert path == samples.local_folder("ex") and not archive.exists()
+    assert not (tmp_path / "escape.txt").exists()

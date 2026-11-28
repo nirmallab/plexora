@@ -114,8 +114,17 @@ me" row; Next always works.
 ### Reveal
 
 Core: `tool:<name>`, `sidebar`, `layer:<id>` (`__image__` for the image card), `menu:<file|tools|view|help>`,
-`histogram`, `minimap`, `bookmarks`, `sample` (the example file fetched into its folder, which the home page's
-Browse then opens during a tutorial), `browse` (the home page's file browser, if it is not open). A plugin registers `<p>.<name>` with
+`histogram`, `minimap`, `bookmarks`, `sample` (the example folder -- image, cell mask, cell table,
+markers.csv -- downloaded and unpacked into `<data>/Example data/exemplar-001/`, where the home page's Browse
+opens during a tutorial), `browse` (the home page's file browser, if it is not open).
+
+## The example data
+
+`plexora/samples.py` pins two files per sample, hosted at `assets.plexoraapp.com/samples/<id>/v1/`: the
+example folder's zip (desktop and server: unpacked, then opened with Folder > Browse > Use Folder, or
+imported for the user when they press Skip) and the same project as one `.plexora` file (the website,
+which cannot browse a local folder). Build them with `tools/samples/build_exemplar_folder.py` and
+`tools/samples/build_exemplar.py`; a rebuild gets a new `v2/` path and new pins. A plugin registers `<p>.<name>` with
 `PlexoraTutorials.reveal("<p>.<name>", async () => {...})`.
 
 ## Writing

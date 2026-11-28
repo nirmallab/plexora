@@ -5,8 +5,8 @@ id: core.getting-started
 title: Getting started with Plexora
 summary: Open an image, move around, set up channels and find the tools.
 level: start
-version: 2
-minutes: 4
+version: 3
+minutes: 3
 icon: compass
 order: 1
 page: viewer
@@ -17,28 +17,28 @@ questions:
 related: [core.layers-display, gating.thresholding, figure_builder.figures]
 docs: [{label: Your first image, path: getting-started/first-image}, {label: The interface, path: getting-started/interface}]
 stages:
-  # Only when the tour starts on the home page; Skip opens the example image instead.
+  # Only when the tour starts on the home page: the example folder (an image, its cell mask, its cell
+  # table and markers.csv) opened as the user's own data would be. Skip opens it for them.
   - id: open
     title: Open an image
     when: {project: false}
     steps:
+      - id: folder
+        host: home
+        when: {not: {backend: website}}
+        target: {anchor: home.folder}
+        reveal: [sample]
+        text: Click **Folder** to open a folder of data together.
+        complete: {on: click}
+        skip: sample
       - id: browse
         host: home
         target: {anchor: home.browse}
         reveal: [sample]
-        text: Click **Browse** to open an image. An example image is waiting in the folder it opens.
+        text: Click **Browse**. An example folder is ready for you.
         variants:
           - when: {backend: website}
             text: Click **Browse** to open an image from your computer, or **Skip** to use an example.
-        complete: {on: click}
-        skip: sample
-      - id: pick
-        host: home
-        when: {not: {backend: website}}
-        target: {anchor: explorer.sample}
-        reveal: [sample, browse]
-        prefer: right
-        text: Click **exemplar-001** to select it.
         complete: {on: click}
         skip: sample
       - id: open
@@ -47,8 +47,8 @@ stages:
         target: {anchor: explorer.open}
         reveal: [sample, browse]
         prefer: above
-        text: Click **Open**.
-        complete: {event: "plexora:bundle-picked"}
+        text: This folder holds an image, its cell mask, a cell table and the marker names. Click **Use Folder** to load them together.
+        complete: {on: click}
         skip: sample
 
   - id: move
@@ -59,11 +59,6 @@ stages:
         prefer: right
         text: Scroll to zoom and drag to pan. **B** takes you back to the previous view.
         complete: {event: "plexora:viewport-moved"}
-      - id: minimap
-        target: {anchor: viewer.minimap}
-        reveal: [minimap]
-        text: Click the overview to jump anywhere in the image.
-        complete: {on: click}
 
   - id: channels
     title: Channels
@@ -94,11 +89,6 @@ stages:
         prefer: right
         text: Drag the handles to set brightness and contrast. This changes the display only, never your data.
         complete: {event: BRUSH_MOVE}
-      - id: keys
-        target: {anchor: channels.step}
-        prefer: right
-        text: Press **J** and **K** to step through channels one at a time. **Esc** restores the view.
-        complete: {event: "plexora:channel-stepped"}
       - id: add-channel
         target: {anchor: channels.add}
         prefer: right
@@ -125,32 +115,23 @@ stages:
         prefer: right
         text: Add a segmentation mask and cell table here to use gating, QC and cell analysis.
 
-  - id: keep
-    title: Keep what you find
-    steps:
-      - id: bookmark
-        when: {plugin: figure_builder}
-        target: {anchor: bookmarks.button}
-        writes: true
-        text: Press **M** to bookmark this view.
-        complete: {event: "plexora:bookmarks-changed"}
-
   - id: around
     title: Find your way around
     steps:
       - id: samples
         target: {guide: nav.samples}
         reveal: ["menu:file"]
-        text: All your projects are under **Samples** ({mod}O).
+        prefer: right
+        text: Click **Samples** to see your projects.
+        complete: {on: click}
+      - id: project
+        host: samples
+        target: {anchor: samples.project}
+        prefer: right
+        text: Everything you do is saved automatically. Click your project to open it again.
+        complete: {on: click}
       - id: tools
         target: {anchor: nav.tools}
         reveal: ["menu:tools"]
         prefer: right
         text: Analysis tools live in the **Tools** menu. Each one offers a short tutorial the first time it opens.
-      - id: saved
-        target: {anchor: status.chip}
-        text: Your work is saved as you go. There is no Save button.
-      - id: more
-        target: {guide: help.tutorials}
-        reveal: ["menu:help"]
-        text: Find every tutorial under **Help > Guided Tutorials**.

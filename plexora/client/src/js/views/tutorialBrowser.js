@@ -233,6 +233,8 @@
         state.count.textContent = query ? `${shown} found` : "";
     }
 
+    const SUB = "Short walkthroughs that point at the real controls and wait while you use them.";
+
     function build() {
         const d = el("dialog", "plx-dialog plx-tutorials");
         d.setAttribute("aria-labelledby", "plx_tutorials_title");
@@ -240,8 +242,8 @@
         const titles = el("div", "plx-tutorials-titles");
         const title = el("h2", "plx-dialog-title", "Guided Tutorials");
         title.id = "plx_tutorials_title";
-        titles.append(title, el("p", "plx-tutorials-sub",
-            "Short walkthroughs that point at the real controls and wait while you use them."));
+        const sub = el("p", "plx-tutorials-sub", SUB);
+        titles.append(title, sub);
         const x = button("plx-tutorials-close", "", close);
         x.setAttribute("aria-label", "Close");
         x.appendChild(icon("xmark"));
@@ -275,7 +277,7 @@
         // A click on the backdrop closes it, as every Plexora dialog does.
         d.addEventListener("click", (event) => { if (event.target === d) close(); });
         doc().body.appendChild(d);
-        return { d, search, list, count, toggle };
+        return { d, search, list, count, toggle, sub };
     }
 
     async function open(opts = {}) {
@@ -287,9 +289,12 @@
         }
         state = { ...state, api, open: true };
         state.search.value = opts.query || "";
+        // Opened at the end of a tutorial: it says so, and what to learn next is the list.
+        state.sub.textContent = opts.finished ? `You finished ${opts.finished}. Pick what to learn next.` : SUB;
+        state.sub.classList.toggle("is-done", Boolean(opts.finished));
         state.list.replaceChildren(el("div", "plx-tutorials-loading", "Loading tutorials…"));
         if (!dialog.open) dialog.showModal();
-        state.search.focus();
+        if (!opts.finished) state.search.focus();
         try {
             state.data = await api.catalog({ fresh: true });
             state.toggle.checked = state.data.auto !== false;
