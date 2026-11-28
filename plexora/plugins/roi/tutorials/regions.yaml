@@ -5,7 +5,7 @@ id: roi.regions
 title: Draw regions of interest
 summary: Draw regions in categories, manage them in the list, and use them in analysis.
 level: feature
-version: 2
+version: 3
 minutes: 5
 icon: draw-polygon
 order: 30
@@ -21,6 +21,12 @@ questions:
   - Which cells are in my region?
 related: [cell_explorer.explore]
 docs: [{label: Regions of interest, path: plugins/roi}]
+about:
+  picture: regions
+  purpose: "Regions of interest mark areas of the tissue, such as tumour, stroma or a lymphoid aggregate, so you can count, compare and analyse the cells inside each."
+  notes:
+    - "Name the categories before you draw, and draw each one by the same rule on every sample."
+    - "Regions are saved with the project and can be exported."
 stages:
   - id: categories
     title: Categories

@@ -4,7 +4,7 @@ id: gating.thresholding
 title: Gate a marker
 summary: Set a marker's threshold on its distribution and check the call on the tissue.
 level: feature
-version: 2
+version: 3
 minutes: 5
 icon: sliders
 order: 20
@@ -20,6 +20,13 @@ questions:
   - How do I use Thresholding?
 related: [gating.classifier, qc.quality-control]
 docs: [{label: Thresholding, path: plugins/thresholding}]
+about:
+  picture: threshold
+  purpose: "Gating decides, for each marker, which cells express it. A threshold separates real staining (foreground) from background, so every cell can be called positive or negative for single-cell analysis."
+  notes:
+    - "Set the gate at the lowest intensity that still marks a truly positive cell, and check it on the tissue."
+    - "Often no single value separates the two cleanly. Use your judgement and lean towards fewer false positives."
+    - "Gate the same way on every image, so later comparisons between samples stay consistent."
 stages:
   - id: marker
     title: Pick a marker

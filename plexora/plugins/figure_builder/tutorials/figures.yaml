@@ -7,7 +7,7 @@ id: figure_builder.figures
 title: Build a figure
 summary: Capture views, arrange them on a page, label them and export at print resolution.
 level: feature
-version: 2
+version: 3
 minutes: 5
 icon: images
 order: 50
@@ -24,6 +24,12 @@ questions:
   - How do I arrange panels in a grid?
 related: [core.layers-display, video_studio.videos]
 docs: [{label: Figure Builder, path: plugins/figure-builder}]
+about:
+  picture: figure
+  purpose: "Figure Builder turns views of the image into figures: capture fields at full resolution, arrange them on a page, add channel labels and scale bars, and export for print."
+  notes:
+    - "A capture keeps the image's own pixels and channel settings; it is not a screenshot."
+    - "Keep the same display settings across panels that will be compared."
 stages:
   - id: capture
     title: Capture views

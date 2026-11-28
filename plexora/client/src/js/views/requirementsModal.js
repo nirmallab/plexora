@@ -526,12 +526,15 @@ window.PlexoraRequirements = (function () {
         let state = { roles: {} };
         let controls = render(dialog, needs, state, datasource);
         dialog.showModal();
+        // A first-time user is walked through this form (services/tutorials.js, core.tool-setup).
+        window.dispatchEvent(new CustomEvent("plexora:requirements-shown", { detail: { tool: needs.tool || null, datasource } }));
 
         const asker = { datasource, dialog, promise: null, close: null };
         asker.promise = new Promise((resolve) => {
             function close(result) {
                 dialog.close();
                 dialog.remove();
+                window.dispatchEvent(new CustomEvent("plexora:requirements-closed", { detail: { saved: Boolean(result) } }));
                 if (openDialog === dialog) openDialog = null;
                 if (openAsk === asker) openAsk = null;
                 resolve(result);

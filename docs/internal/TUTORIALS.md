@@ -46,6 +46,12 @@ requires: {data: {table: true}}          # listed but not startable when false; 
 questions: ["How do I gate a marker?"]   # how users ask for it (search, Plexora AI)
 related: [qc.quality-control]            # offered on the end card, never started by themselves
 docs: [{label: Thresholding, path: tools/thresholding}]   # path under plexoraapp.com/docs/, or url
+about:                                   # a tool's tutorial opens with this card (views/tutorialAbout.js),
+  picture: threshold                     # threshold|classifier|qc|regions|explorer|figure|video|transcripts|bins
+  purpose: "What the tool is for, in one or two sentences."   # <= 320 characters
+  notes: ["A note on using it well."]   # at most 4, each <= 200 characters
+listed: false                            # optional: never in the browser or search (a helper started by code)
+end: quiet                               # optional: finishing opens nothing (default `list`: the tutorials list)
 stages:
   - id: read
     title: Read the distribution
@@ -92,7 +98,7 @@ happening. Skip moves on; with `skip:` it also runs that fallback (`sample` open
 tour carries on in its viewer). A plugin registers its own with `PlexoraTutorials.reveal("<p>.<name>", fn)`.
 
 Core events a step can wait for: `plexora:viewport-moved`, `plexora:channel-selected`,
-`plexora:channel-stepped`, `plexora:channel-toggled {on}`, `plexora:channel-added`, `plexora:channel-marker-changed {index, name}`, `plexora:tool-shown {name}`, `plexora:tool-hidden {name}`,
+`plexora:channel-stepped`, `plexora:channel-toggled {on}`, `plexora:channel-added`, `plexora:channel-marker-changed {index, name}`, `plexora:requirements-shown {tool, datasource}`, `plexora:requirements-closed {saved}`, `plexora:tool-shown {name}`, `plexora:tool-hidden {name}`,
 `plexora:cell-mode-changed`, `plexora:bookmarks-changed`, `plexora:layer-ready`, `BRUSH_MOVE`,
 `COLOR_TRANSFER_CHANGE`, `CHANNELS_CHANGE`, `CURVE_CHANGE`; plus any `plexora:*` a plugin dispatches.
 
@@ -164,3 +170,12 @@ teaching, the card says what to do.
   (with an app for plugin tutorials: `tests/test_tutorials.py` builds one).
 - `tests/test_tutorials.py` checks every target, fact, event, reveal and docs path exists.
 - Walk the tutorial in the running app before calling it done.
+
+## About cards and the first questions
+
+A tool's tutorial with `about:` opens with a centred card (what the tool is for, a picture, a few notes):
+as the first-open offer (Show me how / Not now / Don't show again) and before a start from the browser,
+the tool menu or an entry button -- not on a resume. `core.tool-setup` (unlisted, `end: quiet`) walks a
+first-time user through the "Before this tool can open" form the first time it appears
+(`plexora:requirements-shown`), ends with it when the form is closed, and hands on to the tool and its own
+tutorial.

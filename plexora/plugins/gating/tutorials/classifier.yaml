@@ -4,7 +4,7 @@ id: gating.classifier
 title: Call a marker from examples
 summary: Call a marker from labelled example cells when it has no clean threshold.
 level: feature
-version: 2
+version: 3
 minutes: 5
 icon: wand-magic-sparkles
 order: 21
@@ -18,6 +18,12 @@ questions:
   - What are the amber cells?
 related: [gating.thresholding]
 docs: [{label: Thresholding, path: plugins/thresholding}]
+about:
+  picture: classifier
+  purpose: "Some markers have no clean threshold: dim staining, high background, or positive cells that overlap the negatives. Here you label example cells as positive or negative, and a classifier calls the rest."
+  notes:
+    - "Pick clear examples of both kinds, spread across the image."
+    - "Check the calls on the tissue, as you would a gate. Your thresholds are kept."
 stages:
   - id: switch
     title: Switch the card

@@ -41,6 +41,8 @@
     //: The provider's ref: tutorials are per user, not per project, so one ref everywhere.
     const REF = "app";
     const FIRST_RUN = "core.getting-started";
+    //: The walk through a tool's first questions (requirementsModal.js), started when that form first shows.
+    const TOOL_SETUP = "core.tool-setup";
     const OFFER_DELAY_MS = 1200;
     const FACT_POLL_MS = 1000;
     const SNAPSHOT_KEY = "plexora:tutorial-view";
@@ -599,6 +601,8 @@
         "channels.name": "#channel_slot_list .channel-slot.is-selected .marker-combobox",
         "channels.color": "#channel_slot_list .channel-slot.is-selected .color-swatch-mount",
         "channels.green": '.color-swatch-popover.is-open .color-swatch-option[title="Green"]',
+        "requirements.form": "dialog.requirements-modal[open] .requirements-body",
+        "requirements.continue": 'dialog.requirements-modal[open] [data-action="save"]',
         "channels.auto": "#channel_slot_list .channel-slot.is-selected .channel-slot-auto",
         "channels.contrast": "#viewer_sidebar .channel-contrast",
         "channels.slider": "#viewer_sidebar .channel-contrast .channel-contrast-range",
@@ -873,10 +877,56 @@
 
     // -- starting ------------------------------------------------------------------
 
+    // -- a tool tutorial's about card ------------------------------------------------------
+
+    let aboutLoading = null;
+
+    function loadAbout() {
+        if (global.PlexoraTutorialAbout) return Promise.resolve(global.PlexoraTutorialAbout);
+        if (aboutLoading) return aboutLoading;
+        const own = Array.from(doc().scripts).find((s) => /services\/tutorials\.js/.test(s.src));
+        const src = own ? own.src.replace("services/tutorials.js", "views/tutorialAbout.js")
+            : url("client/src/js/views/tutorialAbout.js");
+        aboutLoading = new Promise((resolve, reject) => {
+            const script = doc().createElement("script");
+            script.src = src;
+            script.onload = () => resolve(global.PlexoraTutorialAbout);
+            script.onerror = () => { aboutLoading = null; reject(new Error("the about card did not load")); };
+            doc().head.appendChild(script);
+        });
+        return aboutLoading;
+    }
+
+    /** The tutorial's about card, when it has one: "start", "later", "never", or null (no card). */
+    async function askAbout(id, offerIt) {
+        let resolved = null;
+        try {
+            resolved = (await request("GET", withDs(`tutorials/${encodeURIComponent(id)}`))).guide;
+        } catch (error) {
+            return null;
+        }
+        if (!resolved || !resolved.about) return null;
+        try {
+            const about = await loadAbout();
+            return await about.show({ title: resolved.title, about: resolved.about, offer: offerIt });
+        } catch (error) {
+            console.error("tutorials: the about card", error);
+            return null;
+        }
+    }
+
     async function start(id, opts = {}) {
         if (!guide) return false;
         closeEnd();
         closeDiscover();
+        // A tool's tutorial opens with what the tool is for -- the first time, not on a resume.
+        if (!opts.at && !opts.skipAbout) {
+            const item = await catalogItem(id);
+            if (!item || item.status !== "active") {
+                const answer = await askAbout(id, false);
+                if (answer && answer !== "start") return false;
+            }
+        }
         rememberView();
         const ok = await guide.start(PROVIDER, REF, id, opts.at ? { at: opts.at } : {});
         if (ok) {
@@ -894,6 +944,27 @@
             if (!item || !item.available || item.never || item.offered || item.status) return false;
         } catch (error) {
             return false;
+        }
+        if (guide.session() || dialogOpen()) return false;
+        // A tutorial with an about card offers itself with that card: what the tool is for, then
+        // Show me how, Not now or Don't show again.
+        const markOffered = () => {
+            request("PUT", "tutorials", { ops: [{ op: "offered", guide: id }] }).catch(() => {});
+            const local = fv();
+            local.offered = [...(local.offered || []), id];
+            try { global.sessionStorage.setItem(OFFERED_KEY, "1"); } catch (error) { /* none */ }
+        };
+        const answer = await askAbout(id, true);
+        if (answer) {
+            markOffered();
+            if (answer === "start") return start(id, { skipAbout: true });
+            if (answer === "never") {
+                request("PUT", "tutorials", { ops: [{ op: "never", guide: id }] }).catch(() => {});
+                const local = fv();
+                local.never = [...(local.never || []), id];
+            }
+            catalogCache = null;
+            return true;
         }
         if (guide.session() || dialogOpen()) return false;
         const ok = await guide.offer(PROVIDER, REF, id);
@@ -1284,6 +1355,25 @@
         return toolPickedAt && Date.now() - toolPickedAt < TOOL_PICK_MS;
     }
 
+    // -- a tool's first questions ---------------------------------------------------------
+
+    /** The first time a tool asks about the data (which columns are markers, the cell id, ...), a short
+     *  walk through that form: once, with automatic offers on, and never over another tutorial. */
+    function onRequirementsShown() {
+        const t = fv();
+        if (!guide || t.auto === false || guide.session()) return;
+        if ((t.started || []).includes(TOOL_SETUP) || (t.never || []).includes(TOOL_SETUP)) return;
+        t.started = [...(t.started || []), TOOL_SETUP];
+        global.setTimeout(() => start(TOOL_SETUP, { skipAbout: true }), 250);
+    }
+
+    /** The form closed without an answer: the walk through it ends too. */
+    function onRequirementsClosed(event) {
+        const s = guide && guide.session();
+        if (!s || s.guide !== TOOL_SETUP || s.provider !== PROVIDER) return;
+        if (!(event && event.detail && event.detail.saved)) guide.exit();
+    }
+
     function onToolShown(event) {
         const name = event && event.detail && event.detail.name;
         if (!name) return;
@@ -1412,8 +1502,10 @@
             catalogCache = null;
             const local = fv();
             local.active = null;
-            if (detail.finished && toolJustPicked()) {
-                // Ended by picking a tool: that tool opens with its own tutorial, nothing over it.
+            const quietEnd = current && current.guide && current.guide.id === detail.guide && current.guide.end === "quiet";
+            if (detail.finished && (toolJustPicked() || quietEnd)) {
+                // Ended by picking a tool, or a helper that hands on (the tool's questions): nothing over
+                // what comes next.
             } else if (detail.finished) {
                 // The viewer left to explore, and what to learn next in the middle of it.
                 settleViewer();
@@ -1438,6 +1530,8 @@
         }
         global.addEventListener("plexora:tool-shown", onToolShown);
         doc().addEventListener("click", onToolsMenuPick, true);
+        global.addEventListener("plexora:requirements-shown", onRequirementsShown);
+        global.addEventListener("plexora:requirements-closed", onRequirementsClosed);
         global.addEventListener("plexora:bundle-picked", onBundlePicked);
         // The router swaps the viewer and the home page without a load: a tutorial on one of them
         // finds its page again.

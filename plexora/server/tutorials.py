@@ -57,7 +57,7 @@ PAGE_SLOTS = ("mod", "alt", "shift")
 #: own `<plugin>.` names, nothing of another plugin's.
 CORE_NAMESPACES = frozenset({"viewer", "channels", "cells", "layers", "nav", "home", "samples", "settings",
                              "help", "sidebar", "bookmarks", "dataset", "depth", "time", "status", "tutorials",
-                             "import", "export", "remote", "ai", "explorer"})
+                             "import", "export", "remote", "ai", "explorer", "requirements"})
 #: What a step can open on its way in (services/tutorials.js REVEALS); a plugin may add `<plugin>.<name>`.
 CORE_REVEALS = frozenset({"tool", "sidebar", "layer", "menu", "histogram", "minimap", "bookmarks", "sample", "browse",
                           "swatch"})
@@ -66,7 +66,17 @@ CORE_SKIPS = frozenset({"sample"})
 COMPLETE_ON = ("click", "input", "open")
 
 TUTORIAL_KEYS = {"id", "title", "summary", "level", "version", "minutes", "icon", "tool", "page", "order",
-                 "listed_when", "requires", "questions", "related", "docs", "stages"}
+                 "listed_when", "requires", "questions", "related", "docs", "stages", "about", "listed", "end"}
+#: The card a tool's tutorial opens with (views/tutorialAbout.js): what the tool is for, in a sentence or
+#: two, a picture, and a few notes on using it well.
+ABOUT_KEYS = {"purpose", "notes", "picture"}
+#: The pictures views/tutorialAbout.js draws.
+PICTURES = ("threshold", "classifier", "qc", "regions", "explorer", "figure", "video", "transcripts", "bins")
+ABOUT_PURPOSE_MAX = 320
+ABOUT_NOTE_MAX = 200
+#: How a finished tutorial ends: the tutorials list (`list`, the default) or nothing (`quiet`, a helper
+#: that hands on to something else).
+ENDS = ("list", "quiet")
 STAGE_KEYS = {"id", "title", "summary", "when", "steps", "include", "optional"}
 STEP_KEYS = {"id", "title", "host", "target", "reveal", "text", "variants", "complete", "advance", "prefer",
              "writes", "docs", "when", "questions", "skip"}
@@ -366,6 +376,21 @@ def _check(raw, name, owner):
     c.strings(raw.get("questions"), "questions")
     c.strings(raw.get("related"), "related")
     c.docs(raw.get("docs"), "docs", paths=True)
+    if "listed" in raw and not isinstance(raw["listed"], bool):
+        c.err("listed is true or false")
+    if raw.get("end", "list") not in ENDS:
+        c.err(f"end must be one of {', '.join(ENDS)}")
+    about = raw.get("about")
+    if about is not None and c.keys(about, ABOUT_KEYS, ("purpose",), "about"):
+        purpose = about.get("purpose")
+        if not isinstance(purpose, str) or not purpose.strip() or len(purpose) > ABOUT_PURPOSE_MAX:
+            c.err(f"about.purpose is one or two sentences, at most {ABOUT_PURPOSE_MAX} characters")
+        notes = about.get("notes", [])
+        if not isinstance(notes, list) or len(notes) > 4 or not all(
+                isinstance(n, str) and n.strip() and len(n) <= ABOUT_NOTE_MAX for n in notes):
+            c.err(f"about.notes is a list of at most 4 notes, each at most {ABOUT_NOTE_MAX} characters")
+        if "picture" in about and about["picture"] not in PICTURES:
+            c.err(f"about.picture must be one of {', '.join(PICTURES)}")
     stages = raw.get("stages")
     includes = []
     if not isinstance(stages, list) or not stages:
@@ -771,7 +796,12 @@ def resolve(tid, ctx, cat=None) -> dict:
                 "version": raw["version"], "docs": _docs(raw.get("docs")), "labels": dict(LABELS),
                 "level": raw["level"], "owner": cat.owner.get(tid, "core"),
                 "related": [r for r in raw.get("related") or [] if r in cat.tutorials],
-                "stages": stages}
+                "end": raw.get("end", "list"), "stages": stages}
+    about = raw.get("about")
+    if about:
+        resolved["about"] = {"purpose": _fill(about["purpose"], table),
+                             "notes": [_fill(n, table) for n in about.get("notes") or []],
+                             "picture": about.get("picture") or ""}
     resolved["plan"] = hashlib.sha1(json.dumps(resolved, sort_keys=True, default=str).encode()).hexdigest()[:12]
     return resolved
 
@@ -795,7 +825,7 @@ def static_state(resolved, ctx) -> dict:
 
 def _summary_entry(tid, raw, cat, ctx, progress, table):
     entry = progress["guides"].get(tid)
-    listed = "listed_when" not in raw or _truth(raw["listed_when"], ctx)
+    listed = raw.get("listed", True) and ("listed_when" not in raw or _truth(raw["listed_when"], ctx))
     if not listed:
         return None
     why = _reason(raw["requires"], ctx) if "requires" in raw else None
@@ -1057,7 +1087,7 @@ def find(text, ctx, limit=5) -> list:
     scored = []
     for tid in cat.order:
         raw = cat.tutorials[tid]
-        if "listed_when" in raw and not _truth(raw["listed_when"], ctx):
+        if not raw.get("listed", True) or ("listed_when" in raw and not _truth(raw["listed_when"], ctx)):
             continue
         hay = " ".join([raw["title"], raw["summary"], *(raw.get("questions") or [])])
         base = _overlap(words, hay)

@@ -8,7 +8,7 @@
     <link rel="apple-touch-icon" href="{{ data.base_url }}/client/src/img/apple-touch-icon.png">
     <!-- Styles -->
     <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/tokens.css?v=20261027_sidebar_radius">
-    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/main.css?v=20261128_lav9">
+    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/main.css?v=20261128_about">
     {# Here and not in a page block: the explorer opens from every page, and
        appRouter.adoptStyles turns page stylesheets off on navigation. #}
     <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/explorer.css?v=20261110_file_or_folder">
@@ -224,7 +224,7 @@
          modal both draw through it, so it is listed before either. -->
     <script src="{{ data.base_url }}/client/src/js/views/jobProgress.js?v=20261014_import_progressive" defer></script>
     <script src="{{ data.base_url }}/client/src/js/views/tableProgress.js?v=20261014_import_progressive" defer></script>
-    <script src="{{ data.base_url }}/client/src/js/views/requirementsModal.js?v=20261110_file_or_folder" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/requirementsModal.js?v=20261128_guide" defer></script>
     {# Core's own short-question dialog (ask / tell / choose / prompt). In
        base.html and not on the one page that uses it today, because a modal
        that only existed on one page would be one more thing every other page
@@ -292,7 +292,7 @@
        engine -- the provider, the hosts, offers and entry points. Inert on
        load apart from deciding whether to offer one, from flaskVariables;
        the browser (views/tutorialBrowser.js) is loaded on first use. #}
-    <script src="{{ data.base_url }}/client/src/js/services/tutorials.js?v=20261128_lav10" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/services/tutorials.js?v=20261128_about" defer></script>
     {# The Pro-feature modal and badge (PlexoraPro). After confirmDialog,
        which it opens. Inert until a locked feature is asked for: no banner,
        no timer, no request at load. #}

@@ -5,7 +5,7 @@ id: cell_explorer.explore
 title: Colour cells by a column
 summary: Colour cells on the tissue by a column of the cell table, and check the labels against the image.
 level: feature
-version: 2
+version: 3
 minutes: 4
 icon: table-cells
 order: 40
@@ -20,6 +20,12 @@ questions:
   - How do I select cells?
 related: [roi.regions]
 docs: [{label: Cell Explorer, path: plugins/cell-explorer}]
+about:
+  picture: explorer
+  purpose: "Cell Explorer colours every cell on the tissue by a column of the cell table, such as a cell type, a cluster or a marker's value, so you can see where populations sit."
+  notes:
+    - "A label is only as good as it looks on the image: check a few cells against their defining marker."
+    - "Numbers get a colour scale you can adjust; categories get a colour each."
 stages:
   - id: colour
     title: Colour the cells

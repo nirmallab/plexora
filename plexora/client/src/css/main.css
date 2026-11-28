@@ -19000,3 +19000,184 @@ html.plx-reduced-motion .plx-guide-card .plx-guide-dot {
 .plx-guide-drag-label::before {
     content: "\2190\00a0";
 }
+
+/* -- A tool tutorial's about card (views/tutorialAbout.js): centred, the guide's lavender, before the
+      first step. What the tool is for, a picture of it, and a few notes. */
+.plx-dialog.plx-tutorial-about {
+    --text-primary: var(--plx-tut-ink);
+    --text-secondary: var(--plx-tut-body);
+    --text-muted: var(--plx-tut-muted);
+    animation: plx-tut-about-in 320ms var(--plx-tut-ease);
+    background: var(--plx-tut-bg);
+    border: 1px solid var(--plx-tut-border);
+    border-radius: 20px;
+    box-shadow: 0 30px 70px -20px rgba(20, 16, 36, 0.6);
+    color: var(--plx-tut-body);
+    color-scheme: light;
+    font: 400 14px/1.55 Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    max-width: calc(100vw - 32px);
+    padding: 0;
+    width: 480px;
+}
+
+.plx-dialog.plx-tutorial-about::backdrop {
+    background: rgba(24, 20, 40, 0.45);
+}
+
+.plx-dialog.plx-tutorial-about.is-leaving {
+    animation: plx-tut-leave 180ms ease-in forwards;
+}
+
+@keyframes plx-tut-about-in {
+    from { opacity: 0; transform: translateY(10px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+}
+
+.plx-tutorial-about-head {
+    align-items: center;
+    display: flex;
+    justify-content: space-between;
+    padding: 18px 16px 0 24px;
+}
+
+.plx-tutorial-about-close {
+    align-items: center;
+    background: none;
+    border: 0;
+    border-radius: 8px;
+    color: var(--plx-tut-icon);
+    cursor: pointer;
+    display: inline-flex;
+    height: 28px;
+    justify-content: center;
+    width: 28px;
+}
+
+.plx-tutorial-about-close:hover {
+    background: rgba(98, 84, 140, 0.1);
+    color: var(--plx-tut-brand);
+}
+
+.plx-tutorial-about-body {
+    padding: 10px 24px 4px;
+}
+
+.plx-tutorial-about-title {
+    color: var(--plx-tut-ink);
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    line-height: 1.25;
+    margin: 0 0 14px;
+}
+
+.plx-tutorial-about-picture {
+    background: rgba(255, 255, 255, 0.5);
+    border: 1px solid var(--plx-tut-border);
+    border-radius: 14px;
+    margin: 0 0 14px;
+    padding: 10px 12px 6px;
+}
+
+.plx-tutorial-about-picture svg {
+    display: block;
+    height: auto;
+    width: 100%;
+}
+
+.plx-tutorial-about-purpose {
+    color: var(--plx-tut-ink);
+    font-size: 15px;
+    line-height: 1.55;
+    margin: 0 0 10px;
+}
+
+.plx-tutorial-about-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.plx-tutorial-about-notes li {
+    color: var(--plx-tut-body);
+    font-size: 13.5px;
+    line-height: 1.5;
+    padding-left: 18px;
+    position: relative;
+}
+
+.plx-tutorial-about-notes li::before {
+    background: var(--plx-tut-progress);
+    border-radius: 50%;
+    content: "";
+    height: 6px;
+    left: 3px;
+    position: absolute;
+    top: 0.6em;
+    width: 6px;
+}
+
+.plx-tutorial-about-foot {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    padding: 16px 24px 20px;
+}
+
+.plx-tutorial-about-spacer {
+    flex: 1 1 auto;
+}
+
+.plx-tutorial-about-btn {
+    background: transparent;
+    border: 1px solid var(--plx-tut-border);
+    border-radius: 10px;
+    color: var(--plx-tut-body);
+    cursor: pointer;
+    font: 500 13.5px/1 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    height: 36px;
+    padding: 0 16px;
+    transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.plx-tutorial-about-btn:hover {
+    background: rgba(98, 84, 140, 0.08);
+}
+
+.plx-tutorial-about-btn.is-primary {
+    background: var(--plx-tut-primary);
+    border-color: transparent;
+    color: var(--plx-tut-on-primary);
+    font-weight: 600;
+}
+
+.plx-tutorial-about-btn.is-primary:hover {
+    background: var(--plx-tut-primary-hover);
+}
+
+.plx-tutorial-about-btn.is-quiet {
+    border-color: transparent;
+    color: var(--plx-tut-muted);
+    padding: 0 6px;
+}
+
+.plx-tutorial-about-btn:focus-visible,
+.plx-tutorial-about-close:focus-visible {
+    box-shadow: 0 0 0 3px rgba(129, 112, 178, 0.38);
+    outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .plx-dialog.plx-tutorial-about,
+    .plx-dialog.plx-tutorial-about.is-leaving {
+        animation: none;
+    }
+}
+
+html.plx-reduced-motion .plx-dialog.plx-tutorial-about,
+html.plx-reduced-motion .plx-dialog.plx-tutorial-about.is-leaving {
+    animation: none;
+}
