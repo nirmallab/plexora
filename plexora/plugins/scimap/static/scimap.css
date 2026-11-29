@@ -9308,3 +9308,69 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 .sm-wf-optional {
     color: var(--text-muted);
 }
+
+/* -- WP06: pinned inputs, the comparison to confirm, the data scope note ---- */
+
+.sm-field-error {
+    flex-basis: 100%;
+}
+
+.sm-pin-note {
+    border: 1px solid var(--sm-field-edge);
+    border-radius: 999px;
+    font-size: 11px;
+    padding: 0 7px;
+}
+
+.sm-form-help.is-bad {
+    color: var(--sm-fail-ink);
+}
+
+.sm-seed-warn[hidden] {
+    display: none;
+}
+
+/* The seed input stays on the label's line; the note wraps under it. */
+.sm-form-control > .sm-form-control:has(> .sm-seed-warn) {
+    flex: 1;
+    min-width: 0;
+}
+
+.sm-seed-warn {
+    flex-basis: 100%;
+}
+
+.sm-confirm,
+.sm-scope-note {
+    align-items: center;
+    border: 1px solid var(--sm-warn-edge);
+    border-radius: 8px;
+    background: var(--sm-warn-fill);
+    color: var(--sm-warn-ink);
+    display: flex;
+    font-size: 13px;
+    gap: 10px;
+    margin: 0 0 12px;
+    padding: 8px 12px;
+}
+
+.sm-scope-note {
+    margin: 8px 16px 0;
+}
+
+.sm-confirm b {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-weight: 600;
+}
+
+.sm-scope-note .sm-dot {
+    background: var(--sm-warn-dot);
+    border-radius: 50%;
+    flex: none;
+    height: 7px;
+    width: 7px;
+}
+
+.sm-scope-note .sm-banner-text {
+    flex: 1;
+}

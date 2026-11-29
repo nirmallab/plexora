@@ -77,7 +77,10 @@ def _default_title(context):
 
 #: Settings a new step starts with that differ from the field's default. The
 #: default stays what steps made before kept, so their reruns do not change.
-NEW_STEP_PARAMS = {"quality": {"edge": True}}
+NEW_STEP_PARAMS = {"quality": {"edge": True},
+                   # D7: clustering reads log expression; with no log layer and
+                   # raw values the data card confirmed, it makes one first.
+                   "cluster": {"on_log": True}}
 
 
 def _new_cell(tool_id, params=None):
@@ -460,12 +463,39 @@ def _cell_view(cell, document, work, roles):
         out["chips"] = tools.chips(cell["tool"], cell["run"]["effective"], work,
                                    ran=(cell["run"].get("lineage") or None))
     # The choices of each label field, so the form can offer them.
-    out["choices"] = {f["name"]: tools.columns_for(f.get("role"), roles, work)
+    # Never the step's own output (PRINCIPLES-02: Neighborhoods offered itself).
+    mine = tools.own_outputs(cell)
+    out["choices"] = {f["name"]: [c for c in tools.columns_for(f.get("role"), roles, work) if c not in mine]
                       for f in tool.get("fields", []) if f["kind"] == "column"}
-    # The column a step reads when none is chosen: the latest one made.
+    # The column a step reads when none is chosen: what it ran on once it has
+    # run (pinned, no drift), else the latest one made.
     roles_of = {f["name"]: f.get("role") for f in tool.get("fields", [])}
-    out["choice_defaults"] = {name: tools.default_choice(roles_of.get(name), choices, roles, document)
+    ran = tools.ran_on(cell)
+    out["choice_defaults"] = {name: ran.get(name) or tools.default_choice(roles_of.get(name), choices, roles,
+                                                                         document, exclude=mine)
                               for name, choices in out["choices"].items()}
+    if cell["tool"] == "compare" and work.get("exists"):
+        prefill = compare_confirm(document, cell, work, roles)
+        if prefill:
+            out["confirm"] = prefill
+            out["choice_defaults"].update(by=prefill["by"], replicate=prefill["replicate"])
+    # A chosen or pinned column the data no longer holds: said on the field,
+    # and the step cannot run until another is chosen (QA-DATA-11).
+    if work.get("exists"):
+        invalid = []
+        for f in tool.get("fields", []):
+            if f["kind"] != "column" or f.get("display") or f.get("role") == "nuclear":
+                continue
+            value = (cell.get("params") or {}).get(f["name"]) or (ran.get(f["name"]) if cell.get("run") else None)
+            if value and value not in out["choices"].get(f["name"], []):
+                reason = (f"{value} is this step's own result." if value in mine
+                          else tools.gone(value, f.get("role")))
+                invalid.append({"field": f["name"], "value": value, "reason": reason})
+        if invalid:
+            out["invalid"] = invalid
+    note = scope_note(document, cell)
+    if note:
+        out["scope_note"] = note
     if cell["tool"] == "celltypes":
         from plexora.plugins.scimap.server import gates
 
@@ -592,6 +622,8 @@ def _apply(document, op):
         # Regions from the viewer labels the data itself: it starts on all cells.
         if tool_id not in ("prepare", "regions") and wanted and data_object(document, wanted) is not None:
             cell["data_id"] = wanted
+        if tool_id not in ("prepare", "regions", "subset"):
+            _follow_producer(document, cell, cell["params"])
         after = op.get("after")
         index = len(document["cells"])
         if after:
@@ -632,11 +664,21 @@ def _apply(document, op):
         document["cells"] = cells
     elif kind == "set_params":
         cell = _find(document, op["id"])
-        cell["params"] = {**cell.get("params", {}), **(op.get("params") or {})}
+        given = op.get("params") or {}
+        cell["params"] = {**cell.get("params", {}), **given}
         for key in op.get("clear") or []:
             cell["params"].pop(key, None)
+        # A value the person set is theirs, no longer the pinned default.
+        touched = set(given) | set(op.get("clear") or [])
+        if cell.get("pinned") and touched & set(cell["pinned"]):
+            cell["pinned"] = [f for f in cell["pinned"] if f not in touched]
+        _follow_producer(document, cell, given)
     elif kind == "reset_params":
-        _find(document, op["id"])["params"] = {}
+        cell = _find(document, op["id"])
+        # The new-step defaults, from one place (PRINCIPLES-25): Reset does
+        # not quietly switch off what a new step starts with.
+        cell["params"] = dict(NEW_STEP_PARAMS.get(cell["tool"], {}))
+        cell.pop("pinned", None)
     elif kind == "set_collapsed":
         cell = _find(document, op["id"]) if op.get("id") else None
         targets = [cell] if cell else document["cells"]
@@ -741,6 +783,91 @@ _readers = lineage.readers
 dependents = lineage.dependents
 
 
+def _follow_producer(document, cell, given):
+    """A step reads a column on the data its producer wrote it to
+    (BEGINNER-02): Name groups after a Clustering on "Passed quality" works on
+    "Passed quality", not on all cells where that column does not exist."""
+    if cell.get("tool") in ("prepare", "regions", "subset"):
+        return
+    names = {f["name"] for f in tools.TOOLS.get(cell["tool"], {}).get("fields") or ()
+             if f["kind"] == "column" and not f.get("display")}
+    mine = cell.get("data_id") or MAIN
+    for name in names & set(given or {}):
+        column = given.get(name)
+        if not column:
+            continue
+        here, _run = lineage.producer(document, column, mine)
+        if here is not None and (here.get("data_id") or MAIN) == mine:
+            return  # made on this step's own data
+        if here is None:
+            return  # not made by a step: a column of the data itself
+        theirs = here.get("data_id") or MAIN
+        if theirs in _ancestors(document, mine):
+            return  # a subset cut from the producer's data carries its columns
+        if data_object(document, theirs) is not None and theirs != mine:
+            if theirs == MAIN:
+                cell.pop("data_id", None)
+            else:
+                cell["data_id"] = theirs
+            return
+
+
+def compare_confirm(document, cell, work, roles=None) -> dict | None:
+    """What Compare groups will compare and count, pre-filled and confirmed
+    once before its first run (RC-5, PRINCIPLES-24): `{by, replicate, text}`.
+    None once confirmed, after a run, or with nothing to compare."""
+    params = cell.get("params") or {}
+    if params.get("confirmed") or tools.ran_on(cell):
+        return None
+    roles = roles if roles is not None else tools.column_roles(document, work)
+    prefill = tools.compare_prefill(document, work, roles)
+    by = params.get("by") or prefill["by"]
+    replicate = params.get("replicate") or prefill["replicate"]
+    if not by:
+        return None
+    return {"by": by, "replicate": replicate,
+            "text": f"Compare {by}, counting each {replicate} once. Confirm before the first run."}
+
+
+def _ancestors(document, data_id) -> set:
+    """The data objects `data_id` was cut from, nearest first."""
+    entries = {d["id"]: d for d in data_list(document)}
+    out, at = set(), entries.get(data_id)
+    while at and at.get("source") and at["source"] not in out:
+        out.add(at["source"])
+        at = entries.get(at["source"])
+    return out
+
+
+def scope_note(document, cell) -> dict | None:
+    """BEGINNER-03: a step working on wider data than the latest filter made
+    from it says so. `{text, data_id, subset}` or None."""
+    if cell.get("tool") in ("prepare", "regions", "subset", "gate"):
+        return None
+    mine = cell.get("data_id") or MAIN
+    cells = document.get("cells") or []
+    index = next((i for i, c in enumerate(cells) if c["id"] == cell["id"]), None)
+    if index is None:
+        return None
+    entries = {d["id"]: d for d in data_list(document)}
+    for i in range(index - 1, -1, -1):
+        other = cells[i]
+        if other.get("tool") != "subset" or (other.get("run") or {}).get("status") != "done":
+            continue
+        made = ((other["run"].get("effective") or {}).get("data") or {})
+        narrower = entries.get(made.get("id"))
+        source = made.get("source") or (narrower or {}).get("source") or MAIN
+        if narrower is None or source != mine or made.get("id") == mine:
+            continue
+        wide, narrow = (entries.get(mine) or {}).get("n_cells"), narrower.get("n_cells")
+        if not wide or narrow is None or wide <= narrow:
+            return None
+        return {"text": f"Includes {int(wide) - int(narrow):,} cells you left out in step {i + 1:02d}.",
+                "data_id": narrower["id"], "name": narrower.get("name"), "subset": other["id"],
+                "left_out": int(wide) - int(narrow)}
+    return None
+
+
 def _mark_dependents(document, label, reason):
     lineage.mark_readers(document, label, reason)
 
@@ -819,6 +946,7 @@ def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer", auto=F
                                            "started_at": now, "finished_at": now, "status": "failed",
                                            "error": exc.to_dict(), **stamp})
             raise
+        _pin(notebook_id, cell_id, tool_id, effective, stamp)
         return _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp)
 
     job = runner.Job("run", work_fn, notebook_id=notebook_id, cell_id=cell_id,
@@ -839,6 +967,24 @@ def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer", auto=F
     return {"job_id": job.id, "run_id": run_id}
 
 
+def _pin(notebook_id, cell_id, tool_id, effective, stamp):
+    """Store the columns this run resolved for the fields left empty, marked
+    default (proposal A5): the form shows them and a rerun reads them."""
+    found = {}
+
+    def change(doc):
+        c = _find(doc, cell_id)
+        made = tools.pins(tool_id, c.get("params"), effective)
+        if not made:
+            return
+        c["params"] = {**(c.get("params") or {}), **made}
+        c["pinned"] = sorted(set(c.get("pinned") or ()) | set(made))
+        found.update(made)
+    store.mutate(notebook_id, change)
+    if found:
+        stamp["params"] = {**stamp.get("params", {}), **found}
+
+
 def _effective_now(document, cell_id, tool_id, sample=None) -> dict:
     """The step's exact call, from the notebook as it is now, or a refusal."""
     cell = _find(document, cell_id)
@@ -846,7 +992,7 @@ def _effective_now(document, cell_id, tool_id, sample=None) -> dict:
     if tool_id == "prepare":
         folder = document.get("results_dir")
         params = cell.get("params") or {}
-        planned = working.plan(document["context"], folder, {"log": params.get("log")})
+        planned = working.plan(document["context"], folder, {"log": params.get("log"), "file": params.get("file")})
         if planned["problems"]:
             raise RunError("invalid_input", " ".join(planned["problems"]))
         return {"key": "io.readIntensityTable", "kwargs": {}, "label": None, "inputs": {},
@@ -855,6 +1001,7 @@ def _effective_now(document, cell_id, tool_id, sample=None) -> dict:
                             "strip": str(params.get("strip") or "").strip() or None,
                             # On unless switched off: DNA, AF and background are no markers.
                             "drop_dna": params.get("drop_dna") is not False,
+                            "file": params.get("file"),
                             "metadata": _sample_metadata(document)}}
     if not work.get("exists"):
         data_id = data_id_of(document, cell)
@@ -869,8 +1016,15 @@ def _effective_now(document, cell_id, tool_id, sample=None) -> dict:
     from plexora.plugins.scimap.server import validate
 
     validate.check_run(document, work, tool_id)
+    # A step that ran reads what it ran on, never the newest column
+    # (PRINCIPLES-02): a run made before inputs were pinned is held to its record.
+    params = {**tools.ran_on(cell), **(cell.get("params") or {})}
+    if tool_id == "compare" and not params.get("confirmed") and not tools.ran_on(cell):
+        prefill = compare_confirm(document, cell, work)
+        raise RunError("invalid_input", prefill["text"] if prefill else "Confirm what to compare first.",
+                       {"reason": "confirm", "confirm": prefill})
     try:
-        effective = tools.effective(tool_id, cell.get("params"), work, document, cell_id)
+        effective = tools.effective(tool_id, params, work, document, cell_id)
         # A step that reads region columns while the viewer's regions have
         # changed since they were written runs the Regions calls first: no
         # run, from the page or from an agent, reads old regions.

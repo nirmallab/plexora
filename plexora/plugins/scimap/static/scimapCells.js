@@ -416,9 +416,14 @@ window.ScimapCells = (function () {
             const input = h("input.sm-input.is-number", { type: "number", "aria-label": field.label,
                 value: String(value ?? ""), min: field.min ?? null, max: field.max ?? null, step: field.step ?? 1,
                 placeholder: field.placeholder || null, style: { width: field.kind === "seed" ? "80px" : "96px" } });
-            input.addEventListener("change", () => set(input.value === "" ? null : Number(input.value), true));
+            // D10: a UMAP with no seed says so, quietly, beside the field.
+            const warn = field.warn_empty ? h("span.sm-form-help.sm-seed-warn", { hidden: value !== null && value !== undefined && value !== "" }, field.warn_empty) : null;
+            input.addEventListener("change", () => {
+                if (warn) warn.hidden = input.value !== "";
+                set(input.value === "" ? null : Number(input.value), true);
+            });
             return h("div.sm-form-control", null, input,
-                field.unit ? h("span.sm-form-unit", null, unitText(field, ctx, Number(input.value))) : null);
+                field.unit ? h("span.sm-form-unit", null, unitText(field, ctx, Number(input.value))) : null, warn);
         }
         case "label": {
             // Filled with the name the run will use (unique among the data's
@@ -438,11 +443,24 @@ window.ScimapCells = (function () {
         }
         case "column": {
             const choices = (cell.choices && cell.choices[field.name]) || [];
-            if (!choices.length) return h("span.sm-form-help", null, "Nothing to choose yet");
+            // A chosen or pinned column the data no longer holds is shown as
+            // it is, never swapped for another (QA-DATA-11).
+            const bad = (cell.invalid || []).find((i) => i.field === field.name);
+            if (!choices.length && !bad) return h("span.sm-form-help", null, "Nothing to choose yet");
             const fallback = (cell.choice_defaults && cell.choice_defaults[field.name]) || choices[choices.length - 1];
-            const current = value && choices.includes(value) ? value : (field.optional ? "" : fallback);
-            const items = (field.optional ? [{ value: "", label: "Automatic" }] : []).concat(choices.map((c) => ({ value: c, label: c })));
-            return pickField(field.label, items, current, (v) => set(v || null, true));
+            const current = bad ? bad.value : value && choices.includes(value) ? value
+                : (field.optional ? ((cell.confirm && cell.confirm[field.name]) || "") : fallback);
+            const items = (field.optional ? [{ value: "", label: "Automatic" }] : [])
+                .concat(bad ? [{ value: bad.value, label: bad.value + " (gone)" }] : [])
+                .concat(choices.map((c) => ({ value: c, label: c })));
+            const pick = pickField(field.label, items, current, (v) => set(v || null, true));
+            const pinned = (cell.pinned || []).includes(field.name) && !bad;
+            if (!bad && !pinned) return pick;
+            // Beside the picker in the field's own row (an extra wrapper would
+            // drop the picker below the label's first line).
+            return [pick,
+                bad ? h("span.sm-form-help.is-bad.sm-field-error", { role: "alert" }, bad.reason)
+                    : h("span.sm-form-help.sm-pin-note", { "data-tooltip": "Chosen at the first run; later columns do not change it" }, "Default")];
         }
         case "layer": {
             const layers = (ctx.work && ctx.work.layers) || [];
@@ -525,6 +543,7 @@ window.ScimapCells = (function () {
             const common = tool.fields.filter((f) => !f.group && !["mapping", "groups", "rules"].includes(f.kind) && visible(f, values, tool.fields));
             const advanced = tool.fields.filter((f) => f.group === "advanced" && visible(f, values, tool.fields));
             const out = [];
+            if (cell.confirm) out.push(confirmStrip(cell, ctx));
             if (tool.fields.some((f) => f.kind === "rules")) out.push(rulesEditor(cell, ctx, values));
             if (common.length) {
                 out.push(h("div.sm-form", null, common.map((f) => [
@@ -556,7 +575,10 @@ window.ScimapCells = (function () {
         };
         refresh();
         const row = runRow(cell, ctx, Object.assign({ runLabel: cell.run ? "Run as v" + (cell.next_version || 2) : "Run" }, opts));
-        const blocked = (text) => {
+        const blocked = (said) => {
+            // Compare groups waits for its pre-filled choices to be confirmed (RC-5).
+            const text = said || (cell.confirm ? "Confirm the comparison first" : null)
+                || ((cell.invalid || []).length ? "Choose another column first" : null);
             const btn = row.querySelector(".sm-btn-primary");
             const hint = row.querySelector(".sm-hint");
             if (btn) btn.disabled = !!text;
@@ -567,7 +589,32 @@ window.ScimapCells = (function () {
         };
         const adv = window.ScimapAdvanced ? window.ScimapAdvanced.box(cell, ctx, blocked) : null;
         if (window.ScimapAdvanced) setTimeout(() => blocked(window.ScimapAdvanced.blockedText(cell, ctx)), 0);
+        else if (cell.confirm || (cell.invalid || []).length) blocked(null);
         return [wrap, adv, row];
+    }
+
+    /** Compare groups' pre-filled choices, confirmed once before the first
+     *  run: what is compared and what counts as one sample (PRINCIPLES-24). */
+    function confirmStrip(cell, ctx) {
+        const c = cell.confirm;
+        return h("div.sm-confirm", { role: "group", "aria-label": "Confirm the comparison" },
+            icon("compare", "xs"),
+            h("span.sm-confirm-text", null, "Compare ", h("b", null, c.by), ", counting each ",
+                h("b", null, c.replicate), " once."),
+            h("span.sm-spacer"),
+            button("Confirm", { class: "sm-btn-sm", onclick: () => ctx.op({ op: "set_params", id: cell.id,
+                params: { by: c.by, replicate: c.replicate, confirmed: true } }) }));
+    }
+
+    /** BEGINNER-03: a step on wider data than the latest filter says so, with
+     *  the way onto the filtered data. */
+    function scopeNote(cell, ctx) {
+        const note = cell.scope_note;
+        if (!note) return null;
+        return h("div.sm-scope-note", { role: "note" }, h("span.sm-dot"),
+            h("span.sm-banner-text", null, note.text),
+            button("Use " + (note.name || "the filtered data"), { class: "sm-btn-sm",
+                onclick: () => ctx.op({ op: "set_data", id: cell.id, data_id: note.data_id }) }));
     }
 
     function runRow(cell, ctx, opts) {
@@ -1232,6 +1279,8 @@ window.ScimapCells = (function () {
         }
         if (!open) return section;
         if (local.history && cell.versions && cell.tool !== "prepare") section.append(...window.ScimapHistory.panel(cell, ctx));
+        const scope = scopeNote(cell, ctx);
+        if (scope) section.append(scope);
 
         if (cell.state === "running") {
             section.append(progress(cell, ctx));

@@ -48,6 +48,14 @@ READS_LOG = frozenset({"cluster", "umap", "markers", "expression", "svg", "pca"}
 READS_GRAPH = frozenset({"cluster", "umap"})
 #: The steps whose defaults are SCIMAP Pro's standard workflow for the data (`sm.ai.recipe`).
 COUNTS_TOOLS = frozenset({"normalize", "pca", "svg"})
+#: D10: what a UMAP step with no seed says under its Seed field.
+UMAP_NO_SEED = "No seed: the layout will differ each run. Add a seed for a reproducible layout."
+#: What a step makes when its label is an obs column it wrote.
+COLUMN_PRODUCTS = frozenset({"labels", "clusters", "neighborhoods", "same", "flags", "regions"})
+#: The column fields a step reads, as its run records them: `{field: (where, key)}`.
+#: Resolved at the first run and pinned into the step's settings (proposal A5).
+PINNED_FIELDS = {"source": ("inputs", "source"), "by": ("inputs", "by"), "roi": ("inputs", "roi"),
+                 "replicate": ("kwargs", "replicateBy")}
 
 
 def _rna(work) -> bool:
@@ -119,7 +127,8 @@ TOOLS = {
             _f("neighbors", "Neighbors", "number", 15, min=2, max=200, step=1),
             _f("min_dist", "Minimum distance", "slider", 0.1, min=0.0, max=1.0, step=0.05),
             _f("label", "Result name", "label", None),
-            _f("seed", "Seed", "seed", None, optional=True, placeholder="None"),
+            # D10: seedless by default (it is the slowest step), said on the step.
+            _f("seed", "Seed", "seed", None, optional=True, placeholder="None", warn_empty=UMAP_NO_SEED),
             _f("color", "Color by", "column", None, role="labels", display=True, optional=True),
             _f("fit", "Fit on", "segmented", "auto", group="advanced",
                choices=[["auto", "A sample of large tables"], ["all", "Every cell"]]),
@@ -306,7 +315,8 @@ TOOLS = {
 #: Which tool's result a "Requires …" reason names.
 ROLE_WORDS = {"clusters": "clusters", "neighborhoods": "neighborhoods", "labels": "cell labels",
               "regions": "regions (Regions from the viewer)",
-              "clusters_first": "clusters or neighborhoods", "samples": "a sample column with two groups or more"}
+              "clusters_first": "clusters or neighborhoods", "samples": "a sample column with two groups or more",
+              "replicates": "another sample column"}
 
 #: Strictness, as `filterSpatialOutliers`' `nDeviations`.
 STRICTNESS = {"lenient": 7.0, "standard": 5.0, "strict": 3.0}
@@ -728,6 +738,25 @@ def matrix_for(work, chosen=None, *, takes_log=True) -> tuple[dict, list]:
     return logged_matrix(work, chosen)
 
 
+def raw_confirmed(document, work) -> bool:
+    """D7: the data card was confirmed, and it says the raw layer (or X, with
+    no raw layer) holds raw values, not logged ones."""
+    from plexora.plugins.scimap.server import datacard
+
+    said = (document or {}).get("data_card") or {}
+    kinds = said.get("kinds")
+    if not said.get("signature") or not isinstance(kinds, dict):
+        return False
+    now = datacard.matrix_kinds(work or {})
+    if {k: v for k, v in now.items() if v} != {k: v for k, v in kinds.items() if v}:
+        return False  # the card changed since it was confirmed
+    has_raw = (work or {}).get("raw", True)
+    read = kinds.get("raw") if has_raw else kinds.get("X")
+    if read is None and has_raw and kinds.get("X") == "log":
+        read = "intensity"  # Prepare logged X and kept the originals in raw
+    return read in ("intensity", "counts")
+
+
 def _graph_neighbors(document):
     """The neighbour count of the shared graph (`obsp['connectivities']`) the
     PCA & neighbours step built, or None when no step built one."""
@@ -790,9 +819,18 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             taken.discard(own)
     source = p.get("source")
     field = next((f for f in tool["fields"] if f["name"] == "source"), None)
-    if field is not None and (not source or source not in roles):
+    mine = own_outputs(next((c for c in document.get("cells") or [] if c["id"] == cell_id), None))
+    if field is not None and source:
+        # A chosen (or pinned) column is used or refused, never swapped for
+        # another one (QA-DATA-11), and never the step's own output (PRINCIPLES-02).
+        if source in mine:
+            raise ValueError(f"{tool['name']} cannot read {source}, its own result. Choose other "
+                             f"{ROLE_WORDS.get(field.get('role'), 'labels')}.")
+        if source not in roles:
+            raise ValueError(gone(source, field.get("role")))
+    elif field is not None:
         choices = columns_for(field.get("role"), roles, work)
-        source = default_choice(field.get("role"), choices, roles, document)
+        source = default_choice(field.get("role"), choices, roles, document, exclude=mine)
         if source is None:
             raise ValueError(f"{tool['name']} needs {ROLE_WORDS.get(field.get('role'), 'labels')} first.")
     label = str(p.get("label") or "").strip() or (
@@ -819,6 +857,15 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                   "imageId": image, "useGraph": True,
                   "fitSample": "auto" if p.get("fit", "auto") == "auto" else None,
                   **expression_layer(work, p.get("layer"))}
+        if p.get("on_log") and not p.get("layer") and not _rna(work) and kwargs.get("layer") != LOG_LAYER \
+                and raw_confirmed(document, work):
+            # D7: clustering reads log expression from a layer of its own. The
+            # data card confirmed the raw values; SCIMAP Pro logs them into
+            # the `log` layer first (`pp.transform`), and the step reads it.
+            matrix, made = logged_matrix(work)
+            if made:
+                before += made
+                kwargs.update(layer=matrix["layer"], log=False)
         if p["method"] == "leiden":
             kwargs["leidenResolution"] = float(p.get("resolution", 1.0))
         else:
@@ -903,11 +950,19 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         gates_revision = _gates.revision(document)
     elif tool_id == "compare":
         samples = columns_for("samples", roles, work)
-        by = p.get("by") if p.get("by") in samples else (samples[0] if samples else None)
+        by = p.get("by")
+        if by and by not in samples:
+            raise ValueError(gone(by, "samples"))
+        # Not the first column in table order (a patient id): the proposal,
+        # confirmed once before the first run (PRINCIPLES-24).
+        prefill = None if by and p.get("replicate") else compare_prefill(document, work, roles)
+        by = by or prefill["by"]
         if by is None:
             raise ValueError("Compare groups needs a sample column with two groups or more, "
                              "such as condition; add it in Prepare data.")
-        replicate = p.get("replicate") if p.get("replicate") in columns_for("replicates", roles, work) else image
+        replicate = _replicate(p, roles, work, (prefill or {}).get("replicate") or image)
+        if replicate == by:
+            raise ValueError("Count each sample by another column than the groups compared.")
         kwargs = {"groupBy": by, "what": "proportion", "values": source, "replicateBy": replicate,
                   "label": label}
         reference = str(p.get("reference") or "").strip()
@@ -926,7 +981,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         quality = checks
     elif tool_id in ("region_enrichment", "region_expression"):
         found = columns_for("regions", roles, work)
-        roi = p.get("roi") if p.get("roi") in found else (_latest(found, document) if found else None)
+        if p.get("roi") and p["roi"] not in found:
+            raise ValueError(gone(p["roi"], "regions"))
+        roi = p.get("roi") or (_latest(found, document) if found else None)
         if roi is None:
             raise ValueError(f"{tool['name']} needs regions first: run Regions from the viewer.")
         inputs["roi"] = roi
@@ -941,7 +998,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                 raise ValueError("Name the region to test and the region to compare it with.")
             if target == reference:
                 raise ValueError("Compare a region with a different one.")
-            replicate = p.get("replicate") if p.get("replicate") in columns_for("replicates", roles, work) else image
+            replicate = _replicate(p, roles, work, image)
             matrix, made = matrix_for(work, takes_log=False)
             before += made
             kwargs = {"roiColumn": roi, "target": target, "reference": reference,
@@ -1111,14 +1168,20 @@ def _named(key, *names):
     return next((n for n in names if n in known), names[-1])
 
 
-def default_choice(role, choices, roles, document):
+def default_choice(role, choices, roles, document, exclude=()):
     """The column a field reads when none is chosen: the latest made, and for
-    Find markers and Name groups the latest clusters before any neighborhoods."""
+    Find markers and Name groups the latest clusters before any neighborhoods.
+
+    Cell labels default to the cell labels and clusters, never to
+    neighborhoods or regions while those exist (BIOLOGIST-18); both stay
+    selectable. `exclude` is the step's own output, never its input
+    (PRINCIPLES-02)."""
+    choices = [c for c in choices or () if c not in set(exclude or ())]
     if not choices:
         return None
     if role == "labels":
-        plain = [c for c in choices if roles.get(c) != "regions"]
-        choices = plain or choices
+        plain = [c for c in choices if roles.get(c) not in ("regions", "neighborhoods")]
+        choices = plain or [c for c in choices if roles.get(c) != "regions"] or choices
     if role == "clusters_first":
         for kind in ("clusters", "neighborhoods"):
             own = [c for c in choices if roles.get(c) == kind]
@@ -1135,6 +1198,125 @@ def _latest(choices, document):
         if label in choices:
             produced.append(label)
     return produced[-1] if produced else choices[0]
+
+
+# -- pinned inputs (proposal A5, RC-5) --------------------------------------------
+
+
+def gone(column, role=None) -> str:
+    """Why a step whose chosen column left the data cannot run (QA-DATA-11)."""
+    words = ROLE_WORDS.get(role, "another column") if role else "another column"
+    return (f"{column} is no longer in the data. Choose {words} in the step's settings, "
+            "or run the step that makes it again.")
+
+
+def _replicate(p, roles, work, image):
+    chosen = p.get("replicate")
+    if chosen and chosen not in columns_for("replicates", roles, work):
+        raise ValueError(gone(chosen, "replicates"))
+    return chosen or image
+
+
+def own_outputs(cell) -> set:
+    """The columns a step's own runs wrote: never offered as its input. A
+    step whose label names a table or a view (Cell composition's is the
+    column it summarizes) writes no column."""
+    out = set()
+    if TOOLS.get((cell or {}).get("tool"), {}).get("produces") not in COLUMN_PRODUCTS:
+        return out
+    run = (cell or {}).get("run") or {}
+    for each in (run, run.get("previous") or {}):
+        label = (each.get("effective") or {}).get("label")
+        if label:
+            out.add(label)
+    return out
+
+
+def ran_on(cell) -> dict:
+    """`{field: column}` the step's shown run read, for each pinned field."""
+    run = (cell or {}).get("run") or {}
+    if run.get("status") != "done" and (run.get("previous") or {}).get("status") == "done":
+        run = run["previous"]
+    eff = run.get("effective") or {}
+    if not eff:
+        return {}
+    fields = {f["name"] for f in TOOLS.get((cell or {}).get("tool"), {}).get("fields") or ()
+              if f["kind"] == "column" and not f.get("display")}
+    out = {}
+    for name, (where, key) in PINNED_FIELDS.items():
+        value = (eff.get(where) or {}).get(key)
+        if name in fields and value:
+            out[name] = value
+    return out
+
+
+def pins(tool_id, params, effective) -> dict:
+    """`{field: column}` resolved by this run for each column field the
+    settings left empty: stored in the settings and marked default, so a
+    later column never moves the step (PRINCIPLES-02)."""
+    fields = {f["name"] for f in TOOLS.get(tool_id, {}).get("fields") or ()
+              if f["kind"] == "column" and not f.get("display")}
+    out = {}
+    for name, (where, key) in PINNED_FIELDS.items():
+        if name not in fields or (params or {}).get(name) not in (None, ""):
+            continue
+        value = ((effective or {}).get(where) or {}).get(key)
+        if value:
+            out[name] = value
+    return out
+
+
+def _sample_rows(document) -> dict:
+    try:
+        from plexora.plugins.scimap.server import samples
+
+        return (samples.get(document.get("context") or {}) or {}).get("rows") or {}
+    except Exception:  # noqa: BLE001 -- no context, no table
+        return {}
+
+
+def compare_prefill(document, work, roles) -> dict:
+    """`{by, replicate, why}`: what Compare groups proposes, to be confirmed
+    once (RC-5, PRINCIPLES-24). Never a column with one image per value (a
+    patient id is the unit, not a grouping); the replicate is a sample column
+    that groups several images and sits inside one group each, else the image."""
+    image = (work or {}).get("image_column") or "imageid"
+    candidates = columns_for("samples", roles, work)
+    rows = _sample_rows(document)
+
+    def groups(column):
+        counts, members = {}, {}
+        for img, values in rows.items():
+            value = str((values or {}).get(column) or "").strip()
+            if value:
+                counts[value] = counts.get(value, 0) + 1
+                members.setdefault(value, set()).add(img)
+        return counts, members
+
+    tallies = {c: groups(c) for c in candidates}
+    # An identifier: every value is one image. Never compared.
+    ids = {c for c, (counts, _m) in tallies.items() if counts and max(counts.values()) == 1}
+    groupings = [c for c in candidates if c not in ids]
+    replicate, by = image, None
+
+    def nests(inner, outer):
+        """Every value of `inner` falls in one value of `outer`."""
+        inner_m = tallies[inner][1]
+        outer_of = {img: v for v, imgs in tallies[outer][1].items() for img in imgs}
+        return all(len({outer_of.get(img) for img in imgs}) == 1 for imgs in inner_m.values())
+
+    for column in groupings:
+        others = [o for o in groupings if o != column and nests(column, o)]
+        if others and len(tallies[column][0]) > len(tallies[others[0]][0]):
+            replicate = column  # a patient with several images, inside one condition
+            break
+    ranked = sorted((c for c in groupings if c != replicate),
+                    key=lambda c: (-min(tallies[c][0].values() or [0]), len(tallies[c][0])))
+    by = ranked[0] if ranked else None
+    why = None
+    if by is None and candidates:
+        why = "Every sample column has one image per value; add a grouping such as condition."
+    return {"by": by, "replicate": replicate, "why": why}
 
 
 def _markers(chosen, work):
@@ -1197,7 +1379,10 @@ def chips(tool_id, eff, work, ran=None) -> list:
         out.append("On the PCA & neighbours graph" if graph else f"{used} of {n_markers} markers")
         out.append(f"Seed {k.get('randomState', 0)}")
         out.append("Fit on a sample of large tables" if k.get("fitSample") == "auto" else "Fit on every cell")
-        out += _matrix_chip(k, work)
+        made = next((b for b in eff.get("before") or () if b.get("key") in ("pp.transform", "pp.log1p")), None)
+        # D7: the layer it read, and that the step made it from the raw values.
+        out += ([f"Matrix {k.get('layer')}, logged from {(made.get('kwargs') or {}).get('layer') or 'X'}"]
+                if made else _matrix_chip(k, work))
     elif tool_id == "umap":
         out += [f"{k.get('nNeighbors')} neighbors", f"Minimum distance {k.get('minDist'):g}",
                 "No seed" if k.get("randomState") is None else f"Seed {k.get('randomState')}"]

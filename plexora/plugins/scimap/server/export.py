@@ -114,6 +114,10 @@ def _call_lines(cell, run, work):
                     lines.append(f"adata.uns['gates'] = {_gates_frame(work)}")
                 continue
             lines.append(f"sm.{step['key']}(adata, {_args(kwargs, lines)})")
+        kwargs = effective.get("kwargs") or {}
+        if tool_id == "umap" and kwargs.get("randomState") is None:
+            # D10: the record says no seed was set, so a rerun lays the cells out anew.
+            lines.append("# No seed was set: the layout differs each run. Pass randomState=0 to fix it.")
         lines.append(f"sm.{key}(adata, {_args(kwargs, lines)})")
         for step in effective.get("after") or []:
             lines.append(f"sm.{step['key']}(adata, {_args(dict(step.get('kwargs') or {}), lines)})")

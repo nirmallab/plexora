@@ -19,7 +19,7 @@ person never run two Scimap Pro analyses at once.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from plexora.plugins.scimap.server import catalog
 
@@ -154,6 +154,9 @@ def function_specs():
             out.append({**common, "permission": "read", "visual_output": True,
                         "egress": "aggregates", "reversible": True, "persistent": False})
         else:
+            # A11: the purpose says what the permission means for the person's data.
+            common["purpose"] = (common["purpose"].rstrip(". ") + ". Writes its result into the project's own "
+                                 "file (the table the project opens), not into a copy.")
             out.append({**common, "permission": "source_file_write", "source_file_write": True,
                         "persistent": True, "reversible": False, "egress": "aggregates",
                         "writes": ("table",)})
@@ -264,6 +267,9 @@ def notebook_specs():
         kind: str = Field(description='"project" or "dataset".')
         ref: str = Field(description="The project name or the dataset id.")
         title: str | None = None
+        data: Literal["copy", "same"] | None = Field(
+            None, description='"copy": the notebook works on a copy of the data; "same": on the project\'s '
+                              "own file where it can (each step then writes into it). Left out: the notebook's rule.")
 
     class NotebookInput(Base):
         notebook_id: str
@@ -282,7 +288,9 @@ def notebook_specs():
         notebook_id: str
         cell_id: str
         wait: bool = True
-        confirm: bool = False
+        confirm: bool = Field(False, description="Confirm the pre-filled choices a step asks to be confirmed "
+                                                 "before its first run (Compare groups: what is compared and "
+                                                 "what counts as one sample). Say them to the user first.")
 
     class ShowInput(Base):
         notebook_id: str
@@ -304,6 +312,12 @@ def notebook_specs():
         data = _data(inp)
         # An agent's notebook is Custom: every tool open, no chooser.
         document = notebooks.create(data["kind"], data["ref"], data.get("title"), workflow_mode="custom")
+        if data.get("data"):
+            # Copy or same (A11): Prepare's own setting, as the page sets it.
+            prepare = next((c for c in document.get("cells") or [] if c["tool"] == "prepare"), None)
+            if prepare is not None:
+                notebooks.apply_ops(document["id"], [{"op": "set_params", "id": prepare["id"],
+                                                      "params": {"file": data["data"]}}])
         return {"notebook_id": document["id"], "title": document["title"]}
 
     def get(call, inp):
@@ -311,9 +325,30 @@ def notebook_specs():
         nb = view["notebook"]
         return {"title": nb["title"], "context": nb["context"],
                 "working": {k: view["working"].get(k) for k in ("exists", "file", "n_cells", "markers", "images")},
-                "steps": [{"cell_id": c["id"], "tool": c["tool"], "state": c["state"],
-                           "settings": c.get("chips"), "stale": lineage.stale(c)} for c in nb["cells"]],
-                "available": {k: v for k, v in view["availability"].items() if v.get("enabled")}}
+                "steps": [_step_brief(c) for c in nb["cells"]],
+                "available": {k: v for k, v in view["availability"].items() if v.get("enabled")},
+                # What is not available yet, with the page's reason and the step that unlocks it.
+                "blocked": {k: {f: v.get(f) for f in ("reason", "link", "fix", "reasons") if v.get(f)}
+                            for k, v in view["availability"].items()
+                            if not v.get("enabled") and not v.get("hidden") and v.get("reason")}}
+
+    def _step_brief(c):
+        """One step as the page shows it (A11): its state (the page's values),
+        why (cause), what stops it running (invalid), what must be confirmed,
+        the inputs pinned at its first run, and the data it works on."""
+        derived = c.get("derived") or {}
+        cause = (c.get("stale") or {}).get("reason") or derived.get("cause") or \
+            ((c.get("run") or {}).get("error") or {}).get("message")
+        out = {"cell_id": c["id"], "tool": c["tool"], "state": c["state"],
+               "settings": c.get("chips"), "stale": lineage.stale(c),
+               "cause": cause or None, "invalid": c.get("invalid") or None,
+               "params": c.get("params") or {}, "pinned": c.get("pinned") or [],
+               "data_id": c.get("data_id") or "main"}
+        if c.get("confirm"):
+            out["confirm"] = c["confirm"]
+        if c.get("scope_note"):
+            out["note"] = c["scope_note"]["text"]
+        return out
 
     def add(call, inp):
         data = _data(inp)
@@ -327,6 +362,15 @@ def notebook_specs():
         from plexora.plugins.scimap.server import runner
 
         data = _data(inp)
+        if data.get("confirm"):
+            # The pre-filled choices become the agent's, said back in the answer.
+            document = store.load(data["notebook_id"])
+            cell = next((c for c in document["cells"] if c["id"] == data["cell_id"]), None)
+            asked = notebooks.compare_confirm(document, cell, notebooks.work_for(document, cell)) \
+                if cell and cell["tool"] == "compare" else None
+            if asked:
+                notebooks.apply_ops(data["notebook_id"], [{"op": "set_params", "id": cell["id"], "params": {
+                    "by": asked["by"], "replicate": asked["replicate"], "confirmed": True}}])
         queued = notebooks.run_cell(data["notebook_id"], data["cell_id"], initiated_by="agent")
         if not data.get("wait", True):
             return queued

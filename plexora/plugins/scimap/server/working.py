@@ -161,7 +161,7 @@ def plan(context: dict, results_dir: str, options=None) -> dict:
                      "roles": info["roles"], "pixel_size": info["pixel_size"],
                      "log_transformed": info["log_transformed"], "values": ctx.values_of(info),
                      "why": f"No {', '.join(missing)} column" if missing else ""})
-    path, mode = target(context, folder)
+    path, mode = target(context, folder, (options or {}).get("file"))
     if context["kind"] == "dataset" and (options or {}).get("log") is None:
         # Judged from the values, not the viewer's log1p switch: a table whose
         # values are logged already is read as it is, a raw one is logged, and
@@ -208,8 +208,11 @@ def log_default(info) -> bool:
     return not _already_logged(ctx.values_of(info))
 
 
-def target(context, folder):
-    """`(path, mode)` of the working file for a context and a results folder."""
+def target(context, folder, file=None):
+    """`(path, mode)` of the working file for a context and a results folder.
+
+    `file` "copy" never works on the project's own file (the agent API's
+    copy/same choice, proposal A11); "same" or None keeps the rule below."""
     if not folder:
         return "", ""
     if context["kind"] == "project":
@@ -223,7 +226,8 @@ def target(context, folder):
             # A project that is one image's share of a table (`subset`) is
             # copied: used in place, every step would read the whole table.
             share = bool((info.get("subset") or {}).get("column"))
-            if folder in beside and src.suffix == ".h5ad" and os.access(src, os.W_OK) and not share:
+            if folder in beside and src.suffix == ".h5ad" and os.access(src, os.W_OK) and not share \
+                    and file != "copy":
                 return str(src), "in_place"
             return str(Path(folder) / f"{safe_name(context['name'])}.h5ad"), "copy"
         return str(Path(folder) / f"{safe_name(context['name'])}.h5ad"), "convert"

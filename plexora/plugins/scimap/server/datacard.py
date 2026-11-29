@@ -426,7 +426,9 @@ def act(notebook_id, body) -> dict:
         signature = (card or {}).get("signature")
 
         def change(doc):
-            doc["data_card"] = {"signature": signature, "at": time.time()}
+            # The matrix kinds confirmed: D7 makes a log layer for clustering
+            # only from raw values the person confirmed (tools.raw_confirmed).
+            doc["data_card"] = {"signature": signature, "at": time.time(), "kinds": matrix_kinds(work)}
         store.mutate(notebook_id, change)
     elif action == "unit":
         unit = body.get("unit")
