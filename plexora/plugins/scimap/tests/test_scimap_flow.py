@@ -246,7 +246,7 @@ def test_a_csv_project_from_prepare_to_export(client, tmp_path):
     v1, v2 = history["versions"]
     assert (v1["version"], v2["version"], history["current"]) == (1, 2, 2)
     assert v2["parent"] == 1 and v2["change"] == "Seed 3" and v1["restorable"] and v1["kept"]
-    assert (results / "notebooks" / "analysis" / "02-clustering" / "v1" / "results.parquet").is_file()
+    assert (results / "notebooks" / "analysis" / "02-clustering" / "v1" / "elements.h5").is_file()
     # Back to seed 0: the kept v1 is put back, not computed again.
     _ok(client.patch(f"/plugins/scimap/api/notebooks/{nb}",
                      json={"ops": [{"op": "set_params", "id": cluster, "params": {"seed": 0}}]}))

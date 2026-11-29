@@ -146,6 +146,9 @@ def places():
 @scimap_bp.route("/api/notebooks", methods=["GET"])
 @_guarded
 def list_notebooks():
+    # The first list after a start puts back what an interrupted run half
+    # wrote, in every notebook (QA-STATE-03).
+    notebooks.reconcile_all()
     kind, ref = request.args.get("kind"), request.args.get("ref")
     if kind and ref:
         return _ok(notebooks=notebooks.for_context(kind, ref))

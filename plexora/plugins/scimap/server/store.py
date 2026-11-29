@@ -20,7 +20,7 @@ Where it lives: beside the data, in the results folder the notebook writes to
 (`scimap_analysis/` by default), as
 
     <results>/notebooks/<notebook>/notebook.db
-    <results>/notebooks/<notebook>/<NN-step>/<vN>/   params.json, results.parquet
+    <results>/notebooks/<notebook>/<NN-step>/<vN>/   params.json, elements.h5
 
 so an analysis travels with its data. Plexora keeps only an index of where each
 notebook is (`index.json` under `paths.scimap_root()`), so notebooks reopen

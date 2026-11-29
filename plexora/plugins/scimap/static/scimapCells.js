@@ -617,6 +617,16 @@ window.ScimapCells = (function () {
                 onclick: () => ctx.op({ op: "set_data", id: cell.id, data_id: note.data_id }) }));
     }
 
+    /** QA-STATE-03: a run Plexora was closed during, and what was put back. */
+    function interruptedNote(cell, ctx) {
+        const note = cell.interrupted;
+        if (!note) return null;
+        return h("div.sm-scope-note", { role: "note" }, h("span.sm-dot"),
+            h("span.sm-banner-text", null, note.message),
+            button("OK", { class: "sm-btn-sm",
+                onclick: () => ctx.op({ op: "dismiss_interrupted", id: cell.id }) }));
+    }
+
     function runRow(cell, ctx, opts) {
         const o = opts || {};
         return h("div.sm-run-row", null,
@@ -1281,6 +1291,8 @@ window.ScimapCells = (function () {
         if (local.history && cell.versions && cell.tool !== "prepare") section.append(...window.ScimapHistory.panel(cell, ctx));
         const scope = scopeNote(cell, ctx);
         if (scope) section.append(scope);
+        const stopped = interruptedNote(cell, ctx);
+        if (stopped) section.append(stopped);
 
         if (cell.state === "running") {
             section.append(progress(cell, ctx));

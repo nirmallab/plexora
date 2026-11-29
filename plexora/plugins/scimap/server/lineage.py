@@ -371,19 +371,36 @@ def workspace_sections(file) -> dict | None:
     try:
         from spatialbridge import workspace as _workspace
 
-        found = _workspace.open_workspace(file)
-        mtime = found.path.stat().st_mtime_ns
-        cached = _SECTIONS.get(file)
-        if cached and cached[0] == mtime:
-            return cached[1]
-        sections = dict(found.read().get("sections") or {})
-        _SECTIONS[file] = (mtime, sections)
-        return sections
+        return dict(_record(file).get("sections") or {})
     except Exception:  # noqa: BLE001 -- no bridge, no workspace: nothing derived
         return None
 
 
-#: `{workspace id: (mtime_ns of workspace.json, sections)}`: a view reads each once.
+def workspace_pending(file) -> dict:
+    """`{run_id: record}` of the steps writing into a bridge workspace, or
+    that died writing (commit.py): one JSON read. Empty when there is none."""
+    if not file:
+        return {}
+    try:
+        return dict(_record(file).get("plexora_writing") or {})
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _record(file) -> dict:
+    from spatialbridge import workspace as _workspace
+
+    found = _workspace.open_workspace(file)
+    mtime = found.path.stat().st_mtime_ns
+    cached = _SECTIONS.get(file)
+    if cached and cached[0] == mtime:
+        return cached[1]
+    data = found.read()
+    _SECTIONS[file] = (mtime, data)
+    return data
+
+
+#: `{workspace id: (mtime_ns of workspace.json, record)}`: a view reads each once.
 _SECTIONS: dict = {}
 
 
@@ -557,10 +574,22 @@ def derive(cell, document, work, sections_of=None) -> dict | None:
     accepted = (cell or {}).get("accepted") or {}
     data_id = lin.get("data") or MAIN
     made = columns_made(run)
+    pending = workspace_pending(lin["file"]) if sections_of is None else {}
+    stuck = interrupted(cell, lin, {k: v for k, v in pending.items() if k != run.get("run_id")})
+    if stuck:
+        return stuck
     for token in lin.get("writes") or []:
         if token["slot"] == "obs" and token["name"] in made and _gone(token, present, sections):
             return {"state": "needs_fixing", "cause": f"Its result {token['name']} is no longer in the data.",
                     "fix": cell.get("id")}
+    from plexora.plugins.scimap.server import commit
+
+    writing_now = any(r.get("cell") == (cell or {}).get("id") and commit.alive(r) for r in pending.values())
+    for found in [] if writing_now else moved(run, document, lambda _file: sections):
+        # The file no longer holds this run's result (ARCHITECTURE-03): Keep
+        # cannot accept that, only a kept version made current or a rerun.
+        return {"state": "needs_fixing", "cause": f"Its result {found['name']} was changed by {found['by']}.",
+                "fix": cell.get("id"), "not_in_file": True}
     for token in lin.get("reads") or []:
         if token.get("stamp") and _gone(token, present, sections):
             return {"state": "needs_fixing", "input": token["name"],
@@ -588,6 +617,106 @@ def derive(cell, document, work, sections_of=None) -> dict | None:
         return {"state": "outdated", "input": token["name"],
                 "cause": _cause(document, lin, token, current, data_id)}
     return {"state": "done", "cause": None}
+
+
+def own_results(run) -> list:
+    """The write tokens that are the run's result itself: its label columns,
+    its layer, obsm and uns records named after the label. Shared products
+    (a graph, `uns:neighbors`) are not: another step may rebuild them."""
+    lin = (run or {}).get("lineage") or {}
+    if not (lin.get("recorded") and lin.get("file")):
+        return []
+    label = ((run.get("effective") or {}).get("label")) or ""
+    made = columns_made(run)
+    out = []
+    for token in lin.get("writes") or []:
+        if not token.get("stamp"):
+            continue
+        name = str(token.get("name") or "")
+        if (token["slot"] == "obs" and name in made) or (
+                label and token["slot"] in ("layers", "obsm", "uns")
+                and (name == label or name.startswith(label + "_"))):
+            out.append(token)
+    return out
+
+
+def describe_writer(record, document=None) -> str:
+    """Who last wrote a bridge section, in words: a step of this notebook,
+    or something outside it."""
+    record = record or {}
+    execution = str(record.get("execution_id") or "")
+    if execution.startswith("ex_scimap_"):
+        run_id = execution[len("ex_scimap_"):]
+        for cell in (document or {}).get("cells") or []:
+            for run in (cell.get("run") or {}, (cell.get("run") or {}).get("previous") or {}):
+                if run.get("run_id") == run_id:
+                    version = f" v{run['version']}" if run.get("version") else ""
+                    return f"{_name_of(cell)}{version}"
+        return "another notebook"
+    if record.get("writer") in (None, "external"):
+        return "a program outside this notebook"
+    return str(record["writer"])
+
+
+def moved(run, document=None, sections_of=None) -> list:
+    """The run's own result sections whose content stamp is no longer the one
+    it wrote: `[{name, section, by}]`. One JSON read (no file opened). Empty
+    for a run with no recorded writes, or a section that is gone (the gone
+    check is `derive`'s)."""
+    tokens = own_results(run)
+    if not tokens:
+        return []
+    sections = (sections_of or workspace_sections)(run["lineage"]["file"])
+    if not sections:
+        return []
+    out = []
+    for token in tokens:
+        current = sections.get(_sec(token)) or {}
+        if current.get("stamp") and current["stamp"] != token["stamp"]:
+            out.append({"name": token["name"], "section": _sec(token),
+                        "by": describe_writer(current, document)})
+    return out
+
+
+def not_in_file(run, document=None, sections_of=None) -> str | None:
+    """Why a run's result is no longer the one in the file, or None. Views,
+    figures and exports say this and never recompute (ADVQA-R4-03)."""
+    found = moved(run, document, sections_of)
+    if not found:
+        return None
+    first = found[0]
+    return (f"This result is no longer in the file: {first['name']} was changed by {first['by']}. "
+            "Make a kept version current or run the step again.")
+
+
+def writes_digest(run) -> str:
+    """A short digest of the content stamps a run wrote: part of every cached
+    summary and figure key, so a result rewritten under the same run (Regions
+    following the viewer) never serves an old figure (PRINCIPLES-04)."""
+    lin = (run or {}).get("lineage") or {}
+    stamps = sorted((_sec(t), t.get("stamp") or "") for t in lin.get("writes") or [])
+    if not stamps:
+        return ""
+    return hashlib.sha1(json.dumps(stamps).encode()).hexdigest()[:12]
+
+
+def interrupted(cell, lin, pending) -> dict | None:
+    """A step whose sections a dead `writing:<run>` record names (a run that
+    died mid-write, not yet put back): Needs fixing (ADVQA-R4-01)."""
+    if not pending:
+        return None
+    mine = {_sec(t) for t in (lin.get("reads") or []) + (lin.get("writes") or [])}
+    from plexora.plugins.scimap.server import commit
+
+    for record in pending.values():
+        touched = mine & set(record.get("sections") or [])
+        if touched and not commit.alive(record):
+            name = sorted(touched)[0].partition(":")[2] or sorted(touched)[0]
+            return {"state": "needs_fixing", "input": name,
+                    "cause": f"A run was interrupted while it wrote {name}. Open its notebook to put the "
+                             "earlier result back, or run that step again.",
+                    "fix": record.get("cell")}
+    return None
 
 
 def stale_of(derived) -> dict | None:

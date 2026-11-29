@@ -489,29 +489,35 @@ def drop_result(path, label):
     from scimappro._incremental import forget, readLedgers
     from scimappro._store import openTable
 
-    table = openTable(str(path), path="", writable=True)
-    try:
-        ledger = readLedgers(table).get(label)
-        specs = []
-        if ledger is not None:
-            specs = [spec for stage in (ledger.products or {}).values() for spec in stage
-                     if not spec.startswith("~")]
-            forget(table, label)
-    finally:
-        table.close()
-    specs += [f"obs:{label}", f"uns:{label}_params", f"uns:{label}_samples"]
-    return drop_elements(path, specs)
+    from plexora.plugins.scimap.server import commit
+
+    # Through the bridge, so the stamps say at once that the result is gone.
+    with commit.committed(path, (), what="drop"):
+        table = openTable(str(path), path="", writable=True)
+        try:
+            ledger = readLedgers(table).get(label)
+            specs = []
+            if ledger is not None:
+                specs = [spec for stage in (ledger.products or {}).values() for spec in stage
+                         if not spec.startswith("~")]
+                forget(table, label)
+        finally:
+            table.close()
+        specs += [f"obs:{label}", f"uns:{label}_params", f"uns:{label}_samples"]
+        return drop_elements(path, specs)
 
 
 def drop_elements(path, specs):
-    """Delete `obs:<col>` / `uns:<key>` / `obsm:<key>` elements in place."""
+    """Delete `obs:<col>` / `uns:<key>` / `obsm:<key>` / `obsp:<key>` /
+    `layers:<key>` elements in place (never X)."""
     import h5py
 
     dropped = []
     with h5py.File(str(path), "r+") as root:
         for spec in dict.fromkeys(specs):
             kind, _, name = spec.partition(":")
-            if kind not in ("obs", "uns", "obsm") or kind not in root:
+            kind = "layers" if kind == "layer" else kind
+            if kind not in ("obs", "uns", "obsm", "obsp", "layers", "varm") or kind not in root:
                 continue
             group = root[kind]
             if name not in group:

@@ -43,6 +43,19 @@ def _done_cells(document):
     return out
 
 
+def _held(document, cell, run):
+    """`(summary body, why)`: the cached numbers of a result the file still
+    holds, or why it does not (its content stamps moved; ADVQA-R4-03). An
+    export never recomputes."""
+    why = None if cell.get("tool") in ("prepare", "gate") else lineage.not_in_file(run, document)
+    if why:
+        return None, why
+    body = store.get_result(document["id"], run["run_id"])
+    if body is not None and body.get("stamps", lineage.writes_digest(run)) != lineage.writes_digest(run):
+        body = None  # drawn from other content than the run wrote
+    return body, None
+
+
 def _slug(title):
     import re
 
@@ -297,7 +310,11 @@ def report(document, work) -> str:
         chips = tools.chips(cell["tool"], run.get("effective") or {}, work)
         if chips:
             parts.append("<p class='chips'>" + " · ".join(html.escape(c) for c in chips) + "</p>")
-        body = store.get_result(document["id"], run["run_id"]) or {}
+        body, why = _held(document, cell, run)
+        if why:
+            parts.append(f"<p class='note'>{html.escape(why)}</p></section>")
+            continue
+        body = body or {}
         unit = body.get("unit") or {}
         if unit.get("text"):
             parts.append(f"<p class='meta'>{html.escape(unit['text'])}</p>")
@@ -350,14 +367,22 @@ def native(document, work, include) -> bytes:
                     "software": notebooks.software()}
         zf.writestr("manifest.json", json.dumps(manifest, indent=1))
         zf.writestr("notebook.json", json.dumps(_public_document(document), indent=1))
-        summaries = {}
-        for _, _, run in _done_cells(document):
-            body = store.get_result(document["id"], run["run_id"])
-            if body is not None:
+        summaries, gone = {}, {}
+        for _, cell, run in _done_cells(document):
+            body, why = _held(document, cell, run)
+            if why:
+                gone[run["run_id"]] = why
+            elif body is not None:
                 summaries[run["run_id"]] = body
         zf.writestr("results/summaries.json", json.dumps(summaries))
+        if gone:
+            # Results the file no longer holds are named, not exported.
+            zf.writestr("results/not_in_file.json", json.dumps(gone, indent=1))
         if include in ("results", "data") and work.get("exists"):
-            labels = [((run.get("effective") or {}).get("label")) for _, _, run in _done_cells(document)]
+            stale = {(run.get("effective") or {}).get("label") for _, _, run in _done_cells(document)
+                     if run["run_id"] in gone}
+            labels = [((run.get("effective") or {}).get("label")) for _, _, run in _done_cells(document)
+                      if run["run_id"] not in gone and (run.get("effective") or {}).get("label") not in stale]
             columns = [c for c in labels if c and c in {x["name"] for x in work.get("columns") or []}]
             if columns:
                 import pandas as pd

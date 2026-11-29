@@ -1,0 +1,258 @@
+"""Two-phase commit of a step's writes on the spatialbridge workspace (proposal A3).
+
+A streamed SCIMAP Pro run writes each element straight into the working file,
+one call at a time, so a step can never be "one flush". Instead a step's
+writes go through three phases (ADVQA-R4-01, ARCHITECT-R4-09):
+
+1. **keep current**: the result the step is about to replace is copied out
+   into its version folder (`notebooks._keep_current`, `versions.save`),
+   layers and graphs included, after checking that the file still holds what
+   that run wrote (ARCHITECT-R4-06);
+2. **pending**: a `writing:<run_id>` record goes into the bridge workspace
+   (`workspace.json`, under `plexora_writing`) for the whole step, naming the
+   sections it may write, their stamps before, and the kept copy;
+3. **commit**: after the last call the record is removed. The content stamps
+   themselves were committed by each call's `workspace.writing` block.
+
+A run that raises is rolled back at once (`Writing.rollback`). A run whose
+process died leaves its record behind; reconcile (`recover`) puts the kept
+copy back, drops what the run added, and the step reads Interrupted
+(QA-STATE-03). No second stamp store: the bridge's section stamps are the
+only record of what is in the file (ARCHITECT-R4-01).
+
+Every other Plexora write to the working file (a version put back, a dropped
+result) is committed through the bridge with `committed`, so the stamps never
+lag a write Plexora made itself (ADVQA-R4-02).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import time
+from pathlib import Path
+
+#: Where the step records live in the bridge's `workspace.json`.
+KEY = "plexora_writing"
+WRITER = "plexora"
+
+
+def _bridge():
+    try:
+        from spatialbridge import workspace as _workspace
+    except ImportError:
+        return None
+    return _workspace
+
+
+def workspace(path, create=True):
+    """The bridge workspace of the working file at `path` (None without the bridge)."""
+    bridge = _bridge()
+    if bridge is None or not path or not Path(path).exists():
+        return None
+    try:
+        return bridge.ensure(str(path), producer="scimappro") if create else bridge.find(str(path))
+    except Exception:  # noqa: BLE001 -- a run never needs the bridge
+        return None
+
+
+def observe(path) -> list:
+    """Record writes to the working file that bypassed the bridge (opens the
+    file; never on a view poll). Returns the sections they touched."""
+    ws = workspace(path, create=False)
+    if ws is None:
+        return []
+    try:
+        return ws.observe() or []
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def execution_id(run_id) -> str | None:
+    """The bridge execution id of a run's writes (adapter.execute uses the same)."""
+    return f"ex_scimap_{run_id}" if run_id else None
+
+
+def _stamps(path, sections) -> dict:
+    """`{section: stamp}` read from the file itself (None: not in it)."""
+    if not sections:
+        return {}
+    try:
+        from spatialbridge import _store
+
+        return _store.stamps(str(path), "", list(sections))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def records(ws) -> dict:
+    """`{run_id: record}` of the steps writing (or that died writing) into `ws`."""
+    if ws is None:
+        return {}
+    try:
+        return dict(ws.read().get(KEY) or {})
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _set(ws, run_id, record=None) -> None:
+    # The bridge's own locked read-modify-write of workspace.json; every other
+    # key of the record is kept as it is.
+    with ws._edit() as data:  # noqa: SLF001
+        held = dict(data.get(KEY) or {})
+        if record is None:
+            held.pop(run_id, None)
+        else:
+            held[run_id] = record
+        if held:
+            data[KEY] = held
+        else:
+            data.pop(KEY, None)
+
+
+def _journal(ws, kind, record, **detail) -> None:
+    with contextlib.suppress(Exception):
+        ws.journal({"kind": kind, "workspace_id": ws.id, "revision": ws.revision, "producer": WRITER,
+                    "execution_id": execution_id(record.get("run_id")), "time": time.time(),
+                    "detail": {"run_id": record.get("run_id"), "notebook": record.get("notebook"),
+                               "cell": record.get("cell"), **detail}})
+
+
+def alive(record) -> bool:
+    """Whether the process that wrote `record` may still be writing."""
+    bridge = _bridge()
+    host = bridge.hostname() if bridge else None
+    if record.get("host") and host and record["host"] != host:
+        return True  # another computer: it cannot be told from here
+    pid = record.get("pid")
+    if pid == os.getpid():
+        from plexora.plugins.scimap.server import runner
+
+        job = runner.get(record.get("job")) if record.get("job") else None
+        return bool(job and job.get("status") in ("queued", "running"))
+    try:
+        return bool(bridge._pid_alive(pid)) if bridge and pid else False  # noqa: SLF001
+    except Exception:  # noqa: BLE001
+        return False
+
+
+class Writing:
+    """One step's pending write (phase 2). `commit()` or `rollback()` ends it."""
+
+    def __init__(self, ws, path, record):
+        self.ws, self.path, self.record = ws, path, record
+        self.open = True
+
+    def commit(self) -> None:
+        if not self.open:
+            return
+        self.open = False
+        _set(self.ws, self.record["run_id"])
+        _journal(self.ws, "run.committed", self.record)
+
+    def rollback(self) -> dict:
+        if not self.open:
+            return {}
+        self.open = False
+        return recover(self.ws, self.path, self.record)
+
+
+def begin(path, *, run_id, notebook_id, cell_id, job_id=None, sections=(), kept=None, version=None,
+          restores=None):
+    """Phase 2: mark the step `writing:<run_id>` in the bridge for its whole
+    sequence of calls. `kept` is the folder the replaced result was copied
+    to (`version` its number, `restores` its run id). Returns a `Writing`,
+    or None without the bridge."""
+    ws = workspace(path)
+    if ws is None:
+        return None
+    sections = sorted(set(s for s in sections if s))
+    bridge = _bridge()
+    record = {"writer": f"writing:{run_id}", "run_id": run_id, "notebook": notebook_id, "cell": cell_id,
+              "job": job_id, "sections": sections, "before": _stamps(path, sections),
+              "kept": str(kept) if kept else None, "version": version, "restores": restores,
+              "pid": os.getpid(), "host": bridge.hostname(), "since": time.time()}
+    try:
+        _set(ws, run_id, record)
+    except Exception:  # noqa: BLE001 -- a run never needs the bridge
+        return None
+    _journal(ws, "run.writing", record, sections=sections)
+    return Writing(ws, path, record)
+
+
+@contextlib.contextmanager
+def committed(path, sections, *, run_id=None, what="write"):
+    """A write Plexora makes to the working file outside a SCIMAP Pro call
+    (a version put back, a result dropped), committed through the bridge so
+    its content stamps are current at once."""
+    ws = workspace(path)
+    if ws is None:
+        yield
+        return
+    keys = sorted(set(s for s in sections if s)) or "all"
+    with ws.writing(keys, WRITER, execution_id=execution_id(run_id), detail={"what": what}):
+        yield
+
+
+def recover(ws, path, record) -> dict:
+    """Put the file back as it was before a step that did not finish:
+    restore the kept copy, drop the sections the step added, and end its
+    pending record. Returns `{restored, dropped, left}`; `left` names the
+    sections the step changed that could not be put back."""
+    from plexora.plugins.scimap.server import adapter, versions
+
+    sections = record.get("sections") or []
+    before = record.get("before") or {}
+    now = _stamps(path, sections) if Path(path).exists() else {}
+    changed = [s for s in sections if now.get(s) != before.get(s)]
+    out = {"restored": None, "dropped": [], "left": []}
+    kept = record.get("kept")
+    restored = set()
+    if changed and kept and versions.is_saved(kept):
+        try:
+            with committed(path, versions.sections_of(kept), run_id=record.get("restores"), what="restore"):
+                restored = {versions.section_of(s) for s in versions.restore(path, kept) or []}
+            out["restored"] = record.get("version")
+        except versions.Mismatch:
+            restored = set()
+        now = _stamps(path, sections)
+        changed = [s for s in sections if now.get(s) != before.get(s)]
+    new = [s for s in changed if before.get(s) is None and now.get(s) is not None]
+    if new:
+        with committed(path, new, what="drop"):
+            out["dropped"] = adapter.drop_elements(path, [versions.spec_of(s) for s in new])
+    out["left"] = [s for s in changed if s not in new and s not in restored]
+    with contextlib.suppress(Exception):
+        _set(ws, record["run_id"])
+    _journal(ws, "run.recovered", record, **out)
+    return out
+
+
+def changed(path, run) -> list:
+    """The sections a run wrote whose content is no longer what it wrote:
+    `[{section, name, writer, execution_id}]`. Looks at the file (the bridge
+    observes it first, so a write that bypassed the bridge counts). Empty for
+    a run with no recorded writes."""
+    lin = (run or {}).get("lineage") or {}
+    tokens = [t for t in lin.get("writes") or [] if t.get("stamp")]
+    if not (lin.get("recorded") and tokens):
+        return []
+    ws = workspace(path)
+    if ws is None:
+        return []
+    with contextlib.suppress(Exception):
+        ws.observe()
+    try:
+        sections = ws.read().get("sections") or {}
+    except Exception:  # noqa: BLE001
+        return []
+    from plexora.plugins.scimap.server import lineage
+
+    out = []
+    for token in tokens:
+        sec = lineage._sec(token)  # noqa: SLF001
+        current = sections.get(sec) or {}
+        if current.get("stamp") != token["stamp"]:
+            out.append({"section": sec, "name": token["name"], "writer": current.get("writer"),
+                        "execution_id": current.get("execution_id"), "gone": not current.get("stamp")})
+    return out

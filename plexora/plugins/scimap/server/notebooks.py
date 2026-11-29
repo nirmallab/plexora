@@ -19,7 +19,7 @@ import secrets
 import time
 
 from plexora.plugins.scimap.server import (
-    context as ctx, figures, install, licence, lineage, modes, overlay, results, runner, store, tools, versions,
+    commit, context as ctx, figures, install, licence, lineage, modes, overlay, results, runner, store, tools, versions,
     working)
 from plexora.plugins.scimap.server.adapter import RunError
 
@@ -277,6 +277,9 @@ def check_again(notebook_id) -> dict:
         raise RunError("precondition_missing", "Prepare the data first.")
     with _reading(work["path"]):
         found = validate.deep(document, work)
+        # Writes that bypassed the bridge (the viewer, a script) are recorded
+        # now, so every step's derived state sees them (ADVQA-R4-02).
+        commit.observe(work["path"])
 
     def keep(doc):
         doc.setdefault("working", {})["checks"] = found
@@ -496,6 +499,8 @@ def _cell_view(cell, document, work, roles):
     note = scope_note(document, cell)
     if note:
         out["scope_note"] = note
+    if cell.get("interrupted"):
+        out["interrupted"] = cell["interrupted"]
     if cell["tool"] == "celltypes":
         from plexora.plugins.scimap.server import gates
 
@@ -562,23 +567,86 @@ def _gates_changed(cell, document) -> str:
     return "The gates changed in Gating since this ran."
 
 
+INTERRUPTED = "Plexora was closed while this step ran."
+
+
 def _reconcile(document):
     """A job that no longer exists (the app restarted mid-run) leaves its step
-    failed as "interrupted", with its previous result intact."""
+    failed as "interrupted", with its previous result intact (QA-STATE-03):
+    the run's pending write in the bridge is put back from the kept copy
+    (commit.recover), what it added is dropped, and its version record says
+    Interrupted instead of Running for ever."""
     changed = False
     for cell in document["cells"]:
         job_id = cell.get("job_id")
         if job_id and runner.get(job_id) is None:
             cell["job_id"] = None
+            message = _recover(document, cell)
             run = dict(cell.get("run") or {})
             if run.get("status") in (None, "queued", "running"):
-                run.update(status="failed", error={"code": "interrupted",
-                                                   "message": "Plexora was closed while this step ran."})
+                run.update(status="failed", error={"code": "interrupted", "message": message})
                 cell["run"] = run
+            elif message != INTERRUPTED:
+                cell["interrupted"] = {"message": message, "at": time.time()}
             changed = True
     if changed:
         document = store.save(document)
     return document
+
+
+def _recover(document, cell) -> str:
+    """Put back what a vanished run of `cell` half wrote, and close its
+    version record. Returns the words the step shows."""
+    message = INTERRUPTED
+    try:
+        work = work_for(document, cell)
+    except Exception:  # noqa: BLE001
+        work = {}
+    path = work.get("path")
+    ws = commit.workspace(path, create=False) if path and work.get("exists", True) else None
+    for run_id, record in commit.records(ws).items():
+        if record.get("notebook") != document["id"] or record.get("cell") != cell["id"] or commit.alive(record):
+            continue
+        try:
+            with working.writing(path):
+                out = commit.recover(ws, path, record)
+        except Exception:  # noqa: BLE001 -- the step still says it was interrupted
+            out = {"left": record.get("sections") or []}
+        if out.get("restored"):
+            message = f"{INTERRUPTED} The earlier result (v{out['restored']}) was put back."
+        elif out.get("left"):
+            message = f"{INTERRUPTED} Part of the new result may be in the file: run it again."
+            lineage.mark(cell, "This step was interrupted while it wrote its result. Run it again.")
+        elif out.get("dropped"):
+            message = f"{INTERRUPTED} What it had written was removed."
+    for run in store.runs(document["id"], cell["id"]):
+        if run.get("status") in ("queued", "running") and run["run_id"] != (cell.get("run") or {}).get("run_id"):
+            store.put_run(document["id"], {**run, "status": "failed", "finished_at": run.get("finished_at"),
+                                           "error": {"code": "interrupted", "message": message}})
+    return message
+
+
+_SWEPT = False
+
+
+def reconcile_all() -> int:
+    """Once per process, on the first notebook list: reconcile every
+    notebook a run was interrupted in (the startup half of QA-STATE-03).
+    Returns how many were reconciled."""
+    global _SWEPT
+    if _SWEPT:
+        return 0
+    _SWEPT = True
+    done = 0
+    for item in store.list_all():
+        try:
+            document = store.load(item["id"])
+            if any(c.get("job_id") and runner.get(c["job_id"]) is None for c in document.get("cells") or []):
+                _reconcile(document)
+                done += 1
+        except Exception:  # noqa: BLE001 -- one notebook never stops the rest
+            continue
+    return done
 
 
 # -- edits ----------------------------------------------------------------
@@ -684,6 +752,8 @@ def _apply(document, op):
         targets = [cell] if cell else document["cells"]
         for c in targets:
             c["collapsed"] = bool(op.get("collapsed"))
+    elif kind == "dismiss_interrupted":
+        _find(document, op["id"]).pop("interrupted", None)
     elif kind == "keep":
         kept = _find(document, op["id"])
         # The stamps it was read against now are accepted (proposal A2).
@@ -1223,56 +1293,34 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
             document = store.load(notebook_id)
             work = work_for(document, cell_id)
             with working.writing(work["path"]):
+                # Two-phase commit (proposal A3): keep the result about to be
+                # replaced, mark the step writing in the bridge for all its
+                # calls, and end the mark after the last one. A run that
+                # raises is put back at once; one whose process died is put
+                # back by _reconcile.
+                me = _find(document, cell_id)
+                kept = None
                 if not (stamp or {}).get("auto"):
-                    _keep_current(notebook_id, _find(document, cell_id), work["path"], job)
-                # Calls the step makes first (Check quality measures before it
-                # flags; Cell types from gates rescales a copy of the raw values;
-                # Normalize scales the counts before it logs them).
-                receipts = []
-                calls = len(effective.get("before") or []) + 1 + len(effective.get("after") or [])
-                index = 0
-                for step in effective.get("before") or []:
-                    if job.cancel_requested:
+                    kept = _keep_current(notebook_id, me, work["path"], job)
+                shown = _shown_run(me) or {}
+                writing = commit.begin(work["path"], run_id=run_id, notebook_id=notebook_id, cell_id=cell_id,
+                                       job_id=getattr(job, "id", None), sections=_declared(me, effective),
+                                       kept=kept, version=int(kept.name[1:]) if kept else None,
+                                       restores=shown.get("run_id") if kept else None)
+                try:
+                    outcome, _receipts = _calls(work, effective, document, run_id, job, calls_made)
+                    if job.cancel_requested and outcome.get("mode") == "out-of-core" and effective.get("label"):
+                        adapter.drop_result(work["path"], effective["label"])
                         raise runner.Cancelled()
-                    index += 1
-                    job.say(f"Running {step['key']}")
-                    with _progress_step(step["key"], index, calls):
-                        ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
-                                              say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
-                                              writes=step.get("writes") or ())
-                    calls_made.append((step, ran))
-                    if step.get("receipts"):
-                        receipts.extend(ran.get("returned") or [])
-                    if step.get("viewer_done"):
-                        # The last write to the viewer: a page waiting to show
-                        # the gates there goes now (the rest is the notebook's).
-                        took = all(r.get("status") in ("written", "unchanged") for r in receipts)
-                        job.say(VIEWER_SAVED if took else VIEWER_REFUSED)
-                index += 1
-                with _progress_step(effective["key"], index, calls):
-                    outcome = adapter.execute(work["path"], effective["key"], effective["kwargs"],
-                                              label=effective.get("label"), say=job.say, run_id=run_id,
-                                              memory=document.get("memory") or "auto",
-                                              derives=bool(effective.get("derives")))
-                calls_made.append(({"key": effective["key"], "kwargs": effective["kwargs"],
-                                    "label": effective.get("label")}, outcome))
-                # Calls on what the step wrote (Check quality folds its other
-                # checks into the reasons it wrote).
-                for step in effective.get("after") or []:
-                    if job.cancel_requested:
-                        raise runner.Cancelled()
-                    index += 1
-                    job.say(f"Running {step['key']}")
-                    with _progress_step(step["key"], index, calls):
-                        ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
-                                              say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
-                                              writes=step.get("writes") or ())
-                    calls_made.append((step, ran))
-                if receipts:
-                    outcome["receipts"] = receipts
-            if job.cancel_requested and outcome.get("mode") == "out-of-core" and effective.get("label"):
-                adapter.drop_result(work["path"], effective["label"])
-                raise runner.Cancelled()
+                except BaseException:
+                    if writing is not None:
+                        try:
+                            writing.rollback()
+                        except Exception:  # noqa: BLE001 -- the record stays; _reconcile tries again
+                            pass
+                    raise
+                if writing is not None:
+                    writing.commit()
         else:
             job.say("Summarizing")
             outcome = {"outputs": [], "experimental_unit": None, "warnings": []}
@@ -1315,6 +1363,77 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
     return {"run_id": run_id}
 
 
+def _calls(work, effective, document, run_id, job, calls_made):
+    """On the runner thread, inside the step's pending write: every call the
+    step makes, in order. Returns `(outcome of the main call, receipts)`."""
+    from plexora.plugins.scimap.server import adapter
+
+    # Calls the step makes first (Check quality measures before it
+    # flags; Cell types from gates rescales a copy of the raw values;
+    # Normalize scales the counts before it logs them).
+    receipts = []
+    calls = len(effective.get("before") or []) + 1 + len(effective.get("after") or [])
+    index = 0
+    for step in effective.get("before") or []:
+        if job.cancel_requested:
+            raise runner.Cancelled()
+        index += 1
+        job.say(f"Running {step['key']}")
+        with _progress_step(step["key"], index, calls):
+            ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
+                                  say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
+                                  writes=step.get("writes") or ())
+        calls_made.append((step, ran))
+        if step.get("receipts"):
+            receipts.extend(ran.get("returned") or [])
+        if step.get("viewer_done"):
+            # The last write to the viewer: a page waiting to show
+            # the gates there goes now (the rest is the notebook's).
+            took = all(r.get("status") in ("written", "unchanged") for r in receipts)
+            job.say(VIEWER_SAVED if took else VIEWER_REFUSED)
+    index += 1
+    with _progress_step(effective["key"], index, calls):
+        outcome = adapter.execute(work["path"], effective["key"], effective["kwargs"],
+                                  label=effective.get("label"), say=job.say, run_id=run_id,
+                                  memory=document.get("memory") or "auto",
+                                  derives=bool(effective.get("derives")))
+    calls_made.append(({"key": effective["key"], "kwargs": effective["kwargs"],
+                        "label": effective.get("label")}, outcome))
+    # Calls on what the step wrote (Check quality folds its other
+    # checks into the reasons it wrote).
+    for step in effective.get("after") or []:
+        if job.cancel_requested:
+            raise runner.Cancelled()
+        index += 1
+        job.say(f"Running {step['key']}")
+        with _progress_step(step["key"], index, calls):
+            ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
+                                  say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
+                                  writes=step.get("writes") or ())
+        calls_made.append((step, ran))
+    if receipts:
+        outcome["receipts"] = receipts
+    return outcome, receipts
+
+
+def _declared(cell, effective) -> list:
+    """The bridge sections a run may write: what the result it replaces
+    wrote, and the label records and declared writes of each call."""
+    out = set()
+    shown = _shown_run(cell) or {}
+    for token in ((shown.get("lineage") or {}).get("writes") or []):
+        out.add(lineage._sec(token))  # noqa: SLF001
+    for spec in versions.specs_of(shown) if shown else []:
+        out.add(versions.section_of(spec))
+    for call in (effective.get("before") or []) + [effective] + (effective.get("after") or []):
+        label = call.get("label")
+        if label:
+            out |= {f"obs:{label}", f"uns:{label}_params", f"uns:{label}_samples"}
+        for spec in call.get("writes") or ():
+            out.add(lineage.section(spec))
+    return sorted(s for s in out if s)
+
+
 def _progress_step(key, index, total):
     """Scimap Pro's step label for its progress (`settings.progressStep`):
     "step 2 of 3" while a run makes several calls. Nothing on a release
@@ -1338,6 +1457,7 @@ def _finish(notebook_id, cell_id, run):
     def change(document):
         cell = _find(document, cell_id)
         cell["job_id"] = None
+        cell.pop("interrupted", None)
         previous = cell.get("run") or {}
         if run["status"] == "done":
             cell["run"] = run
@@ -1661,9 +1781,11 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
     run = _shown_run(cell)
     if run is None:
         raise RunError("invalid_input", "This step has no result yet.")
+    _in_file(document, cell, run)
+    stamps = lineage.writes_digest(run)
     if not refresh:
         cached = store.get_result(notebook_id, run["run_id"])
-        if cached is not None and cached.get("v") == SUMMARY_VERSION:
+        if cached is not None and cached.get("v") == SUMMARY_VERSION and cached.get("stamps", "") == stamps:
             return cached
     work = work_for(document, cell_id)
     if cell["tool"] == "prepare":
@@ -1684,6 +1806,7 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
                            "Run the step again.") from exc
     body["run_id"] = run["run_id"]
     body["v"] = SUMMARY_VERSION
+    body["stamps"] = stamps
     store.put_result(notebook_id, run["run_id"], body)
     return body
 
@@ -1700,19 +1823,34 @@ def _figure_inputs(notebook_id, cell_id):
     work = work_for(document, cell_id)
     if not work.get("exists"):
         raise RunError("precondition_missing", "The working file is missing.")
+    _in_file(document, cell, run)
     effective = dict(run.get("effective") or {})
     display = {"color": _umap_color(cell, document, work)} if cell["tool"] == "umap" else {}
     return cell, run, work, effective, display
 
 
+def _in_file(document, cell, run):
+    """Refuse a view, figure or export of a result the file no longer holds
+    (its content stamps moved): say so and never recompute (ADVQA-R4-03)."""
+    if cell.get("tool") in ("prepare", "gate"):
+        return  # Prepare has no result; a gate step follows the viewer's gates by design
+    why = lineage.not_in_file(run, document)
+    if why:
+        raise RunError("precondition_missing", why, {"reason": "not_in_file"})
+
+
 def _set_key(run, cell, display):
     from plexora.plugins.scimap.server import views as _views
 
-    return figures.key(run["run_id"], {"display": display, "panels": _views.clean_panels(cell["tool"], cell.get("views"))})
+    return figures.key(run["run_id"], {"display": display, "stamps": lineage.writes_digest(run),
+                                       "panels": _views.clean_panels(cell["tool"], cell.get("views"))})
 
 
 def _view_key(run, view, opts, display):
-    return figures.key(run["run_id"], {"display": display, "view": view, "opts": opts or {}})
+    # The stamps the run wrote are part of the key (PRINCIPLES-04): a result
+    # rewritten under the same run never serves the figure drawn before.
+    return figures.key(run["run_id"], {"display": display, "view": view, "opts": opts or {},
+                                       "stamps": lineage.writes_digest(run)})
 
 
 def _catalogue(cell, effective, work, display):
@@ -2090,22 +2228,38 @@ def _inputs_at(document, effective) -> dict:
 
 def _keep_current(notebook_id, cell, path, job=None):
     """Before a new version replaces the current one in the working file, copy
-    the current one's result into its folder (once)."""
+    the current one's result into its folder (once): phase 1 of the two-phase
+    commit. Returns the folder, or None when nothing restorable is kept.
+
+    The file must still hold what that run wrote: when a content stamp moved
+    (another notebook, the viewer, a tool), the version is recorded as "not
+    restorable - changed by ..." and nothing is copied (ARCHITECT-R4-06)."""
     current = cell.get("run") or {}
     if current.get("status") != "done":
         current = current.get("previous") or {}
     label = (current.get("effective") or {}).get("label")
     if current.get("status") != "done" or not label or not (current.get("effective") or {}).get("key"):
-        return
+        return None
     version = current.get("version") or _version_of(_versions(notebook_id, cell["id"]), current["run_id"])
     dest = _version_dir(notebook_id, cell, version)
     if versions.is_saved(dest):
-        return
+        return dest
+    if versions.refused(dest):
+        return None
     if job is not None:
         job.say(f"Keeping v{version}")
     if not (dest / versions.PARAMS).is_file():
         versions.write_params(dest, {**current, "version": version})
-    versions.save(path, versions.specs_of(current), label, dest)
+    moved = commit.changed(path, current)
+    if moved:
+        first = moved[0]
+        why = (f"{first['name']} is no longer in the file" if first["gone"] else
+               f"{first['name']} was changed by "
+               + lineage.describe_writer(first, store.load(notebook_id)))
+        versions.refuse(dest, label, f"Not restorable: {why}.")
+        return None
+    saved = versions.save(path, versions.specs_of(current), label, dest)
+    return None if saved.get("refused") else dest
 
 
 def _reuse(notebook_id, cell, record, job):
@@ -2118,8 +2272,10 @@ def _reuse(notebook_id, cell, record, job):
     document = store.load(notebook_id)
     work = work_for(document, cell)
     match = next((r for r in known if r["run_id"] == current.get("run_id")), None)
-    if lineage.holds(cell, match):
-        source = match  # the working file already holds it
+    # "The working file already holds it" only when its content stamps say so
+    # (ARCHITECTURE-03): a result another writer changed is put back or computed.
+    if lineage.holds(cell, match) and not commit.changed(work["path"], match):
+        source = match
     else:
         source = None
         for run in reversed(known):
@@ -2132,8 +2288,11 @@ def _reuse(notebook_id, cell, record, job):
         job.say(f"Reusing v{source['version']}")
         with working.writing(work["path"]):
             _keep_current(notebook_id, cell, work["path"], job)
+            dest = _version_dir(notebook_id, cell, source["version"])
             try:
-                versions.restore(work["path"], _version_dir(notebook_id, cell, source["version"]))
+                with commit.committed(work["path"], versions.sections_of(dest), run_id=source["run_id"],
+                                      what="reuse"):
+                    versions.restore(work["path"], dest)
             except versions.Mismatch:
                 return None
     return {"outputs": source.get("outputs"), "warnings": source.get("warnings") or [],
@@ -2198,6 +2357,7 @@ def history(notebook_id, cell_id) -> dict:
             how = "Running"
         is_current = run["run_id"] == current
         held = is_current or versions.is_saved(dest)
+        refused = None if is_current else versions.refused(dest)
         restorable = status == "done" and cell["tool"] != "prepare" and bool(
             (run.get("effective") or {}).get("key")) and (is_current or versions.is_saved(dest))
         rows.append({
@@ -2210,7 +2370,7 @@ def history(notebook_id, cell_id) -> dict:
             "inputs": run.get("inputs_at"), "params": run.get("params") or {},
             "kept": _relative(dest, document) if held and not is_current else None,
             "bytes": versions.size(dest) if versions.is_saved(dest) else None,
-            "in_file": is_current, "restorable": restorable,
+            "in_file": is_current, "restorable": restorable, "not_restorable": refused,
             "result": _result_line(notebook_id, run),
             "software": (run.get("software") or {}).get("scimappro"),
             "error": run.get("error"),
@@ -2271,17 +2431,24 @@ def make_current(notebook_id, cell_id, version, timeout=600) -> dict:
         raise RunError("invalid_input", "This version's result is not kept. Branch from it and run it.")
     dest = _version_dir(notebook_id, cell, run["version"])
     if not versions.is_saved(dest):
-        raise RunError("invalid_input", "This version's result is not kept. Branch from it and run it.")
+        why = versions.refused(dest)
+        raise RunError("invalid_input", f"{why} Branch from it and run it." if why
+                       else "This version's result is not kept. Branch from it and run it.")
 
     def work_fn(job):
         doc = store.load(notebook_id)
         c = _find(doc, cell_id)
         work = work_for(doc, cell_id)
         with working.writing(work["path"]):
+            # The current result is kept first, checked against its stamps;
+            # the version goes back through the bridge, so its stamps are
+            # the ones the version's run wrote.
             _keep_current(notebook_id, c, work["path"], job)
             job.say(f"Putting back v{run['version']}")
             try:
-                versions.restore(work["path"], dest)
+                with commit.committed(work["path"], versions.sections_of(dest), run_id=run["run_id"],
+                                      what="make_current"):
+                    versions.restore(work["path"], dest)
             except versions.Mismatch as exc:
                 raise RunError("invalid_input", str(exc)) from exc
         return True

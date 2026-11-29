@@ -136,7 +136,8 @@ window.ScimapHistory = (function () {
         if (!v.current) {
             actions.push(button("Make current", { kind: "primary", disabled: !v.restorable || null,
                 title: v.restorable ? "Put this version's result back; nothing is recomputed"
-                    : (v.status === "done" ? "Its result is not kept. Branch from it and run it." : "Only a finished version can be made current"),
+                    : (v.not_restorable ? v.not_restorable + " Branch from it and run it."
+                        : v.status === "done" ? "Its result is not kept. Branch from it and run it." : "Only a finished version can be made current"),
                 onclick: async () => {
                     try {
                         await ctx.makeCurrent(cell.id, v.version);
@@ -182,6 +183,7 @@ window.ScimapHistory = (function () {
         if (v.error && v.status !== "done") add("Why", h("span", null, v.error.message || ""));
         if (v.current) add("Kept in", h("span", null, "the working file, as the current version"));
         else if (v.kept) add("Kept at", h("span.sm-kv-code", null, tildePath(v.kept) + (v.bytes ? " · " + size(v.bytes) : "")));
+        else if (v.not_restorable) add("Kept", h("span.sm-muted", null, v.not_restorable + " Settings only."));
         else if (v.status === "done") add("Kept", h("span.sm-muted", null, "Settings only; its result was not kept"));
         return h("div.sm-history-detail", null,
             h("div.sm-history-detail-head", null,
