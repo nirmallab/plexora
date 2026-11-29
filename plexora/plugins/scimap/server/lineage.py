@@ -25,6 +25,9 @@ import time
 #: such a run as "Not verified" rather than guess.
 LEGACY = {"recorded": False}
 
+#: The notebook's own data object (notebooks.MAIN).
+MAIN = "main"
+
 _PER_COLUMN = object()
 
 
@@ -116,25 +119,31 @@ def _columns(columns) -> list:
     return sorted({c for c in columns if c})
 
 
-def readers(document, columns, skip=None) -> list:
+def readers(document, columns, skip=None, data_id=None) -> list:
     """The steps that go out of date when any of `columns` changes: every
     done step that read one (`skip`, the step that made it, aside). The one
     reader rule, for a delete, a rerun, a version made current and the
-    sample metadata alike. In document order, each step once."""
+    sample metadata alike. In document order, each step once. With
+    `data_id`, only the steps on that data object."""
     wanted = set(_columns(columns))
     if not wanted:
         return []
     return [cell for cell in document["cells"]
-            if cell["id"] != skip and is_done(cell) and wanted & reads(cell)]
+            if cell["id"] != skip and is_done(cell) and wanted & reads(cell)
+            and (data_id is None or (cell.get("data_id") or MAIN) == data_id)]
 
 
-def mark_readers(document, columns, reason, skip=None, input=_PER_COLUMN) -> list:  # noqa: A002
+def mark_readers(document, columns, reason, skip=None, input=_PER_COLUMN, data_id=None,  # noqa: A002
+                 untracked=False) -> list:
     """Mark the readers of `columns` out of date. Each mark names the column
     that hit it (the last one, in sorted order), unless `input` is given
-    (None: no column). Returns the steps marked, each once."""
+    (None: no column). `untracked`: leave out the steps whose read tokens
+    already show the change (`tracked`). Returns the steps marked, each once."""
     hit = []
     for column in _columns(columns):
-        for cell in readers(document, column, skip=skip):
+        for cell in readers(document, column, skip=skip, data_id=data_id):
+            if untracked and tracked(cell):
+                continue
             mark(cell, reason, input=column if input is _PER_COLUMN else input)
             if cell not in hit:
                 hit.append(cell)
@@ -149,13 +158,22 @@ def after_run(document, cell, run, previous, name) -> None:
         mark_done([c for c in document["cells"] if c["id"] != cell["id"]], "The data was prepared again.")
     elif run.get("auto"):
         # Following the viewer: the columns are new, the version is not.
-        mark_readers(document, columns_made(run), "The regions changed in the viewer.", skip=cell["id"])
+        # A reader with read tokens sees the new content stamp itself.
+        mark_readers(document, columns_made(run), "The regions changed in the viewer.", skip=cell["id"],
+                     untracked=True)
     else:
         label = (run.get("effective") or {}).get("label")
         same = run.get("result_of") and run.get("result_of") == previous.get("result_of", previous.get("run_id"))
         if label and previous.get("status") == "done" and not same:
             stamp = time.strftime("%H:%M", time.localtime(run["finished_at"]))
-            mark_readers(document, columns_made(run) | {label}, f"{name} was rerun at {stamp}.", skip=cell["id"])
+            # Only readers on this step's data object (ARCHITECTURE-R2-01);
+            # those with read tokens derive it from the content stamps. A
+            # reused version is put back outside the bridge (versions.restore),
+            # so its stamps lag until the next bridge write: it marks them all.
+            reused = (run.get("cache") or {}).get("kind") == "reused"
+            mark_readers(document, columns_made(run) | {label}, f"{name} was rerun at {stamp}.", skip=cell["id"],
+                         data_id=None if cell["tool"] == "regions" else cell.get("data_id") or MAIN,
+                         untracked=not reused)
 
 
 def after_make_current(document, cell, run, previous, name) -> None:
@@ -203,13 +221,20 @@ def dependents(document) -> dict:
 # -- producers and identity ----------------------------------------------------------
 
 
-def producer(document, label):
-    """The step whose current result is the column `label`, and that run."""
+def producer(document, label, data_id=None):
+    """The step whose current result is the column `label`, and that run.
+
+    With `data_id`, a step on that data object comes first; a step on other
+    data (the file a subset was cut from) only when none there made it
+    (ARCHITECTURE-R2-01: names are not unique across data objects)."""
+    found = []
     for cell in document["cells"]:
         run = cell.get("run") or {}
         if run.get("status") == "done" and (run.get("effective") or {}).get("label") == label:
-            return cell, run
-    return None, None
+            if data_id is None or (cell.get("data_id") or MAIN) == data_id:
+                return cell, run
+            found.append((cell, run))
+    return found[0] if found else (None, None)
 
 
 def prepare_run(document) -> dict:
@@ -219,18 +244,21 @@ def prepare_run(document) -> dict:
     return {}
 
 
-def input_versions(document, effective) -> dict:
+def input_versions(document, effective, data_id=None) -> dict:
     """`{column: run}` for each column the call reads: the run behind it now."""
-    return {name: producer(document, name)[1] for name in sorted(set((effective.get("inputs") or {}).values()))}
+    return {name: producer(document, name, data_id)[1]
+            for name in sorted(set((effective.get("inputs") or {}).values()))}
 
 
-def identity(document, effective, *, prepared, facets) -> str:
+def identity(document, effective, *, prepared, facets, data_id=None) -> str:
     """What makes two runs the same: the call, and exactly which results it
     read (the prepared data, and the version behind each input column).
     `prepared` is the Prepare run, `facets` the data facets the answer
-    depends on beyond its call ({} when none)."""
+    depends on beyond its call ({} when none). A step on other data than the
+    main file names it (ARCHITECTURE-R2-01); on the main file the identity is
+    the one it always was."""
     inputs = {name: (run or {}).get("result_of") or (run or {}).get("run_id")
-              for name, run in input_versions(document, effective).items()}
+              for name, run in input_versions(document, effective, data_id).items()}
     body = {"key": effective.get("key"), "kwargs": effective.get("kwargs"), "inputs": inputs,
             "advanced": effective.get("advanced"), "before": effective.get("before") or None,
             "after": effective.get("after") or None,
@@ -239,6 +267,7 @@ def identity(document, effective, *, prepared, facets) -> str:
             **({"qc": (effective.get("checks") or {}).get("qc_revision")}
                if (effective.get("checks") or {}).get("qc_revision") else {}),
             **({"facets": facets} if facets else {}),
+            **({"data_id": data_id} if data_id not in (None, MAIN) else {}),
             "data": (prepared or {}).get("run_id")}
     return hashlib.sha1(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -254,6 +283,347 @@ def holds(cell, match) -> bool:
     current, finished, unmarked run."""
     current = cell.get("run") or {}
     return match is not None and not stale(cell) and current.get("status") == "done"
+
+
+# -- recorded reads and tokens (proposal A2) -------------------------------------------
+#
+# A finished run stores `run["lineage"]`:
+#   {recorded: True, file, data, source, reads: [token], writes: [token]}
+# `file` is the spatialbridge workspace of the working file, `data` the
+# notebook's data object. A token is `{slot, name, stamp, producer,
+# result_of}`: the key `(file, data, slot, name)`, the bridge's content stamp
+# of that section when the run finished, and the step (and the result) that
+# made it. Reads come from what SCIMAP Pro recorded at run time (its ledger,
+# `sm.ai.lineage`), else from what it predicts for the call (`sm.ai.reads`),
+# plus the columns the step was given. Writes come from the adapter's
+# `written` sections and the ledger, never from the form.
+#
+# The state of a step is derived from these on every view: a token whose
+# section stamp moved is Out of date, a slot that is gone Needs fixing, and a
+# producer that now writes another name offers Switch / Keep. Keep stores the
+# stamps the person accepted (`cell["accepted"]`). A content stamp does not
+# move on a reuse or an identical rerun, so those outdate nothing; it does
+# move when Regions rewrite their columns under the same run.
+
+#: Slot kinds as the bridge names its sections.
+_KINDS = {"layer": "layers", "layers": "layers", "obs": "obs", "obsm": "obsm", "obsp": "obsp", "uns": "uns",
+          "var": "var", "varm": "varm", "X": "X"}
+
+#: Sections every SCIMAP Pro call reads in passing; never a token.
+_PASSING = ("uns:scimappro", "uns:spatialbridge", "uns:plexora_analysis")
+
+
+def section(slot) -> str | None:
+    """A slot in the bridge's spelling: `layer:raw` -> `layers:raw`,
+    `~obsp:distances` -> `obsp:distances`, `X` stays. None for anything else."""
+    text = str(slot or "").lstrip("~")
+    if text == "X":
+        return "X"
+    kind, _, name = text.partition(":")
+    kind = _KINDS.get(kind)
+    if not kind or not name or "{" in name:
+        return None
+    if kind == "var":
+        return "var"
+    return f"{kind}:{name}"
+
+
+def _split(sec):
+    kind, _, name = sec.partition(":")
+    return kind, name or kind
+
+
+def _sec(token) -> str:
+    """A token's bridge section (`X` and `var` have no name of their own)."""
+    return token["slot"] if token["slot"] in ("X", "var") else f"{token['slot']}:{token['name']}"
+
+
+def key(file, data, slot, name) -> str:
+    """The one key of a slot: `(file, data, slot, name)` (ARCHITECTURE-R2-01)."""
+    return f"{file or '-'}|{data or MAIN}|{slot}:{name}"
+
+
+def token_key(lin, token) -> str:
+    return key(lin.get("file"), lin.get("data"), token["slot"], token["name"])
+
+
+def tracked(cell) -> bool:
+    """Whether a step's shown result carries read tokens the view can check."""
+    lin = (shown_run(cell) or {}).get("lineage") or {}
+    return bool(lin.get("recorded") and lin.get("file"))
+
+
+def shown_run(cell) -> dict | None:
+    """The run whose result a step shows: its current one when done, else
+    the done result a failed or cancelled rerun kept."""
+    run = (cell or {}).get("run") or {}
+    if run.get("status") == "done":
+        return run
+    previous = run.get("previous") or {}
+    return previous if previous.get("status") == "done" else None
+
+
+def workspace_sections(file) -> dict | None:
+    """`{section: {stamp, writer, revision, execution_id}}` of a bridge
+    workspace: one JSON read, no file opened. None when there is none."""
+    if not file:
+        return None
+    try:
+        from spatialbridge import workspace as _workspace
+
+        found = _workspace.open_workspace(file)
+        mtime = found.path.stat().st_mtime_ns
+        cached = _SECTIONS.get(file)
+        if cached and cached[0] == mtime:
+            return cached[1]
+        sections = dict(found.read().get("sections") or {})
+        _SECTIONS[file] = (mtime, sections)
+        return sections
+    except Exception:  # noqa: BLE001 -- no bridge, no workspace: nothing derived
+        return None
+
+
+#: `{workspace id: (mtime_ns of workspace.json, sections)}`: a view reads each once.
+_SECTIONS: dict = {}
+
+
+def _ledger_reads(path, call, ran):
+    """`(reads, writes, source)` of one call, in bridge sections."""
+    reads_, writes, source = set(), set(), "predicted"
+    try:
+        import scimappro.ai as _ai
+    except Exception:  # noqa: BLE001
+        _ai = None
+    label = call.get("label")
+    record = None
+    if _ai is not None and label and callable(getattr(_ai, "lineage", None)):
+        try:
+            record = _ai.lineage(str(path), label)
+        except Exception:  # noqa: BLE001 -- no ledger record: predicted
+            record = None
+    if record and record.get("readsRecorded") and record.get("function") == call.get("key"):
+        source = "ledger"
+        reads_ |= {section(s) for s in record.get("reads") or []}
+        writes |= {section(w.get("spec") or w.get("key")) for w in record.get("writes") or []}
+        writes |= {section(w.get("spec")) for w in record.get("alsoWrote") or []}
+    elif _ai is not None and callable(getattr(_ai, "reads", None)) and call.get("key"):
+        try:
+            said = _ai.reads(call["key"], str(path), call.get("kwargs") or {})
+            reads_ |= {section(s) for s in said.get("reads") or []}
+            writes |= {section(s) for s in said.get("writes") or []}
+            writes |= {section(s) for s in said.get("may_write") or []}
+        except Exception:  # noqa: BLE001 -- a call SCIMAP Pro cannot describe reads nothing recorded
+            pass
+    writes |= {section(s) for s in (ran or {}).get("written") or []}
+    writes |= {section(s) for s in call.get("writes") or []}
+    return reads_ - {None}, writes - {None}, source
+
+
+def _producer_of(document, sec, data_id, skip):
+    """The step whose current result wrote `sec` on this data: by its
+    recorded writes, else (a column) by its label."""
+    for cell in document.get("cells") or []:
+        if cell["id"] == skip or (cell.get("data_id") or MAIN) != data_id:
+            continue
+        lin = ((cell.get("run") or {}).get("lineage") or {}) if is_done(cell) else {}
+        if any(_sec(t) == sec for t in lin.get("writes") or []):
+            return cell
+    kind, name = _split(sec)
+    if kind == "obs":
+        found, _run = producer(document, name, data_id)
+        if found is not None and found["id"] != skip:
+            return found
+    if kind in ("layers", "obsm", "obsp", "X"):
+        for cell in document.get("cells") or []:
+            if cell.get("tool") == "prepare" and is_done(cell):
+                return cell
+    return None
+
+
+def record(document, cell, effective, work, calls, file=None) -> dict:
+    """`run["lineage"]` for a run that just finished. `calls` is
+    `[(call, ran)]` in the order made: each call `{key, kwargs, label,
+    writes}` and what the adapter returned."""
+    data_id = cell.get("data_id") or MAIN
+    path = (work or {}).get("path")
+    reads_, writes, sources = [], set(), set()
+    for call, ran in calls:
+        got, wrote, source = _ledger_reads(path, call, ran) if path else (set(), set(), "none")
+        sources.add(source)
+        # A slot an earlier call of this step wrote is the step's own work.
+        reads_ += [s for s in sorted(got) if s not in writes and s not in reads_]
+        writes |= wrote
+        file = file or (ran or {}).get("workspace")
+    for column in sorted(set((effective.get("inputs") or {}).values())
+                         | {(effective.get("display") or {}).get("color")} - {None}):
+        if f"obs:{column}" not in reads_:
+            reads_.append(f"obs:{column}")
+    reads_ = [s for s in reads_ if s not in _PASSING]
+    sections_now = workspace_sections(file) or {}
+    stamp = lambda sec: (sections_now.get(sec) or {}).get("stamp")  # noqa: E731
+
+    def token(sec, producer_cell=None):
+        kind, name = _split(sec)
+        out = {"slot": kind, "name": name, "stamp": stamp(sec)}
+        if producer_cell is not None:
+            out["producer"] = producer_cell["id"]
+            run = producer_cell.get("run") or {}
+            out["result_of"] = run.get("result_of") or run.get("run_id")
+        return out
+
+    if sections_now:
+        # A key SCIMAP Pro looked for and did not find (`obsm:auto`, a graph
+        # it then built under another name) was not read.
+        reads_ = [s for s in reads_ if stamp(s) is not None]
+    return {"recorded": True, "file": file, "data": data_id,
+            "source": "ledger" if sources == {"ledger"} else "predicted" if "predicted" in sources else "none",
+            "reads": [token(s, _producer_of(document, s, data_id, cell["id"])) for s in reads_],
+            # Only what is in the file now: a declared output the call did
+            # not write (SCIMAP Pro predicts more than it makes) is no write.
+            "writes": [token(s) for s in sorted(writes - set(_PASSING))
+                       if not sections_now or stamp(s) is not None]}
+
+
+def _present(work) -> dict:
+    """What the data object holds now, per kind it lists (no obsp, no X)."""
+    work = work or {}
+    return {"obs": {c.get("name") for c in work.get("columns") or []},
+            "layers": set(work.get("layers") or []), "obsm": set(work.get("obsm") or []),
+            "uns": set(work.get("uns") or [])}
+
+
+def _gone(token, present, sections) -> bool:
+    held = present.get(token["slot"])
+    if held is not None and present.get("obs"):
+        if token["slot"] == "layers" and not held:
+            return False  # an older listing names no layers: unknown, not gone
+        return token["name"] not in held
+    return sections is not None and _sec(token) not in sections and token.get("stamp")
+
+
+def _name_of(cell):
+    from plexora.plugins.scimap.server import tools
+
+    return (tools.TOOLS.get((cell or {}).get("tool")) or {}).get("name") or "A step"
+
+
+def _by_id(document, cell_id):
+    return next((c for c in document.get("cells") or [] if c["id"] == cell_id), None)
+
+
+def _writes_of(cell) -> dict:
+    lin = ((cell or {}).get("run") or {}).get("lineage") or {}
+    return {_sec(t): t.get("stamp") for t in lin.get("writes") or []} \
+        if is_done(cell) and lin.get("recorded") else {}
+
+
+def _cause(document, lin, token, current, data_id):
+    """Why a read token no longer matches, in the words the stored marks used."""
+    sec = _sec(token)
+    owner = _by_id(document, token.get("producer"))
+    candidates = ([owner] if owner else []) + [c for c in document.get("cells") or []
+                                               if c is not owner and (c.get("data_id") or MAIN) == data_id]
+    for cell in candidates:
+        if _writes_of(cell).get(sec) == current:
+            run = cell["run"]
+            if run.get("auto"):
+                return "The regions changed in the viewer."
+            at = time.strftime("%H:%M", time.localtime(run.get("finished_at") or time.time()))
+            if cell is owner:
+                return f"{_name_of(cell)} was rerun at {at}."
+            return f"{_name_of(cell)} rewrote {token['name']} at {at}."
+    return f"{token['name']} changed since this ran."
+
+
+def derive(cell, document, work, sections_of=None) -> dict | None:
+    """The derived state of a step's shown result, from its tokens:
+    `{state, cause, input?, switch?, fix?}` with state `done`, `outdated`,
+    `needs_fixing` or `not_verified` (made before reads were recorded).
+    None when nothing can be derived (no run, no bridge)."""
+    run = shown_run(cell)
+    if run is None:
+        return None
+    lin = run.get("lineage")
+    if not isinstance(lin, dict):
+        return None
+    if not lin.get("recorded"):
+        return {"state": "not_verified", "cause": "Made before Plexora recorded what each step read."}
+    if not lin.get("file"):
+        return None
+    sections = (sections_of or workspace_sections)(lin["file"])
+    if sections is None:
+        return None
+    present = _present(work)
+    accepted = (cell or {}).get("accepted") or {}
+    data_id = lin.get("data") or MAIN
+    made = columns_made(run)
+    for token in lin.get("writes") or []:
+        if token["slot"] == "obs" and token["name"] in made and _gone(token, present, sections):
+            return {"state": "needs_fixing", "cause": f"Its result {token['name']} is no longer in the data.",
+                    "fix": cell.get("id")}
+    for token in lin.get("reads") or []:
+        if token.get("stamp") and _gone(token, present, sections):
+            return {"state": "needs_fixing", "input": token["name"],
+                    "cause": f"It reads {token['name']}, which is no longer in the data.",
+                    "fix": token.get("producer")}
+    for token in lin.get("reads") or []:
+        owner = _by_id(document, token.get("producer"))
+        if token["slot"] != "obs" or owner is None or accepted.get("pin:" + token_key(lin, token)):
+            continue
+        now = _writes_of(owner)
+        label = ((owner.get("run") or {}).get("effective") or {}).get("label")
+        if label in ((cell or {}).get("params") or {}).values():
+            continue  # switched already: it runs on the new name next time
+        if now and f"obs:{token['name']}" not in now and label and label != token["name"] \
+                and f"obs:{label}" in now:
+            return {"state": "outdated", "input": token["name"],
+                    "cause": f"{_name_of(owner)} now writes {label}.",
+                    "switch": {"from": token["name"], "to": label, "producer": owner["id"]}}
+    for token in lin.get("reads") or []:
+        current = (sections.get(_sec(token)) or {}).get("stamp")
+        if not token.get("stamp") or not current or current == token["stamp"]:
+            continue
+        if accepted.get(token_key(lin, token)) == current:
+            continue
+        return {"state": "outdated", "input": token["name"],
+                "cause": _cause(document, lin, token, current, data_id)}
+    return {"state": "done", "cause": None}
+
+
+def stale_of(derived) -> dict | None:
+    """A derived state as the wire's `stale` mark, or None when it is done."""
+    if not derived or derived.get("state") not in ("outdated", "needs_fixing"):
+        return None
+    out = {"reason": derived.get("cause") or "", "derived": derived["state"]}
+    if derived.get("input"):
+        out["input"] = derived["input"]
+    return out
+
+
+def keep(cell, sections_of=None) -> None:
+    """Keep as is: the stamps the result was read against now are accepted,
+    and a producer's new name is not followed (`pin:`)."""
+    clear(cell)
+    run = shown_run(cell) or {}
+    lin = run.get("lineage") or {}
+    if not lin.get("recorded"):
+        return
+    sections = (sections_of or workspace_sections)(lin.get("file")) or {}
+    accepted = dict(cell.get("accepted") or {})
+    for token in lin.get("reads") or []:
+        current = (sections.get(_sec(token)) or {}).get("stamp")
+        if current:
+            accepted[token_key(lin, token)] = current
+        if token["slot"] == "obs" and token.get("producer"):
+            accepted["pin:" + token_key(lin, token)] = True
+    cell["accepted"] = accepted
+
+
+def switch(cell, field, to) -> None:
+    """Switch: the step now reads `to` in its `field`. Its result stays on
+    show, out of date until it is run again."""
+    cell["params"] = {**(cell.get("params") or {}), field: to}
+    mark(cell, f"Switched to {to}: run it to update.", input=to)
 
 
 # -- migration ---------------------------------------------------------------------

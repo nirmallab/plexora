@@ -1122,6 +1122,14 @@ window.ScimapCells = (function () {
         if (cell.stale && cell.stale.kind === "data") return null;
         const text = h("span.sm-stale-text", { "data-tooltip": "This result was computed before; nothing is recomputed until you choose to." },
             cell.stale.reason || "An input changed.");
+        // The step it reads from now writes another name (server/lineage.py derive).
+        const moved = cell.derived && cell.derived.switch;
+        if (moved) {
+            return h("div.sm-stale", { role: "status" }, icon("warning"), text,
+                button("Keep " + moved.from, { onclick: () => ctx.op({ op: "keep", id: cell.id }) }),
+                button("Switch to " + moved.to, { kind: "warn", onclick: () =>
+                    ctx.op({ op: "switch", id: cell.id, from: moved.from, to: moved.to }) }));
+        }
         return h("div.sm-stale", { role: "status" }, icon("warning"), text,
             button("Keep as is", { onclick: () => ctx.op({ op: "keep", id: cell.id }) }),
             button("Run again", { kind: "warn", icon: "refresh", onclick: () => ctx.run(cell.id) }));

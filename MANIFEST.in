@@ -19,6 +19,7 @@ recursive-include plexora/plugins/figure_builder/static *
 recursive-include plexora/plugins/scimap/static *
 recursive-include plexora/plugins/scimap/templates *
 recursive-include plexora/plugins/scimap/guides *.yaml
+include plexora/plugins/scimap/server/graph.yaml
 recursive-include plexora/tutorials *.yaml
 recursive-include plexora/plugins/*/tutorials *.yaml
 recursive-include plexora/plugins/gating/static *

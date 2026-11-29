@@ -434,19 +434,31 @@ def _cell_view(cell, document, work, roles):
                 changed = _gates_changed(cell, document) if cell["tool"] == "celltypes" else ""
                 return {"reason": changed} if changed else None
 
-            out["state"], why = lineage.done_state(cell, facet_changed, gates_changed)
+            def tokens_changed():
+                return lineage.stale_of(derived)
+
+            derived = lineage.derive(cell, document, work)
+            out["state"], why = lineage.done_state(cell, facet_changed, gates_changed, tokens_changed)
             if why is not None:
                 out["stale"] = why
+            if derived is not None:
+                out["derived"] = _derived_view(derived, cell, why)
             if cell["tool"] == "regions" and cell.get("regions_pending"):
                 # The viewer's regions changed: said at once, rerun when idle.
                 out["pending"] = cell["regions_pending"]
         elif status in ("failed", "cancelled"):
             out["state"] = status
+            # The result a failed rerun kept on show is judged like any other
+            # (ARCHITECTURE-R2-02, QA-STATE-01).
+            derived = lineage.derive(cell, document, work)
+            if derived is not None:
+                out["derived"] = _derived_view(derived, cell, lineage.stale(cell))
         else:
             out["state"] = "idle"
     tool = tools.TOOLS.get(cell["tool"], {})
     if (cell.get("run") or {}).get("effective"):
-        out["chips"] = tools.chips(cell["tool"], cell["run"]["effective"], work)
+        out["chips"] = tools.chips(cell["tool"], cell["run"]["effective"], work,
+                                   ran=(cell["run"].get("lineage") or None))
     # The choices of each label field, so the form can offer them.
     out["choices"] = {f["name"]: tools.columns_for(f.get("role"), roles, work)
                       for f in tool.get("fields", []) if f["kind"] == "column"}
@@ -469,6 +481,19 @@ def _cell_view(cell, document, work, roles):
     followups = _followups(cell, document)
     if followups:
         out["followups"] = followups
+    return out
+
+
+def _derived_view(derived, cell, why) -> dict:
+    """The derived state on the wire (`derived`, beside the unchanged
+    `state`/`stale`): Done, Out of date or Needs fixing with its cause. A
+    stored mark (a delete, Prepare again) wins over a token that still
+    matches."""
+    out = dict(derived)
+    if out.get("state") == "not_verified":
+        out["verified"] = False
+    if out.get("state") in ("done", "not_verified") and why:
+        out.update(state="outdated", cause=why.get("reason"))
     return out
 
 
@@ -619,11 +644,22 @@ def _apply(document, op):
             c["collapsed"] = bool(op.get("collapsed"))
     elif kind == "keep":
         kept = _find(document, op["id"])
-        lineage.clear(kept)
+        # The stamps it was read against now are accepted (proposal A2).
+        lineage.keep(kept)
         if kept.get("tool") == "celltypes":
             from plexora.plugins.scimap.server import gates
 
             kept["gates_kept"] = gates.revision(document)
+    elif kind == "switch":
+        # "Clustering now writes leiden_r0p5: Switch": read the new name.
+        cell = _find(document, op["id"])
+        old, new = str(op.get("from") or ""), str(op.get("to") or "")
+        inputs = (((cell.get("run") or {}).get("effective") or {}).get("inputs") or {})
+        field = op.get("field") or next((f for f, column in inputs.items() if column == old), None)
+        names = {f["name"] for f in tools.TOOLS[cell["tool"]].get("fields") or [] if f["kind"] == "column"}
+        if not new or field not in names:
+            raise RunError("invalid_input", "That step does not read that column.")
+        lineage.switch(cell, field, new)
     elif kind == "set_data":
         # Which data a step works on. A result made on other data no longer
         # matches it: outdated, with the reason, never rerun by itself.
@@ -973,7 +1009,8 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
     record = {"run_id": run_id, "cell_id": cell_id, "tool": tool_id, "started_at": started,
               "status": "running", "effective": effective, "software": software(),
               "licence": licence.state()["tier"], **(stamp or {}),
-              "identity": _identity(document, effective), "inputs_at": _inputs_at(document, effective)}
+              "identity": _identity(document, effective, data_id_of(document, cell)),
+              "inputs_at": _inputs_at(document, effective)}
     if tool_id != "prepare":
         try:
             record["facets"] = facets.for_run(document, work_for(document, cell_id), tool_id)
@@ -988,6 +1025,9 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
     if stamp:
         versions.write_params(_version_dir(notebook_id, cell, stamp["version"]), record)
     reused = None
+    # Each call the step made, and what the adapter returned: its recorded
+    # reads and writes (lineage.record).
+    calls_made = []
     try:
         # A save (Gate cells) is never an earlier answer: it writes the viewer.
         if tool_id not in ("prepare", "gate") and not (stamp or {}).get("auto") \
@@ -1046,6 +1086,7 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                         ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
                                               say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
                                               writes=step.get("writes") or ())
+                    calls_made.append((step, ran))
                     if step.get("receipts"):
                         receipts.extend(ran.get("returned") or [])
                     if step.get("viewer_done"):
@@ -1059,6 +1100,8 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                                               label=effective.get("label"), say=job.say, run_id=run_id,
                                               memory=document.get("memory") or "auto",
                                               derives=bool(effective.get("derives")))
+                calls_made.append(({"key": effective["key"], "kwargs": effective["kwargs"],
+                                    "label": effective.get("label")}, outcome))
                 # Calls on what the step wrote (Check quality folds its other
                 # checks into the reasons it wrote).
                 for step in effective.get("after") or []:
@@ -1067,9 +1110,10 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                     index += 1
                     job.say(f"Running {step['key']}")
                     with _progress_step(step["key"], index, calls):
-                        adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
-                                        say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
-                                        writes=step.get("writes") or ())
+                        ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
+                                              say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
+                                              writes=step.get("writes") or ())
+                    calls_made.append((step, ran))
                 if receipts:
                     outcome["receipts"] = receipts
             if job.cancel_requested and outcome.get("mode") == "out-of-core" and effective.get("label"):
@@ -1103,6 +1147,8 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
     effective["experimental_unit"] = outcome.get("experimental_unit")
     if tool_id == "prepare":
         done["working"] = {k: v for k, v in outcome["working"].items() if k != "columns"}
+    else:
+        done["lineage"] = _lineage_of(notebook_id, cell_id, effective, calls_made, outcome)
     _finish(notebook_id, cell_id, done)
     # The summary and figures now, on this thread and while the file is warm,
     # so the page draws at once.
@@ -1824,11 +1870,38 @@ _producer = lineage.producer
 _prepare_run = lineage.prepare_run
 
 
-def _identity(document, effective) -> str:
+def _identity(document, effective, data_id=None) -> str:
     """What makes two runs the same (lineage.identity), with this notebook's
-    Prepare run and data facets."""
+    Prepare run and data facets, on the step's data object."""
     return lineage.identity(document, effective, prepared=_prepare_run(document),
-                            facets=_facets_now(document, effective))
+                            facets=_facets_now(document, effective), data_id=data_id)
+
+
+def _lineage_of(notebook_id, cell_id, effective, calls_made, outcome) -> dict | None:
+    """`run["lineage"]` for a run that just finished: what SCIMAP Pro reports
+    it read and wrote, with the bridge's content stamps (proposal A2). A
+    reused result keeps the tokens it was made with. None when nothing can
+    be recorded (the run is then judged by the stored marks alone)."""
+    if isinstance(outcome.get("lineage"), dict):
+        return outcome["lineage"]
+    try:
+        document = store.load(notebook_id)
+        cell = _find(document, cell_id)
+        work = work_for(document, cell)
+        file = next((r.get("workspace") for _c, r in calls_made if (r or {}).get("workspace")), None) \
+            or _workspace_of(document, data_id_of(document, cell))
+        return lineage.record(document, cell, effective, work, calls_made, file=file)
+    except Exception:  # noqa: BLE001 -- a run is never failed for its record
+        return None
+
+
+def _workspace_of(document, data_id):
+    """The bridge workspace a data object's runs were recorded in."""
+    for cell in document.get("cells") or []:
+        lin = ((cell.get("run") or {}).get("lineage") or {})
+        if lin.get("file") and (lin.get("data") or MAIN) == data_id:
+            return lin["file"]
+    return None
 
 
 def _facets_now(document, effective) -> dict:
@@ -1912,7 +1985,9 @@ def _reuse(notebook_id, cell, record, job):
     return {"outputs": source.get("outputs"), "warnings": source.get("warnings") or [],
             "mode": source.get("mode"), "experimental_unit": source.get("experimental_unit"),
             "cache": {"kind": "reused", "from": source["version"]},
-            "result_of": source.get("result_of") or source["run_id"]}
+            "result_of": source.get("result_of") or source["run_id"],
+            # The reads and writes of the result put back (its tokens).
+            **({"lineage": source["lineage"]} if isinstance(source.get("lineage"), dict) else {})}
 
 
 def _describe_change(run, parent, work) -> str:

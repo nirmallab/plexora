@@ -580,7 +580,7 @@ def columns_for(role, roles, work=None) -> list:
 
 def availability(tool_id, document, work, status) -> dict:
     """`{enabled, reason, link}` for the sidebar."""
-    tool = TOOLS[tool_id]
+    TOOLS[tool_id]  # noqa: B018 -- an unknown tool is a KeyError, as before
     off = lambda reason, link=None: {"enabled": False, "reason": reason, "link": link}  # noqa: E731
     if not status.get("installed") or not status.get("compatible"):
         return off("")
@@ -590,81 +590,11 @@ def availability(tool_id, document, work, status) -> dict:
                 "start": not (work and work.get("exists"))}
     if tool_id == "gating":
         return {"enabled": True, "reason": "", "link": None, "viewer": True}
-    if not (work and work.get("exists")):
-        return off("Requires prepared data")
-    from plexora.plugins.scimap.server import validate
+    # Everything else is the graph's: its needs, in the order the sidebar
+    # says them (graph.yaml; a parity test pins the words).
+    from plexora.plugins.scimap.server import graph
 
-    why = validate.blocked(document, work, tool_id)
-    if why:
-        return off(why, "prepare")
-    call = tool.get("call")
-    if call:
-        from plexora.plugins.scimap.server import install
-
-        if not install.has_function(call):
-            return off("Needs a newer Scimap Pro")
-    if tool_id in COUNTS_TOOLS:
-        from plexora.plugins.scimap.server import install
-
-        if not install.supports("advice"):
-            return off("Needs a newer Scimap Pro")
-        if tool_id == "svg" and not install.supports("svg_plot"):
-            return off("Needs a newer Scimap Pro")
-    if _rna(work) and tool_id in READS_LOG and LOG_LAYER not in (work.get("layers") or []):
-        return off("Requires normalized counts", "normalize")
-    if _rna(work) and tool_id in READS_GRAPH and "X_pca" not in (work.get("obsm") or []):
-        return off("Requires PCA & neighbours", "pca")
-    if tool_id == "regions":
-        from plexora.plugins.scimap.server import install
-
-        if not install.supports("regions"):
-            return off(install.why_not("regions"))
-        return {"enabled": True, "reason": "", "link": None}
-    if tool_id == "subset":
-        from plexora.plugins.scimap.server import install
-
-        if not install.supports("subset"):
-            return off(install.why_not("subset"))
-        return {"enabled": True, "reason": "", "link": None}
-    if tool_id == "gate":
-        from plexora.plugins.scimap.server import install
-
-        if not (install.has_function("hl.syncToViewer") and install.has_function("tl.gateSummary")):
-            return off("Needs a newer Scimap Pro")
-        if not work.get("markers"):
-            return off("Requires markers")
-        return {"enabled": True, "reason": "", "link": None}
-    if tool_id == "celltypes":
-        from plexora.plugins.scimap.server import gates, install
-
-        if not install.supports("gated_layer"):
-            return off("Needs a newer Scimap Pro")
-        if not gates.any_set(document):
-            return off("Requires gates: set some in Gating first", "gating")
-    roles = column_roles(document, work)
-    if tool_id == "compare":
-        if len(work.get("images") or []) < 2:
-            return off("Requires a dataset of several samples")
-        if not columns_for("samples", roles, work):
-            return off("Requires a sample column, such as condition, in Prepare data", "prepare")
-        short = too_few_samples(document, columns_for("samples", roles, work))
-        if short:
-            return off(short)
-        if not columns_for("labels", roles):
-            return off("Requires cell labels", "cluster")
-        return {"enabled": True, "reason": "", "link": None}
-    needed = next((f.get("role") for f in tool["fields"] if f["kind"] == "column" and not f.get("optional")), None)
-    if needed and not columns_for(needed, roles, work):
-        if needed == "neighborhoods":
-            return off("Requires neighborhoods", "neighborhoods")
-        if needed == "clusters":
-            return off("Requires clusters", "cluster")
-        if needed == "clusters_first":
-            return off("Requires clusters or neighborhoods", "cluster")
-        if needed == "regions":
-            return off("Requires regions", "regions")
-        return off("Requires cell labels", "cluster")
-    return {"enabled": True, "reason": "", "link": None}
+    return graph.availability(tool_id, graph.Context(document, work, status))
 
 
 # -- turning a step into a call -------------------------------------------
@@ -798,6 +728,17 @@ def matrix_for(work, chosen=None, *, takes_log=True) -> tuple[dict, list]:
     return logged_matrix(work, chosen)
 
 
+def _graph_neighbors(document):
+    """The neighbour count of the shared graph (`obsp['connectivities']`) the
+    PCA & neighbours step built, or None when no step built one."""
+    for cell in document.get("cells") or []:
+        run = cell.get("run") or {}
+        if cell.get("tool") == "pca" and run.get("status") == "done":
+            value = ((run.get("effective") or {}).get("kwargs") or {}).get("nNeighbors")
+            return int(value) if value is not None else None
+    return None
+
+
 def effective(tool_id, params, work, document, cell_id) -> dict:
     """The step's settings with every default and implicit argument filled in:
     `{key, kwargs, label, inputs}`. What is stored with the run is what was
@@ -832,9 +773,17 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     xy = {"xCoordinate": work.get("x_column") or "X_centroid",
           "yCoordinate": work.get("y_column") or "Y_centroid"}
     roles = column_roles(document, work)
-    taken = {c["name"] for c in work.get("columns") or []}
-    # This step's own previous label is not "taken": a rerun overwrites it.
+    # Result names are unique across the notebook and every slot: the file's
+    # columns and uns keys, and the label of every other step on any data
+    # (INTERPRETATION-23: two Distance steps wrote one uns key;
+    # ARCHITECTURE-R2-01: one name on two data objects).
+    taken = {c["name"] for c in work.get("columns") or []} | {str(k) for k in work.get("uns") or []}
     own = None
+    for cell in document.get("cells") or []:
+        for run in ((cell.get("run") or {}), (cell.get("run") or {}).get("previous") or {}):
+            if cell["id"] != cell_id and (run.get("effective") or {}).get("label"):
+                taken.add(run["effective"]["label"])
+    # This step's own previous label is not "taken": a rerun overwrites it.
     for cell in document.get("cells") or []:
         if cell["id"] == cell_id:
             own = ((cell.get("run") or {}).get("effective") or {}).get("label")
@@ -880,11 +829,32 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         if said:
             # The graph PCA & neighbours built, read as SCIMAP Pro's workflow reads it.
             kwargs = {**_recipe(said, "tl.cluster"), **kwargs}
+        if markers is not None or p.get("layer"):
+            # Chosen markers or a chosen matrix: a stored graph would be
+            # partitioned instead and the choice ignored (COMPUTATIONAL-03).
+            # SCIMAP Pro builds its own neighbours over the choice and stores none.
+            kwargs["useGraph"] = False
+            for knob in ("graphKey", "useRep", "leidenNearestNeighbors"):
+                kwargs.pop(knob, None)
+        elif kwargs.get("leidenNearestNeighbors") and _graph_neighbors(document) is not None and \
+                int(kwargs["leidenNearestNeighbors"]) != _graph_neighbors(document):
+            # Another neighbour count than the stored graph's: its own graph,
+            # never a silent rebuild of the one other steps read (ADVQA-R4-09).
+            kwargs["graphKey"] = f"connectivities_{label}"
     elif tool_id == "umap":
         kwargs = {"nNeighbors": int(p.get("neighbors", 15)), "minDist": float(p.get("min_dist", 0.1)),
                   "randomState": None if p.get("seed") in (None, "") else int(p["seed"]),
                   "label": label, "imageId": image, "useGraph": True, "fitSample": "auto" if p.get("fit", "auto") == "auto" else None,
                   **expression_layer(work, p.get("layer"))}
+        if p.get("layer"):
+            # A chosen matrix is embedded as it is: not X_pca, not a stored graph.
+            kwargs.update(useRep=None, useGraph=False)
+        elif (_graph_neighbors(document) is None and not _rna(work)) or \
+                _graph_neighbors(document) not in (None, kwargs["nNeighbors"]):
+            # The stored graph has another neighbour count (or, on imaging,
+            # no step built one): UMAP builds its own under its own key instead
+            # of writing the graph Clustering reads (COMPUTATIONAL-R4-01).
+            kwargs["graphKey"] = f"connectivities_{label}"
     elif tool_id == "name_groups":
         names = {str(k): str(v).strip() for k, v in (p.get("names") or {}).items() if str(v).strip()}
         rename = {}
@@ -1064,8 +1034,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             if markers is not None:
                 kwargs["markers"] = markers
         label = source
-    # None is meaningful for fitSample ("every cell") and nowhere else.
-    kwargs = {k: v for k, v in kwargs.items() if v is not None or k in ("fitSample", "layer")}
+    # None is meaningful for fitSample ("every cell"), layer (X) and useRep
+    # ("embed the matrix itself"), and nowhere else.
+    kwargs = {k: v for k, v in kwargs.items() if v is not None or k in ("fitSample", "layer", "useRep")}
     # The Advanced box: checked against each function's signature, refused
     # whole if any line is wrong, and passed exactly as written.
     from plexora.plugins.scimap.server import advanced as _advanced
@@ -1209,18 +1180,21 @@ def _radius_chip(k, work) -> str:
     return f"Radius {float(k.get('radius') or 0):g} {unit}"
 
 
-def chips(tool_id, eff, work) -> list:
-    """The settings line under a completed step's title."""
+def chips(tool_id, eff, work, ran=None) -> list:
+    """The settings line under a completed step's title. `ran` is the run's
+    recorded lineage: what SCIMAP Pro reports it read wins over the form."""
     k = eff.get("kwargs") or {}
     out = []
     n_markers = len(work.get("markers") or [])
+    graph = next((t["name"] for t in (ran or {}).get("reads") or [] if t.get("slot") == "obsp"), None)
     if tool_id == "cluster":
         if k.get("method") == "leiden":
             out += ["Leiden", f"Resolution {k.get('leidenResolution', 1.0):g}"]
         else:
             out += ["k-means", f"{k.get('k')} clusters"]
         used = len(k.get("subsetMarkers") or []) or n_markers
-        out.append(f"{used} of {n_markers} markers")
+        # A stored graph was partitioned: the markers were not read (COMPUTATIONAL-03).
+        out.append("On the PCA & neighbours graph" if graph else f"{used} of {n_markers} markers")
         out.append(f"Seed {k.get('randomState', 0)}")
         out.append("Fit on a sample of large tables" if k.get("fitSample") == "auto" else "Fit on every cell")
         out += _matrix_chip(k, work)

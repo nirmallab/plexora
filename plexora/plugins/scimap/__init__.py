@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261129_wp04_data_card"
+VERSION = "20261129_wp05_graph_tokens"
 
 
 def _blueprint():

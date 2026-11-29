@@ -424,6 +424,9 @@ def execute(path, key, kwargs, *, label=None, say=None, run_id=None, memory="aut
                                   if w.category.__name__ in ("UserWarning", "RuntimeWarning")})[:20]}
     if written_sections is not None:
         result["written"] = written_sections
+    if workspace is not None:
+        # The bridge workspace whose section stamps are this run's tokens.
+        result["workspace"] = workspace.id
     if returned is not None:
         result["returned"] = returned
     result.update(evidence(path, label))
