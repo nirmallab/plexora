@@ -78,3 +78,16 @@ Source for that page: the session scratchpad `checkpoint/notebook-checkpoint.htm
 | WP16 | plexora | C6: right sidebar open by default, cards replace the plot (D2); the inspector follows the chosen step. C7: How to read this as a side panel, from `guides/reading/<family>.yaml` seeded from `review/r1/biologist.yaml` reading_drafts. C10: project switcher. | WP11 |
 | WP17 | plexora | D: Check quality per image (MAD, perSample) plus an image-level check; ST transcript and control fraction; "Leave flagged out" by reason with a per-type report; the multi-image "clusters follow images" disclosure (no integration offer); an on-demand stability check with a permuted-marker null. Interaction count floor and stats wiring (A7 parts not done in WP10). | WP10 |
 | WP18 | both | Validation: the full suites, a test per finding class, the 38 principle acceptance checks as tests or CDP checks, CDP walks per modality (imaging single, cohort, Xenium; Visium HD if feasible) at 1440 and 1100 px, screenshots beside the mock-ups. Then the 8-agent re-review on the rebuilt app in two batches, and fixes for every new P0/P1. | all |
+
+## Carry-overs found during the build (the named package owns each)
+- WP13: a second Label cells call on an existing column with a different label replaced the first label (16 "picked"
+  cells became NaN; seen live in WP10). Add a test, and fix it with the lasso work. Label writes also still run on the
+  request thread, not the runner (WP09 left).
+- WP13: a typed name equal to a layer or obsm key is not clash-checked (WP08 left).
+- WP11: the Across radii hint says px on µm data; view titles, axes and sidebar views need sign and unit checks (WP09/WP10 left).
+- WP14: no cost estimate before a run with distance shuffles (WP10 left); PRINCIPLES-25's flagged-cell count on the step card (WP06 left).
+- WP17: interaction across images (a cross-image test), BH over K(K+1)/2 pairs in sp.spatialCooccurrence, the dropped
+  regions list for Cell types by region (QA-DATA-20) (WP10 left).
+- WP18: a file-lock audit of plugin readers (results._open, palette._read, embedding readers, on-demand summaries) and
+  core anndata_adapter.load_table; a real kill during a long streamed write (Xenium); the cohort walk must see Compare's
+  confirm strip and headline, D7's log-layer creation on raw data, and the shared-Prepare question.
