@@ -60,6 +60,7 @@ class writing:
     """`with writing(path):` around anything that may write the working file."""
 
     def __init__(self, path):
+        self._path = str(path) if path else None
         self._lock = _file_lock(path) if path else None
 
     def __enter__(self):
@@ -68,9 +69,30 @@ class writing:
         return self
 
     def __exit__(self, *exc):
-        if self._lock is not None:
+        if self._lock is None:
+            return False
+        try:
+            # Describe the file again before letting go of it: a reader that
+            # finds the lock taken keeps the last description, so the first
+            # view after a step would otherwise show its columns missing.
+            _refresh_described(self._path)
+        finally:
             self._lock.release()
         return False
+
+
+def _refresh_described(path) -> None:
+    try:
+        stamp = os.stat(path).st_mtime_ns
+    except OSError:
+        return
+    with _meta_lock:
+        keys = [k for k, (was, _) in _meta_cache.items() if k[0] == path and was != stamp]
+    for _, image_column in keys:
+        try:
+            _describe(path, stamp, image_column)
+        except Exception:  # noqa: BLE001 -- the next read describes it
+            pass
 
 
 class reading:
