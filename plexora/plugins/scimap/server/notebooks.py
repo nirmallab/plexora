@@ -78,7 +78,9 @@ def _default_title(context):
 
 #: Settings a new step starts with that differ from the field's default. The
 #: default stays what steps made before kept, so their reruns do not change.
-NEW_STEP_PARAMS = {"quality": {"edge": True}}
+NEW_STEP_PARAMS = {"quality": {"edge": True},
+                   # Strict rules (tl.autoPhenotype(workflow=)); a step saved before keeps sc.phenotype.
+                   "celltypes": {"engine": "strict"}}
 
 
 def _new_cell(tool_id, params=None):

@@ -10,8 +10,8 @@ intro:
     Most later steps ask which types sit where. The rules are written down, so anyone can see why
     a {unit} got its name.
   how: >-
-    Start with the common cell types, or add a row for each type with the {features} it is
-    positive or negative for. Then press Run.
+    Start from the types your markers suggest, or add a row for each type with its {features}.
+    Then press Run.
 steps:
   - id: add
     title: Which cells are which type?
@@ -23,12 +23,13 @@ steps:
       how: Press **Cell types from gates** in the tool list to add the step.
       more: >-
         The step reads the gates from Plexora, rescales the raw values into their own layer,
-        `gated`, so that each gate sits at 0.5, and then applies the rules: above 0.5 is positive.
+        `gated`, so that each gate sits at 0.5, and then names the cells: above 0.5 is positive.
         The matrix the other steps read is left as it is.
     complete: {when: {cell: {tool: celltypes, is: present}}, on: click}
     bind: {cell: {tool: celltypes, pick: new}}
     advance: auto
     docs:
+      - {label: "tl.autoPhenotype reference", url: "https://pro.scimap.xyz/api/tl/autoPhenotype/"}
       - {label: "sc.phenotype reference", url: "https://pro.scimap.xyz/api/sc/phenotype/"}
       - {label: "pp.rescale reference", url: "https://pro.scimap.xyz/api/pp/rescale/"}
   - id: rules
@@ -36,21 +37,22 @@ steps:
     target: {anchor: cell.form, cell: "@add"}
     text:
       how: |-
-        Each row is one cell type: its name, the {features} it is **Positive for**, and any it is **Negative for**.
+        Each row is one cell type: its name, and the {features} it **Has**, needs **Any of**, **Lacks**,
+        or **May also have**.
 
-        - **Start with common cell types** fills rows from the {features} that have gates.
-        - **Inside** puts a row under another, so CD4 T cells can sit inside T cells. A row refines the row it sits inside.
-        - Several {features} under Positive for must all be positive; several under Negative for must all be negative.
+        - **Suggest from my markers** fills rows with the types the knowledge base can name on this panel.
+          A suggested row has no markers: it keeps the knowledge base's definition.
+        - A row you give markers is held strictly: a {unit} named that type meets every part of it.
+        - **Inside** puts a row under another; a row must also meet the row it sits inside.
+        - The eye marks a {feature} to check only where it is measured.
       look: >-
-        A warning beside a row names a {feature} with no gate yet. Every {feature} a rule uses needs
-        a gate in every {sample}; the step refuses to run otherwise and says which one is missing.
+        A red bar is a problem to fix before running; an amber bar a {feature} with no gate, or a type
+        this panel cannot name.
       more: >-
-        Rows go lineage first and subsets after, the way an immunologist gates, so a row's parent
-        sits above it. Rows inside the same parent compete: each cell is scored against all of
-        them and takes the best-scoring row, if that score is above the gate. A cell that fits a
-        parent but none of the rows inside it keeps the parent's name; a cell that fits no
-        top-level row is labeled Unknown. A large Unknown group usually means a gate is too high
-        or a cell type is missing from the rules.
+        SCIMAP Pro checks the table as you write it. A Lacks {feature} is judged after a brighter
+        neighbour's spill is discounted. A {unit} that meets no row keeps the type above it, or
+        Unknown. Text shows the rules as SCIMAP Pro runs them; Import and Library read and keep
+        them as files.
     advance: manual
   - id: run
     title: Name the cells

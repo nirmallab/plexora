@@ -806,6 +806,15 @@ window.ScimapCells = (function () {
             out.push(h("div.sm-stack", { style: { maxWidth: "520px" } }, h("span.sm-section-label", null, "Mapping"),
                 h("table.sm-table", null, h("thead", null, h("tr", null, h("th", null, "Label"), h("th", null, "From"))), h("tbody", null, rows))));
         }
+        const notMet = (body.sure && body.sure.not_met) || [];
+        if (notMet.length) {
+            // Strict rules: the cells a written rule kept from a type, by why and image.
+            const rows = notMet.map((r) => h("tr", null, h("td", null, r.type), h("td.is-muted", null, r.why),
+                h("td.is-muted", null, r.image), h("td.is-num", null, n(r.cells))));
+            out.push(h("div.sm-stack", { style: { maxWidth: "640px" } }, h("span.sm-section-label", null, "Rules not met"),
+                h("table.sm-table", null, h("thead", null, h("tr", null, h("th", null, "Cell type"), h("th", null, "Why"),
+                    h("th", null, "Image"), h("th.is-num", null, "Cells"))), h("tbody", null, rows))));
+        }
         setCsv(cell, ctx, body);
         return h("div.sm-result-body", null, out);
     }
@@ -904,8 +913,220 @@ window.ScimapCells = (function () {
         return rules.filter((r) => r.name !== "Immune cells");
     }
 
+    // -- Strict rules (SCIMAP Pro's tl.autoPhenotype(workflow=)) -------------------------------------------
+
+    function strictWhyNot(ctx) {
+        return (ctx.status && ctx.status.needs && ctx.status.needs.strict_rules) || (window.ScimapApi.needs || {}).strict_rules || "";
+    }
+
+    async function phenoCall(ctx, rest, body) {
+        const API = window.ScimapApi;
+        const path = "/api/notebooks/" + encodeURIComponent(ctx.nb.id) + "/celltypes/" + rest;
+        const response = await fetch(API.url(path), body === undefined ? {} : { method: "POST",
+            headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        let answer = null;
+        try { answer = await response.json(); } catch (err) { answer = null; }
+        if (!response.ok || !answer || answer.success === false) {
+            throw new Error((answer && (answer.message || (answer.error && answer.error.message))) || "SCIMAP Pro could not read the rules.");
+        }
+        return answer;
+    }
+
+    const ROLES = [
+        { key: "pos", title: "Has", hint: "Must be positive" },
+        { key: "any", title: "Any of", hint: "At least one positive" },
+        { key: "neg", title: "Lacks", hint: "Must be negative (a brighter neighbour's spill is discounted)" },
+        { key: "may", title: "May also have", hint: "Allowed; never required, never held against the cell" },
+    ];
+
+    function strictRow(r) {
+        return { parent: r.parent || "all", name: r.name || "", pos: (r.pos || []).slice(),
+            any: (r.any || []).map((g) => (Array.isArray(g) ? g.slice() : [g])), neg: (r.neg || []).slice(),
+            may: (r.may || []).slice(), ifm: (r.ifm || []).slice() };
+    }
+
+    function strictEditor(cell, ctx, values) {
+        const U = window.ScimapUi;
+        const local = ctx.local(cell.id);
+        const markers = ((ctx.work && ctx.work.markers) || []).filter((m) => !NUCLEAR.test(m));
+        const gated = new Set(cell.gated || []);
+        const rules = (values.rules || []).map(strictRow);
+        const states = (values.states || []).map((s) => ({ name: s.name || "", pos: (s.pos || []).slice(),
+            neg: (s.neg || []).slice(), on: (s.on || []).slice() }));
+        const params = () => ({ rules: rules.map((r) => ({ ...r })), states: states.map((s) => ({ ...s })),
+            engine: "strict", tissue: values.tissue || null });
+        const recheck = () => {
+            clearTimeout(local.checkTimer);
+            local.checkTimer = setTimeout(async () => {
+                try { local.check = await phenoCall(ctx, "check", { params: params() }); }
+                catch (err) { local.check = { ok: false, problems: [{ row: null, severity: "error", message: err.message }] }; }
+                local.version = (local.version || 0) + 1;
+                ctx.rerender(cell.id, true);
+            }, 500);
+        };
+        const save = (soon) => {
+            values.rules = rules; values.states = states;
+            ctx.setParams(cell.id, { rules: params().rules, states: params().states, engine: "strict" }, soon);
+            recheck();
+        };
+        const repaint = () => { save(true); ctx.rerender(cell.id, true); };
+        const replace = (found) => {
+            rules.splice(0, rules.length, ...(found.rules || []).map(strictRow));
+            states.splice(0, states.length, ...(found.states || []));
+            local.text = null;
+            repaint();
+        };
+        const busy = (what, fn) => async () => {
+            local.busy = what; local.error = null; ctx.rerender(cell.id, true);
+            try { await fn(); } catch (err) { local.error = err.message; }
+            local.busy = null; local.version = (local.version || 0) + 1; ctx.rerender(cell.id, true);
+        };
+        const word = (rule, m) => m + ((rule.ifm || []).includes(m) ? "?" : "");
+        const shown = (rule, key) => key === "any" ? (rule.any[0] || []) : rule[key];
+        const pickField = (rule, role, list, gatedOnly) => {
+            const f = U.field({ label: role.title, onOpen: (anchor) => U.pickList(anchor, {
+                title: role.title + " · " + role.hint, noun: "markers", multiple: true, allowEmpty: true,
+                value: shown(rule, role.key).slice(),
+                items: list.map((m) => ({ value: m, label: m + (gatedOnly && !gated.has(m) ? " · no gate" : "") })),
+                onChange: (v) => {
+                    if (role.key === "any") rule.any = v.length ? [v.slice()].concat(rule.any.slice(1)) : rule.any.slice(1);
+                    else rule[role.key] = v.slice();
+                    repaint();
+                } }) });
+            const now = shown(rule, role.key);
+            const kb = rule.pos && !rule.pos.length && !rule.any.length && !rule.neg.length;
+            f.set(now.length ? now.map((m) => word(rule, m)).join(role.key === "any" ? " or " : ", ")
+                : (kb && role.key === "pos" ? "Knowledge base" : "None"), now.length > 1 ? now.length : null);
+            if (kb && role.key === "pos") f.node.classList.add("is-kb");
+            else if (!now.length) f.node.classList.add("is-empty");
+            return f.node;
+        };
+        const check = local.check || null;
+        const problemsAt = (i) => ((check && check.problems) || []).filter((p) => p.row === i);
+        const uncallable = new Set(((check && check.types) || []).filter((t) => !t.callable).map((t) => t.row));
+        const rows = rules.map((rule, i) => {
+            const parents = ["all"].concat(rules.slice(0, i).map((r) => r.name).filter(Boolean));
+            const parentField = U.field({ label: "Inside", onOpen: (anchor) => U.pickList(anchor, {
+                title: "Inside", noun: "cell types", value: rule.parent,
+                items: parents.map((p) => ({ value: p, label: p === "all" ? "All cells" : p })),
+                onChange: (v) => { rule.parent = v; repaint(); } }) });
+            parentField.set(rule.parent === "all" ? "All cells" : rule.parent);
+            const name = h("input.sm-ui-text-input", { type: "text", value: rule.name, placeholder: "Cell type",
+                "aria-label": "Cell type name", spellcheck: "false", autocomplete: "off" });
+            name.addEventListener("change", () => { rule.name = name.value.trim(); repaint(); });
+            const named = rule.pos.concat(...rule.any, rule.neg);
+            const missing = named.concat(rule.may).filter((m) => !gated.has(m));
+            const found = problemsAt(i);
+            const worst = found.some((p) => p.severity === "error") ? "error" : found.length ? "warning" : null;
+            const measured = named.length ? iconButton("eye", "Only where measured" + (rule.ifm.length ? ": " + rule.ifm.join(", ") : ""), (ev) => {
+                U.pickList(ev.currentTarget, { title: "Only where measured · skipped where the marker has no value",
+                    noun: "markers", multiple: true, allowEmpty: true, value: rule.ifm.slice(),
+                    items: named.map((m) => ({ value: m, label: m })),
+                    onChange: (v) => { rule.ifm = v.slice(); repaint(); } });
+            }) : null;
+            if (measured && rule.ifm.length) measured.classList.add("is-on");
+            return h("div.sm-rule-row.is-strict" + (worst ? ".is-" + worst : "") + (uncallable.has(i) ? ".is-off" : ""), { role: "row" },
+                h("span.sm-rule-cell", { role: "cell", "data-label": "Inside" }, parentField.node),
+                h("span.sm-rule-cell", { role: "cell", "data-label": "Cell type" }, h("label.sm-ui-text", null, name)),
+                ...ROLES.map((role) => h("span.sm-rule-cell", { role: "cell", "data-label": role.title }, pickField(rule, role, markers, true))),
+                h("span.sm-rule-cell.sm-rule-tools", { role: "cell" },
+                    worst ? h("span.sm-rule-warn.is-" + worst, { "data-tooltip": found.map((p) => p.message).join(" ") }, icon("warning", "xs"))
+                        : uncallable.has(i) ? h("span.sm-rule-warn", { "data-tooltip": "A marker it needs is not on this panel: its cells stay at the type above." }, icon("warning", "xs"))
+                            : missing.length ? h("span.sm-rule-warn", { "data-tooltip": "No gate yet for " + missing.join(", ") + ". Set it in Gating." }, icon("warning", "xs")) : null,
+                    measured,
+                    iconButton("x", "Remove this row", () => { rules.splice(i, 1); repaint(); })));
+        });
+        const head = h("div.sm-rule-row.is-strict.is-head", { role: "row" },
+            h("span", { role: "columnheader" }, "Inside"), h("span", { role: "columnheader" }, "Cell type"),
+            ...ROLES.map((r) => h("span", { role: "columnheader", "data-tooltip": r.hint }, r.title)), h("span"));
+        const typeNames = rules.map((r) => r.name).filter(Boolean);
+        const stateRows = states.map((st, i) => {
+            const name = h("input.sm-ui-text-input", { type: "text", value: st.name, placeholder: "State",
+                "aria-label": "State name", spellcheck: "false", autocomplete: "off" });
+            name.addEventListener("change", () => { st.name = name.value.trim(); repaint(); });
+            const field = (key, title) => {
+                const f = U.field({ label: title, onOpen: (anchor) => U.pickList(anchor, {
+                    title, noun: key === "on" ? "cell types" : "markers", multiple: true, allowEmpty: true, value: st[key].slice(),
+                    items: (key === "on" ? typeNames : markers).map((m) => ({ value: m, label: m })),
+                    onChange: (v) => { st[key] = v.slice(); repaint(); } }) });
+                f.set(st[key].length ? st[key].join(", ") : (key === "on" ? "Any type" : "None"), st[key].length > 1 ? st[key].length : null);
+                if (!st[key].length) f.node.classList.add("is-empty");
+                return f.node;
+            };
+            return h("div.sm-rule-row.is-state", { role: "row" },
+                h("span.sm-rule-cell", { role: "cell", "data-label": "State" }, h("label.sm-ui-text", null, name)),
+                h("span.sm-rule-cell", { role: "cell", "data-label": "Has" }, field("pos", "Has")),
+                h("span.sm-rule-cell", { role: "cell", "data-label": "Lacks" }, field("neg", "Lacks")),
+                h("span.sm-rule-cell", { role: "cell", "data-label": "On" }, field("on", "On")),
+                h("span.sm-rule-cell.sm-rule-tools", { role: "cell" },
+                    // Like a cell type's row: Run refuses a marker without a gate, so say it here first.
+                    (() => { const missing = st.pos.concat(st.neg).filter((m) => !gated.has(m));
+                        return missing.length ? h("span.sm-rule-warn", { "data-tooltip": "No gate yet for " + missing.join(", ") + ". Set it in Gating." }, icon("warning", "xs")) : null; })(),
+                    iconButton("x", "Remove this state", () => { states.splice(i, 1); repaint(); })));
+        });
+        const stateHead = h("div.sm-rule-row.is-state.is-head", { role: "row" },
+            h("span", { role: "columnheader" }, "State"), h("span", { role: "columnheader" }, "Has"),
+            h("span", { role: "columnheader" }, "Lacks"), h("span", { role: "columnheader" }, "On"), h("span"));
+        const fileInput = h("input", { type: "file", accept: ".txt,.csv,text/plain,text/csv", hidden: true });
+        fileInput.addEventListener("change", busy("import", async () => {
+            const file = fileInput.files && fileInput.files[0];
+            if (file) replace(await phenoCall(ctx, "read", { text: await file.text() }));
+        }));
+        const actions = h("div.sm-rules-actions", null,
+            button("Add a cell type", { icon: "plus", onclick: () => { rules.push(strictRow({})); repaint(); } }),
+            button("Add a state", { kind: "quiet", icon: "plus", onclick: () => { states.push({ name: "", pos: [], neg: [], on: [] }); repaint(); } }),
+            rules.length ? null : button("Suggest from my markers", { kind: "quiet", icon: "tag",
+                onclick: busy("suggest", async () => replace(await phenoCall(ctx, "suggest"))) }),
+            button("Import", { kind: "quiet", icon: "upload", onclick: () => fileInput.click() }),
+            button("Library", { kind: "quiet", icon: "book", onclick: busy("library", async () => {
+                local.library = (await phenoCall(ctx, "library")).saved || []; local.libraryOpen = !local.libraryOpen; }) }),
+            rules.length ? button(local.text != null ? "Table" : "Text", { kind: "quiet", icon: local.text != null ? "table" : "file",
+                onclick: local.text != null ? () => { local.text = null; ctx.rerender(cell.id, true); }
+                    : busy("text", async () => { local.text = (await phenoCall(ctx, "text", { params: params() })).text; }) }) : null,
+            fileInput,
+            local.busy ? h("span.sm-rules-note", null, "Working…") : null);
+        let library = null;
+        if (local.libraryOpen) {
+            const nameInput = h("input.sm-ui-text-input", { type: "text", placeholder: "Name", "aria-label": "Save as", spellcheck: "false" });
+            library = h("div.sm-rules-library", null,
+                (local.library || []).length ? h("div.sm-rules-saved", null, ...(local.library || []).map((x) =>
+                    h("button.sm-rules-saved-item", { type: "button", onclick: busy("load", async () => replace(await phenoCall(ctx, "read", { name: x.name }))) },
+                        x.name, h("span.sm-rules-note", null, " · " + x.types + " types"))))
+                    : h("span.sm-rules-note", null, "Nothing saved yet."),
+                rules.length ? h("div.sm-rules-save", null, nameInput, button("Save", { kind: "quiet", icon: "save",
+                    onclick: busy("save", async () => {
+                        local.library = (await phenoCall(ctx, "library", { params: params(), name: nameInput.value.trim() })).saved || [];
+                    }) })) : null);
+        }
+        let textView = null;
+        if (local.text != null) {
+            const area = h("textarea.sm-rules-text", { spellcheck: "false", "aria-label": "Rules as text", rows: 12 });
+            area.value = local.text;
+            textView = h("div.sm-rules-textview", null, area, h("div.sm-rules-actions", null,
+                button("Apply", { icon: "check", onclick: busy("apply", async () => replace(await phenoCall(ctx, "read", { text: area.value }))) }),
+                button("Copy", { kind: "quiet", icon: "copy", onclick: () => navigator.clipboard && navigator.clipboard.writeText(area.value) })));
+        }
+        const summary = [];
+        if (check && check.mode) summary.push(check.mode === "hybrid" ? "Knowledge base with your edits" : "Your rules only");
+        const errors = ((check && check.problems) || []).filter((p) => p.severity === "error");
+        const general = (check && check.problems) || [];
+        if (rules.length && local.check === undefined) recheck();
+        return h("div.sm-rules", null,
+            h("p.sm-rules-intro", null, "Each row is a cell type. A row with markers is held strictly; a suggested row with none is the knowledge base's. ",
+                "A row inside another must also meet that one."),
+            gated.size ? null : h("p.sm-rules-warn", null, icon("warning", "xs"), " No gates are set yet. Set them in Gating, then come back."),
+            summary.length || errors.length ? h("p.sm-rules-status" + (errors.length ? ".is-error" : ""), null,
+                errors.length ? (errors.length + (errors.length === 1 ? " problem" : " problems") + " to fix before running") : summary.join(" · ")) : null,
+            general.length ? h("ul.sm-rules-problems", null, ...general.map((p) => h("li.is-" + p.severity, null, p.message))) : null,
+            local.error ? h("p.sm-rules-warn", null, icon("warning", "xs"), " " + local.error) : null,
+            textView || (rules.length ? h("div.sm-rule-table", { role: "table", "aria-label": "Cell types" }, head, rows) : null),
+            !textView && states.length ? h("div.sm-rule-table", { role: "table", "aria-label": "States" }, stateHead, stateRows) : null,
+            actions, library);
+    }
+
     // Cell types from gates: one row per cell type, read top to bottom.
     function rulesEditor(cell, ctx, values) {
+        if (values.engine === "strict" && !strictWhyNot(ctx)) return strictEditor(cell, ctx, values);
         const U = window.ScimapUi;
         const markers = ((ctx.work && ctx.work.markers) || []).filter((m) => !NUCLEAR.test(m));
         const gated = new Set(cell.gated || []);
@@ -949,9 +1170,13 @@ window.ScimapCells = (function () {
         const start = !rules.length && starters.length ? button("Start with common cell types", { kind: "quiet", icon: "tag",
             onclick: () => { rules.push(...starters); repaint(); } }) : null;
         if (start) start.setAttribute("data-tooltip", starters.map((r) => r.name).join(", "));
+        const upgrade = !strictWhyNot(ctx) ? h("p.sm-rules-status", null, "These rules average marker scores (sc.phenotype). ",
+            h("button.sm-btn-link", { type: "button", onclick: () => { values.engine = "strict"; ctx.setParams(cell.id, { engine: "strict" }, true); ctx.rerender(cell.id, true); } },
+                "Use strict rules")) : null;
         return h("div.sm-rules", null,
             h("p.sm-rules-intro", null, "Each row names a cell type by the markers it is positive, or negative, for, using your gates. ",
                 "Rows are read top to bottom; a row inside another refines it. A cell no row fits stays Unknown."),
+            upgrade,
             gated.size ? null : h("p.sm-rules-warn", null, icon("warning", "xs"), " No gates are set yet. Set them in Gating, then come back."),
             rules.length ? h("div.sm-rule-table", { role: "table", "aria-label": "Cell type rules" }, head, rows) : null,
             h("div.sm-rules-actions", null, add, start));
@@ -1299,5 +1524,5 @@ window.ScimapCells = (function () {
         return section;
     }
 
-    return { render, shownRun, NEXT, statePill, canDelete, openSettings, failure };
+    return { render, shownRun, NEXT, statePill, canDelete, openSettings, failure, rulesEditor };
 })();
