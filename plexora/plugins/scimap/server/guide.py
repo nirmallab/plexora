@@ -37,7 +37,7 @@ from pathlib import Path
 
 from plexora.api import guides as _guides
 from plexora.plugins.scimap.server import facts as _facts
-from plexora.plugins.scimap.server import lexicon, store, tools
+from plexora.plugins.scimap.server import lexicon, lineage, store, tools
 from plexora.plugins.scimap.server.adapter import RunError
 
 log = logging.getLogger(__name__)
@@ -731,7 +731,7 @@ class _Ctx:
         run = cell.get("run") or {}
         status = run.get("status")
         if status == "done":
-            return "outdated" if cell.get("stale") else "done"
+            return lineage.state(cell)
         if status in ("failed", "cancelled", "queued", "running"):
             return status
         return "idle"
@@ -1133,7 +1133,7 @@ def state(guide_id, document, work, view_bits, progress) -> dict:
         for step in _stage_steps(stage):
             cell = _own_cell(ctx, step)
             if cell is not None and ctx.state_of(cell) == "outdated":
-                outdated, why = True, ((cell.get("stale") or {}).get("reason") or "")
+                outdated, why = True, ((lineage.stale(cell) or {}).get("reason") or "")
                 break
         out_stages[stage["id"]] = {"available": available, "reason": reason,
                                    "link_stage": tool_stage.get(link) if link else None, "done": bool(done),

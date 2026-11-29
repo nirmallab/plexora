@@ -169,34 +169,6 @@ window.ScimapWorkflow = (function () {
         if (st.tool) ws.pickTool(st.tool);
     }
 
-    /**
-     * After a view: a step that just finished moves a guided analysis on to
-     * the next stage by itself, when that stage has no step yet. The view
-     * that reports the finish can still show the stage unfinished, so the
-     * move stays pending (and the page looks again) for up to 30 s.
-     */
-    function advance(ws, before) {
-        if (!active(ws)) { ws._wfPendingUntil = 0; return; }
-        if (before && before.notebook) {
-            const was = {};
-            before.notebook.cells.forEach((c) => { was[c.id] = c.state; });
-            const finished = ws.view.notebook.cells.some((c) => c.state === "done" &&
-                (was[c.id] === "running" || was[c.id] === "queued"));
-            if (finished) ws._wfPendingUntil = Date.now() + 30000;
-        }
-        if (!ws._wfPendingUntil || Date.now() > ws._wfPendingUntil) { ws._wfPendingUntil = 0; return; }
-        if (ws.busy && ws.busy()) return; // another step is running: wait for it
-        const cur = pointerStage(ws);
-        const ready = cur && cur.id !== "prepare" && !(cur.cells || []).length &&
-            ["current", "available"].includes(cur.status) && !ws._chooserOpen;
-        if (!ready) {
-            if (ws.pollSoon) ws.pollSoon(); // the stage may still read unfinished
-            return;
-        }
-        ws._wfPendingUntil = 0;
-        open(ws, cur.id);
-    }
-
     /** The branch of a choose stage, picked from cards. Resolves the option, or null. */
     function chooseOption(ws, st) {
         return new Promise((resolve) => {
@@ -451,6 +423,6 @@ window.ScimapWorkflow = (function () {
         }));
     }
 
-    return { guiding, active, chooser, chooseMode, sidebar, folded, rail, open, advance, skip, unskip, stageOf, stepFoot,
+    return { guiding, active, chooser, chooseMode, sidebar, folded, rail, open, skip, unskip, stageOf, stepFoot,
         about, locked, refused, stage, stages };
 })();

@@ -253,7 +253,7 @@ def meta_specs():
 def notebook_specs():
     from pydantic import Field
 
-    from plexora.plugins.scimap.server import notebooks, store, tools
+    from plexora.plugins.scimap.server import lineage, notebooks, store, tools
 
     Base = _base()
 
@@ -312,7 +312,7 @@ def notebook_specs():
         return {"title": nb["title"], "context": nb["context"],
                 "working": {k: view["working"].get(k) for k in ("exists", "file", "n_cells", "markers", "images")},
                 "steps": [{"cell_id": c["id"], "tool": c["tool"], "state": c["state"],
-                           "settings": c.get("chips"), "stale": c.get("stale")} for c in nb["cells"]],
+                           "settings": c.get("chips"), "stale": lineage.stale(c)} for c in nb["cells"]],
                 "available": {k: v for k, v in view["availability"].items() if v.get("enabled")}}
 
     def add(call, inp):

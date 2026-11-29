@@ -26,7 +26,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from plexora.plugins.scimap.server import notebooks, store, tools
+from plexora.plugins.scimap.server import lineage, notebooks, store, tools
 from plexora.plugins.scimap.server.adapter import RunError
 
 FORMAT = "plexora.scimap"
@@ -418,7 +418,7 @@ def import_native(payload: bytes, kind=None, ref=None) -> dict:
         cell["id"] = store.new_cell_id()
         cell["job_id"] = None
         if cell.get("run"):
-            cell["stale"] = {"reason": "Imported: run again to recompute here.", "at": time.time()}
+            lineage.mark(cell, "Imported: run again to recompute here.")
     if kind and ref:
         from plexora.plugins.scimap.server import context
 

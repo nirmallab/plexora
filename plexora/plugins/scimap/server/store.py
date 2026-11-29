@@ -41,7 +41,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: runs carry lineage (lineage.migrate)
 _ID = re.compile(r"^nb_[0-9a-f]{12}$")
 _CELL_ID = re.compile(r"^c_[0-9a-f]{8}$")
 _lock = threading.RLock()

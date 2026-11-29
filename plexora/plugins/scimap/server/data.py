@@ -17,7 +17,7 @@ import threading
 from pathlib import Path
 
 from plexora.plugins.scimap.server import context as ctx
-from plexora.plugins.scimap.server import licence, samples, store, working
+from plexora.plugins.scimap.server import licence, lineage, samples, store, working
 from plexora.plugins.scimap.server.adapter import RunError
 
 _counts: dict = {}
@@ -181,11 +181,8 @@ def sync(document) -> dict:
             before = list(doc["context"].get("projects") or [])
             doc["context"] = {**doc["context"], "projects": list(found["projects"]), "name": found["name"]}
             if set(before) != set(found["projects"]):
-                for cell in doc["cells"]:
-                    if cell["tool"] == "prepare" and (cell.get("run") or {}).get("status") == "done":
-                        import time
-
-                        cell["stale"] = {"reason": "The dataset's projects changed.", "at": time.time()}
+                lineage.mark_done([c for c in doc["cells"] if c["tool"] == "prepare"],
+                                  "The dataset's projects changed.")
         document = store.mutate(document["id"], change)
     return document
 
@@ -353,15 +350,11 @@ def rename_dataset(notebook_id, name) -> dict:
 
 
 def _set_context(notebook_id, made):
-    import time
-
     def change(doc):
         before = list(doc["context"].get("projects") or [])
         doc["context"] = made
         if set(before) != set(made["projects"]):
-            for cell in doc["cells"]:
-                if cell["tool"] == "prepare" and (cell.get("run") or {}).get("status") == "done":
-                    cell["stale"] = {"reason": "The dataset's projects changed.", "at": time.time()}
+            lineage.mark_done([c for c in doc["cells"] if c["tool"] == "prepare"], "The dataset's projects changed.")
     store.mutate(notebook_id, change)
 
 
@@ -405,14 +398,10 @@ def edit_project(notebook_id, name, edits) -> dict:
                                single_image=single or None)
         except (KeyError, ValueError) as exc:
             raise RunError("invalid_input", f"{each}: " + str(exc.args[0] if exc.args else exc)) from exc
-    import time
-
     edited = names[0] if len(names) == 1 else f"{len(names)} projects"
 
     def change(doc):
-        for cell in doc["cells"]:
-            if cell["tool"] == "prepare" and (cell.get("run") or {}).get("status") == "done":
-                cell["stale"] = {"reason": f"{edited}'s data was edited.", "at": time.time()}
+        lineage.mark_done([c for c in doc["cells"] if c["tool"] == "prepare"], f"{edited}'s data was edited.")
     store.mutate(notebook_id, change)
     return view(notebook_id)
 

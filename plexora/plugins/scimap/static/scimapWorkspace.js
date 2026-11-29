@@ -1382,13 +1382,10 @@ window.ScimapWorkspace = (function () {
 
         apply(view) {
             if (!view || this.destroyed) return;
-            const before = this.view;
+            // A finished step stays on its result: the next stage opens only
+            // when the person asks for it (OWNER-02).
             this.view = view;
             this.followDataCurrent();
-            if (window.ScimapWorkflow && window.ScimapWorkflow.advance) {
-                // After the redraw below, so the next step lands in a drawn column.
-                setTimeout(() => window.ScimapWorkflow.advance(this, before), 0);
-            }
             if (window.ScimapImagePick) window.ScimapImagePick.bind(this);
             if (this.setupOpen) {
                 this.paintHeader();
@@ -1640,15 +1637,6 @@ window.ScimapWorkspace = (function () {
                 }
                 this.watchRecords();
             }, 4000);
-        }
-
-        /** One more look in a second, while a guided move is pending. */
-        pollSoon() {
-            clearTimeout(this.soonTimer);
-            this.soonTimer = setTimeout(async () => {
-                if (this.destroyed || this.busy()) return;
-                try { this.apply((await API.view(this.notebookId)).view); } catch (err) { /* the next poll */ }
-            }, 1000);
         }
 
         schedulePoll() {

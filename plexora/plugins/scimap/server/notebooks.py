@@ -12,16 +12,15 @@ working as it was when that step ran; nothing reruns by itself.
 
 from __future__ import annotations
 
-import hashlib
 import importlib.metadata
-import json
 import os
 import platform
 import secrets
 import time
 
 from plexora.plugins.scimap.server import (
-    context as ctx, figures, install, licence, modes, overlay, results, runner, store, tools, versions, working)
+    context as ctx, figures, install, licence, lineage, modes, overlay, results, runner, store, tools, versions,
+    working)
 from plexora.plugins.scimap.server.adapter import RunError
 
 
@@ -416,22 +415,22 @@ def _cell_view(cell, document, work, roles):
         run = cell.get("run") or {}
         status = run.get("status")
         if status == "done":
-            out["state"] = "outdated" if cell.get("stale") else "done"
-            if out["state"] == "done":
+            def facet_changed():
                 from plexora.plugins.scimap.server import facets
 
                 facet = facets.changed(cell, facets.current(document, work)) if work.get("exists") else None
-                if facet:
-                    out["state"] = "outdated"
-                    out["stale"] = facets.stale_of(facet)
+                return facets.stale_of(facet) if facet else None
+
+            def gates_changed():
+                changed = _gates_changed(cell, document) if cell["tool"] == "celltypes" else ""
+                return {"reason": changed} if changed else None
+
+            out["state"], why = lineage.done_state(cell, facet_changed, gates_changed)
+            if why is not None:
+                out["stale"] = why
             if cell["tool"] == "regions" and cell.get("regions_pending"):
                 # The viewer's regions changed: said at once, rerun when idle.
                 out["pending"] = cell["regions_pending"]
-            if out["state"] == "done" and cell["tool"] == "celltypes":
-                changed = _gates_changed(cell, document)
-                if changed:
-                    out["state"] = "outdated"
-                    out["stale"] = {"reason": changed}
         elif status in ("failed", "cancelled"):
             out["state"] = status
         else:
@@ -583,10 +582,7 @@ def _apply(document, op):
         at = max(0, min(int(op.get("index", len(document["cells"]))), len(document["cells"])))
         document["cells"].insert(at, cell)
         name = tools.TOOLS[cell["tool"]]["name"]
-        for other in document["cells"]:
-            stale = other.get("stale") or {}
-            if stale.get("reason") == f"{name} was deleted.":
-                other["stale"] = None
+        lineage.unmark(document["cells"], f"{name} was deleted.")
     elif kind == "move_cell":
         cell = _find(document, op["id"])
         cells = [c for c in document["cells"] if c["id"] != cell["id"]]
@@ -607,7 +603,7 @@ def _apply(document, op):
             c["collapsed"] = bool(op.get("collapsed"))
     elif kind == "keep":
         kept = _find(document, op["id"])
-        kept["stale"] = None
+        lineage.clear(kept)
         if kept.get("tool") == "celltypes":
             from plexora.plugins.scimap.server import gates
 
@@ -627,9 +623,8 @@ def _apply(document, op):
         before = data_id_of(document, cell)
         cell["data_id"] = wanted
         document["data_current"] = wanted
-        if before != wanted and (cell.get("run") or {}).get("status") == "done":
-            cell["stale"] = {"reason": f"Now on {target['name']}; this result was made on other data.",
-                             "at": time.time()}
+        if before != wanted:
+            lineage.mark_done([cell], f"Now on {target['name']}; this result was made on other data.")
     elif kind == "rename_data":
         name = str(op.get("name") or "").strip()[:60]
         if not name:
@@ -687,71 +682,15 @@ def _apply(document, op):
         raise RunError("invalid_input", f"unknown operation {kind!r}")
 
 
-def _columns_made(run) -> set:
-    """The columns a run's result is: its label, and for Regions from the
-    viewer each column it writes (`ROI`, `ROI_name`, `ROI_qc`)."""
-    effective = (run or {}).get("effective") or {}
-    made = {effective.get("label")} - {None}
-    if (run or {}).get("tool") == "regions" or effective.get("regions"):
-        made |= {str(s).partition(":")[2] for s in (run or {}).get("outputs") or [] if str(s).startswith("obs:")}
-        made |= {str(s).partition(":")[2] for s in effective.get("writes_columns") or []}
-    return made
-
-
-def _reads(cell) -> set:
-    """The columns a step's current run read: its inputs, and the column its plot is colored by."""
-    effective = (cell.get("run") or {}).get("effective") or {}
-    reads = set((effective.get("inputs") or {}).values())
-    reads.add((effective.get("display") or {}).get("color"))
-    return reads
-
-
-def _readers(document, label, skip=None) -> list:
-    """The steps that go out of date when the column `label` changes: every
-    done step that read it (`skip`, the step that made it, aside). The one
-    stale rule, for a delete and for a rerun alike."""
-    if not label:
-        return []
-    return [cell for cell in document["cells"]
-            if cell["id"] != skip and label in _reads(cell) and (cell.get("run") or {}).get("status") == "done"]
+# What a step read and made, and who goes out of date: the lineage seam.
+_columns_made = lineage.columns_made
+_reads = lineage.reads
+_readers = lineage.readers
+dependents = lineage.dependents
 
 
 def _mark_dependents(document, label, reason):
-    for cell in _readers(document, label):
-        cell["stale"] = {"reason": reason, "at": time.time(), "input": label}
-
-
-def dependents(document) -> dict:
-    """`{cell_id: {"direct": [...], "later": [...]}}`: the steps a rerun of
-    each step marks out of date (`direct`, by the same rule `_finish` applies),
-    and those that read them in turn (`later`), which go out of date when they
-    are rerun. Steps no rerun would touch are left out."""
-    direct = {}
-    for cell in document.get("cells") or []:
-        run = cell.get("run") or {}
-        if run.get("status") != "done":
-            continue
-        if cell.get("tool") == "prepare":
-            # Preparing again outdates every other step with a result.
-            hit = [c["id"] for c in document["cells"]
-                   if c["id"] != cell["id"] and (c.get("run") or {}).get("status") == "done"]
-        else:
-            hit = []
-            for column in sorted(_columns_made(run)):
-                hit += [c["id"] for c in _readers(document, column, skip=cell["id"]) if c["id"] not in hit]
-        if hit:
-            direct[cell["id"]] = hit
-    out = {}
-    for cell_id, first in direct.items():
-        seen, later, todo = {cell_id, *first}, [], list(first)
-        while todo:
-            for nxt in direct.get(todo.pop(0), []):
-                if nxt not in seen:
-                    seen.add(nxt)
-                    later.append(nxt)
-                    todo.append(nxt)
-        out[cell_id] = {"direct": first, "later": later}
-    return out
+    lineage.mark_readers(document, label, reason)
 
 
 def _drop_column(document, cell, label):
@@ -1186,7 +1125,7 @@ def _finish(notebook_id, cell_id, run):
         previous = cell.get("run") or {}
         if run["status"] == "done":
             cell["run"] = run
-            cell["stale"] = None
+            lineage.clear(cell)
             if cell["tool"] == "gate":
                 _drop_saved_drafts(cell, run)
             if cell["tool"] == "subset":
@@ -1197,29 +1136,12 @@ def _finish(notebook_id, cell_id, run):
                 document["working"] = dict(run.get("working") or {})
                 document["results_dir"] = (run.get("working") or {}).get("results_dir") or document.get("results_dir")
                 _register_valid(document, document["working"].pop("valid_data", None))
-                for other in document["cells"]:
-                    if other["id"] != cell_id and (other.get("run") or {}).get("status") == "done":
-                        other["stale"] = {"reason": "The data was prepared again.", "at": time.time()}
             elif run.get("auto"):
-                # Following the viewer: the columns are new, the version is not.
                 cell["regions_pending"] = None
                 cell.pop("regions_running", None)
-                for column in sorted(_columns_made(run)):
-                    for other in _readers(document, column, skip=cell_id):
-                        other["stale"] = {"reason": "The regions changed in the viewer.", "at": time.time(),
-                                          "input": column}
-            else:
-                label = (run.get("effective") or {}).get("label")
-                same = run.get("result_of") and run.get("result_of") == previous.get("result_of", previous.get("run_id"))
-                if cell["tool"] == "regions":
-                    cell["regions_pending"] = None
-                if label and previous.get("status") == "done" and not same:
-                    name = tools.TOOLS[cell["tool"]]["name"]
-                    stamp = time.strftime("%H:%M", time.localtime(run["finished_at"]))
-                    for column in sorted(_columns_made(run) | {label}):
-                        for other in _readers(document, column, skip=cell_id):
-                            other["stale"] = {"reason": f"{name} was rerun at {stamp}.", "at": time.time(),
-                                              "input": column}
+            elif cell["tool"] == "regions":
+                cell["regions_pending"] = None
+            lineage.after_run(document, cell, run, previous, tools.TOOLS[cell["tool"]]["name"])
         else:
             # A failed or cancelled run keeps the previous result on show.
             kept = dict(previous) if previous.get("status") == "done" else {}
@@ -1262,9 +1184,8 @@ def _register_subset(document, cell, run, previous):
     if old is None:
         document["data_current"] = made["id"]
     elif previous.get("status") == "done":
-        for other in document["cells"]:
-            if other.get("data_id") == made["id"] and (other.get("run") or {}).get("status") == "done":
-                other["stale"] = {"reason": f"The subset {entry['name']} was rebuilt.", "at": time.time()}
+        lineage.mark_done([c for c in document["cells"] if c.get("data_id") == made["id"]],
+                          f"The subset {entry['name']} was rebuilt.")
 
 
 # -- data objects: saving, finding, locating -----------------------------------------
@@ -1883,39 +1804,15 @@ def _version_dir(notebook_id, cell, version):
     return versions.version_dir(store.notebook_dir(notebook_id), folder, version)
 
 
-def _producer(document, label):
-    """The step whose current result is the column `label`, and that run."""
-    for cell in document["cells"]:
-        run = cell.get("run") or {}
-        if run.get("status") == "done" and (run.get("effective") or {}).get("label") == label:
-            return cell, run
-    return None, None
-
-
-def _prepare_run(document):
-    for cell in document["cells"]:
-        if cell["tool"] == "prepare" and (cell.get("run") or {}).get("status") == "done":
-            return cell["run"]
-    return {}
+_producer = lineage.producer
+_prepare_run = lineage.prepare_run
 
 
 def _identity(document, effective) -> str:
-    """What makes two runs the same: the call, and exactly which results it
-    read (the prepared data, and the version behind each input column)."""
-    inputs = {}
-    for name in sorted(set((effective.get("inputs") or {}).values())):
-        _cell, run = _producer(document, name)
-        inputs[name] = (run or {}).get("result_of") or (run or {}).get("run_id")
-    body = {"key": effective.get("key"), "kwargs": effective.get("kwargs"), "inputs": inputs,
-            "advanced": effective.get("advanced"), "before": effective.get("before") or None,
-            "after": effective.get("after") or None,
-            "gates": effective.get("gates"),
-            "regions": (effective.get("regions") or {}).get("fingerprint"),
-            **({"qc": (effective.get("checks") or {}).get("qc_revision")}
-               if (effective.get("checks") or {}).get("qc_revision") else {}),
-            **({"facets": _facets_now(document, effective)} if _facets_now(document, effective) else {}),
-            "data": _prepare_run(document).get("run_id")}
-    return hashlib.sha1(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
+    """What makes two runs the same (lineage.identity), with this notebook's
+    Prepare run and data facets."""
+    return lineage.identity(document, effective, prepared=_prepare_run(document),
+                            facets=_facets_now(document, effective))
 
 
 def _facets_now(document, effective) -> dict:
@@ -1971,16 +1868,14 @@ def _keep_current(notebook_id, cell, path, job=None):
 def _reuse(notebook_id, cell, record, job):
     """The outcome of a kept version with this run's identity, put back into
     the working file -- or None when there is none and the step must run."""
-    known = [r for r in _versions(notebook_id, cell["id"])
-             if r.get("status") == "done" and r.get("identity") == record["identity"]
-             and r["run_id"] != record["run_id"]]
+    known = lineage.same_identity(_versions(notebook_id, cell["id"]), record)
     if not known:
         return None
     current = cell.get("run") or {}
     document = store.load(notebook_id)
     work = work_for(document, cell)
     match = next((r for r in known if r["run_id"] == current.get("run_id")), None)
-    if match is not None and not cell.get("stale") and current.get("status") == "done":
+    if lineage.holds(cell, match):
         source = match  # the working file already holds it
     else:
         source = None
@@ -2158,18 +2053,8 @@ def make_current(notebook_id, cell_id, version, timeout=600) -> dict:
         c = _find(doc, cell_id)
         previous = c.get("run") or {}
         c["run"] = run
-        c["stale"] = None
         c["params"] = dict(run.get("params") or c.get("params") or {})
-        label = (run.get("effective") or {}).get("label")
-        old_label = (previous.get("effective") or {}).get("label")
-        for other in doc["cells"]:
-            if other["id"] == cell_id:
-                continue
-            eff = (other.get("run") or {}).get("effective") or {}
-            reads = set((eff.get("inputs") or {}).values()) | {(eff.get("display") or {}).get("color")}
-            if (label in reads or old_label in reads) and (other.get("run") or {}).get("status") == "done":
-                other["stale"] = {"reason": f"{name} v{run['version']} was made current.",
-                                  "at": time.time(), "input": label}
+        lineage.after_make_current(doc, c, run, previous, name)
     store.mutate(notebook_id, change)
     _notify(notebook_id, (run.get("effective") or {}).get("label"))
     return view(notebook_id)
@@ -2350,11 +2235,7 @@ def save_samples(notebook_id, table) -> dict:
         changed = set(before.get("columns") or []) | set(saved["columns"])
 
         def mark(doc):
-            for cell in doc["cells"]:
-                eff = (cell.get("run") or {}).get("effective") or {}
-                reads = set((eff.get("inputs") or {}).values()) | {(eff.get("display") or {}).get("color")}
-                if reads & changed and (cell.get("run") or {}).get("status") == "done":
-                    cell["stale"] = {"reason": "The sample metadata changed.", "at": time.time()}
+            lineage.mark_readers(doc, changed, "The sample metadata changed.", input=None)
         store.mutate(notebook_id, mark)
     images = work.get("images") if work.get("exists") else _images_before(document)
     return {"samples": saved, "written": written, "match": samples.matched(saved, images)}

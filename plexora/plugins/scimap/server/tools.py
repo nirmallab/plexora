@@ -426,7 +426,10 @@ def migrate(document) -> dict:
         cell["tool"] = new
         cell["params"] = params
         cell["views"] = None
-    return document
+    # The schema's own steps (store.SCHEMA_VERSION), after the tool names.
+    from plexora.plugins.scimap.server import lineage
+
+    return lineage.migrate(document)
 
 
 def describe() -> list:
