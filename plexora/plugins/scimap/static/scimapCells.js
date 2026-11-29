@@ -1026,9 +1026,9 @@ window.ScimapCells = (function () {
             }) : null;
             if (measured && rule.ifm.length) measured.classList.add("is-on");
             return h("div.sm-rule-row.is-strict" + (worst ? ".is-" + worst : "") + (uncallable.has(i) ? ".is-off" : ""), { role: "row" },
-                h("span.sm-rule-cell", { role: "cell" }, parentField.node),
-                h("label.sm-ui-text.sm-rule-cell", { role: "cell" }, name),
-                ...ROLES.map((role) => h("span.sm-rule-cell", { role: "cell" }, pickField(rule, role, markers, true))),
+                h("span.sm-rule-cell", { role: "cell", "data-label": "Inside" }, parentField.node),
+                h("span.sm-rule-cell", { role: "cell", "data-label": "Cell type" }, h("label.sm-ui-text", null, name)),
+                ...ROLES.map((role) => h("span.sm-rule-cell", { role: "cell", "data-label": role.title }, pickField(rule, role, markers, true))),
                 h("span.sm-rule-cell.sm-rule-tools", { role: "cell" },
                     worst ? h("span.sm-rule-warn.is-" + worst, { "data-tooltip": found.map((p) => p.message).join(" ") }, icon("warning", "xs"))
                         : uncallable.has(i) ? h("span.sm-rule-warn", { "data-tooltip": "A marker it needs is not on this panel: its cells stay at the type above." }, icon("warning", "xs"))
@@ -1054,11 +1054,15 @@ window.ScimapCells = (function () {
                 return f.node;
             };
             return h("div.sm-rule-row.is-state", { role: "row" },
-                h("label.sm-ui-text.sm-rule-cell", { role: "cell" }, name),
-                h("span.sm-rule-cell", { role: "cell" }, field("pos", "Has")),
-                h("span.sm-rule-cell", { role: "cell" }, field("neg", "Lacks")),
-                h("span.sm-rule-cell", { role: "cell" }, field("on", "On")),
-                h("span.sm-rule-cell.sm-rule-tools", { role: "cell" }, iconButton("x", "Remove this state", () => { states.splice(i, 1); repaint(); })));
+                h("span.sm-rule-cell", { role: "cell", "data-label": "State" }, h("label.sm-ui-text", null, name)),
+                h("span.sm-rule-cell", { role: "cell", "data-label": "Has" }, field("pos", "Has")),
+                h("span.sm-rule-cell", { role: "cell", "data-label": "Lacks" }, field("neg", "Lacks")),
+                h("span.sm-rule-cell", { role: "cell", "data-label": "On" }, field("on", "On")),
+                h("span.sm-rule-cell.sm-rule-tools", { role: "cell" },
+                    // Like a cell type's row: Run refuses a marker without a gate, so say it here first.
+                    (() => { const missing = st.pos.concat(st.neg).filter((m) => !gated.has(m));
+                        return missing.length ? h("span.sm-rule-warn", { "data-tooltip": "No gate yet for " + missing.join(", ") + ". Set it in Gating." }, icon("warning", "xs")) : null; })(),
+                    iconButton("x", "Remove this state", () => { states.splice(i, 1); repaint(); })));
         });
         const stateHead = h("div.sm-rule-row.is-state.is-head", { role: "row" },
             h("span", { role: "columnheader" }, "State"), h("span", { role: "columnheader" }, "Has"),

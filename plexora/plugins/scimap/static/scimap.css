@@ -5662,7 +5662,8 @@ input[type="checkbox"].sm-check {
     min-width: 0;
 }
 
-.sm-rule-cell .sm-ui-field {
+.sm-rule-cell .sm-ui-field,
+.sm-rule-cell > .sm-ui-text {
     width: 100%;
 }
 
@@ -5687,7 +5688,9 @@ input[type="checkbox"].sm-check {
 
 /* Strict rules: four chip groups per cell type (Has, Any of, Lacks, May also have). */
 .sm-rule-row.is-strict {
-    grid-template-columns: minmax(100px, 1fr) minmax(120px, 1.2fr) repeat(4, minmax(96px, 1fr)) 84px;
+    /* Narrow enough (about 624px) to fit a step beside both side panels; below 640px it stacks. */
+    gap: 8px;
+    grid-template-columns: minmax(84px, 1fr) minmax(104px, 1.2fr) repeat(4, minmax(76px, 1fr)) 64px;
 }
 
 .sm-rule-row.is-state {
@@ -5819,6 +5822,17 @@ input[type="checkbox"].sm-check {
 
     .sm-rule-row.is-head {
         display: none;
+    }
+
+    /* Stacked, the header is gone: each field names its column. */
+    .sm-rule-row.is-strict .sm-rule-cell[data-label]::before,
+    .sm-rule-row.is-state .sm-rule-cell[data-label]::before {
+        color: var(--text-secondary);
+        content: attr(data-label);
+        display: block;
+        font-size: 11px;
+        font-weight: 600;
+        margin: 0 0 3px 2px;
     }
 }
 

@@ -60,9 +60,12 @@ def test_a_strict_step_calls_autophenotype_with_the_workflow(monkeypatch):
     kw = eff["kwargs"]
     assert kw["layer"] == tools.GATED_LAYER and kw["mode"] == "conservative" and kw["recompute"] is True
     assert kw["workflow"]["types"][0]["name"] == "Immune"
+    # The settings line counts the table's cell types (it read "0 rules" from the strict call, 2026-11-29).
+    assert tools.chips("celltypes", eff, WORK)[:1] == ["5 cell types"]
     # The same rows on a step saved before strict rules: sc.phenotype on Has and Lacks.
     old = tools.effective("celltypes", {"rules": [{"name": "T", "pos": ["CD3"]}]}, WORK, doc, "c1")
     assert old["key"] == "sc.phenotype"
+    assert tools.chips("celltypes", old, WORK)[:1] == ["1 rule"]
 
 
 def test_a_strict_step_waits_for_the_scimap_pro_that_has_it(monkeypatch):

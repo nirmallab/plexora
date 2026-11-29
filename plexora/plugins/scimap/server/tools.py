@@ -1260,8 +1260,15 @@ def chips(tool_id, eff, work) -> list:
     elif tool_id == "markers":
         out += [f"By {k.get('groupBy')}", {"wilcoxon": "Wilcoxon"}.get(k.get("method"), "t-test")]
     elif tool_id == "celltypes":
-        rows = ((k.get("phenotype") or {}).get("__frame__") or {}).get("rows") or []
-        out += [f"{len(rows)} rule" + ("" if len(rows) == 1 else "s"), "Gates from Plexora"]
+        if isinstance(k.get("workflow"), dict):
+            # Strict rules: the workflow tree's cell types (each row of the table).
+            def count(nodes):
+                return sum(1 + count(n.get("children")) for n in nodes or ())
+            n = count(k["workflow"].get("types"))
+            out += [f"{n} cell type" + ("" if n == 1 else "s"), "Gates from Plexora"]
+        else:
+            rows = ((k.get("phenotype") or {}).get("__frame__") or {}).get("rows") or []
+            out += [f"{len(rows)} rule" + ("" if len(rows) == 1 else "s"), "Gates from Plexora"]
     elif tool_id == "compare":
         out += [f"By {k.get('groupBy')}", f"Share of {k.get('values')}", f"Each {k.get('replicateBy')} once"]
     elif tool_id == "normalize":
