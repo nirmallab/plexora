@@ -160,6 +160,9 @@ def specs_of(run: dict) -> list:
         specs.append("X" if slot == "X" else f"{slot}:{name}")
     if label and (run.get("effective") or {}).get("key"):
         specs += [f"uns:{label}_params", f"uns:{label}_samples"]
+        eff = run.get("effective") or {}
+        if eff.get("key") == "sp.spatialDistance" and (eff.get("kwargs") or {}).get("nPerms"):
+            specs.append(f"uns:{label}_null")  # the label-shuffle expectation (A7)
     return [s for s in dict.fromkeys(specs) if element_of(s) is not None]
 
 

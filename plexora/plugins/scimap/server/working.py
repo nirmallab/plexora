@@ -56,11 +56,35 @@ def _file_lock(path) -> threading.RLock:
         return lock
 
 
-class writing:
-    """`with writing(path):` around anything that may write the working file."""
+#: How many `writing` blocks hold each file (by real path): a lock held only by a reader is worth a short wait.
+_writers: dict = {}
+
+
+def being_written(path) -> bool:
+    with _file_locks_guard:
+        return bool(_writers.get(os.path.realpath(str(path))))
+
+
+def read_lock(path, wait=15.0):
+    """The file's lock for a short read, or None when a step is writing the file (or a reader keeps it past
+    `wait` seconds): the caller then answers from its last reading. A read never waits on a write, which can
+    take minutes, but does wait on another read, so a poll made while the runner reads the file (its summary
+    right after a step, say) is not answered with nothing."""
+    lock = _file_lock(path)
+    if lock.acquire(blocking=False):
+        return lock
+    if being_written(path) or not lock.acquire(timeout=wait):
+        return None
+    return lock
+
+
+class reading:
+    """`with reading(path):` around a read of the working file on the runner thread after its step has finished
+    (the summary and figures): the step's cell already shows done, so a label typed then must wait for this read
+    rather than open the file for writing beside it ("file is already open", QA-STATE-05). Not counted as a
+    writer, so the label and the status poll know a short wait will do."""
 
     def __init__(self, path):
-        self._path = str(path) if path else None
         self._lock = _file_lock(path) if path else None
 
     def __enter__(self):
@@ -69,8 +93,35 @@ class writing:
         return self
 
     def __exit__(self, *exc):
+        if self._lock is not None:
+            self._lock.release()
+        return False
+
+
+class writing:
+    """`with writing(path):` around anything that may write the working file."""
+
+    def __init__(self, path):
+        self._path = str(path) if path else None
+        self._lock = _file_lock(path) if path else None
+        self._key = os.path.realpath(self._path) if self._path else None
+
+    def __enter__(self):
+        if self._lock is not None:
+            self._lock.acquire()
+            with _file_locks_guard:
+                _writers[self._key] = _writers.get(self._key, 0) + 1
+        return self
+
+    def __exit__(self, *exc):
         if self._lock is None:
             return False
+        with _file_locks_guard:
+            left = _writers.get(self._key, 1) - 1
+            if left > 0:
+                _writers[self._key] = left
+            else:
+                _writers.pop(self._key, None)
         try:
             # Describe the file again before letting go of it: a reader that
             # finds the lock taken keeps the last description, so the first

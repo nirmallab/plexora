@@ -301,7 +301,9 @@ def test_a_csv_project_from_prepare_to_export(client, tmp_path):
     notebook = json.loads(client.get(f"/plugins/scimap/api/notebooks/{nb}/export?format=ipynb").data)
     assert notebook["nbformat"] == 4 and len(notebook["cells"]) > 6
     report = client.get(f"/plugins/scimap/api/notebooks/{nb}/export?format=html").data.decode()
-    assert "Experimental unit" in report and "not a workflow" in report
+    # The unit in words, never cells as replicates (A7, BIOLOGIST-05), and each step's headline.
+    assert "1 image, 3,000 cells – describes this image." in report and "not a workflow" in report
+    assert "replicate" not in report and "4 clusters" in report
     native = client.get(f"/plugins/scimap/api/notebooks/{nb}/export?format=scimap&include=results").data
     with zipfile.ZipFile(io.BytesIO(native)) as zf:
         names = set(zf.namelist())

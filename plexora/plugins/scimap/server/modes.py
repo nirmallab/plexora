@@ -150,8 +150,8 @@ def advice(document, work) -> dict:
 
     held = None
     if path and str(path).endswith((".h5ad", ".h5")):
-        held = working._file_lock(path)
-        if not held.acquire(blocking=False):
+        held = working.read_lock(path)
+        if held is None:
             with _lock:
                 return _last.get(path) or {"facts": None, "states": {}, "recipe": {}}
     try:

@@ -67,16 +67,49 @@ _lock = threading.Lock()
 
 # -- what Plexora knows ------------------------------------------------------------------------------------------
 
+#: The last `uns["plexora_tenx"]` read from each file, by (mtime, size), for a poll made while a step writes it.
+_provenance_seen: dict = {}
+
+
+def _provenance(table_path):
+    """`tenx_matrix.read_provenance`, under the working file's lock and cached on its stamp. The page polls this
+    while a step runs; an h5py handle open on the file then makes the step's own write fail ("file is already
+    open", QA-STATE-05), so a file a step is writing answers from its last reading and is never opened."""
+    from plexora.plugins.scimap.server import working
+
+    path = str(table_path)
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    stamp = (stat.st_mtime_ns, stat.st_size)
+    with _lock:
+        seen = _provenance_seen.get(path)
+    if seen is not None and seen[0] == stamp:
+        return seen[1]
+    held = working.read_lock(path)
+    if held is None:
+        return seen[1] if seen is not None else None
+    try:
+        from plexora.server.utils import tenx_matrix
+
+        found = tenx_matrix.read_provenance(path)
+    except Exception:  # noqa: BLE001 -- a table Plexora did not convert says nothing here
+        found = None
+    finally:
+        held.release()
+    with _lock:
+        if len(_provenance_seen) > 256:
+            _provenance_seen.clear()
+        _provenance_seen[path] = (stamp, found)
+    return found
+
+
 def tenx_context(table_path) -> dict:
     """What a 10x conversion recorded about its rows and scale; `{}` for any other table."""
     if not table_path:
         return {}
-    try:
-        from plexora.server.utils import tenx_matrix
-
-        found = tenx_matrix.read_provenance(table_path)
-    except Exception:  # noqa: BLE001 -- a table Plexora did not convert says nothing here
-        return {}
+    found = _provenance(table_path)
     if not found:
         return {}
     kind = TENX_RESOLUTION.get(str(found.get("kind") or ""))
@@ -419,6 +452,8 @@ def forget(path=None):
     with _lock:
         for key in [k for k in _cache if path is None or k[0] == str(path)]:
             _cache.pop(key, None)
+        for key in [k for k in _provenance_seen if path is None or k == str(path)]:
+            _provenance_seen.pop(key, None)
 
 
 __all__ = ["MODES", "OVERRIDABLE", "SPACING_BAND_UM", "chip", "clean_override", "context_for", "detect", "forget",

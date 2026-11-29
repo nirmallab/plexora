@@ -59,6 +59,75 @@ def test_a_10x_conversion_says_what_one_row_is_and_its_scale(tmp_path, record, e
         assert "microns_per_unit" not in found and "spot_diameter_um" not in found
 
 
+def test_qa_state_05_a_file_a_step_writes_is_never_opened_by_the_poll(tmp_path, monkeypatch):
+    """The page polls the facts while a step runs; an h5py handle open on the working file then fails that step's
+    write ("file is already open"). With the file's lock held the facts answer from the last reading."""
+    import threading
+
+    from plexora.plugins.scimap.server import working
+    from plexora.server.utils import tenx_matrix
+
+    path = _table(tmp_path / "t.h5ad", tenx=HD_BINS)
+    assert facts.tenx_context(path)["platform"] == "visium_hd"
+    with h5py.File(path, "r+") as handle:  # the step writes: a new stamp
+        handle.attrs["touched"] = 1
+    opened = []
+    monkeypatch.setattr(tenx_matrix, "read_provenance", lambda p: opened.append(p) or None)
+    held, release = threading.Event(), threading.Event()
+
+    def step():
+        with working.writing(path):
+            held.set()
+            release.wait(10)
+
+    writer = threading.Thread(target=step)
+    writer.start()
+    try:
+        held.wait(10)
+        assert facts.tenx_context(path)["platform"] == "visium_hd"  # the last reading, without opening the file
+        assert opened == []
+    finally:
+        release.set()
+        writer.join(10)
+    facts.tenx_context(path)  # the lock is free again: the new stamp is read
+    assert opened == [path]
+
+
+def test_beginner_r4_05_a_poll_waits_for_a_read_and_never_for_a_write(tmp_path):
+    """Right after Prepare the runner reads the file for its summary; a data card change made then was answered
+    with no facts at all (the card's unit came back empty). A read is waited for; a write never is."""
+    import threading
+    import time
+
+    from plexora.plugins.scimap.server import working
+
+    path = str(tmp_path / "w.h5ad")
+    (tmp_path / "w.h5ad").write_bytes(b"")
+    held, release = threading.Event(), threading.Event()
+
+    def hold(writer):
+        context = working.writing(path) if writer else working.reading(path)
+        with context:
+            held.set()
+            release.wait(10)
+
+    for writer in (False, True):
+        held.clear(), release.clear()
+        other = threading.Thread(target=hold, args=(writer,))
+        other.start()
+        held.wait(10)
+        threading.Timer(0.3, release.set).start()
+        started = time.monotonic()
+        lock = working.read_lock(path, wait=5)
+        took = time.monotonic() - started
+        other.join(10)
+        if writer:
+            assert lock is None and took < 0.2 and not working.being_written(path)
+        else:
+            assert lock is not None and 0.2 < took < 5
+            lock.release()
+
+
 def test_a_table_plexora_did_not_convert_says_nothing(tmp_path):
     assert facts.tenx_context(_table(tmp_path / "t.h5ad")) == {}
     assert facts.tenx_context(None) == {}

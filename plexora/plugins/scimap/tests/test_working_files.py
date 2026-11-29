@@ -122,6 +122,40 @@ def test_beginner_r4_03_run_all_reserves_the_file_so_two_chains_never_interleave
     assert sharing.reserved_by(path, first) is None
 
 
+def test_qa_state_05_a_label_waits_for_a_reader_but_not_for_a_writer(tmp_path, monkeypatch):
+    from plexora.plugins.scimap.server import embedding, working
+
+    path = str(tmp_path / "w.h5ad")
+    monkeypatch.setattr(embedding._write_lock, "WAIT", 0.05)  # noqa: SLF001
+    monkeypatch.setattr(embedding._write_lock, "READER_WAIT", 5.0)  # noqa: SLF001
+
+    def hold(kind, seconds, ready):
+        with kind(path):
+            ready.set()
+            time.sleep(seconds)
+
+    # A finished step's summary holds the file: the label waits for it.
+    ready = threading.Event()
+    reader = threading.Thread(target=hold, args=(working.reading, 0.4, ready))
+    reader.start()
+    ready.wait()
+    t0 = time.time()
+    with embedding._write_lock(path):  # noqa: SLF001
+        assert time.time() - t0 >= 0.3
+    reader.join()
+    # A step writing the file: the label says so at once.
+    ready = threading.Event()
+    writer = threading.Thread(target=hold, args=(working.writing, 0.6, ready))
+    writer.start()
+    ready.wait()
+    t0 = time.time()
+    with pytest.raises(embedding.LabelError):
+        with embedding._write_lock(path):  # noqa: SLF001
+            pass
+    assert time.time() - t0 < 0.4
+    writer.join()
+
+
 # -- with SCIMAP Pro, through the page's routes ---------------------------------------------
 
 from plexora.plugins.scimap.tests.test_scimap_flow import _add, _ok, _run, _wait, client  # noqa: E402,F401
@@ -284,6 +318,26 @@ def test_advqa_r4_05_delete_step_in_A_keeps_the_column_B_reads(client):
     with h5py.File(store.load(nb_a)["working"]["path"], "r") as root:
         assert "groups" in root["obs"]
     assert _cells(client, nb_b)[comp_b]["state"] == "done"
+
+
+def test_qa_state_05_a_finished_steps_summary_reads_under_the_file_lock(client, monkeypatch):
+    from plexora.plugins.scimap.server import working
+
+    nb, clus, _comp = _first(client)
+    path = store.load(nb)["working"]["path"]
+    held = []
+    real = notebooks.summary
+
+    def summary(notebook_id, cell_id, *a, **kw):
+        if threading.current_thread() is runner._thread[0]:  # noqa: SLF001
+            held.append(working._file_lock(path)._is_owned())  # noqa: SLF001
+        return real(notebook_id, cell_id, *a, **kw)
+    monkeypatch.setattr(notebooks, "summary", summary)
+    _ok(client.patch(f"{API}/{nb}", json={"ops": [{"op": "set_params", "id": clus, "params": {"k": 3}}]}))
+    _run(client, nb, clus)
+    _idle()
+    # The cell showed done before this read: a label typed then waits for it.
+    assert held and all(held), held
 
 
 def test_advqa_r4_05_label_undo_in_A_does_not_revert_B_labels(client):

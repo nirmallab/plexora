@@ -1222,6 +1222,11 @@ input[type="checkbox"].sm-check {
     font-size: 12px;
 }
 
+/* A test grouped by labels drawn by hand: the unit line says it describes. */
+.sm-headline p.sm-unit.is-hand {
+    color: var(--sm-warn-ink);
+}
+
 .sm-headline strong {
     font-weight: 600;
 }

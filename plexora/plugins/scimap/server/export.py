@@ -228,7 +228,12 @@ def _program(document, work):
         unit = run.get("experimental_unit") or {}
         note = f"## {index:02d} {name}"
         if unit.get("unit"):
-            note += f"\n\nExperimental unit: {unit['unit']} · {unit.get('nReplicates')} replicate(s)."
+            # Cells and neighbour pairs are never called replicates (BIOLOGIST-05).
+            n = unit.get("nReplicates")
+            what = {"cell": "cells, each counted separately: describes, does not test",
+                    "edge": "neighbour pairs, not independent: describes, does not test"}.get(
+                str(unit["unit"]), f"{unit['unit']}, each counted once")
+            note += f"\n\nUnit: {n} {what}."
         lines = _call_lines(cell, run, work)
         if cell["tool"] == "prepare":
             lines = [line.replace("__VALID__", names.get("d_valid", "adata_measured_cells")) for line in lines]
@@ -316,6 +321,11 @@ def report(document, work) -> str:
             continue
         body = body or {}
         unit = body.get("unit") or {}
+        from plexora.plugins.scimap.server import headlines
+
+        said = headlines.text(body.get("headline"))
+        if said:
+            parts.append(f"<p>{html.escape(said)}</p>")
         if unit.get("text"):
             parts.append(f"<p class='meta'>{html.escape(unit['text'])}</p>")
         if body.get("groups"):
@@ -326,8 +336,11 @@ def report(document, work) -> str:
                                      [[img] + [f"{v:.1f}" for v in row] for img, row in zip(body["images"], body["pcts"])]))
         if body.get("matrices") and body.get("categories"):
             for image, matrix in body["matrices"].items():
-                grid = matrix["score"] if isinstance(matrix, dict) else matrix
-                parts.append(f"<p class='meta'>{html.escape(image)}: from row to column</p>")
+                # The interaction matrix is observed over expected (log2), as on
+                # the page; the row-scaled score is not (COMPUTATIONAL-01).
+                grid = (matrix.get("log_ratio") or matrix.get("score")) if isinstance(matrix, dict) else matrix
+                what = "log2 neighbours vs chance, " if isinstance(matrix, dict) and matrix.get("log_ratio") else ""
+                parts.append(f"<p class='meta'>{html.escape(image)}: {what}from row to column</p>")
                 parts.append(_table_html([""] + body["categories"],
                                          [[c] + [None if v is None else f"{v:.2f}" for v in row]
                                           for c, row in zip(body["categories"], grid)]))

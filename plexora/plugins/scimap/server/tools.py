@@ -169,6 +169,9 @@ TOOLS = {
         "fields": [_f("source", "Cell labels", "column", None, role="labels"),
                    _f("statistic", "Summary", "segmented", "median",
                       choices=[["median", "Median"], ["mean", "Mean"]]),
+                   _f("shuffles", "Shuffles", "number", 0, min=0, max=200, step=10, group="advanced",
+                      help="Shuffles of the labels within each image that give the distance expected by "
+                           "chance. 0 measures only; each shuffle costs one more measurement."),
                    _f("label", "Result name", "label", None)],
     },
     "interaction": {
@@ -1014,6 +1017,11 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     elif tool_id == "distance":
         kwargs = {"phenotype": source, "summary": p.get("statistic", "median"), "label": label,
                   "imageId": image, **xy}
+        # A7: the label-shuffle expectation, when asked for and the installed
+        # SCIMAP Pro has it. Left out at 0, so older steps call as before.
+        shuffles = int(p.get("shuffles") or 0)
+        if shuffles > 0 and _named(call, "nPerms", "") == "nPerms":
+            kwargs["nPerms"] = shuffles
     elif tool_id == "interaction":
         # 0.1.29 renamed these (`graphMethod`, `nPerms`); the installed
         # release's own names are used.
@@ -1393,6 +1401,8 @@ def chips(tool_id, eff, work, ran=None) -> list:
         out += _matrix_chip(k, work)
     elif tool_id in ("distance",):
         out += [f"From {k.get('phenotype')}", k.get("summary", "median").capitalize()]
+        if k.get("nPerms"):
+            out.append(f"{k['nPerms']} shuffles")
     elif tool_id == "interaction":
         out += [f"From {k.get('phenotype')}",
                 _radius_chip(k, work) if k.get("graphMethod", k.get("method")) == "radius" else f"{k.get('knn')} nearest",

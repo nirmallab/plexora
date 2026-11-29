@@ -34,7 +34,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 4
+SUMMARY_VERSION = 5  # 5: A7 headlines, contract and unit in words
 
 
 def software() -> dict:
@@ -145,7 +145,9 @@ def _default_title(context):
 NEW_STEP_PARAMS = {"quality": {"edge": True},
                    # D7: clustering reads log expression; with no log layer and
                    # raw values the data card confirmed, it makes one first.
-                   "cluster": {"on_log": True}}
+                   "cluster": {"on_log": True},
+                   # A7: distances against the label-shuffle expectation.
+                   "distance": {"shuffles": 20}}
 
 
 def _new_cell(tool_id, params=None):
@@ -1719,10 +1721,16 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
         done["lineage"] = _lineage_of(notebook_id, cell_id, effective, calls_made, outcome)
     _finish(notebook_id, cell_id, done)
     # The summary and figures now, on this thread and while the file is warm,
-    # so the page draws at once.
+    # so the page draws at once. Under the file's lock: the cell shows done
+    # already, and a label typed now waits for this read (QA-STATE-05).
     try:
-        summary(notebook_id, cell_id)
-        _build_figures(notebook_id, cell_id)
+        read_path = (work_for(store.load(notebook_id), cell_id) or {}).get("path")
+    except Exception:  # noqa: BLE001 -- no working file, nothing to hold
+        read_path = None
+    try:
+        with working.reading(read_path):
+            summary(notebook_id, cell_id)
+            _build_figures(notebook_id, cell_id)
     except Exception:  # noqa: BLE001 -- drawn on demand instead
         pass
     _notify(notebook_id, effective.get("label"))
@@ -1795,6 +1803,8 @@ def _declared(cell, effective) -> list:
         label = call.get("label")
         if label:
             out |= {f"obs:{label}", f"uns:{label}_params", f"uns:{label}_samples"}
+            if call.get("key") == "sp.spatialDistance" and (call.get("kwargs") or {}).get("nPerms"):
+                out.add(f"uns:{label}_null")  # the label-shuffle expectation (A7)
         for spec in call.get("writes") or ():
             out.add(lineage.section(spec))
     return sorted(s for s in out if s)
@@ -2147,6 +2157,13 @@ def _shown_run(cell):
     return previous if previous.get("status") == "done" else None
 
 
+def hand_drawn(document) -> set:
+    """The label columns drawn by hand in this notebook (Label cells runs
+    with `drawn_by_hand`): a test grouped by one describes (BEGINNER-R4-12)."""
+    return {p["key"] for p in pseudo.public(document)
+            if p["tool"] == "label_cells" and p["drawn_by_hand"] and p.get("key")}
+
+
 def summary(notebook_id, cell_id, refresh=False) -> dict:
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
@@ -2171,7 +2188,7 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
         if cell["tool"] == "umap":
             effective["display"] = {"color": _umap_color(cell, document, work)}
         try:
-            body = results.summarize(cell["tool"], effective, work["path"], work)
+            body = results.summarize(cell["tool"], effective, work["path"], work, hand=hand_drawn(document))
         except KeyError as exc:
             raise RunError("precondition_missing",
                            f"The result {exc.args[0] if exc.args else ''} is no longer in the working file. "
@@ -2815,7 +2832,9 @@ def _result_line(notebook_id, run) -> str | None:
         if sizes:
             return f"{len(groups)} groups · largest {sizes[0]:.1f}%, smallest {sizes[-1]:.1f}%"
         return f"{len(groups)} groups"
-    return cached.get("headline")
+    from plexora.plugins.scimap.server import headlines
+
+    return headlines.text(cached.get("headline"))
 
 
 def make_current(notebook_id, cell_id, version, timeout=600, confirm=False) -> dict:

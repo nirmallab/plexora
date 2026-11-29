@@ -431,15 +431,26 @@ class LabelError(ValueError):
 
 class _write_lock:
     """The working file's lock, refused rather than waited on: a label typed
-    while a step runs should say so, not hang the request for minutes."""
+    while a step runs should say so, not hang the request for minutes. A lock
+    held only by a reader (a finished step's summary, QA-STATE-05) is waited
+    on, since that read ends in seconds."""
+
+    #: How long a label waits on any holder, then on a reader, before it says the file is busy.
+    WAIT = 3.0
+    READER_WAIT = 60.0
 
     def __init__(self, path):
         from plexora.plugins.scimap.server import working
 
+        self._path = path
         self._lock = working._file_lock(path)
 
     def __enter__(self):
-        if not self._lock.acquire(timeout=3):
+        from plexora.plugins.scimap.server import working
+
+        if self._lock.acquire(timeout=self.WAIT):
+            return self
+        if working.being_written(self._path) or not self._lock.acquire(timeout=self.READER_WAIT):
             raise LabelError("A step is writing the working file; label when it finishes.")
         return self
 

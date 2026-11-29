@@ -30,7 +30,6 @@ window.ScimapCells = (function () {
         compare: ["composition"],
     };
 
-    const LABEL_TOOLS = new Set(["cluster", "name_groups", "neighborhoods", "celltypes"]);
     const NAMES_TOOL = "name_groups";
 
     // A label column wide enough for the longest name, within reason: an id
@@ -822,24 +821,15 @@ window.ScimapCells = (function () {
 
     // -- results ---------------------------------------------------------------
 
+    // The headline and the unit line are the server's (headlines.py, A7):
+    // effect first, p only as a gate, the unit in words. The page prints them.
     function headline(cell, body, ctx) {
-        const tool = cell.tool;
         const parts = [];
         if (body.headline) {
             parts.push(h("p", null, h("strong", null, body.headline.strong), body.headline.rest || ""));
-        } else if (body.groups && LABEL_TOOLS.has(tool)) {
-            const noun = tool === "neighborhoods" ? "neighborhoods" : tool === "cluster" ? "clusters" : tool === "celltypes" ? "cell types" : "groups";
-            parts.push(h("p", null, h("strong", null, body.groups.length + " " + noun), " across " + n(body.n_cells) +
-                " cells. The largest holds " + pct(body.largest_pct) + " of cells, the smallest " + pct(body.smallest_pct) + "."));
-        } else if (tool === "composition") {
-            parts.push(h("p", null, h("strong", null, body.categories.length + " groups"), " in " +
-                body.images.length + (body.images.length === 1 ? " image" : " images") + ", " + n(body.n_cells) + " cells."));
         }
-        // What a plot shows is its own title's to say, not a paragraph over
-        // every view of the step.
         if (body.unit && body.unit.text) {
-            const descriptive = body.unit.n === 1 ? " Descriptive for this sample; no comparison across samples is implied." : "";
-            parts.push(h("p.sm-unit", null, body.unit.text + "." + descriptive));
+            parts.push(h("p.sm-unit" + (body.unit.hand ? ".is-hand" : ""), null, body.unit.text));
         }
         return parts.length ? h("div.sm-headline", null, parts) : null;
     }
@@ -1046,10 +1036,11 @@ window.ScimapCells = (function () {
             local.csv = () => P().csv("spatial_distance.csv", ["image", "from", "to", "distance"],
                 body.images.flatMap((img) => body.categories.flatMap((a, i) => body.categories.map((b, j) => [img, a, b, body.matrices[img][i][j]]))));
         } else if (cell.tool === "interaction" && body.matrices) {
-            local.csv = () => P().csv("interaction.csv", ["image", "cell", "neighbor", "score", "log_ratio", "p_adjusted"],
+            const at = (img, key, i, j) => ((body.matrices[img][key] || [])[i] || [])[j] ?? null;
+            local.csv = () => P().csv("interaction.csv", ["image", "cell", "neighbor", "log_ratio", "observed", "expected", "score", "p_adjusted"],
                 body.images.flatMap((img) => body.categories.flatMap((a, i) => body.categories.map((b, j) =>
-                    [img, a, b, body.matrices[img].score[i][j], (body.matrices[img].log_ratio || [])[i]?.[j] ?? null,
-                     body.matrices[img].p[i][j]]))));
+                    [img, a, b, at(img, "log_ratio", i, j), at(img, "observed", i, j), at(img, "expected", i, j),
+                     at(img, "score", i, j), at(img, "p", i, j)]))));
         } else if (body.composition && body.groups) {
             local.csv = () => P().csv("neighborhoods.csv", ["neighborhood"].concat(body.composition.kinds),
                 body.groups.map((g, i) => [g.id].concat(body.composition.fractions[i])));
