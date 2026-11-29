@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 import numpy as np
 import polars as pl
@@ -305,16 +306,40 @@ def plexora_cell_columns(obs) -> set[str]:
     return {str(name) for name in names}
 
 
-def is_multi_image_identifier(column, n_unique, written=()) -> bool:
+def is_multi_image_identifier(column, n_unique, written=(), values=()) -> bool:
     """The one rule for "this column may split the table into images".
 
     Shared by the adapter's guard and inspection's `ambiguous`, so the import
     asks about every column that `plan()` would later refuse over: the name
     says image, the values say more than one -- numeric or text, and however
-    many there are.
+    many there are -- and the column is not an analysis result
+    (`looks_like_result`): a QC flag such as `spatialOutlier_2_image_region`
+    (background / review) names categories of one image, not images.
     """
     return (column not in written and n_unique > 1
-            and is_likely_image_identifier_name(column))
+            and is_likely_image_identifier_name(column)
+            and not looks_like_result(column, values))
+
+
+#: The start of a column name an analysis writes (SCIMAP Pro's QC and outlier
+#: labels, Plexora's QC regions), matched case-insensitively.
+RESULT_NAME = re.compile(r"^(spatial_?outlier|qc[_\W]|plexora_qc|flag|is_?edge|image_?qc|outlier)", re.I)
+#: Values that are a verdict on a cell, not the name of an image.
+VERDICT_VALUES = frozenset({"keep", "kept", "background", "review", "background_review", "flagged", "flag",
+                            "pass", "passed", "fail", "failed", "artifact", "artefact", "outlier", "ok",
+                            "exclude", "excluded", "include", "included", "true", "false", "edge", "low",
+                            "high", "unknown", "nan", "none", ""})
+
+
+def looks_like_result(column, values=()) -> bool:
+    """Whether a column is a result of an analysis rather than an identifier:
+    its name starts like a QC or outlier label, or every one of its values is
+    a verdict on a cell (keep, background, review, ...). QA-DATA-10: such a
+    column is never offered as the image column."""
+    if RESULT_NAME.match(str(column)):
+        return True
+    words = {str(v).strip().lower() for v in values or ()}
+    return bool(words) and words <= VERDICT_VALUES
 
 
 def _likely_image_identifier_columns(obs) -> list[str]:
@@ -329,9 +354,21 @@ def _likely_image_identifier_columns(obs) -> list[str]:
         # The name first: a column it rules out is never read.
         if column in written or not is_likely_image_identifier_name(column):
             continue
-        if is_multi_image_identifier(column, _distinct_count(obs[column]), written):
+        if is_multi_image_identifier(column, _distinct_count(obs[column]), written,
+                                     values=_some_values(obs[column])):
             candidates.append(column)
     return candidates
+
+
+def _some_values(column, limit=50) -> list:
+    """Up to `limit` distinct values, off the categories when there are some."""
+    category = getattr(column, "cat", None)
+    if category is not None:
+        return [str(v) for v in list(category.categories)[:limit]]
+    try:
+        return [str(v) for v in column.dropna().unique()[:limit]]
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def _distinct_count(column) -> int:

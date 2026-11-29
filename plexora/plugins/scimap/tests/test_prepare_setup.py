@@ -375,7 +375,8 @@ def test_a_xenium_project_is_read_from_its_run(root, scimap, monkeypatch):
     monkeypatch.setattr(api, "project_info", lambda name: info)
     found = ctx.table_of("xen")
     assert found["type"] == "xenium" and found["supported"] and found["run"] == str(run)
-    assert found["markers"] == ["EPCAM", "CD3E", "NegControlProbe_1"]
+    # BEGINNER-06: the control probe is set aside by SCIMAP Pro's rule, never listed as a gene.
+    assert found["markers"] == ["EPCAM", "CD3E"] and found["controls"] == ["NegControlProbe_1"]
 
     class FakeIo:
         def readXenium(self, path, **kw):

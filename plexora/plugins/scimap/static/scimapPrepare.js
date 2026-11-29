@@ -198,14 +198,15 @@ window.ScimapPrepare = (function () {
         const run = cell.run || {};
         const made = run.working || {};
         const reading = w.reading || made.reading;
+        // What the software worked out is one card, confirmed once
+        // (dataCard); the file and what was left out stay below it.
         const facts = h("div.sm-kv.is-wide");
         const add = (k, ...v) => facts.append(h("span.sm-kv-k", null, k), h("span", null, ...v));
         add("File", h("span.sm-mono-text", null, tildePath(w.path)));
-        add("Images", (w.images || []).join(", "));
+        if ((w.images || []).length > 1) add("Images", (w.images || []).join(", "));
         const meta = w.metadata || made.metadata || [];
         if (meta.length) add("Sample metadata", meta.join(", ") + ", on all " + n(w.n_cells) + " cells");
-        if ((w.markers_dropped || []).length) add("Left out when joining", w.markers_dropped.join(", "));
-        if (w.sample) add("Cells", n(w.n_cells) + " (a random sample; seed 0)");
+        if (w.sample) add("Sample", "a random sample of the cells, seed 0");
         const left = w.left_out || {};
         if (left.cells) {
             add("Left out", n(left.cells) + (left.cells === 1 ? " cell" : " cells") + " with unmeasured values; new steps start on Measured cells. Nothing is deleted.");
@@ -222,7 +223,117 @@ window.ScimapPrepare = (function () {
         const foot = window.ScimapSettings ? h("div.sm-prep-foot", null,
             h("span.sm-prep-foot-note", null, "Positions, image matching and unmeasured values can change without preparing again."),
             button("Edit data settings", { icon: "sliders", class: "sm-btn-sm", onclick: () => window.ScimapSettings.open(ws, {}) })) : null;
-        return h("div.sm-prep-done", null, facts, checks, reading ? readingCard(cell, ctx, reading) : null, foot);
+        const card = ctx.view.data_card ? dataCard(cell, ctx, ctx.view.data_card) : null;
+        return h("div.sm-prep-done", null, card, facts, checks, reading ? readingCard(cell, ctx, reading) : null, foot);
+    }
+
+    // -- "Here is your data" (server/datacard.py, mock-up M8) ----------------
+    //
+    // One row per fact, pre-filled from SCIMAP Pro's reader record and a
+    // spacing check on every cell. A row the software is unsure of says
+    // "Check this" and opens with a picture; nothing is refused. One button
+    // confirms the whole card.
+
+    const dcOpen = {};
+
+    function dataCard(cell, ctx, card) {
+        const id = ctx.nb.id;
+        const open = dcOpen[id] || (dcOpen[id] = {});
+        const send = async (body, node) => {
+            if (node) node.disabled = true;
+            try {
+                const a = await API.dataCard(id, body);
+                ctx.adopt(a.view);
+                ctx.rerender(cell.id);
+            } catch (err) { ctx.toast(err.message); if (node) node.disabled = false; }
+        };
+        const grid = h("div.sm-dc-grid", { role: "list" });
+        card.rows.forEach((r) => {
+            const check = r.state === "check";
+            if (check && open[r.key] === undefined && r.key === "positions") open[r.key] = true;
+            const act = r.action;
+            let edit = h("span");
+            if (act) {
+                const label = act.kind === "show" || act.kind === "unit" ? (open[r.key] ? "Close" : act.label) : act.label;
+                edit = h("button.sm-dc-edit", { type: "button", "aria-expanded": act.kind === "show" || act.kind === "unit" ? String(!!open[r.key]) : null,
+                    onclick: (e) => {
+                        if (act.kind === "show" || act.kind === "unit") { open[r.key] = !open[r.key]; ctx.rerender(cell.id); }
+                        else if (act.kind === "adopt") send({ action: "adopt" }, e.currentTarget);
+                        else if (act.kind === "unadopt") send({ action: "unadopt" }, e.currentTarget);
+                        else if (act.kind === "samples") ctx.openSetup("samples");
+                        else if (act.kind === "setup") ctx.openSetup(act.step);
+                    } }, label);
+            }
+            grid.append(h("div.sm-dc-row" + (check ? ".is-check" : ""), { role: "listitem" },
+                h("span.sm-dc-k", null, r.label),
+                h("span.sm-dc-v", null, h("strong", null, r.value),
+                    r.note ? h("small", null, " · " + r.note) : null,
+                    check ? h("span.sm-dc-flag", null, icon("warning", "xs"), "Check this") : null),
+                edit));
+            if (open[r.key] && r.key === "positions") grid.append(unitPicker(card.positions, (unit, node) => send({ action: "unit", unit }, node)));
+            if (open[r.key] && r.key === "features") grid.append(h("div.sm-dc-more", null, (r.lists || []).map((l) =>
+                h("div.sm-dc-list", null, h("span.sm-dc-list-t", null, l.title + " (" + l.names.length + ")"),
+                    h("span.sm-dc-names", null, l.names.join(", "))))));
+        });
+        const head = h("div.sm-dc-head", null, h("strong", null, "Here is your data"),
+            card.checks ? h("span.sm-dc-meta", null, card.checks === 1 ? "1 thing to check" : card.checks + " things to check") : null,
+            h("span.sm-spacer"),
+            card.confirmed ? h("span.sm-dc-done", null, icon("check", "xs"), "Confirmed")
+                : button("Looks right", { kind: "primary", class: "sm-btn-sm", onclick: (e) => send({ action: "confirm" }, e.currentTarget) }));
+        return h("section.sm-dc" + (card.confirmed ? ".is-confirmed" : ""), { "aria-label": "Here is your data" }, head, grid);
+    }
+
+    /** The two ways to read the positions, each drawn: the cells nearest the
+     *  middle of the largest image, every cell a 10 µm disc, with a 10 µm bar.
+     *  At the right unit the discs sit side by side, like cells. */
+    function unitPicker(p, choose) {
+        const readings = (p.readings || []).length ? p.readings : [{ unit: "um", microns_per_unit: 1, spacing_um: p.spacing }];
+        if (!readings.some((r) => r.unit === "px")) readings.push({ unit: "px", microns_per_unit: p.pixel_size || null, spacing_um: null });
+        const words = { um: "Micrometres", px: "Pixels" };
+        const box = h("div.sm-dc-more.sm-dc-units");
+        box.append(h("p.sm-dc-why", null, p.picture ? "Each cell is drawn as a 10 µm disc. Pick the drawing where they look cell-sized."
+            : "The unit every radius and distance is entered in."));
+        const row = h("div.sm-dc-readings");
+        readings.forEach((r) => {
+            const current = r.unit === p.unit;
+            const um = r.spacing_um;
+            const note = um == null ? "no pixel size to draw them with" : "cells " + (um < 100 ? um.toPrecision(2) : Math.round(um)) + " µm apart"
+                + (r.unit === "px" && r.microns_per_unit ? " at " + r.microns_per_unit + " µm/px" : "");
+            row.append(h("div.sm-dc-reading" + (current ? ".is-current" : "") + (p.suggest === r.unit ? ".is-suggested" : ""), null,
+                p.picture && r.microns_per_unit ? cellsDrawing(p.picture, r.microns_per_unit) : null,
+                h("div.sm-dc-reading-t", null, h("strong", null, words[r.unit]), h("small", null, note)),
+                current ? h("span.sm-dc-reading-now", null, "In use")
+                    : button("Use " + words[r.unit].toLowerCase(), { class: "sm-btn-sm", onclick: (e) => choose(r.unit, e.currentTarget) })));
+        });
+        box.append(row);
+        return box;
+    }
+
+    function cellsDrawing(pic, mpu) {
+        const NS = "http://www.w3.org/2000/svg";
+        const xs = pic.x, ys = pic.y;
+        const w = Math.max(...xs) || 1, ht = Math.max(...ys) || 1;
+        const r = 5 / mpu;
+        const bar = 10 / mpu;
+        const pad = Math.max(r, w * 0.04);
+        const svg = document.createElementNS(NS, "svg");
+        svg.setAttribute("viewBox", [-pad, -pad, w + 2 * pad, ht + 2 * pad + ht * 0.12].join(" "));
+        svg.setAttribute("class", "sm-dc-cells");
+        svg.setAttribute("role", "img");
+        svg.setAttribute("aria-label", "Cells drawn as 10 µm discs");
+        xs.forEach((x, i) => {
+            const c = document.createElementNS(NS, "circle");
+            c.setAttribute("cx", x); c.setAttribute("cy", ys[i]); c.setAttribute("r", r);
+            svg.append(c);
+        });
+        const y = ht + pad * 0.4 + ht * 0.08;
+        const line = document.createElementNS(NS, "line");
+        line.setAttribute("x1", 0); line.setAttribute("x2", Math.min(bar, w));
+        line.setAttribute("y1", y); line.setAttribute("y2", y);
+        line.setAttribute("class", "sm-dc-bar");
+        svg.append(line);
+        const label = h("span.sm-dc-bar-label", null, bar > w ? "10 µm is wider than this view" : "10 µm");
+        return h("div.sm-dc-drawing", null, svg, label);
     }
 
     function readingCard(cell, ctx, r) {
@@ -270,7 +381,8 @@ window.ScimapPrepare = (function () {
         const parts = [];
         const sources = w.sources || [];
         if (sources.length > 1) parts.push(sources.length + " projects joined");
-        parts.push(n(w.n_cells) + " cells", (w.markers || []).length + " markers");
+        const st = String(((ctx.view || {}).data_type || {}).mode || "").startsWith("st-");
+        parts.push(n(w.n_cells) + " cells", (w.markers || []).length + (st ? " genes" : " markers"));
         const reading = w.reading;
         if (reading && reading.mode) parts.push(reading.mode === "stream" ? "streamed from disk" : "in memory");
         return parts.join(" · ");

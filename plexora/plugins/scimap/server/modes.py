@@ -130,7 +130,7 @@ def advice(document, work) -> dict:
     Plexora's records and the person's correction. `states` and `recipe` are empty when SCIMAP Pro has not read
     the data (no file yet, or a release without `sm.ai.roadmap`)."""
     infos = _infos(document)
-    context = facts.context_for(infos, override=document.get("data_type"))
+    context = facts.context_for(infos, override=document.get("data_type"), working=document.get("working"))
     path = _data_path(work, infos)
     try:
         from plexora.api import records

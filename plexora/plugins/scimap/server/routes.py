@@ -501,6 +501,16 @@ def notebook_reading(notebook_id):
     return _ok(**notebooks.reading(notebook_id, _body().get("memory")), view=notebooks.view(notebook_id))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/data-card", methods=["POST"])
+@_guarded
+def notebook_data_card(notebook_id):
+    """The "Here is your data" card: confirm it, change the positions' unit, use or stop using the
+    results already in the file."""
+    from plexora.plugins.scimap.server import datacard
+
+    return _ok(view=datacard.act(notebook_id, _body()))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/samples", methods=["GET"])
 @_guarded
 def notebook_samples(notebook_id):

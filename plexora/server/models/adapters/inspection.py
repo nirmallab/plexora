@@ -131,7 +131,7 @@ def _inspect_group(group) -> dict:
             # image id, or more images than a dropdown lists, is refused all
             # the same.
             "likely_multi_image_identifier": is_multi_image_identifier(
-                column, n_unique, written),
+                column, n_unique, written, values=values),
             "values": values,
         })
 

@@ -226,6 +226,15 @@ def view(notebook_id, guide=True) -> dict:
            "workflow_roles": {**{k: v for _, r in works.values() for k, v in r.items()}, **roles},
            "catalog": modes.catalog(said), "data_type": data_type, "next": modes.next_steps(said),
            "running": runner.active(notebook_id), "warmed": runner.warmed()}
+    try:
+        from plexora.plugins.scimap.server import datacard
+
+        out["data_card"] = datacard.build(document, work, data_type.get("mode"))
+    except Exception:  # noqa: BLE001 -- the card never stops the notebook from opening
+        import logging
+
+        logging.getLogger(__name__).exception("data card for %s", notebook_id)
+        out["data_card"] = None
     # Which steps a rerun of each step would mark out of date.
     depends = dependents(document)
     if depends:
@@ -450,6 +459,13 @@ def _cell_view(cell, document, work, roles):
 
         out["gated"] = sorted(gates.state(document))
     out["data_id"] = data_id_of(document, cell)
+    if document.get("adopted") and (cell.get("run") or {}).get("status") == "done":
+        from plexora.plugins.scimap.server import datacard
+
+        taken = datacard.adopted_inputs(document, cell)
+        if taken:
+            # Run details: an input that came with the data, not from a step.
+            out["adopted_inputs"] = taken
     followups = _followups(cell, document)
     if followups:
         out["followups"] = followups

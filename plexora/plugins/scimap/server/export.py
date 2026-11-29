@@ -199,6 +199,11 @@ def _program(document, work):
     intro = (f"# {head['title']}\n\nExported from Plexora's SCIMAP notebook on {head['exported']}. "
              f"Context: {head['context']}" + (f" ({', '.join(head['projects'])})" if len(head['projects']) > 1 else "")
              + f".\n\nRan with {versions}." if versions else "")
+    taken = (document.get("adopted") or {}).get(notebooks.MAIN) or {}
+    if taken:
+        intro += ("\n\nUsed from the imported file, not made by a step here: "
+                  + ", ".join(f"{slot.partition(':')[2]} ({entry.get('label') or entry.get('role')})"
+                              for slot, entry in sorted(taken.items())) + ".")
     blocks = [(intro, preamble)]
     names = _variables(document)
     for index, cell, run in _done_cells(document):

@@ -266,6 +266,9 @@ def _read_project(sm, info, sample=None, say=None, options=None):
                       verbose=False, progress=False)
         if options.get("strip"):
             kwargs["removeStringFromName"] = str(options["strip"])
+        # The cells' spacing, on every position of the table: the reader may
+        # read only a sample, and a sample's cells sit further apart.
+        spaced = _table_spacing(info)
         markers = [m for m in (options.get("markers") or []) if m in info["markers"]] or info["markers"]
         if options.get("drop_dna"):
             # Scimap Pro's own list of channels that are no marker is left out
@@ -287,7 +290,8 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         adata = _keep_subset(sm, adata, info)
         _set_images(adata, info)
         call = {"function": "io.readIntensityTable", "file": info["file"],
-                "kwargs": {k: v for k, v in kwargs.items() if k not in ("verbose", "progress")}}
+                "kwargs": {k: v for k, v in kwargs.items() if k not in ("verbose", "progress")},
+                "spacing": _named(spaced, name)}
         return adata, roles["cell_id"], call
     if info["type"] in ctx.RUNS:
         return _read_xenium(sm, info, sample=sample, say=say)
@@ -310,11 +314,12 @@ def _read_project(sm, info, sample=None, say=None, options=None):
             continue
         elif "spatial" in adata.obsm:
             adata.obs[column] = np.asarray(adata.obsm["spatial"])[:, 0 if role == "x" else 1]
+    spaced = _obs_spacing(adata.obs)
     if sample and adata.n_obs > int(sample):
         adata = sm.pp.subsample(adata, n=int(sample), method="uniform", groupBy=IMAGE_COLUMN,
                                 randomState=0, verbose=False, progress=False)
     cell = info.get("obs_id_field") or roles.get("cell_id")
-    return adata, cell, {"function": "io.init", "file": info["file"]}
+    return adata, cell, {"function": "io.init", "file": info["file"], "spacing": _named(spaced, name)}
 
 
 def _read_xenium(sm, info, sample=None, say=None):
@@ -342,10 +347,139 @@ def _read_xenium(sm, info, sample=None, say=None):
         except Exception:  # noqa: BLE001 -- without the ids, results are not drawn on the image
             cell = None
     adata = _keep_subset(sm, adata, info)
+    spaced = _obs_spacing(adata.obs, obsm=adata.obsm)
     if sample and adata.n_obs > int(sample):
         adata = sm.pp.subsample(adata, n=int(sample), method="uniform", groupBy=IMAGE_COLUMN,
                                 randomState=0, verbose=False, progress=False)
-    return adata, cell, {"function": "io.readXenium", "file": info["file"], "kwargs": kwargs}
+    return adata, cell, {"function": "io.readXenium", "file": info["file"], "kwargs": kwargs,
+                         "spacing": _named(spaced, name)}
+
+
+# -- the cells' spacing, on every position -------------------------------------
+
+
+def _named(spaced, project):
+    """A one-image spacing (no image column: one group) is named after the project."""
+    if not spaced:
+        return None
+    per = spaced.get("per_image") or {}
+    if list(per) == ["0"]:
+        spaced = {**spaced, "per_image": {project: per["0"]}}
+    return spaced
+
+
+def _obs_spacing(obs, obsm=None, x=X_COLUMN, y=Y_COLUMN, image=IMAGE_COLUMN):
+    """`facts.spacing` of an in-memory table's positions, before any sampling."""
+    import numpy as np
+
+    from plexora.plugins.scimap.server import facts
+
+    try:
+        if x in obs.columns and y in obs.columns:
+            xy = np.column_stack([obs[x].to_numpy(dtype=float), obs[y].to_numpy(dtype=float)])
+        elif obsm is not None and "spatial" in obsm:
+            xy = np.asarray(obsm["spatial"], dtype=float)[:, :2]
+        else:
+            return None
+        groups = obs[image].astype(str).to_numpy() if image in obs.columns else None
+        return facts.spacing(xy, groups)
+    except Exception:  # noqa: BLE001 -- positions that cannot be read give no spacing
+        return None
+
+
+def _table_spacing(info):
+    """`facts.spacing` of a flat table's every position (two or three columns read, never the markers)."""
+    import numpy as np
+
+    from plexora.plugins.scimap.server import facts
+
+    roles = info.get("roles") or {}
+    x, y = roles.get("x"), roles.get("y")
+    if not x or not y:
+        return None
+    subset = info.get("subset") or {}
+    image = None if subset.get("column") or info.get("single_image") else roles.get("image_id")
+    columns = [c for c in dict.fromkeys([x, y, image, subset.get("column")]) if c]
+    try:
+        import polars as pl
+
+        if info.get("type") == "parquet":
+            frame = pl.read_parquet(info["src"], columns=columns)
+        else:
+            from plexora.server.models.adapters.flat_table import delimited_options
+
+            frame = pl.read_csv(info["src"], columns=columns, **delimited_options(Path(info["src"])))
+        if subset.get("column") and subset.get("value") is not None:
+            frame = frame.filter(pl.col(subset["column"]).cast(pl.Utf8) == str(subset["value"]))
+        xy = np.column_stack([frame[x].cast(pl.Float64, strict=False).to_numpy(),
+                              frame[y].cast(pl.Float64, strict=False).to_numpy()])
+        groups = frame[image].cast(pl.Utf8).to_numpy() if image else None
+        return facts.spacing(xy, groups)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _file_spacing(path, x, y, image):
+    """`facts.spacing` of a file's positions, read from its obs (two or three columns)."""
+    import anndata as ad
+
+    backed = ad.read_h5ad(str(path), backed="r")
+    try:
+        columns = [c for c in (x, y, image) if c and c in backed.obs.columns]
+        obs = backed.obs[columns]
+    except Exception:  # noqa: BLE001
+        return None
+    finally:
+        backed.file.close()
+    spaced = _obs_spacing(obs, x=x or X_COLUMN, y=y or Y_COLUMN, image=image or IMAGE_COLUMN)
+    return {**spaced, "measured": "every position in the file"} if spaced else None
+
+
+def _joined_spacing(calls):
+    """One spacing for the working file from each reader call's: every image's, and their median."""
+    import numpy as np
+
+    per, cells = {}, 0
+    for call in calls:
+        spaced = call.get("spacing") or {}
+        per.update(spaced.get("per_image") or {})
+        cells += int(spaced.get("cells") or 0)
+    if not per:
+        return None
+    return {"median": float(np.median(list(per.values()))), "per_image": per, "cells": cells,
+            "measured": "every position, before any sampling"}
+
+
+def _reader_facts(path) -> dict:
+    """What the SCIMAP Pro reader recorded in the file (`sm.ai.readerRecord`), as the working record keeps
+    it: the coordinates' unit and scale, what each matrix holds, the controls set aside. `{}` when the
+    installed SCIMAP Pro cannot say."""
+    try:
+        import scimappro as sm
+
+        found = sm.ai.readerRecord(str(path))
+    except Exception:  # noqa: BLE001 -- an older SCIMAP Pro records nothing
+        return {}
+    return _reader_fields(found)
+
+
+def _reader_fields(found) -> dict:
+    found = found or {}
+    out = {}
+    if found.get("reader"):
+        out["reader"] = found["reader"]
+    if found.get("coordinate_unit") in ("um", "px"):
+        out["coordinates"] = found["coordinate_unit"]
+        out["coordinates_from"] = "reader"
+    if found.get("microns_per_unit"):
+        out["microns_per_unit"] = float(found["microns_per_unit"])
+    if found.get("matrix"):
+        out["matrix"] = {str(k): str(v) for k, v in found["matrix"].items()}
+    controls = found.get("controls")
+    if controls and controls.get("names"):
+        out["controls"] = {"n": len(controls["names"]), "names": list(controls["names"])[:500],
+                           "where": controls.get("where"), "types": sorted(set(controls.get("types") or ()))}
+    return out
 
 
 def _set_images(adata, info):
@@ -422,6 +556,10 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
                 from plexora.plugins.scimap.server.settings import _unit_of
 
                 record.update(x_column=x, y_column=y, coordinates=_unit_of(x) or _unit_of(y) or "px")
+            # The file's own reader record says the unit better than a column's name does.
+            record.update(_reader_facts(path))
+            record["spacing"] = _file_spacing(path, record.get("x_column"), record.get("y_column"),
+                                              record["image_column"])
             metadata = (options or {}).get("metadata")
             if metadata and metadata.get("columns"):
                 record.update(_add_metadata(path, metadata, record["image_column"], say))
@@ -479,9 +617,15 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
                           outputDir=str(tmp), verbose=False, progress=False)
     record = _record(context, mode, path, infos, calls, cell_col, IMAGE_COLUMN, started,
                      dropped=dropped, sample=sample)
-    if any(c.get("function") == "io.readXenium" for c in calls) and len(calls) == 1:
+    if calls and all(c.get("function") == "io.readXenium" for c in calls):
         # readXenium writes centroids in microns.
         record["coordinates"] = "um"
+    # The reader's own record, kept in the file by SCIMAP Pro (one unit for a
+    # join of runs that agree): the unit, what each matrix holds, the controls.
+    record.update(_reader_facts(tmp))
+    record["spacing"] = _joined_spacing(calls)
+    for call in calls:
+        call.pop("spacing", None)
     reads = [(c, i) for c, i in zip(calls, infos) if c.get("function") == "io.readIntensityTable"]
     if reads and len(reads) == len(calls):
         record["x_logged"] = all(bool(c["kwargs"].get("log")) or ctx.values_of(i) == "logged"
@@ -524,6 +668,27 @@ def write_record(path, record):
         table.writeUns(RECORD_KEY, json.dumps(_uns_safe(record)))
     finally:
         table.close()
+
+
+def read_record(path) -> dict:
+    """`uns["plexora_analysis"]` of a file, `{}` when it has none."""
+    from scimappro._store import openTable
+
+    table = openTable(str(path), path="")
+    try:
+        for key in RECORD_KEYS:
+            if table.hasUns(key):
+                value = table.uns(key)
+                if isinstance(value, str):
+                    return json.loads(value)
+        return {}
+    finally:
+        table.close()
+
+
+def update_record(path, **fields):
+    """Merge `fields` into the file's record (the caller holds `writing(path)`)."""
+    write_record(path, {**read_record(path), **fields})
 
 
 def _record(context, mode, path, infos, calls, cell_col, image_col, started, *, dropped=(), sample=None):

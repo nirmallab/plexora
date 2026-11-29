@@ -470,6 +470,11 @@ def column_roles(document, work) -> dict:
             roles[found["name"]] = "regions"
     except Exception:  # noqa: BLE001 -- a role guess never stops the page
         pass
+    # Results of the imported file the person chose to use (the data card's
+    # "Use these"): their role, before any step's.
+    from plexora.plugins.scimap.server import datacard
+
+    roles.update(datacard.adopted_roles(document, work, present))
     for cell in document.get("cells") or []:
         run = cell.get("run") or {}
         if run.get("status") != "done":

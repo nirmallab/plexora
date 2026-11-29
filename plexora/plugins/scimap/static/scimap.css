@@ -2871,6 +2871,51 @@ input[type="checkbox"].sm-check {
 .sm-reading-foot { padding: 10px 14px; border-top: 1px solid var(--sm-rule); background: #fcfcfd; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: #6b7689; }
 .sm-reading-foot label { color: #344054; font-size: 12px; padding: 0; }
 .sm-reading-foot select { height: 26px; border: 1px solid var(--sm-field-edge); border-radius: 6px; background: #fff; font: inherit; font-size: 12px; color: var(--sm-ink); padding: 0 6px; }
+/* "Here is your data" (scimapPrepare.js dataCard, mock-up M8) */
+.sm-dc { border: 1px solid #e4e7ee; border-radius: 10px; overflow: hidden; background: #fff; }
+.sm-dc-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #e4e7ee; font-size: 12px; color: #6b7689; min-height: 44px; box-sizing: border-box; }
+.sm-dc-head > strong { color: var(--sm-ink); font-weight: 600; font-size: 13px; }
+.sm-dc-meta { color: var(--sm-warn-ink); }
+.sm-dc-done { display: inline-flex; align-items: center; gap: 5px; color: var(--sm-ok-ink); font-weight: 600; }
+.sm-dc-done .sm-ic { width: 12px; height: 12px; }
+.sm-dc-grid { display: grid; grid-template-columns: 140px minmax(0, 1fr) auto; font-size: 12px; }
+.sm-dc-row { display: contents; }
+.sm-dc-row > * { padding: 7px 10px; border-bottom: 1px solid var(--sm-rule); min-width: 0; }
+.sm-dc-row:last-child > *, .sm-dc-grid > :last-child > * { border-bottom: 0; }
+.sm-dc-row.is-check > * { background: var(--sm-warn-fill); }
+.sm-dc-k { color: #6b7689; padding-left: 12px; }
+.sm-dc-v strong { color: var(--sm-ink); font-weight: 600; }
+.sm-dc-v small { font-size: 12px; font-weight: 400; color: #526075; }
+.sm-dc-flag { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; color: var(--sm-warn-ink); font-weight: 600; }
+.sm-dc-flag .sm-ic { width: 11px; height: 11px; }
+.sm-dc-edit { border: 0; background: transparent; font: inherit; font-size: 11px; font-weight: 600; color: #0369a1; cursor: pointer; text-align: right; white-space: nowrap; padding-right: 12px; }
+.sm-dc-edit:hover:not(:disabled) { text-decoration: underline; }
+.sm-dc-edit:focus-visible { outline: none; box-shadow: var(--sm-focus-ring); border-radius: 4px; }
+.sm-dc-edit:disabled { color: var(--sm-disabled-ink); cursor: default; }
+.sm-dc-more { grid-column: 1 / -1; padding: 10px 12px 12px 162px; border-bottom: 1px solid var(--sm-rule); background: #fcfcfd; display: flex; flex-direction: column; gap: 8px; }
+.sm-dc-list { display: flex; flex-direction: column; gap: 2px; }
+.sm-dc-list-t { font-weight: 600; color: var(--sm-ink); }
+.sm-dc-names { font-family: var(--sm-mono); font-size: 11px; color: #526075; line-height: 17px; max-height: 120px; overflow: auto; overflow-wrap: anywhere; }
+.sm-dc-why { margin: 0; color: #344054; line-height: 18px; }
+.sm-dc-readings { display: flex; gap: 10px; flex-wrap: wrap; }
+.sm-dc-reading { flex: 1 1 200px; max-width: 280px; border: 1px solid #e4e7ee; border-radius: 8px; background: #fff; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.sm-dc-reading.is-current { border-color: var(--sm-field-edge); }
+.sm-dc-reading.is-suggested { border-color: var(--sm-ink); }
+.sm-dc-reading-t { display: flex; flex-direction: column; gap: 1px; }
+.sm-dc-reading-t strong { color: var(--sm-ink); font-weight: 600; }
+.sm-dc-reading-t small { color: #526075; font-size: 11px; }
+.sm-dc-reading-now { font-size: 11px; color: #6b7689; }
+.sm-dc-reading .sm-btn { align-self: flex-start; }
+.sm-dc-drawing { position: relative; background: #f6f7f9; border-radius: 6px; overflow: hidden; }
+.sm-dc-cells { display: block; width: 100%; height: 120px; }
+.sm-dc-cells circle { fill: rgba(43, 50, 75, 0.28); stroke: rgba(43, 50, 75, 0.55); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.sm-dc-bar { stroke: var(--sm-ink); stroke-width: 3; vector-effect: non-scaling-stroke; }
+.sm-dc-bar-label { position: absolute; right: 6px; bottom: 4px; font-size: 10px; color: #344054; }
+.sm-prep-done > .sm-dc { margin-bottom: 4px; }
+@media (max-width: 640px) {
+    .sm-dc-grid { grid-template-columns: 96px minmax(0, 1fr) auto; }
+    .sm-dc-more { padding-left: 12px; }
+}
 .sm-adv-docs { font-size: 12px; display: inline-flex; align-items: center; gap: 4px; color: #0369a1; text-decoration: none; }
 .sm-adv-docs:hover { color: #075985; text-decoration: underline; }
 .sm-adv-docs .sm-ic { width: 11px; height: 11px; }
