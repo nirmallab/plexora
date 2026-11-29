@@ -1,0 +1,968 @@
+# Biologist review (r1) of the Plexora Analyze notebook.
+# Persona: spatial biologist, multiplexed imaging + spatial transcriptomics, tumour immunology.
+# Instance: isolated, port 8801 (instance.sh biologist 8801), scimappro 0.1.34.
+# New runs here: Xenium_V1_Human_Ovarian_Cancer_Addon_FFPE_outs (st-cell, 247,636 cells, 541 features, 1 image),
+#   notebook nb_06c2c2f0dca7: prepare, normalize, pca (c_6d34610b), cluster (c_79cf42fa), markers (c_6f827075),
+#   composition (c_72f5f7d6), svg (c_abe4e06a), interaction (c_a5d1e73d), neighborhoods (c_e9bd4d69), quality (c_45d65d96).
+#   Driver: audit/review/r1/biologist/drive.py, log biologist/xenium.log + out.jsonl; page text read with biologist/text.mjs.
+# Imaging facts (tonsil LSP1/cohort) are taken from audit/tools/*.yaml, re-checked against the code where cited.
+# Paths: S = plexora/plugins/scimap/server, J = plexora/plugins/scimap/static, G = plexora/plugins/scimap/guides,
+#        P = scimappro/scimappro, W = the Xenium working h5ad (inst/biologist/root/Xenium_.../scimap_analysis/*.h5ad).
+# Labels in reading_drafts: [obs] = something the plot shows; [hyp] = a possible biological reading of it.
+
+findings:
+  - id: BIOLOGIST-01
+    persona: spatial biologist
+    area: prepare / st-cell
+    severity: P0
+    title: "Xenium negative-control probes are analysed as genes: they rank as cluster markers and come out 'spatially variable'"
+    evidence: >-
+      W var: 61 of 541 features are NegControlProbe_* / NegControlCodeword_* (anndata var_names). Prepare kept all 541
+      as markers (drive.py prepare record n_markers 541; S/working.py:181-197 non_marker_channels only uses
+      suspectChannels' imaging patterns). Normalize (uns normalizeTotal layer None = X, so control counts enter each
+      cell's total), PCA, Leiden and Find markers all used them: markers c_6f827075 tops for cluster 7 =
+      [PTEN, NegControlProbe_00017, ZNF683, NegControlCodeword_0531, GZMH]; uns markers_leiden_r1 has 1,281 rows on
+      control features. SVG c_abe4e06a: 5 control probes 'patterned' at adjusted p < 0.05 (NegControlProbe_00039
+      Moran's I 0.027, padj 2e-98). scimappro's own readMerscope/readCosmx drop control columns
+      (P/io/readMerscope.py:26, P/io/readCosmx.py:191); the Xenium path does not.
+    verified: observed
+    proposal: >-
+      In Prepare, leave out features matching NegControl*, BLANK*, Unassigned*, Deprecated*, Intergenic*, antisense*
+      from the marker list for every ST mode (the same mechanism as non_marker_channels), keep their per-cell sum as
+      a QC column (control fraction), and say it in the Prepare card: '61 control probes left out of the analysis;
+      kept for quality checks'. Re-mark existing steps outdated when this changes.
+    cost: S
+    conflicts_with: none
+
+  - id: BIOLOGIST-02
+    persona: spatial biologist
+    area: spatial units / st-cell
+    severity: P0
+    title: "Xenium coordinates are micrometres but the page calls them pixels, so the radius shown is 4.7x too small"
+    evidence: >-
+      W obs X_centroid 22.5-9,477.7, Y 230-5,762; median nearest-neighbour distance 6.8 units; median cell_area
+      73 (um^2) -> the coordinates are um. GET /notebooks/nb_06c2c2f0dca7: working.coordinate_unit 'px',
+      pixel_size 0.2125. Chips of interaction and neighborhoods: 'Radius 19.3 px' (page text). S/facts.py:29-31 says
+      Xenium um are converted to px at import; the working file is not. J/scimapCells.js:481-486 unitText would show
+      the radius as 'px . 4.1 um at 0.2125 um/px' (inferred from code; actual radius 19.3 um). The interaction guide
+      tells users to divide a um distance by the pixel size (G/modules/interaction.yaml radius.more): a user wanting a
+      30 um signalling range would enter 141 and get 141 um.
+    verified: observed (coordinates, chips, working record); inferred (form label rendering)
+    proposal: >-
+      Record the coordinate unit of the working file at Prepare from what was actually read (ST readers give um),
+      cross-check it against cell size (median NN distance or sqrt(cell_area) should be 5-20 um), and show um on chips,
+      form fields, colorbars and CSV headers. Refuse to apply a pixel size to coordinates that are already in um.
+    cost: S
+    conflicts_with: none
+
+  - id: BIOLOGIST-03
+    persona: spatial biologist
+    area: compare
+    severity: P0
+    title: "Compare groups says '0 of N cell types differ' when the design cannot reach p < 0.05 at all"
+    evidence: >-
+      S/results.py:424-426 headline '{hits} of {n} cell types differ ... at an adjusted p below 0.05'. With 3 vs 3
+      images the exact rank test cannot go below p = 0.1 (2/20); audit/tools/explore-compare.yaml:179 observed the
+      smallest p 0.2 on a 3 vs 3 run and run.warnings empty. scimappro has tl.cohortDesign to give that floor; the
+      page never shows it. A biologist reads '0 differ' as 'no difference', i.e. absence of evidence shown as
+      evidence of absence.
+    verified: inferred (code read + audit observation; I did not rerun the 6-image notebook)
+    proposal: >-
+      Before the headline, compute the smallest p the design can give (tl.cohortDesign or the exact permutation
+      count). If it is above 0.05 say: 'With 3 samples per group this test cannot reach p < 0.05; read the
+      differences and intervals as a description, and as a guide to how many samples a real test needs.' In every
+      case lead the headline with the largest effects and their intervals, not with the count below 0.05.
+    cost: S
+    conflicts_with: none
+
+  - id: BIOLOGIST-04
+    persona: spatial biologist
+    area: results headlines (svg, region_enrichment, markers)
+    severity: P1
+    title: "Headlines count p < 0.05 with cells as the unit, so 'patterned' and 'over-represented' mean nothing at this n"
+    evidence: >-
+      Xenium SVG headline (page text): '476 of 541 gene-sample pairs patterned at an adjusted p below 0.05'; a
+      negative-control probe with Moran's I 0.027 has padj 2e-98 (W uns spatiallyVariableFeatures);
+      spatiallyVariableFeatures_params unitOfReplication 'cell', nReplicates 247,636. S/results.py:456-458 (svg),
+      S/results.py:503-506 + :574 (region_enrichment, audit spatial.yaml:362 observed '12 of 12 ... over- or
+      under-represented'). This is significance read as importance.
+    verified: observed
+    proposal: >-
+      Headline by effect size, with p as a secondary filter: SVG 'N genes with Moran's I above 0.1 (clearly
+      patterned); top: ...'; region enrichment 'Most over-represented: X in region R (2.3x); most depleted: ...'.
+      When the unit is cells, replace the 'adjusted p' wording by 'ranked by'; keep p in the table only.
+    cost: S
+    conflicts_with: "Other reviewers may prefer keeping SCIMAP Pro's own pVal default (S/results.py:441-442)."
+
+  - id: BIOLOGIST-05
+    persona: spatial biologist
+    area: unit line
+    severity: P1
+    title: "The unit line calls 247,636 cells of one image '247,636 replicates'"
+    evidence: >-
+      Page text for Find markers and SVG on Xenium: 'Experimental unit: cell . 247,636 replicates.'
+      S/results.py:146. The edge case has a good caution (S/results.py:138-145); the cell case has none.
+    verified: observed
+    proposal: >-
+      For unit 'cell': 'Unit: cell . 247,636 cells in 1 image. Cells of one image are not independent replicates:
+      this describes the image; to generalise, compare images.' Never use the word 'replicates' for cells or edges.
+    cost: S
+    conflicts_with: none
+
+  - id: BIOLOGIST-06
+    persona: spatial biologist
+    area: interaction naming
+    severity: P1
+    title: "'Cell-cell interaction' names an adjacency test as biology; the guide says neighbours 'may work together'"
+    evidence: >-
+      S/tools.py:166 name 'Cell-cell interaction'; G/modules/interaction.yaml:9-10 intro 'Kinds that touch more than
+      expected may work together'. The step counts neighbours against shuffled labels (sp.spatialCooccurrence). The
+      product goal forbids equating proximity with interaction; the result page also titles the step by the
+      function, not the claim.
+    verified: observed
+    proposal: >-
+      Rename to 'Neighbor enrichment' (or 'Who sits next to whom'); intro: 'Kinds found next to each other more than
+      chance share space. That can come from signalling, from a shared compartment, or from both being where the
+      tissue is dense; this step cannot tell which.' Reserve 'interaction/communication' for a ligand-receptor step
+      (sp.cellCellCommunication) on ST.
+    cost: S
+    conflicts_with: "Users from the scimap/histocat tradition search for 'interaction'; keep it as a search alias."
+
+  - id: BIOLOGIST-07
+    persona: spatial biologist
+    area: interaction result
+    severity: P1
+    title: "Rare kinds and the label-shuffle null make nearly every pair 'significant'; 24-cell clusters drawn at full strength"
+    evidence: >-
+      Xenium c_a5d1e73d: 387 of 429 pairs padj < 0.05. Clusters 18/19/20 hold 24-28 cells (c_79cf42fa) yet score
+      +1.0 with cluster 8 and padj 0 / 8e-168 (observed 150 vs expected 8.9 pairs). Imaging: 81/81 pairs
+      significant on LSP1 (audit spatial.yaml:195). Matrix has no significance mark and no n per kind
+      (S/views.py:470-471, audit spatial.yaml:197); scores are row-max normalised so rows are not comparable
+      (P/sp/spatialCooccurrence.py docstring).
+    verified: observed
+    proposal: >-
+      (1) Grey out rows/columns for kinds under a minimum (e.g. 50 cells or 0.5% of the image) with 'too few cells'.
+      (2) Put n beside each label. (3) Offer log2 observed/expected as the default colour (comparable across rows),
+      score as an option. (4) Add one line on the null: 'shuffling labels keeps where cells are but forgets tissue
+      compartments; in tissue with compartments most pairs differ from it'. (5) Advanced: shuffle within
+      neighborhoods or regions (restricted null).
+    cost: M
+    conflicts_with: none
+
+  - id: BIOLOGIST-08
+    persona: spatial biologist
+    area: compare
+    severity: P1
+    title: "Only cell-type shares can be compared between conditions; spatial results cannot"
+    evidence: >-
+      S/tools.py:933 compare kwargs what='proportion' fixed. Distance and interaction already store a per-image
+      table (uns *_samples, audit spatial.yaml:105, :185) and tl.compareGroups accepts what='result' (P/tl/compareGroups.py:
+      'compositions, scores and stored results from the per-replicate'). G/modules/interaction.yaml admits the
+      notebook cannot test interaction across samples. 'Are CD8 T cells closer to tumour cells in responders?' -
+      the core spatial IO question - has no route.
+    verified: observed (code read)
+    proposal: >-
+      Compare groups gets a 'What' picker: Cell-type shares | A spatial step (pick a distance or interaction step and
+      a pair) | A marker within a cell type. Each uses the per-image table, the same 3-per-group gate and the same
+      design-floor message (BIOLOGIST-03).
+    cost: M
+    conflicts_with: none
+
+  - id: BIOLOGIST-09
+    persona: spatial biologist
+    area: missing analysis
+    severity: P1
+    title: "No functional state within a cell type (Ki67+ tumour, PD-1+ CD8, GZMB+ CD8)"
+    evidence: >-
+      Tools list (S/tools.py:74-303): celltypes gives one label per cell; expression/markers give group means. No
+      tool gives '% of cell type X positive for marker Y, per image'. scimappro has sc.classify and tl.gateSummary
+      (registry, audit celltypes.yaml:160).
+    verified: observed (code read)
+    proposal: >-
+      'Marker positivity by group': choose a label column and gated markers; table and bars of % positive per group
+      per image (using the gates the viewer already holds); result feeds Compare groups. This is the single most
+      asked tumour-immunology readout after composition.
+    cost: M
+    conflicts_with: none
+
+  - id: BIOLOGIST-10
+    persona: spatial biologist
+    area: missing analysis
+    severity: P1
+    title: "No cell density (cells per mm^2): shares only"
+    evidence: >-
+      Composition gives counts and shares (S/results.py:230-247); grep of S for density/per mm finds none.
+      scimappro tl.populationArea exists (registry). Immune infiltration is reported as density (Immunoscore-style);
+      a share falls when tumour cells expand even if T-cell density is unchanged.
+    verified: observed (code read)
+    proposal: >-
+      Add 'Density' to Cell composition: cells/mm^2 per kind per image (and per region when Regions exists), from tissue
+      area (QC tissue mask or alpha hull) and the pixel size; make it comparable in Compare groups.
+    cost: M
+    conflicts_with: none
+
+  - id: BIOLOGIST-11
+    persona: spatial biologist
+    area: missing analysis
+    severity: P1
+    title: "No infiltration / boundary analysis (inflamed vs excluded vs desert)"
+    evidence: >-
+      No tool measures distance of cells to a region edge or a tumour border; sp.boundaryAnalysis and
+      sp.spatialGradients exist in scimappro (audit spatial.yaml:128, :301). Distance gives cell-to-nearest-cell
+      only (S/tools.py:156-164).
+    verified: observed (code read)
+    proposal: >-
+      'Distance to a border': border = a region from the viewer or the edge of a cell type's area; output per-cell
+      signed distance, a profile plot (density of each kind by distance from the border) and a per-image summary that
+      Compare can use.
+    cost: M
+    conflicts_with: none
+
+  - id: BIOLOGIST-12
+    persona: spatial biologist
+    area: workflow
+    severity: P1
+    title: "Nothing turns results into observations, hypotheses and next experiments"
+    evidence: >-
+      Guided routes end at compare / tissue / export / gaps (G/imaging-first-analysis.yaml:45-52,
+      G/st-cell-first-analysis.yaml:20-29); grep 'hypothes' in G finds only markers.yaml:38. Result pages carry a
+      headline and a unit line, not 'what this could mean / what would test it'. The goal asks that a beginner can
+      form hypotheses without outside help.
+    verified: observed
+    proposal: >-
+      A 'How to read this' drawer on each view (drafts below in reading_drafts) and a per-step 'Notes' card with three
+      labelled lines the user can edit - Observed (prefilled from the headline), Could mean (hypothesis, user's
+      words, with the drafts as suggestions), To check next (links to the next tool) - exported with the notebook.
+    cost: M
+    conflicts_with: "Minimal-wording preference: keep the drawer collapsed by default."
+
+  - id: BIOLOGIST-13
+    persona: spatial biologist
+    area: neighborhoods
+    severity: P1
+    title: "Neighborhoods are shown as raw shares, so near-identical domains read as distinct niches"
+    evidence: >-
+      'What each holds' = percent stacked bars (S/views.py:488-492). LSP1: 4 of 6 domains have the global mix
+      (audit spatial.yaml:281). Xenium c_e9bd4d69: domain_0 and domain_1 (27% and 36% of cells) differ by a few
+      points per cluster (e.g. cluster 2 0.073 vs 0.076, cluster 0 0.042 vs 0.044).
+    verified: observed
+    proposal: >-
+      Default view: heatmap of log2(share in domain / share in image) per kind, diverging colours; mark domain pairs
+      whose compositions correlate > 0.95 as 'near duplicates: try fewer neighborhoods or merge in Name groups'.
+    cost: S
+    conflicts_with: none
+
+  - id: BIOLOGIST-14
+    persona: spatial biologist
+    area: svg
+    severity: P1
+    title: "Spatially variable genes rediscovers cell-type geography and says nothing beyond it"
+    evidence: >-
+      Xenium tops: LUM, FN1, SPARC, VCAN, COL5A2 (stromal/CAF), EPCAM, DCN, IGFBP7, KRAS (page text); LSP1 tops
+      PANCK, CD45, CD20, CD3 (audit spatial.yaml:440). These are lineage markers, patterned because cell types are.
+      The question a biologist asks - which genes vary across space within tumour cells (hypoxia, EMT, IFN response) -
+      needs the test within a cell type.
+    verified: observed
+    proposal: >-
+      Add 'Within cell type' (choose a label and a group; Moran's I on that group's cells with a graph among them),
+      and a reading line: 'genes that mark a cell type are patterned wherever that type clusters'.
+    cost: M
+    conflicts_with: none
+
+  - id: BIOLOGIST-15
+    persona: spatial biologist
+    area: quality / st-cell
+    severity: P1
+    title: "Check quality on ST ignores transcript counts and control-probe fraction"
+    evidence: >-
+      Xenium c_45d65d96 headline: '10,166 of 247,636 cells flagged (4.1%): 32 crowded, 4,900 edge, 510 isolated,
+      4,724 size' - no count-based reason. W obs has transcript_counts, control_probe_counts, control_codeword_counts,
+      total_counts; grep of S for these names finds nothing. Low-count and high-background cells are the main ST
+      artefacts and drive spurious clusters (cf. 24-28-cell clusters 18-20 with no markers, c_6f827075).
+    verified: observed
+    proposal: >-
+      For st-cell: flag cells below a transcript-count floor (e.g. < 10 or the lower 1%), with fewer than N genes,
+      or with control fraction above ~5%; show the histograms of those columns in the Quality views.
+    cost: S
+    conflicts_with: none
+
+  - id: BIOLOGIST-16
+    persona: spatial biologist
+    area: markers / name_groups
+    severity: P2
+    title: "Clusters defined by one gene or by a few dozen cells are offered for naming without a warning"
+    evidence: >-
+      Xenium c_6f827075: cluster 0 top marker MTRNR2L11 score 422.25 (99.7% of group), next IGHG2 score 1.55;
+      clusters 18, 19, 20 hold 24, 28, 24 cells and have empty top-marker lists.
+    verified: observed
+    proposal: >-
+      In Find markers and Name groups mark 'driven by one gene (check it is not an artefact)' when the top score is
+      > 10x the second, and 'under 0.1% of cells: likely debris or doublets; merge or leave unnamed' for tiny groups.
+    cost: S
+    conflicts_with: none
+
+  - id: BIOLOGIST-17
+    persona: spatial biologist
+    area: region_expression
+    severity: P1
+    title: "Expression between regions (tumour core vs margin) cannot succeed from the form"
+    evidence: >-
+      audit/tools/explore-compare.yaml:233-235: every run with region names shared across images failed
+      ("'imageid' takes more than one value ..."); one image failed 'No comparison had at least 2 ROIs on each side'.
+      Core-vs-margin expression is a standard question.
+    verified: inferred (audit observation; not rerun)
+    proposal: >-
+      Build one profile per image x region (pseudobulk), test target vs reference paired by image; with one image say
+      that only a description is possible and show the per-region means side by side.
+    cost: M
+    conflicts_with: none
+
+  - id: BIOLOGIST-18
+    persona: spatial biologist
+    area: labels default
+    severity: P1
+    title: "Spatial steps default to the latest label column, including neighborhoods (circular analysis)"
+    evidence: >-
+      S/tools.py:1135-1158 default_choice/_latest; audit spatial.yaml:23-30 observed Distance/Interaction/Cell types
+      by region opening on 'neighborhoods'. Interaction on domains built from the same radius graph is circular.
+    verified: inferred (audit observation)
+    proposal: "Default to the named cell-type column, then clusters; never neighborhoods or regions; say which column in the chip."
+    cost: S
+    conflicts_with: none
+
+  - id: BIOLOGIST-19
+    persona: spatial biologist
+    area: expression heatmap
+    severity: P2
+    title: "Per-marker z-scored heatmaps make every marker look high somewhere"
+    evidence: >-
+      S/views.py:270-275 (standard scale), audit explore-compare.yaml:129 (means 3.65-3.72 shown as full range),
+      celltypes.yaml:149.
+    verified: inferred (audit observation, code read)
+    proposal: "Grey out columns whose range across groups is below a small absolute difference; show the raw mean on hover and a 'Values: z-score per marker' caption."
+    cost: S
+    conflicts_with: none
+
+  - id: BIOLOGIST-20
+    persona: spatial biologist
+    area: missing analysis
+    severity: P2
+    title: "No link to patient outcome or response, no gene-set scores for ST"
+    evidence: >-
+      scimappro cl.survivalAnalysis, cl.responseAssociation, sc.geneSetEnrichment, sc.markerScore exist (deferred
+      tool list of the plexora MCP); no notebook tool calls them (S/tools.py:74-303).
+    verified: observed (code read)
+    proposal: >-
+      Later: 'Associate with outcome' on per-patient features (shares, densities, spatial scores) with the cohort
+      gate; 'Score a gene set' for ST (IFN-gamma, exhaustion, hypoxia) giving a per-cell column usable everywhere.
+    cost: L
+    conflicts_with: none
+
+  - id: BIOLOGIST-21
+    persona: spatial biologist
+    area: region_enrichment
+    severity: P2
+    title: "Cell types by region has no figure and lumps enriched with depleted"
+    evidence: "audit spatial.yaml:362 (figures [], headline '12 of 12 ... over- or under-represented'); S/results.py:574."
+    verified: inferred (audit observation, code read)
+    proposal: "Region x cell type heatmap of log2 ratio (diverging), one dot per image beside it; headline names the top enriched and top depleted pair."
+    cost: S
+    conflicts_with: none
+
+  - id: BIOLOGIST-22
+    persona: spatial biologist
+    area: guides
+    severity: P3
+    title: "'What this notebook does not do yet' still lists regions"
+    evidence: "G/modules/gaps.yaml:13 lists 'Regions of interest: drawing or defining regions and counting or comparing the units inside them' while Regions, Cell types by region and Expression between regions are tools (S/tools.py:245-279)."
+    verified: observed
+    proposal: "Replace with what is really missing: density, positivity within a type, spatial comparison across groups, boundary distance, outcome association."
+    cost: S
+    conflicts_with: none
+
+per_tool:
+  - tool: prepare
+    biological_question: "What is in my data: how many cells, samples, markers or genes, and is there anything I should not treat as a marker?"
+    hypotheses_it_can_support: "None by itself; it sets what every later hypothesis rests on (which channels/genes count, which cells are in)."
+    claim_ceiling: "Describes the file. Cannot say anything about biology. With 1 image every later result describes that image only."
+    what_a_user_should_do_next_biologically: "Check the marker list: nuclear stains, blanks, autofluorescence and (ST) control probes should be out; check sample metadata (patient, condition) is right; then Check quality."
+    missing_analysis: "ST control probes are not left out (BIOLOGIST-01); the coordinate unit is not checked (BIOLOGIST-02); no per-sample summary of what each image contributes (cells, area) before analysis."
+  - tool: gate
+    biological_question: "Where does 'positive' start for this marker, and which cells co-express two markers?"
+    hypotheses_it_can_support: "That a population defined by marker positivity exists in a given proportion (e.g. CD8+ PD-1+ cells are present)."
+    claim_ceiling: "A gate is a definition, not a discovery. Gates set per image make cross-image differences partly gate differences. One image: proportions for that image only."
+    what_a_user_should_do_next_biologically: "Check the gate on the tissue (Gate in the viewer), then Cell types from gates."
+    missing_analysis: "No view of how many cells sit near the gate (sensitivity of counts to the threshold); no way to see positivity within a cell type."
+  - tool: gating
+    biological_question: "Does the gate match what I see in the tissue: are the 'positive' cells really stained?"
+    hypotheses_it_can_support: "Same as Gate on the data; strongest check that a population is real staining, not background or spill-over."
+    claim_ceiling: "Visual validation of a definition; no statistics."
+    what_a_user_should_do_next_biologically: "Gate every lineage marker used by the cell-type rules in every image; then Cell types from gates."
+    missing_analysis: "No record in the notebook of how each gate was checked (cells reviewed, images)."
+  - tool: celltypes
+    biological_question: "Which cell types are in my tissue, by the marker logic I already trust (CD3+CD8+ = cytotoxic T)?"
+    hypotheses_it_can_support: "That a cell type is abundant/rare in this tissue; inputs for every spatial hypothesis."
+    claim_ceiling: "Labels are rule names applied to gates; 'Unknown' is not a type; leftover parents (e.g. 'T cells') are cells that missed every child rule, not a population. Per image; cross-image differences need equivalent gates."
+    what_a_user_should_do_next_biologically: "Check Unknown share and the heatmap with values on the gated layer; view types on the tissue (epithelium where expected?); then Cell composition, then spatial steps."
+    missing_analysis: "Functional state within a type (Ki67+ tumour, PD-1+ CD8; BIOLOGIST-09); 'any of' rules; a confusion check against clusters."
+  - tool: cluster
+    biological_question: "What groups of cells exist by expression, without me deciding the markers first?"
+    hypotheses_it_can_support: "That an unexpected population exists (e.g. a CAF subtype, an exhausted T-cell state) worth naming and validating."
+    claim_ceiling: "Clusters depend on resolution, markers and seed; a cluster is a candidate population until markers and tissue location support it. Tiny clusters (tens of cells) are often debris or doublets."
+    what_a_user_should_do_next_biologically: "Find markers, then Name groups (merge clusters that are the same type); check suspicious clusters on the tissue."
+    missing_analysis: "Stability across resolutions/seeds; doublet or low-quality flag on clusters (BIOLOGIST-16)."
+  - tool: umap
+    biological_question: "Do my cell labels form coherent groups, and are there continuous states between them?"
+    hypotheses_it_can_support: "That two labels are transcriptionally/phenotypically related, or that a label is heterogeneous (splits into islands)."
+    claim_ceiling: "Distances between islands in a UMAP are not meaningful; continuity is not a trajectory; batch can masquerade as biology."
+    what_a_user_should_do_next_biologically: "Colour by image/sample to check batch; colour by key markers; return to Name groups if labels mix."
+    missing_analysis: "Trajectory/pseudotime (scimappro has sc.pseudotime, sc.paga) is not offered."
+  - tool: markers
+    biological_question: "What makes each cluster different: which markers or genes should I read before naming it?"
+    hypotheses_it_can_support: "That cluster k is cell type X (e.g. CD3E, CD8A, GZMB high -> cytotoxic T)."
+    claim_ceiling: "Ranks with cells as the unit describe groups; they do not test. A marker high in a cluster on one image is not a marker of the condition."
+    what_a_user_should_do_next_biologically: "Name groups using at least two lineage markers per name; check the top markers on the tissue; distrust clusters driven by one gene."
+    missing_analysis: "No marker-gene reference lookup (e.g. which known cell type matches this list); control probes not excluded on ST (BIOLOGIST-01)."
+  - tool: name_groups
+    biological_question: "What do I call each cluster or neighborhood, and which ones are the same thing?"
+    hypotheses_it_can_support: "The cell-type map every later step reads."
+    claim_ceiling: "A name is the user's interpretation; it should cite the markers it rests on."
+    what_a_user_should_do_next_biologically: "Check the named heatmap; then Cell composition and the spatial steps."
+    missing_analysis: "Recording the evidence (markers) for each name; a confidence or 'unresolved' label."
+  - tool: composition
+    biological_question: "What is the tissue made of, and do samples differ in their make-up?"
+    hypotheses_it_can_support: "That a tissue is immune-rich or immune-poor; that a sample has an unusual expansion of one type."
+    claim_ceiling: "Shares are compositional: one type's rise lowers all others. One image: a description. Several images: differences are descriptive until Compare groups with >= 3 samples per group."
+    what_a_user_should_do_next_biologically: "Look at counts as well as shares; with groups of samples, Compare groups; with one image, go to spatial steps."
+    missing_analysis: "Density per mm^2 (BIOLOGIST-10); per-region composition without drawing regions; ratios (CD8/Treg, M1/M2)."
+  - tool: expression
+    biological_question: "Is each group high for the markers it should be (are my labels right), and which states differ between groups?"
+    hypotheses_it_can_support: "That a population carries a functional marker (e.g. macrophages in this tissue express PD-L1)."
+    claim_ceiling: "Group means across all cells of an image; z-scored colours exaggerate small differences; no test."
+    what_a_user_should_do_next_biologically: "Use the dot plot for share expressing; check a marker's violin; go back to labels if a group lights the wrong lineage marker."
+    missing_analysis: "Expression of a marker within one type compared across samples or regions (needs Compare 'marker within a type', BIOLOGIST-08)."
+  - tool: distance
+    biological_question: "How close are cytotoxic T cells to tumour cells (or any kind to any other)?"
+    hypotheses_it_can_support: "That T cells are excluded from (far from) or infiltrate (close to) tumour cells in this sample."
+    claim_ceiling: "No null model: 'close' may only mean 'common' or 'dense'. Distances are in coordinate units (check px vs um). One image describes that image; groups need Compare (not available for distances yet)."
+    what_a_user_should_do_next_biologically: "Check the distribution behind a median; check counts of each kind; run Neighbor enrichment for a chance comparison; check on the tissue map."
+    missing_analysis: "Distance to a border/region (BIOLOGIST-11); comparing distances between conditions (BIOLOGIST-08)."
+  - tool: interaction
+    biological_question: "Which cell types sit next to each other more (or less) often than chance, e.g. do CD8 T cells contact tumour cells or are they kept in the stroma?"
+    hypotheses_it_can_support: "Spatial co-localisation or segregation that suggests contact, signalling, a shared niche or exclusion - to be tested by other means."
+    claim_ceiling: "Adjacency against shuffled labels within an image; not interaction, not signalling. In compartmentalised tissue nearly every pair differs from this null. P-values are about one image; rare kinds give extreme scores."
+    what_a_user_should_do_next_biologically: "Check the strongest pairs at several radii (Across radii) and on the tissue; with several images look at By image for consistency; follow up with ligand-receptor data, functional markers at the contact, or perturbation."
+    missing_analysis: "Restricted null (within compartments); comparing scores between conditions; ligand-receptor communication (sp.cellCellCommunication) for ST."
+  - tool: neighborhoods
+    biological_question: "What recurring cellular mixtures (niches) make up this tissue, e.g. tertiary lymphoid structures, tumour-stroma interface, immune-excluded tumour nests?"
+    hypotheses_it_can_support: "That a niche (e.g. B-cell/T-cell aggregate = TLS-like) exists and where; that a niche is expanded in some samples."
+    claim_ceiling: "Unsupervised clusters of neighbour counts; number, identity and boundaries depend on radius, k and seed; domains are not comparable between runs. Description per image unless compared across >= 3 samples per group."
+    what_a_user_should_do_next_biologically: "View on the tissue, name domains by enrichment (not raw share), merge near-duplicates in Name groups; then compare domain shares across samples when the cohort allows."
+    missing_analysis: "Enrichment view (BIOLOGIST-13); expression-based domains for ST spot/bin; saving a domain as a region for Cell types by region."
+  - tool: compare
+    biological_question: "Do responders and non-responders (or conditions) differ in their cell-type make-up, with patients as the unit?"
+    hypotheses_it_can_support: "That a cell type is expanded/depleted with a condition - a cohort-level association, not cause."
+    claim_ceiling: "Association at the sample (or patient) level; shares are compositional; with 3 per group no p below 0.1 is possible; 'no difference found' is not 'no difference'."
+    what_a_user_should_do_next_biologically: "Read effect sizes and intervals; look at the per-sample dots; check one sample does not drive it (leave-one-out); plan the cohort size."
+    missing_analysis: "Comparing spatial results, densities, marker states (BIOLOGIST-08/09/10); design floor and power (BIOLOGIST-03); outcome association."
+  - tool: normalize
+    biological_question: "Are cells comparable after correcting for how many transcripts each captured?"
+    hypotheses_it_can_support: "None directly; it prevents depth from masquerading as biology."
+    claim_ceiling: "A technical step; totals include whatever features are in X (currently control probes on Xenium)."
+    what_a_user_should_do_next_biologically: "PCA & neighbours, then Clustering."
+    missing_analysis: "A check that depth no longer drives the first components (total counts vs PC1)."
+  - tool: pca
+    biological_question: "What are the main axes of variation, and is the first one biology or depth/batch?"
+    hypotheses_it_can_support: "That a major axis separates lineages (epithelial vs immune vs stromal)."
+    claim_ceiling: "Technical intermediate; no loadings shown, so axes cannot be read biologically here."
+    what_a_user_should_do_next_biologically: "Clustering, UMAP."
+    missing_analysis: "Loadings (which genes drive PC1), colour by total counts or image to spot depth/batch."
+  - tool: svg
+    biological_question: "Which genes are patterned in this tissue, and are there gradients I did not expect?"
+    hypotheses_it_can_support: "That a gene marks a spatial compartment or gradient (e.g. hypoxia genes towards tumour core)."
+    claim_ceiling: "Per image; p-values with cells as the unit are a ranking; lineage genes are patterned simply because cell types cluster."
+    what_a_user_should_do_next_biologically: "Look at the top non-lineage genes on the tissue map; test them within one cell type; check in other samples."
+    missing_analysis: "Within-cell-type SVG (BIOLOGIST-14); grouping SVGs into spatial programmes."
+  - tool: regions
+    biological_question: "Which cells are in the tumour, the stroma, the invasive margin or a TLS I drew?"
+    hypotheses_it_can_support: "Region-specific composition or expression hypotheses (e.g. CD8 T cells are concentrated at the margin)."
+    claim_ceiling: "Regions are drawn by eye; a definition, with observer bias; cell counts per region not shown."
+    what_a_user_should_do_next_biologically: "Cell types by region; Expression between regions; draw the same region types in every image."
+    missing_analysis: "Rule-based regions (e.g. tumour = dense PanCK area) to remove drawing bias; region area for densities."
+  - tool: subset
+    biological_question: "Can I restrict the analysis to a population or region (e.g. only T cells, only tumour core, only QC-passed cells)?"
+    hypotheses_it_can_support: "Any hypothesis restricted to a sub-population (e.g. sub-clustering T cells for exhaustion states)."
+    claim_ceiling: "Results on the subset are about the subset; shares inside it are shares of the subset."
+    what_a_user_should_do_next_biologically: "Re-cluster or re-run spatial steps on the subset; always remove QC-flagged cells before any comparison."
+    missing_analysis: "None major."
+  - tool: region_enrichment
+    biological_question: "Which cell types are over- or under-represented in each region (e.g. are Tregs enriched in the tumour core)?"
+    hypotheses_it_can_support: "That a cell type is concentrated in or excluded from a compartment."
+    claim_ceiling: "Per image; cells as the unit so p-values only rank; regions drawn by eye; generalising needs the per-image ratio compared across images."
+    what_a_user_should_do_next_biologically: "Check the log2 ratio direction and size per image; check consistency across images; follow with density per region."
+    missing_analysis: "A figure (BIOLOGIST-21); cohort test of a region ratio."
+  - tool: region_expression
+    biological_question: "Do the same cell types express different markers in tumour core vs margin?"
+    hypotheses_it_can_support: "That the microenvironment changes cell state (e.g. CD8 T cells at the margin are less exhausted)."
+    claim_ceiling: "Needs several images with both regions; one region per side is one observation."
+    what_a_user_should_do_next_biologically: "Draw the same named regions in >= 3 images; run within each cell type."
+    missing_analysis: "Cannot succeed from the form today (BIOLOGIST-17)."
+  - tool: quality
+    biological_question: "Which cells are artefacts (debris, folds, out-of-focus, low-quality) that could create false populations or false neighbourhoods?"
+    hypotheses_it_can_support: "None biological; it protects against artefactual ones (e.g. a 'cluster' that is all edge cells)."
+    claim_ceiling: "Flags only; nothing is removed until Subset. Size/stain flag a fixed share by definition."
+    what_a_user_should_do_next_biologically: "Look at where flags are; Subset to the unflagged cells before clustering and spatial steps."
+    missing_analysis: "ST transcript-count and control-fraction QC (BIOLOGIST-15)."
+
+reading_drafts:
+  # Shared views (heatmap, dotplot, violin, tissue, sizes, table) are drafted once; family-specific notes in 'contexts'.
+  - view: heatmap
+    families: [groups, expression, markers, neighborhoods(markers)]
+    question: "[obs] Which markers are higher in which group?"
+    patterns:
+      - looks_like: "[obs] Each group lights a different block of markers."
+        may_mean: "[hyp] The groups are distinct cell types defined by those markers."
+        may_also_mean: "[hyp] Colours are scaled per marker, so a small absolute difference can look like a block."
+      - looks_like: "[obs] Two groups have nearly the same row."
+        may_mean: "[hyp] They are the same cell type split by clustering."
+        may_also_mean: "[hyp] They differ in a marker not shown, or in location rather than expression."
+      - looks_like: "[obs] A group lights markers of two lineages (e.g. CD3 and PanCK)."
+        may_mean: "[hyp] Segmentation merged neighbouring cells or signal spilled over from a neighbour."
+        may_also_mean: "[hyp] A genuine rare double-positive state; check on the tissue."
+      - looks_like: "[obs] A marker column is bright in one group and dark elsewhere, but its raw means are close."
+        may_mean: "[hyp] Z-scoring exaggerates it; the marker barely differs."
+        may_also_mean: "[hyp] A real but small shift worth a violin."
+    cannot_conclude: "[obs] Group means only: not how many cells express a marker, not whether the difference holds across images."
+    common_mistakes: "[obs] Reading colour as absolute level; naming a group from one bright cell of the heatmap; ignoring that each column is rescaled."
+    follow_up: "[obs] Switch to Dot plot (share expressing) or Violin (spread); view the group on the tissue."
+  - view: dotplot
+    families: [groups, expression, markers]
+    question: "[obs] How strongly and in what share of cells is each marker expressed in each group?"
+    patterns:
+      - looks_like: "[obs] Large dark dot."
+        may_mean: "[hyp] Most cells of the group express the marker strongly: a defining marker."
+        may_also_mean: "[hyp] On imaging, intensities are never zero, so 'share expressing' depends on the threshold used."
+      - looks_like: "[obs] Small dark dot."
+        may_mean: "[hyp] A sub-population of the group expresses it strongly (a state, e.g. Ki67+ cycling cells)."
+        may_also_mean: "[hyp] A few mis-assigned or doublet cells."
+    cannot_conclude: "[obs] Whether the subset is spatially organised or consistent across samples."
+    common_mistakes: "[obs] Comparing dot sizes across imaging markers with different backgrounds."
+    follow_up: "[obs] Violin for the marker; gate the marker and check positivity within the group on the tissue."
+  - view: violin
+    families: [groups, expression]
+    question: "[obs] How is one marker spread within each group?"
+    patterns:
+      - looks_like: "[obs] Two humps within one group."
+        may_mean: "[hyp] Two sub-populations (e.g. PD-1+ and PD-1- CD8 T cells)."
+        may_also_mean: "[hyp] Two images with different staining or background."
+      - looks_like: "[obs] Groups overlap almost entirely."
+        may_mean: "[hyp] The marker does not separate these groups."
+        may_also_mean: "[hyp] The difference is real but small; whether it matters biologically is a separate question."
+    cannot_conclude: "[obs] Significance or a condition effect; it pools every cell of every image."
+    common_mistakes: "[obs] Treating the tail of a violin as a population; ignoring image-to-image batch."
+    follow_up: "[obs] Split by image; gate the marker; subset and recluster if two humps."
+  - view: tissue
+    families: [groups, embedding, neighborhoods, distance, quality, svg]
+    question: "[obs] Where in the tissue are the cells of each label (or with this value)?"
+    patterns:
+      - looks_like: "[obs] A label forms compact patches or bands."
+        may_mean: "[hyp] A tissue compartment (tumour nests, follicles, stroma)."
+        may_also_mean: "[hyp] A staining or segmentation artefact limited to a region (check the image)."
+      - looks_like: "[obs] A label is scattered evenly."
+        may_mean: "[hyp] A dispersed cell type (e.g. macrophages in stroma)."
+        may_also_mean: "[hyp] Noise labels: a cluster with no tissue structure is worth checking."
+      - looks_like: "[obs] A label lines the tissue edge or a fold."
+        may_mean: "[hyp] Edge or damage artefact."
+        may_also_mean: "[hyp] A real border compartment (capsule, invasive margin)."
+    cannot_conclude: "[obs] Statistics; this is one image and a sample of points."
+    common_mistakes: "[obs] Over-reading colour overlap at low zoom; forgetting points are sampled on large images."
+    follow_up: "[obs] Open the viewer on the same cells; run Distance or Neighbor enrichment for the pair you suspect."
+    contexts:
+      distance: "[obs] Colour = distance to the nearest cell of the chosen kind. [hyp] A gradient from a structure suggests exclusion or attraction to be tested."
+      svg: "[obs] Colour = one gene's log expression. [hyp] A pattern matching one cell type means the gene marks that type, not an independent spatial programme."
+      quality: "[obs] Colour = flag reason. [hyp] Flags in a cluster (fold, edge, bubble) mean a local artefact; flags scattered evenly are the fixed-share size/stain tails."
+  - view: sizes
+    families: [groups, neighborhoods]
+    question: "[obs] How many cells does each group hold, per image?"
+    patterns:
+      - looks_like: "[obs] One group tiny (tens of cells)."
+        may_mean: "[hyp] Debris, doublets or an artefact cluster."
+        may_also_mean: "[hyp] A genuinely rare population (check markers and tissue)."
+      - looks_like: "[obs] A group comes almost only from one image."
+        may_mean: "[hyp] Batch or staining difference in that image."
+        may_also_mean: "[hyp] Biology specific to that sample (a tumour region only it contains)."
+    cannot_conclude: "[obs] A difference between conditions."
+    common_mistakes: "[obs] Comparing counts between images of different sizes."
+    follow_up: "[obs] Composition (shares); for a group from one image, check that image's staining."
+  - view: table
+    families: [composition, markers, compare, quality, svg]
+    question: "[obs] The exact numbers behind the plot."
+    patterns:
+      - looks_like: "[obs] Many rows with tiny adjusted p."
+        may_mean: "[hyp] Large differences."
+        may_also_mean: "[hyp] Cells were the unit: with thousands of cells nearly everything passes; sort by effect instead."
+    cannot_conclude: "[obs] Importance from p alone."
+    common_mistakes: "[obs] Sorting by p and calling the top rows findings."
+    follow_up: "[obs] Sort by effect size; check the top rows on the tissue."
+  - view: embedding
+    families: [embedding]
+    question: "[obs] Do cells with the same label sit together on the map of expression similarity?"
+    patterns:
+      - looks_like: "[obs] Each label is one island."
+        may_mean: "[hyp] Labels capture distinct expression states."
+        may_also_mean: "[hyp] UMAP exaggerates separation; islands can be close in reality."
+      - looks_like: "[obs] One label splits into several islands."
+        may_mean: "[hyp] Sub-types inside the label."
+        may_also_mean: "[hyp] Batch: colour by image to check."
+      - looks_like: "[obs] A bridge between two labels."
+        may_mean: "[hyp] A transitional state (differentiation, activation)."
+        may_also_mean: "[hyp] Doublets or segmentation merges."
+    cannot_conclude: "[obs] Distances or trajectories; island sizes; anything about space."
+    common_mistakes: "[obs] Reading distance between islands as relatedness; treating a bridge as a lineage."
+    follow_up: "[obs] Colour by image and markers; tissue map of a suspicious island."
+  - view: stacked
+    families: [composition]
+    question: "[obs] What share of each image is each cell type?"
+    patterns:
+      - looks_like: "[obs] One type's share is much higher in some images."
+        may_mean: "[hyp] Expansion of that type in those samples (e.g. immune-rich tumours)."
+        may_also_mean: "[hyp] Another type fell (shares sum to 100%), or the images cover different tissue regions."
+      - looks_like: "[obs] A large Unknown or unassigned share."
+        may_mean: "[hyp] Gates too strict or a cell type missing from the rules."
+        may_also_mean: "[hyp] Poor-quality cells (check QC)."
+    cannot_conclude: "[obs] A condition effect without Compare and >= 3 samples per group; absolute abundance."
+    common_mistakes: "[obs] Reading a share drop as fewer cells; comparing images that sample different regions."
+    follow_up: "[obs] Counts view; Compare groups; density per area when available."
+  - view: counts
+    families: [composition]
+    question: "[obs] How many cells of each type are in each image?"
+    patterns:
+      - looks_like: "[obs] One image has far more cells of every type."
+        may_mean: "[hyp] It is a larger section."
+        may_also_mean: "[hyp] Segmentation over-split cells in that image."
+    cannot_conclude: "[obs] Density (no area) or a condition effect."
+    common_mistakes: "[obs] Comparing raw counts between sections of different size."
+    follow_up: "[obs] Shares; density when available."
+  - view: where
+    families: [composition]
+    question: "[obs] Which images does each cell type come from?"
+    patterns:
+      - looks_like: "[obs] A type comes mostly from one image."
+        may_mean: "[hyp] Sample-specific biology."
+        may_also_mean: "[hyp] Batch or gate difference in that image."
+    cannot_conclude: "[obs] That the type is a marker of that sample's condition."
+    common_mistakes: "[obs] Forgetting images differ in total cell number."
+    follow_up: "[obs] Check gates and staining of that image; Compare groups."
+  - view: grouped
+    families: [composition]
+    question: "[obs] Do the images of one condition look alike and differ from the other condition?"
+    patterns:
+      - looks_like: "[obs] Images within a group look alike, groups differ."
+        may_mean: "[hyp] A condition-associated composition."
+        may_also_mean: "[hyp] Groups were processed in different batches."
+      - looks_like: "[obs] One image differs from the rest of its group."
+        may_mean: "[hyp] A heterogeneous patient or a different tissue region."
+        may_also_mean: "[hyp] A technical outlier (check QC)."
+    cannot_conclude: "[obs] Significance; causation by the condition."
+    common_mistakes: "[obs] Treating several images of one patient as independent."
+    follow_up: "[obs] Compare groups with patient as 'Count each'."
+  - view: similarity
+    families: [composition]
+    question: "[obs] Which images have similar cell-type make-up?"
+    patterns:
+      - looks_like: "[obs] Images cluster by condition."
+        may_mean: "[hyp] Composition tracks the condition."
+        may_also_mean: "[hyp] Composition tracks batch or patient."
+      - looks_like: "[obs] All correlations near 1."
+        may_mean: "[hyp] Compositions are dominated by the same abundant types."
+        may_also_mean: "[hyp] The correlation is driven by one big type; rare types are invisible."
+    cannot_conclude: "[obs] Which types drive the similarity."
+    common_mistakes: "[obs] Reading high correlation as 'same biology'."
+    follow_up: "[obs] Grouped view; Compare groups."
+  - view: pies
+    families: [composition]
+    question: "[obs] The make-up of each image at a glance."
+    patterns:
+      - looks_like: "[obs] Slices of different size between pies."
+        may_mean: "[hyp] Composition differences."
+        may_also_mean: "[hyp] Small slices are hard to compare; use bars."
+    cannot_conclude: "[obs] Anything precise about small populations."
+    common_mistakes: "[obs] Comparing angles of thin slices."
+    follow_up: "[obs] Stacked share or table."
+  - view: correlation
+    families: [expression]
+    question: "[obs] Which markers rise and fall together across cells?"
+    patterns:
+      - looks_like: "[obs] A block of positively correlated markers."
+        may_mean: "[hyp] Markers of one lineage (CD3/CD8/CD4)."
+        may_also_mean: "[hyp] Spill-over or segmentation bleed between neighbouring cells; or cell size driving every intensity."
+      - looks_like: "[obs] Two markers of different lineages correlate."
+        may_mean: "[hyp] Spatial mixing creates signal bleed."
+        may_also_mean: "[hyp] A real co-expressing population."
+    cannot_conclude: "[obs] Co-expression in the same cell (correlation pools all cells)."
+    common_mistakes: "[obs] Reading correlation as regulation."
+    follow_up: "[obs] Two markers density plot; check double-positives on the tissue."
+  - view: two
+    families: [expression]
+    question: "[obs] How do two markers relate cell by cell?"
+    patterns:
+      - looks_like: "[obs] Separate clouds in the quadrants."
+        may_mean: "[hyp] Distinct populations (e.g. CD4+ vs CD8+)."
+        may_also_mean: "[hyp] Gates could be placed between them."
+      - looks_like: "[obs] A diagonal smear."
+        may_mean: "[hyp] Both scale with cell size or background."
+        may_also_mean: "[hyp] Spill-over between channels."
+    cannot_conclude: "[obs] Where these cells are; whether a double-positive population is real without the image."
+    common_mistakes: "[obs] Taking the diagonal as co-expression."
+    follow_up: "[obs] Gate on the data; check double-positive cells in the viewer."
+  - view: histograms
+    families: [expression, quality, normalized]
+    question: "[obs] How is each marker (or gene) distributed over cells?"
+    patterns:
+      - looks_like: "[obs] Two peaks."
+        may_mean: "[hyp] Negative and positive populations; a gate goes in the valley."
+        may_also_mean: "[hyp] Two images with different staining."
+      - looks_like: "[obs] One peak with a long tail."
+        may_mean: "[hyp] A small positive population."
+        may_also_mean: "[hyp] Bright artefacts (debris, edges)."
+      - looks_like: "[obs] (normalized ST) a spike at zero and few non-zero cells."
+        may_mean: "[hyp] A gene expressed in a rare type."
+        may_also_mean: "[hyp] A lowly detected or control feature."
+    cannot_conclude: "[obs] Which cells are positive or where they are."
+    common_mistakes: "[obs] Gating on the pooled histogram of images that stain differently."
+    follow_up: "[obs] Split by image; gate in the viewer."
+  - view: matrix (distance)
+    families: [distance]
+    question: "[obs] How far, typically, is each kind of cell from the nearest cell of each other kind?"
+    patterns:
+      - looks_like: "[obs] Short distance from kind A to kind B."
+        may_mean: "[hyp] A and B share a compartment (e.g. T cells within tumour nests: infiltration)."
+        may_also_mean: "[hyp] B is simply common; everything is close to a common kind."
+      - looks_like: "[obs] A whole column is far."
+        may_mean: "[hyp] That kind is confined to one region (e.g. B cells in follicles)."
+        may_also_mean: "[hyp] That kind is rare (few cells: long nearest distances)."
+      - looks_like: "[obs] A to B differs from B to A."
+        may_mean: "[hyp] Expected: the nearest B to an A is not the nearest A to a B; a rare kind next to a common kind is close one way only."
+        may_also_mean: "[hyp] Nothing biological by itself."
+    cannot_conclude: "[obs] Attraction or avoidance (no chance comparison); distances in um unless the unit says so; a condition effect."
+    common_mistakes: "[obs] Reading distances as microns; ignoring that the diagonal is distance to the nearest other cell of the same kind."
+    follow_up: "[obs] Distribution for the pair; Neighbor enrichment; tissue map coloured by distance."
+  - view: distribution (distance)
+    families: [distance]
+    question: "[obs] What is the spread of distances behind a median?"
+    patterns:
+      - looks_like: "[obs] Two modes."
+        may_mean: "[hyp] Two sub-populations: some A cells infiltrate, others are kept away."
+        may_also_mean: "[hyp] Two images or regions mixed."
+      - looks_like: "[obs] Long tail."
+        may_mean: "[hyp] A few cells far from B (e.g. T cells in distant stroma)."
+        may_also_mean: "[hyp] Edge cells or isolated debris."
+    cannot_conclude: "[obs] Significance; per-cell distances are not independent."
+    common_mistakes: "[obs] Testing per-cell distances as if each cell were a sample."
+    follow_up: "[obs] Split by image; tissue map."
+  - view: byimage (distance)
+    families: [distance]
+    question: "[obs] Does each image show the same distance pattern?"
+    patterns:
+      - looks_like: "[obs] Pattern consistent across images."
+        may_mean: "[hyp] A robust architecture feature."
+        may_also_mean: "[hyp] Images share the same tissue type, not necessarily the same biology."
+      - looks_like: "[obs] One image differs."
+        may_mean: "[hyp] A different region or patient phenotype (e.g. excluded vs inflamed)."
+        may_also_mean: "[hyp] Different pixel size or a segmentation difference."
+    cannot_conclude: "[obs] A condition effect without a test."
+    common_mistakes: "[obs] Averaging away a real image-level difference."
+    follow_up: "[obs] Group images by condition; compare when the cohort allows."
+  - view: matrix (interaction)
+    families: [interaction]
+    question: "[obs] Which kinds are neighbours more (red) or less (blue) often than if labels were shuffled in the same image?"
+    patterns:
+      - looks_like: "[obs] Strong red on the diagonal."
+        may_mean: "[hyp] Cells of that kind cluster together (nests, aggregates, follicles)."
+        may_also_mean: "[hyp] Segmentation splits one cell into several of the same kind."
+      - looks_like: "[obs] Red between two kinds."
+        may_mean: "[hyp] They share a niche; possible contact or signalling."
+        may_also_mean: "[hyp] Both live in the same compartment for other reasons; the shuffle ignores compartments."
+      - looks_like: "[obs] Blue between two kinds."
+        may_mean: "[hyp] Segregation (e.g. T cells excluded from tumour nests)."
+        may_also_mean: "[hyp] They sit in different compartments; exclusion vs simple separation cannot be told apart."
+      - looks_like: "[obs] A rare kind with full-strength colours."
+        may_mean: "[hyp] A real strong association."
+        may_also_mean: "[hyp] Noise from few cells; check its count first."
+    cannot_conclude: "[obs] Interaction, signalling or cause; significance (nearly every pair passes); comparison between rows (each row is scaled to its own maximum); a condition effect."
+    common_mistakes: "[obs] Calling a red square an interaction; trusting small kinds; reading colour strength as fold change."
+    follow_up: "[obs] Across radii; By image; check the pair on the tissue; with several samples compare per-image scores; test signalling with ligand-receptor data or functional markers."
+  - view: network
+    families: [interaction]
+    question: "[obs] Which pairs stand out as a graph of who neighbours whom?"
+    patterns:
+      - looks_like: "[obs] A hub kind connected to many kinds."
+        may_mean: "[hyp] A kind that sits at interfaces (e.g. macrophages at the tumour-stroma border)."
+        may_also_mean: "[hyp] A very abundant kind."
+    cannot_conclude: "[obs] Communication; the edge cut is a threshold, not biology."
+    common_mistakes: "[obs] Reading the layout distance as meaningful."
+    follow_up: "[obs] Matrix for the scores; tissue map of the hub."
+  - view: byimage (interaction)
+    families: [interaction]
+    question: "[obs] Is a pair's enrichment consistent across images?"
+    patterns:
+      - looks_like: "[obs] Same sign in every image."
+        may_mean: "[hyp] A reproducible spatial relationship in this tissue type."
+        may_also_mean: "[hyp] A structural feature of the tissue, not of the condition."
+      - looks_like: "[obs] Sign flips between images."
+        may_mean: "[hyp] Patient or region heterogeneity (e.g. inflamed vs excluded tumours)."
+        may_also_mean: "[hyp] Few cells of one kind in some images."
+    cannot_conclude: "[obs] A condition effect without a cohort test."
+    common_mistakes: "[obs] Counting images as patients when several come from one patient."
+    follow_up: "[obs] Group images by condition; compare per-image scores."
+  - view: binary
+    families: [interaction]
+    question: "[obs] Only the direction: more or less than chance."
+    patterns:
+      - looks_like: "[obs] Nearly every square coloured."
+        may_mean: "[hyp] The tissue is strongly compartmentalised."
+        may_also_mean: "[hyp] The shuffle null is easy to beat; this view hides that effects may be tiny."
+    cannot_conclude: "[obs] Strength or importance."
+    common_mistakes: "[obs] Treating all coloured pairs as equally meaningful."
+    follow_up: "[obs] Matrix for strength; Across radii."
+  - view: radii
+    families: [interaction]
+    question: "[obs] Does a pair's enrichment hold at 20, 50, 100 and 200 px?"
+    patterns:
+      - looks_like: "[obs] Strongest at the smallest radius, fading with distance."
+        may_mean: "[hyp] Direct contact-scale association."
+        may_also_mean: "[hyp] Segmentation neighbours (touching masks)."
+      - looks_like: "[obs] Grows with radius."
+        may_mean: "[hyp] Shared compartment or region-scale co-location rather than contact."
+        may_also_mean: "[hyp] Large radii pull scores toward the image composition."
+    cannot_conclude: "[obs] Contact or signalling; radii are in px, not um."
+    common_mistakes: "[obs] Forgetting pixel size when reading the radii."
+    follow_up: "[obs] Pick the radius that matches the biology (contact ~10 um, signalling ~30 um, niche ~100 um)."
+  - view: holds
+    families: [neighborhoods]
+    question: "[obs] What mix of cell kinds defines each neighbourhood?"
+    patterns:
+      - looks_like: "[obs] A domain dominated by one or two kinds."
+        may_mean: "[hyp] A compartment (tumour nest, B-cell follicle, stroma)."
+        may_also_mean: "[hyp] The radius is small, so the domain reflects the cell's own type."
+      - looks_like: "[obs] A domain mixing immune and tumour kinds."
+        may_mean: "[hyp] An interface or infiltrated region."
+        may_also_mean: "[hyp] An averaging artefact at compartment borders."
+      - looks_like: "[obs] Several domains with near-identical bars."
+        may_mean: "[hyp] Too many neighbourhoods were requested."
+        may_also_mean: "[hyp] Real differences in a kind not visible at this scale; check enrichment."
+    cannot_conclude: "[obs] That a domain is a functional niche; comparability with another run."
+    common_mistakes: "[obs] Counting domains as findings; naming a domain by its largest kind when that kind is large everywhere."
+    follow_up: "[obs] Tissue map; marker heatmap; merge duplicates in Name groups."
+  - view: markers (neighborhoods)
+    families: [neighborhoods]
+    question: "[obs] Which markers are higher in each neighbourhood?"
+    patterns:
+      - looks_like: "[obs] A domain high for a functional marker (Ki67, PD-L1)."
+        may_mean: "[hyp] The microenvironment is linked to that state (e.g. proliferating tumour at the margin)."
+        may_also_mean: "[hyp] It reflects which cell types the domain holds, not a state change."
+    cannot_conclude: "[obs] State differences within a cell type."
+    common_mistakes: "[obs] Reading composition effects as expression effects."
+    follow_up: "[obs] Subset one cell type and compare its markers across domains."
+  - view: voronoi
+    families: [neighborhoods]
+    question: "[obs] How do neighbourhoods tile the tissue?"
+    patterns:
+      - looks_like: "[obs] Large contiguous areas."
+        may_mean: "[hyp] Tissue compartments."
+        may_also_mean: "[hyp] Large tiles in sparse areas exaggerate area."
+      - looks_like: "[obs] A thin band between two domains."
+        may_mean: "[hyp] An interface niche (e.g. invasive margin)."
+        may_also_mean: "[hyp] A border-averaging effect."
+    cannot_conclude: "[obs] Area or density statistics."
+    common_mistakes: "[obs] Reading tile area as cell size."
+    follow_up: "[obs] Draw the band as a region; Cell types by region."
+  - view: ranked
+    families: [markers]
+    question: "[obs] Which markers set this group apart from the rest?"
+    patterns:
+      - looks_like: "[obs] Several lineage markers at the top."
+        may_mean: "[hyp] A clear cell type."
+        may_also_mean: "[hyp] Contamination from neighbours if two lineages appear."
+      - looks_like: "[obs] One marker towers over all others."
+        may_mean: "[hyp] A group defined by a single gene or channel."
+        may_also_mean: "[hyp] An artefact or a technical feature (control probe, bright debris)."
+      - looks_like: "[obs] No clear markers."
+        may_mean: "[hyp] A low-quality or mixed group."
+        may_also_mean: "[hyp] A state that differs by many small changes."
+    cannot_conclude: "[obs] Significance (cells are the unit); markers of a condition."
+    common_mistakes: "[obs] Naming from one marker; reading score as effect size."
+    follow_up: "[obs] Heatmap/dot plot; tissue map; Name groups."
+  - view: forest
+    families: [compare]
+    question: "[obs] How much does each cell type's share differ between the groups, and how certain is that?"
+    patterns:
+      - looks_like: "[obs] Interval far from zero."
+        may_mean: "[hyp] A consistent shift in that type between conditions."
+        may_also_mean: "[hyp] A compositional knock-on of another type's change; or a batch difference."
+      - looks_like: "[obs] Intervals all cross zero."
+        may_mean: "[hyp] No detectable difference with these samples."
+        may_also_mean: "[hyp] The study is too small to detect one: absence of evidence."
+      - looks_like: "[obs] Large difference, wide interval."
+        may_mean: "[hyp] A possible effect worth more samples."
+        may_also_mean: "[hyp] One sample drives it (check Samples view)."
+    cannot_conclude: "[obs] Cause; that a significant difference matters biologically; anything for patients with only one image each counted as images."
+    common_mistakes: "[obs] Calling p < 0.05 'important'; ignoring direction (which group is the baseline); treating images of one patient as replicates."
+    follow_up: "[obs] Samples view; leave-one-out; plan cohort size; validate in an independent cohort."
+  - view: samples
+    families: [compare]
+    question: "[obs] Which samples are behind one cell type's difference?"
+    patterns:
+      - looks_like: "[obs] Groups separate cleanly."
+        may_mean: "[hyp] A consistent effect."
+        may_also_mean: "[hyp] Groups also differ in batch or tissue region."
+      - looks_like: "[obs] One outlier sample."
+        may_mean: "[hyp] A heterogeneous patient."
+        may_also_mean: "[hyp] A technical problem in that image (check QC)."
+    cannot_conclude: "[obs] Generalisation beyond these samples."
+    common_mistakes: "[obs] Dropping the outlier without a reason."
+    follow_up: "[obs] Open the outlier in the viewer; rerun without it as a sensitivity check."
+  - view: perimage
+    families: [quality]
+    question: "[obs] What share of each image was flagged, and why?"
+    patterns:
+      - looks_like: "[obs] One image far above the others."
+        may_mean: "[hyp] A section with damage, folds or poor focus."
+        may_also_mean: "[hyp] A different tissue type with naturally crowded cells."
+    cannot_conclude: "[obs] That flagged cells are wrong one by one."
+    common_mistakes: "[obs] Forgetting size/stain flag a fixed share in every image."
+    follow_up: "[obs] Tissue map; Subset to unflagged cells before analysis."
+  - view: pca
+    families: [graph]
+    question: "[obs] How much structure do the first principal components hold?"
+    patterns:
+      - looks_like: "[obs] Clear separated groups on PC1/PC2."
+        may_mean: "[hyp] Major lineages."
+        may_also_mean: "[hyp] Depth or batch; colour by total counts or image."
+      - looks_like: "[obs] PC1 explains a very large share."
+        may_mean: "[hyp] One dominant biological axis."
+        may_also_mean: "[hyp] A technical factor (depth, autofluorescence)."
+    cannot_conclude: "[obs] Which genes drive the axes (no loadings here)."
+    common_mistakes: "[obs] Reading PCs as cell types."
+    follow_up: "[obs] Clustering; UMAP."
+  - view: table (svg)
+    families: [svg]
+    question: "[obs] Which genes are most spatially organised in each sample?"
+    patterns:
+      - looks_like: "[obs] Top genes are lineage markers."
+        may_mean: "[hyp] They mark cell types that cluster in space."
+        may_also_mean: "[hyp] Nothing beyond cell-type geography; test within a type."
+      - looks_like: "[obs] A non-lineage gene ranks high."
+        may_mean: "[hyp] A spatial programme (hypoxia, interferon response, EMT) worth following."
+        may_also_mean: "[hyp] It tracks a rare cell type or a region artefact."
+      - looks_like: "[obs] Almost every gene passes the p cut."
+        may_mean: "[hyp] Tissue is strongly organised."
+        may_also_mean: "[hyp] Cells were the unit; p is a ranking at this n (even control probes pass)."
+    cannot_conclude: "[obs] That a gene is patterned in the condition sense; differences between samples without a test."
+    common_mistakes: "[obs] Calling 'adjusted p 0' importance; ignoring Moran's I size."
+    follow_up: "[obs] Tissue map of the gene; check in other samples; within-type analysis."
+
+gaps: >-
+  Not verified on screen: forest/samples views (no 3-per-group cohort in this clone), region steps (need drawn
+  regions), Visium HD (st-spot/bin) runs, guided mode. Imaging statements rest on the audit files plus code reads.
+  Screenshots were not taken (page text read instead via biologist/text.mjs) to save tokens.

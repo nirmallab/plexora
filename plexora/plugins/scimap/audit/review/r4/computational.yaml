@@ -1,0 +1,446 @@
+# Round 4 attack on proposal.md - computational scientist lens (A1, A2, A7, B, D).
+# Code paths: S = plexora/plugins/scimap/server, P = /Users/aj/softwares/biocognia/scimappro/scimappro.
+# Empirical checks run in the plexora env (scipy 1.18.1, igraph); no Plexora, no browser.
+
+attacks:
+- id: COMPUTATIONAL-R4-01
+  section: A2
+  severity: P0
+  claim: >
+    Reads (and some writes) cannot be derived from tools.effective. SCIMAP Pro decides at run time, from the state of the
+    file, which slot a call reads, and two calls write a graph they never declare. The same effective kwargs give different
+    reads on different files, and a hidden write leaves readers marked Done.
+  evidence: |
+    - tl.cluster, useGraph=True (S/tools.py:861-864): P/tl/cluster.py:1458-1462 partitions obsp[graphKey] only if
+      _graphReady() is True (P/tl/cluster.py:544-602), i.e. if a stored graph exists with matching params and the right
+      shape; otherwise it falls back to the layer with subsetMarkers. The same kwargs read obsp on one file and layer[markers]
+      on another.
+    - _graphReady and tl.umap _storedGraph (P/tl/umap.py:302-362) REBUILD AND OVERWRITE obsp['connectivities'] when the
+      requested neighbour count differs from the stored one. Plexora's UMAP always passes nNeighbors (S/tools.py:876), so
+      UMAP with neighbours=30 after PCA & neighbours=15 silently replaces the graph that Clustering read. Neither function
+      lists obsp in its products (cluster.py:944 products=obs:{label}, uns:{label}_params), so neither SCIMAP Pro's ledger
+      nor Plexora's effective call records that write.
+    - tl.umap useRep="auto" (P/tl/umap.py:437, 395-410) embeds obsm['X_pca'] whenever it exists and ignores the layer that
+      Plexora passes (S/tools.py:879). This is the COMPUTATIONAL-03 defect again, now for UMAP.
+    - SCIMAP Pro's incremental ledger can satisfy a call by copying, or for per-cell products above 1,000,000 cells by
+      aliasing, another label's products (P/_incremental.py:993-1013; resolveProductKey 589-604; UNS_RESULT_LIMIT
+      P/_store/_base.py:42). A Plexora write token for label B can therefore name bytes that belong to label A.
+  consequence: >
+    A2's token graph would show Clustering Done after a UMAP rerun changed its graph, and would show "chosen markers" as read
+    when the stored graph was partitioned instead (the P0 COMPUTATIONAL-03 is fixed only for the case the form can see).
+    State derivation (RC-2) is only as good as these reads, so ARCHITECTURE-01 and ARCHITECTURE-04 reopen whenever a graph is
+    rebuilt implicitly.
+  counter_proposal: >
+    Take reads and writes from SCIMAP Pro, not from Plexora's kwargs. Each function already declares stage reads as a function
+    of scope (P/tl/cluster.py:926-946, Element.layer/obsm/knnGraph). In B, (1) export Stage.reads(scope) evaluated on the
+    resolved kwargs, and (2) have every call return, in its _params, a `resolved` record: the slots actually read, every slot
+    written (graph rebuilds included), any aliases, and their content fingerprints (P/_fingerprint.py). A2 tokens are those
+    fingerprints. In Plexora, pass useGraph=False whenever markers or a layer are chosen; never pass a nNeighbors to UMAP or
+    Clustering that differs from the stored graph (the request goes to PCA & neighbours instead); and pass recompute=True on
+    every call, so the ledger never copies or aliases another step's product.
+
+- id: COMPUTATIONAL-R4-02
+  section: A1
+  severity: P0
+  claim: >
+    The coordinate check "median NN distance vs sqrt(median cell area)" has no units: it compares a length with the square root
+    of an area in the same units. Mislabelling micrometres as pixels does not change it, so it does not catch BIOLOGIST-02.
+    For the same reason it cannot detect QA-DATA-16 (images with different pixel sizes).
+  evidence: |
+    BIOLOGIST-02 evidence (consolidated.yaml:526-533): NN 6.8 um, cell_area 73 um^2 -> ratio 6.8/8.5 = 0.80. The same cells in
+    px at 0.2125 um/px: NN 32 px, area 1,617 px^2 -> 32/40.2 = 0.80. The ratio is identical, and the defect was the label
+    (working.coordinate_unit 'px'), not a disagreement between the data. The ratio moves only when coordinates and area are in
+    different units (e.g. HALO/QuPath area in um^2 with px centroids). It is undefined on Visium spots, which have no area. Two
+    images at 0.325 and 0.65 um/px give the same ratio.
+  consequence: >
+    Prepare passes the case the check was designed for, and the contract records a wrong unit with a "checked" status, which is
+    worse than having no check. Spatial radii on mixed-pixel-size cohorts stay wrong per image.
+  counter_proposal: >
+    The unit comes from a record: the reader's own (readXenium writes coordinate_unit 'um', P/io/readXenium.py:156-157), OME or
+    Plexora image metadata, or a declared value. The cross-check that tests the label converts the median NN distance into
+    micrometres with the recorded scale and asks once when the result falls outside a broad plausible band (about 3-40 um for
+    single cells; bin or spot pitch for Visium). Keep NN/sqrt(area) only to detect area and coordinates in different units.
+    With more than one pixel size, Prepare writes micrometre coordinate columns for every image, and every spatial call reads
+    those columns, so one radius means one physical distance.
+
+- id: COMPUTATIONAL-R4-03
+  section: A7
+  severity: P0
+  claim: >
+    "Significance by image as the unit when there are >= 3 images" is wrong in two ways. The unit should be the replicate
+    (patient), not the image. And the test that would run cannot reach p < 0.05 below 6 replicates.
+  evidence: |
+    The cohort test of per-image logRatio is tl.summarizeSamples, a one-sample Wilcoxon signed-rank (P/tl/summarizeSamples.py:
+    106-111, 503; P/_stats.py:778-783). Exact floors measured with scipy 1.18.1: n=3 -> 0.25, n=4 -> 0.125, n=5 -> 0.0625,
+    n=6 -> 0.031. After BH over K^2 pairs (e.g. 100) roughly 12 or more replicates are needed. The proposal's A5 pre-fills the
+    patient column when it groups images, and keep #3 is Compare's replicate counting. A7 contradicts both by naming the image.
+  consequence: >
+    With 3-5 images, every pair reads "not significant across images". That repeats the BIOLOGIST-03 "0 of N" failure on a new
+    view. With several images per patient, the test pseudo-replicates.
+  counter_proposal: >
+    Use the same replicate column as Compare (pinned per A5). Gate on min_p computed for the test actually used (a signed-rank
+    floor of 2/2^n). Offer the cross-image test only when min_p < alpha. Otherwise show "describes these n images: k of n show
+    A next to B more than expected", the per-image sign count, which is honest at n=3.
+
+- id: COMPUTATIONAL-R4-04
+  section: A7
+  severity: P1
+  claim: >
+    Interaction colour is specified as log2(observed/expected), with no pseudocount and no rule for pooling images. SCIMAP Pro
+    already stores log2((o+1)/(e+1)) per image. A pooled o/e is decided by the largest image, and the plotting function SCIMAP
+    Pro ships still colours by the row-max "score". Nothing in B changes that, so the export and the page disagree.
+  evidence: |
+    P/sp/spatialCooccurrence.py:217-219, 668 (logRatio with +1), 471-479 (comment: score is row-max normalised, has no
+    comparable scale and no null). P/pl/spatialCooccurrence.py:294-345 + P/pl/_utils.py:665-689: the heatmap draws `score`,
+    averaged over images, and masks by pval. A9 says the script export is the stored call list, so an exported
+    sm.pl.spatialCooccurrence redraws the COMPUTATIONAL-01 picture. Section B lists no change to sp/pl spatialCooccurrence.
+  consequence: >
+    o/e without a pseudocount is infinite or -inf at e=0 or o=0. A pooled ratio over images says nothing about any single image.
+    The script export reproduces the P0 the page fixed, which fails A9's round-trip test, or that test gets weakened to pass.
+  counter_proposal: >
+    Colour = median over images of the stored per-image logRatio, with n images in the cell tooltip and the pooled
+    observed/expected counts beside it. In B, make pl.spatialCooccurrence default to value='logRatio' with the same count-floor
+    hatching and self-pair marking, so the page and the export share one definition.
+
+- id: COMPUTATIONAL-R4-05
+  section: A7
+  severity: P1
+  claim: >
+    The "count floor derived from the expected count" is not defined. Here is a derivation, plus a counting error in the
+    family: on a radius (symmetric) graph, pair (A,B) and pair (B,A) are the same test counted twice.
+  evidence: |
+    Per-image observed and expected are stored (P/sp/spatialCooccurrence.py:640-668). Under a Poisson approximation, observing
+    0 edges when e are expected has probability exp(-e), so depletion cannot be detected while e < -ln(0.05) = 3.0, and an
+    enrichment resting on fewer than about 3 observed edges is one or two cell contacts. The radius graph is symmetric, so
+    observed[a,b] = observed[b,a] and expected is symmetric under the label shuffle. merged.groupby('image') BH
+    (spatialCooccurrence.py:460-463) runs over K^2 rows, not K(K+1)/2.
+  consequence: >
+    Without a stated rule, the floor becomes another fixed cut, which RC-9 forbids. Duplicate pairs inflate the BH family and
+    double "k of M pairs" headline counts.
+  counter_proposal: >
+    Hatch a cell when e < 3 (depletion undetectable) or o < 3 (enrichment rests on fewer than 3 contacts), and print the rule in
+    the legend. On a symmetric graph, show the upper triangle plus the diagonal only (or deduplicate before counting and BH).
+    For kNN, which is asymmetric, keep both directions and say so.
+
+- id: COMPUTATIONAL-R4-06
+  section: A7
+  severity: P1
+  claim: >
+    Even with images as the unit, the label-shuffle expectation answers "different from random mixing". Any tissue with
+    compartments (tumour vs stroma) has every heterotypic pair depleted and every homotypic pair enriched, consistently across
+    images. A consistent cohort result can therefore be pure architecture, and the proposal does not separate the two.
+  evidence: >
+    The null shuffles labels over the whole image (P/sp/spatialCooccurrence.py:409-412; docstring 324-326: "Abundance and tissue
+    architecture produce the same pattern"). Moving significance to images makes it valid but does not change what is being
+    tested.
+  consequence: >
+    "CD8 T cells avoid tumour cells (p<0.05 across 8 patients)" when the CD8 cells are simply in the stroma. Readers take it as
+    exclusion biology.
+  counter_proposal: >
+    In B, add a restricted null: labels shuffled within tiles (sp.tileTissue) or within regions/domains (`stratifyBy`). The
+    headline then reads "beyond what the tissue compartments explain". Until that exists, the reading guide and the headline say
+    "compared with random mixing over the whole image; compartments produce this too", and cohort claims go through
+    compareGroups(what='result') between arms, never against zero.
+
+- id: COMPUTATIONAL-R4-07
+  section: B
+  severity: P1
+  claim: >
+    "Exact method forced" does not handle ties. scipy's method='exact' computes the distribution as if there were no ties, and
+    ties are the normal case for cell-type shares (zeros). min_p from attainableFloor covers two arms only. Kruskal (3+ arms,
+    the default when no reference is given) stays on the chi-square approximation.
+  evidence: |
+    Measured with scipy 1.18.1:
+    - [0,0,0.1,0.2] vs [0.1,0.3,0.4,0.5]: auto/asymptotic 0.0796, 'exact' 0.114, true permutation (PermutationMethod) 0.0857.
+    - [0,0,0.01] vs [.2,.3,.4]: auto 0.0765, below the 0.1 floor (QA-R2-03).
+    - Kruskal 3x3 perfectly separated: chi2 0.027 against an exact permutation 0.0036.
+    P/_stats.py:505-524 (auto -> mannwhitney/kruskal, no method argument); attainableFloor(nA, nB) at 637-690 has two arms
+    only; S/tools.py:935-937 passes reference only when the user typed one.
+  consequence: >
+    'exact' trades anti-conservative p for conservative p that is wrong in the other direction under ties. With three or more
+    arms the proposal's min_p gate and the "smallest attainable p" line have nothing to compute.
+  counter_proposal: >
+    In compareFrame, use a full-enumeration permutation test (stats.mannwhitneyu(..., method=stats.PermutationMethod(n_resamples=
+    np.inf)), and stats.permutation_test on H for Kruskal) whenever the number of arrangements is at most about 1e5. That is
+    exact with ties, and its floor equals attainableFloor. Generalise attainableFloor to k arms (perfect separation over the
+    multinomial arrangements). Return min_p and the attainable BH-adjusted floor in _params.
+
+- id: COMPUTATIONAL-R4-08
+  section: A7
+  severity: P1
+  claim: >
+    "Ranks by effect" names no effect measure, and the measures SCIMAP Pro returns would rank badly. compareGroups proportion
+    uses the median difference in share, which ranks abundant types first. For three or more arms the effect is NaN. Find
+    markers' logFC uses a 1e-9 pseudocount and explodes for sparse genes.
+  evidence: |
+    P/_stats.py:900-935 _medianDifference (share difference). effectSize returns blank for kruskal/chi2 (P/_stats.py:844-846,
+    879). P/sc/rankFeatures.py:585-586 logFC = log2((expm1(mG)+1e-9)/(expm1(mR)+1e-9)): mean log 0.001 vs 0.5 -> ~9.3, and on
+    a z-scored matrix (D7 recommendation) expm1 of negative means gives NaN or negative values.
+  consequence: >
+    A headline ranked by these puts a 30% -> 28% tumour share above a 0.2% -> 2% Treg tenfold change, has nothing to rank with
+    three arms, and on ST puts sparse genes (and controls, if any survive) at the top of "Top markers".
+  counter_proposal: >
+    Declare the measure per tool in A7. Compare proportion: log2 ratio of median shares, with a pseudocount of half of one cell
+    per unit, shown beside the percentage-point difference; with three or more arms, per-arm against the pinned reference
+    (default: the first level), so every row has an effect. Find markers: AUROC, which is free from the rank sums rankFeatures
+    already accumulates (P/sc/rankFeatures.py:570-575), plus pct-expressing difference; logFC shown, never ranked on. Note the
+    compositional closure in the headline: a rise in one type forces falls elsewhere.
+
+- id: COMPUTATIONAL-R4-09
+  section: A7
+  severity: P2
+  claim: >
+    "No bootstrap CI at n < 5" removes the misleading interval but puts nothing in its place, and the cut-off is arbitrary. A
+    percentile bootstrap of a median at n=5 still under-covers. The proposal also misses summarizeSamples and the paired path,
+    which bootstrap at n=3.
+  evidence: >
+    P/_stats.py:794-833 percentile bootstrap; used in _medianDifference (933), _pairedRow (P/tl/compareGroups.py:824) and
+    summarizeSamples (P/tl/summarizeSamples.py:501, minReplicates=3).
+  consequence: >
+    At n=5-8 a "95% CI" still covers about 90%, and the interaction-across-images view (built on summarizeSamples) would show the
+    n=3 interval the proposal meant to remove.
+  counter_proposal: >
+    Report the Hodges-Lehmann shift with its distribution-free interval from inverting the same rank test. The interval is
+    consistent with the p-value and has exact coverage. Where the design cannot reach 95% (3 vs 3 gives at most 90%), say "the
+    design cannot bound this at 95%" instead of drawing an interval. Apply the same rule to summarizeSamples (signed-rank
+    inversion) and the paired path.
+
+- id: COMPUTATIONAL-R4-10
+  section: A7
+  severity: P1
+  claim: >
+    The data-derived thresholds A7 relies on do not exist in SCIMAP Pro, and section B does not add them. spatialDistance has no
+    null at all. The SVG control-probe null cannot be computed once controls leave X. MERSCOPE and CosMx readers drop controls
+    altogether, and Visium has none.
+  evidence: |
+    P/sp/spatialDistance.py:101 "There is no null model", 225-226 "nothing here is shuffled". P/sp/spatiallyVariableFeatures.py
+    has no control or null argument (reads `genes` and `layer` only). P/io/readMerscope.py:25-34 and P/io/readCosmx.py:26-27,87
+    drop control columns by default and keep only obs['control_counts']. P/io/readXenium.py keeps them in X (no control
+    handling; P/io/_vendors.py:49 discards feature_type).
+  consequence: >
+    BEGINNER-09 and INTERPRETATION-11 are listed as fixed but cannot be built. Plexora would have to compute the nulls itself,
+    a second statistics path, which goes against "every analysis via scimappro".
+  counter_proposal: >
+    Add to B: (1) sp.spatialDistance `nPerms` with a per-image label-shuffle expected nearest distance, reporting observed /
+    expected and the permutation p. (2) One reader rule: every vendor reader keeps var['feature_type'] and moves controls to a
+    named obsm/layer with their names in uns (readTenxH5 must keep features/feature_type). (3) sp.spatiallyVariableFeatures
+    takes `controls=` and reports each gene's I against the control distribution. See R4-11 for why that is a floor, not a null.
+
+- id: COMPUTATIONAL-R4-11
+  section: A1
+  severity: P2
+  claim: >
+    Negative-control probes are a background floor, not a calibrated null for Moran's I. Their counts are about 100x sparser
+    than genes, and Moran's I falls towards 0 at low depth, so a control-quantile threshold is lenient and most genes still
+    pass it.
+  evidence: >
+    INTERPRETATION-11 evidence: a control probe at I = 0.027 (padj 2e-98), with 476/541 genes "patterned". Control I sits low
+    because of depth, not because controls lack spatial structure (non-specific binding follows tissue). Xenium v1 panels carry
+    only about 20-40 negative probes and about 40 codewords, so a 95th-percentile null rests on very few values.
+  consequence: >
+    The headline would still say "most genes patterned beyond controls", now with a "data-derived" label, which makes it more
+    persuasive and no more correct.
+  counter_proposal: >
+    Use the control maximum as an effect floor ("no more patterned than background probes"), headline by I itself (e.g. top
+    genes, and how many exceed the floor by k-fold), and match depth when comparing to controls (binomially thin each gene to
+    the control depth, or compare within expression-matched bins).
+
+- id: COMPUTATIONAL-R4-12
+  section: A1
+  severity: P1
+  claim: >
+    One `matrix` kind per file is not enough. An imported .h5ad in the scanpy convention has a log-normalised X and raw counts
+    in layers['counts'] or .raw. An integer and row-sum test on X says "log", and Normalize then normalises the logged values.
+    Some imaging tables of summed intensities are integers whose row sums vary with cell size, so they pass as "counts".
+  evidence: >
+    S/tools.py:992 Normalize source = params counts, or 'raw' if it is in layers, else X. It does not look at layers['counts']
+    or adata.raw. The kind comes from X alone in the proposal (A1 bullet 2).
+  consequence: >
+    Double log transform on adopted ST files. Counts recipes (normalize_total, HVG) run on intensities that happen to be integer.
+  counter_proposal: >
+    The contract records a kind per matrix (X, raw, each layer): counts, normalised, log-normalised (expm1 row sums constant),
+    or intensity. The modality comes from the reader record (a vendor reader means counts, readIntensityTable means intensity),
+    and the data checks only refuse contradictions. When no reader record exists (CSV, foreign h5ad), ask once.
+
+- id: COMPUTATIONAL-R4-13
+  section: D
+  severity: P1
+  claim: >
+    "Thresholds per image" protects images from each other, but it hides a bad image: a whole out-of-focus or under-stained
+    image sets its own median and has nothing flagged. If D keeps the percentile rule per image, it still removes a fixed 1-2%
+    from every image by definition. The proposal does not say which rule it uses.
+  evidence: |
+    S/tools.py:365, 395-405: pp.filterCells percentiles (TAILS 0.5/1/2). SCIMAP Pro already has the right per-image rule:
+    pp.calculateQcThresholds(method='mad', perSample=True, logTransform='auto') (P/pp/calculateQcThresholds.py:39-45, 104-117),
+    but _shouldLog never logs 'Area' (282-288) while logging Xenium 'cell_area' (max > 100). Size gets a symmetric MAD on raw
+    area on imaging and on log area on ST. On raw area the lower bound median - 5*1.48*MAD is often below 0, so fragments are
+    never flagged.
+  consequence: >
+    A failed image passes QC and then drives the cohort comparison. Fragments survive on imaging. The same strictness means
+    different things on the two modalities.
+  counter_proposal: >
+    Cell-level flags: calculateQcThresholds mad, perSample=True, log on area and DNA for every modality (fix _shouldLog in B).
+    Add an image-level check: each image's median area, DNA and transcripts against the cohort's image medians by MAD, with a
+    whole image flagged and named. Pool images with fewer than about 300 cells, and say so.
+
+- id: COMPUTATIONAL-R4-14
+  section: D
+  severity: P1
+  claim: >
+    "Clusters follow images (pp.batchMetrics) with an integration offer" is a beginner trap in imaging cohorts. Tumour clusters
+    are legitimately patient-specific, iLISI drops with composition differences that involve no technical batch, and
+    integrating over images removes the condition effect whenever condition is constant within image (always).
+  evidence: >
+    P/pp/batchMetrics.py:40-60, 174-211: iLISI/silhouette over X_pca; "the range of iLISI is the number of batches"; nothing
+    separates composition from batch. COMPUTATIONAL-R2-02's own fix proposes per-image normalisation first.
+  consequence: >
+    A beginner accepts the offer, Harmony or ComBat aligns the patients, and the responder vs non-responder composition
+    difference shrinks or disappears in Compare. Nothing on the page shows that the result changed because of integration.
+  counter_proposal: >
+    Report the cluster x image table against expectation (each cluster's top-image share vs that image's share of all cells) as
+    a description. Flag a batch only when one lineage (same marker-graph identity) splits by image, or when a shared reference
+    population (e.g. CD45+ cells, DNA) shifts in intensity between images. Offer per-image rescaling first. Offer integration
+    only for embedding and clustering, never for the matrix Compare reads. Refuse it when groupBy is constant within the batch
+    column, unless the user confirms after reading why.
+
+- id: COMPUTATIONAL-R4-15
+  section: D
+  severity: P2
+  claim: >
+    A seed or split-half stability check catches noise but passes arbitrary cuts of a continuum. It answers "reproducible", not
+    "real groups".
+  evidence: >
+    Measured (igraph Leiden, k=15 kNN on PCA, 1,500 cells x 20 markers): iid noise -> 9-11 clusters, seed ARI 0.15-0.24,
+    80%-subsample ARI 0.12-0.21. Five true populations -> ARI 1.0. A one-dimensional gradient plus noise -> 4-5 clusters, seed
+    ARI 0.57-0.81: stable enough to pass a typical 0.5 rule.
+  consequence: >
+    Gradients of activation or differentiation get "stable clusters" and are named as discrete types.
+  counter_proposal: >
+    Keep the check, and add a permuted-marker null: shuffle each marker independently across cells, recluster, and compare
+    modularity or silhouette with the observed. Word the line as "groups are reproducible (ARI x); separation is y times what
+    shuffled markers give". Below about 1.5x, say "may be a continuum or one population".
+
+- id: COMPUTATIONAL-R4-16
+  section: B
+  severity: P2
+  claim: >
+    D9's "transformed-share parametric option chosen by n" is a forking path: the test is picked because it can reach
+    significance. A plain t-test on logit shares at 3 per arm rests on normality nobody can check.
+  evidence: >
+    consolidated.yaml:353-366 D9. Welch t with 3 vs 3 has about 2-4 df. The established small-n composition method (propeller:
+    logit or arcsine shares plus limma empirical-Bayes variance moderation across cell types) gets its power by sharing
+    variance information across types, not by switching tests.
+  consequence: >
+    Claims of significance at n=3 that rest on an unverifiable assumption, chosen after seeing that the rank test cannot get
+    there.
+  counter_proposal: >
+    If D9 goes ahead, implement a propeller-style moderated test as a named method. Pin it at step creation (A5), never switch
+    it by n behind the user's back, and have the headline state the assumption. Keep the rank-test floor visible next to it.
+
+- id: COMPUTATIONAL-R4-17
+  section: A3
+  severity: P2
+  claim: >
+    A3 adds uns['plexora_stamps'] beside SCIMAP Pro's own per-label ledger (products, stamps, aliases). The two can disagree:
+    the ledger is pruned to LEDGER_LIMIT records, and it copies or aliases products under other labels.
+  evidence: >
+    P/_incremental.py:400-445 (Ledger.stamps, products, aliases), 548-566 (pruning), 993-1013 (copy and alias).
+  consequence: >
+    One step can be Done by Plexora's stamp while SCIMAP Pro reused a different label's bytes, and the two systems drift over
+    time.
+  counter_proposal: >
+    Plexora's stamp stores the SCIMAP Pro product fingerprint returned by the call (R4-01) together with run_id. Readers verify
+    the fingerprint, so a single content-addressed identity serves both. recompute=True on notebook calls rules out aliasing.
+
+uncovered:
+- finding_or_requirement: COMPUTATIONAL-03 (P0)
+  why: >
+    A2 only makes the graph read visible. SCIMAP Pro ignores layer and markers whenever a matching graph is stored (cluster.py
+    1458-1462), and UMAP ignores layer whenever X_pca exists (umap.py:395-410). The proposal names no call change.
+  what_would: >
+    useGraph=False with markers or a layer (or rebuild PCA and neighbours on the subset into graphKey
+    'connectivities_<label>'), useRep=None for UMAP on a chosen layer, and the chip worded from SCIMAP Pro's `resolved` record.
+- finding_or_requirement: COMPUTATIONAL-01 (P0), export half
+  why: >
+    pl.spatialCooccurrence colours by row-max score and masks by label-shuffle p. B does not change it, so the A9 script export
+    reproduces the P0.
+  what_would: "B: pl.spatialCooccurrence value='logRatio' default, count-floor hatching, triangle on symmetric graphs (R4-04/05)."
+- finding_or_requirement: BEGINNER-09 / COMPUTATIONAL-14
+  why: "sp.spatialDistance has no null (P/sp/spatialDistance.py:101), and B adds none."
+  what_would: "B: per-image label-shuffle expected nearest distance and observed/expected in spatialDistance."
+- finding_or_requirement: INTERPRETATION-11 (SVG part)
+  why: >
+    The control null needs SCIMAP Pro support. Controls are missing on MERSCOPE/CosMx (dropped by the readers) and on Visium,
+    and the null is depth-confounded where they exist.
+  what_would: "R4-10 reader rule plus SVG `controls=` used as a floor (R4-11); for Visium, rank by I with no null claim."
+- finding_or_requirement: COMPUTATIONAL-R2-01
+  why: >
+    D says "per image" but not "MAD, not percentile". SCIMAP Pro's own MAD rule treats Area and cell_area differently, and an
+    image-level failure is invisible to a per-image rule.
+  what_would: "R4-13."
+- finding_or_requirement: QA-DATA-16
+  why: "The NN/sqrt(area) check is unit-free and cannot see differing pixel sizes, and nothing converts coordinates to a common unit."
+  what_would: "Pixel size per image from metadata, and micrometre coordinate columns for every spatial call (R4-02)."
+- finding_or_requirement: BIOLOGIST-03 for 3+ arms
+  why: >
+    Without a reference, compareGroups runs Kruskal with a NaN effect and has no k-arm floor. The effect-ranked headline and the
+    min_p gate have nothing to use.
+  what_would: "Pinned reference with per-arm effects, plus a k-arm permutation floor (R4-07/08)."
+
+answers_to_G:
+- question: "Is A4's 'use the same data' safe enough with A2/A3, or does it need a lock while another notebook runs?"
+  answer: >
+    Inside one Plexora process the single serial runner already serialises writes, so a run lock adds little. The hazard from
+    my side is SCIMAP Pro's shared ledger. On a shared file, notebook B's call with an identical fingerprint under a new label
+    is satisfied by copying notebook A's product, or by aliasing it above 1M cells. If A later overwrites its label, B's aliased
+    result changes underneath it. Shared-file mode is safe only with recompute=True on every notebook call, or with aliases
+    turned into A2 read tokens. A lock is still needed against writers outside Plexora (the scimappro MCP session writing the
+    same .h5ad).
+  evidence: "P/_incremental.py:17-21, 589-604, 993-1013; P/_store/_base.py:42 UNS_RESULT_LIMIT = 1,000,000."
+- question: "Does moving controls out of X break readers that expect all features in var (viewer, exports)?"
+  answer: >
+    It matches what SCIMAP Pro already does for MERSCOPE and CosMx (controls dropped from X, totals kept in obs), so analyses do
+    not depend on controls in X. Only Xenium is inconsistent: readXenium keeps them in X and discards feature_type. Two places
+    break: (1) the A9 export round trip, unless the move is itself a recorded call (do it in SCIMAP Pro's reader or as a
+    SCIMAP Pro function, not as Plexora-side surgery); (2) the SVG control null, which no SCIMAP Pro function can read from
+    obsm today. Store control names in uns, because a sparse obsm matrix has no column names. Adopted results (varm PCs, an
+    imported PCA) were computed with the controls included, so mark them as computed on a different feature set.
+  evidence: >
+    P/io/readMerscope.py:25-34, 73-76; P/io/readCosmx.py:26-27, 87-90; P/io/readXenium.py:135-170; P/io/_vendors.py:49;
+    P/sp/spatiallyVariableFeatures.py (no control argument).
+- question: "Can A2's reads be computed for every tool from tools.effective, or do some SCIMAP Pro calls read slots implicitly?"
+  answer: >
+    No. tl.cluster (useGraph) and tl.umap (useRep='auto', useGraph) choose between obsp/obsm and the layer from the state of the
+    file. Both rebuild and overwrite obsp['connectivities'] when the requested neighbour count differs, which is an undeclared
+    write. pp.neighbors reads X_pca implicitly. The ledger can satisfy a call with another label's product. SCIMAP Pro already
+    declares stage reads as functions of scope (cluster.py:926-946), so B should export those plus a per-call `resolved`
+    read/write/alias record with fingerprints, and A2 should consume that.
+  evidence: "P/tl/cluster.py:544-602, 926-946, 1458-1468; P/tl/umap.py:302-362, 395-410, 437; S/tools.py:861-879."
+- question: "Is the per-step uns key compatible with SCIMAP Pro plotting functions that look up fixed uns keys?"
+  answer: >
+    Yes, provided Plexora always passes `label`. Every relevant pl.* takes label (pl/spatialCooccurrence.py:40,
+    pl/spatialDistance.py:77, pl/compareGroups.py:35, pl/spatiallyVariableFeatures.py:44), and the companion keys
+    (_samples, _params, _pairs, _count, _n) derive from it. pl.spatialCooccurrence with label=None falls back to the default key
+    and then to 'spatial_interaction' (294-296), so a missing label silently plots another step's result. Cost: spatialDistance
+    writes a per-cell x per-type table per step (uns[label]), about 60 MB for 250k cells x 30 types, so each kept Distance step
+    adds that to the file.
+  evidence: "P/sp/spatialDistance.py:194-196, 303; P/sp/spatialCooccurrence.py:287-291, 476-489."
+
+verdict: >
+  Build with changes. The architecture (tokens, stamps, effect-first headlines) is right, but in my sections the proposal
+  promises statistics and provenance that the code it relies on does not provide. Required changes:
+  (1) A2 reads and writes come from SCIMAP Pro's own resolved stage reads and fingerprints, not tools.effective. Plexora stops
+  passing arguments that trigger implicit graph rebuilds and passes recompute=True (R4-01, R4-17).
+  (2) A1 takes units from records plus a micrometre plausibility check, with micrometre coordinates for multi-scale cohorts;
+  matrix kind per layer (R4-02, R4-12).
+  (3) A7 uses the pinned replicate, not the image, gates on the min_p of the test actually run (signed-rank needs 6 or more),
+  defines effect measures per tool (log share ratio, per-arm vs reference, AUROC), uses the stored per-image logRatio with an
+  e<3 / o<3 hatch rule and symmetric deduplication, uses HL intervals by test inversion, and words the whole-image null
+  honestly (R4-03..09).
+  (4) B grows by: permutation tests exact under ties plus a k-arm floor, pl.spatialCooccurrence on logRatio, a spatialDistance
+  null, a reader rule for controls, SVG controls used as a floor, a _shouldLog fix, an optional restricted null, and an exported
+  resolved-reads record (R4-04, 07, 10, 11, 13).
+  (5) D uses per-image MAD plus an image-level check; the batch check separates composition from batch and never offers
+  integration for the matrix Compare reads; stability adds a permuted-marker null (R4-13..15).
+  Nothing here calls for rethinking the plan as a whole. Section D's integration offer should be rethought as described
+  before it is built.

@@ -1,0 +1,692 @@
+# Beginner persona review (r1). Instance http://127.0.0.1:8791, headless Chrome 1440x900.
+# Screenshots: r1/beginner/shots/<name>.png  (copied from the cdp helper's shots dir at the end)
+# Driver: r1/beginner/daemon.mjs + do.sh (UI clicks/typing/text reads only)
+hesitation_log:
+  - walk: A
+    step_no: 1
+    screen: "r1/beginner/shots/A01-landing.png"
+    trying: "Open my tonsil_LSP1 tissue to start"
+    did: "Read the landing card; clicked tonsil_LSP1 under Recent"
+    hesitation: >-
+      "SCIMAP notebook" -- I do not know what a notebook means here. Three equal buttons
+      "Open project" / "Open dataset" / "Create dataset" -- difference between project and dataset unclear.
+      "lsp11385" in Recent is a project I never heard of. Recent list was the easiest way in.
+    scores: {knew_what_to_do: 1, knew_why: 1, knew_which_action: 1, understood_result: 2, knew_if_reliable: 2, knew_what_next: 1, time_spent: "1 min"}
+  - walk: A
+    step_no: 2
+    screen: "r1/beginner/shots/A02-open-project.png"
+    trying: "Find where to begin answering \"what cell types are in my tissue and where\""
+    did: "The project opened straight into an existing notebook \"Immune landscape\" with 6 steps already run"
+    hesitation: >-
+      I did not make this. It already shows "Clustering", "leiden_r0p6", "v1", "Leiden · Resolution 0.6 · 13 of 14 markers · Seed 0 ·
+      Fit on a sample of large tables", "UMAP", "15 neighbors · Minimum distance 0.1 · Seed 7 · reuses the neighbor graph",
+      "Experimental unit: image · 1 replicate", a "Mean expression by group" heatmap with a -2..2 scale, and a step 05 "Clustering · Not run"
+      left half-finished. File path "/private/tmp/claude-503/.../scratchpad/demo/tables/tonsil_LSP1.h5ad" shown twice. Left rail lists 20 tools
+      ("PCA & neighbours", "Leiden", "Neighborhood detection", "Spatially variable markers") -- too many words I do not know.
+      No visible "start a new analysis" or "guided" entry; the only hints are a small "Guide" button bottom-right and the notebook-name
+      dropdown in the top bar (opened only on the second click).
+    scores: {knew_what_to_do: 0, knew_why: 0, knew_which_action: 0, understood_result: 0, knew_if_reliable: 0, knew_what_next: 0, time_spent: "3 min"}
+  - walk: A
+    step_no: 3
+    screen: "r1/beginner/shots/A03b-notebook-menu.png"
+    trying: "Start my own analysis instead of reading someone else's"
+    did: "Clicked the \"Immune landscape\" dropdown (first click did nothing visible, second opened it) and chose \"New notebook\""
+    hesitation: >-
+      Menu items "Import a .scimap file…", "Change results folder…" are opaque; "New notebook" was the closest to "start over".
+      New notebook got the name "Analysis" without asking me.
+    scores: {knew_what_to_do: 1, knew_why: 1, knew_which_action: 1, understood_result: 1, knew_if_reliable: 2, knew_what_next: 1, time_spent: "1 min"}
+  - walk: A
+    step_no: 4
+    screen: "r1/beginner/shots/A04-new-notebook.png"
+    trying: "Choose how to work"
+    did: "Read \"How would you like to work?\"; Guided analysis is labelled \"Recommended for beginners\""
+    hesitation: >-
+      Clear. Behind the dialog the Prepare data summary shows "log1p", "DNA, AF and background left out",
+      "The analysis reads log; the originals stay in raw" -- words I do not understand, but the dialog says prepare is first either way.
+    scores: {knew_what_to_do: 2, knew_why: 2, knew_which_action: 2, understood_result: 2, knew_if_reliable: 2, knew_what_next: 2, time_spent: "30 s"}
+  - walk: A
+    step_no: 5
+    screen: "r1/beginner/shots/A05-guided-chosen.png"
+    trying: "Prepare my data (guided step 1 of 10)"
+    did: "Read the \"Prepare the data\" card, pressed \"Go to the step\", then \"Prepare data\" (finished in ~2 s)"
+    hesitation: >-
+      "makes one working file, an AnnData" -- AnnData unknown. Summary rows "Markers 13 of 14" (which one is gone and why?),
+      "log1p", "DNA, AF and background left out", "Column mapping … X X_centroid Y Y_centroid". I trusted that it was prefilled.
+    scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 1, knew_if_reliable: 1, knew_what_next: 2, time_spent: "1 min"}
+  - walk: A
+    step_no: 6
+    screen: "r1/beginner/shots/A06-after-prepare.png"
+    trying: "Understand where I am in the guided route"
+    did: "Read the left rail and the step-2 card"
+    hesitation: >-
+      Progress pill says "6 of 8 required steps done · 2 optional" right after I finished only the first step. Rail shows
+      "Name the cell types · Done" though I have named nothing. The middle also still shows a generic "Start an analysis" card
+      with its own "Start the guide" button -- is that a second guide? A stray "Prepare data ⌘↵" label sits at the end of the page text.
+    scores: {knew_what_to_do: 2, knew_why: 2, knew_which_action: 1, understood_result: 0, knew_if_reliable: 1, knew_what_next: 2, time_spent: "1 min"}
+  - walk: A
+    step_no: 7
+    screen: "r1/beginner/shots/A07-check-quality.png"
+    trying: "Check quality with the suggested settings"
+    did: "Kept defaults (Radius 30 px, Standard, both toggles on), pressed Run (~5 s)"
+    hesitation: >-
+      "Radius 30 px" -- I do not know how big a pixel is in my tissue. "Result name spatialOutlier" is code-like.
+      "Plexora image QC … Images with no QC in the viewer are skipped" -- I never did QC in the viewer, is that bad?
+    scores: {knew_what_to_do: 2, knew_why: 2, knew_which_action: 2, understood_result: 2, knew_if_reliable: 1, knew_what_next: 2, time_spent: "1 min"}
+  - walk: A
+    step_no: 8
+    screen: "r1/beginner/shots/A08b-qc-map.png"
+    trying: "Look at the flagged cells and decide whether to leave them out"
+    did: "Result appeared; the guide immediately popped the step-4 card over the flagged-cells map. Closed it, clicked \"Leave flagged cells out\""
+    hesitation: >-
+      Text was clear: "3,016 of 60,000 cells flagged (5.0%): 336 crowded, 1,180 edge, 341 isolated, 1,159 size. Nothing was deleted".
+      But "the extreme 1% of size (flagged by definition)" -- so some are flagged just because of a rule? The stacked bar is 95% one colour,
+      the small categories are slivers I could not read. The next-step popup covered the map I was told to look at.
+    scores: {knew_what_to_do: 2, knew_why: 2, knew_which_action: 2, understood_result: 1, knew_if_reliable: 1, knew_what_next: 2, time_spent: "2 min"}
+  - walk: A
+    step_no: 9
+    screen: "r1/beginner/shots/A10-common-types.png"
+    trying: "Name the cell types (guided step 4 \"Cell types from gates\")"
+    did: "Clicked \"Start with common cell types\"; a table of 9 rules appeared (T cells=CD3, CD4 T cells inside T cells=CD4, ... Stromal=SMA)"
+    hesitation: >-
+      "using your gates" -- I never made any gates. Nothing tells me whether gates exist for CD3, CD20 etc. or where they came from.
+      Columns "Inside / Positive for / Negative for" were understandable. The top bar now reads "ton... Project Passed quality · 57K ..." (name truncated).
+    scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 1, knew_if_reliable: 0, knew_what_next: 2, time_spent: "2 min"}
+  - walk: A
+    step_no: 10
+    screen: "r1/beginner/shots/A12-raw-error.png"
+    trying: "Run the cell type rules"
+    did: "Pressed Run three times. Nothing happened the first two times; on the third I caught a toast for <2 s"
+    hesitation: >-
+      Toast, verbatim: "Cell types from gates rescales the raw values, and this working file has none (.raw)."
+      I do not know what raw values or ".raw" are, nor how to fix it. Step stays "Not run", nothing in the card explains. Prepare had told me
+      "The analysis reads log; the originals stay in raw" -- so I thought I had raw. This is where I would give up or call a colleague.
+    scores: {knew_what_to_do: 0, knew_why: 0, knew_which_action: 0, understood_result: 0, knew_if_reliable: 0, knew_what_next: 0, time_spent: "5 min"}
+  - walk: A
+    step_no: 11
+    screen: "r1/beginner/shots/A14-celltypes-allcells.png"
+    trying: "Get past the error"
+    did: "Guessed: opened the \"Passed quality\" data dropdown in the top bar, picked \"All cells · 60K cells\", pressed Run -- it ran (~7 s)"
+    hesitation: >-
+      It worked, but only by undoing the quality step's leave-out: step 04 now says "All cells · 60,000 cells" while step 03 Subset still
+      shows "Completed". Nothing warned me the flagged cells are back in. Progress pill went from "7 of 8" to "4 of 8 required steps done".
+      Guide then jumped me to "Step 7", skipping 5 and 6 (now "Open · optional").
+    scores: {knew_what_to_do: 0, knew_why: 0, knew_which_action: 0, understood_result: 1, knew_if_reliable: 0, knew_what_next: 1, time_spent: "3 min"}
+  - walk: A
+    step_no: 12
+    screen: "r1/beginner/shots/A15-celltype-heatmap.png"
+    trying: "Read which cell types I have"
+    did: "Read \"10 cell types across 60,000 cells. The largest holds 20.5% of cells, the smallest 1.2%.\" and the heatmap"
+    hesitation: >-
+      Heatmap colour bar "Mean expression in group" from -2 to 2 -- negative expression? Side panel "Layer: Main matrix (X)",
+      "Display: Marker · Clustered". I could see each type lights up its own marker, which reassured me. "Gates from Plexora" -- whose gates?
+    scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 1, knew_if_reliable: 0, knew_what_next: 2, time_spent: "3 min"}
+  - walk: A
+    step_no: 13
+    screen: "r1/beginner/shots/A16-celltype-tissuemap.png"
+    trying: "See WHERE the cell types are"
+    did: "Picked \"Tissue map\" in the Visualization panel on the right"
+    hesitation: >-
+      Map of coloured dots, 10 colours intermixed like confetti; the legend box sits on top of the upper-right part of the tissue.
+      I can see a purple (epithelial) patch bottom-right and a blue blob bottom-left; otherwise "where" is hard to read.
+      I only found the map because I explored the right-hand panel; the guide never pointed at it.
+    scores: {knew_what_to_do: 1, knew_why: 2, knew_which_action: 1, understood_result: 1, knew_if_reliable: 1, knew_what_next: 1, time_spent: "2 min"}
+  - walk: A
+    step_no: 14
+    screen: "r1/beginner/shots/A19-composition-table.png"
+    trying: '"What the tissue is made of" (guided step 7)'
+    did: "Pressed Run with \"Cell labels: celltypes\" (~7 s); read the stacked bar and \"The numbers\" table"
+    hesitation: >-
+      Table was easy (Epithelial cells 12,320 20.5% ... T cells 711 1.2%). One-bar stacked chart for one image adds nothing.
+      Result sentence only says "10 groups in 1 image, 60,000 cells." -- no plain "most common are…". The step-8 popup again covered
+      the result the moment it appeared. These counts include the 3,016 flagged cells (All cells) and nothing reminds me.
+    scores: {knew_what_to_do: 2, knew_why: 2, knew_which_action: 2, understood_result: 2, knew_if_reliable: 1, knew_what_next: 2, time_spent: "2 min"}
+  - walk: A
+    step_no: 15
+    screen: "r1/beginner/shots/A21-distance-result.png"
+    trying: '"How far apart the types are" (guided step 8)'
+    did: "Kept \"Summary: Median\", Run (~7 s); read the heatmap \"Median distance to the nearest cell of each kind\""
+    hesitation: >-
+      No unit on "distance" (20..80 -- micrometres? pixels?). Subtitle "10 x 10; median per image, then averaged over images" is
+      jargon. No sentence telling me which pairs are close. I read the yellow "T cells" and "Unknown" columns as "everyone keeps away from
+      T cells" -- nothing tells me that rare types are simply far because there are few of them (T cells are 1.2% of cells).
+      The card had promised "for example whether T cells reach the tumor".
+    scores: {knew_what_to_do: 2, knew_why: 2, knew_which_action: 2, understood_result: 0, knew_if_reliable: 0, knew_what_next: 2, time_spent: "3 min"}
+  - walk: A
+    step_no: 16
+    screen: "r1/beginner/shots/A23-interaction-result.png"
+    trying: '"Who is next to whom" (guided step 9)'
+    did: "Kept \"Within a radius\", Radius 30 px, Run (~7 s); read \"Neighbors against chance\""
+    hesitation: >-
+      Unfamiliar verbatim: "spatialCooccurrence", "1000 permutations · Seed 0", "Experimental unit: neighbor pair · 448,686 pairs in 1 image.
+      Pairs are not independent samples, so with this many nearly any difference has a small p; compare images to generalize.",
+      colour bar "co-occurrence" -1..1, axes "Phenotype" / "Neighbour phenotype" (the guide said cell types). No words say red = more
+      often than chance, blue = less. No pair is marked as meaningful. I guessed "B cells sit with B cells, epithelial with epithelial,
+      and Unknown sits with both" but could not tell how strong or trustworthy that is.
+    scores: {knew_what_to_do: 2, knew_why: 2, knew_which_action: 1, understood_result: 1, knew_if_reliable: 0, knew_what_next: 2, time_spent: "4 min"}
+  - walk: A
+    step_no: 17
+    screen: "r1/beginner/shots/A24-neighborhoods.png"
+    trying: '"Recurring neighborhoods" (guided step 10)'
+    did: "Kept defaults (radius 30 px, 6 neighborhoods), Run (~7 s); read the stacked bars, then the Tissue map view"
+    hesitation: >-
+      Names "domain_0 … domain_5" (the page calls them neighborhoods). Four of the six bars (domain_0, 2, 3, 4) look the same to me --
+      are those real or noise? Why 6? The tissue map (A25-nbhd-map.png) finally answered "where": an epithelial zone on the right (domain_1),
+      a B-cell blob bottom-left (domain_5), the rest speckled. No prompt to name the neighborhoods.
+    scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 1, understood_result: 1, knew_if_reliable: 0, knew_what_next: 0, time_spent: "4 min"}
+  - walk: A
+    step_no: 18
+    screen: "r1/beginner/shots/A25-nbhd-map.png"
+    trying: "Find out what I learned / what to do next"
+    did: "Looked for an ending"
+    hesitation: >-
+      The rail collapsed to "Guided analysis ✓ Complete" and was replaced by the full expert tool list ("PCA & neighbours", "Find markers",
+      "Spatially variable markers", "Expression between regions · Requires regions · Add it"). No summary of my findings, no "here is what
+      your tissue shows", no suggestion of what to ask next or how to save/share. I would have asked a colleague what this all means.
+    scores: {knew_what_to_do: 0, knew_why: 0, knew_which_action: 0, understood_result: 1, knew_if_reliable: 0, knew_what_next: 0, time_spent: "2 min"}
+  - walk: B
+    step_no: 1
+    screen: "r1/beginner/shots/B05-project-button.png"
+    trying: "Get back to the notebook landing page to open the \"Tonsil cohort\" dataset"
+    did: >-
+      Loaded /plugins/scimap/notebook again -> it reopened tonsil_LSP1. Clicked the "tonsil_LSP1 Project" chip (nothing happens),
+      File menu (Import Sample…, Samples…, Import Project… -- no "Open dataset"), View menu (only "Scalebar"), the notebook dropdown
+      (only notebooks of tonsil_LSP1), the Plexora logo (home: images only), home > All projects > "Analyze" tab, and
+      All projects > Tonsil cohort > "Analyze" tab -- every route lands back in tonsil_LSP1's notebook.
+    hesitation: >-
+      The landing card with "Open dataset" that I saw at the very start is gone for good once a project has been opened.
+      There is no "Close project" or "Switch" anywhere I could find. I would have given up here. To continue the review I typed
+      /plugins/scimap/notebook?dataset=<id> (copied from the address bar of the Samples page) -- no beginner would do this.
+    scores: {knew_what_to_do: 0, knew_why: 1, knew_which_action: 0, understood_result: 0, knew_if_reliable: 2, knew_what_next: 0, time_spent: "10 min"}
+  - walk: B
+    step_no: 2
+    screen: "r1/beginner/shots/B11-nb-menu.png"
+    trying: "(side observation while looking for a way out)"
+    did: "Opened the notebook menu of tonsil_LSP1"
+    hesitation: >-
+      It lists "Analysis 8 steps" TWICE plus "Immune landscape 6 steps" -- I created one notebook called Analysis (never asked for a name);
+      now I cannot tell which of the two is mine.
+    scores: {knew_what_to_do: 1, knew_why: 1, knew_which_action: 0, understood_result: 0, knew_if_reliable: 0, knew_what_next: 1, time_spent: "1 min"}
+  - walk: B
+    step_no: 3
+    screen: "r1/beginner/shots/B13-new-nb.png"
+    trying: "Start a fresh notebook on the cohort, in Custom mode"
+    did: "The dataset opened in someone's \"Cohort overview\" notebook; notebook menu > New notebook; chose \"Custom analysis\"; pressed Prepare data (~6 s)"
+    hesitation: >-
+      Summary is reassuring: "Sample details 3 columns · patient, condition, timepoint · 3 of 3 images matched". But "Column mapping …
+      Image ID One image" while the dataset has 3 images -- contradictory to me. Again "log1p", "DNA, AF and background left out".
+    scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 1, knew_if_reliable: 1, knew_what_next: 1, time_spent: "2 min"}
+  - walk: B
+    step_no: 4
+    screen: "r1/beginner/shots/B16-search.png"
+    trying: "Find the tool that answers \"is there a difference between my two conditions?\""
+    did: "Typed my question into \"Search tools\""
+    hesitation: >-
+      "difference between conditions" -> "No tool matches “difference between conditions”". "condition" -> no match. "difference" -> no match.
+      Only "compare" finds "Compare groups". The custom start card offers "Check quality / Name cell types / Cluster cells / First analysis
+      of an image" -- nothing about comparing conditions.
+    scores: {knew_what_to_do: 1, knew_why: 2, knew_which_action: 0, understood_result: 1, knew_if_reliable: 2, knew_what_next: 1, time_spent: "3 min"}
+  - walk: B
+    step_no: 5
+    screen: "r1/beginner/shots/B17-compare-groups.png"
+    trying: "Run \"Compare groups\""
+    did: "Clicked it; a toast repeated the rail text"
+    hesitation: >-
+      "Needs 3 samples per group (condition: hyperplasia 1, reactive 2)" -- clear and honest; I understand I do not have enough samples.
+      But nothing tells me what I CAN still do (look at the samples side by side, describe, add samples), so I was left with no next step.
+    scores: {knew_what_to_do: 1, knew_why: 2, knew_which_action: 1, understood_result: 2, knew_if_reliable: 2, knew_what_next: 0, time_spent: "2 min"}
+  - walk: B
+    step_no: 6
+    screen: "r1/beginner/shots/B19-celltypes-cohort.png"
+    trying: "At least see the cell types per sample"
+    did: "Clicked \"Name cell types\" card > \"Start with common cell types\" > Run (~8 s); no raw error this time (no quality subset in this notebook)"
+    hesitation: >-
+      "10 cell types across 135,000 cells … Experimental unit: image · 3 replicates." Fine. Still "using your gates" with gates I never made.
+    scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 2, knew_if_reliable: 0, knew_what_next: 1, time_spent: "2 min"}
+  - walk: B
+    step_no: 7
+    screen: "r1/beginner/shots/B23-by-condition.png"
+    trying: "See the composition split by condition"
+    did: "Added \"Cell composition\" (Run ~7 s) -> bars per image. Found the \"By sample column\" view in the right panel; its \"Group by\" defaulted to \"batch\"; changed to \"condition\""
+    hesitation: >-
+      The step settings only had "Cell labels"; grouping by condition is a hidden display option, and the default "batch" is a word I did not
+      give it. The three bars (hyperplasia | tonsil_LSP3, reactive | tonsil_LSP1, reactive | tonsil_LSP2) look almost the same. The result line
+      still says "Experimental unit: image · 3 replicates." -- it does not say "1 vs 2 per condition, so no test" here. Table caption
+      "pooled over images; cells as the unit, descriptive" is jargon. I would conclude "no visible difference" without knowing if I may say that.
+    scores: {knew_what_to_do: 1, knew_why: 1, knew_which_action: 0, understood_result: 1, knew_if_reliable: 1, knew_what_next: 0, time_spent: "5 min"}
+  - walk: B
+    step_no: 8
+    screen: "r1/beginner/shots/B25-compare-guide.png"
+    trying: "Ask the guide how to compare conditions"
+    did: "Found the guide button (bottom-right, labelled \"Guided analysis\"), picked \"Compare groups of samples\""
+    hesitation: >-
+      It started a tour titled "The composition of each sample" at "2 of 6" with the target "Off screen", then ended at "What next: The spatial
+      steps ask where these kinds sit relative to each other." It never got to comparing groups or told me what to do with 1 vs 2 samples.
+      Useful sentence though: "Differences between images here are descriptions; Compare groups is the step that tests groups of samples."
+    scores: {knew_what_to_do: 1, knew_why: 1, knew_which_action: 1, understood_result: 1, knew_if_reliable: 1, knew_what_next: 0, time_spent: "3 min"}
+  - walk: C
+    step_no: 1
+    screen: "r1/beginner/shots/C03-tools-menu.png"
+    trying: "Open the ovarian tumour (Xenium) in the analysis page"
+    did: >-
+      Home > All projects > Xenium project (opens the image viewer, transcripts layer). Clicked "Tools" (first attempt hit the Video Studio
+      icon and opened "Make a video"); Tools menu has "Analyze ⇧⌘A" -> notebook opened on the Xenium project with a new "Analysis" notebook
+    hesitation: >-
+      This route works and is the only one I found that switches the analysis page to another project; it is not offered on the
+      notebook page itself (see walk B step 1). Prepare summary: "Features 541", "Counts kept as they are", "The analysis reads X".
+    scores: {knew_what_to_do: 1, knew_why: 1, knew_which_action: 1, understood_result: 1, knew_if_reliable: 1, knew_what_next: 2, time_spent: "4 min"}
+  - walk: C
+    step_no: 2
+    screen: "r1/beginner/shots/C06-after-prepare.png"
+    trying: "Prepare (guided, \"Step 1 of 9\")"
+    did: "Guided analysis > Go to the step > Prepare data (~8 s, 247,636 cells · 541 markers)"
+    hesitation: "Genes are called \"markers\" (541 markers) -- fine for me. Progress honest this time (\"1 of 7 required steps done\")."
+    scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 2, knew_if_reliable: 1, knew_what_next: 2, time_spent: "1 min"}
+  - walk: C
+    step_no: 3
+    screen: "r1/beginner/shots/C07-qc-result.png"
+    trying: "Check quality"
+    did: "Defaults, Run (~2 s): \"10,166 of 247,636 cells flagged (4.1%)\"; clicked \"Leave flagged cells out\""
+    hesitation: >-
+      Radius reads "px · 4.1 µm at 0.21 µm/px" (value 19.3) -- I do not know if 4 µm is sensible. "Size and nuclear stain … faintest nuclear stain"
+      -- does that apply to RNA data? 
+    scores: {knew_what_to_do: 2, knew_why: 2, knew_which_action: 2, understood_result: 2, knew_if_reliable: 1, knew_what_next: 2, time_spent: "2 min"}
+  - walk: C
+    step_no: 4
+    screen: "r1/beginner/shots/C08-choose-how.png"
+    trying: "Name the cell types"
+    did: "The guide asked \"How do you want to decide what each cell is?\" -- From marker gates vs By clustering. Chose \"By clustering\""
+    hesitation: >-
+      Good choice dialog with honest trade-offs ("The labels can be explained and reproduced; it takes more of your time" vs "Faster to start;
+      the names are your judgment"). It does not say that gating 541 genes is impractical. (In walk A this choice was already made for me:
+      "Name the cell types · Done · From marker gates".)
+    scores: {knew_what_to_do: 2, knew_why: 2, knew_which_action: 1, understood_result: 2, knew_if_reliable: 1, knew_what_next: 2, time_spent: "1 min"}
+  - walk: C
+    step_no: 5
+    screen: "r1/beginner/shots/C09-clustering-chosen.png"
+    trying: "Continue the guided route"
+    did: "Right after choosing, the rail collapsed to \"Guided analysis ✓ Complete\" and was replaced by the expert tool list; a \"Normalize\" step appeared with no \"Step x of 9\" footer"
+    hesitation: >-
+      I had done 2 of 9 steps and the guide says "Complete". Tool list is full of "Requires normalized counts · Add it". The Normalize card:
+      "Counts per cell 10000 · Each cell's counts are scaled to add up to this before the log." I ran it because it was the open card (~2 s).
+      Its result plot "Distribution of each gene, normalized and logged … drag the line to move the gate" is one giant bar at 0 for "A2M";
+      I could not read it and do not know why a gate is mentioned.
+    scores: {knew_what_to_do: 1, knew_why: 0, knew_which_action: 1, understood_result: 0, knew_if_reliable: 0, knew_what_next: 0, time_spent: "4 min"}
+  - walk: C
+    step_no: 6
+    screen: "r1/beginner/shots/C12-click-name-types.png"
+    trying: "Go on to naming cell types"
+    did: "Clicked \"Name the cell types\" in the (Complete) guide -> toast \"Requires PCA & neighbours\". Found \"PCA & neighbours\" in the tool list and ran it (~20 s)"
+    hesitation: >-
+      The guide never told me to do "PCA & neighbours"; I guessed from the toast. Unfamiliar: "Components · At most one fewer than the markers used",
+      "Variable genes only", "20 principal components of every gene, from the layer log, and a graph of each cell's 15 nearest neighbours",
+      plot caption "PC1: 8.8%, PC2: 2.5%, 11% through PC2". I could not read the plot.
+    scores: {knew_what_to_do: 0, knew_why: 0, knew_which_action: 0, understood_result: 0, knew_if_reliable: 0, knew_what_next: 1, time_spent: "5 min"}
+  - walk: C
+    step_no: 7
+    screen: "r1/beginner/shots/C17-cluster-heatmap.png"
+    trying: "Group the cells (guided \"Step 3 of 9\", later \"Step 3 of 11\")"
+    did: "Start this step > Run with defaults (~10 s): \"21 clusters across 237,470 cells. The largest holds 11.3% of cells, the smallest 0.0%.\""
+    hesitation: >-
+      Settings said "Genes 540 of 541 · DNAAF1 left out"; the result says "541 of 541 markers". The heatmap "21 group(s) x 541 marker(s)" is
+      hairlines I cannot read, and its gene labels include "NegControlProbe_00034", "NegControlProbe_00002", "NegControlCodeword_0513" -- I do not
+      know what those are or whether they belong. A cluster with "0.0%" of cells? Panel shows "Layer: Main matrix (X)".
+      Step count jumped from "of 9" to "of 11".
+    scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 0, knew_if_reliable: 0, knew_what_next: 2, time_spent: "4 min"}
+  - walk: C
+    step_no: 8
+    screen: "r1/beginner/shots/C18-markers.png"
+    trying: '"Find what sets each cluster apart" (step 4 of 11)'
+    did: "Run (~3 s); read \"Top markers of 0\": DCN, LUM, IL7R, SPARC, IGKC"
+    hesitation: >-
+      "By leiden_r1 · t-test", "ranked by score". "Experimental unit: cell · 237,470 replicates." -- every other step said the image is the unit and
+      there is 1 replicate; now each cell is a replicate? Only cluster 0 shown; I had to guess how to see the other 20.
+      A biologist friend would say cluster 0 mixes fibroblast (DCN, LUM), T-cell (IL7R) and plasma-cell (IGKC) genes; the page does not hint at that.
+    scores: {knew_what_to_do: 2, knew_why: 2, knew_which_action: 2, understood_result: 1, knew_if_reliable: 0, knew_what_next: 2, time_spent: "3 min"}
+  - walk: C
+    step_no: 9
+    screen: "r1/beginner/shots/C19-name-clusters.png"
+    trying: '"Name the clusters" (step 5 of 11)'
+    did: "Start this step -- the card shows only \"Groups leiden_r1 -> Output column leiden_r1_named\" and the error; the Groups list offers only leiden_r1"
+    hesitation: >-
+      Verbatim: "The working file has no column 'leiden_r1'." -- but the Clustering step right above says it made leiden_r1. I cannot name my
+      cell types, so every later plot will show numbers 0-20. This is where I would give up or ask a colleague. Pressed "Skip this step".
+    scores: {knew_what_to_do: 0, knew_why: 0, knew_which_action: 0, understood_result: 0, knew_if_reliable: 0, knew_what_next: 0, time_spent: "4 min"}
+  - walk: C
+    step_no: 10
+    screen: "r1/beginner/shots/C21-interaction.png"
+    trying: '"Who is next to whom" (step 10 of 11) -- the second half of my question'
+    did: "Kept defaults (Radius 19.3 px · \"4.1 µm\"), Run (~4 s)"
+    hesitation: >-
+      Result: "Experimental unit: neighbor pair · 3,180,686 pairs in 1 image. Pairs are not independent samples, so with this many nearly any
+      difference has a small p; compare images to generalize." A 21 x 21 matrix of cluster NUMBERS ordered 0, 1, 10, 11, … 19, 2, 20, 3 …, grey
+      "not measured" squares, scale "co-occurrence" -1..1. Without names I cannot say which cell types sit together. Question C unanswered.
+    scores: {knew_what_to_do: 2, knew_why: 2, knew_which_action: 2, understood_result: 0, knew_if_reliable: 0, knew_what_next: 0, time_spent: "4 min"}
+findings:
+  - id: BEGINNER-01
+    persona: beginner
+    area: cell-types-from-gates (after Check quality > Leave flagged cells out)
+    severity: P1
+    title: "Guided route breaks at step 4 -- \"Cell types from gates\" refuses to run on the quality-filtered cells, error only in a 2-second toast"
+    evidence: >-
+      Walk A steps 8-10. shots/A12-raw-error.png. Steps: tonsil_LSP1 > new notebook > Guided > Prepare > Check quality (defaults) >
+      "Leave flagged cells out" > step 4 "Start with common cell types" > Run. Toast: "Cell types from gates rescales the raw values, and this
+      working file has none (.raw)." Step stays "Not run"; first two Run presses showed nothing I could catch. Switching the step's data to
+      "All cells" makes it run (shots/A14-celltypes-allcells.png), so the Subset step's file is what lacks .raw.
+    verified: observed
+    proposal: >-
+      Make the Subset step carry .raw (and every layer) into its working file, or let gates-based typing read raw from the parent file.
+      Until then, show the failure inside the step card (persistent, plain words: "This step needs the original values, which the quality
+      filter dropped. [Use all cells] [Re-run the filter keeping originals]") instead of a toast.
+    cost: M
+    conflicts_with: Memory/disk -- copying .raw into each subset doubles storage for large tables.
+  - id: BEGINNER-02
+    persona: beginner
+    area: name-groups (after Check quality subset, Xenium)
+    severity: P1
+    title: '"Name the clusters" cannot see the clusters it just made -- "The working file has no column ''leiden_r1''"'
+    evidence: >-
+      Walk C steps 7-9. shots/C19-name-clusters.png, shots/C20-groups-options.png. Steps: Xenium > Tools > Analyze > Guided > Prepare >
+      Check quality > Leave flagged cells out > By clustering > Normalize > PCA & neighbours > Clustering (leiden_r1, Completed on
+      "Passed quality · 237,470 cells") > Find markers > Name the clusters. Card shows "The working file has no column 'leiden_r1'." The
+      Groups picker offers only leiden_r1. Every later plot (C21-interaction.png) shows cluster numbers, so question C cannot be answered.
+    verified: observed
+    proposal: >-
+      Name groups must read the same working file (the Subset's) as the step that produced the column -- inherit the data scope of the
+      grouping step automatically. Add an end-to-end guided-route check with the quality filter ON for both imaging and RNA data.
+    cost: M
+    conflicts_with: none
+  - id: BEGINNER-03
+    persona: beginner
+    area: data scope / Subset step
+    severity: P1
+    title: "The only escape from BEGINNER-01 silently puts the 3,016 flagged cells back into every later result"
+    evidence: >-
+      Walk A step 11. shots/A14-celltypes-allcells.png, A19-composition-table.png, A21-distance-result.png. After switching step 04 to
+      "All cells", steps 05-08 all ran on "All cells · 60,000 cells" while step 03 Subset still shows "Completed · spatialOutlier: keep" and the
+      guide's Check quality shows "Done". No message says the leave-out is no longer applied. The chip text is there but a beginner does not
+      read it as "your quality filter is off".
+    verified: observed
+    proposal: >-
+      When a step's data differs from the notebook's latest filter, show a yellow note on the step ("Includes 3,016 cells you chose to leave out
+      in step 02") and in the result sentence. In guided mode, never let a later step default to a wider set than the filter the guide asked for.
+    cost: S
+    conflicts_with: Advanced users who deliberately mix scopes may find the note noisy -- allow dismissing per step.
+  - id: BEGINNER-04
+    persona: beginner
+    area: guided analysis (RNA, "By clustering")
+    severity: P1
+    title: "Guide declares itself \"Complete\" after 2 of 9 steps and abandons the user to the expert tool list"
+    evidence: >-
+      Walk C steps 5-6. shots/C09-clustering-chosen.png, C10-guided-expanded.png, C12-click-name-types.png. Choosing "By clustering" on the
+      Xenium data immediately shows "Guided analysis ✓ Complete"; the rail becomes the full tool list ("PCA & neighbours · Requires normalized
+      counts · Add it", ...). A Normalize step appears without a "Step x of 9" footer. Clicking guide step 3 then gives the toast
+      "Requires PCA & neighbours"; the guide never adds PCA. Total later jumps from "Step 3 of 9" to "Step 3 of 11".
+    verified: observed
+    proposal: >-
+      Make Normalize and PCA & neighbours explicit guided steps for RNA data (each with what/why card), keep the guided rail as long as any
+      required step is not done, and compute "Complete" only from required steps done.
+    cost: M
+    conflicts_with: none
+  - id: BEGINNER-05
+    persona: beginner
+    area: notebook landing / project switching
+    severity: P1
+    title: "Once a project has been opened there is no way, from the analysis page, to open a dataset or another project"
+    evidence: >-
+      Walk B step 1. shots/B05-project-button.png, B01-file-menu.png, B09-cohort-analyze.png. /plugins/scimap/notebook reopens tonsil_LSP1;
+      the "tonsil_LSP1 Project" chip does nothing on click; File menu has no Open dataset; home > All projects > Analyze and
+      home > Tonsil cohort > Analyze both open tonsil_LSP1's notebook. Only typing /plugins/scimap/notebook?dataset=<id> worked. For projects,
+      viewer > Tools > Analyze switches (walk C step 1), but datasets have no viewer route.
+    verified: observed
+    proposal: >-
+      Make the top-bar project chip a switcher listing projects and datasets plus "Open project / Open dataset / Create dataset" (the landing
+      card's buttons). Make the "Analyze" tab inside a dataset page open that dataset, and add "Analyze" to the dataset card's actions.
+    cost: S
+    conflicts_with: none
+  - id: BEGINNER-06
+    persona: beginner
+    area: clustering / PCA (Xenium, spatial transcriptomics)
+    severity: P0
+    title: "Negative-control probes are used as genes in clustering and shown as cluster markers"
+    evidence: >-
+      Walk C step 7. shots/C17-cluster-heatmap.png and page text of step 06: "Leiden · Resolution 1 · 541 of 541 markers"; heatmap gene labels
+      include "NegControlProbe_00034", "NegControlProbe_00002", "NegControlProbe_00013", "NegControlProbe_00022", "NegControlProbe_00017",
+      "NegControlCodeword_0513". PCA reports "20 principal components of every gene". Prepare listed "Features 541" with no exclusion.
+      Impact on cluster identity (e.g. the "smallest 0.0%" cluster) is inferred, inclusion is observed.
+    verified: observed
+    proposal: >-
+      In Prepare for Xenium/CosMx/MERSCOPE runs, move control probes/codewords (NegControl*, BLANK*, Unassigned*, DeprecatedCodeword*) out of
+      the feature matrix into obs QC metrics by default, list them in the summary ("41 control probes kept aside"), and refuse/flag them in
+      PCA, clustering and marker ranking.
+    cost: S
+    conflicts_with: Experts who want control counts -- keep them as QC columns, not genes.
+  - id: BEGINNER-07
+    persona: beginner
+    area: clustering marker selection
+    severity: P2
+    title: "Real gene DNAAF1 is dropped by the DNA-stain filter, and settings and result disagree on the gene count"
+    evidence: >-
+      Walk C step 7, step 06 card text: "Genes 540 of 541 · DNAAF1 left out"; after Run the summary says "541 of 541 markers".
+    verified: observed
+    proposal: >-
+      Apply the DNA/AF/background exclusion only to imaging channels (exact names like DNA1, DAPI, Hoechst, AF*), never to RNA gene symbols;
+      make the result line report the markers actually used.
+    cost: S
+    conflicts_with: none
+  - id: BEGINNER-08
+    persona: beginner
+    area: spatial radius units (Xenium)
+    severity: P1
+    title: "Radius shown as \"4.1 µm\" yet each cell gets ~13 neighbours -- the µm label looks wrong"
+    evidence: >-
+      Walk C steps 3 and 10. Check quality and Cell–cell interaction show "Radius 19.3 px · 4.1 µm at 0.21 µm/px". Interaction result:
+      "3,180,686 pairs in 1 image" for 237,470 cells (≈13.4 neighbours per cell). Cells are ~10 µm across, so 13 neighbours within 4.1 µm is
+      impossible; Xenium centroids are usually already in µm, so the radius is probably 19.3 µm and the conversion text is misleading.
+    verified: inferred
+    proposal: >-
+      Detect when coordinates are already in µm (Xenium cells.parquet) and label the radius in µm only; show "≈ N neighbours per cell" next to
+      the radius so a wrong scale is visible.
+    cost: S
+    conflicts_with: none
+  - id: BEGINNER-09
+    persona: beginner
+    area: spatial-distance result
+    severity: P1
+    title: "Distance heatmap has no unit, no summary, and invites \"everyone avoids T cells\" when rare types are just rare"
+    evidence: >-
+      Walk A step 15. shots/A21-distance-result.png. Colour bar "distance" 20..80 with no unit; subtitle "10 x 10; median per image, then averaged
+      over images"; no result sentence. The "T cells" (711 cells, 1.2%) and "Unknown" columns are uniformly far. The step card promises "for
+      example whether T cells reach the tumor".
+    verified: observed
+    proposal: >-
+      Add the unit (µm) to the scale, a one-line plain reading ("closest pairs: … ; farthest: …"), and a caveat when a target type is <5% of cells
+      ("rare types are far from everything partly because there are few of them; compare with the shuffled-position baseline"). Offer a
+      chance-corrected view by default for guided mode.
+    cost: M
+    conflicts_with: Expert users want the raw medians -- keep them as a second view.
+  - id: BEGINNER-10
+    persona: beginner
+    area: cell-cell-interaction result
+    severity: P2
+    title: '"Neighbors against chance" never says in words what red/blue mean or which pairs matter'
+    evidence: >-
+      Walk A step 16 (shots/A23-interaction-result.png), walk C step 10 (C21-interaction.png). Text: "spatialCooccurrence", "1000 permutations · Seed 0",
+      "Pairs are not independent samples, so with this many nearly any difference has a small p", scale "co-occurrence" -1..1, axes "Phenotype" /
+      "Neighbour phenotype", grey "not measured" squares. No summary sentence.
+    verified: observed
+    proposal: >-
+      Add a legend sentence ("red: found next to each other more often than if cells were placed at random; blue: less often"), a top-3
+      pairs line, rename axes to "Cell type" / "Neighbouring cell type", and explain "not measured". Rephrase the caveat without "p".
+    cost: S
+    conflicts_with: none
+  - id: BEGINNER-11
+    persona: beginner
+    area: guided progress rail
+    severity: P2
+    title: "Progress counter and step states are wrong in walk A"
+    evidence: >-
+      shots/A06-after-prepare.png: "6 of 8 required steps done · 2 optional" right after step 1, and "Name the cell types · Done" before any
+      naming (choice pre-made "From marker gates"; the beginner never got the choice that walk C offered, C08-choose-how.png). Later
+      "7 of 8" dropped to "4 of 8" after step 4 ran (A14). Guide also skipped from step 4 to step 7.
+    verified: observed
+    proposal: Count only steps whose results exist in this notebook; show the "Choose how" decision as an open step even if gates exist.
+    cost: S
+    conflicts_with: none
+  - id: BEGINNER-12
+    persona: beginner
+    area: guided step cards
+    severity: P2
+    title: "The next step's popup covers the result the moment it appears"
+    evidence: >-
+      shots/A08b-qc-map.png (step 4 card over the flagged-cells map the step-2 card said to look at), A18-composition-result.png, and after
+      steps 8 and 9. Each needed a close click before reading.
+    verified: observed
+    proposal: Show the next-step card as an inline banner under the result (or after the user scrolls past it), not a modal over the plot.
+    cost: S
+    conflicts_with: none
+  - id: BEGINNER-13
+    persona: beginner
+    area: guided analysis end
+    severity: P2
+    title: "No ending -- after step 10 the guide collapses to \"Complete\" with no summary of findings or next questions"
+    evidence: Walk A step 18, shots/A25-nbhd-map.png. Rail becomes the expert tool list; nothing summarises what was found or how to save/share.
+    verified: observed
+    proposal: >-
+      Final card: 4-6 plain sentences built from the run results (most common types, main regions, strongest neighbour pairs, each tagged
+      "computed" vs "for you to check"), the replicate caveat, and buttons "Make a figure", "Export report", "Compare with other samples".
+    cost: M
+    conflicts_with: Risk of over-claiming -- sentences must be generated from computed values only.
+  - id: BEGINNER-14
+    persona: beginner
+    area: compare groups (custom mode, dataset)
+    severity: P2
+    title: "Comparing conditions is honestly blocked, but the page gives no next step and hides the descriptive view"
+    evidence: >-
+      Walk B steps 4-7. shots/B16-search.png ("No tool matches “difference between conditions”"; "condition" and "difference" also no match),
+      B17-compare-groups.png ("Needs 3 samples per group (condition: hyperplasia 1, reactive 2)"), B23-by-condition.png (grouping by condition
+      is only a display option of Cell composition, "By sample column", defaulting to "Group by batch"). Result line says "Experimental unit:
+      image · 3 replicates." without n per condition.
+    verified: observed
+    proposal: >-
+      When Compare groups is blocked, offer "See each sample side by side, grouped by condition (description only)" which adds Cell composition
+      with Group by = condition preselected; say "1 vs 2 samples: differences can be described, not tested". Index tool search by
+      description words (condition, difference, between groups). Default "Group by" to the first sample column, not "batch".
+    cost: S
+    conflicts_with: none
+  - id: BEGINNER-15
+    persona: beginner
+    area: guide picker > "Compare groups of samples"
+    severity: P2
+    title: "The \"Compare groups of samples\" guide plays a composition tour starting at \"2 of 6\" with an off-screen target"
+    evidence: >-
+      Walk B step 8. shots/B25-compare-guide.png. Tour title "The composition of each sample", "2 of 6", target "Off screen"; ends at "What next:
+      The spatial steps ask where these kinds sit relative to each other." Never reaches comparing groups or the sample-count limit.
+    verified: observed
+    proposal: Start that guide at its own first step; when the comparison is blocked, its first card should explain why and offer the descriptive route.
+    cost: S
+    conflicts_with: none
+  - id: BEGINNER-16
+    persona: beginner
+    area: project open / notebook entry
+    severity: P2
+    title: "Opening a project drops a beginner into an existing expert notebook with no visible \"start guided analysis\""
+    evidence: >-
+      Walk A step 2. shots/A02-open-project.png: "Immune landscape" with "leiden_r0p6", "Leiden · Resolution 0.6 · 13 of 14 markers · Seed 0",
+      half-done step 05. The only way out is the notebook dropdown (opens on second click, A03b-notebook-menu.png) > New notebook.
+    verified: observed
+    proposal: >-
+      On project open, if the user did not create the open notebook, show a small banner "Start your own analysis: [Guided] [Custom]"; make the
+      notebook dropdown open on the first click.
+    cost: S
+    conflicts_with: Returning users who want to continue -- banner dismissible.
+  - id: BEGINNER-17
+    persona: beginner
+    area: notebook menu
+    severity: P3
+    title: "New notebooks are named \"Analysis\" without asking; two identical \"Analysis 8 steps\" entries appear"
+    evidence: 'shots/B11-nb-menu.png (Notebooks for tonsil_LSP1: "Analysis 8 steps", "Analysis 8 steps", "Immune landscape 6 steps").'
+    verified: observed
+    proposal: Ask for (or derive) a name from the question on creation; de-duplicate or number same-name notebooks; show created date.
+    cost: S
+    conflicts_with: none
+  - id: BEGINNER-18
+    persona: beginner
+    area: prepare data summary
+    severity: P2
+    title: "Prepare summary speaks code (\"AnnData\", \"log1p\", \"reads log; originals stay in raw\", \"Image ID One image\" for 3 images)"
+    evidence: >-
+      shots/A05-guided-chosen.png, B13-new-nb.png (dataset with 3 images still shows "Image ID One image"); Xenium: "Counts kept as they are",
+      "The analysis reads X".
+    verified: observed
+    proposal: >-
+      Plain labels with the term in a tooltip: "Values are log-scaled (log1p)", "Nuclear stain and background channels are not used as markers",
+      "Your original values are kept". Show "3 images (from the dataset)" instead of "One image".
+    cost: S
+    conflicts_with: Experts lose nothing if the technical term stays in the tooltip.
+  - id: BEGINNER-19
+    persona: beginner
+    area: neighborhood detection result
+    severity: P2
+    title: "Neighborhoods come out as \"domain_0…domain_5\", four look identical, no help naming them or choosing how many"
+    evidence: Walk A step 17. shots/A24-neighborhoods.png, A25-nbhd-map.png.
+    verified: observed
+    proposal: >-
+      Auto-describe each neighborhood by its top 2-3 types ("B-cell rich", "epithelial zone"), offer a Name step, and flag neighborhoods whose
+      composition is nearly the same as another ("domain_0 and domain_3 are almost the same mix -- try fewer").
+    cost: M
+    conflicts_with: Auto-names can bias interpretation -- label them as suggestions.
+  - id: BEGINNER-20
+    persona: beginner
+    area: find markers result
+    severity: P2
+    title: "Markers step says \"Experimental unit: cell · 237,470 replicates\", contradicting the image-as-unit message everywhere else"
+    evidence: Walk C step 8, shots/C18-markers.png.
+    verified: observed
+    proposal: 'Say "Describes clusters within 1 image; cells are not independent replicates, so scores rank genes, they do not test them."'
+    cost: S
+    conflicts_with: none
+  - id: BEGINNER-21
+    persona: beginner
+    area: plots
+    severity: P2
+    title: "Several default plots are unreadable for a beginner"
+    evidence: >-
+      C17-cluster-heatmap.png (21 x 541 genes, hairlines); C12-click-name-types.png (Normalize result: one bar at 0 for "A2M", caption "drag the
+      line to move the gate"); A08b-qc-map.png (one stacked bar, 95% one colour, small categories invisible); PCA plot "PC1: 8.8%, PC2: 2.5%,
+      11% through PC2" (step C6); A16/A25 tissue-map legends sit on top of the tissue.
+    verified: observed
+    proposal: >-
+      Heatmap: default to top 5 marker genes per cluster. Normalize: show before/after total counts per cell instead of a gate histogram.
+      QC: horizontal bar of flagged categories only. PCA: hide behind "details" in guided mode. Tissue map: put legend outside the plot area.
+    cost: M
+    conflicts_with: Experts may want full matrices -- keep as a view option.
+  - id: BEGINNER-22
+    persona: beginner
+    area: cell types from gates
+    severity: P2
+    title: '"Using your gates" / "Gates from Plexora" -- the beginner never made gates and cannot see which exist or how good they are'
+    evidence: Walk A step 9 and walk B step 6 (A10-common-types.png, B19-celltypes-cohort.png). No per-marker gate status in the rule table.
+    verified: observed
+    proposal: Show, per marker in the rule table, whether a gate exists, its threshold and who set it, with a "check this gate" link to the viewer.
+    cost: S
+    conflicts_with: none
+  - id: BEGINNER-23
+    persona: beginner
+    area: notebook header / prepare card
+    severity: P3
+    title: "Long internal file paths are shown prominently"
+    evidence: A02-open-project.png ("results in /private/tmp/claude-503/…/demo/tables", File path shown twice in Prepare data).
+    verified: observed
+    proposal: Show the file name only; full path on hover / in Data settings.
+    cost: S
+    conflicts_with: none
+summary:
+  walks_completed: {A: "yes, with workaround that dropped the quality filter", B: "reached only via typed URL; no comparison possible (1 vs 2); descriptive view found", C: "stopped at naming clusters; interaction shows cluster numbers only"}
+  would_have_given_up: ["A step 10 (.raw toast)", "B step 1 (no way to open the dataset)", "C step 9 (no column leiden_r1)", "C step 6 (guide said Complete, toast said Requires PCA)"]
+  plots_not_readable: ["A08b QC stacked bar", "A21 distance heatmap (no unit)", "A23/C21 co-occurrence matrix", "C11/C12 normalize histogram", "C14 PCA", "C17 541-gene heatmap"]
+  run_times: "every step 2-20 s on this machine (Xenium PCA longest, ~20 s)"
+  score_means_0_to_2:
+    A: {knew_what_to_do: 1.39, knew_why: 1.22, knew_which_action: 1.22, understood_result: 1.0, knew_if_reliable: 0.67, knew_what_next: 1.33}
+    B: {knew_what_to_do: 1.12, knew_why: 1.25, knew_which_action: 0.75, understood_result: 1.0, knew_if_reliable: 1.12, knew_what_next: 0.5}
+    C: {knew_what_to_do: 1.4, knew_why: 1.1, knew_which_action: 1.3, understood_result: 0.8, knew_if_reliable: 0.4, knew_what_next: 1.3}
+  lowest_dimension: "knew_if_reliable -- no result told the beginner whether it could be trusted in plain words"

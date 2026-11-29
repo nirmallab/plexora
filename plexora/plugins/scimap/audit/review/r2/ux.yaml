@@ -1,0 +1,506 @@
+# Round 2 -- UX designer (author of r1/ux.yaml).
+# Lens: clutter, modals, inconsistency; every proposal checked against PR-1..PR-7 (principles.yaml).
+# Code read for this round: server/tools.py:105-112,132-137,160-180,285-292; server/views.py:593-608;
+# static/scimapCells.js:385-390,520-550; static/scimapViews.js:85-101,183-190; static/scimapWorkspace.js:1428-1440,1885-1917;
+# static/scimapError.js:100-125; static/scimapWorkflow.js:114-126,136-147,448-452.
+
+rebuttals:
+  - id: POWER-USER-13
+    verdict: wrong
+    argument: >
+      The finding says More settings lists Seed above Permutations. It does not: in the interaction tool Seed has no
+      group, so it renders on the form face next to Radius, and only Permutations folds under More settings. The
+      "second numeric box" a script typed into was the face's Seed, and both boxes carry a label. The real defect is
+      the reverse of the one reported. A beginner sees Seed, a reproducibility detail, on the face while the
+      setting that controls the null is hidden. The same holds for Clustering, where Seed is on the face and "Fit on"
+      is advanced. Fix: put Seed in More settings for every tool, which fits UX-20 (fewer internals on the face). Leave
+      Permutations where it is.
+    evidence: >
+      server/tools.py:176-178: _f("permutations", ..., group="advanced", ...) then _f("seed", "Seed", "seed", 0) with
+      no group. static/scimapCells.js:525-526: common = fields without group; advanced = group == "advanced".
+      tools.py:107 Clustering seed is also ungrouped.
+    proposed_severity: P3
+
+  - id: BEGINNER-16
+    verdict: overstated
+    argument: >
+      The "expert notebook" the beginner landed in was "Immune landscape", a demo notebook the review harness seeded
+      (POWER-USER-16 shows these demo notebooks point at another session's scratch folder). A real user who reopens a
+      project returns to their own last notebook, which is the right behaviour. The proposed banner, "if the user
+      did not create the open notebook, show Start your own analysis", would add a permanent strip to every shared
+      or agent-made notebook, so it adds clutter to fix an artefact. UX-22 already fixes the real need: put
+      Guided/Custom on the landing card before a notebook exists, and make the notebook menu open on the first click.
+    evidence: >
+      BEGINNER-16 ev "shots/A02-open-project.png: Immune landscape ... leiden_r0p6"; POWER-USER-16 ev "Notebook
+      nb_a425b9cf3e7d 'Immune landscape' shows 'results in /private/tmp/.../c6181176-.../scratchpad/demo/tables'".
+    proposed_severity: P3
+
+  - id: BIOLOGIST-12
+    verdict: wrong_fix
+    argument: >
+      The need is right, but the fix doubles the furniture on every step: a drawer on each view plus an editable
+      three-line Notes card on each step. With the headline, the unit line, chips, views and the history foot, a
+      ten-step notebook would gain ten more cards that are mostly empty. OWNER-03 already names a "How to read this"
+      element that shares the illustration vocabulary and folds to one line. Use that for reading. Hypotheses belong
+      at one place, the end-of-analysis summary (BEGINNER-13): observed lines are computed from runs and tagged
+      "computed"; "could mean" and "check next" lines are the user's own or labelled suggestions. Per-step notes can
+      stay as an optional "Add note" action in the step menu, off by default.
+    evidence: >
+      BIOLOGIST-12 proposal "A 'How to read this' drawer on each view ... and a per-step 'Notes' card with three
+      labelled lines"; its own conflicts_with "Minimal-wording preference"; OWNER-03 proposal point 3 "the same
+      vocabulary as 'How to read this'" and point 4 "folds to a one-line header".
+    proposed_severity: P1
+
+  - id: INTERPRETATION-07
+    verdict: wrong_fix
+    argument: >
+      The diagnosis is right (the size channel is constant on imaging). The fix, "default the second panel to
+      Violin", keeps two panels, which OWNER-05 removes (one plot per step, a card replaces it in place). Under
+      OWNER-REQ-05 the dot plot is then neither a default nor a card on imaging. The fix should be: the expression
+      family opens on the heatmap alone (one primary view), and violin is a card. Otherwise the same step opens
+      differently on imaging and ST for no visible reason, two panels on one and one on the other.
+    evidence: >
+      server/views.py:597 DEFAULTS "expression": ("heatmap", "dotplot"); OWNER-05 proposal "One plot per step by
+      default ... 'Add a view beside' stays an explicit action"; OWNER-REQ-05 "Otherwise it is neither the default nor
+      a card".
+    proposed_severity: P1
+
+  - id: BEGINNER-19
+    verdict: wrong_fix
+    argument: >
+      Auto-naming neighborhoods "B-cell rich" or "epithelial zone" from their top 2-3 types is interpretation shown
+      as a label. BIOLOGIST-13 shows that 4 of 6 LSP1 domains carry the global mix, so a top-types name would give
+      several domains the same name, or name the image's majority type rather than what sets the domain apart. A
+      label that looks like a finding breaks "never silently mislead". Fix: describe each domain by what is enriched
+      over the image ("CD8 T x2.1, B x0.6"), shown as data rather than as a name, merge or flag near-duplicates
+      (BIOLOGIST-13), and let the user name them in Name groups, which already exists.
+    evidence: >
+      BEGINNER-19 proposal "Auto-describe each neighborhood by its top 2-3 types ('B-cell rich', 'epithelial zone')";
+      BIOLOGIST-13 ev "LSP1: 4 of 6 domains have the global mix"; Xenium domain_0 vs domain_1 "differ by a few points
+      per cluster".
+    proposed_severity: P2
+
+  - id: COMPUTATIONAL-13
+    verdict: wrong_fix
+    argument: >
+      Split it. The default UMAP seed is right but duplicates POWER-USER-03. Running 3-5 extra seeds after every
+      Clustering and Neighborhoods run makes each run 3-5x longer on the single FIFO runner, where every draw already
+      queues behind analysis (ARCHITECTURE-11: 19 s view switch during a UMAP). It also puts a second quality
+      statistic in the headline beside QA-DATA-01's separation check. Keep one cheap default check (QA-DATA-01, on the
+      fit sample, one line). Seed stability is an on-demand "Check stability" action whose answer appears where
+      History compare already shows ARI between versions. A "k" curve for neighborhoods belongs in the k field's help,
+      not in every result.
+    evidence: >
+      COMPUTATIONAL-13 proposal "After Cluster/Neighborhoods, run 3-5 extra seeds"; ARCHITECTURE-11 ev "runner is
+      one FIFO thread by design (runner.py:1-20) ... 19.1 s during a UMAP"; POWER-USER-06 ev "History compare shows
+      settings diff + ARI 0.87".
+    proposed_severity: P2
+
+  - id: BIOLOGIST-11
+    verdict: wrong_severity
+    argument: >
+      Boundary or infiltration analysis is a missing capability. Nothing on screen misleads because it is absent.
+      Ranked P1, it competes with defects that show wrong results as correct (control probes, units, staleness). Each
+      such tool also lengthens a tool list that beginners already find hard to scan (BEGINNER-14: search fails on
+      their own words). Group it under one "Where kinds sit" family with Distance when it is built.
+    evidence: >
+      BIOLOGIST-11 ev "No tool measures distance of cells to a region edge"; BIOLOGIST-22 already asks that the gaps
+      card list it honestly as missing.
+    proposed_severity: P2
+
+  - id: PRINCIPLES-26
+    verdict: overstated
+    argument: >
+      One image for the whole notebook is a deliberate simplification, documented in code. The user changed the
+      image, so PR-2 holds, and comparing steps on the same image is the common case. Per-panel images plus a "Use
+      this image everywhere" action plus "following" badges on every follower would put three controls where there
+      is one now. The gap is that the picker does not say its scope. Label it "Image (all plots)". For datasets,
+      PR-3 is the better fix: show the images as small multiples when there are few (about 6 or fewer), so no picker
+      is needed.
+    evidence: >
+      static/scimapViews.js:91-93 "every tissue plot shows the same image, and changing it in one changes it in all";
+      :187-189 setOpt routes image to ScimapImagePick.set.
+    proposed_severity: P3
+
+  - id: PRINCIPLES-17
+    verdict: wrong_fix
+    argument: >
+      The palette defect is real. The alternative fix, "a darker background for maps", would make tissue maps the
+      only dark surface on a light page and in the light-theme export and Figure Builder, which breaks PR-1 and PR-4.
+      Fix it in one place: a categorical palette whose every entry passes 3:1 on the plot surface. Past about 12
+      categories, the legend's existing solo/highlight (OWNER-REQ-04 interactive legend) greys the rest.
+    evidence: >
+      PRINCIPLES-17 proposal "past ~12 categories, highlight-one-and-grey-the-rest or a darker background for maps";
+      OWNER-REQ-04 mapping "interactive legend: drag to toggle, all/none, Alt to solo".
+    proposed_severity: P2
+
+  - id: BEGINNER-17
+    verdict: wrong_fix
+    argument: >
+      "Ask for a name on creation" adds a question at the exact moment UX-22 and PRINCIPLES-23 are removing two
+      stacked modals. A notebook name is something only the user knows, but it is not needed to start. Derive it
+      (route plus project plus date: "Guided · tonsil_LSP1 · 29 Nov"), number duplicates, and keep the inline title
+      rename that already exists (step menu Rename focuses titleInput).
+    evidence: >
+      BEGINNER-17 proposal "Ask for (or derive) a name from the question on creation"; static/scimapWorkspace.js:1996
+      Rename -> this.titleInput.focus().
+    proposed_severity: P3
+
+  - id: BEGINNER-12
+    verdict: duplicate_of:OWNER-02
+    argument: >
+      This is the same defect as UX-04 and OWNER-02: the next step's intro opens over the result just produced.
+      OWNER-02 and OWNER-03 hold the binding fix (an announced Next block, an inline intro card). The banner
+      BEGINNER-12 proposes is a subset of that.
+    evidence: "BEGINNER-12 ev shots/A08b-qc-map.png; OWNER-02 ev 'Independently observed by the UX reviewer as UX-04'."
+    proposed_severity: P1
+
+  - id: BEGINNER-08
+    verdict: duplicate_of:COMPUTATIONAL-05
+    argument: >
+      Same root cause: Xenium coordinates are micrometres and get converted again as pixels. The ~13 neighbours per
+      cell is a symptom of that. Its proposal, a "≈ N neighbours per cell" readout beside the radius, is worth keeping
+      as part of the canonical fix, because it lets a user catch any future unit error themselves.
+    evidence: "BEGINNER-08 ev 'Radius 19.3 px · 4.1 µm at 0.21 µm/px' and 3,180,686 pairs / 237,470 cells; COMPUTATIONAL-05 ev 'coordinate_unit px, microns_per_unit 0.2125'."
+    proposed_severity: P0
+
+top_ten:
+  - rank: 1
+    id: ARCHITECTURE-02
+    why: The worst kind of silent mislead. A second notebook's Prepare wipes the first's results while every card still says Completed (also QA-DATA-06, QA-STATE-02).
+  - rank: 2
+    id: INTERPRETATION-01
+    why: Control probes are the "Top markers" of 17 of 21 Xenium clusters, so the first thing an ST user reads is noise (found by 4 reviewers).
+  - rank: 3
+    id: COMPUTATIONAL-01
+    why: The interaction matrix's colour encodes abundance under a title that says "against chance". The primary visual lies even where the numbers underneath are right (PR-5).
+  - rank: 4
+    id: PRINCIPLES-02
+    why: A finished step's input changes on its own, and QA-DATA-11 shows it silently running on another column. This breaks PR-2 at its core, and the user cannot see it happen.
+  - rank: 5
+    id: COMPUTATIONAL-04
+    why: Rewriting layers or graphs never outdates readers, and outdated marks do not propagate (QA-STATE-01, QA-STATE-15). The page's "Completed" pill cannot be trusted.
+  - rank: 6
+    id: COMPUTATIONAL-05
+    why: Xenium distances labelled px and converted twice. Every spatial chip, radius and colour bar on ST is off by 4.7x.
+  - rank: 7
+    id: PRINCIPLES-01
+    why: A second Distance step overwrites the first, and the first's plot then mixes cell types with neighborhoods while still "done" (INTERPRETATION-23).
+  - rank: 8
+    id: COMPUTATIONAL-03
+    why: The Clustering chip claims a gene subset that is never used. The card states a setting that did not run (PR-1).
+  - rank: 9
+    id: OWNER-02
+    why: Owner-reported and observed twice. A modal covers the result the moment it appears, which breaks PR-7 on the guided route meant for beginners.
+  - rank: 10
+    id: BIOLOGIST-03
+    why: '"0 of N cell types differ" with 3 vs 3 samples, a design that cannot reach p < 0.05: absence of evidence shown as sameness, in the headline a beginner reads first.'
+
+conflicts:
+  - ids: [OWNER-05, INTERPRETATION-07, INTERPRETATION-21, PRINCIPLES-13, BIOLOGIST-21, COMPUTATIONAL-14]
+    tension: >
+      OWNER-05 makes one plot per step the default. Several fixes assume or add a second panel beside the first:
+      violin as the "second panel", heatmap and dot plot side by side kept consistent, "one dot per image beside" the
+      region heatmap, and raw distance "as a secondary view".
+    recommended_resolution: >
+      One primary view per family, and the others as cards that replace it in place. The shared marker and layer
+      resolver (INTERPRETATION-21, PRINCIPLES-13) is still needed for when a user adds a view beside, and for
+      export. The per-image dots of BIOLOGIST-21 go inside the primary figure (a strip under the heatmap), not in a
+      second panel.
+    needs_owner: false
+  - ids: [INTERPRETATION-16, PRINCIPLES-05, OWNER-01, OWNER-REQ-04]
+    tension: >
+      INTERPRETATION-16 exports every cell, rasterised, while the page draws a 40,000-cell sample, so export and page
+      would differ (against PR-1 and OWNER-01). PRINCIPLES-05 adds a "Draw all" control, while OWNER-REQ-04 moves
+      tissue maps to the WebGL scatter, which draws every cell anyway.
+    recommended_resolution: >
+      Build to OWNER-REQ-04: the page draws all cells and the export draws all cells rasterised, so they match. Drop
+      the "Draw all" control. Until then, both page and export carry the same "40,000 of N cells shown" note.
+    needs_owner: false
+  - ids: [UX-07, OWNER-05]
+    tension: >
+      UX-07 starts the right sidebar closed and opens it only on Customize. OWNER-05 makes the sidebar's view cards
+      the way to switch a step's plot, so a closed sidebar hides that choice.
+    recommended_resolution: >
+      Put the view switch on the plot frame, a compact view menu in the plot header (PR-3: a control that changes
+      what a plot shows sits on the plot). The sidebar then holds Customize and the full card gallery, opens on
+      demand, and keeps OWNER-05's replace-in-place behaviour. It also fixes UX-17, the 1440 px footer collapse.
+    needs_owner: true
+  - ids: [BIOLOGIST-12, BEGINNER-13, BEGINNER-09, BEGINNER-10, UX-16, UX-05, OWNER-03]
+    tension: >
+      Many fixes add reading text to each result: a lead sentence, a legend sentence, a caveat, a drawer, a notes
+      card, a final summary. The owner prefers minimal wording, and UX-05 wants a single guidance system.
+    recommended_resolution: >
+      One computed lead sentence per result, labelled computed, with a caveat only when it applies (rare type,
+      design cannot reach p). "How to read this" folds to one line, in OWNER-03's pattern. Hypotheses go only in the
+      end-of-analysis summary, not on each step. In Guided mode, no coach.
+    needs_owner: false
+  - ids: [OWNER-REQ-04, PRINCIPLES-22, BEGINNER-21, UX-07]
+    tension: >
+      Every scatter gains the full UMAP toolset (tool rail, colour picker, legend, point size, annotate). On a
+      notebook of ten steps that is ten tool rails and floating legends, against the readability and clutter
+      concerns of BEGINNER-21, PRINCIPLES-22 and UX-07.
+    recommended_resolution: >
+      Keep the owner requirement with one component everywhere. Show the tool rail collapsed to a single "Select"
+      affordance until the plot is hovered or focused, and give the legend a reserved column rather than a floating
+      card (PRINCIPLES-22). Same layout in every family (PR-4).
+    needs_owner: false
+  - ids: [COMPUTATIONAL-13, QA-DATA-01, ARCHITECTURE-11]
+    tension: >
+      Post-clustering checks on every run (extra seeds, a separation check) lengthen runs on the single FIFO runner
+      that every draw already waits behind, and each adds a statistic to the headline.
+    recommended_resolution: >
+      Correctness first: the QA-DATA-01 separation check runs by default on the fit sample, inside the same job, and
+      reports one line. Seed stability is on demand. Read-only draws move to a second worker (ARCHITECTURE-11).
+    needs_owner: false
+  - ids: [COMPUTATIONAL-09, PRINCIPLES-24]
+    tension: >
+      COMPUTATIONAL-09 defaults the replicate to the patient column automatically. PRINCIPLES-24 and PR-6 say never
+      default or silently guess the unit of replication or the comparison column, and to ask instead.
+    recommended_resolution: >
+      Pre-fill but do not decide. When a sample column nests images, show it as the proposed "Count each" answer with
+      its reason ("3 patients, each with 2 images") and require one explicit confirmation, a typed decision, before
+      the first Compare run. Never pre-select the comparison column.
+    needs_owner: false
+  - ids: [COMPUTATIONAL-11, COMPUTATIONAL-12, PRINCIPLES-25, PRINCIPLES-02]
+    tension: >
+      Changing defaults (scaled matrix for imaging clustering, a data-derived radius) would silently change the
+      results of existing steps on their next rerun or after "Reset settings". PRINCIPLES-25 already shows a reset
+      changing a result.
+    recommended_resolution: >
+      New defaults apply to new steps only. A step stores its resolved parameters at add or first run
+      (PRINCIPLES-02), and the card face shows them. "Reset settings" says what will change before it applies.
+    needs_owner: false
+  - ids: [QA-STATE-15, COMPUTATIONAL-04, QA-STATE-10]
+    tension: >
+      Correct staleness (transitive, covering every slot) means many more "Needs rerun" pills, and QA-STATE-10's
+      false outdates multiply the noise. A beginner then sees half the notebook outdated with no clear action.
+    recommended_resolution: >
+      Correctness wins, so propagate. Fix false outdates first (QA-STATE-10). Show the root once: a downstream step
+      reads "Depends on Cell types, which needs rerun", with one action, "Rerun 4 steps in order", rather than one
+      pill per step.
+    needs_owner: false
+  - ids: [BIOLOGIST-06, UX-13, UX-29, BEGINNER-14]
+    tension: >
+      Renaming "Cell-cell interaction" to "Neighbor enrichment" is scientifically right. But beginners search by
+      their own words ("interaction"), and the name now appears in the tool list, the guide yaml, the plot title
+      ("Neighbors against chance") and history.
+    recommended_resolution: >
+      Rename everywhere at once from one string table, and keep "interaction", "co-occurrence" and "proximity" as
+      search aliases. The intro says that proximity is not interaction.
+    needs_owner: true
+  - ids: [OWNER-REQ-05, INTERPRETATION-07]
+    tension: >
+      The owner drops dot plots on imaging. INTERPRETATION-07 would offer one on a gated layer, where size means
+      the share above the gate.
+    recommended_resolution: >
+      Follow OWNER-REQ-05. Its mapping already leaves the gated variant for the owner to confirm. Until confirmed, no
+      dot plot on imaging.
+    needs_owner: true
+  - ids: [ARCHITECTURE-02, QA-DATA-24]
+    tension: >
+      One working file per notebook copies large files (a Xenium .h5ad per notebook) and conflicts with the in-place
+      mode for the user's own .h5ad.
+    recommended_resolution: >
+      Correctness over build cost: each notebook gets its own file, copy-on-first-write. In-place happens only as an
+      explicit choice on the Prepare card, and it locks the file to one notebook with a visible note.
+    needs_owner: false
+  - ids: [PRINCIPLES-26, PR-3]
+    tension: >
+      A per-panel image picker (PRINCIPLES-26) adds a control to every tissue plot. PR-3 asks that the whole answer
+      be visible by default, without a hidden selector.
+    recommended_resolution: >
+      Datasets with about 6 images or fewer show small multiples of every image. Beyond that, one shared picker
+      labelled "Image (all plots)". No per-panel pickers or follower badges.
+    needs_owner: false
+  - ids: [UX-20, POWER-USER-15]
+    tension: >
+      UX-20 moves Result name off the form face. POWER-USER-15 wants names that carry their settings, or names the
+      user chooses.
+    recommended_resolution: >
+      Auto-name with the distinguishing setting (leiden_r1_k30). The name field moves to More settings, and the
+      column picker shows each column's step and settings beside its name.
+    needs_owner: false
+  - ids: [PRINCIPLES-16, UX-03, OWNER-05]
+    tension: >
+      With one image, PRINCIPLES-16 drops per-image views and changes defaults, so the same step opens on a different
+      view in a one-image notebook than in a dataset (PR-4 consistency).
+    recommended_resolution: >
+      Same family and same card list. Only the primary view's encoding adapts (a sorted bar instead of a stacked
+      bar), and a short note says why. Consistency of place and controls matters more than an identical chart.
+    needs_owner: false
+
+duplicates:
+  - ids: [INTERPRETATION-01, BIOLOGIST-01, BEGINNER-06, UX-09]
+    canonical_title: Xenium negative-control probes are analysed as genes (cluster on them, top markers, SVG)
+  - ids: [COMPUTATIONAL-05, BIOLOGIST-02, INTERPRETATION-10, BEGINNER-08]
+    canonical_title: Xenium coordinates are micrometres but recorded as px and converted again
+  - ids: [ARCHITECTURE-02, QA-DATA-06, QA-STATE-02]
+    canonical_title: Notebooks on one project share one working file; Prepare in one wipes the others' results
+  - ids: [ARCHITECTURE-01, COMPUTATIONAL-04]
+    canonical_title: Layer, graph and embedding rewrites never outdate their readers
+  - ids: [ARCHITECTURE-03, QA-STATE-04]
+    canonical_title: Version reuse trusts the record without checking the file
+  - ids: [ARCHITECTURE-10, QA-STATE-03]
+    canonical_title: An interrupted run leaves a "Running" version and changed columns with no notice
+  - ids: [ARCHITECTURE-12, QA-STATE-09]
+    canonical_title: .scimap import drops results and keeps links to the original notebook's data
+  - ids: [POWER-USER-01, QA-STATE-08]
+    canonical_title: Exported script calls PCA & neighbours with the wrong arguments and crashes
+  - ids: [ARCHITECTURE-13, POWER-USER-04, POWER-USER-11]
+    canonical_title: Exported script omits manual labels and sample metadata
+  - ids: [ARCHITECTURE-09, QA-STATE-07]
+    canonical_title: Sample metadata edits never reach the analysed data or outdate its readers
+  - ids: [ARCHITECTURE-14, QA-STATE-13]
+    canonical_title: One global viewer overlay; selections stored as row positions
+  - ids: [ARCHITECTURE-16, QA-STATE-06]
+    canonical_title: Page never sends a revision; tabs overwrite and miss each other's edits
+  - ids: [ARCHITECTURE-15, QA-DATA-14]
+    canonical_title: Removed or re-pointed data objects leave their steps "done"
+  - ids: [PRINCIPLES-01, INTERPRETATION-23]
+    canonical_title: A second Spatial distance step overwrites the first; the first's plots mix both
+  - ids: [PRINCIPLES-02, BIOLOGIST-18, QA-DATA-11]
+    canonical_title: A step's input column drifts to the latest column or silently substitutes a missing one
+  - ids: [OWNER-02, UX-04, BEGINNER-12]
+    canonical_title: Guided auto-advance covers the finished result with the next step's intro
+  - ids: [UX-01, UX-02, BEGINNER-11]
+    canonical_title: Guided progress counts blocked and choose-stages as done
+  - ids: [BEGINNER-04, QA-DATA-08]
+    canonical_title: Guide declares itself Complete with required steps not done
+  - ids: [UX-22, PRINCIPLES-23]
+    canonical_title: Mode chooser modal opens over Prepare or over finished results, then a second modal
+  - ids: [BIOLOGIST-03, COMPUTATIONAL-08, INTERPRETATION-12]
+    canonical_title: Compare groups reports "0 of N differ" from a design that cannot reach p < 0.05
+  - ids: [BIOLOGIST-05, INTERPRETATION-13, BEGINNER-20]
+    canonical_title: Unit line calls cells of one image "replicates"
+  - ids: [COMPUTATIONAL-01, COMPUTATIONAL-02, BIOLOGIST-07]
+    canonical_title: Interaction matrix shows abundance-weighted score and every pair is "significant"
+  - ids: [BEGINNER-10, UX-16]
+    canonical_title: Interaction result has no reading sentence or direction key
+  - ids: [BIOLOGIST-04, COMPUTATIONAL-10, INTERPRETATION-11]
+    canonical_title: SVG headline counts p < 0.05 at cell level as "patterned"
+  - ids: [BIOLOGIST-15, COMPUTATIONAL-06, INTERPRETATION-22]
+    canonical_title: ST quality ignores transcript counts and control fraction
+  - ids: [BIOLOGIST-16, PRINCIPLES-27]
+    canonical_title: Tiny or single-gene clusters presented without warning ("smallest 0.0%")
+  - ids: [INTERPRETATION-09, COMPUTATIONAL-15]
+    canonical_title: Raw ST counts are treated as log values in every expression view
+  - ids: [INTERPRETATION-08, PRINCIPLES-06, BIOLOGIST-19]
+    canonical_title: Heatmap z-scores labelled "Mean expression"
+  - ids: [INTERPRETATION-02, PRINCIPLES-20]
+    canonical_title: Top markers include noise and negatively enriched markers
+  - ids: [INTERPRETATION-06, PRINCIPLES-12, UX-27]
+    canonical_title: Lexicographic cluster order (0,1,10,...) and inconsistent order across plots
+  - ids: [INTERPRETATION-24, PRINCIPLES-28]
+    canonical_title: Dot plot marker labels collide
+  - ids: [INTERPRETATION-15, PRINCIPLES-15]
+    canonical_title: Histograms say "drag the line to move the gate" with no gate
+  - ids: [INTERPRETATION-16, PRINCIPLES-05]
+    canonical_title: Tissue maps and PCA drawn from a 40,000-cell sample without saying so
+  - ids: [INTERPRETATION-17, PRINCIPLES-09]
+    canonical_title: Views open on the alphabetically first genes
+  - ids: [INTERPRETATION-18, PRINCIPLES-08]
+    canonical_title: Grouped composition uses a QC flag column as the sample column
+  - ids: [INTERPRETATION-21, PRINCIPLES-13]
+    canonical_title: Two panels of one step read different markers and layers
+  - ids: [INTERPRETATION-05, OWNER-01]
+    canonical_title: Exported figures differ from the page (tiny dots, all genes)
+  - ids: [INTERPRETATION-07, OWNER-REQ-05]
+    canonical_title: Dot plots on imaging carry no size information
+  - ids: [UX-27, BEGINNER-21, OWNER-06]
+    canonical_title: 541-gene ST heatmap is unreadable by default
+  - ids: [POWER-USER-03, COMPUTATIONAL-13]
+    canonical_title: UMAP has no default seed
+  - ids: [PRINCIPLES-21, BEGINNER-01]
+    canonical_title: Errors and refusals shown only in a 4-second toast
+  - ids: [UX-06, QA-DATA-22, QA-STATE-17]
+    canonical_title: Raw library exceptions reach the user under a wrong title
+  - ids: [POWER-USER-07, QA-DATA-13, BEGINNER-14, UX-30]
+    canonical_title: Compare groups blocked or failing with jargon and no descriptive route
+  - ids: [UX-21, BEGINNER-23]
+    canonical_title: Full results path shown under the notebook title
+  - ids: [UX-13, UX-15, PRINCIPLES-14]
+    canonical_title: Plot axes and subtitles show internal names (Categories, Phenotype, imageid)
+  - ids: [UX-09, BEGINNER-07]
+    canonical_title: Real gene DNAAF1 dropped by the DNA-stain filter
+  - ids: [BEGINNER-09, COMPUTATIONAL-14]
+    canonical_title: Distance matrix has no null; rarity reads as avoidance
+  - ids: [BIOLOGIST-13, BEGINNER-19]
+    canonical_title: Neighborhoods shown as raw shares; near-identical domains look distinct
+  - ids: [BEGINNER-22, OWNER-REQ-02]
+    canonical_title: Gates used for cell types are invisible before running
+
+missed:
+  - id: UX-R2-01
+    persona: ux
+    area: every dialog (scimapWorkspace.dialog)
+    severity: P2
+    title: Dialogs do not trap focus, never return focus to what opened them, and have no accessible name
+    evidence: >
+      static/scimapWorkspace.js:1885-1917: the box gets role dialog and aria-modal but no aria-labelledby. Only the
+      first button or input is focused (:1914-1915). Nothing handles Tab, so focus walks out to the page behind the
+      scrim. close() removes the scrim and never refocuses the opener (:1894-1900). The firm chooser
+      (dismissable:false, scimapWorkflow.js:126) also ignores Escape (:1907), and it opens over finished results
+      (PRINCIPLES-23). A keyboard or screen-reader user who opens any error, intro or chooser loses their place.
+      PR-7's suspect "focus is lost after a dialog closes" is confirmed by code.
+    verified: observed (code)
+    proposal: >
+      In dialog(): remember document.activeElement on open and refocus it on close; trap Tab inside the box; set
+      aria-labelledby to the dialog head. One fix in one function covers every dialog (and the inline intro card of
+      OWNER-03 removes the largest user of it).
+    cost: S
+    conflicts_with: none
+  - id: UX-R2-02
+    persona: ux
+    area: refusals and errors (ScimapWorkspace.refusal, ScimapWorkflow.open/refused, ScimapError)
+    severity: P2
+    title: The same kind of refusal appears as a 4-second toast, a page-dimming alert modal or an inline box, depending on code path
+    evidence: >
+      static/scimapWorkspace.js:1428-1440: a refusal whose action is "known" opens ScimapError.dialog, a modal
+      alertdialog (scimapError.js:109-116); otherwise it is a toast. In Guided mode, clicking a locked step gives a
+      toast "Step N opens after step M" (scimapWorkflow.js:140-143), a blocked one another toast (:145-146), but a
+      refused add opens the alert modal (:448-451). Step failures render inline (UX-06). PRINCIPLES-21 covers only
+      the toast branch, and its fix ("errors attach to the step") would leave the modal branch in place. That breaks
+      PR-4 (same thing, same presentation) and PR-7 (a modal over the result).
+    verified: observed (code)
+    proposal: >
+      One surface: an inline notice anchored to the step, or to the tool-list row that was clicked, with role alert,
+      staying until dismissed or resolved. Modals only for destructive confirmations. Route ScimapError.dialog's
+      callers through ScimapError.node placed inline.
+    cost: M
+    conflicts_with: none
+  - id: UX-R2-03
+    persona: ux
+    area: step settings form (segmented fields)
+    severity: P2
+    title: Help text on segmented fields is never shown, including the Find markers caveat that the test describes and does not test
+    evidence: >
+      static/scimapCells.js:533 and :544 render f.help only when f.kind !== "segmented"; the segmented control itself
+      (scimapCells.js:385-390) has no description or title. Three authored helps are therefore invisible:
+      tools.py:108-110 Clustering "Fit on" ("A sample of 200,000 cells ... then every cell is assigned", which would
+      answer POWER-USER-09), tools.py:134-136 Find markers "Test" ("with cells as the unit it describes the groups, it
+      does not test them", the very caution BEGINNER-20 and BIOLOGIST-05 ask for), tools.py:287-290 Check quality
+      "Strictness".
+    verified: observed (code)
+    proposal: >
+      Render help under segmented controls like every other field (one condition removed), linked by
+      aria-describedby. Keep it to one line. When a choice changes the meaning of the result (Test), show the help
+      on the card face, not only in More settings.
+    cost: S
+    conflicts_with: none
+  - id: UX-R2-04
+    persona: beginner / ux
+    area: guided analysis (refused add)
+    severity: P2
+    title: When the guide refuses a step, the alert's only offered action is "Switch to Custom analysis", which pushes a beginner out of the guide
+    evidence: >
+      static/scimapWorkflow.js:448-451: refused() opens ScimapError.dialog with action defaulting to {label: "Switch
+      to Custom analysis", kind: "workflow", target: "custom"}. The way forward inside the guide (go to the step that
+      unlocks it) is not offered, although open() knows it (pointerStage, scimapWorkflow.js:141-142). The person the
+      guide exists for is invited to leave it at the first obstacle.
+    verified: observed (code)
+    proposal: >
+      The primary action names the unlocking step ("Go to step 4: Cell types"). "Switch to Custom" becomes a quiet
+      secondary link. Show it inline on the step row (UX-R2-02), not as a modal.
+    cost: S
+    conflicts_with: none

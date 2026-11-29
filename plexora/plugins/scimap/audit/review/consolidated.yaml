@@ -1,0 +1,2510 @@
+# Round 3 consolidation (lead, 2026-11-29). Inputs: r1/*.yaml (11 files, 222 findings), r2/*.yaml (9 cross-examiners).
+# Method: duplicate groups accepted when >= 2 cross-examiners named the same pair (r2/_dups.json); a member refuted as
+# "wrong" by >= 2 is dropped from its group; severity changes only when >= 2 cross-examiners proposed the same new
+# severity for the most severe member. Full merged list: _merged_findings.yaml (188 items incl. 38 round-2 "missed").
+# Resolution order: scientific correctness > never mislead silently > beginner clarity > advanced efficiency > build cost.
+
+summary:
+  findings: 188
+  by_severity:
+    P0: 13
+    P1: 72
+    P2: 74
+    P3: 29
+  severity_changes:
+  - BIOLOGIST-03 P0->P1 (computational, power-user)
+  - QA-DATA-01 P0->P1 (6 of 9)
+  - BIOLOGIST-11 P1->P2 (5 of 9)
+  consensus_top:
+  - rank: 1
+    id: ARCHITECTURE-02
+    v: 9
+    title: Notebooks on one project share one working file; one notebook's Prepare wipes another's results while they still say done
+  - rank: 2
+    id: BEGINNER-06
+    v: 9
+    title: Xenium negative-control probes are analysed as genes (top markers, clustering, "patterned")
+  - rank: 3
+    id: COMPUTATIONAL-01
+    v: 12
+    title: Interaction matrix colours by abundance; label-shuffle null makes nearly every pair significant; 24-cell kinds drawn at full strength
+  - rank: 4
+    id: PRINCIPLES-02
+    v: 11
+    title: A step's input drifts to the newest column (Neighbourhoods reads its own output; Name groups reapplies names to another clustering)
+  - rank: 5
+    id: ARCHITECTURE-01
+    v: 7
+    title: Layer/graph reruns (Normalize, PCA) never outdate their readers; a Clustering rerun reuses the old-graph result
+  - rank: 6
+    id: ARCHITECTURE-03
+    v: 6
+    title: Reuse trusts the document, not the file; "run again" loops without recomputing; figure cache serves pre-change plots
+  - rank: 7
+    id: COMPUTATIONAL-03
+    v: 8
+    title: Clustering on chosen markers clusters the whole PCA graph while the chip claims the subset
+  - rank: 8
+    id: INTERPRETATION-23
+    v: 7
+    title: A second Distance/Interaction step overwrites the first one's stored result; plots mix the two
+  - rank: 9
+    id: BIOLOGIST-02
+    v: 6
+    title: Xenium micrometres labelled as pixels; radius field converts 4.7x wrong
+  - rank: 10
+    id: BIOLOGIST-03
+    v: 6
+    title: Compare says "0 of N differ" when the design cannot reach p < 0.05
+root_causes:
+- id: RC-1
+  cause: Lineage sees only obs column names
+  ids:
+  - ARCHITECTURE-01
+  - ARCHITECTURE-05
+  - COMPUTATIONAL-04
+  - COMPUTATIONAL-03
+  - PRINCIPLES-01
+  - INTERPRETATION-23
+  - QA-STATE-10
+  - QA-DATA-07
+  - ARCHITECTURE-17
+  - POWER-USER-08
+  - ARCHITECTURE-R2-01
+  - ARCHITECTURE-R2-05
+  fix: Per-run read/write token sets {slot}:{name}@{data_id} over obs, layers, obsm, obsp, uns, gates, regions, samples; reads computed from the
+    resolved call (tools.effective); result names unique across slots and data objects. = plan 4.4
+- id: RC-2
+  cause: Staleness stored by events instead of derived from what each run read
+  ids:
+  - QA-STATE-01
+  - QA-STATE-15
+  - QA-DATA-23
+  - ARCHITECTURE-04
+  - ARCHITECTURE-08
+  - ARCHITECTURE-09
+  - QA-STATE-07
+  - ARCHITECTURE-15
+  - QA-DATA-14
+  - QA-STATE-16
+  - ARCHITECTURE-R2-02
+  fix: valid/outdated/invalid derived in view() from tokens, transitively, for every cell state (queued/failed included). = plan 4.4
+- id: RC-3
+  cause: The document is trusted over the file
+  ids:
+  - ARCHITECTURE-03
+  - QA-STATE-04
+  - ARCHITECTURE-07
+  - QA-STATE-03
+  - ARCHITECTURE-10
+  - PRINCIPLES-04
+  - ARCHITECTURE-R2-03
+  - ARCHITECTURE-R2-04
+  fix: 'Stamp {output: run_id} in the same flush as the data; one transactional flush per step; every reader (reuse, views, export, restore) verifies
+    the stamp; startup reconcile. NEW in plan (4.4b)'
+- id: RC-4
+  cause: One shared working file per project and one global overlay
+  ids:
+  - ARCHITECTURE-02
+  - QA-DATA-06
+  - QA-STATE-02
+  - ARCHITECTURE-14
+  - QA-STATE-13
+  - QA-DATA-24
+  fix: Per-notebook working file (copy-on-first-write); in-place = exclusive owner. Owner decision D1. NEW in plan
+- id: RC-5
+  cause: Inputs and defaults resolved from mutable state at run time
+  ids:
+  - PRINCIPLES-02
+  - QA-DATA-11
+  - BIOLOGIST-18
+  - PRINCIPLES-24
+  - PRINCIPLES-25
+  - PRINCIPLES-08
+  - INTERPRETATION-18
+  - COMPUTATIONAL-13
+  - POWER-USER-03
+  fix: Defaults defined once, resolved at first run and pinned (marked default); a vanished pinned input makes the step invalid; scientific choices
+    (group column, replicate) pre-filled but confirmed once
+- id: RC-6
+  cause: Data-changing actions outside the run model
+  ids:
+  - ARCHITECTURE-13
+  - POWER-USER-04
+  - POWER-USER-11
+  - ARCHITECTURE-08
+  - PRINCIPLES-19
+  - QA-STATE-07
+  fix: Every write is a run (pseudo-steps Label cells, Sample details), so versions, lineage, history and export cover it
+- id: RC-7
+  cause: Export is a second hand-written path
+  ids:
+  - QA-STATE-08
+  - POWER-USER-01
+  - POWER-USER-10
+  - POWER-USER-02
+  - ARCHITECTURE-12
+  - QA-STATE-09
+  - OWNER-01
+  - INTERPRETATION-05
+  fix: Script = stored effective call list per run (with dtype cast); figure export = the same resolved spec the page draws (size, items, order,
+    point size); round-trip test per tool
+- id: RC-8
+  cause: Modality facts guessed by heuristics
+  ids:
+  - COMPUTATIONAL-05
+  - BIOLOGIST-02
+  - INTERPRETATION-10
+  - BEGINNER-08
+  - INTERPRETATION-09
+  - COMPUTATIONAL-15
+  - BIOLOGIST-01
+  - BEGINNER-06
+  - INTERPRETATION-01
+  - UX-09
+  - QA-DATA-10
+  - QA-DATA-16
+  - PRINCIPLES-07
+  - QA-DATA-04
+  - UX-12
+  - QA-R2-01
+  fix: 'Prepare writes one data contract from the reader''s record, cross-checked (NN spacing vs cell area; integer check): coordinate unit+scale,
+    matrix kind, feature roles (controls, nuclear), image/sample columns. One nuclear-stain rule. Controls move out of X (kept for QC and as the
+    SVG null)'
+- id: RC-9
+  cause: Headlines written around p-values with cells as the unit
+  ids:
+  - BIOLOGIST-03
+  - BIOLOGIST-04
+  - BIOLOGIST-05
+  - COMPUTATIONAL-01
+  - COMPUTATIONAL-02
+  - COMPUTATIONAL-08
+  - COMPUTATIONAL-10
+  - INTERPRETATION-11
+  - INTERPRETATION-12
+  - INTERPRETATION-13
+  - QA-DATA-20
+  - BEGINNER-20
+  fix: 'One results contract per tool: effect measure, unit and n, smallest attainable p; one headline generator ranks by effect and uses p only
+    as a gate. Thresholds come from the data (control-probe null, permutation expectation), never fixed cut-offs'
+- id: RC-10
+  cause: One in-process runner with request threads blocking on it
+  ids:
+  - ARCHITECTURE-06
+  - ARCHITECTURE-11
+  - QA-DATA-09
+  - QA-STATE-05
+  - ARCHITECTURE-R2-03
+  fix: 'Keep one serial runner (defender, qa: numba is not re-entrant); make enqueue atomic; serve cached figures from immutable per-run artefacts
+    without the runner; write to a temp copy and swap at the end. Killable subprocess deferred'
+- id: RC-11
+  cause: Views without applicability rules or one shared resolver
+  ids:
+  - INTERPRETATION-07
+  - OWNER-REQ-05
+  - PRINCIPLES-16
+  - PRINCIPLES-13
+  - INTERPRETATION-21
+  - INTERPRETATION-06
+  - PRINCIPLES-12
+  - PRINCIPLES-11
+  - PRINCIPLES-09
+  - OWNER-04
+  - OWNER-05
+  - OWNER-06
+  fix: Declarative view predicates over the data contract (n images, modality, size-channel variance); one resolver for markers/layer/order/colours
+    shared by every panel and export. = plan 4.6
+- id: RC-12
+  cause: Guided progress is a separate state machine
+  ids:
+  - UX-01
+  - UX-02
+  - BEGINNER-04
+  - BEGINNER-11
+  - QA-DATA-08
+  - BEGINNER-13
+  - OWNER-REQ-01
+  - OWNER-02
+  - UX-R2-04
+  fix: Guides are routes (with choose-nodes for the Cell types routes) over the same step graph; progress derives from step states; a refused
+    step offers its unlocking step. = plan 4.3
+owner_decisions:
+- id: D1
+  question: Working files - one per notebook, or keep one per project?
+  ids:
+  - ARCHITECTURE-02
+  - QA-DATA-06
+  - QA-STATE-02
+  - QA-DATA-24
+  raised_by:
+  - architecture
+  - computational
+  - defender
+  - power-user
+  - qa
+  recommendation: Per-notebook copy by default (copy-on-first-write from the prepared file); in-place mode only by explicit choice, locked to
+    one notebook and named on the Prepare card; disk use shown in Data settings.
+  cost: More disk on Xenium-scale data (one 250k x 541 file with layers per notebook).
+  answer: 'Owner 2026-11-29: when a notebook is created on data that already has a working file, a radio asks ''Make a copy of the data'' or ''Use
+    the same data''. When a step would write a column that already exists, a radio (default checked: Overwrite) offers ''Overwrite'' or ''Keep
+    both - save as <name>_<date>_<time>'' (short form).'
+  design_note: 'Shared files stay possible, so RC-2/RC-3 (derived staleness + output stamps) must hold across notebooks: an overwrite in one notebook
+    outdates the readers in every notebook on that file.'
+- id: D2
+  question: Where does a step's plot switch live?
+  ids:
+  - UX-07
+  - OWNER-05
+  - OWNER-04
+  - OWNER-REQ-04
+  - round-6 plot-bar rule
+  raised_by:
+  - architecture
+  - beginner
+  - defender
+  - power-user
+  - qa
+  - ux
+  recommendation: A compact view menu in the plot header ("Heatmap ▾"), which revisits the round-6 rule that kept controls off the plot bar; the
+    right sidebar closed by default and opened for Customize, its cards mirroring the menu.
+  answer: 'Owner 2026-11-29: sidebar only (its view cards replace the plot in the step, never stack), and the right sidebar stays open by default.
+    UX-07''s closed-by-default is rejected; round-6 plot-bar rule stands.'
+- id: D3
+  question: Imaging dot plot - hide always, or offer a gated variant?
+  ids:
+  - OWNER-REQ-05
+  - INTERPRETATION-07
+  - BIOLOGIST-09
+  - PRINCIPLES-20
+  raised_by:
+  - all nine
+  recommendation: Hide the intensity dot plot on imaging. When every plotted marker has a gate, offer "% of cells above the gate" (size) x mean
+    of the gated layer (colour), shown only if sizes actually vary - this is the positivity-by-group analysis biologists ask for.
+  answer: 'Owner 2026-11-29: gated variant as recommended.'
+- id: D4
+  question: Many features (ST) - show all, or top N per group?
+  ids:
+  - BEGINNER-21
+  - UX-27
+  - INTERPRETATION-05
+  - OWNER-06
+  - PR-3
+  raised_by:
+  - architecture
+  recommendation: Above ~40 features default to the top 5 per group from Find markers, stated on the plot ("5 per cluster of 541 genes · Show
+    all"); never truncate silently; no gaps (OWNER-06).
+  answer: 'Owner 2026-11-29: OK (top N per group, stated on the plot), plus a control in the right sidebar to increase N.'
+- id: D5
+  question: UMAP tools on every scatter - always visible, or collapsed?
+  ids:
+  - OWNER-REQ-04
+  - UX-05
+  - UX-07
+  - POWER-USER-04
+  - ARCHITECTURE-13
+  raised_by:
+  - beginner
+  - interpretation
+  - ux
+  recommendation: Zoom/pan always; lasso and annotate behind one "Select cells" button; colour-by as one chip on the plot; same component on every
+    scatter. A hand-drawn label becomes a recorded "Label cells" step, and tests on it carry "groups drawn by hand on this data - describes, does
+    not test".
+  answer: 'Owner 2026-11-29: collapsed + recorded as recommended.'
+- id: D6
+  question: Cell-type routes on data that cannot gate in the viewer
+  ids:
+  - OWNER-REQ-01
+  - BEGINNER-22
+  - QA-DATA-21
+  - BEGINNER-04
+  raised_by:
+  - beginner
+  - power-user
+  recommendation: The word "preferred" appears only when an image exists; on table-only projects the gating routes show locked with the reason
+    and Clustering is offered.
+  answer: 'Owner 2026-11-29: YES. In general, with no image: clicking a ''view image'' button asks for the path (or browse) to the image and an
+    optional segmentation mask.'
+- id: D7
+  question: Imaging clustering matrix
+  ids:
+  - COMPUTATIONAL-11
+  - OWNER-REQ-02
+  - POWER-USER-02
+  raised_by:
+  - biologist
+  - power-user
+  - qa
+  recommendation: With gates, cluster on the gated 0.5-rescaled layer (one matrix for identity, shared with automatic cell types); without gates,
+    z-score with background-only markers flagged. New default for new steps only; the card names the matrix.
+  answer: 'Owner 2026-11-29: cluster on log expression data. If no log layer exists and the raw layer or X is confirmed to hold raw data, add
+    a log layer first, then cluster on it. (Replaces the gated-layer / z-score recommendation.)'
+- id: D8
+  question: Rename "Cell-cell interaction"?
+  ids:
+  - BIOLOGIST-06
+  - BEGINNER-14
+  - UX-13
+  - UX-14
+  raised_by:
+  - qa
+  - ux
+  recommendation: Rename to "Neighbour enrichment" everywhere from one string table; keep "interaction", "together", "close to" as search aliases;
+    intro says proximity is not signalling.
+  answer: 'Owner 2026-11-29: keep the name ''Cell-cell interaction'' (how most people know it). The intro still says proximity is not proof of
+    signalling.'
+- id: D9
+  question: Compare groups at small n - warn only, or add a test that can reach significance?
+  ids:
+  - BIOLOGIST-03
+  - COMPUTATIONAL-08
+  - INTERPRETATION-12
+  - QA-R2-03
+  - INTERPRETATION-R2 bootstrap CI
+  raised_by:
+  - computational
+  recommendation: Now - effect-first headline that never reads "not significant" as "the same", the smallest attainable p computed by SCIMAP Pro
+    (exact method forced, so ties cannot fake p < 0.1), no bootstrap CI at n = 3. Then - a SCIMAP Pro transformed-share parametric option chosen
+    by n (within the approved SCIMAP Pro branch).
+  answer: 'Owner 2026-11-29: agree with the recommendation.'
+- id: D10
+  question: UMAP seed
+  ids:
+  - COMPUTATIONAL-13
+  - ARCHITECTURE-13
+  - POWER-USER-03
+  raised_by:
+  - plan
+  recommendation: Seed 0 by default for new steps (NEW_STEP_PARAMS), recorded with the run; Seed moves into More settings for every tool (UX r2).
+  answer: 'Owner 2026-11-29: UMAP stays seedless by default (much faster; UMAP is the slowest step), with a subtle warning: add a seed for a reproducible
+    layout. The export records that no seed was set.'
+resolved_conflicts:
+- ids:
+  - COMPUTATIONAL-01
+  - BIOLOGIST-07
+  resolution: log-ratio colour only with the observed count shown and a count floor derived from the expected count; diagonal (self-pairs) marked
+    apart; no fixed 50-cell cut
+- ids:
+  - INTERPRETATION-11
+  - BIOLOGIST-13
+  - BEGINNER-09
+  - BIOLOGIST-15
+  - QA-DATA-12
+  resolution: No fixed thresholds in headlines or refusals; data-derived nulls (control probes for SVG, permutation expectation for distance)
+    and counts shown beside every rate
+- ids:
+  - QA-DATA-01
+  resolution: P1. Stability check (seed or split-half agreement) instead of a silhouette floor; no extra runs by default - offered as a check
+- ids:
+  - PRINCIPLES-04
+  - ARCHITECTURE-03
+  resolution: Do not key the figure cache on file mtime; key on the run's output stamp (RC-3)
+- ids:
+  - POWER-USER-02
+  resolution: Export casts to the stored dtype; stability measured, not hidden
+- ids:
+  - ARCHITECTURE-11
+  resolution: Keep one runner; serve cached draws without it (RC-10)
+- ids:
+  - BEGINNER-19
+  - BIOLOGIST-12
+  - UX-16
+  - BEGINNER-10
+  - QA-DATA-05
+  - PRINCIPLES-27
+  resolution: 'Reading-help fixes reworded: neighbourhood names by enrichment not raw share; one generated interpretation line, not a Notes card;
+    legend says ''labels shuffled, positions kept''; ''leave these cells out'' only; small clusters ''small - check before merging'''
+- ids:
+  - OWNER-02
+  - OWNER-03
+  - earlier owner request
+  resolution: 'Newer owner items win: stay on the result, announced Next block, intro grows inline from the click'
+- ids:
+  - OWNER-01
+  - INTERPRETATION-16
+  resolution: Page and export both draw every cell once OWNER-REQ-04's WebGL scatter replaces the 40k plotly cap; until then the plot states the
+    sample
+- ids:
+  - PRINCIPLES-26
+  resolution: Keep the notebook-wide image (defender); label the picker 'Image · all maps'
+- ids:
+  - BEGINNER-07
+  - UX-09 DNAAF1 part
+  resolution: 'Refuted as an analysis defect: the server keeps RNA genes; fix the form summary only'
+keep:
+- Single serial runner; draws at the front of the queue
+- NEW_STEP_PARAMS - new defaults only for new steps
+- Compare's replicate counting and honest refusal under 3 per group
+- The experimental-unit line on every result (reword for the cell case)
+- Resolution-bearing label names that coexist (leiden_r1, leiden_r0p2)
+- Conservative outdating on any gate change until per-marker digests exist
+- The "What this notebook does not do yet" module
+- Agent and legacy notebooks start Custom with no chooser
+findings:
+- id: ARCHITECTURE-01
+  merged:
+  - ARCHITECTURE-01
+  - ARCHITECTURE-05
+  - COMPUTATIONAL-04
+  severity: P0
+  title: Rebuilding the neighbour graph (PCA & neighbours) never outdates Clustering/UMAP, and a rerun of Clustering silently "reuses" a result
+    computed on the old graph
+  area: staleness / reuse (non-obs dependencies)
+  evidence: 'Code: tools.effective gives pca label=None and inputs={} (tools.py:1030,1042); cluster/umap read the graph (useGraph=True) but record
+    no input (tools.py:861-879, inputs only {"source"} at 851). _reads() only sees obs column names in effective.inputs plus display.color (notebooks.py:701-706);
+    _columns_made(pca run) is empty (notebooks.py:690-698) so dependents() and _finish() mark nothing (notebook'
+  fix: 'Give every run a read set of typed tokens, not just obs labels: obs:<col>, layers:<name>, obsm:<key>, obsp:<key>, uns:<key>. Tools declare
+    reads/gives (tools.TOOLS[...]["reads"/"gives"], or derive from Scimap Pro''s registry lineage `_lineage.declaredOutputs` + kwargs layer/useGraph).
+    At run start record for each read token the run_id of its current producer (a "producers" map per data object kept '
+  fix_disputed:
+  - 'architecture: Right finding, but the fix overstates what the registry gives. SCIMAP Pro''s registry declares typed OUTPUTS per function (obs:{label},
+    obsp:{label}, layer:normalized, uns:{label}_pairs, shared "~" slots), so the write set can come from it. It does NOT declare kwargs-dependent
+    READS: tl.cluster''s rec'
+- id: ARCHITECTURE-02
+  merged:
+  - ARCHITECTURE-02
+  - QA-DATA-06
+  - QA-STATE-02
+  severity: P0
+  title: Two notebooks on one project share one working .h5ad; the second notebook's Prepare wipes the first notebook's results while the first
+    still shows them as done
+  area: shared working file across notebooks
+  evidence: 'Code: working.target() names the file <results_dir>/<context name>.h5ad (working.py:211-230); create() picks the same default results_dir
+    and adopts an existing file ("reused": True, notebooks.py:54-64); working.prepare() replaces it with os.replace (working.py:444-493). No notebook
+    is told: _notify only pings viewers (notebooks.py:1478-1490); staleness is per document. Observed (expB.json): noteb'
+  fix: 'One owner per working file. Either (a) give each notebook its own file (<results_dir>/<notebook slug>/<context>.h5ad; the in-place AnnData
+    mode can stay shared only read-only) or (b) keep sharing but register owners: a file-level manifest (uns/plexora/owners or a sidecar <file>.owners.json)
+    that lists notebook ids and a file generation counter bumped on every Prepare/os.replace; view() compares th'
+- id: ARCHITECTURE-03
+  merged:
+  - ARCHITECTURE-03
+  - PRINCIPLES-04
+  - QA-STATE-04
+  severity: P0
+  title: _reuse answers "the working file already holds it" without looking; summaries are cached by run_id forever -> loop of "Run the step again"
+    that never recomputes
+  area: reuse / caches trust the document, not the file
+  evidence: 'Code: _reuse(): if the matching kept version is the current run and the cell is not stale, source=match and nothing is checked or
+    restored (notebooks.py:1982-1984). summary() returns store.get_result(run_id) whenever cached (notebooks.py:1527-1530); figures are cached
+    by run+view key (notebooks.py:1571-1580). Nothing invalidates either when the file changes underneath. Observed (expB.json + follow'
+  fix: 'Verify before trusting: in _reuse, when source==current, check that every spec in versions.specs_of(run) is present in the file and that
+    its ledger entry (uns/scimappro/results[label]) matches the run''s (versions.save already reads it), else fall through to restore-or-compute.
+    Key result/figure caches on (run_id, file generation) and drop them when the file''s generation changes (ARCHITECTURE-02). '
+  fix_disputed:
+  - 'architecture: The cache is the one part that was right. A run''s result is immutable; caching its figure by run id is the correct semantics.
+    In the observed case the cached 9x9 matrix was the true picture of step 1''s run, and the 9x6 drawn "fresh" from the file was step 2''s table
+    shown under step 1''s name (PRINCIP'
+- id: ARCHITECTURE-04
+  severity: P0
+  title: Make current restores an old version computed on an older upstream result and shows it as done (stale cleared), although its own inputs_at
+    says otherwise
+  area: versions / make current
+  evidence: 'Code: make_current() sets c["run"]=run, c["stale"]=None and only outdates readers of this step (notebooks.py:2157-2172); it never
+    compares the restored run''s inputs_at/identity with the current producers (recorded at notebooks.py:1021, 1938-1948). Observed (expC.json):
+    Clustering v6 (seed 0) -> Markers v1; Clustering rerun seed 7 = v7 -> Markers outdated ("Clustering was rerun at 05:28"), rerun ->'
+  fix: 'After a restore (and after a reuse from an older version) re-derive the state from the read tokens: for each token in the restored run''s
+    reads, compare its recorded producer run_id with the current producer''s result_of; any mismatch -> state outdated with reason "made on Clustering
+    v6; Clustering is now v7". The same check, run in view(), replaces most hand-set `stale` writes (see proposal_for_dep'
+- id: BEGINNER-06
+  merged:
+  - BEGINNER-06
+  - BEGINNER-07
+  - BIOLOGIST-01
+  - INTERPRETATION-01
+  - UX-09
+  refuted_members:
+  - BEGINNER-07
+  severity: P0
+  title: Negative-control probes are used as genes in clustering and shown as cluster markers
+  area: clustering / PCA (Xenium, spatial transcriptomics)
+  evidence: 'Walk C step 7. shots/C17-cluster-heatmap.png and page text of step 06: "Leiden · Resolution 1 · 541 of 541 markers"; heatmap gene
+    labels include "NegControlProbe_00034", "NegControlProbe_00002", "NegControlProbe_00013", "NegControlProbe_00022", "NegControlProbe_00017",
+    "NegControlCodeword_0513". PCA reports "20 principal components of every gene". Prepare listed "Features 541" with no exclusion. I'
+  fix: In Prepare for Xenium/CosMx/MERSCOPE runs, move control probes/codewords (NegControl*, BLANK*, Unassigned*, DeprecatedCodeword*) out of
+    the feature matrix into obs QC metrics by default, list them in the summary ("41 control probes kept aside"), and refuse/flag them in PCA,
+    clustering and marker ranking.
+- id: BIOLOGIST-02
+  merged:
+  - BEGINNER-08
+  - BIOLOGIST-02
+  - COMPUTATIONAL-05
+  - INTERPRETATION-10
+  severity: P0
+  title: Xenium coordinates are micrometres but the page calls them pixels, so the radius shown is 4.7x too small
+  area: spatial units / st-cell
+  evidence: 'W obs X_centroid 22.5-9,477.7, Y 230-5,762; median nearest-neighbour distance 6.8 units; median cell_area 73 (um^2) -> the coordinates
+    are um. GET /notebooks/nb_06c2c2f0dca7: working.coordinate_unit ''px'', pixel_size 0.2125. Chips of interaction and neighborhoods: ''Radius
+    19.3 px'' (page text). S/facts.py:29-31 says Xenium um are converted to px at import; the working file is not. J/scimapCells.js:4'
+  fix: Record the coordinate unit of the working file at Prepare from what was actually read (ST readers give um), cross-check it against cell
+    size (median NN distance or sqrt(cell_area) should be 5-20 um), and show um on chips, form fields, colorbars and CSV headers. Refuse to apply
+    a pixel size to coordinates that are already in um.
+- id: COMPUTATIONAL-01
+  merged:
+  - BIOLOGIST-07
+  - COMPUTATIONAL-01
+  - COMPUTATIONAL-02
+  severity: P0
+  title: The interaction matrix colours by neighbour abundance, not by enrichment over chance
+  area: interaction (sp.spatialCooccurrence) / primary view
+  evidence: 'P/sp/spatialCooccurrence.py:646-662: `score` = observed pair count / centre-type cell count, divided by the row maximum, times sign(observed
+    - expected). Its size is how common the neighbour type is next to that centre type; only its sign comes from the null. P/pl/spatialCooccurrence.py:78
+    averages this `score` over images, and S/views.py:470-472 draws it as "Neighbors against chance". The log rat'
+  fix: Draw logRatio (log2 observed/expected, signed, symmetric colour scale) as the default matrix value and title it "Times more (or fewer)
+    neighbours than chance"; keep `score` only as an option named "Share of neighbours (row-scaled)". Pass `sampleStatistic="logRatio"` and average
+    logRatio across images, not score. Grey out pairs whose |logRatio| < log2(1.25) whatever their p.
+  fix_disputed:
+  - 'power-user: Points (2)-(5) are right. Point (1), "grey out rows/columns for kinds under 50 cells or 0.5%", hides data by a fixed rule. Rare
+    populations are exactly what experts look for (a 24-cell cluster next to cluster 8 is either an artefact or the finding). Keep the values;
+    put n beside each label (point 2)'
+  - 'interpretation: The diagnosis is right (the colour is row-scaled neighbour abundance, not enrichment), but the fix, logRatio as the default
+    colour, used without a count floor, makes the rarest kinds the brightest cells in the matrix. SCIMAP Pro''s logRatio is log2((observed+1)/(expected+1)).
+    BIOLOGIST-07''s own numbe'
+- id: COMPUTATIONAL-03
+  severity: P0
+  title: Clustering on chosen genes silently clusters the whole PCA graph; the chip claims the subset
+  area: cluster (tl.cluster) / call construction
+  evidence: 'S/tools.py:861-874 always passes useGraph=True; P/tl/cluster.py:1194-1199 + 1458-1468: with a stored obsp[''connectivities''] Leiden
+    partitions that graph and "the matrix is not read at all", so subsetMarkers and layer are ignored. Observed on Xenium (nb_f4bc19023cd5, 247,636
+    cells, 541 genes): after PCA & neighbours, Cluster default (c_4993c35e) and Cluster with markers [CD3E, CD8A, CD68, CD4, CD19'
+  fix: When markers or layer are set on Cluster, pass useGraph=False (private kNN over the chosen markers of the chosen matrix, scaled) or rebuild
+    PCA+neighbours on that subset into a named graph (graphKey 'connectivities_<label>'); otherwise hide the Markers/Matrix fields when a graph
+    will be partitioned and show "Partitions the PCA & neighbours graph (N comps, k=15)" as the chip. Record uns <label>_par
+- id: INTERPRETATION-23
+  merged:
+  - INTERPRETATION-23
+  - PRINCIPLES-01
+  severity: P0
+  title: First Spatial distance step now draws a 7 x 5 matrix mixing cell types with another step's neighborhoods
+  area: Spatial distance (cross-step contamination, seen on the views)
+  evidence: '[observed] nb_71f0ffbb318d c_ca3a41dd (From leiden_r0p6_annotated): matrix rows 5,6,B cells,...,Macrophages and columns domain_0..domain_4
+    (from c_91ad14c7, From neighborhoods); its tissue view fails "''spatialDistance:5'' is not a column in obs"; export identical (distance_c_ca3a41dd_matrix.svg
+    text). Both steps wrote uns[''spatialDistance''].'
+  fix: 'As X1: unique default label per step (spatialDistance_2), and a stale mark when a step''s uns key was rewritten.'
+- id: PRINCIPLES-02
+  merged:
+  - BIOLOGIST-18
+  - PRINCIPLES-02
+  - QA-DATA-11
+  severity: P0
+  title: A finished step's form switches its input to the newest column on its own; a rerun silently analyses something else (Neighborhoods would
+    read its own output)
+  area: notebooks.py choice_defaults, scimapCells.js column field and Name groups mapping, tools.plan
+  evidence: 'notebooks.py:447 recomputes choice_defaults on every view with tools.default_choice -> _latest (tools.py:1135-1158); scimapCells.js:442
+    shows that fallback as the selected value of a non-optional column field; tools.py:836-840 uses the same default at run time when params has
+    no source. Observed GET /api/notebooks/nb_a35b56793f16 after Neighborhoods ran: composition c_802376f8, distance c_0e17a254'
+  fix: Store the resolved input in cell.params when a step is added or first run; for a done step show the run's effective input. Never offer
+    a step's own output as its input. A new step may pre-fill with the latest labels but says so ("Using neighborhoods, the latest labels") and
+    the choice is stored at once.
+- id: QA-DATA-10
+  severity: P0
+  title: The partially analysed CRC file is refused as "3 images" named after a QC flag column; the only way in splits the section by QC category
+  area: Add your cell table (POST /api/tables) - partially analysed AnnData
+  evidence: 'POST /api/tables {path: CRC copy} -> 400 table_spans_images "b015_...h5ad holds 3 images in the column spatialOutlier_2_image_region
+    (background, background_review, review); a project is one image." detail.images lists only spatialOutlier_2_image_region and spatialOutlier_3_image_region;
+    the real image column section_id (one value) is not offered. Accepting the offered split (split_by=spatialOutli'
+  fix: Never propose a column as the image column when its name or values look like a result (prefix of a known scimappro label such as spatialOutlier*,
+    values like keep/background/review, columns listed in uns['scimappro'] provenance). Offer "one image" whenever a column like section_id/imageid
+    has one value, and let the user pick the column from all categorical columns, with the image count beside each
+- id: QA-STATE-01
+  severity: P0
+  title: A good rerun after a failed attempt never marks the steps that read its column outdated; they keep showing the old result as current
+  area: notebook engine (notebooks._finish) / any step that reruns
+  evidence: 'qa-state/s01b_fail_same_label.py (output s01b_out.txt, notebook nb_1e3eefe6200c on tonsil_LSP1): Clustering (label mycl, res 1.0)
+    -> Cell composition (reads mycl): 9 groups. Clustering rerun with method "nonsense" -> failed. Clustering rerun with res 0.3 -> done, mycl
+    now has 7 groups. View: composition state ''done'', stale None; its result still shows 9 categories of mycl. Cause: notebooks.py:1213'
+  fix: 'In _finish compare against the last good result, not the last attempt: `previous = cell["run"].get("previous") if cell["run"].get("status")
+    in ("failed","cancelled") else cell["run"]`. Better: mark readers outdated from the column''s content fingerprint (written by adapter.execute)
+    instead of from run history, so any path that rewrites a column (rerun, another notebook, make_current) is caught.'
+  fix_disputed:
+  - 'architecture: The finding is right (P0), the fix patches one ordering of one event. "Compare against the last good result" in _finish still
+    leaves every other path that writes cell.stale by event: make_current (its own copy of the reads rule), save_samples (another copy), auto
+    Regions, Prepare, and readers that a'
+- id: QA-STATE-03
+  merged:
+  - ARCHITECTURE-10
+  - QA-STATE-03
+  severity: P0
+  title: A run killed while writing leaves its new column in the working file while the step shows the old version as done, with no word that
+    anything was interrupted
+  area: notebook engine (notebooks._reconcile) / app restart mid-run
+  evidence: 'qa-state/s03c_interrupt_step.py nb_6bed00b54077 cluster 2.5 ''{"label":"clx"}'' ''{"resolution":2.0,"label":"clx"}'' (output s03d_out.txt;
+    Xenium ovarian, 247,636 cells). v1 (res 1.0) done in 6.6 s; rerun at res 2.0, server restarted 5.1 s in, stage "Writing the result". After
+    restart: state ''done'', shown version 1, params {label: clx}, error null -- no "interrupted" note (notebooks.py:495-512 only se'
+  fix: 'In _reconcile, for every cell whose job vanished: mark the orphan version record failed ("Plexora closed while this ran"), and if the
+    run had reached a write (record the stage, or compare the file''s `<label>_params`/a content hash with the shown run), restore the shown version
+    from its kept copy (versions.restore, the copy _keep_current made before writing) or mark the step and its readers outdate'
+- id: ARCHITECTURE-06
+  severity: P1
+  title: The "already queued" guard is not atomic; concurrent Run requests queue the same step several times with the same version stamp
+  area: concurrency / run queue
+  evidence: 'Code: run_cell() checks _busy() (runner.find) then computes the version stamp from _versions(), then store.mutate(mark), then runner.submit
+    (notebooks.py:792-847) -- no lock spans check..submit, and Flask serves requests on threads. Observed (expR.json): 4 parallel POST /cells/<cluster>/run
+    -> 4x success with 4 job_ids. All four runs were stamped version 8, parent 7 (history parent column 7,7,7,7)'
+  fix: Take a per-notebook lock (or do the busy check inside store.mutate's critical section and set cell.job_id atomically, refusing if job_id
+    names a live job). Allocate the version number at _execute start under the store lock (max(versions)+1), not at queue time. Make the regions
+    auto-follow idempotent per fingerprint (skip if regions_running == fingerprint).
+- id: ARCHITECTURE-07
+  severity: P1
+  title: Multi-call steps flush each call separately; a failure or cancel after the first call leaves new layers/graphs in the file while the
+    card keeps showing the previous result as current
+  area: partial writes / failed and cancelled reruns
+  evidence: 'Code: _execute runs effective.before, the main call and effective.after as separate adapter.execute calls (notebooks.py:1085-1117);
+    each in-memory call flushes its own sections at the end (adapter.py:395-400). A failure or Cancelled between calls goes to _finish with status
+    failed/cancelled, which keeps run.previous on show and outdates nobody (notebooks.py:1223-1226). Cancel only drops the label '
+  fix: 'Make a step''s writes transactional: run all calls on one opened handle and flush once at the end (the in-memory path already holds the
+    table), or snapshot the sections the step declares it writes (versions.save already does this for obs/uns) before the first call and restore
+    them in the failure/cancel branch of _execute. Record a "file generation" bump only on success.'
+- id: ARCHITECTURE-08
+  severity: P1
+  title: A step that reads region columns silently rewrites them (Regions calls run "first") without a Regions run record, so the Regions step
+    and the other region readers never learn the column changed
+  area: viewer regions -> notebook
+  evidence: 'Code: _effective_now prepends _regions_first() calls to the reader''s own effective.before (notebooks.py:883-888, 900-925). These
+    calls rewrite ROI/ROI_name columns inside the reader''s run; the Regions cell''s run, version, regions_pending and regions_seen are untouched,
+    and _finish only outdates readers of the reader''s own label (notebooks.py:1211-1222). The auto-follow path proper (sync_regions) r'
+  fix: Never write another step's outputs inside a run. When a reader needs fresh regions, queue the Regions step's auto run first (as sync_regions
+    does) and make the reader depend on its result token; or make Regions a derived, stateless input (fingerprint in every reader's identity)
+    and drop the Regions step's own run record. Move regions auto-follow from the GET poll to a server-side watcher (core alr
+- id: ARCHITECTURE-09
+  merged:
+  - ARCHITECTURE-09
+  - QA-STATE-07
+  severity: P1
+  title: Sample metadata edits reach only the main working file and only steps that list the column as an input; subsets/Measured cells keep old
+    values, replicateBy readers are never outdated, other notebooks are never told
+  area: sample metadata propagation
+  evidence: 'Code: save_samples writes samples.write_into(work["path"]) for MAIN only (notebooks.py:2342-2349); Measured cells (measured-cells.h5ad,
+    validate.py:272-282), which becomes data_current after a Prepare that leaves cells out (notebooks.py:1236-1242), and every Subset file keep
+    the old columns. Stale marking compares effective.inputs values (notebooks.py:2352-2357), but Compare/Region expression put '
+  fix: Treat sample metadata as a versioned input token (meta:<column> -> digest of that column's mapping). Write it into every data object of
+    the notebook (or join it at read time from the stored table instead of copying it into files). Put every column a call reads (groupBy, replicateBy,
+    cellType, roi) in effective.inputs/reads. Mark only columns whose mapping digest changed.
+- id: ARCHITECTURE-13
+  merged:
+  - ARCHITECTURE-13
+  - POWER-USER-04
+  - POWER-USER-11
+  severity: P1
+  title: The exported script cannot reproduce what the notebook shows -- manual labels and sample metadata are missing, outdated/previous runs
+    are exported as if current, UMAP defaults to randomState=None
+  area: reproducibility of the exported script
+  evidence: 'Code: label_cells writes columns straight into the file with no run record (notebooks.py:2458-2487); export.py has no handling for
+    label_columns or sample metadata (grep: no match), so a later step reading them fails or differs when the script runs. _done_cells uses _shown_run,
+    which includes outdated steps and the previous result of a failed rerun, with no marker (export.py:37-43). UMAP''s seed fi'
+  fix: 'Make every data-changing action a run: manual labels as a "Label cells" pseudo-step whose run stores the bitmask (npz in the version folder)
+    and exports as a mask load + assignment; sample metadata as tl.addMetadata in the Prepare block. Export refuses (or comments out with a warning)
+    outdated steps, and the header lists them. Default UMAP seed 0. Record the full dependency set (importlib.metadata'
+- id: ARCHITECTURE-R2-01
+  severity: P1
+  round: 2
+  title: Lineage is keyed by bare column name across data objects, so a step on one data object is tied to (and reuses results by) a producer
+    on another
+  evidence: S/notebooks.py:1886-1892 _producer returns the FIRST done cell anywhere in the notebook whose effective.label equals the name, whatever
+    its data object; _identity (1902-1918) and _inputs_at (1938-1948) key every input through it, and the identity has no data_id. S/tools.py:827
+    `taken` is the columns of this step's own data object only, so Clustering on "Measured cells" and Clustering on "All cells
+  fix: 'Read tokens carry the data object: obs:leiden_r1@d_main. _producer matches (name, data_id); identity includes the data object and the
+    producer''s result_of; result names unique notebook-wide (all data objects, all slots).'
+- id: ARCHITECTURE-R2-02
+  severity: P1
+  round: 2
+  title: Outdated marks reach only readers whose latest attempt is done; queued, failed and cancelled readers escape and keep showing results
+    on the old input
+  evidence: 'S/notebooks.py:715-716 _readers requires cell.run.status == "done"; make_current (2170) and save_samples (2356) repeat the condition.
+    A failed or cancelled attempt nests the good result under run.previous and _shown_run (1513-1518) keeps showing it, but status is "failed",
+    so a later producer rerun never marks it: the step shows its old result with a "Failed" pill and no word that its input change'
+  fix: 'Derive state instead of marking it: in view(), a step is outdated when any token in its shown run''s inputs_at no longer matches the producer''s
+    current shown result (transitively). Run all builds its order from the dependency graph and resolves each reader''s inputs when it starts,
+    after its producers'
+- id: ARCHITECTURE-R2-03
+  severity: P1
+  round: 2
+  title: A write job whose HTTP wait times out still runs later, but the document update that belongs to it is skipped
+  evidence: 'runner.wait (S/runner.py:282-286) only waits; it never cancels. make_current submits the restore at the back of the queue (S/notebooks.py:2149)
+    and waits 600 s; on timeout it raises (2152-2154) and the change() that sets cell.run to the restored version and outdates readers (2157-2173)
+    never runs - but the queued restore executes later and rewrites the file. The card keeps showing the old version '
+  fix: A write job commits its own document change inside the job (store.mutate at the end of work_fn), so the request only reports "queued";
+    or cancel the job when the wait gives up. Never split a file write and its bookkeeping across two threads.
+- id: ARCHITECTURE-R2-04
+  severity: P1
+  round: 2
+  title: Every non-default view, refresh and export is drawn from the live working file under the shown run's name, with no check that the file
+    still holds that run's outputs
+  evidence: Only the summary and default panels are computed at finish (S/notebooks.py:1152-1158). view_for, figure_file (1634-1672) and figures.export
+    (S/figures.py:249-270) call SCIMAP Pro on work["path"] every time and label the result with the shown run. After a label collision (PRINCIPLES-01),
+    a failed partial rerun (ARCHITECTURE-07; _shown_run then returns the previous run), a reuse that trusted the doc
+  fix: Write a generation stamp per output in the same flush (uns['plexora']['written'][spec] = run_id); every reader - reuse, summary refresh,
+    view, export, make_current - compares it with the shown run's result_of and refuses with "this step's result is no longer in the working file
+    - run it again" on mi
+- id: BEGINNER-01
+  merged:
+  - BEGINNER-01
+  - PRINCIPLES-21
+  - QA-DATA-22
+  - QA-STATE-17
+  - UX-06
+  severity: P1
+  title: Guided route breaks at step 4 -- "Cell types from gates" refuses to run on the quality-filtered cells, error only in a 2-second toast
+  area: cell-types-from-gates (after Check quality > Leave flagged cells out)
+  evidence: 'Walk A steps 8-10. shots/A12-raw-error.png. Steps: tonsil_LSP1 > new notebook > Guided > Prepare > Check quality (defaults) > "Leave
+    flagged cells out" > step 4 "Start with common cell types" > Run. Toast: "Cell types from gates rescales the raw values, and this working
+    file has none (.raw)." Step stays "Not run"; first two Run presses showed nothing I could catch. Switching the step''s data to "Al'
+  fix: 'Make the Subset step carry .raw (and every layer) into its working file, or let gates-based typing read raw from the parent file. Until
+    then, show the failure inside the step card (persistent, plain words: "This step needs the original values, which the quality filter dropped.
+    [Use all cells] [Re-run the filter keeping originals]") instead of a toast.'
+- id: BEGINNER-02
+  severity: P1
+  title: '"Name the clusters" cannot see the clusters it just made -- "The working file has no column ''leiden_r1''"'
+  area: name-groups (after Check quality subset, Xenium)
+  evidence: 'Walk C steps 7-9. shots/C19-name-clusters.png, shots/C20-groups-options.png. Steps: Xenium > Tools > Analyze > Guided > Prepare >
+    Check quality > Leave flagged cells out > By clustering > Normalize > PCA & neighbours > Clustering (leiden_r1, Completed on "Passed quality
+    · 237,470 cells") > Find markers > Name the clusters. Card shows "The working file has no column ''leiden_r1''." The Groups picker '
+  fix: Name groups must read the same working file (the Subset's) as the step that produced the column -- inherit the data scope of the grouping
+    step automatically. Add an end-to-end guided-route check with the quality filter ON for both imaging and RNA data.
+- id: BEGINNER-03
+  severity: P1
+  title: The only escape from BEGINNER-01 silently puts the 3,016 flagged cells back into every later result
+  area: data scope / Subset step
+  evidence: 'Walk A step 11. shots/A14-celltypes-allcells.png, A19-composition-table.png, A21-distance-result.png. After switching step 04 to
+    "All cells", steps 05-08 all ran on "All cells · 60,000 cells" while step 03 Subset still shows "Completed · spatialOutlier: keep" and the
+    guide''s Check quality shows "Done". No message says the leave-out is no longer applied. The chip text is there but a beginner does n'
+  fix: When a step's data differs from the notebook's latest filter, show a yellow note on the step ("Includes 3,016 cells you chose to leave
+    out in step 02") and in the result sentence. In guided mode, never let a later step default to a wider set than the filter the guide asked
+    for.
+- id: BEGINNER-04
+  merged:
+  - BEGINNER-04
+  - BEGINNER-11
+  - QA-DATA-08
+  - UX-01
+  - UX-02
+  severity: P1
+  title: Guide declares itself "Complete" after 2 of 9 steps and abandons the user to the expert tool list
+  area: guided analysis (RNA, "By clustering")
+  evidence: Walk C steps 5-6. shots/C09-clustering-chosen.png, C10-guided-expanded.png, C12-click-name-types.png. Choosing "By clustering" on
+    the Xenium data immediately shows "Guided analysis ✓ Complete"; the rail becomes the full tool list ("PCA & neighbours · Requires normalized
+    counts · Add it", ...). A Normalize step appears without a "Step x of 9" footer. Clicking guide step 3 then gives the toast "Requ
+  fix: Make Normalize and PCA & neighbours explicit guided steps for RNA data (each with what/why card), keep the guided rail as long as any required
+    step is not done, and compute "Complete" only from required steps done.
+- id: BEGINNER-05
+  severity: P1
+  title: Once a project has been opened there is no way, from the analysis page, to open a dataset or another project
+  area: notebook landing / project switching
+  evidence: Walk B step 1. shots/B05-project-button.png, B01-file-menu.png, B09-cohort-analyze.png. /plugins/scimap/notebook reopens tonsil_LSP1;
+    the "tonsil_LSP1 Project" chip does nothing on click; File menu has no Open dataset; home > All projects > Analyze and home > Tonsil cohort
+    > Analyze both open tonsil_LSP1's notebook. Only typing /plugins/scimap/notebook?dataset=<id> worked. For projects, viewer > T
+  fix: Make the top-bar project chip a switcher listing projects and datasets plus "Open project / Open dataset / Create dataset" (the landing
+    card's buttons). Make the "Analyze" tab inside a dataset page open that dataset, and add "Analyze" to the dataset card's actions.
+- id: BEGINNER-09
+  merged:
+  - BEGINNER-09
+  - COMPUTATIONAL-14
+  severity: P1
+  title: Distance heatmap has no unit, no summary, and invites "everyone avoids T cells" when rare types are just rare
+  area: spatial-distance result
+  evidence: Walk A step 15. shots/A21-distance-result.png. Colour bar "distance" 20..80 with no unit; subtitle "10 x 10; median per image, then
+    averaged over images"; no result sentence. The "T cells" (711 cells, 1.2%) and "Unknown" columns are uniformly far. The step card promises
+    "for example whether T cells reach the tumor".
+  fix: 'Add the unit (µm) to the scale, a one-line plain reading ("closest pairs: … ; farthest: …"), and a caveat when a target type is <5% of
+    cells ("rare types are far from everything partly because there are few of them; compare with the shuffled-position baseline"). Offer a chance-corrected
+    view by default for guided mode.'
+  fix_disputed:
+  - 'interpretation: The proposed "<5% of cells" caveat is a patch. The colour still encodes rarity, and the 5% cut is arbitrary: a 6% type is
+    far from everything for the same reason. The real fix is COMPUTATIONAL-14''s chance-corrected view (log2 observed/expected median distance
+    under a label shuffle) as the guided def'
+  - 'computational: The unit and the plain reading are right. The "<5% of cells" caveat is a crude stand-in for the null the analysis lacks. Under
+    random labelling, the expected nearest distance to a target type goes as about 1/sqrt(its density), so abundance explains the distance at
+    every abundance, not only below 5%.'
+  - 'biologist: Making log2(observed/expected) the default view of Spatial distance replaces a measurement a biologist can use (CD8 T cells sit
+    a median 18 um from the nearest tumour cell; Immunoscore-style and many published spatial biomarkers are absolute distances) with a relative
+    number nobody can carry to anot'
+- id: BIOLOGIST-03
+  merged:
+  - BIOLOGIST-03
+  - COMPUTATIONAL-08
+  - INTERPRETATION-12
+  severity: P1
+  severity_r1: P0
+  title: Compare groups says '0 of N cell types differ' when the design cannot reach p < 0.05 at all
+  area: compare
+  evidence: S/results.py:424-426 headline '{hits} of {n} cell types differ ... at an adjusted p below 0.05'. With 3 vs 3 images the exact rank
+    test cannot go below p = 0.1 (2/20); audit/tools/explore-compare.yaml:179 observed the smallest p 0.2 on a 3 vs 3 run and run.warnings empty.
+    scimappro has tl.cohortDesign to give that floor; the page never shows it. A biologist reads '0 differ' as 'no difference', i.e
+  fix: 'Before the headline, compute the smallest p the design can give (tl.cohortDesign or the exact permutation count). If it is above 0.05
+    say: ''With 3 samples per group this test cannot reach p < 0.05; read the differences and intervals as a description, and as a guide to how
+    many samples a real test needs.'' In every case lead the headline with the largest effects and their intervals, not with the cou'
+  fix_disputed:
+  - 'qa: I agree with the defect: 3 vs 3 cannot honestly reach p < 0.05. But the stated mechanism ("the exact Mann-Whitney minimum two-sided p
+    is 0.1") is not what the tool computes when shares tie, and the fix built on it ("show the smallest possible p before running") would be wrong.
+    compareGroups calls sc'
+- id: BIOLOGIST-04
+  merged:
+  - BIOLOGIST-04
+  - COMPUTATIONAL-10
+  - INTERPRETATION-11
+  severity: P1
+  title: Headlines count p < 0.05 with cells as the unit, so 'patterned' and 'over-represented' mean nothing at this n
+  area: results headlines (svg, region_enrichment, markers)
+  evidence: 'Xenium SVG headline (page text): ''476 of 541 gene-sample pairs patterned at an adjusted p below 0.05''; a negative-control probe
+    with Moran''s I 0.027 has padj 2e-98 (W uns spatiallyVariableFeatures); spatiallyVariableFeatures_params unitOfReplication ''cell'', nReplicates
+    247,636. S/results.py:456-458 (svg), S/results.py:503-506 + :574 (region_enrichment, audit spatial.yaml:362 observed ''12 of 12 ...'
+  fix: 'Headline by effect size, with p as a secondary filter: SVG ''N genes with Moran''s I above 0.1 (clearly patterned); top: ...''; region
+    enrichment ''Most over-represented: X in region R (2.3x); most depleted: ...''. When the unit is cells, replace the ''adjusted p'' wording
+    by ''ranked by''; keep p in the table only.'
+  fix_disputed:
+  - 'power-user: Same objection to BIOLOGIST-04, COMPUTATIONAL-10, INTERPRETATION-11 (SVG "Moran''s I above 0.1") and COMPUTATIONAL-02 ("differ
+    from chance by more than 25%"): replacing a p cut-off by a fixed effect cut-off in the headline swaps one arbitrary threshold for another
+    and hides it. Moran''s I depends on t'
+  - 'computational: Leading with effect is right. The fixed bands "I >= 0.1 strong, 0.02-0.1 weak" hard-code one scale that does not carry across
+    data. Moran''s I depends on the weight matrix (knn 6 vs radius), on cell density, and on sparsity. A low-count gene with a strongly patterned
+    rate has I shrunk by Poisson nois'
+- id: BIOLOGIST-05
+  merged:
+  - BEGINNER-20
+  - BIOLOGIST-05
+  - INTERPRETATION-13
+  severity: P1
+  title: The unit line calls 247,636 cells of one image '247,636 replicates'
+  area: unit line
+  evidence: 'Page text for Find markers and SVG on Xenium: ''Experimental unit: cell . 247,636 replicates.'' S/results.py:146. The edge case has
+    a good caution (S/results.py:138-145); the cell case has none.'
+  fix: 'For unit ''cell'': ''Unit: cell . 247,636 cells in 1 image. Cells of one image are not independent replicates: this describes the image;
+    to generalise, compare images.'' Never use the word ''replicates'' for cells or edges.'
+- id: BIOLOGIST-06
+  severity: P1
+  title: '''Cell-cell interaction'' names an adjacency test as biology; the guide says neighbours ''may work together'''
+  area: interaction naming
+  evidence: S/tools.py:166 name 'Cell-cell interaction'; G/modules/interaction.yaml:9-10 intro 'Kinds that touch more than expected may work together'.
+    The step counts neighbours against shuffled labels (sp.spatialCooccurrence). The product goal forbids equating proximity with interaction;
+    the result page also titles the step by the function, not the claim.
+  fix: 'Rename to ''Neighbor enrichment'' (or ''Who sits next to whom''); intro: ''Kinds found next to each other more than chance share space.
+    That can come from signalling, from a shared compartment, or from both being where the tissue is dense; this step cannot tell which.'' Reserve
+    ''interaction/communication'' for a ligand-receptor step (sp.cellCellCommunication) on ST.'
+  fix_disputed:
+  - 'defender: The guide already avoids the claim: its title is "Who is next to whom", its summary says "neighbors more, or less, often than chance",
+    and the plot is titled "Neighbors against chance". The tool name "Cell-cell interaction" is SCIMAP''s tutorial vocabulary (gaps.yaml links
+    the SCIMAP tutorial series)'
+- id: BIOLOGIST-08
+  severity: P1
+  title: Only cell-type shares can be compared between conditions; spatial results cannot
+  area: compare
+  evidence: 'S/tools.py:933 compare kwargs what=''proportion'' fixed. Distance and interaction already store a per-image table (uns *_samples,
+    audit spatial.yaml:105, :185) and tl.compareGroups accepts what=''result'' (P/tl/compareGroups.py: ''compositions, scores and stored results
+    from the per-replicate''). G/modules/interaction.yaml admits the notebook cannot test interaction across samples. ''Are CD8 T cells clos'
+  fix: 'Compare groups gets a ''What'' picker: Cell-type shares | A spatial step (pick a distance or interaction step and a pair) | A marker within
+    a cell type. Each uses the per-image table, the same 3-per-group gate and the same design-floor message (BIOLOGIST-03).'
+- id: BIOLOGIST-09
+  severity: P1
+  title: No functional state within a cell type (Ki67+ tumour, PD-1+ CD8, GZMB+ CD8)
+  area: missing analysis
+  evidence: 'Tools list (S/tools.py:74-303): celltypes gives one label per cell; expression/markers give group means. No tool gives ''% of cell
+    type X positive for marker Y, per image''. scimappro has sc.classify and tl.gateSummary (registry, audit celltypes.yaml:160).'
+  fix: '''Marker positivity by group'': choose a label column and gated markers; table and bars of % positive per group per image (using the gates
+    the viewer already holds); result feeds Compare groups. This is the single most asked tumour-immunology readout after composition.'
+- id: BIOLOGIST-10
+  severity: P1
+  title: 'No cell density (cells per mm^2): shares only'
+  area: missing analysis
+  evidence: Composition gives counts and shares (S/results.py:230-247); grep of S for density/per mm finds none. scimappro tl.populationArea exists
+    (registry). Immune infiltration is reported as density (Immunoscore-style); a share falls when tumour cells expand even if T-cell density
+    is unchanged.
+  fix: 'Add ''Density'' to Cell composition: cells/mm^2 per kind per image (and per region when Regions exists), from tissue area (QC tissue mask
+    or alpha hull) and the pixel size; make it comparable in Compare groups.'
+- id: BIOLOGIST-12
+  severity: P1
+  title: Nothing turns results into observations, hypotheses and next experiments
+  area: workflow
+  evidence: Guided routes end at compare / tissue / export / gaps (G/imaging-first-analysis.yaml:45-52, G/st-cell-first-analysis.yaml:20-29);
+    grep 'hypothes' in G finds only markers.yaml:38. Result pages carry a headline and a unit line, not 'what this could mean / what would test
+    it'. The goal asks that a beginner can form hypotheses without outside help.
+  fix: A 'How to read this' drawer on each view (drafts below in reading_drafts) and a per-step 'Notes' card with three labelled lines the user
+    can edit - Observed (prefilled from the headline), Could mean (hypothesis, user's words, with the drafts as suggestions), To check next (links
+    to the next tool) - exported with the notebook.
+  fix_disputed:
+  - 'ux: The need is right, but the fix doubles the furniture on every step: a drawer on each view plus an editable three-line Notes card on each
+    step. With the headline, the unit line, chips, views and the history foot, a ten-step notebook would gain ten more cards that are mostly empty.
+    OWNER-03 already na'
+  - 'beginner: The gap is real and central to the product goal (I should be able to form a hypothesis). But the fix adds two more things to every
+    step -- a "How to read this" drawer AND an editable three-line Notes card -- on a page that already has a step list, a guided rail, a coach,
+    an inspector and intro modal'
+- id: BIOLOGIST-13
+  merged:
+  - BEGINNER-19
+  - BIOLOGIST-13
+  severity: P1
+  title: Neighborhoods are shown as raw shares, so near-identical domains read as distinct niches
+  area: neighborhoods
+  evidence: '''What each holds'' = percent stacked bars (S/views.py:488-492). LSP1: 4 of 6 domains have the global mix (audit spatial.yaml:281).
+    Xenium c_e9bd4d69: domain_0 and domain_1 (27% and 36% of cells) differ by a few points per cluster (e.g. cluster 2 0.073 vs 0.076, cluster
+    0 0.042 vs 0.044).'
+  fix: 'Default view: heatmap of log2(share in domain / share in image) per kind, diverging colours; mark domain pairs whose compositions correlate
+    > 0.95 as ''near duplicates: try fewer neighborhoods or merge in Name groups''.'
+  fix_disputed:
+  - 'biologist: Auto-describing each neighbourhood by its top 2-3 types by share would name almost every neighbourhood after the dominant cell
+    type ("tumour-rich", "B-cell rich"), because four of six LSP1 domains have the global mix (BIOLOGIST-13). Names must come from enrichment
+    over the image mix (log2 share in d'
+  - 'ux: Auto-naming neighborhoods "B-cell rich" or "epithelial zone" from their top 2-3 types is interpretation shown as a label. BIOLOGIST-13
+    shows that 4 of 6 LSP1 domains carry the global mix, so a top-types name would give several domains the same name, or name the image''s majority
+    type rather than what'
+  - 'interpretation: If each neighbourhood is named by its top 2-3 types by share, every domain gets named after the tissue''s dominant type.
+    In tonsil most domains would be "B-cell rich", because 4 of 6 LSP1 domains have the global mix (BIOLOGIST-13 evidence). A name would then
+    confirm a distinction that does not exist.'
+  - 'qa: Part (2) of the fix, "mark domain pairs whose compositions correlate > 0.95 as near duplicates", uses the statistic INTERPRETATION-19
+    already showed to saturate. Pearson over cell-type shares is driven by the largest types, and three tonsil images score 0.9995-1.0. Under
+    that rule nearly every pair '
+  - 'interpretation: The enrichment heatmap (log2 domain share / image share) is the right default. The proposed near-duplicate test ("compositions
+    correlate > 0.95") has the flaw INTERPRETATION-19 found on Sample similarity. A Pearson correlation across kind shares is driven by the largest
+    kinds, so any two domains of '
+  - 'computational: The default view is right: log2(share in domain / share in image). The near-duplicate rule "compositions correlate > 0.95"
+    is not. Pearson on shares is dominated by the largest kinds, and INTERPRETATION-19 showed three different tissue images at r = 0.9995-1.0.
+    With this rule almost every domain pai'
+  - 'defender: The neighborhoods were clustered on raw shares (k-means on composition profiles), so raw shares are the faithful description of
+    what each domain is; a log2-enrichment-only default hides absolute composition (a domain of 90% tumour in an 85%-tumour image looks bland).
+    Keep shares, add the log2 enrich'
+- id: BIOLOGIST-14
+  severity: P1
+  title: Spatially variable genes rediscovers cell-type geography and says nothing beyond it
+  area: svg
+  evidence: 'Xenium tops: LUM, FN1, SPARC, VCAN, COL5A2 (stromal/CAF), EPCAM, DCN, IGFBP7, KRAS (page text); LSP1 tops PANCK, CD45, CD20, CD3
+    (audit spatial.yaml:440). These are lineage markers, patterned because cell types are. The question a biologist asks - which genes vary across
+    space within tumour cells (hypoxia, EMT, IFN response) - needs the test within a cell type.'
+  fix: 'Add ''Within cell type'' (choose a label and a group; Moran''s I on that group''s cells with a graph among them), and a reading line:
+    ''genes that mark a cell type are patterned wherever that type clusters''.'
+  fix_disputed:
+  - 'beginner: The misleading part -- a beginner seeing "LUM, FN1, SPARC are spatially variable" and thinking it is a discovery -- is fixed by
+    the proposal''s own reading line ("genes that mark a cell type are patterned wherever that type clusters"), which is cheap and should ship.
+    The "Within cell type" option (ch'
+- id: BIOLOGIST-15
+  merged:
+  - BIOLOGIST-15
+  - BIOLOGIST-16
+  - COMPUTATIONAL-06
+  - INTERPRETATION-22
+  - PRINCIPLES-27
+  severity: P1
+  title: Check quality on ST ignores transcript counts and control-probe fraction
+  area: quality / st-cell
+  evidence: 'Xenium c_45d65d96 headline: ''10,166 of 247,636 cells flagged (4.1%): 32 crowded, 4,900 edge, 510 isolated, 4,724 size'' - no count-based
+    reason. W obs has transcript_counts, control_probe_counts, control_codeword_counts, total_counts; grep of S for these names finds nothing.
+    Low-count and high-background cells are the main ST artefacts and drive spurious clusters (cf. 24-28-cell clusters 18-20 with'
+  fix: 'For st-cell: flag cells below a transcript-count floor (e.g. < 10 or the lower 1%), with fewer than N genes, or with control fraction
+    above ~5%; show the histograms of those columns in the Quality views.'
+  fix_disputed:
+  - 'computational: The finding is right; COMPUTATIONAL-06 and INTERPRETATION-22 say the same. The fixed floors are unsound. "<10 counts" is panel-dependent:
+    a 541-gene Xenium panel with median 56 is not a 5,000-gene panel with median 400. "Control fraction above ~5%" is discrete at low depth: one
+    control count in a 15'
+  - 'biologist: The defect is right and important (five of 21 Xenium clusters are capture depth). The fix goes too far: "make Normalize, PCA and
+    Cluster read the kept cells by default (or refuse with a one-click Subset)". On a targeted panel low counts are not only bad cells: cell types
+    the panel was not designed f'
+  - 'interpretation: The proposed headline, "the smallest, 18 and 20, hold 24 cells each - likely noise; consider merging", overclaims in the
+    other direction. Rare real populations come out as small clusters: QA-DATA''s rare.csv put its 0.3% CD68 population in its own cluster correctly.
+    A beginner told "likely noise" wil'
+- id: BIOLOGIST-17
+  severity: P1
+  title: Expression between regions (tumour core vs margin) cannot succeed from the form
+  area: region_expression
+  evidence: 'audit/tools/explore-compare.yaml:233-235: every run with region names shared across images failed ("''imageid'' takes more than one
+    value ..."); one image failed ''No comparison had at least 2 ROIs on each side''. Core-vs-margin expression is a standard question.'
+  fix: Build one profile per image x region (pseudobulk), test target vs reference paired by image; with one image say that only a description
+    is possible and show the per-region means side by side.
+- id: BIOLOGIST-R2-01
+  severity: P1
+  round: 2
+  title: Check quality's flags remove specific biology, and 'Leave flagged cells out' drops every reason in one click
+  evidence: 'S/notebooks.py:474-476 the follow-up is one Subset with where {label: [''keep'']} and "run": True, so isolated, crowded, size, faint-nucleus
+    and image-QC cells all go at once, and the guided walk takes beginners through it (BEGINNER-01 walk A: Check quality > "Leave flagged cells
+    out"). The flags are biologically biased: ''isolated'' (fewer neighbours than the floor) is the sparse immune infiltrate in'
+  fix: Offer the leave-out per reason (checkboxes with counts), default on only for image QC and faint nucleus; isolated and crowded default to
+    'keep, flagged'. Once labels exist, show 'flagged cells by cell type' and warn when one kind loses more than twice the average share. Never
+    run the Subset on the s
+- id: COMPUTATIONAL-07
+  severity: P1
+  title: Pseudobulk DE sums logged values although the function needs counts; the image pairing is ignored
+  area: region_expression (sp.roiPseudobulkDE) / call construction
+  evidence: 'S/tools.py:967-970 passes matrix_for(work, takes_log=False) = layers[''log''] (log1p of normalized counts on ST, log1p intensities
+    on imaging). P/sp/roiPseudobulkDE.py:143-146: "layer ... should hold counts, which are what a pseudobulk sum means"; :300-303 sums it per
+    region (x cell type), then P/sc/_de.py:122-155 takes log-CPM of those sums. So logFC is a log of a CPM of summed logs: not a fold cha'
+  fix: 'ST: pass the raw counts layer (X / raw) and let the function do log-CPM (or pydeseq2). Imaging: aggregate the mean of log intensities
+    per region x image (no CPM) and test the paired difference per image (paired t / Wilcoxon signed-rank, pairBy=image). Require >= 3 images
+    and show the per-image differences as the primary view.'
+- id: COMPUTATIONAL-09
+  severity: P1
+  title: Replicate defaults to the image even when a patient column groups several images
+  area: compare / region_expression / unit of replication
+  evidence: 'S/tools.py:932 and :966: replicate = chosen column else the image column; S/tools.py:518-549 counts samples per group by image rows
+    of the sample table, not by patient. No design check is run (SCIMAP Pro''s st recipe runs tl.cohortDesign first: catalogue templates.yaml:330-335;
+    compareGroups only raises when groupBy varies inside the replicate, P/tl/compareGroups.py:899-904, not when the replicate '
+  fix: When a sample column is constant across >1 image and nests the images (a patient/donor id), default Count each to it and say why; count
+    MIN_SAMPLES on that unit. Run tl.cohortDesign(groupBy, replicateBy) before compare and show its confound/balance verdict. Offer "Paired by"
+    when every replicate has both groups.
+- id: COMPUTATIONAL-15
+  merged:
+  - COMPUTATIONAL-15
+  - INTERPRETATION-09
+  severity: P1
+  title: On counts data the cluster heatmap and "Top markers" are means of raw counts, not normalized values
+  area: cluster / name_groups / expression summaries (st-*)
+  evidence: 'S/results.py:108-116 group_means calls pl.heatmap with no layer; P/pl/heatmap.py:26 layer=None reads X; S/views.py:221-223 and :272-273
+    default the heatmap/dotplot layer to "X". On Xenium X is raw counts (working layers [''X''] before Normalize). Observed: GET .../cells/c_4993c35e/result
+    heat means for EPCAM in groups 0 and 1 = 1.0668, 0.049, equal to the raw-count means (1.067, 0.049) and not the l'
+  fix: On counts data read layers['log'] (the layer the step itself used) for every summary, heatmap, dotplot and violin by default; generally
+    default the view layer to effective.kwargs.layer of the step that made the labels (or of Normalize), and say the layer on the figure.
+- id: COMPUTATIONAL-R2-01
+  severity: P1
+  round: 2
+  title: Check quality flags a fixed 1% tail of cell size and DNA pooled over all images, so it always removes cells by definition and removes
+    more from the dimmer or differently scaled image
+  evidence: 'S/tools.py:395-405 adds pp.filterCells with ranges {area: {minPercentile: tail, maxPercentile: 100 - tail}} and markers {dna: {minPercentile:
+    tail}}, tail = TAILS 1.0 by default (tools.py:315, :365), with no imageId and no per-image loop. SCIMAP Pro says that call is not per image:
+    P/pp/filterCells.py:252-255 "Nothing here is per image ... A percentile is likewise taken over every cell in the obje'
+  fix: 'Per image and data-driven: flag cells more than k MADs from the image median of log area and of log DNA intensity (k from the strictness
+    setting). Use the percentile rule only as an explicit expert option. Report flagged cells per image and per cell type (once types exist),
+    so a type-biased removal '
+- id: COMPUTATIONAL-R2-02
+  severity: P1
+  round: 2
+  title: Multi-image clustering pools raw log intensities with no check that clusters are not images; no batch metric or integration is offered
+  evidence: 'grep of S/tools.py and S/results.py for batch|integrat|harmony|combat: no match. Clustering and UMAP on imaging read the log layer
+    of all images jointly (tools.py:861-878), and neighborhoods find domains "across every image at once" (P/sp/spatialDomains.py imageId doc).
+    SCIMAP Pro ships pp.batchMetrics (P/pp/batchMetrics.py:40, batch=''imageid'', groupBy) and pp.integrate. In multiplexed imaging, pe'
+  fix: 'After a clustering on more than one image, run pp.batchMetrics (image mixing per cluster, e.g. entropy or kBET-style) and put one line
+    in the result: "Cluster 7 is 92% from tonsil_LSP3: check for a stain or batch difference before reading it as biology". Offer per-image normalisation
+    (pp.rescale per'
+- id: DEFENDER-R2-01
+  severity: P1
+  round: 2
+  title: Expression between regions picks its cell-type column as the newest label column, with no field to change it
+  evidence: 'S/tools.py:969-973: when by_type is on (default True), kwargs["cellType"] = _latest(plain, document), where plain is every labels/clusters/neighborhoods
+    column except regions (S/tools.py:555-561). There is no form field for it; only the by_type toggle. _latest (S/tools.py:1151-1158) returns
+    the last column in notebook order, so after a Neighborhoods step the "per cell type" test silently runs with'
+  fix: 'Add a "Within each" column field (default: the named cell-type column, never neighborhoods or regions), store the resolved choice in params
+    at first run, and name it in the headline.'
+- id: INTERPRETATION-02
+  severity: P1
+  title: '''Top markers'' are ranked by z-score of group means with no effect floor, so noise tops the list'
+  area: Name groups 'Top markers' (results.labels_summary)
+  evidence: '[observed+code] S/results.py:167-170 keeps the 3 markers with the highest per-marker z-score across groups (>0.5). A feature with
+    mean 0.001 in one group and 0 elsewhere reaches the maximum z (sqrt(k-1)=4.47 for 21 groups, the Xenium heatmap zmax 4.472). That is why control
+    probes win (INTERPRETATION-01) and why clusters 17-20 (250/24/28/24 cells) show nonsense or nothing. The tooltip says ''The ma'
+  fix: 'When a Find markers step exists for the column, show its tops (rankFeatures score, already tested). Otherwise rank by log fold change
+    of the group mean against the rest, requiring mean above the 25th percentile of the marker and (counts) >= 10% of the group detecting it.
+    Show the fold change on hover: ''CD3E 4.1x the other groups''.'
+- id: INTERPRETATION-03
+  severity: P1
+  title: The dot plot's size legend shows 25%, 50% and 100% as three identical dots
+  area: Dot plot (page)
+  evidence: '[observed] Page figure JSON: the three legend traces have marker.size 4.33/4.33/4.33 (Xenium) and 6.0/6.0/6.0 (imaging); SCIMAP Pro
+    sent 6.5/12/23 (P/pl/_interactive/_render.py:1105-1110). S/figures.py:428-436 overwrites every scalar marker size of a scatter trace with
+    the density-based point size; only array sizes are kept. Screenshots xendot-c_50b75744.png and imgdot-c_698fad62.png show three eq'
+  fix: In restyle skip traces whose x is [None] (legend-only) or skip the size rewrite entirely when spec fn is 'dotplot' (one line). Add a regression
+    test on the dot plot's legend sizes.
+- id: INTERPRETATION-04
+  severity: P1
+  title: On the page dot diameter, not area, is proportional to the share expressing, contradicting the plot's own note
+  area: Dot plot (page vs export)
+  evidence: '[code+observed] Page: plotly marker.size is a diameter; SCIMAP Pro sets size = fraction*22+1 (P/pl/_interactive/_render.py:1093-1094),
+    so a 25%-expressing group draws 0.08x the area of a 100% group (6.5^2/23^2). Export: matplotlib s (area) = fraction*maxDotSize (P/pl/dotplot.py:268),
+    area proportional. The page note reads ''colour is the mean, area is the fraction expressing'' (observed note). Same '
+  fix: In SCIMAP Pro's interactive Dots use size = MAX_DOT*sqrt(fraction) (or marker.sizemode='area' with sizeref), and the legend dots the same
+    way, so page and PDF agree with the note.
+- id: INTERPRETATION-05
+  merged:
+  - INTERPRETATION-05
+  - OWNER-01
+  severity: P1
+  title: Exported dot plot of a many-feature dataset has invisible dots; the page's point size never reaches the export
+  area: Export (dot plot, heatmap, correlation)
+  evidence: '[observed] Default Xenium dot plot exports 541 genes x 21 groups at 7.2x4.7 in (PNG 2160x1421 at 300 dpi): every dot is a speck and
+    only every ~10th gene is labelled (exports/xenium/expression_c_50b75744_dotplot.png). Cause chain: views._dotplot defaults markers to all
+    markers (S/views.py:241); figures.export passes only outputDir/fileName/dpi=300 (S/figures.py:269) and verbose=False (S/figures.py'
+  fix: '(1) Default markers for >30 features: the markers step''s tops (5 per group, deduplicated) or the 30 most variable; (2) pass maxDotSize
+    = auto * points^2 to the export (compute auto as SCIMAP Pro does, or add a dotScale argument to pl.dotplot); (3) when SCIMAP Pro caps a figure,
+    surface it: export with verbose on and return the notice to the toast (''541 genes do not fit a 7.2 in figure: narrow the '
+- id: INTERPRETATION-06
+  merged:
+  - BEGINNER-21
+  - INTERPRETATION-06
+  - OWNER-06
+  - PRINCIPLES-12
+  - UX-27
+  severity: P1
+  title: Dot plot orders groups as text (0,1,10,...,19,2,20,3) and the export flips it upside down
+  area: Dot plot ordering
+  evidence: '[observed] Page y ticks [''0'',''1'',''10'',''11'',...,''19'',''2'',''20'',''3'',...,''9''] with range [20.6,-0.6] (0 at top); the
+    export puts 0 at the bottom (dot12_p1.0.png). Cause: groups = sorted(pd.unique(labels)) on strings (P/pl/dotplot.py:297-298); page reverses
+    the axis (P/pl/_interactive/_render.py:1116-1118), matplotlib does not (P/pl/dotplot.py:274). The heatmap beside it uses clustered order (Xenium
+    ro'
+  fix: 'Use the column''s categorical order with natural sort (results.natural already exists, S/results.py:57) and the same top-to-bottom orientation
+    in both renderers; offer Order: By name / Clustered as on the heatmap, defaulting to the heatmap''s order when both are shown.'
+  fix_disputed:
+  - 'power-user: "Heatmap: default to top 5 marker genes per cluster" is right for 541-gene ST panels but wrong for a 14-marker imaging panel,
+    where the full heatmap is readable and is the whole answer (PR-3). Apply the reduction only above a feature count (UX-27 says >40; OWNER-06
+    ties gaps to cell size), and say o'
+- id: INTERPRETATION-07
+  merged:
+  - INTERPRETATION-07
+  - PRINCIPLES-20
+  severity: P1
+  title: On imaging the dot plot's size channel is constant (every dot 100%), yet it is a default panel
+  area: Dot plot on imaging data
+  evidence: '[observed] imaging expression dotplot page sizes min=median=max=23 px (all fractions 1.0, intensities never 0); screenshot imgdot-c_698fad62.png:
+    a grid of equal discs. DEFAULTS expression = (heatmap, dotplot) (S/views.py:597); dotplot also offered for cluster/celltypes/markers. The
+    guide itself says the size ''says little'' on intensities (G/modules/expression.yaml:71-74). A beginner reads ''every t'
+  fix: 'On imaging, default the second panel to Violin; offer the dot plot only on a gated/rescaled layer where SCIMAP Pro''s ''fraction > 0''
+    becomes ''fraction above the gate'' (pp.rescale puts the gate at 0.5: pass a threshold of 0.5 or add `threshold` to pl.dotplot), titled ''Share
+    of cells above the gate''. Without gates, drop the size legend and say ''all cells have a value above zero''.'
+  fix_disputed:
+  - 'ux: The diagnosis is right (the size channel is constant on imaging). The fix, "default the second panel to Violin", keeps two panels, which
+    OWNER-05 removes (one plot per step, a card replaces it in place). Under OWNER-REQ-05 the dot plot is then neither a default nor a card on
+    imaging. The fix should '
+  - 'biologist: The defect is the title ("Top markers of 0" over negative scores), not the presence of negative markers. Lineage identity is defined
+    as much by what a cell lacks as by what it has (CD20+ CD3- B cells; CD45- PANCK+ epithelium; CD31- excludes endothelium); dropping every negative
+    score hides the evide'
+- id: INTERPRETATION-08
+  merged:
+  - BIOLOGIST-19
+  - INTERPRETATION-08
+  - PRINCIPLES-06
+  severity: P1
+  title: Heatmap colour bar says 'Mean expression in group' over z-scores; y axis says 'Categories'; hover says 'value'
+  area: Heatmap labels
+  evidence: '[observed] Page JSON imaging cluster heatmap: z range -1.56..2.45, zmid 0, colorbar ''Mean expression in group'', y title ''Categories'',
+    hover ''value: %{customdata[0]}''; export SVG text identical (''Mean expression in group'', ''Categories''). Source: P/pl/heatmap.py:310-311
+    and 409-413. A beginner reads ''2'' as an expression level and a negative number as ''not expressed''.'
+  fix: colorbarLabel = 'z-score of the group mean (each marker)' when standardScale is 'column' ('each group' for 'row'); ylabel = groupBy; hover
+    shows the raw mean, the z-score and the cell count. Plexora can relabel in restyle until SCIMAP Pro changes.
+- id: INTERPRETATION-R2-01
+  severity: P1
+  round: 2
+  title: 'The forest''s ''95% CI'' is a percentile bootstrap on 3 samples per arm: it covers about 90% under the null and can sit far from zero
+    when the smallest possible p is 0.1'
+  evidence: '[code] Compare opens at MIN_SAMPLES = 3 (S/tools.py:515). The effect interval is _medianDifference -> bootstrapInterval (P/_stats.py:902-935,
+    794-833): independent resampling of each arm, 2.5/97.5 percentiles. With n=3 a resampled median can only be one of the three observed values.
+    The axis says ''Difference of medians (95% CI)'' (P/pl/compareGroups.py:325), and the plot note teaches ''An interval c'
+  fix: ''
+- id: OWNER-02
+  merged:
+  - BEGINNER-12
+  - OWNER-02
+  - UX-04
+  severity: P1
+  title: In guided mode the next step opens by itself when a step finishes, leaving no time to look at the result
+  area: guided analysis (auto-advance)
+  evidence: 'Owner report (2026-11-29). Independently observed by the UX reviewer as UX-04: after Check quality ran, within 6 s the result was
+    dimmed under the next step''s intro modal (r1/ux/shots/10-quality-done-1440.png). Code: ScimapWorkflow.advance (static/scimapWorkflow.js:178),
+    added in b33532f9 "a guided analysis moves on to the next step when a step finishes"; ebc5d416 keeps the move pending for up to '
+  fix: When a step finishes, stay on its result. Under the result, a Next block names the next step with its one-line why. The next step, and
+    its intro shown once, opens only when the user clicks Next. That keeps the earlier request (an explanation of each step, a direct way to it)
+    without taking the result away. Never open a modal over a result the user has not dismissed.
+- id: OWNER-03
+  severity: P1
+  title: The guided step popup feels unintentional; users should anticipate it, and it should look designed
+  area: guided analysis (step intro popup)
+  evidence: 'Owner report (2026-11-29). Related: OWNER-02 and UX-04. The intro (static/scimapIntro.js, built on ws.dialog with the .sm-intro-part
+    / .sm-intro-glyph / .sm-intro-kicker layout) opens over the page when advance() fires, not as the answer to something the user did. The UX
+    inventory scored its What it does / Why it matters / What to do text as useful but shown at the wrong moment (r1/ux.yaml screen_'
+  fix: 'Make the explanation the visible result of the user''s own action, and design it as part of the product: 1. Announced before it appears.
+    The Next block under a result reads "Next: Cell types · What it does ›", so the user knows what clicking will show. 2. Spatially continuous.
+    It grows out of the element clicked (the Next button or the sidebar step), using the existing ScimapDom.slide/morph motion,'
+- id: OWNER-04
+  severity: P1
+  title: Markers per cluster plot shows only cluster 0
+  area: Find markers, Top markers view (and every view with a quick control)
+  evidence: 'Owner report (2026-11-29). Cause, read from code, not yet reproduced in the browser: SCIMAP Pro pl.rankFeatures draws one group at
+    a time, so the view takes groups=[_pick_group(c, o)] and declares the group as a quick control (server/views.py:519-529, quick=("group",)).
+    No file in static/ reads `quick` (grep "quick" static/*.js finds nothing). The plot-bar quick controls went in the round-6 cleanu'
+  fix: 'For Top markers, show every group at once as the primary view: small multiples, one bar list per cluster in a grid, or a cluster x top-marker
+    dot plot. Keep one-group focus as the drill-down when a cluster is clicked. Generally: a control that changes what a plot shows (which image,
+    which group, which pair) must be visible on the plot, not only in a sidebar. Decide at the checkpoint, against the o'
+- id: OWNER-05
+  severity: P1
+  title: Choosing a plot in the right sidebar should replace what the step shows; instead there are empty plots and unintended stacking or misalignment
+  area: right sidebar view cards and the step's plot area
+  evidence: 'Owner report (2026-11-29). Read from code, not yet reproduced: a card click calls ScimapViews.setView(cell, current panel, view)
+    (static/scimapInspector.js:238), so only the panel the inspector follows changes. 7 of 14 view families open with two panels (server/views.py:593-608
+    DEFAULTS), so the other panel stays beside or under it, and which panel changes depends on an invisible "selected panel".'
+  fix: 'One plot per step by default (plan 4.6, views.primary). A sidebar card replaces that plot in place, keeping the frame''s height while
+    the new one draws, with a loading state and never a blank frame. A compute view starts computing when chosen, with progress. A view that cannot
+    draw for this data is not offered, or is shown greyed with the reason. "Add a view beside" stays an explicit ⋯ action, and '
+- id: POWER-USER-01
+  merged:
+  - POWER-USER-01
+  - QA-STATE-08
+  severity: P1
+  title: Exported script crashes on a PCA & neighbours step and drops the neighbour count
+  area: export (script) / PCA & neighbours
+  evidence: 'Exported PU cohort (format=py) line 39: sm.pp.neighbors(adata, layer=''scaled'', nComps=12, useHighlyVariable=False, randomState=0,
+    recompute=True). Running it with the plexora python: TypeError: neighbors() got an unexpected keyword argument ''nComps'' (run_cohort/PU_cohort2.py).
+    The in-notebook call (History) was nNeighbors=30, randomState=0; the script has no nNeighbors at all. Repeat: PU cohort no'
+  fix: Build the export's pp.neighbors line from the same kwargs the run used (nNeighbors=30, no nComps/layer unless the function takes them);
+    add a test that execs every exported step against a tiny AnnData.
+- id: POWER-USER-02
+  severity: P1
+  title: Same parameters and seed give a different clustering (ARI 0.78) in the exported script because of float32 vs float64
+  area: reproducibility (notebook vs exported script)
+  evidence: 'tl.cluster(layer=''raw'', log=True, 7 markers, randomState=0): notebook file ARI 1.0 over 3 recomputes; script output vs notebook
+    ARI 0.7842, sizes [11765,9616,...] vs [11733,9452,...]. Cause: notebook h5ad stores X/raw/log as float32, script''s readIntensityTable gives
+    float64 (max abs raw diff 2.2e-4). The same-marker 13-marker clusterings were identical (ARI 1.0), so the result is fragile, not the'
+  fix: Make Prepare and the script use one dtype (cast to float32 in the script, or keep float64 in the saved file) and record dtype in Run details;
+    ideally have the notebook flag results that change under 1e-4 jitter (stability check) since the clustering is that sensitive.
+  fix_disputed:
+  - 'computational: The cause is misattributed. A largest input change of 2.2e-4 moved 22% of the partition (ARI 0.78). The dtype only revealed
+    the problem: the clustering is unstable at that resolution with those 7 markers. With matching dtypes the export becomes bit-reproducible,
+    and the user gets an unstable partiti'
+  - 'architecture: "Keep float64 in the saved file" doubles X, raw and every layer of every working file (Xenium 247,636 x 541 per layer) and
+    cannot apply to in-place mode on the user''s own .h5ad. The export must reproduce the file the notebook used, so the script casts to the stored
+    dtype (float32) right after readin'
+- id: POWER-USER-R2-01
+  severity: P1
+  round: 2
+  title: The gate thresholds a Cell types run used are not kept with the run; the export writes whatever gates the working file holds at export
+    time
+  evidence: 'tools.py:925 and :1073 store only gates.revision(document), a digest, in the run''s effective record. export.py:108-114 writes `adata.uns[''gates'']
+    = _gates_frame(work)`, and _gates_frame (export.py:156-167) reads uns["gates"] from the current working file, not from the shown run. When
+    gates move after the run (QA-STATE-15 shows the step going outdated) or the run shown is an older version restored '
+  fix: Store the gate table the run read (per marker x image value + who set it) in the run record (small), show it in Run details, compare per
+    used marker for staleness (ARCHITECTURE-17), and have the export write that table, not the file's.
+- id: POWER-USER-R2-04
+  severity: P1
+  round: 2
+  title: The Advanced box refuses arguments Plexora fixes with no field (useGraph, coordinates, gate layer) and tells the user to change a field
+    that does not exist
+  evidence: advanced.py:44 and :47 list useGraph with field None for cluster and umap; advanced.py:151-157 refuses any name in FIELD_ARGS or in
+    the step's kwargs with "<name> is set by the form above (True). Change it there." tools.py:862 and :878 always pass useGraph=True. So `useGraph
+    = False`, the only expert workaround for COMPUTATIONAL-03 (chosen genes ignored because the stored graph is clustered), is r
+  fix: 'Arguments set by Plexora without a field are overridable in Advanced (with a note of what Plexora would have used), or get a real field
+    (Graph: Use PCA & neighbours graph | Build from the chosen markers). Messages name an existing control or say "fixed by the notebook because
+    ...".'
+- id: PRINCIPLES-03
+  severity: P1
+  title: The on-screen violin puts log1p values on a log axis (logged twice, zeros dropped); the export draws them on a linear axis
+  area: views.VIOLIN (imaging default log=True), scimappro pl.violin interactive vs static
+  evidence: 'Default imaging violin is layer raw, log=True (views.py:252-253, defaults :284). scimappro pl/violin.py:247 applies log1p to the
+    values and :337 passes log=log to the spec, and _interactive/_render.py:1269-1270 sets yaxis type "log" when spec.log; the static path (violin.py:303)
+    only relabels the axis, no log scale. Observed POST .../c_6b77b6df/draw violin: yaxis {"title":"CD3 · log1p value","type'
+  fix: 'One switch, one transform: when the values are log1p-transformed, draw a linear axis (fix in scimappro''s Distribution render: type="linear"
+    when values were already logged). Add a test that the interactive and static violin share axis type and value range.'
+- id: PRINCIPLES-07
+  severity: P1
+  title: Prepare's default drop of DNA1 silently switches off the faint-nucleus check; the Nuclear stain field then offers CD3...PD1
+  area: Prepare marker drop, tools._quality_checks / nuclear_marker / nuclear_choices
+  evidence: 'After default Prepare on tonsil_LSP1 the markers are 13 protein markers, no DNA1, while markers_dropped is [] (drive.py prepare result).
+    tools.py:338-344 nuclear_marker finds no DNA-like marker -> None, so the dna filter (tools.py:400-405) is skipped. Observed quality c_34ca062a:
+    checks {"dna": null}; headline "3,016 of 60,000 cells flagged ... 336 crowded, 1,180 edge, 341 isolated, 1,159 size" wi'
+  fix: 'Keep nuclear channels available to QC even when dropped from analysis markers; when no nuclear channel exists, say "Faint-nucleus check
+    skipped: no DNA channel" in the headline and hide the field; offer only channels that look nuclear. Report dropped channels in markers_dropped.'
+- id: PRINCIPLES-08
+  merged:
+  - INTERPRETATION-18
+  - PRINCIPLES-08
+  severity: P1
+  title: '"Grouped by a sample column" appears on a one-image notebook and groups by a QC intermediate (spatialOutlier_size)'
+  area: views.context splits, composition "grouped" view
+  evidence: 'views.py:120-122 treats any category column with 1 < n <= max(2, n_images) as a sample column, so with one image every two-valued
+    column qualifies; views.py:401 defaults to splits[0]. Observed nb_a35b56793f16 composition c_802376f8: views offered [''stacked'',''counts'',''grouped'',''pies'',''table''];
+    grouped title "Share of cells, grouped by spatialOutlier_size", x values 0.0 and 2.0 (lsp1_probe.txt line '
+  fix: Sample columns come from the notebook's sample table (samples.py) only, never from step outputs or QC columns; offer the view only with
+    >= 2 images per group, and pre-select the column the user marked as the comparison.
+- id: PRINCIPLES-24
+  severity: P1
+  title: Compare groups pre-selects the first sample column in table order - "patient" in the Tonsil cohort - i.e. it proposes comparing patients
+  area: tools.columns_for("samples"), default_choice
+  evidence: tools.py:563-566 lists sample columns in the sample table's column order; default_choice (tools.py:1135-1158) has no produced column
+    to prefer, so it returns choices[0]. /api/places shows the Tonsil cohort columns ["patient", "condition","timepoint"], so "patient" (3 values,
+    one image each) is the default grouping. In the pre-existing cohort notebook the column list was empty (its working file lac
+  fix: Never default the comparison column; ask "What do you want to compare?" listing columns with >= 2 images per group first, and exclude the
+    replicate column (patient) from the choices for "Compare".
+- id: QA-DATA-01
+  severity: P1
+  severity_r1: P0
+  title: Clustering pure noise (one population) reports 14 "clusters" with top markers and no warning
+  area: cluster (Clustering)
+  evidence: 'inputs/homogeneous.csv = 1,500 cells, every marker iid Normal(100,1), i.e. ONE population. python s01_import_formats.py homogeneous.csv
+    -> Prepare, PCA (defaults), Clustering (defaults: Leiden res 1). Page (shots/homogeneous-cluster.png, text via page.mjs nb_272d2d5a3f8f):
+    "14 clusters across 1,500 cells. The largest holds 10.0% of cells, the smallest 3.8%." Result API top_markers per cluster e.g.'
+  fix: 'After every clustering run compute a cheap separation check (silhouette on the PCA space or a two-seed / half-split ARI, scimappro tl.clusterQuality
+    exists) and put it in the headline: "These groups are weakly separated (silhouette 0.02); they may be one population split by noise. Try a
+    lower resolution." Show heatmap colour on the raw mean scale as an option, or annotate the z-score range with th'
+  fix_disputed:
+  - 'computational: The finding is right that Leiden partitions any kNN graph and that nothing says how separated the groups are. The proposed
+    check is wrong in two ways. (a) "Silhouette on the PCA space": imaging notebooks have no PCA space (PCA & neighbours is hidden on imaging,
+    and cluster builds a private kNN on lo'
+- id: QA-DATA-02
+  severity: P1
+  title: A marker column with a few text cells ("n/a") is silently demoted to metadata and left out of every analysis
+  area: Prepare (CSV import)
+  evidence: 'inputs/text_marker.csv: CD8 numeric except every 25th row "n/a". POST /api/tables then GET .../data/projects/text_marker: marker_names
+    ["DNA","CD3","CD20","PANCK","CD68"], metadata ["CellID","CD8",...]. Prepare done, markers ["CD3","CD20","PANCK","CD68"], checks.issues has
+    only the coordinate warning; PCA and Clustering run on 4 markers. Nothing tells the user CD8 was dropped or why (python s01_im'
+  fix: 'When a column is mostly numeric (>90% parse) but has text, keep it as a marker candidate and raise a Prepare issue: "CD8 has 20 text values
+    (e.g. ''n/a''); they were read as missing" with a choice (treat as missing / not a marker). Name every column the import did not take as a
+    marker in the Prepare result.'
+- id: QA-DATA-03
+  severity: P1
+  title: Semicolon/decimal-comma CSV imports "fine" but Prepare fails with an empty, misleading error
+  area: Prepare (CSV import)
+  evidence: inputs/semicolon.csv (sep ';', decimal ','). POST /api/tables -> 200, project columns read correctly (6 markers, roles CellID/X/Y).
+    Prepare -> failed {"code":"invalid_input","message":"None of the 1 feature table(s) could be read:", "detail":{},"title":"That setting cannot
+    be used"} (python s01_import_formats.py semicolon.csv). The message ends at the colon (no reason), and the title blames a sett
+  fix: Read with the delimiter the preview sniffed (the preview already parses it) and decimal=',' when sniffed; otherwise refuse at import time
+    with "This file uses ';' between values; save it as comma-separated or choose the delimiter".
+- id: QA-DATA-07
+  severity: P1
+  title: Rerunning Clustering with a new resolution leaves every step below on the OLD clusters, without an outdated mark
+  area: cluster -> markers / composition / name_groups (repeat with other parameters)
+  evidence: 's05 step 6: Clustering res 1 (leiden_r1, 10 groups) -> Find markers, Cell composition, Name groups on it. Then set_params resolution
+    0.2 on the SAME step and run: label becomes leiden_r0p2 (3 clusters). Markers, composition and name_groups stay state "done", stale null;
+    composition result still column leiden_r1 with 10 categories. The step history keeps v1 and v2, but nothing below says it shows t'
+  fix: When a step's output label changes on rerun, mark readers of the old label outdated with "Clustering now makes leiden_r0p2; this shows
+    leiden_r1 (v1)" and offer "Update to the new clusters" (switch their source param and rerun). Alternatively keep a stable per-step label (cluster_<step>)
+    so readers follow the current version.
+- id: QA-DATA-09
+  merged:
+  - ARCHITECTURE-11
+  - QA-DATA-09
+  severity: P1
+  title: One large Prepare blocks every notebook for >13 min; Cancel does nothing, progress stays at 0 %, the page hangs on "Reading the data…"
+  area: runner (large dataset, one queue)
+  evidence: 'CRC copy (448,649 cells x 38 markers, 5 layers) split into 3 projects (see QA-DATA-10), Prepare (python s03_crc_split.py). After
+    10 min the job was at stage "Joining the projects" / progress {"stage":"writing h5ad","count":0,"total":87,"fraction":0.0}; server at 97 %
+    CPU inside scimappro _convert.writeStreamedH5ad (macOS `sample`). POST .../cells/c_bcc00c71/cancel -> 200, but the job kept running '
+  fix: Run Prepare/convert in a subprocess (killable, does not hold the server's GIL), report per-element progress, and let small jobs of other
+    notebooks run beside a long one. Before a Prepare estimated over a few minutes, say so and offer "Use a 50,000-cell sample first". Make Cancel
+    either work or be disabled with "This stage cannot be stopped".
+  fix_disputed:
+  - 'qa: The fix (a second worker for "read-only draws that use no numba kernels") does not buy concurrency and breaks the runner''s one invariant.
+    (1) An analysis step holds the working file''s write lock for its whole run, not only while flushing: notebooks.py:1076 wraps every before/main/after
+    call in `with'
+  - 'defender: The single FIFO runner is a correctness choice, not an accident: numba''s parallel pool is not re-entrant and two analyses in one
+    process corrupt each other. Draws already jump the queue (front=True), so they wait only for the job that is running, not for the whole queue.
+    A second worker for "read-on'
+- id: QA-DATA-15
+  severity: P1
+  title: An image whose panel lacks one marker is dropped whole from every expression step; results then cover one of two images
+  area: Prepare (dataset of images with different marker panels)
+  evidence: 'inputs/two_panels.h5ad: panelA_um (1,500 cells, 6 markers) and panelB_px (1,500 cells, CD20 = NaN). python s10_two_panels.py h5ad:
+    Prepare done, left_out {"cells":1500,"reason":"unmeasured or invalid values"}, issue "X holds 1,500 missing or infinite values - Their cells
+    are flagged and left out of expression steps." Data switches to "Measured cells" (1,500). PCA unit "image · 1 replicate"; Cell-c'
+  fix: 'Detect "marker missing for a whole image" separately from scattered NaN: "panelB_px has no CD20. Analyse both images on the 5 shared markers
+    (recommended), or panelA_um alone with CD20". Name the images affected in the left-out notice and put the image count on every result ("1
+    of 2 images").'
+- id: QA-DATA-16
+  severity: P1
+  title: Images in different coordinate units are analysed with one radius and pooled, with no pixel size asked; distances differ 20x for the
+    same biology
+  area: spatial tools (distance, interaction, neighborhoods) across images in different units
+  evidence: 'inputs/two_scales.h5ad (make_two_scales.py): identical tissue model, scaleA_um coordinates in um (extent 1,000) and scaleB_px x20.
+    python s10_two_panels.py two_scales.h5ad: Spatial distance per image ranges A 4.3-94.6, B 89.4-1,874.7, both labelled distance_unit "px",
+    pixel_size null for both; Cell-cell interaction radius 30 applied to both - B''s score matrix has NaN cells (no neighbours in 30 uni'
+  fix: In Prepare compare each image's median nearest-neighbour distance; when they differ more than ~3x warn "These images seem to use different
+    units" and ask for a pixel size per image (Data settings already has pixel_size). Express radius in um when every image has a pixel size and
+    refuse to pool spatial results across images whose units are unknown and inconsistent.
+- id: QA-DATA-20
+  severity: P1
+  title: One hand-drawn ROI in one image yields "7 of 7 region-cell type pairs ... adjusted p below 0.05" with cells as the replicates
+  area: region_enrichment (Cell types by region)
+  evidence: 'python s09_regions.py (tonsil_LSP3, one "QA Tumour" box, a 1-cell "QA Stroma" box and an empty box outside the tissue): headline
+    "7 of 7 region–cell type pairs over- or under-represented at an adjusted p below 0.05, in ROI, each image on its own", rows with pval 0.0,
+    nRegion 6411; the card also says "Experimental unit: image · 1 replicate". The 1-cell and the empty regions are dropped by min_cells'
+  fix: 'For a single image label the test "within this image: cells as observations; does not generalise beyond this tissue" in the headline,
+    and lead with effect size (observed/expected) rather than "significant". List regions excluded for too few cells. Regions step: show cells
+    per region and warn on regions with 0 or < 10 cells.'
+- id: QA-DATA-21
+  severity: P1
+  title: Gate on the data cannot save on a table-only project, and says "The viewer had nothing to bring back for gates."
+  area: gate (Gate on the data) on a table-only project
+  evidence: 'python s11_gates_quality.py nb_1b9458313cc6 (project ''rare 2'', CSV only): gate/setup -> savable false, why null; gate step with
+    drafts {CD68: {"rare 2": {value: 4.92}}} -> failed "The viewer had nothing to bring back for gates." Cell types from gates then refuses "CD68
+    has no gate in rare 2". Same run on tonsil_LSP3 (has an image) saves and works; deleting the gate in the viewer then marks Cell ty'
+  fix: Store notebook gates without a viewer round-trip for table-only projects, or lock the step with the reason ("Gating needs an image in Plexora;
+    use Clustering, or add the image") using the existing `why`.
+- id: QA-R2-02
+  severity: P1
+  round: 2
+  title: Imaging Clustering partitions whatever neighbour graph the user's file already holds, ignoring the markers and layer it shows
+  evidence: 'tools.py:861-863 passes useGraph=True to tl.cluster on every modality. scimappro tl/cluster.py:1194-1199 then partitions obsp[graphKey]
+    "at any size: the matrix is not read at all", and _graphReady (cluster.py:544-574) reuses any stored graph whose parameters it can read, with
+    _fitsEveryCell true for fitSample "auto" (cluster.py:961-970). On imaging, PCA & neighbours is hidden (COMPUTATIONAL-11 ev'
+  fix: Pass useGraph=True only when this notebook's PCA & neighbours step made the graph (its run in the lineage, the obsp token from COMPUTATIONAL-04).
+    Otherwise pass useGraph=False. At Prepare, list foreign obsp/obsm keys found in the file ("this file already has a neighbour graph; it is
+    not used").
+- id: QA-STATE-05
+  severity: P1
+  title: Stopping Plexora while a step writes leaves a deadlocked process holding the HDF5 lock; every later run on that data fails "The data
+    is busy... Try again when it finishes" for ever
+  area: app lifecycle (plexora._lifetime / runner daemon thread) + errors.translate "busy"
+  evidence: 'During S03d (s03c_interrupt_step.py, kill = instance.sh restart = SIGTERM, stage "Writing the result") the old server pid 70046 stopped
+    listening but never exited: 25 min later still alive, holding Xenium_..._FFPE_outs.h5ad open (lsof fd 22r). `sample 70046` (qa-state/s70046_stuck_process_sample.txt):
+    main thread in _Py_Finalize -> gc -> subtype_dealloc -> PyThread_acquire_lock_timed (a finaliser '
+  fix: '(1) On SIGTERM/quit: set a stop flag the runner checks (job.cancel_requested for the current job), wait a bounded time for it, then os._exit()
+    after atexit work instead of letting interpreter finalisation run with hung daemon threads holding h5py''s lock. (2) Make "busy" honest: when
+    runner.active() is empty and the open fails with a lock error, say "Another program has this file open (perhaps an e'
+- id: QA-STATE-06
+  merged:
+  - ARCHITECTURE-16
+  - QA-STATE-06
+  severity: P1
+  title: A second tab never sees edits made in the first; its Run button then runs settings its form does not show
+  area: notebook page sync (scimapWorkspace.watchRecords / API.patch)
+  evidence: 'qa-state/p04_two_tabs_track.mjs nb_2976b2cf0889 <cluster cell> (p04_out.txt). Tab A (its own page code window.__scimap.setParams
+    + op add_cell) set Clustering resolution 0.2 and added a Marker expression step. Tab B polled for 20 s: cells unchanged (no expression step),
+    card still "Leiden · Resolution 1". Tab B then ran Clustering as its Run button does (__scimap.run): the run used 0.2 -- card aft'
+  fix: Put the notebook revision in /api/stamp; when it moves and the change is not this tab's own, re-apply the view (keep an open form's unsaved
+    fields and show "Changed in another window" on the step). Send `revision` with every PATCH and on 409 reload and re-apply the user's op. Show
+    the settings actually used before a Run when they differ from the form.
+- id: QA-STATE-09
+  merged:
+  - ARCHITECTURE-12
+  - QA-STATE-09
+  severity: P1
+  title: A .scimap exported "with results" opens with no results, and an imported subset step keeps reading the ORIGINAL notebook's subset file
+  area: export/import .scimap (export.import_native)
+  evidence: 'qa-state/s10_import.py results (s10_out.txt, s10b_out.txt): export_results.scimap (131 kB, holds results/summaries.json + columns.csv)
+    imported as nb_4c72edc70715: every done step ''outdated'' "Imported: run again", and every result card answers 400 "The working file is missing."
+    -- import_native reads only manifest.json and notebook.json (export.py:396-433). After Run all, the data list holds both '
+  fix: 'On import: load results/summaries.json into the store and show those cards as "from the exported notebook (not recomputed here)"; remap
+    `d_<old cell id>` data ids and every cell''s data_id to the new cell ids, and drop data entries whose path is outside the new notebook. Or
+    stop offering "with results" until it does something.'
+- id: QA-STATE-10
+  severity: P1
+  title: Summary steps record the column they read as their own output, so rerunning one marks every other reader outdated; two composition steps
+    can never both be up to date
+  area: notebook engine (notebooks._finish) / Cell composition, Marker expression
+  evidence: 'qa-state/s11_summary_steps_pingpong.py nb_2976b2cf0889 (s11_out.txt): two Cell composition steps (main data and a subset), both effective.label
+    ''tabcl''. Rerunning the first marks Subset and the second composition "Cell composition was rerun at 00:58."; rerunning the second marks
+    the first -- for two rounds, never all done. Run all on the imported notebook (s10b_out.txt) ends with UMAP, Marker expr'
+  fix: Only mark readers of columns the run actually wrote (`_columns_made(run)` from the adapter's written list); skip tools with no `key` (summary-only).
+    False outdated flags teach users to press "Keep as is" on real ones.
+- id: QA-STATE-11
+  severity: P1
+  title: A settings change made while Plexora is unreachable is dropped for good; after reconnecting the form shows it, the server never got it,
+    and Run uses the old value
+  area: notebook page (scimapWorkspace.flush) / connection loss
+  evidence: 'qa-state/p06_backend_loss.mjs nb_2976b2cf0889 <cluster> (p06_out.txt; shots/qa-state/12-*.png). Server stopped: header "Disconnected"
+    within 8 s (good). Resolution set to 0.77 while down: header "Not saved". Server restarted: header back to "Live" but still "Not saved"; GET
+    notebook -> resolution 0.5; the page''s own copy says 0.77. Cause: scimapWorkspace.js:1469-1484 flush() clears `pending` befor'
+  fix: Keep failed ops in `pending` and retry on reconnect (the "Live" transition already exists); while anything is unsaved, disable Run with
+    "Not saved yet -- reconnecting". On reload with unsaved ops, offer to re-apply them.
+- id: UX-10
+  severity: P1
+  title: Clicking a blocked tool silently adds a different step; on Compare groups it adds a second Prepare data to a prepared notebook
+  area: tool list (blocked tools, "Add it")
+  evidence: 'Cohort overview (nb_71f0ffbb318d, 9 steps done): click "Compare groups" (row says "Requires a sample column, such as condition, in
+    Prepare data / Add it") -> a new step "11 Prepare data / Not run / Not prepared yet / Continue setup" is appended (ux/shots/40-blocked-compare.png).
+    Xenium: click "Clustering" (blocked, "Requires normalized counts") -> a "PCA & neighbours" step appears instead (s11.mjs'
+  fix: 'A blocked row opens a small popover: "Clustering needs normalized counts. [Add Normalize]". Never add a second Prepare: route to the existing
+    Prepare''s sample-details editor (the "Data settings" path). The link text names the step it adds ("Add Normalize", "Add sample details"),
+    not "Add it".'
+- id: UX-11
+  severity: P1
+  title: ST notebook's start cards are imaging cards (2 of 3 disabled) and never name the real next step, Normalize; the offered guide is "First
+    analysis of an image"
+  area: ST empty state / guide offer
+  evidence: 'Xenium after Prepare (ux/shots/63-xenium-notebook-1440.png): cards "Check quality", "Name cell types - such as CD3+ is a T cell"
+    (disabled), "Cluster cells - by marker expression" (disabled); coach offer "First analysis of an image". Tool list shows "Requires normalized
+    counts / Add it" seven times. guides/st-cell-first-analysis.yaml:2 exists ("First analysis, single-cell spatial RNA").'
+  fix: 'Start cards follow the data: for counts data "Normalize" (primary), "Check quality", then Clustering once normalized. Offer the ST guide
+    on ST data. In the tool list show one line above the group, "Most tools need normalized counts. [Add Normalize]", instead of seven repeats.'
+- id: UX-16
+  merged:
+  - BEGINNER-10
+  - UX-16
+  severity: P1
+  title: Interaction result has no sentence and no direction key; a beginner cannot read the -1..1 heatmap
+  area: interaction (Cell-cell interaction result)
+  evidence: 'Cohort overview step 07 (ux/shots/20-cohort-c_99961e88.png): text is only the experimental-unit line; heatmap "Neighbors against
+    chance", colorbar "co-occurrence" -1..1, axes "Phenotype"/"Neighbour phenotype". Clustering, composition and neighborhoods all start with
+    a computed sentence; interaction does not.'
+  fix: 'Lead sentence from the result: "Strongest together: CD4 T cells with CD4 T cells; most apart: B cells with Epithelium (vs. shuffled labels,
+    200 permutations)". Colorbar ends labelled "apart" and "together".'
+  fix_disputed:
+  - 'biologist: The proposed legend sentence misstates the null. "More often than if cells were placed at random" is a complete-spatial-randomness
+    null; the step keeps every cell where it is and shuffles the labels among the same positions. The difference is the whole point: the label
+    shuffle already accounts for t'
+  - 'interpretation: The proposed legend sentence, "red: found next to each other more often than if cells were placed at random", describes the
+    wrong null. The test keeps every cell where it is and shuffles the labels inside the image. Under random placement nearly everything in a
+    real tissue is "together", so a beginn'
+  - 'biologist: The proposed lead sentence "Strongest together: CD4 T cells with CD4 T cells; most apart: B cells with Epithelium" would headline
+    the least informative pairs. Homotypic pairs are near-always the strongest, because cells of one kind sit in compartments (follicles, tumour
+    nests); and "most apart" betw'
+  - 'interpretation: The proposed lead sentence, "Strongest together: CD4 T cells with CD4 T cells", would mislead in two ways. (a) Today "strongest"
+    can only mean the drawn score, and COMPUTATIONAL-01 shows that score follows neighbour abundance (Spearman 0.76), not enrichment. (b) A same-kind
+    (diagonal) pair is enrich'
+  - 'computational: The proposed lead sentence, "Strongest together: CD4 T cells with CD4 T cells; most apart: B cells with Epithelium", ranks
+    pairs by today''s score. That score is the row-max normalised neighbour share with the sign of the null (COMPUTATIONAL-01), so the "strongest"
+    pair is the most common neighbour, '
+- id: ARCHITECTURE-14
+  merged:
+  - ARCHITECTURE-14
+  - QA-STATE-13
+  severity: P2
+  title: One global overlay.json and selections stored as row positions; after a re-Prepare (or another notebook's Prepare) a saved selection
+    colours the wrong cells, and the label carries no version
+  area: viewer overlay / selections
+  evidence: 'Code: overlay.json is a single file under scimap root (overlay.py:43-62); a selection overlay is np.load(record["selection"]) row
+    indices into the working file (overlay.py:133-137), re-applied on any later file by mtime key (overlay.py:96-99). Prepare can reorder/leave
+    out cells (validate.leave_out; working.prepare os.replace). The label is "SCIMAP · <title or column>" (overlay.py:164) with no ste'
+  fix: Store selections by cell identity (cell_column values or the image+cell id pair) and the file generation; drop the overlay with a note
+    when the generation changed. Put "<step> v<N>" in the annotation label and fingerprint.
+- id: ARCHITECTURE-15
+  merged:
+  - ARCHITECTURE-15
+  - QA-DATA-14
+  severity: P2
+  title: Missing data files are silently re-pointed to any same-named file; removed data objects leave their steps "done"
+  area: data objects
+  evidence: 'Code: check_data adopts the first file with the same basename in results_dir or the notebook folder "without asking" and without
+    checking cells (notebooks.py:1339-1354); locate_data checks only the cell count although its docstring says count and names (notebooks.py:1373-1391).
+    remove_data drops the entry but marks no step (notebooks.py:1396-1406); _cell_view keeps state done when work.exists is f'
+  fix: 'Fingerprint every data object at creation (versions._fingerprint of obs names + n_obs, already used for kept versions) and require it
+    on re-point. remove_data -> steps on it become "invalid: data removed" (a derived state, not a stored flag).'
+- id: ARCHITECTURE-R2-05
+  severity: P2
+  round: 2
+  title: The "who reads this" rule is implemented four times and the copies already disagree
+  evidence: _readers/_mark_dependents (S/notebooks.py:701-721) use inputs + display colour; _finish adds _columns_made (1219); make_current re-implements
+    the read set inline and also matches the OLD label (2165-2172); save_samples re-implements it against a changed-column set (2352-2357); dependents()
+    (724+) is a fifth reader of the same rule for the UI. Any fix to the read set (ARCHITECTURE-01's typed tokens
+  fix: One module (lineage.py) owning reads(run), writes(run), producer(token) and state(cell, document); every caller asks it. This is the seam
+    for the declarative dependency graph that OWNER-REQ-01's mapping already asks for ("put this into the analysis graph").
+- id: BEGINNER-13
+  severity: P2
+  title: No ending -- after step 10 the guide collapses to "Complete" with no summary of findings or next questions
+  area: guided analysis end
+  evidence: Walk A step 18, shots/A25-nbhd-map.png. Rail becomes the expert tool list; nothing summarises what was found or how to save/share.
+  fix: 'Final card: 4-6 plain sentences built from the run results (most common types, main regions, strongest neighbour pairs, each tagged "computed"
+    vs "for you to check"), the replicate caveat, and buttons "Make a figure", "Export report", "Compare with other samples".'
+- id: BEGINNER-14
+  merged:
+  - BEGINNER-14
+  - POWER-USER-07
+  - QA-DATA-13
+  - UX-30
+  severity: P2
+  title: Comparing conditions is honestly blocked, but the page gives no next step and hides the descriptive view
+  area: compare groups (custom mode, dataset)
+  evidence: 'Walk B steps 4-7. shots/B16-search.png ("No tool matches “difference between conditions”"; "condition" and "difference" also no match),
+    B17-compare-groups.png ("Needs 3 samples per group (condition: hyperplasia 1, reactive 2)"), B23-by-condition.png (grouping by condition is
+    only a display option of Cell composition, "By sample column", defaulting to "Group by batch"). Result line says "Experiment'
+  fix: 'When Compare groups is blocked, offer "See each sample side by side, grouped by condition (description only)" which adds Cell composition
+    with Group by = condition preselected; say "1 vs 2 samples: differences can be described, not tested". Index tool search by description words
+    (condition, difference, between groups). Default "Group by" to the first sample column, not "batch".'
+- id: BEGINNER-15
+  severity: P2
+  title: The "Compare groups of samples" guide plays a composition tour starting at "2 of 6" with an off-screen target
+  area: guide picker > "Compare groups of samples"
+  evidence: 'Walk B step 8. shots/B25-compare-guide.png. Tour title "The composition of each sample", "2 of 6", target "Off screen"; ends at "What
+    next: The spatial steps ask where these kinds sit relative to each other." Never reaches comparing groups or the sample-count limit.'
+  fix: Start that guide at its own first step; when the comparison is blocked, its first card should explain why and offer the descriptive route.
+- id: BEGINNER-18
+  severity: P2
+  title: Prepare summary speaks code ("AnnData", "log1p", "reads log; originals stay in raw", "Image ID One image" for 3 images)
+  area: prepare data summary
+  evidence: 'shots/A05-guided-chosen.png, B13-new-nb.png (dataset with 3 images still shows "Image ID One image"); Xenium: "Counts kept as they
+    are", "The analysis reads X".'
+  fix: 'Plain labels with the term in a tooltip: "Values are log-scaled (log1p)", "Nuclear stain and background channels are not used as markers",
+    "Your original values are kept". Show "3 images (from the dataset)" instead of "One image".'
+- id: BEGINNER-22
+  severity: P2
+  title: '"Using your gates" / "Gates from Plexora" -- the beginner never made gates and cannot see which exist or how good they are'
+  area: cell types from gates
+  evidence: Walk A step 9 and walk B step 6 (A10-common-types.png, B19-celltypes-cohort.png). No per-marker gate status in the rule table.
+  fix: Show, per marker in the rule table, whether a gate exists, its threshold and who set it, with a "check this gate" link to the viewer.
+- id: BEGINNER-R2-01
+  severity: P2
+  round: 2
+  title: Help text of every choice field is never shown -- including Find markers' 'describes, does not test' caveat
+  evidence: 'static/scimapCells.js:533 and :544 render help only when `f.help && f.kind !== "segmented"`, and the segmented control itself (scimapCells.js:385-390)
+    has no title or tooltip. Three tools define help on a segmented field (read from server/tools.py with the plexora python): markers.method
+    "Ranks the markers; with cells as the unit it describes the groups, it does not test them." (tools.py:134-136),'
+  fix: Render help for segmented fields like every other kind (one line under the control); where choices differ, a one-line description of the
+    selected choice.
+- id: BEGINNER-R2-03
+  severity: P2
+  round: 2
+  title: The guide tours explain results in statistics vocabulary they never define
+  evidence: guides/modules/compare.yaml:74-79 "the difference between the groups' median shares, with a bootstrap 95% interval ... one rank test
+    runs across all of them ... an adjusted p (Benjamini-Hochberg) below 0.05"; guides/modules/svg.yaml:55-57 "the statistic, its z-score and
+    an adjusted p-value ... adjusted within it"; guides/modules/interaction.yaml:71 "scaled so each row's largest value is 1, not a f
+  fix: 'Lead every ''look'' text with a plain sentence ("Dots right of the line: more of this cell type in the first group; a bar that crosses
+    the line means the data cannot tell"); put the method names in the ''more'' fold.'
+- id: BEGINNER-R2-04
+  severity: P2
+  round: 2
+  title: A finished step is deleted at once by a menu click or by typing 'd d'; the only visible undo is a 4-second toast, and Cmd+Z does nothing
+  evidence: 'static/scimapWorkspace.js:1919-1936 deleteStep: "at once, no question", undo stack kept in page memory (lost on reload); toast with
+    Undo removed after 4,200 ms (scimapWorkspace.js:2368-2379). Keyboard: "D D deletes the selected step, Z undoes" (scimapWorkspace.js:2412-2424),
+    both refusing when metaKey/ctrlKey is held, so the Mac undo a non-coder would try (Cmd+Z) is ignored; nothing on the page me'
+  fix: Keep instant delete for empty or failed steps; for a step with a result, put "Deleted -- Undo" inline where the step was, staying until
+    the next action; accept Cmd/Ctrl+Z; drop the bare D D shortcut or show it in a shortcuts list.
+- id: BEGINNER-R2-05
+  severity: P2
+  round: 2
+  title: Guided intros say 'Keep the suggested settings and press Run' on steps whose defaults reviewers found wrong, and nothing tells me whether
+    it worked
+  evidence: 'guides/modules/cluster.yaml:13, normalize.yaml:13, quality.yaml:14, pca.yaml:13, svg.yaml:13 all say "Keep the suggested settings
+    and press Run". With those defaults: clustering noise gives 14 clusters (QA-DATA-01), imaging clusters on unscaled values (COMPUTATIONAL-11),
+    Xenium quality misses count QC (BIOLOGIST-15), SVG calls 88% of genes patterned (COMPUTATIONAL-10). The guide gives no "check it'
+  fix: 'Pair every "keep the suggested settings" with a post-run check line computed from the result ("Looks fine: the groups are well separated"
+    / "Check this: 3 groups hold under 0.1% of cells"), and change the wording to "The suggested settings suit most data; the result will tell
+    you if yours is an exce'
+- id: BIOLOGIST-11
+  severity: P2
+  severity_r1: P1
+  title: No infiltration / boundary analysis (inflamed vs excluded vs desert)
+  area: missing analysis
+  evidence: No tool measures distance of cells to a region edge or a tumour border; sp.boundaryAnalysis and sp.spatialGradients exist in scimappro
+    (audit spatial.yaml:128, :301). Distance gives cell-to-nearest-cell only (S/tools.py:156-164).
+  fix: '''Distance to a border'': border = a region from the viewer or the edge of a cell type''s area; output per-cell signed distance, a profile
+    plot (density of each kind by distance from the border) and a per-image summary that Compare can use.'
+- id: BIOLOGIST-20
+  severity: P2
+  title: No link to patient outcome or response, no gene-set scores for ST
+  area: missing analysis
+  evidence: scimappro cl.survivalAnalysis, cl.responseAssociation, sc.geneSetEnrichment, sc.markerScore exist (deferred tool list of the plexora
+    MCP); no notebook tool calls them (S/tools.py:74-303).
+  fix: 'Later: ''Associate with outcome'' on per-patient features (shares, densities, spatial scores) with the cohort gate; ''Score a gene set''
+    for ST (IFN-gamma, exhaustion, hypoxia) giving a per-cell column usable everywhere.'
+- id: BIOLOGIST-21
+  severity: P2
+  title: Cell types by region has no figure and lumps enriched with depleted
+  area: region_enrichment
+  evidence: audit spatial.yaml:362 (figures [], headline '12 of 12 ... over- or under-represented'); S/results.py:574.
+  fix: Region x cell type heatmap of log2 ratio (diverging), one dot per image beside it; headline names the top enriched and top depleted pair.
+- id: BIOLOGIST-R2-02
+  severity: P2
+  round: 2
+  title: The interaction null shuffles labels over the whole image, so tissue compartments make tumour-immune pairs 'apart' regardless of contact
+  evidence: P/sp/spatialCooccurrence.py:115-117 shuffles labels per image; the signature (:84-100) has no stratum, and S/tools.py:165-179 offers
+    none. In a carcinoma, tumour and stroma are separate compartments, so every tumour-immune pair is depleted against an image-wide shuffle whether
+    or not the immune cells at the border touch tumour cells; 'CD8 T cells avoid tumour' and 'the tissue has a stroma' give th
+  fix: 'When a Regions or neighbourhood column exists, offer ''Shuffle within: whole image | each region'' (a stratified permutation in SCIMAP
+    Pro), and add a reading line under the matrix: ''Pairs split by tissue compartments look apart even if they touch at the border; compare within
+    regions, or use Distance'
+- id: BIOLOGIST-R2-03
+  severity: P2
+  round: 2
+  title: Cells positive for two exclusive lineages are silently given the brighter one; spillover doublets are never counted
+  evidence: P/sc/phenotype.py:305 assigns each cell the cell type with the highest score (np.argmax over the scores matrix); a cell above the
+    gate for CD3 and PANCK becomes whichever is brighter, with no flag. In dense tissue lateral spillover across a shared membrane produces exactly
+    such cells at tumour-T-cell contacts, which then inflate the T-tumour adjacency that the interaction step reports. grep of S f
+  fix: In Cell types from gates, count cells positive for markers of two mutually exclusive rules (CD3 with PANCK, CD20 with CD3, CD45 with PANCK)
+    and show 'N cells (x%) were positive for two lineages and were assigned to the brighter one' with a View in tissue link; offer to label them
+    'Ambiguous' instead
+- id: BIOLOGIST-R2-04
+  severity: P2
+  round: 2
+  title: Regions drawn by eye on a marker are then tested on that marker, with no warning of circularity
+  evidence: 'S/tools.py:245-279: Regions comes from shapes drawn in the viewer; Cell types by region and Expression between regions then test
+    cell types and markers inside them. A ''Tumour'' region is usually drawn on PANCK, so ''PANCK+ tumour cells over-represented in Tumour'' and
+    ''PANCK higher in Tumour than Stroma'' are guaranteed, yet reported with adjusted p-values (QA-DATA-20 ''7 of 7 ... adjusted p below 0.05'
+  fix: When a region-based result names a marker or a cell type defined by a marker, add 'If these regions were drawn by looking at <marker>,
+    this result restates how they were drawn'. Record the channels shown in the viewer when each ROI was drawn and name them in Run details.
+- id: COMPUTATIONAL-11
+  severity: P2
+  title: Imaging clusters and UMAP run on unscaled log intensities with no PCA; markers weigh by their spread
+  area: cluster / umap (imaging) / matrix
+  evidence: 'S/tools.py:861-864 imaging: layer ''log'', no scaling; PCA & neighbours is hidden on imaging (GET notebook nb_6888429eb42c availability
+    pca hidden:true), so P/tl/cluster.py:1217-1223 (scale ''auto'' off for expression) builds a kNN on the raw log matrix. LSP1 per-marker variance
+    share of the log layer ranges from 4.5% (PD1, SD 0.76) to 11.8% (CD3, SD 1.35), so CD3/CD45/CD4 dominate the distances ~3x o'
+  fix: 'Imaging default: pp.scale (z-score per marker, maxValue 10) on the log layer into ''scaled'' and cluster that (the code already exists
+    for imaging PCA, S/tools.py:1008-1029); expose PCA & neighbours on imaging as optional. Give UMAP the same Markers field and default it to
+    the clustering step''s markers.'
+  fix_disputed:
+  - 'biologist: The defect (markers weigh by their spread) is real, but z-scoring every marker is not the biologically safe default for imaging.
+    A per-marker z-score gives a channel with no positive population (a failed or absent stain, a functional marker such as PD1 or FOXP3 that
+    is background in most cells) the '
+  - 'qa: Z-scoring every imaging marker (pp.scale, maxValue 10) as the default gives a marker with no positive population (pure background, e.g.
+    a failed stain or a marker absent from the tissue) the same weight as CD3 or PANCK, so clusters get split along noise. QA-DATA-01 already
+    shows Leiden making 14 clu'
+  - 'power-user: The observation (log layer, unscaled, markers weigh by spread) is right; the fix (make per-marker z-scoring the imaging default)
+    is not obviously better and must not be imposed silently. The markers with low spread in the evidence (PD1, FOXP3, CD31) are rare-positive
+    markers whose spread is mostly b'
+- id: COMPUTATIONAL-12
+  severity: P2
+  title: Imaging radius is a fixed 30 px; SCIMAP Pro's data-derived reach is used only on counts data
+  area: spatial radius (interaction, neighborhoods, quality, svg) / defaults
+  evidence: 'S/tools.py:801-807 reads recipe defaults only when _rna(work); S/modes.py:56-58 maps radius to @maxDistance. P/ai/_harness/parameters.py:56-62
+    derives reach = 2 x diameter from median area (or NN spacing). LSP1: median Area 130 px^2 -> diameter 12.9 px -> 25.7 px (30 px is close by
+    chance); median NN spacing 8.9 px, 7 neighbours within 30 px (observed). On a 0.325 um/px scan the same 30 px is ~one'
+  fix: Imaging default radius = 2 x sqrt(4 x median(Area)/pi) in the coordinates' units (fallback 3 x median NN spacing), shown as "about two
+    cell widths (N px, M um)". Show the median neighbour count the radius gives before running, and warn below 3.
+- id: COMPUTATIONAL-13
+  merged:
+  - COMPUTATIONAL-13
+  - POWER-USER-03
+  severity: P2
+  title: Seeds are stored but stability is never measured; UMAP has no seed at all
+  area: cluster / neighborhoods / umap / randomness
+  evidence: 'S/tools.py:12-14, 877: UMAP randomState None by default (chip "No seed"), so the layout cannot be reproduced from the record. Leiden
+    seed 0 vs 1 gave 9 vs 7 clusters on LSP1 (audit/tools/celltypes.yaml:213, observed by the audit). k-means neighbourhoods with nDomains 6 fixed
+    (S/tools.py:192) have no selection aid.'
+  fix: 'Default UMAP seed 0. After Cluster/Neighborhoods, run 3-5 extra seeds on the fit sample and report the mean ARI to the stored labels and
+    the cluster count range ("stable: ARI 0.93; 8-9 clusters"); flag clusters whose members split across seeds. For neighborhoods show a silhouette/inertia
+    curve over 3-12.'
+  fix_disputed:
+  - 'power-user: The UMAP seed half is right (duplicate of POWER-USER-03). The stability half proposes running 3-5 extra seeds after every Cluster/Neighborhoods
+    run. On the single FIFO runner (ARCHITECTURE-11, QA-DATA-09) that multiplies every clustering''s wall time by 4-6 and queues every draw behind
+    it. Stability '
+  - 'ux: Split it. The default UMAP seed is right but duplicates POWER-USER-03. Running 3-5 extra seeds after every Clustering and Neighborhoods
+    run makes each run 3-5x longer on the single FIFO runner, where every draw already queues behind analysis (ARCHITECTURE-11: 19 s view switch
+    during a UMAP). It also'
+  - 'defender: The UMAP half is right and I concede it more strongly than the reviewer: the rationale in S/tools.py:12-14 ("none by default, so
+    it runs fastest") is stale -- SCIMAP Pro''s default layout="fast" is parallel and reproducible under a seed, and umap-learn 0.6.0 (which enables
+    it) is installed, so a defa'
+  - 'beginner: Default UMAP seed 0 is right (and duplicates POWER-USER-03). The stability part reports "stable: ARI 0.93; 8-9 clusters" and a
+    "silhouette/inertia curve over 3-12" -- three terms I cannot read -- and runs 3-5 extra clusterings after every run on the single FIFO runner
+    (ARCHITECTURE-11), on 247k-cell'
+- id: COMPUTATIONAL-R2-03
+  severity: P2
+  round: 2
+  title: 'Compare groups tests each cell type''s share on its own: compositional closure turns one change into several ''differences'', and a
+    200-cell image weighs like a 60,000-cell one'
+  evidence: S/tools.py:933 what='proportion'; P/tl/compareGroups.py:597-605 runs associationTable on each share column separately (rank test,
+    _stats.py:495-503), then BH over all of them (:631-636). Shares sum to 1 per replicate, so a tumour expansion lowers every immune share. The
+    headline "{hits} of {n} cell types differ" (S/results.py:424-426) counts these knock-on effects as separate findings. No replicat
+  fix: 'In the result, say "shares are linked: a rise in one lowers the others". Offer CLR or a reference-type log-ratio (or density, BIOLOGIST-10)
+    as the compared value. Show cells per replicate beside each dot, and flag replicates under a minimum total for the type. Longer term, ask
+    SCIMAP Pro for a compo'
+- id: COMPUTATIONAL-R2-04
+  severity: P2
+  round: 2
+  title: Distance matrix averages per-image medians over only the images that contain the type, so cells of one matrix average over different
+    numbers of images, unsaid
+  evidence: 'P/sp/spatialDistance.py:38 and :199: distance is NaN where the phenotype is absent from an image. P/pl/spatialDistance.py:325-327
+    takes the per-image median and then perImage.groupby(level=0).mean(); pandas mean skips NaN. A type present in 1 of 3 images gets that single
+    image''s median in a matrix whose other cells are 3-image means. The note says only "median per image, then averaged over images"'
+  fix: Carry the number of images behind each matrix cell and print it in hover, hatching cells under the image count. Show the per-image spread
+    (By image) beside the mean. With the permutation-expected distance (COMPUTATIONAL-14), average log2(observed/expected) per image instead of
+    raw medians, so abunda
+- id: DEFENDER-R2-02
+  severity: P2
+  round: 2
+  title: Four different "nuclear stain" rules disagree; the form, the run and the views exclude different channels
+  evidence: S/tools.py:67 NUCLEAR = (dna|dapi|hoechst|nucle|^h3$|draq|sytox), unanchored, used by _markers (with an RNA exemption, S/tools.py:1168-1171);
+    S/tools.py:321 _NUCLEAR = ^(dna|dapi|hoechst) for QC; S/views.py:29 _NUCLEAR fully anchored ^(...)\d*$ for views; J/scimapCells.js:489 a copy
+    of the first without the RNA exemption. Hence the form says "DNAAF1 left out" while the run uses it (BEGINNER-07), t
+  fix: One server-side resolver (per modality) that returns the excluded channels with reasons; the form, QC, steps and views all read its answer
+    (ship it in the notebook view), so the summary always equals the run.
+- id: DEFENDER-R2-03
+  severity: P2
+  round: 2
+  title: A marker selection that no longer matches the data silently becomes "every marker", nuclear stain included
+  evidence: 'S/tools.py:1166-1172: picked = [m for m in chosen if m in every]; return None if picked == every or not picked. When a user''s chosen
+    markers were all dropped or renamed (Data settings edit, re-Prepare -- see QA-DATA-23), picked is empty and None is returned, which the call
+    reads as "all markers" -- on imaging that includes DNA, which the default would have left out. Partial loss (some chosen marke'
+  fix: Refuse when a chosen marker is missing ("CD3 and CD20 are no longer in the data; choose again"), never widen a selection silently; record
+    the effective marker list in the run (it is already in subsetMarkers when set).
+- id: INTERPRETATION-14
+  severity: P2
+  title: Gene expression chip says 'Per image' although the means are pooled over all cells
+  area: Chips
+  evidence: '[observed] chips [''By leiden_r1'', ''Per image''] on expression c_50b75744 and c_698fad62; S/tools.py:1233-1234 writes ''Per image''
+    for composition and expression alike, but group_means/heatmap/dotplot pool every cell (no per-image split; calls observed).'
+  fix: 'Expression: ''Pooled over 3 images'' (or ''One image''); composition: ''Share per image''.'
+- id: INTERPRETATION-15
+  merged:
+  - INTERPRETATION-15
+  - PRINCIPLES-15
+  severity: P2
+  title: Histogram and two-marker views say 'drag the line to move the gate' where there is no gate
+  area: Histogram / two-marker views
+  evidence: '[observed] notes on normalize/expression/quality histograms: ''247,636 cells, 1 image(s); drag the line to move the gate''; ''two'':
+    ''drag a line to move its gate''. S/figures.py:156 copies SCIMAP Pro''s subtitle; restyle removes the controls.'
+  fix: Strip the gate clause in figures._subtitle unless the view belongs to the Gate step.
+- id: INTERPRETATION-16
+  merged:
+  - INTERPRETATION-16
+  - PRINCIPLES-05
+  severity: P2
+  title: Exported tissue maps and PCA are a 40,000-cell sample, and neither page nor file says so
+  area: Export (tissue map, PCA)
+  evidence: '[observed] Xenium cluster tissue SVG holds 40,021 <use> markers for 247,636 cells; imaging LSP1 40,007; PCA 40,022. views._scatter
+    passes maxPoints=TISSUE_POINTS (S/views.py:27, 211-212) and the graph view maxPoints too (S/views.py:566); export reuses the spec (S/figures.py:262-269).
+    Page tissue maps carry no note (draw entry note None). The violin note does say ''the download uses every cell'', whi'
+  fix: Export with maxPoints None and rasterised points (SCIMAP Pro keepVectorIfAsked); page subtitle '40,000 of 247,636 cells shown, sampled
+    within each group'.
+- id: INTERPRETATION-17
+  merged:
+  - INTERPRETATION-17
+  - PRINCIPLES-09
+  severity: P2
+  title: Violins and histograms open on the first genes of the alphabet (A2M, ACE2, ACTA2, ...)
+  area: Default features of views
+  evidence: '[observed] calls: sm.pl.violin(keys=[''A2M'',''ACE2'',''ACTA2'']), distPlot(markers=[''A2M'',''ACE2'',''ACTA2'',''ACTB'',''ADAM28'',''ADH1C'']);
+    S/views.py:247, 441, 514, 559-562 take markers[:3] / [:6].'
+  fix: Default to the markers step's top genes for the chosen groups, else the most variable; say which in the subtitle.
+- id: INTERPRETATION-19
+  severity: P2
+  title: Sample similarity shows three images as identical (Pearson 0.9995-1.0 on a -1..1 scale)
+  area: Cell composition 'Sample similarity'
+  evidence: '[observed] composition similarity page z range 0.99951..1.0, colour scale -1..1 diverging: a solid dark-red 3x3. Pearson across cell-type
+    shares is driven by the largest types; any two tissues of one kind score ~1.'
+  fix: Use a compositional distance (Aitchison on CLR shares, or Bray-Curtis), colour over the observed range, print values, and say 'how different
+    the mixes are; with 3 images this is descriptive'.
+  fix_disputed:
+  - 'beginner: Swapping Pearson for "Aitchison on CLR shares, or Bray-Curtis" fixes the number but not the reader: I cannot read either name,
+    and with 3 images a 3x3 similarity grid answers no question I would ask. It is not a default panel (views.py:593-607 composition defaults
+    are stacked + table), so the harm i'
+- id: INTERPRETATION-20
+  severity: P2
+  title: 'Dot plot uses the diverging RdBu map for an unsigned 0-1 scaled mean; ''Color scale: Marker'' means different things on two plots'
+  area: Dot plot colour
+  evidence: '[observed] page colorscale #053061..#f7f6f6..#67001f with cmin 0 cmax 1 (white = 0.5); export identical. P/pl/dotplot.py:265 asks
+    continuousMap(HEATMAP, ''sequential'') but HEATMAP is RdBu. Low values are pale blue on white, read as ''down''. The heatmap''s ''Marker''
+    scale is a z-score (diverging, right) while the dot plot''s ''Marker'' is min-max 0-1 (S/views.py:162-166; P/pl/dotplot.py:346-354).'
+  fix: Sequential map (viridis or Reds) for the dot plot; label the control 'Scaled 0-1 per marker' vs 'z-score per marker'.
+- id: INTERPRETATION-21
+  merged:
+  - INTERPRETATION-21
+  - PRINCIPLES-13
+  severity: P2
+  title: Side-by-side heatmap and dot plot show different markers (DNA1 only in the heatmap) in different orders
+  area: Heatmap vs dot plot marker sets
+  evidence: '[observed] imaging expression: heatmap ''5 group(s) x 14 marker(s)'' with DNA1, dot plot ''13 marker(s)''; screenshot imgdot-c_698fad62.png.
+    Ctx.markers drops nuclear channels (S/views.py:108) but _heatmap passes subsetMarkers None (S/views.py:231-235).'
+  fix: Heatmap subsetMarkers defaults to c.markers; dot plot follows the heatmap's column order.
+- id: INTERPRETATION-R2-02
+  severity: P2
+  round: 2
+  title: The size check always flags the outer 1% of cell area, pooled over the dataset, and it removes some populations 3-4x more often than
+    others; leaving flagged cells out then biases composition without a word
+  evidence: '[code] S/tools.py:395-399 pp.filterCells ranges {area: minPercentile tail, maxPercentile 100-tail}. The cut is a percentile of every
+    cell in the dataset, so a share is always flagged, whatever the data quality. The offered next action is ''Leave flagged cells out'' (S/notebooks.py:474),
+    which the guided walk took (BEGINNER-01). [observed, plexora python] lsp11385_gated.h5ad (202,049 cells), Area out'
+  fix: ''
+- id: INTERPRETATION-R2-04
+  severity: P2
+  round: 2
+  title: The diagonal (a kind next to its own kind) is enriched over a label shuffle in almost any tissue with compartments, and nothing on the
+    plot separates it from the off-diagonal pairs a user asks about
+  evidence: '[code] The null shuffles labels over fixed positions inside the image (P/sp/spatialCooccurrence.py:116, :585), so any kind that occupies
+    its own region (follicle, tumour nest, stroma) is more often next to itself than shuffled labels give. The matrix draws diagonal and off-diagonal
+    cells on one scale (S/views.py:470-473). UX-16''s own proposed headline already leads with a self-pair (''CD4 T cells w'
+  fix: ''
+- id: POWER-USER-05
+  severity: P2
+  title: The lasso selection disappears when the view is switched to Tissue map
+  area: UMAP -> Tissue map
+  evidence: 'Lasso 8,330 cells on Embedding; click ''Tissue map'': no highlight and no selection chip (shots/31-tissue.png, legend covers part
+    of the tissue). To see them in tissue one must label then Color by cell_label, or Open in viewer.'
+  fix: Carry the active selection into Tissue map as highlight/dim (the Embedding view already has Highlight/Dim/Only) and add 'Show in tissue'
+    under the selection chip.
+- id: POWER-USER-06
+  severity: P2
+  title: Compare works only between versions of one step; two clusterings in two steps cannot be compared
+  area: History / compare
+  evidence: History compare (shots/12-compare.png) shows settings diff + ARI 0.87 for v1 (res 1) vs v2 (res 0.5) of the same step. Steps 03 (leiden_r2)
+    and 04 have no way to be compared to step 02. Also no side-by-side plots; v2 overwrote nothing (labels leiden_r1 vs leiden_r0p5) but 'Making
+    v1 current puts its result back into leiden_r1' relabels columns.
+  fix: '''Compare with...'' choosing any two label columns: side-by-side tissue/UMAP, confusion matrix, ARI/NMI, with the step of origin named.'
+- id: POWER-USER-08
+  severity: P2
+  title: The neighbour graph used by Leiden is not shown or stored anywhere
+  area: Clustering / Run details
+  evidence: tl.cluster signature has leidenNearestNeighbors=None; the card says 'Leiden · Resolution 1 · 13 of 13 markers · Seed 0 · Fit on a
+    sample of large tables · Matrix log' with no k. h5ad obsp is empty after clustering, uns['leiden_r2_params']['graph']='' , no neighbour count.
+    After a PCA & neighbours step it silently switches to the stored graph (uns graph 'connectivities', ARI 0.964 vs without). UMAP
+  fix: State on the card and in Run details which graph was used ('built here, k=15' / 'from step 04, k=30') and the effective k; show defaults
+    in the Advanced list.
+- id: POWER-USER-10
+  severity: P2
+  title: The recorded call for PCA & neighbours omits the pp.scale and pp.pca calls that ran before it
+  area: History 'Call' for PCA & neighbours
+  evidence: 'History version call: ''sm.pp.neighbors(adata, nNeighbors=30, randomState=0, recompute=True)''. effective.before holds pp.scale (maxValue
+    10) and pp.pca(nComps=12, useHighlyVariable=False); the user''s ''components 12'' is nowhere in the shown call.'
+  fix: Show the full sequence in the Call row, as the exported script does.
+- id: POWER-USER-R2-02
+  severity: P2
+  round: 2
+  title: An exported script with a Regions step cannot run outside Plexora; the ROI polygons are not in the bundle
+  evidence: 'export.py:87-95: for a Regions step the script writes "These calls need Plexora running; elsewhere, export the regions as GeoJSON
+    and use sm.hl.addExternalROI" and emits the hl.syncFromViewer calls. The polygons are in Plexora''s store, but the export neither writes the
+    GeoJSON nor the addExternalROI call, so every region reader (Cell types by region, Expression between regions) fails in a standalo'
+  fix: Write each Regions run's polygons (as they were at that version) to regions_<step>.geojson in the export bundle and emit sm.hl.addExternalROI
+    on it; keep the syncFromViewer line as a comment.
+- id: POWER-USER-R2-03
+  severity: P2
+  round: 2
+  title: Export of a notebook on the user's own .h5ad hard-codes obs["imageid"] and starts from the already-modified file
+  evidence: 'working.py:412-418: in-place mode records image_column = the user''s image column when "imageid" is absent. export.py:73-75: for
+    any non-readIntensityTable Prepare the script does sm.io.init(DATA/<file>) and then adata.obs["imageid"] = adata.obs["imageid"]..., a KeyError
+    on such a file. And because in-place mode writes results into that same file (QA-DATA-24), the file the script starts from alread'
+  fix: Use work["image_column"] in the export; for in-place notebooks record a fingerprint of the file at Prepare and warn in the script header
+    when the file has since been written to (or export from the copy).
+- id: PRINCIPLES-10
+  severity: P2
+  title: On a dataset the interaction matrix is an unweighted average of the images' scores, and nothing on the plot says so
+  area: views interaction matrix, scimappro pl.spatialCooccurrence summarizePlot
+  evidence: 'scimappro pl/spatialCooccurrence.py:41, :112-113 summarizePlot=True averages per-image scores. Observed cohort c_99961e88 matrix:
+    title "Neighbors against chance", note "7 x 7 pair(s)" for 3 images (cohort_probe.txt line 47); the distance matrix beside it does say "median
+    per image, then averaged over images" (line 39).'
+  fix: Note "mean of 3 images (unweighted); see By image" and show the spread (e.g. hatch cells where images disagree in sign).
+- id: PRINCIPLES-11
+  severity: P2
+  title: Naming the clusters reshuffles every colour; the same cells change colour between Clustering and Name groups
+  area: palette assignment per column
+  evidence: 'Observed colors.py on Cohort overview: Clustering leiden_r0p6 cluster 0 (10,764 cells) = #0072B2; after Name groups that population
+    is "CD4 T cells" = #CC79A7, and #0072B2 goes to the unnamed "5" (palette assigned by sorted category name). Within one column the colours
+    agree across tissue map, violin, bars (refutes the plotly-vs-WebGL suspect).'
+  fix: Carry colours through renames and merges (Name groups writes <column>_colors mapped from its source's colours).
+- id: PRINCIPLES-14
+  severity: P2
+  title: The per-image interaction heatmap labels the image axis "Neighbour phenotype", and its drill entry "Only <image>" draws an error
+  area: views interaction byimage axes and drill menu
+  evidence: 'views.py:477-479 declares axes {"x":"to","y":"from"} for a figure whose x is the image and y the pair ("5-5", "5-6"...). Observed
+    cohort c_99961e88 byimage: xaxis title "Neighbour phenotype" over x tonsil_LSP1..3, yaxis "Phenotype" over pairs (cohort_probe.txt line 49;
+    screenshot coh-02-c_99961e88.png). The drill menu (scimapViews.js:678-700) offers "Only" by axis role; POST draw byimage {"from":['
+  fix: Declare axes {"x":"image","y":"pair"} and map a pair click to from/to; retitle axes Image and Pair.
+- id: PRINCIPLES-16
+  severity: P2
+  title: Per-image views are the defaults on a one-image notebook - a single bar, a single pie, "averaged over images" of one image
+  area: quality perimage, composition stacked/counts/pies, Sizes, distance notes
+  evidence: 'Observed nb_a35b56793f16: quality default panel "Flagged cells per image", note "1 bar(s), 5 categories"; composition default "Share
+    of cells", "1 bar(s), 9 categories"; neighborhoods Sizes "1 categories"; distance matrix note "median per image, then averaged over images"
+    with the Average Images/Cells control offered (views.py:157-159, :449) (lsp1_probe.txt lines 5, 21, 41). Xenium composition: on'
+  fix: With one image, default to a sorted bar of each category's share (with counts), drop image series and the Average control, and say "one
+    image - descriptive only".
+- id: PRINCIPLES-17
+  severity: P2
+  title: Past 20 categories the palette switches to near-white pastels that disappear on the white tissue map
+  area: category palette for > 20 categories
+  evidence: 'Observed Xenium c_59708baa (21 clusters) legend colours include #d5eae7 (9), #c6dec7 (3), #ead3c6 (4), #bec1d4 (10), #d6bcc0 (11),
+    #9cded6 (8) (principles/xen_colors.txt); contrast against #ffffff is about 1.2-1.6:1. Screenshot xen2-01-c_59708baa.png: those clusters read
+    as holes in the tissue. Colours do not repeat (refutes the repeat suspect).'
+  fix: Use a palette whose every entry passes 3:1 against the plot background; past ~12 categories, highlight-one-and-grey-the-rest or a darker
+    background for maps.
+  fix_disputed:
+  - 'ux: The palette defect is real. The alternative fix, "a darker background for maps", would make tissue maps the only dark surface on a light
+    page and in the light-theme export and Figure Builder, which breaks PR-1 and PR-4. Fix it in one place: a categorical palette whose every
+    entry passes 3:1 on the p'
+- id: PRINCIPLES-18
+  severity: P2
+  title: Colour bars and axes without meaning or unit - "spatialDistance:domain_0", "A2M", "Radius"; a diverging scale centred at 0.5 of a min-max
+    value
+  area: distance tissue map, SVG tissue map, Across radii, dot plot colour scale
+  evidence: 'Observed: cohort distance tissue colour bar "spatialDistance:domain_0" (cohort_probe.txt line 59); Xenium SVG map colour bar "A2M"
+    (log layer not said, xen_probe.txt line 49); Across radii x axis "Radius" with no px/µm and 45 pair lines named "0::1" (POST draw radii compute=true,
+    note "45 pair(s) over 4 radii"); dot plot colour bar "scaled mean" 0..1 drawn blue-white-red (screenshot lsp-01-c_56bbc'
+  fix: Every colour bar names quantity and unit ("Distance to nearest domain_0 (px)", "A2M, log1p normalized counts"); min-max scales use a sequential
+    palette; Across radii shows the top pairs only with a unit on the axis.
+- id: PRINCIPLES-19
+  severity: P2
+  title: Across radii runs an analysis no record holds - fixed radii 20/50/100/200 and 100 permutations - and shows a call that cannot be rerun
+  area: figures.computed, views radii
+  evidence: figures.py:229-231 calls sp.spatialColocalization(radii=(20,50,100,200), nPerms=100, randomState=0) in memory, ignoring the step's
+    permutations and coordinate unit; the panel's call text is only "sm.pl.spatialCooccurrence(adata, kind='scale', label='spatialColocalization')"
+    (observed draw response), a label no exported script creates; export.py has no reference to it (grep).
+  fix: Record the compute call with the view (call text = both lines), use the step's permutations and the dataset's unit, and include it in the
+    export when the view is kept.
+- id: PRINCIPLES-22
+  severity: P2
+  title: The tissue-map legend card floats over the tissue and hides the cells beneath it
+  area: map legend card (embedding.legend on spatialScatterPlot)
+  evidence: Screenshots xen2-01-c_59708baa.png (Xenium, legend covers the right end of the section) and coh-01-c_6b77b6df.png (cohort, legend
+    covers the top-right corner of tonsil_LSP1). figures.py:161-162 attaches the legend; the plot area is not inset for it.
+  fix: Reserve a legend column beside the map (or collapse the legend to a chip by default) so no data sits under it.
+- id: PRINCIPLES-23
+  merged:
+  - PRINCIPLES-23
+  - UX-22
+  severity: P2
+  title: The "How would you like to work?" modal opens over a notebook with nine completed steps and covers its results
+  area: notebooks.create workflow mode, routes.create_notebook, mode chooser modal
+  evidence: 'notebooks.py:48-57 says an agent''s notebook starts Custom, but routes.py:155-160 passes no workflow_mode, so mode is None. Screenshot
+    xen-01-c_59708baa.png: modal over the Clustering result of a 9-step finished notebook. UX already has the two-modals-on-a-new-notebook case;
+    this is the finished-notebook case.'
+  fix: Ask for the mode only on a notebook with nothing but Prepare; a notebook with results opens in Custom with a non-blocking "Switch to guided"
+    control.
+  refuted:
+  - 'defender: The scenario is a review-harness artefact, not a user path. A notebook made from the page gets the mode chooser at once, and the
+    chooser is not dismissable, so no steps can be added before a mode is chosen; an agent''s notebook is created Custom; legacy notebooks without
+    a workflow record are read as'
+- id: QA-DATA-04
+  severity: P2
+  severity_r1: P1
+  title: A table without X/Y cannot be prepared at all, so non-spatial analysis (clustering, markers, UMAP) is blocked
+  area: Prepare (no coordinates)
+  evidence: inputs/no_coords.csv (800 cells, markers, no centroid columns). POST /api/tables -> 200 (missing ["x","y"], status "X and Y not set").
+    POST .../cells/<prepare>/run -> 400 {"error":"invalid_input","message":"no_coords has no column marked as the cell x, y.","title":"That setting
+    cannot be used"} (python s01_import_formats.py no_coords.csv).
+  fix: Let Prepare run without coordinates and lock only the spatial tools with the reason "needs cell positions"; the message should say what
+    is possible ("Clustering, markers and UMAP work without positions; spatial steps need X and Y").
+- id: QA-DATA-05
+  severity: P2
+  title: NaN/inf/negative values stop Prepare with a code-level message that misreads -5 as a sentinel
+  area: Prepare (non-finite values)
+  evidence: 'inputs/nan_inf_const.csv (CD3 2% NaN, CD20 1% inf, PANCK 3% = -5, CONST column). Prepare failed: "X holds 40 NaN or infinite value(s)
+    and 65 value(s) at or below -1 ... io.readIntensityTable(log=True) takes log1p ... Flag those cells with sm.pp.flagInvalid (sentinel=-5) and
+    leave them out with sm.tl.subset ..." title "The values hold missing or infinite numbers", action "Edit data settings" (pytho'
+  fix: 'Plain message plus one-click fix: "105 cells have missing, infinite or negative values in CD3, CD20, PANCK. Leave those cells out (recommended)
+    / treat as 0". Name the markers and counts per marker; also flag constant markers ("CONST is the same in every cell; it carries no information
+    and will be left out").'
+  fix_disputed:
+  - 'biologist: Negative intensities are normal in background-subtracted imaging data (MCMICRO background subtraction, Lunaphore COMET, CODEX
+    processor, IMC after spillover compensation); in some panels 20-40% of cells carry a negative value in at least one dim marker. "Leave those
+    cells out (recommended)" would th'
+  - 'beginner: The finding is right (the message is code), but the proposed one-click choice "Leave those cells out (recommended) / treat as 0"
+    hands me a trap. I do not know that a missing value is not a zero, or that -5 is a vendor''s "no measurement" code; I would click whichever
+    reads simpler. Filling NaN/inf/-'
+- id: QA-DATA-12
+  severity: P2
+  title: A 1-cell subset gives "done" clustering, UMAP, composition and a distance matrix of 0, and raw library errors elsewhere
+  area: steps on tiny selections (<5 cells)
+  evidence: 'python s07_empty_tiny_subsets.py: Subset Area>=299.8 -> 1 cell (named "Three cells"). On it: PCA failed "Eigenvalues did not converge";
+    Clustering done "1 group, 100%"; UMAP done n_total 1; Composition done 100%; Spatial distance done matrices {"rare 2": [[0.0]]}; Cell-cell
+    interaction failed "No objects to concatenate"; Neighborhoods failed "Length of values (0) does not match length of index (1)'
+  fix: 'Set a minimum cell count per tool (e.g. PCA/cluster/UMAP >= 20 cells, spatial >= 10 cells per type) checked before running: "This data
+    has 1 cell; clustering needs at least 20." Warn on Subset when it keeps < 50 cells. Map library exceptions to plain messages and never show
+    raw pandas/numpy text as the error.'
+  fix_disputed:
+  - 'power-user: Hard minimums ("PCA/cluster/UMAP >= 20 cells, spatial >= 10 cells per type") would refuse legitimate expert runs on small ROIs
+    and rare subsets (distance from 15 rare cells to their neighbours is a valid descriptive question). Refuse only where the call is mathematically
+    impossible (PCA with n <= nC'
+- id: QA-DATA-17
+  severity: P2
+  title: Every table-only project gets a false "Only 25% of cells land on its image" warning that also blocks Regions
+  area: Prepare checks (table-only projects)
+  evidence: 'tiny40/rare/dup_ids/text_marker/analysed imports: issue coords.off_image "Only 28% of tiny40''s cells land on its image - The positions
+    may be in another unit or frame. Choose other position columns" with blocks ["regions"]. The project has no image: config.json tiny40 {"image_kind":"blank","width":1024,"height":1024}
+    while the cells span 5-1,967 x 74-1,825 px (api/records.py:create_table_project s'
+  fix: Size the blank frame from the table's coordinate extent at import (or skip the on-image check when image_kind is blank).
+- id: QA-DATA-18
+  severity: P2
+  title: Two columns named CD3 are silently renamed to CD3 and CD3_duplicated_0 and both used as markers
+  area: CSV import (duplicate column names)
+  evidence: inputs/dup_cols.csv (second CD3 is a constant 1.0). Import -> marker_names ["DNA","CD3","CD3_duplicated_0",...]; Prepare, PCA and
+    Clustering use both; no issue raised (python s01_import_formats.py dup_cols.csv).
+  fix: Raise a Prepare issue "Two columns are named CD3; the second was renamed CD3_duplicated_0. Keep one?" with a one-click drop.
+- id: QA-DATA-19
+  severity: P2
+  title: Constant markers are never flagged; PCA "finds" components in constant data and SVG ranks constant markers "most organised first"
+  area: constant markers (PCA, Spatially variable markers)
+  evidence: 'inputs/all_constant.csv (every marker = 50). python s12_tiny40_spatial.py: PCA done "4 principal components of every gene"; Clustering
+    1 group (100%); Spatially variable markers done "0 of 5 gene-sample pairs patterned ... most organised first: CD3, CD8, CD20, PANCK, CD68."
+    (Moran''s I is undefined for a constant). nan_inf_const.csv''s CONST column is never mentioned either.'
+  fix: Prepare issue for zero-variance markers ("CONST is identical in every cell; it is left out of PCA and tests"); drop NaN-statistic features
+    from rankings instead of ordering them.
+- id: QA-DATA-24
+  severity: P2
+  title: A dropped .h5ad is used as the working file and written to (umap, uns) without telling the user
+  area: Prepare in place (user's own .h5ad)
+  evidence: 'python s02_partial_h5ad.py analysed: working.mode "in_place", working.path = qa-data/inputs/analysed.h5ad. After UMAP the user''s
+    file has new obsm ''umap'' and uns ''scimappro'',''spatialbridge'' (anndata read). The Prepare card says only "analysed.h5ad 3,000 cells ·
+    6 markers · in memory" (shots/qa-data/analysed-prepare.png); deleting a step with its result drops columns from that file (notebooks._drop'
+  fix: Say it on the Prepare card ("Results are written into analysed.h5ad itself") with "Work on a copy instead" as a one-click choice; default
+    to a copy when the file is outside Plexora's library.
+  fix_disputed:
+  - 'defender: In-place is a deliberate design, chosen only when the person put results beside their own writable .h5ad: one copy of the data,
+    and the viewer reads the very columns the notebook writes (the View in tissue loop depends on it). Defaulting to a copy doubles disk for multi-GB
+    AnnData (Xenium/CRC files)'
+- id: QA-R2-01
+  severity: P2
+  round: 2
+  title: Four different "nuclear stain" rules decide which markers the form shows, clustering uses, the views draw and QC checks
+  evidence: static/scimapCells.js:489 /(dna|dapi|hoechst|nucle|^h3$|draq|sytox)/i, applied on every modality (so on Xenium the form says "540
+    of 541 · DNAAF1 left out"). server/tools.py:67 NUCLEAR is the same unanchored pattern, but tools.py:1168-1169 skips it on RNA, so the run
+    uses all 541 and the chip says "541 of 541" (tools.py:1214-1215). server/views.py:29 _NUCLEAR is anchored `^(dna|dapi|hoechst|nuclea
+  fix: One resolver on the server (tools.nuclear_channels(work)), modality-aware (never on st-*), anchored on known stain names with cycle and
+    round suffixes. Send its answer in the view; the client form and every view read it, and the chip lists what was left out.
+- id: QA-R2-03
+  severity: P2
+  round: 2
+  title: At 3-4 samples per group, tied shares switch Mann-Whitney to a normal approximation that gives p below the exact floor
+  evidence: 'scimappro/_stats.py:519-521 calls stats.mannwhitneyu(parts[0], parts[1], alternative="two-sided") with no method. scipy 1.18.1 (plexora
+    env) uses the exact test only without ties. Observed: mannwhitneyu([0,0,0],[0.01,0.01,0.01]) p = 0.0469; mannwhitneyu([0,0,0],[0.01,0.02,0.03])
+    p = 0.0636; mannwhitneyu([.1,.2,.3],[.4,.5,.6]) p = 0.1 (the true exact floor); [0,0,0,0] vs [0.01]*3 p = 0.0247. Shares'
+  fix: Call mannwhitneyu(method="exact") when both groups are at most 8 (or use a permutation test, which handles ties), so the floor is a property
+    of the design. Compute the banner floor from the same test. Mark rows where a group is all zero as "absent in every sample of <group>" rather
+    than as a p-value
+- id: QA-STATE-12
+  severity: P2
+  title: Back from the viewer restores only the scroll offset; open panels close (so the same offset lands elsewhere) and the viewer's Cell Explorer
+    guide pops up over the notebook
+  area: View in tissue round trip (scimapWorkspace.leaveReturn/restoreReturn)
+  evidence: 'qa-state/p07_view_in_tissue.mjs nb_2976b2cf0889 (p07_out.txt). Before: Clustering''s history panel open, scrollTop 1006 (shots/qa-state/13-before.png).
+    View in tissue -> viewer /tonsil_LSP2 with card "Clustering (tabcl) / Back to analysis" in 9.4 s. Back: scrollTop 1006 restored but the history
+    panel is closed, so the view shows the result body instead of the history, and a "Plexora Guide - Colour '
+  fix: Save the anchor step id and its offset (not a raw scrollTop) plus the open panels (history, settings, table sort, colour-by) in the return
+    note and restore them; do not carry viewer tips or menus back into the notebook page.
+- id: QA-STATE-14
+  severity: P2
+  title: Observed once -- a fresh tab opened on a notebook link ended up showing a different notebook (lsp11385 "Analysis") with a guide tour
+    running
+  area: notebook page (deep link / guide resume)
+  evidence: 'qa-state/p02_two_tabs.mjs (p02_out.txt): tab B opened /plugins/scimap/notebook/nb_2976b2cf0889 ("S05 two tabs", tonsil_LSP2); 12
+    s later its screenshot shows project lsp11385, notebook "Analysis", Spatial distance step, with "Guide - How this guide works 1/2" at the
+    bottom (shots/qa-state-b/05-tabB-stale.png). Not reproduced in two later runs (p03_deeplink.mjs stayed on the link for 14 s; p04). Li'
+  fix: 'A notebook URL wins: a guide resumed on page load may only act on the notebook in the URL; a guide for another notebook offers "Continue
+    the guide in <title>" instead of navigating.'
+- id: QA-STATE-15
+  severity: P2
+  title: Outdated marks do not propagate -- when Cell types goes outdated (gates moved), Cell composition built on it still says Completed until
+    Cell types is rerun
+  area: notebook engine (staleness, transitive)
+  evidence: 'qa-state/s07_gates_outside.py (s07_out.txt): gates changed via POST /plugins/gating/save_gating_list -> celltypes ''outdated'' ("The
+    gates changed in Gating since this ran.") but composition (reads ctypes) ''done'', showing B cell 57.5% / T cell 42.5% from the old gates.
+    Only after rerunning Cell types does composition go outdated. Same for Regions -> Cell types by region (s08_out.txt), where the step'
+  fix: 'In view(), derive a step''s state from its inputs: if any step that produced a column it reads is outdated, show it as "Depends on an
+    outdated step (Cell types)" in a lighter tone, without forcing a rerun.'
+- id: UX-03
+  severity: P2
+  title: One state, three or four names across the page
+  area: all steps (state names)
+  evidence: 'Step pill: done="Completed", outdated="Input changed", failed="Failed" (static/scimapCells.js:47-55). Plot sidebar: done="Done",
+    outdated="Inputs changed" (static/scimapInspector.js:33). Guided list: done="Done", outdated="Data changed", failed="Did not finish" (static/scimapWorkflow.js:272-282).
+    History: "Done"/"Failed"/"Cancelled" (static/scimapHistory.js:95). Seen together in ux/shots/08-qualit'
+  fix: 'One dictionary in scimapKit.js used by all four: Done, Running, Queued, Failed, Needs rerun (outdated), Cancelled, Not run. "Needs rerun"
+    says what to do; "Input changed"/"Data changed" only say why.'
+- id: UX-05
+  severity: P2
+  title: Three guidance systems at once; empty state tells a guided user to "Pick a tool on the left"
+  area: guided notebook (first screen)
+  evidence: 'After Prepare in a guided notebook (s4.mjs text): left = "Guided analysis" step list; column = "Start an analysis / Pick a tool on
+    the left ..." with 3 suggestion cards (Check quality, Name cell types, Cluster cells) and a "First analysis of an image ... Start the guide"
+    coach offer; plus the "Step 2 of 10" intro modal; plus a "Guide" button in the plot sidebar foot. The left is not a tool list in'
+  fix: 'In guided mode drop the empty-state cards and the coach offer; show one line "Next: Check quality" with a primary button. Keep the coach
+    (Guide) only in Custom mode, where the chooser already promises it ("The coach card is still there if you want it").'
+- id: UX-07
+  severity: P2
+  title: Right-hand sidebar opens by default with nothing in it and a third copy of the step list
+  area: plot sidebar (inspector)
+  evidence: Every notebook at 1440x900 opens with the inspector showing "NOTEBOOK / Analysis 2 / Select a plot to customize it / Steps (same list
+    as the column) / Data 40K cells" (ux/shots/08-quality-configured-1440.png, 20-cohort-c_6b77b6df.png). With the guided or tool list on the
+    left, the notebook column is ~715 px of 1440. static/scimapWorkspace.js:51 opens it unless the user closed it before.
+  fix: Start closed; open it when a plot's Customize is pressed. Drop the Steps list from it (the column and the left list already are the outline).
+    Keep Data as a header popover (the "40K cells" header chip already opens it).
+- id: UX-12
+  severity: P2
+  title: ST data is called genes, features and markers on consecutive screens
+  area: cross-screen wording (markers / genes / features)
+  evidence: Xenium Prepare summary "Features 541" (s9.mjs); Prepare step head "247,636 cells · 541 markers"; tool list "Gene expression", "Spatially
+    variable genes"; Clustering settings "Genes 540 of 541"; Clustering result "541 of 541 markers", heatmap "21 group(s) x 541 marker(s)", axis
+    "Markers" (s10-s12.mjs output).
+  fix: One noun per modality from the server (genes for ST, markers for imaging) used by every label, summary and axis.
+- id: UX-13
+  severity: P2
+  title: The same thing is called group, cluster, category, phenotype, cell labels and cell types
+  area: cross-screen wording (cell groups)
+  evidence: Clustering result "7 clusters", plot "Mean expression by group", y-axis "Categories" (ux/shots/20-cohort-c_6b77b6df.png); interaction
+    plot axes "Phenotype" / "Neighbour phenotype" (20-cohort-c_99961e88.png); blocked reason "Requires cell labels"; tool "Cell types from gates";
+    neighborhoods result columns "domain_0..4" under a step named "Neighborhood detection" (20-cohort-c_4ac91e1a text).
+  fix: Plot axes use the column's display name ("Cell type", "Cluster", "Neighborhood") instead of Categories/Phenotype; neighborhoods are labelled
+    "Neighborhood 1..5", not domain_0..4.
+- id: UX-14
+  severity: P2
+  title: Five names for opening the image viewer
+  area: cross-screen wording (going to the viewer)
+  evidence: Header "Image viewer"; step foot "View in tissue" (static/scimapCells.js:1018); step head icon "View in the image viewer" (scimapCells.js:156);
+    UMAP "Open in viewer" (20-cohort-c_5ee61c2a.png); Gate step "View in viewer" (50-gate-1440.png); tool list "Gate in the viewer · Viewer ↗".
+  fix: '"View in tissue" for every result-to-image jump (it says what you will see); "Image viewer" only for the header button.'
+- id: UX-15
+  severity: P2
+  title: Plot subtitles and axes show internals ("7 bar(s), 3 categories", "imageid", "leiden_r0p6", "Share of bar (%)", "view")
+  area: result plots (all steps)
+  evidence: ux/shots/20-cohort-c_6b77b6df.png "7 group(s) x 14 marker(s), 135,000 cells", colorbar group "view"; composition "3 bar(s), 7 categories,
+    135,000 cells; hiding a category renormalises the rest", x-axis "imageid", y "Share of bar (%)"; quality "1 bar(s), 5 categories"; every plot
+    carries "made with scimap".
+  fix: Subtitle = what the plot shows in a sentence ("Share of each cell type per image"); axes use display names (Image, Cluster, % of cells);
+    drop "made with scimap" on screen (keep it in exports if wanted).
+  fix_disputed:
+  - 'interpretation: Plain subtitles are right, but the example rewrite drops the two things on the composition plot that stop a misreading: the
+    cell count and "hiding a category renormalises the rest". When a user hides "Unknown" or a big cluster, every remaining share changes meaning
+    (a 20% share can become 35%). If t'
+- id: UX-17
+  severity: P2
+  title: At the default 1440 layout the step footer collapses to an unlabeled image icon and "Next ▾"
+  area: step footer at 1440 (View in tissue, Suggested next)
+  evidence: 'Cohort overview with tool list + plot sidebar open, UMAP and interaction steps: footer shows a bare image icon and a dashed "Next
+    ▾" (ux/shots/20-cohort-c_5ee61c2a.png, 20-cohort-c_99961e88.png). With the plot sidebar closed the same footer reads "View in tissue · Suggested
+    next + Find markers ..." (s12.mjs text). static/scimapCells.js:1002-1005 folds labels by container query.'
+  fix: Closing the plot sidebar by default (UX-07) fixes most of it; also keep the "View in tissue" label down to a 560 px column and fold only
+    the suggestions.
+- id: UX-18
+  severity: P2
+  title: At 1100 px View data, Regions, Subset, Data settings and Save data become five unlabeled icons
+  area: header data bar at 1100
+  evidence: ux/shots/21-cohort-c_6b77b6df-1100.png and 08-quality-configured-1100.png top bar.
+  fix: Keep labels for Subset and Regions (actions that change the analysis); fold View data, Data settings, Save data into one "Data ▾" menu
+    next to the "All cells" picker.
+- id: UX-R2-01
+  severity: P2
+  round: 2
+  title: Dialogs do not trap focus, never return focus to what opened them, and have no accessible name
+  evidence: 'static/scimapWorkspace.js:1885-1917: the box gets role dialog and aria-modal but no aria-labelledby. Only the first button or input
+    is focused (:1914-1915). Nothing handles Tab, so focus walks out to the page behind the scrim. close() removes the scrim and never refocuses
+    the opener (:1894-1900). The firm chooser (dismissable:false, scimapWorkflow.js:126) also ignores Escape (:1907), and it opens '
+  fix: 'In dialog(): remember document.activeElement on open and refocus it on close; trap Tab inside the box; set aria-labelledby to the dialog
+    head. One fix in one function covers every dialog (and the inline intro card of OWNER-03 removes the largest user of it).'
+- id: UX-R2-02
+  severity: P2
+  round: 2
+  title: The same kind of refusal appears as a 4-second toast, a page-dimming alert modal or an inline box, depending on code path
+  evidence: 'static/scimapWorkspace.js:1428-1440: a refusal whose action is "known" opens ScimapError.dialog, a modal alertdialog (scimapError.js:109-116);
+    otherwise it is a toast. In Guided mode, clicking a locked step gives a toast "Step N opens after step M" (scimapWorkflow.js:140-143), a blocked
+    one another toast (:145-146), but a refused add opens the alert modal (:448-451). Step failures render inline (U'
+  fix: 'One surface: an inline notice anchored to the step, or to the tool-list row that was clicked, with role alert, staying until dismissed
+    or resolved. Modals only for destructive confirmations. Route ScimapError.dialog''s callers through ScimapError.node placed inline.'
+- id: UX-R2-03
+  severity: P2
+  round: 2
+  title: Help text on segmented fields is never shown, including the Find markers caveat that the test describes and does not test
+  evidence: 'static/scimapCells.js:533 and :544 render f.help only when f.kind !== "segmented"; the segmented control itself (scimapCells.js:385-390)
+    has no description or title. Three authored helps are therefore invisible: tools.py:108-110 Clustering "Fit on" ("A sample of 200,000 cells
+    ... then every cell is assigned", which would answer POWER-USER-09), tools.py:134-136 Find markers "Test" ("with cells as t'
+  fix: Render help under segmented controls like every other field (one condition removed), linked by aria-describedby. Keep it to one line. When
+    a choice changes the meaning of the result (Test), show the help on the card face, not only in More settings.
+- id: UX-R2-04
+  severity: P2
+  round: 2
+  title: When the guide refuses a step, the alert's only offered action is "Switch to Custom analysis", which pushes a beginner out of the guide
+  evidence: 'static/scimapWorkflow.js:448-451: refused() opens ScimapError.dialog with action defaulting to {label: "Switch to Custom analysis",
+    kind: "workflow", target: "custom"}. The way forward inside the guide (go to the step that unlocks it) is not offered, although open() knows
+    it (pointerStage, scimapWorkflow.js:141-142). The person the guide exists for is invited to leave it at the first obstacle.'
+  fix: 'The primary action names the unlocking step ("Go to step 4: Cell types"). "Switch to Custom" becomes a quiet secondary link. Show it inline
+    on the step row (UX-R2-02), not as a modal.'
+- id: ARCHITECTURE-17
+  severity: P3
+  title: Any gate edit in any marker of the notebook's projects outdates Cell types from gates, even for markers its rules do not use
+  area: gates staleness granularity
+  evidence: 'Code: gates.revision() digests every project''s whole gate store (gates.py:123-132); _gates_changed compares it with the run''s effective.gates
+    (notebooks.py:479-492), set from the same digest (tools.py:925).'
+  fix: Store per-(marker,image) gate digests for the markers the rules use (tools.py:903 already has `used`) and compare only those.
+- id: BEGINNER-16
+  severity: P3
+  severity_r1: P2
+  title: Opening a project drops a beginner into an existing expert notebook with no visible "start guided analysis"
+  area: project open / notebook entry
+  evidence: 'Walk A step 2. shots/A02-open-project.png: "Immune landscape" with "leiden_r0p6", "Leiden · Resolution 0.6 · 13 of 14 markers · Seed
+    0", half-done step 05. The only way out is the notebook dropdown (opens on second click, A03b-notebook-menu.png) > New notebook.'
+  fix: 'On project open, if the user did not create the open notebook, show a small banner "Start your own analysis: [Guided] [Custom]"; make
+    the notebook dropdown open on the first click.'
+- id: BEGINNER-17
+  severity: P3
+  title: New notebooks are named "Analysis" without asking; two identical "Analysis 8 steps" entries appear
+  area: notebook menu
+  evidence: 'shots/B11-nb-menu.png (Notebooks for tonsil_LSP1: "Analysis 8 steps", "Analysis 8 steps", "Immune landscape 6 steps").'
+  fix: Ask for (or derive) a name from the question on creation; de-duplicate or number same-name notebooks; show created date.
+  fix_disputed:
+  - 'ux: "Ask for a name on creation" adds a question at the exact moment UX-22 and PRINCIPLES-23 are removing two stacked modals. A notebook
+    name is something only the user knows, but it is not needed to start. Derive it (route plus project plus date: "Guided · tonsil_LSP1 · 29
+    Nov"), number duplicates, and'
+- id: BEGINNER-23
+  merged:
+  - BEGINNER-23
+  - UX-21
+  severity: P3
+  title: Long internal file paths are shown prominently
+  area: notebook header / prepare card
+  evidence: A02-open-project.png ("results in /private/tmp/claude-503/…/demo/tables", File path shown twice in Prepare data).
+  fix: Show the file name only; full path on hover / in Data settings.
+- id: BEGINNER-R2-02
+  severity: P3
+  round: 2
+  title: '''Seed'', ''Leiden / k-means'' and ''Moran''s I / Geary''s C'' sit on the main face with no explanation, while Permutations is folded
+    away'
+  evidence: server/tools.py:100-101 (Method Leiden/k-means), :107 (Seed, cluster), :178 (Seed, interaction, main face) next to :176-177 (Permutations,
+    group advanced), :193 (Seed, neighborhoods), :235-236 (Statistic Moran's I / Geary's C, main face). None has help, and segmented help would
+    be dropped anyway (BEGINNER-R2-01). A beginner sees "Seed 0" as a setting to change and has no idea what it is.
+  fix: Move Seed (and the method/statistic choice) to More settings, keep the value in Run details; if a choice must stay on the face, give each
+    option a one-line plain description.
+- id: BIOLOGIST-22
+  severity: P3
+  title: '''What this notebook does not do yet'' still lists regions'
+  area: guides
+  evidence: 'G/modules/gaps.yaml:13 lists ''Regions of interest: drawing or defining regions and counting or comparing the units inside them''
+    while Regions, Cell types by region and Expression between regions are tools (S/tools.py:245-279).'
+  fix: 'Replace with what is really missing: density, positivity within a type, spatial comparison across groups, boundary distance, outcome association.'
+- id: INTERPRETATION-24
+  merged:
+  - INTERPRETATION-24
+  - PRINCIPLES-28
+  severity: P3
+  title: Marker labels collide on the dot plot (page and export)
+  area: Axis labels (page and export)
+  evidence: '[observed] export ''EPCAMPECAM1ACTA2'' run together (dot12_p1.0.png); page imaging x axis ''CD8CD20CD45CD68CD163FOXP3...'' (imgdot-c_698fad62.png):
+    SCIMAP Pro sets tickvals/ticktext so restyle''s tickangle ''auto'' (S/figures.py:291-292) is not reached for scatter-based dot plots (cat_x
+    checks heatmap/bar only, S/figures.py:390).'
+  fix: Treat a dot plot's ticktext axis as categorical in restyle (tickangle auto); in matplotlib rotate when label width > pitch.
+- id: INTERPRETATION-R2-03
+  severity: P3
+  round: 2
+  title: 'The ''median per image, then averaged over images'' matrix averages each cell over a different set of images: images lacking the target
+    kind drop out silently'
+  evidence: '[code] Distances to a kind absent from an image are NaN (P/sp/spatialDistance.py:38, :199 ''A NaN means the type is absent from that
+    image''); the heatmap takes perImage medians then groupby(...).mean() (P/pl/spatialDistance.py:325-327), which skips NaN. The subtitle and
+    control note say ''a median per image, then the mean of those'' (S/views.py:157-159) with no count of images per cell.'
+  fix: ''
+- id: POWER-USER-09
+  severity: P3
+  title: Card says 'Fit on a sample of large tables' for tables far below the 200,000-cell threshold
+  area: Clustering card text
+  evidence: '60,000-cell run: card text ''Fit on a sample of large tables''; uns params fitSample 60000, sampleMethod ''none'', fitted 60000 (all
+    cells).'
+  fix: Show the resolved value ('Fit on all 60,000 cells').
+- id: POWER-USER-12
+  severity: P3
+  title: Run details hides anndata/numba versions and the seed/dtype/graph that are in the stored record
+  area: Run details
+  evidence: Stored run.software has scimappro, plexora, anndata, numba, python; Run details panel shows only Scimap Pro, Plexora, Python (shots/35-run-details.png).
+    The export markdown cell lists all five.
+  fix: Show all five, plus a copy-to-clipboard of the full record.
+- id: POWER-USER-13
+  severity: P3
+  title: More settings lists Seed above Permutations, easy to type into the wrong box
+  area: Cell-cell interaction settings
+  evidence: 'Scripted type of 200 into the second numeric box set randomState=200 not nPerms (effective.kwargs: nPerms 1000, randomState 200).
+    Radius unit is px only.'
+  fix: Put Permutations first, next to Radius; accept microns when pixel size is known.
+  refuted:
+  - 'ux: The finding says More settings lists Seed above Permutations. It does not: in the interaction tool Seed has no group, so it renders on
+    the form face next to Radius, and only Permutations folds under More settings. The "second numeric box" a script typed into was the face''s
+    Seed, and both boxes carry'
+- id: POWER-USER-14
+  severity: P3
+  title: By-image heatmap prints only every other axis label (49 x 3)
+  area: Interaction 'By image' view
+  evidence: shots/23-by-image.png and page text list rows 6-6, 6-4, 6-2, 6-0, 5-5, 5-3 ... (odd pairs missing).
+  fix: Show all labels (smaller font/rotation) or a pair filter.
+- id: POWER-USER-15
+  severity: P3
+  title: Auto result-column names do not carry the settings (leiden_r1_2, leiden_r1_3) and the marker chooser has no paste/search
+  area: Result column naming / marker chooser
+  evidence: 'Three resolution-1 runs got leiden_r1, leiden_r1_2, leiden_r1_3 for different neighbour count/marker set/layer. Marker chooser: Select
+    all, Clear selection, Only per marker, no list input; 7 markers took 9 clicks.'
+  fix: Suffix names with the distinguishing setting (e.g. _k30, _lineage) or leave the user's name; add a paste box for markers.
+- id: POWER-USER-16
+  severity: P3
+  title: Pre-existing demo notebooks point their results at another session's scratch folder
+  area: Notebook demo data / harness
+  evidence: Notebook nb_a425b9cf3e7d 'Immune landscape' shows 'results in /private/tmp/.../c6181176-.../scratchpad/demo/tables' (not this instance's
+    data root). Review-harness artefact; flagged because a run in it would write outside the clone.
+  fix: 'Harness: rewrite notebook JSON paths on clone (the instance.sh sed only covers the current session''s path).'
+  refuted:
+  - 'qa: As filed it is a review-harness artefact (the reviewer says so). Cloned demo notebooks point at another session''s scratch folder because
+    instance.sh rewrote only one path. That is not a product defect, and its fix is in the harness. The product problem underneath it (notebook
+    JSON keeps absolute res'
+- id: POWER-USER-R2-05
+  severity: P3
+  round: 2
+  title: Preparatory calls a step runs (pp.scale, pp.pca, pp.rescale, hl.syncFromViewer) have no Advanced box and are absent from the shown call
+  evidence: advanced.functions (advanced.py:73-90) offers boxes only for the step's main call and its pl.* views; effective.before calls (e.g.
+    pp.scale maxValue 10 and pp.pca inside PCA & neighbours, POWER-USER-10) cannot be tuned, and effective["advanced"] for other keys is read
+    only by figures (figures.py:41).
+  fix: One Advanced box per call in effective.before/after, same signature check, and the History Call row lists the full sequence.
+- id: PRINCIPLES-25
+  severity: P3
+  title: New Check quality steps flag edge cells (2% of cells here) through a hidden Advanced setting whose own default is off; Reset settings
+    silently changes the result
+  area: notebooks.NEW_STEP_PARAMS, quality field "edge"
+  evidence: 'notebooks.py:81 NEW_STEP_PARAMS {"quality": {"edge": True}} while tools.py:296 declares edge default False in group advanced; reset_params
+    (notebooks.py:601-602) empties params. Observed c_34ca062a params {''edge'': True}, kwargs dropEdge true, 1,180 edge cells flagged of 60,000.'
+  fix: One default in one place (the tool definition), shown on the card face with its count ("1,180 edge cells flagged - keep them").
+  fix_disputed:
+  - 'defender: The split default is intentional and correct: NEW_STEP_PARAMS exists so that a new Check quality step flags edge cells while every
+    step made before keeps its old default, so a rerun of an existing notebook does not silently change its result. The proposed "one default
+    in one place (the tool definiti'
+- id: PRINCIPLES-26
+  severity: P3
+  title: Changing the image on one tissue map changes every tissue map in the notebook, including ones off screen
+  area: scimapViews.js notebook-wide image pick
+  evidence: 'scimapViews.js:91-101 and :186-190 route every view''s image control through window.ScimapImagePick ("One image for the whole notebook:
+    every tissue plot follows"); nothing on the other plots says they changed.'
+  fix: Keep the image per panel; offer an explicit "Use this image everywhere" action, or show a "following notebook image" badge on followers.
+  refuted:
+  - 'defender: One image for the whole notebook is a deliberate rule so that every tissue plot of a dataset notebook shows the same tissue and
+    steps can be read against each other; the user did ask for the change (they picked the image). A "following notebook image" badge is a nice
+    touch; per-panel images would re'
+- id: QA-DATA-23
+  severity: P3
+  title: Removing markers in Data settings marks only Prepare outdated; the 8 steps computed with those markers stay "done"
+  area: Data settings edit after analysis
+  evidence: 'python s13_edit_markers_after.py nb_40acec5de0db "tiny40 4" (drop CD3, CD20): Prepare outdated "tiny40 4''s data was edited."; PCA,
+    Clustering, markers, UMAP, interaction, neighborhoods, distance, svg all state done, stale null; working markers unchanged until Prepare reruns
+    (then every step is marked outdated - s05 step 8).'
+  fix: Mark the dependents of Prepare outdated immediately ("the data settings changed; prepare again"), using dependents().
+- id: QA-R2-04
+  severity: P3
+  round: 2
+  title: A finished run's chips are rebuilt from today's working file, so an old run can claim a marker count it never used
+  evidence: 'tools.chips(tool_id, eff, work) takes the current `work` (tools.py:1204-1208): `n_markers = len(work.get("markers"))`, and with no
+    subsetMarkers the chip prints f"{n_markers} of {n_markers} markers" (tools.py:1214-1215), i.e. today''s marker list, not the run''s. The radius
+    unit chip also reads today''s work.coordinate_unit (tools.py:1200). After Data settings drops markers and Prepare reruns (QA-DAT'
+  fix: Record the resolved marker list (or count) and the coordinate unit in run.effective at run time, and build chips from the run only.
+- id: QA-STATE-16
+  severity: P3
+  title: Following the viewer rewrites the current Regions version in place, so history can no longer show the regions an earlier downstream result
+    used
+  area: Regions from the viewer (auto follow)
+  evidence: 's08_out.txt: ROI r1 reshaped outside -> Regions followed automatically (run.auto True) and stayed "v1"; Cell types by region marked
+    outdated (good). notebooks.py:788-821 (`auto`: "replaces the current version instead of adding one"). The v1 record now describes the new
+    geometry; the enrichment v1 made on the old geometry has no matching regions version.'
+  fix: Record each followed change as a new minor version (v1.1) with the ROI fingerprint, so compare/history can show what changed.
+- id: UX-08
+  severity: P3
+  title: Guide coach pill and card are violet (#62548C) inside the notebook
+  area: guide coach pill / card
+  evidence: 'ux/shots/31-synth-c_77d81559-open.png bottom-left "Guide · How this guide works 1/2" lilac pill. client/src/css/main.css:18316 --plx-tut-brand:
+    #62548C; :18343-18361 recolours .plx-guide-pill and .plx-guide-card with rgba(98,84,140,..) and border #C6BCDD.'
+  fix: Inside the Analyze page use the notebook palette (#2B324B primary, neutral greys) for the coach.
+- id: UX-19
+  severity: P3
+  title: '"Add it" is a blue link (#0369a1), against the no-blue-links rule'
+  area: tool list "Add it" links
+  evidence: 'ux/shots/63-xenium-notebook-1440.png (seven blue "Add it"); static/scimap.css:806-807 .sm-tool-link color var(--accent-channel-strong)
+    = #0369a1 (scimap.css:30). Step selection outline is also light blue (41-data-picker.png steps 10-11).'
+  fix: Use --sm-primary (#2B324B) text with underline-on-hover; neutral grey selection ring.
+- id: UX-20
+  severity: P3
+  title: Every step shows "Result name" (a column id such as spatialOutlier) and "Runs on this computer, one step at a time" to everyone
+  area: configured step (every tool)
+  evidence: 'ux/shots/08-quality-configured-1440.png: "Result name spatialOutlier" between the real settings and More settings; foot hint "Runs
+    on this computer, one step at a time". server/tools.py:121,137,163 list "Result name" as a main field; scimapCells.js:564,581 default hint.'
+  fix: Move Result name into More settings; drop the hint (show where a step runs only when it is remote).
+  fix_disputed:
+  - 'power-user: Moving "Result name" into More settings hides the one thing that tells an expert which column a step writes, at the moment the
+    review shows name collisions are a real data-corruption path (PRINCIPLES-01: a second Spatial distance overwrites the first; POWER-USER-15:
+    leiden_r1, leiden_r1_2, leiden_r1'
+- id: UX-23
+  severity: P3
+  title: Reopening an unprepared notebook lands on Columns (step 2) although the first visit opened on Review (step 4) with all steps checked
+  area: Prepare (re-entry)
+  evidence: 'nb_69f66d6614b1: first open shows the stepper Data/Columns/Preprocess done and Review active (02-chooser-1440.png); after entering
+    Columns edit and reloading, it opens on "Map the columns" with Next greyed while "Reading the data…" stays visible ~6 s (05-prepare-columns-reopen-1440.png).'
+  fix: Reopen where the user left (Review if every answer is in place); keep Next enabled once the columns are read.
+- id: UX-24
+  severity: P3
+  title: The data picker opens a one-option menu titled "Data new steps start on"
+  area: data picker ("All cells")
+  evidence: ux/shots/41-data-picker.png; b.eval text "Data new steps start on / All cells · 135K cells".
+  fix: Show the chip as plain text until a subset or region exists; title the menu "New steps use"; add a last row "+ Make a subset…" so the menu
+    is the way to subsets.
+- id: UX-25
+  severity: P3
+  title: Opening Customize makes the heatmap overflow its card (right columns cut), and the "Figure Builder" button is clipped at the window edge
+  area: plot sidebar open (Customize)
+  evidence: 'Cohort overview, Clustering, Customize on "Mean expression by group" (s7.mjs): ux/shots/43-inspector-open-plot.png shows the heatmap
+    running past the card''s right border (DNA1, KI67, PANCK gone) and the foot "Figure Builder" touching the viewport edge.'
+  fix: Reflow plots after the sidebar's width transition ends (transitionend), not on a fixed 220 ms timer; give the foot buttons a 16 px right
+    inset.
+- id: UX-26
+  severity: P3
+  title: Text collisions in history rows and the gate scatter axis
+  area: history rows, gate scatter
+  evidence: 'ux/shots/31-synth-c_77d81559-open.png history: "From leiden_r1 · Radius 30 px · 1000 per12:54" (settings run into the time); 50-gate-1440.png:
+    CD8 y-axis title reads "CD" under the "4.35" gate tag.'
+  fix: Ellipsis the settings column with a fixed time column; offset the gate value tag from the axis title.
+- id: UX-28
+  severity: P3
+  title: View in tissue opens the viewer with the overlay column named "scimap", not the step
+  area: viewer overlay from View in tissue
+  evidence: 'Cohort overview, Clustering, View in tissue (s7.mjs): Cell Explorer "OVERLAY COLUMN scimap / 7 categories" while the return bar says
+    "Clustering (leiden_r0p6)" (ux/shots/45-view-in-tissue.png). Back to analysis returns to the same notebook (46-back-from-viewer.png).'
+  fix: Name the overlay column after the step and its result ("Clustering · leiden_r0p6", or the named groups when Name groups ran).
+- id: UX-29
+  severity: P3
+  title: '"Scimap Pro" (82 strings) vs "SCIMAP Pro" (5, incl. the brand mark); "neighbours" vs "neighbors" in one step'
+  area: brand and spelling
+  evidence: 'grep static/*.js: 82 x "Scimap Pro", 5 x "SCIMAP Pro". PCA step: tool "PCA & neighbours", setting "Neighbors", result "15 nearest
+    neighbours" (s11.mjs text). Interaction axis "Neighbour phenotype" under a plot titled "Neighbors against chance".'
+  fix: One spelling each (SCIMAP Pro; US "neighbor") across client copy and adapter plot titles.
+approval: 'Owner approved the checkpoint 2026-11-29 with the D4/D6-D10 answers above: ''BUILD ALL''.'

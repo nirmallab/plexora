@@ -1,0 +1,380 @@
+# Audit of the "Cell types" category: gate, gating, celltypes, cluster, markers, name_groups.
+# Method: isolated Plexora on port 8782 driven over HTTP (notebooks nb_063a4f92d976 = project tonsil_LSP1,
+# 60,000 cells, 13 markers, 1 image; nb_6f81998af48b = dataset "Tonsil cohort", 135,000 cells, 3 images;
+# nb for project synth = 64 cells, 1 marker). Imaging data only: no ST dataset exists in the demo (ST = untested).
+# "observed" = I ran it or read it in code; "inferred" = reasoned from code, not run.
+# Caveats of the setup (not product findings): the demo gates of tonsil_LSP1 were each set at the 70th
+# percentile of the marker (every gate calls exactly 18,000 of 60,000 cells positive), so the first celltypes
+# numbers are driven by arbitrary gates; I replaced them with GMM gates through the gate step. The shared
+# spatialbridge workspace (~/Library/Application Support/spatialbridge) is keyed by table content, so two
+# Plexora instances on identical tables collided on a lease until I gave my server its own
+# SPATIAL_WORKSPACE_DIR; the message was "scimappro (pid N) is writing this dataset (obs); it expires in 57 s"
+# under the title "Someone else changed it first" (observed, server.log / run error).
+
+tools:
+
+- tool: gate
+  name: Gate on the data
+  purpose: Set where "positive" starts for each marker on the cell table's own distribution and save it as a gate that the image viewer shares.
+  data_types:
+    imaging: "supported (observed: run on tonsil_LSP1, 2.1 s; on cohort setup 0.9 s)"
+    st-cell: "untested; registry says imaging only (hl.syncToViewer modalities [imaging]) but modes.ANALYSIS has no entry for 'gate' (modes.py:31-35), so hidden() never removes it on ST data and tools.availability (tools.py:621-628) enables it whenever markers exist. inferred"
+    st-spot: "untested; same as st-cell (inferred)"
+    st-bin: "untested; same as st-cell (inferred)"
+  prerequisites:
+    required:
+      - "Prepared working file (tools.availability: 'Requires prepared data', tools.py:577)"
+      - "hl.syncToViewer and tl.gateSummary installed (tools.py:621-625, 'Needs a newer Scimap Pro')"
+      - "work.markers non-empty (tools.py:626); validate.blocked 'markers.none' and 'images.none' (validate.py:29, 52, 91)"
+      - "Each image of the table must resolve to a viewer project (gatestep._images -> regions.images_of); an unresolved image fails at setup (inferred)"
+    optional:
+      - "Gates already in the viewer (shown as stored values in gate/setup)"
+    registry_says: "hl.syncToViewer: no required params; needs scimappro[bridge] and a running viewer; the image must be bound; gates must be on raw / log1p / arcsinh of raw, else 'not convertible'. next: hl.syncFromViewer, tl.gateSummary; alternatives hl.autoGate."
+    disagreements:
+      - "Registry: imaging only. Code: not hidden on ST data (no ANALYSIS key). inferred."
+      - "Registry: gates must be on raw/log1p/arcsinh; code enforces this only by name-matching the layer (gatestep._savable, gatestep.py:~100: names 'gated', 'normalized', 'log', 'rescal*', 'scaled'), so a custom layer name passes the page and is only refused by Scimap Pro at save time. inferred"
+      - "Sidebar enables Gate before any marker has a distribution to read; no check that the table is not already rescaled (X may be rescaled by pp.rescale). inferred"
+  inputs: "markers, layer (raw | X | other layers; default raw logged, gatestep.defaults), log switch, drafts {marker:{image:{value}}}, only (marker to save), revisions {image: store revision}, layer/log. Reads the viewer's gate store through hl.syncFromViewer on an in-memory copy of the working file."
+  outputs:
+    obs: []
+    obsm: []
+    uns: "gateSummary, gateSummary_samples, gateSummary_params, ~gateSummary_pairs (run.outputs, observed); also uns['gates'] / uns['gates_provenance'] refreshed by hl.syncFromViewer (observed in file: gates, gates_provenance)"
+    layers: []
+    other: "Writes the viewer's own gate store (reversible; receipts with operationId). Observed: receipt {status:'written'|'conflict', thresholdViewer: 189.57 for ln-scale 5.25}."
+  defaults:
+    - {param: layer, label_shown: "Values", default: "raw", adaptive: "raw when the file keeps .raw else X (gatestep.defaults, gatestep.py:55-61)", verdict: "keep"}
+    - {param: log, label_shown: "Log", default: "true when raw is read", adaptive: "off when X is already logged (work.x_logged)", verdict: "keep"}
+    - {param: "gmm proposal ('wand')", label_shown: "wand", default: "tl.gmmGate per image", adaptive: "none", verdict: "change -> say when the marker is unimodal. Observed GMM proposals on unimodal / unplanted markers: FOXP3 4.28 and PD1 3.92 (ln scale) on tonsil_LSP1, i.e. a gate on noise, with no warning; for bimodal markers 5.09-5.15 sat in the valley"}
+  primary_view: "Two plots, a distribution (pl.distPlot) and a two-marker density (pl.densityPlot2D), with draggable gate lines (gatestep.spec/draw). It answers 'where does positive start' but cannot show how many cells that makes or where they are; that needs 'View in viewer'. The run has no result view of its own (figures list empty, result holds only the unit)."
+  alternative_views:
+    - {id: dist, question: "Where is the valley between negative and positive for this marker?"}
+    - {id: two, question: "Is the double-positive corner of two exclusive markers small (is a gate too low)?"}
+  interpretation: "Guide text tool:gate (guide.py; fetched at /guide/tool:gate): two peaks vs one peak, second-marker check, 'View in viewer'. Good. Misread by a beginner: the gate value in the step is on log(raw+1) (e.g. CD3 5.38) while the viewer shows 216; the scale label 'log(raw + 1)' is shown (setup.scale_label) but the two numbers are never reconciled. Saving does not show how many cells became positive."
+  viewer_integration: "Exists: 'View in viewer' (guide step gate/gate/viewer), gates are the viewer's own store, a gate moved in the viewer reaches the step (scimapWorkspace.js:1597). Missing: per-gate positive-cell count and a tissue thumbnail next to the plot."
+  next_steps:
+    today: "NEXT map (scimapCells.js:15-30) has no entry for gate; guide says 'name the cell types from them'. celltypes becomes available once any gate exists."
+    should_be: "After Save: offer Cell types from gates only when every lineage marker the starter rules use is gated; list the ungated ones. If the gate was set on an unimodal marker, offer 'check on tissue' first."
+  alternatives: ["gating (viewer)", "hl.autoGate (registry alternative, not in the notebook)", "tl.gmmGate (the wand)", "cluster + name_groups"]
+  incompatible_with:
+    - {situation: "Layer 'log' / 'gated' / normalized", today: "Observed: gate/setup?layer=log returns savable=false with reason; running a save returns 400 'Gates set on log cannot be turned back into the viewer's values (it is not a fixed transform of the intensities): explore here, save on raw or X.' Good."}
+    - {situation: "Images that share one table in the viewer", today: "setup.shares sentence 'Images that share one cell table in the viewer share one gate' (gatestep.py setup). Observed none in demo."}
+  downstream_affected:
+    which: "celltypes"
+    stale_marking: "Works, but too broad. Observed: saving a PD1 gate, which the rules do not use, set celltypes to 'outdated' ('The gates changed in Gating since this ran.'). gates.revision hashes the whole project's gate store (gates.py:123-135, _rows_of uses model.revision(ds)), not the markers the rules read."
+  failure_modes:
+    - {scenario: "Save with nothing moved", what: "observed 400 'Move a gate first: there is nothing to save.'", message_quality: good}
+    - {scenario: "Save on a non-convertible layer", what: "observed 400 with the reason (above)", message_quality: good}
+    - {scenario: "Gate changed in the viewer after the page read it (expected revision stale)", what: "observed: run status 'done', warnings [], but receipt status 'conflict', reason 'the saved gates changed since they were read'; the stored gate did not change (setup before/after: CD3 5.2 -> 5.2). The API reports success; scimapGate.js:1529 filters receipts that are not written/unchanged, so the page is expected to show it (not verified in a browser).", message_quality: "API: misleading (done); page: inferred ok"}
+    - {scenario: "Viewer project cannot be read", what: "setup carries note '<project> could not be read in the viewer' (gatestep.setup, refused) and continues; inferred", message_quality: ok}
+  limits: "A gate is a per-image threshold; with one image it cannot be validated against another sample; unit of replication is the image (reported 'image - 1 replicate'). It says nothing about whether the marker is a lineage marker. GMM proposals are guesses."
+  timings: "run (save) 1.1 s and 2.1 s on tonsil_LSP1 (60,000 cells); gate/setup 0.9 s; gate/gmm for 6 markers 2.6 s, 13 markers about 4 s; draw dist <1 s"
+  evidence:
+    - "server/tools.py:621-628 (availability gate), server/gatestep.py (setup/_stored/_savable/gmm/plan), server/gates.py:123-135"
+    - "HTTP GET /plugins/scimap/api/notebooks/nb_063a4f92d976/gate/setup -> stored gates 5.38.. layer raw log true savable true"
+    - "HTTP PATCH add_cell gate, POST run with drafts from /gate/gmm -> state done, outputs uns:gateSummary..., 2.1 s; celltypes -> outdated"
+    - "HTTP setup?layer=log&log=0 -> savable false + reason; run with layer log -> 400 message above"
+    - "HTTP run with revisions {tonsil_LSP1:'deadbeef00000000'} -> done, receipts[0].status 'conflict'"
+
+- tool: gating
+  name: Gate in the viewer
+  purpose: Open Plexora's gating panel in the image viewer so gates are set while looking at the stained cells.
+  data_types:
+    imaging: "supported (viewer-only tool; availability returns enabled without needing prepared data, tools.py:583-584). observed in the availability payload"
+    st-cell: "untested; 'gating' maps to catalogue analysis annotate-cells-gating (modes.py:31), so it is hidden when the SCIMAP Pro roadmap says not_applicable (inferred)"
+    st-spot: "untested; hidden by the same rule (inferred)"
+    st-bin: "untested; hidden by the same rule (inferred)"
+  prerequisites:
+    required:
+      - "Scimap Pro installed and compatible (tools.py:577-578). Nothing else: no prepared data, no project check."
+    optional: ["a project of the notebook the viewer can open (for a dataset, ctx.last_viewed, notebooks.py:1792)"]
+    registry_says: "No function (call None). Catalogue analysis annotate-cells-gating applies_when modality imaging, done_by sc.phenotype."
+    disagreements:
+      - "Enabled with no data prepared and before any projects are checked; opening it is harmless but the 'Viewer' tool offers no status of how many markers are already gated. inferred"
+  inputs: "none; opens /viewer?project=...&tool=gating"
+  outputs: {obs: [], obsm: [], uns: [], layers: [], other: "Plexora's gate store (per project)."}
+  defaults: []
+  primary_view: "None in the notebook: an external link (tool-tail 'Viewer' icon, scimapWorkspace.js:903; openViewer 1697-1701). Answers the main question (where positive starts) best, since it is on the tissue."
+  alternative_views: []
+  interpretation: "Guide tool:gating: marker choice, distribution, 'move gate and watch the tissue', 'check more than one place' (bright region, dim region, edge), 'back to the notebook'. Good; nothing in the notebook shows afterwards which markers were gated or how."
+  viewer_integration: "Is the viewer. Missing: a return summary ('3 gates changed: CD3, CD4, CD8') on coming back (scimapViewerReturn.js handles return but not a gate summary - not read in full; inferred)."
+  next_steps:
+    today: "Guide says 'Cell types from gates turns the gates into cell types'."
+    should_be: "Conditional: if gates exist for the markers of the starter rules, say so and link to celltypes; else list what is missing."
+  alternatives: ["gate (on the data)", "hl.autoGate"]
+  incompatible_with:
+    - {situation: "Data where cells have no positions or no image", today: "no check; inferred"}
+  downstream_affected:
+    which: "celltypes"
+    stale_marking: "Works through gates.revision (notebooks._gates_changed, notebooks.py:449-462), but whole-store (see gate)."
+  failure_modes:
+    - {scenario: "Viewer not reachable or no image for the project", what: "not tested (needs a browser)", message_quality: unknown}
+  limits: "Same as gate: per-image thresholds, one image, no replication."
+  timings: "n/a (navigation)"
+  evidence:
+    - "server/tools.py:86-90, 583-584; static/scimapWorkspace.js:903, 1697-1701"
+    - "GET .../guide/tool:gating"
+
+- tool: celltypes
+  name: Cell types from gates
+  purpose: Name each cell's type from your gates and a few marker rules (CD3+ is a T cell, CD4+ inside T cells is a CD4 T cell).
+  data_types:
+    imaging: "supported (observed: 60,000 cells 1 image, 1.1 s; 135,000 cells 3 images, 4.7 s)"
+    st-cell: "untested; registry: sc.phenotype modalities [imaging]; catalogue annotate-cells-gating applies_when imaging; modes.hidden() hides celltypes when the roadmap says not_applicable (modes.py:31, 225-232) (inferred)"
+    st-spot: "untested; hidden by roadmap (inferred)"
+    st-bin: "untested; hidden by roadmap (inferred)"
+  prerequisites:
+    required:
+      - "Prepared working file with .raw (tools.plan raises 'Cell types from gates rescales the raw values, and this working file has none (.raw).' tools.py:~897)"
+      - "At least one stored gate in any project of the notebook (tools.availability: 'Requires gates: set some in Gating first', link gating; tools.py:629-636; gates.any_set)"
+      - "install.supports('gated_layer')"
+      - "A gate for every marker used by the rules in every image (gates.missing -> refused with marker and image, tools.py:~905-910)"
+      - "No mix of log switches across the projects of a dataset (gates.sources raises, gates.py:53-76)"
+    optional: ["rules (but zero rules is refused at run)"]
+    registry_says: "sc.phenotype requires data [phenotype], obs [imageid], requiredParams [phenotype]; imaging only; plotWith pl.spatialScatterPlot; next tl.rename. Catalogue: annotate-cells-gating after channel-hygiene and image-qc; caveat 'No gates: rescaling fits a Gaussian mixture'."
+    disagreements:
+      - "Registry needs obs 'imageid'; Plexora passes imageId=<work.image_column> so other names work. no conflict, inferred from tools.py:922."
+      - "Catalogue says it comes after image QC / channel hygiene; the sidebar does not require or hint Check quality first. inferred"
+      - "Catalogue: without gates rescale fits a GMM and 'is a guess to check'; Plexora refuses instead. Stricter and safer (observed on synth: 'CD8 has no gate in synth. Set it in Gating, or take it out of the rules.')."
+  inputs: "rules [{parent, name, pos[], neg[]}] (clean_rules, tools.py:1094-1112, markers not in the panel are silently dropped; parent must be defined above), label (default 'celltypes', unique-ified)."
+  outputs:
+    obs: ["celltypes (or the chosen label); values are the rule names plus 'Unknown' (observed); a cell fitting only a parent keeps the parent name (observed: 'T cells' 711 / 2,671 cells)"]
+    obsm: []
+    uns: ["gates, gates_provenance (rewritten from the viewer on every run by hl.syncFromViewer(overwrite=True), observed in file)"]
+    layers: ["gated (pp.rescale, every run, recompute=True; gate = 0.5)"]
+    other: "run.outputs lists only 'obs:celltypes'; the layer and uns writes appear in effective.before but not in outputs."
+  defaults:
+    - {param: rules, label_shown: "Rules", default: "[] (empty)", adaptive: "The page's 'Start with common cell types' button fills rows from the markers that have gates (scimapCells.js:877-905, STARTERS, matched by marker name); the server default is empty and refuses ('Add at least one rule...', observed 400)", verdict: "change -> prefill the starter rules when they fit the panel, so the first Run does something; keep it editable"}
+    - {param: gate, label_shown: "(hidden)", default: 0.5 on the rescaled layer, adaptive: "none", verdict: keep}
+    - {param: label, label_shown: "Result column", default: "celltypes", adaptive: "celltypes_2 ... when taken (tools._unique)", verdict: keep}
+  primary_view: "Heatmap (mean expression by type) + Sizes (cells per type by image); default_views [heatmap, sizes]; views also dotplot, violin, tissue. Does it answer 'are these cell types right?' Partly: the heatmap is z-scored per marker so every type looks 'positive' for something; the guide says to set Layer=gated and Color scale=None to read the values the rules used. There is no table of how many cells each rule caught versus how many sat near the gate."
+  alternative_views:
+    - {id: tissue, question: "Do the types sit where the tissue says (epithelium vs lymphoid)?"}
+    - {id: dotplot, question: "What fraction of each type expresses each marker?"}
+    - {id: violin, question: "How separated is a marker between types?"}
+    - {id: sizes, question: "How big is Unknown and any type far from expectation?"}
+  interpretation: "Guide tool:celltypes: rules logic, parent/child competition, 'A large Unknown group usually means a gate is too high or a cell type is missing', heatmap z-score warning, 'View in tissue'. Strong. Beginner misreads: (1) the numbers inherit the gates: observed with the demo gates (each at the 70th percentile of its marker) 12,320 'Epithelial' vs 12,734 from clusters, but CD4 T cells 5,998 vs 12,042 and no warning that every gate called exactly 30 % positive; (2) 'T cells' as a leftover parent (observed 711 and 2,671 cells) reads like a finding; (3) the result is the image's own gates applied per image, so cross-image differences may be gate differences."
+  viewer_integration: "Exists: POST .../cells/{id}/view colors the viewer by the column (observed overlay for celltypes, focus per group works, e.g. focus '2'); overlay is a single global record (overlay.py header), so viewing a second step replaces the first. Missing: a 'show only the cells that were Unknown' shortcut and jumping from a heatmap row to the viewer (drill menu exists for clusters via focus; not tried in a browser)."
+  next_steps:
+    today: "NEXT map: composition, distance, neighborhoods (scimapCells.js:19). Guide: composition and the spatial steps."
+    should_be: "Conditional: if Unknown > ~10 % say 'Unknown is X %: check gates of ...' and link to gate; if images > 1 and a sample column exists, composition then compare; if one image, composition then distance (single-sample reasoning); also offer Find markers on the celltypes column to check types (works, see markers)."
+  alternatives: ["cluster + markers + name_groups (data-driven)", "sc.classify (single boolean rule)", "sc.annotateCells (marker dictionary scores)", "sc.labelTransfer", "tl.autoPhenotype (legacy 'autophenotype' maps here, tools.py:60-62)"]
+  incompatible_with:
+    - {situation: "No gates for a marker in some image", today: "Refused before running: observed 400 'KI67 has no gate in tonsil_LSP2 (and 1 more). Set it in Gating, or take it out of the rules.' Good."}
+    - {situation: "Project with no gates at all", today: "Sidebar disabled 'Requires gates: set some in Gating first' (observed on synth); API add_cell still creates the cell, run refuses 'CD8 has no gate in synth...'"}
+    - {situation: "Working file without .raw", today: "refused with message (tools.py), inferred"}
+    - {situation: "Gates on mixed log scales across the dataset's projects", today: "refused (gates.sources), inferred"}
+    - {situation: "Gates that call a fixed 30 % or similar (placeholder gates)", today: "runs silently; no check"}
+  downstream_affected:
+    which: "every step that reads the celltypes column (composition, compare, distance, interaction, neighborhoods, region steps, markers/name_groups with source=celltypes)"
+    stale_marking: "Gate side OK: any gate change makes it 'outdated' (notebooks._gates_changed), with a Keep option (notebooks.py:578-584) - but whole-store (a gate on an unused marker, PD1, marked it outdated; observed). Rerun side OK: same label rerun marks readers via _readers/_finish (notebooks.py:671-692, 1186-1193). Not marked: a Cell-types result when Prepare/Check quality changes the cells it ran on is marked only by the generic 'data prepared again' (observed for Prepare). Lineage is obs-only: the 'gated' layer and uns['gates'] are not tracked."
+  failure_modes:
+    - {scenario: "Run with no rules", what: "observed 400 'Add at least one rule: a cell type and the markers it is positive for.'", message_quality: good}
+    - {scenario: "Marker in rules lacks a gate in an image", what: "observed refusal naming marker + image + count", message_quality: good}
+    - {scenario: "A rule uses a marker not in the panel", what: "clean_rules drops the marker silently (tools.py:1103-1104); a rule with only unknown markers is dropped silently (1105). inferred", message_quality: "silent"}
+    - {scenario: "Parent not defined above", what: "ValueError '<name> sits inside <parent>, which is not defined above it.' (tools.py:1109)", message_quality: good}
+    - {scenario: "Placeholder gates (70th percentile)", what: "observed: runs, every positive set is exactly 30 % of cells, Unknown 3.6 %; results disagree with clusters (CD4 T 5,998 vs 12,042). No warning.", message_quality: "none (P1)"}
+    - {scenario: "Run twice, gates unchanged", what: "observed identical gates id (effective.gates 5f196f3c278c2dc3); reruns in 1.1 s", message_quality: ok}
+  limits: "Unit of replication: the image (result says 'image - n replicates', observed 3 for the cohort); cells are not independent. Types are only as good as per-image gates; a type's share across images is not a finding without checking gates were set equivalently. Names are rule names, a definition, not a biological identification; Unknown is not a cell type."
+  timings: "1.1 s (60,000 cells, rules 9) ; 0.9 s; cohort 135,000 cells x 3 images 4.7 s; draws 0.0-0.3 s"
+  evidence:
+    - "server/tools.py:629-636, 892-928, 1094-1124; server/gates.py:28-135; server/notebooks.py:400-405, 449-462, 578-584, 1186-1193"
+    - "static/scimapCells.js:877-905 (STARTERS), 955 (no-gates warning)"
+    - "HTTP run empty rules -> 400; rules from starters -> done, outputs obs:celltypes, effective.before[1].kwargs.log False, groups B cells 10,881 ... Unknown 2,153 (demo gates); after GMM gates: B 9,326, CD4 T 6,880, CD8 T 6,245, Endothelial 2,877, Epithelial 10,798, Macrophages 5,232, Treg 3,619, Stromal 4,400, T 2,671, Unknown 7,952"
+    - "File check (anndata): gate values vs a.raw: every marker has exactly 18,000 cells above its demo gate; layers ['gated','log',X]; uns gates, gates_provenance"
+    - "HTTP cohort run with KI67 rule -> 400 refusal text above; run without KI67 -> done 4.7 s, unit image 3"
+
+- tool: cluster
+  name: Clustering
+  purpose: Group cells by how similar their marker expression is, without telling it what to look for.
+  data_types:
+    imaging: "supported (observed 60,000 cells 1 image: 15.4 s first run, 1.1-2.4 s repeats; 135,000 cells 3 images 6.4 s; 64 cells 1 marker 1.1 s)"
+    st-cell: "supported by registry (tl.cluster modalities imaging, spatialTranscriptomics, scRNASeq); code requires normalized counts and PCA/neighbours for counts data: tools.availability returns 'Requires normalized counts' (link normalize) / 'Requires PCA & neighbours' (link pca) (tools.py:~655-663). untested, inferred"
+    st-spot: "supported in registry; same extra prerequisites; catalogue says clusters of spots are mixtures closer to domains (analyses.yaml cluster-expression variant). untested"
+    st-bin: "same as st-spot, untested"
+  prerequisites:
+    required:
+      - "Prepared working file; markers non-empty, image column resolves (validate.EXPRESSION_TOOLS, validate.py:29,52,91)"
+      - "Counts data only: log layer (Normalize) and X_pca (PCA & neighbours) (tools.py READS_LOG/READS_GRAPH 46-48)"
+    optional: ["markers subset", "seed", "fit (auto samples 200,000 cells)", "layer"]
+    registry_says: "tl.cluster requires layer [raw]; note 'Cluster labels are not comparable between runs, datasets or resolutions.'; outputs obs:{label} and uns:{label}_params; next sc.annotateCells, tl.compareGroups."
+    disagreements:
+      - "Registry requires a raw layer; code reads the 'log' layer Prepare wrote (effective.kwargs layer 'log', observed) and falls back to raw-logged, then X (field help). A file with no raw still clusters. Consistent in spirit, differs on paper."
+      - "Registry note says labels are not comparable between runs; the notebook only warns in the guide ('Cluster numbers are not comparable between runs or settings') and then re-applies typed names by number (see name_groups)."
+      - "Imaging: the notebook passes useGraph=True with no PCA/neighbours step (obsm empty after Prepare, observed); uns leiden_r1_params has graph '' on the cohort. Scimap Pro builds what it needs; not an error, but the notebook never tells the beginner which graph/embedding the clusters came from."
+  inputs: "method (leiden|kmeans), resolution 1.0 (leiden), k 10 (kmeans), markers (default all non-nuclear), label (default leiden_r<res> with 'p' for '.', e.g. leiden_r0p3), seed 0, fit auto, layer auto."
+  outputs:
+    obs: ["<label> (observed leiden_r1, leiden_r0p3, types_cl)"]
+    obsm: []
+    uns: ["<label>_params (observed: fitSample, fitted, graph, method, mode, nCells, randomState, resolution, sampleMethod, transferMethod)"]
+    layers: []
+    other: "Earlier clusterings stay in the file as columns when the label changes (observed leiden_r1 kept after leiden_r0p3)."
+  defaults:
+    - {param: method, label_shown: "Method", default: leiden, adaptive: "no", verdict: keep}
+    - {param: resolution, label_shown: "Resolution", default: 1.0, adaptive: "Imaging: none (FIELD_ARGS 'resolution' is read from the SCIMAP Pro recipe only for counts data, modes.py:52, tools.py _rna gate ~line 797). Counts data: recipe value.", verdict: "change -> adaptive on imaging too: observed 9 clusters at seed 0 and 7 at seed 1 for the same resolution on planted 9-type data; so show the cluster count and a 'stable across seeds?' hint instead of one fixed 1.0"}
+    - {param: k, label_shown: "Clusters", default: 10, adaptive: no, verdict: "keep; but observed k=60 on 64 cells runs (60 clusters), no warning"}
+    - {param: markers, label_shown: "Markers", default: "all non-nuclear markers", adaptive: "nuclear stains excluded by Prepare drop_dna (observed 13 of 13)", verdict: "keep; unknown marker names given to the API are dropped silently (observed 'NOPE' -> '1 of 1 markers')"}
+    - {param: seed, label_shown: "Seed", default: 0, adaptive: no, verdict: keep}
+    - {param: fit, label_shown: "Fit on", default: auto, adaptive: "sample of 200,000 cells per image above that size (help text); not exercised (largest 135,000 cells = all fitted, uns fitSample 135000)", verdict: keep}
+    - {param: layer, label_shown: "Matrix", default: auto, adaptive: "log layer if present, else raw logged, else X", verdict: keep}
+  primary_view: "Heatmap (mean expression by cluster, per-marker z-score, rows and columns clustered) + Sizes. Answers 'do clusters separate known types' well on planted data (each of 9 clusters lit its own markers, observed). Weakness: with z-scored columns and ~9 groups the colour cap is 2.83, so a marker that is only slightly higher looks the same as a real one."
+  alternative_views:
+    - {id: dotplot, question: "Mean and the share of cells expressing, per cluster (observed to draw: 'colour is the mean, area is the fraction expressing')"}
+    - {id: violin, question: "How wide is a marker within each cluster (drawn from 2,500 cells per group, noted on the plot)"}
+    - {id: tissue, question: "Where is each cluster on the image (one image at a time; observed draw 0.2 s)"}
+    - {id: sizes, question: "How many cells per cluster by image (batch check)"}
+  interpretation: "Guide tool:cluster: groups are not cell types; ask for somewhat more groups than the types expected; split types are joined by naming; z-score colours are relative; very small clusters may be artifacts; 'Cluster numbers are not comparable between runs'. Good. Beginner misreads: (1) the cluster number looks stable but is not: same data, resolution 1.0, seed 0 gives 9 clusters, seed 1 gives 7 (observed, one image), with no warning; (2) the step reports no experimental unit in the run record (effective.experimental_unit unit null) though the result view says 'image - n replicates'; (3) Leiden at a finer resolution did not 'refine' the old clusters: ids are unrelated (leiden_r0p3: 6 clusters, ids 0-5 are different groups than leiden_r1's 0-5)."
+  viewer_integration: "Exists: View in tissue colours the viewer by the column and can focus one cluster (observed POST .../view focus '2' -> overlay focus ['2']); tissue view in the notebook per image. Missing: nothing blocking; a cluster-by-cluster drill from the heatmap into the viewer is not exercised."
+  next_steps:
+    today: "NEXT: markers, umap, composition (scimapCells.js:20). Guide: Find markers."
+    should_be: "markers first (always); if the clustering has > ~20 clusters or any cluster under ~1 % say so; if one image only, hide compare steps; offer a seed-stability rerun when cluster count is small."
+  alternatives: ["celltypes (gate-based)", "neighborhoods (spatial domains)", "sc.findRarePopulations (registry alternative)", "tl.clusterQuality", "umap for looking only"]
+  incompatible_with:
+    - {situation: "Counts data without normalization / PCA", today: "sidebar disabled with link (inferred)"}
+    - {situation: "Fewer cells than clusters", today: "observed k=60 on 64 cells: runs, 60 clusters; no message"}
+    - {situation: "One marker", today: "observed synth (1 marker, 64 cells): leiden gives 3 clusters; no warning that a single marker cannot separate cell types"}
+    - {situation: "Very large tables", today: "fit auto samples 200,000 cells; untested here"}
+  downstream_affected:
+    which: "markers, name_groups, composition, compare, distance, interaction, neighborhoods, umap(color) that read the column"
+    stale_marking: "By column label only (notebooks._reads: effective.inputs and display.color; _readers/_finish notebooks.py:671-692, 1186-1193). Observed (a) same label rerun (seed change, label types_cl): markers and name_groups -> outdated 'Clustering was rerun at 20:20.'; composition (reads name_groups output) stays 'done' until name_groups is rerun (listed under dependents.later) ; (b) resolution change gives a new label (leiden_r0p3): nothing becomes outdated although the Clustering card now shows different clusters than Find markers / Name groups hold (their chips still say 'By leiden_r1'); their default source silently becomes the newest column (choice_defaults); (c) Prepare rerun: everything outdated and every obs column removed from the file (observed columns list back to CellID, imageid etc.), results still readable from cache."
+  failure_modes:
+    - {scenario: "Cluster directly after Prepare on the demo", what: "observed 15.4 s first time (warm-up), then 1.1-2.4 s", message_quality: n/a}
+    - {scenario: "Two Plexora instances on identical tables share a spatialbridge lease", what: "observed run failed 'scimappro (pid 29850 on DIMM2KX6NY211) is writing this dataset (obs); it expires in 57 s', title 'Someone else changed it first'; retry after the other finished", message_quality: "message names the holder but the title says someone changed it; no retry offered"}
+    - {scenario: "Run before Prepare", what: "observed 400 precondition_missing 'Prepare the data first.' (cell can be added before Prepare via the API)", message_quality: good}
+    - {scenario: "Unknown marker names (API)", what: "silently dropped, runs on the rest (observed)", message_quality: silent}
+  limits: "Unit: image for the cell table (result 'image - n replicates'); clusters describe this dataset only; not comparable across runs, seeds, resolutions or datasets; a cluster is not a cell type; the Leiden graph is built on cells pooled across images so a batch-driven cluster would look like biology (sizes view shows clusters by image; cohort clusters were balanced across the three images, observed ~45/30/25 % each)."
+  timings: "60,000 cells: 15.4 s (first), 14.4 s run, then 1.1-2.4 s; 135,000 cells x 3 images: 6.4 s; 64 cells: 1.1 s; draws 0.0-0.2 s"
+  evidence:
+    - "server/tools.py:96-120 (fields), 860-869 (plan), 46-48, 655-663; server/modes.py:52"
+    - "server/notebooks.py:671-692, 1186-1193 (stale)"
+    - "HTTP POST run cluster defaults -> leiden_r1, 9 groups [10788,2870,8567,5951,3778,8956,12042,5039,2009], unit image 1, effective.experimental_unit null"
+    - "HTTP resolution 0.3 -> label leiden_r0p3, 6 groups; markers/name_groups state 'done'"
+    - "HTTP seed 0 vs seed 1 at resolution 1.0, label types_cl -> 9 vs 7 clusters"
+    - "HTTP synth kmeans k=60 -> 60 groups; markers ['NOPE'] -> '1 of 1 markers'"
+    - "server.log: conflict message from spatialbridge/workspace.py:545-556"
+
+- tool: markers
+  name: Find markers
+  purpose: List the markers that set each cluster (or any label column) apart from the rest, so it can be read before being named.
+  data_types:
+    imaging: "supported (observed: 60,000 cells 0.74-1.5 s; 135,000 cells 1.8-2.1 s)"
+    st-cell: "supported by registry (modalities imaging, ST, scRNA); code needs the log layer on counts data (READS_LOG, tools.py:46,~655): 'Requires normalized counts'. untested"
+    st-spot: "same; untested"
+    st-bin: "same; untested"
+  prerequisites:
+    required:
+      - "A column of role clusters, neighborhoods or labels (tools.columns_for 'clusters_first', tools.py:560-562; sidebar: 'Requires clusters or neighborhoods', link cluster, observed)"
+      - "Counts data: log layer"
+    optional: ["test method ttest|wilcoxon (advanced)", "result name"]
+    registry_says: "sc.rankFeatures requires groupBy only; outputs uns:{label} and uns:{label}_params; experimental_unit kind 'cell' (note: 'the p-values here rank markers rather than test hypotheses'); not when groups are conditions. Catalogue rank-markers: after cluster-expression or annotate-cells-gating."
+    disagreements:
+      - "Catalogue lists annotation routes (gating) as valid inputs; the page's guide and tool text speak only of clusters/neighborhoods. In code the source choices do include the celltypes column (observed choices ['leiden_r1','celltypes','batch']) and it ran ('By celltypes'). So the tool text under-sells it."
+      - "Source choices include 'batch' (a categorical column from dataset concatenation, role 'labels') and any other categorical column; registry says not for conditions/images. Observed: ran on batch (images) and listed 'top markers' for each image. Not blocked, not warned."
+      - "Registry unit 'cell'; run record says unit cell, nReplicates 60000 (observed), result view says nothing about it beyond the headline 'they describe the groups, they do not test them'."
+  inputs: "source (column), method ttest (default) / wilcoxon, label markers_<source>; matrix from tools.matrix_for (log layer)."
+  outputs:
+    obs: []
+    obsm: []
+    uns: ["markers_<source> table (columns group, feature, score, logFC, pval, pval_adj, meanGroup, meanReference, pctGroup, pctReference; observed), markers_<source>_params"]
+    layers: []
+  defaults:
+    - {param: source, label_shown: "Groups", default: "latest clusters, else neighborhoods, else labels (default_choice, tools.py:1135-1148)", adaptive: "latest produced column", verdict: "change -> the default is recomputed on every open, so a rerun after a new clustering silently reads the new column; store the chosen source in params when the step is first run"}
+    - {param: method, label_shown: "Test (advanced)", default: ttest, adaptive: no, verdict: "change -> wilcoxon is usually preferred for skewed intensities; keep ttest only if speed matters (0.7 s here)"}
+    - {param: "top markers shown", label_shown: "(Top markers headline)", default: "up to 5 markers with score > 0 (results.py:343)", adaptive: none, verdict: "change -> require a minimum effect (logFC and adjusted p) or mark weak ones. Observed: PD1 (score 0.74, p 0.46, logFC 0.01) is rank 2 'top marker' of cluster 5 in the cohort and appears in the top list of 5 of 8 clusters; in an image-vs-image ranking every image 'has' five top markers with logFC 0.00-0.02"}
+  primary_view: "'ranked' (pl.rankFeatures per group, score or fold change) with a table. Answers 'what is this cluster?' only if the user reads the score; the headline list ('tops') and the Name groups 'Top markers' column present noise as signal. The table's '% of group' is 100.0 for every row (pctGroup all 1.0 because imaging intensities are never zero): a meaningless column that reads as 'all cells express it'."
+  alternative_views:
+    - {id: ranked, question: "Which markers separate this group (score or fold change)?"}
+    - {id: heatmap, question: "Mean expression of every marker in every group (z-scored)"}
+    - {id: dotplot, question: "Mean and share expressing per group"}
+    - {id: table, question: "The raw numbers, sortable"}
+  interpretation: "Guide tool:markers: 'cells in one group are not independent samples, so the scores order the markers; they say nothing beyond this image'; 'Each group is ranked against all the others, so a marker shared by two groups ranks low in both.' Good in text; the numbers shown contradict it (scores of 0.4 are listed as top markers; p-values are not shown in the table, only score/logFC/% of group)."
+  viewer_integration: "Exists: View in tissue (observed: opens the grouping column of the step, overlay column 'types_cl' for the markers card). Missing: view the group's top markers as channels in the viewer (set channels to that cluster's top markers)."
+  next_steps:
+    today: "NEXT: name_groups, expression (scimapCells.js:22). Guide: Name groups."
+    should_be: "name_groups when the source is a cluster column; composition when it is a celltypes column; warn when only weak markers (logFC < ~0.5) exist for a group (candidate for merging with a neighbour)."
+  alternatives: ["Name groups' own Top markers column (group means, z > 0.5, results.py:169)", "sc.differentialExpression (arms of a study, not clusters)", "tl.compareGroups", "sc.geneSetEnrichment (RNA)", "sc.markerScore"]
+  incompatible_with:
+    - {situation: "Groups are conditions or images", today: "not blocked; runs (observed on batch) and reports 'top markers' per image; registry says not for this."}
+    - {situation: "Source column missing after Prepare re-run", today: "observed 400 'Find markers needs clusters or neighborhoods first.'; sidebar says 'Requires clusters or neighborhoods' (link to cluster)"}
+    - {situation: "Single group", today: "inferred: ttest against nothing; not tested"}
+  downstream_affected:
+    which: "name_groups (nothing reads its uns table by lineage), no steps"
+    stale_marking: "Marked outdated when its source column's step reruns (observed 'Clustering was rerun at 20:20.'). Not affected when the clustering is rerun under a new label (observed)."
+  failure_modes:
+    - {scenario: "Alt views on a run whose working file lacks raw / wrong layer", what: "I saw 'NoneType' object has no attribute 'shape' and 'This dataset has no raw layer.' for heatmap/dotplot on the cohort markers card; this followed my own draw calls with compute=true (the client flag meant for Across radii) which stored an obs-only AnnData under the run id in figures._computed (figures.py:209-232, notebooks._drawn 1578-1583). The page only sets compute for needs_compute views, so I treat this as my own pollution, not a defect; however the server accepts compute=true for any tool and the cache has no guard. inferred P3", message_quality: "raw exception text"}
+    - {scenario: "markers heatmap layer 'X' etc", what: "observed raw messages like \"'log' is not a layer. Available layers: []\" (same cause)", message_quality: poor}
+  limits: "Unit: cell (observed nReplicates 60,000 / 135,000). t-test / Wilcoxon p-values are not valid tests here (cells are not independent); the step is descriptive. 'Top markers' means 'higher than the rest', not 'specific'. One image: nothing beyond that image."
+  timings: "0.74 s and 1.5 s (60,000 cells); 1.8-2.1 s (135,000 cells); ranked draw 0.0 s"
+  evidence:
+    - "server/tools.py:130-138, 560-562, 888-891, 1135-1148; server/results.py:326-352 (tops, pct), 169"
+    - "HTTP markers run on leiden_r1 -> tops {'1':['CD31','PD1'], ...}; cohort rows ['5',2,'PD1',0.74,0.01,100.0]"
+    - "File check (anndata) uns markers_leiden_r1 group 5: PD1 score 0.744 pval 0.457 logFC 0.008 pctGroup 1.0"
+    - "HTTP markers source=batch -> tonsil_LSP2 ['KI67',2.25,0.02], ['CD4',1.64,0.02], ['FOXP3',1.58,0.01]"
+    - "HTTP markers source=celltypes -> B cells ['CD20','CD45','PD1'], Unknown ['CD163','CD68','SMA','CD31','PD1']"
+
+- tool: name_groups
+  name: Name groups
+  purpose: Give each cluster or neighborhood a name; the same name on several groups joins them, written to a new column.
+  data_types:
+    imaging: "supported (observed 0.17-1.1 s on 60,000 cells)"
+    st-cell: "registry: tl.rename modalities imaging, ST, scRNA; no extra counts prerequisite in code (not in READS_LOG). untested"
+    st-spot: "same; untested"
+    st-bin: "same; untested"
+  prerequisites:
+    required:
+      - "A clusters/neighborhoods/labels column (tools.py:560-562; sidebar 'Requires clusters or neighborhoods', observed)"
+      - "At least one non-empty name (tools.py:880-887: 'Give at least one name.')"
+    optional: ["output column name (must differ from the source and not be taken, tools.py:843-851)"]
+    registry_says: "tl.rename requires data [rename], obs [phenotype] (a column), requiredParams [rename]; mapping keyed by the NEW label {new: [old]}; checked before anything is written. Output obs:{toColumn}."
+    disagreements:
+      - "Registry: obs 'phenotype'; code: any categorical column of role labels/clusters/neighborhoods, including 'batch' (observed in the choice list ['leiden_r1','celltypes','batch'])."
+      - "Registry warns the mapping goes {new:[old]}; code inverts the page's {old:new} correctly (tools.py:880-887, observed rename {'B cell':['0'],...}). OK."
+  inputs: "source (column), names {group id: name} (page), label. The server builds rename={new:[old]}."
+  outputs:
+    obs: ["<source>_named by default (observed leiden_r1_named; kept on reruns even if source changes, tools.py:841-842, 'own' label)"]
+    obsm: []
+    uns: []
+    layers: []
+  defaults:
+    - {param: source, label_shown: "Groups to name", default: "latest clusters column", adaptive: "recomputed every time when params.source is unset (tools.default_choice; page: scimapCells.js:621-623 fallback to cell.choice_defaults.source)", verdict: "change -> pin the source on first save, and when the pinned or default source changes, drop the typed names (the page already resets names when the user picks another source, scimapCells.js:593, but not when the default drifts)"}
+    - {param: names, label_shown: "Name", default: "{} (empty); unnamed groups keep their old id as label", adaptive: none, verdict: "keep; but store alongside each name a fingerprint of the group (size and top markers) so a rerun can tell that '3' is no longer the same group"}
+    - {param: label, label_shown: "Output column", default: "<source>_named, then kept", adaptive: "kept across reruns (own label) so downstream readers do not move", verdict: "change -> when the source changes the column name should change too: observed 'leiden_r1_named' now holds leiden_r0p3's groups"}
+  primary_view: "A table of groups with size, Top markers (group means, z > 0.5, top 3, results.py:169) and a Name box + Preview eye; after saving, heatmap and sizes of the named column. Answers 'what do I call this group'. The heatmap after saving is a good check; the table itself has no evidence of how clear a group's markers are."
+  alternative_views:
+    - {id: heatmap, question: "Does each named group stand out for the markers its name implies?"}
+    - {id: dotplot, question: "Share expressing per named group"}
+    - {id: violin, question: "Spread of a marker per named group"}
+    - {id: tissue, question: "Where is each named group?"}
+    - {id: sizes, question: "How many cells per name, by image"}
+  interpretation: "Guide tool:name_groups: naming is a judgment from markers, size and location; same name joins; keep artifact groups with a name that says so; 'A name that does not match its row is the place to look again'; outdated text 'The groups it names have changed, so the names may no longer fit. Check them and save again, or keep the earlier result.' Good. A beginner misreads: the Top markers column is 'a quick read from the group means' with weak markers (PD1 z 0.511 listed for cluster 1 'CD31, PD1'); an outdated step looks re-runnable with a single Save and the names are not shown against the new groups unless the table is opened."
+  viewer_integration: "Exists: Preview eye per group (tissue), View in tissue for the named column (observed overlay title 'Name groups (types_named)', column types_named). Missing: none critical."
+  next_steps:
+    today: "NEXT: composition, distance, neighborhoods (scimapCells.js:23). Guide: composition and spatial steps."
+    should_be: "If one image: composition then distance; if samples >= 2 per arm: composition then compare; if any group kept its numeric id, say how many remain unnamed first."
+  alternatives: ["celltypes (gate rules)", "sc.annotateCells", "sc.labelTransfer", "sc.harmonizeAnnotations", "sc.consensusAnnotation", "tl.labelCells"]
+  incompatible_with:
+    - {situation: "Re-clustering with another seed (same label)", today: "OBSERVED P0. Names typed against seed 0 were re-applied by number to the seed-1 clustering: ids 0-6 exist in both, so there was no warning; 'CD8 T cell' became the 12,249-cell cluster whose top markers are PANCK/KI67, 'Endothelial' became the SMA/PD1 cluster, 'CD4 T cell' 2,897 cells instead of 12,042 (run done, warnings only list ids 7 and 8 matching nothing, and the page never shows run.warnings)."}
+    - {situation: "Re-clustering at a new resolution (new label) and re-running Name groups", today: "OBSERVED. Default source drifted to leiden_r0p3, names 0-5 applied to different groups, ids 6-8 dropped (run.warnings: '3 value(s) in rename match no category of leiden_r0p3 and relabel nothing: [6, 7, 8]'), output column kept the old name leiden_r1_named, which now holds 6 groups (Endothelial 15,757 cells instead of 2,870). Run status done."}
+    - {situation: "Name groups on the 'batch' column", today: "allowed (inferred)"}
+    - {situation: "Same name typed on groups that are not alike", today: "no check; observed rename merges whatever is given"}
+  downstream_affected:
+    which: "composition, compare, distance, interaction, neighborhoods, region steps and anything reading <source>_named"
+    stale_marking: "Works by label: a rerun of name_groups marks its readers outdated (observed: composition -> 'Name groups was rerun at 20:21.'). Gap: a rerun of Clustering marks name_groups outdated (observed) but not composition until name_groups is rerun (dependents.later); and nothing marks name_groups outdated when a *new* clustering is created under a new label."
+  failure_modes:
+    - {scenario: "No names", what: "ValueError 'Give at least one name.'", message_quality: good}
+    - {scenario: "Source column removed (Prepare rerun)", what: "observed 400 'Name groups needs clusters or neighborhoods first.'; GET /column -> \"The working file has no column 'types_cl'.\"", message_quality: ok}
+    - {scenario: "Names for ids that no longer exist", what: "observed: run done + run.warnings text only; no page rendering (grep of static/*.js: no use of run.warnings, only issue lists in scimapChecks.js)", message_quality: "hidden (P0/P1)"}
+    - {scenario: "Output label equals source or taken", what: "ValueError 'The output column must differ from the groups it names.' / 'A column named X already exists; choose another name.' (tools.py:843-851)", message_quality: good}
+  limits: "Bookkeeping, not evidence: the name is the user's claim, no marker support is checked. Unit: cell (the registry's unit kind); the result view reports image counts. A name applied to merged clusters hides sub-structure; merged groups cannot be split again."
+  timings: "0.17 s (9 groups, 60,000 cells); 1.0-1.3 s per rerun"
+  evidence:
+    - "server/tools.py:139-142, 841-851, 880-887, 1135-1148; static/scimapCells.js:589-594, 621-623, 655-720; static/scimapWorkspace.js:1269"
+    - "HTTP name_groups with 9 names -> done, rename {B cell:[0],...}, label leiden_r1_named"
+    - "HTTP after cluster resolution 0.3: rerun -> chips ['From leiden_r0p3','9 named as 9'], warnings '3 value(s) in rename match no category ...', groups B cell 10,779; Endothelial 15,757; Macrophage 14,200"
+    - "HTTP after seed change on label types_cl: markers + name_groups outdated; rerun name_groups -> done, warnings only ids 7,8; groups B cell 10,753; CD4 T cell 2,897; CD8 T cell 12,249; Endothelial 5,528; Macrophage 14,035; Proliferating epithelial 8,589; column top_markers for those clusters: ['CD20','CD45'], ['SMA','PD1'], ['PANCK','KI67'], ['CD4','FOXP3','CD3'], ['CD8','CD3','CD45'], ['CD163','CD68','CD45'], ['CD31']"
+    - "grep -rn 'warnings' static/*.js -> only scimapChecks.js (issues), no run.warnings use"
+
+cross_cutting:
+  - "Add-before-prerequisite: the API lets every one of these cells be added before Prepare; run answers 400 precondition_missing 'Prepare the data first.' (observed); the page's sidebar shows 'Requires prepared data' for all, then 'Requires clusters or neighborhoods' (markers, name_groups) and 'Requires gates: set some in Gating first' (celltypes) (observed availability strings)."
+  - "Upstream rerun: Prepare rerun marks all done steps outdated 'The data was prepared again.' (observed) and drops every derived obs column (cluster, names, celltypes) from the working file; steps stay readable from cache but their columns are gone."
+  - "spatialbridge workspace id is content-derived, so any two Plexora processes with identical tables contend for one lease (workspace.py:173-182, 527-556); relevant to the owner only if two instances run on the same table."
+  - "POST /api/tables on the 448,649-cell CRC h5ad failed with table_spans_images: the image column was guessed as 'spatialOutlier_2_image_region' (a QC flag), and split_by section_id was refused ('is not a column that splits ... into images'); the file's real image column section_id has one value. Out of scope for these tools but it blocked my large-table timings; clustering on >200,000 cells (fit auto) is therefore untested."

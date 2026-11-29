@@ -1,0 +1,707 @@
+# UX designer review, round 1. Instance http://127.0.0.1:8794 (isolated clone).
+# Screenshots: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r1/ux/shots/
+# Driver scripts: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r1/ux/*.mjs
+findings:
+  - id: UX-01
+    persona: ux
+    area: guided sidebar (workflow progress)
+    severity: P1
+    title: Guided progress says "6 of 8 required steps done" right after Prepare; blocked steps count as done
+    evidence: >
+      New notebook on tonsil_LSP2, Guided, run Prepare only (s2.mjs, s4.mjs). Sidebar reads
+      "6 of 8 required steps done · 2 optional" (ux/shots/07-after-prepare-1100.png). GET
+      /plugins/scimap/api/notebooks/nb_69f66d6614b1 -> workflow.progress {done: 6, total: 8}; stages
+      composition/distance/interaction/neighborhoods are status "blocked" ("Requires cell labels").
+      server/workflow.py:48 RESOLVED includes "blocked"; :219 counts RESOLVED as done.
+    verified: observed
+    proposal: >
+      Count only done (and skipped, shown separately) toward progress. Blocked steps whose input a later
+      guided step will make (here cell labels, from step 4) are "Opens after step 4", not resolved. Progress
+      line: "1 of 8 done".
+    cost: S
+    conflicts_with: the pointer logic uses RESOLVED to move past blocked stages; keep that, split the counter.
+  - id: UX-02
+    persona: ux
+    area: guided sidebar (step 3 "Name the cell types")
+    severity: P1
+    title: '"Name the cell types — Done" shown before any cell type exists; the next five steps say "Requires cell labels"'
+    evidence: >
+      Same notebook, after Prepare only. Sidebar: "Name the cell types / Done / From marker gates", then
+      "4 Cell types from gates / Opens after step 2", "5 Check the labels by expression / Requires cell labels"
+      (b.text() in s4.mjs output; shots/07-after-prepare-1100.png). API stage identity status "done", options
+      gating done=True, viewer done=True (the project already has viewer gates).
+    verified: observed
+    proposal: >
+      A choose-stage is done only when the step it leads to has produced labels. Show "Gates found for N
+      markers" as the status line of step 3 (a fact, not "Done") and keep it current until step 4 ran.
+    cost: S
+    conflicts_with: none
+  - id: UX-03
+    persona: ux
+    area: all steps (state names)
+    severity: P2
+    title: One state, three or four names across the page
+    evidence: >
+      Step pill: done="Completed", outdated="Input changed", failed="Failed" (static/scimapCells.js:47-55).
+      Plot sidebar: done="Done", outdated="Inputs changed" (static/scimapInspector.js:33). Guided list:
+      done="Done", outdated="Data changed", failed="Did not finish" (static/scimapWorkflow.js:272-282).
+      History: "Done"/"Failed"/"Cancelled" (static/scimapHistory.js:95). Seen together in
+      ux/shots/08-quality-configured-1440.png (pill "Completed" next to guided "Done").
+    verified: observed
+    proposal: >
+      One dictionary in scimapKit.js used by all four: Done, Running, Queued, Failed, Needs rerun (outdated),
+      Cancelled, Not run. "Needs rerun" says what to do; "Input changed"/"Data changed" only say why.
+    cost: S
+    conflicts_with: none
+  - id: UX-04
+    persona: ux
+    area: guided analysis (auto-advance)
+    severity: P1
+    title: Finishing a guided step immediately covers its result with the next step's intro modal
+    evidence: >
+      Guided notebook nb_69f66d6614b1, step 2 Check quality, press Run (s5.mjs). 6 s later the result
+      ("2,765 of 40,000 cells flagged ...", the plots and the pending decision "Leave flagged cells out")
+      is dimmed under a "Step 4 of 10 / Cell types from gates" modal (ux/shots/10-quality-done-1440.png).
+      The quality step's own decision button sits under the scrim.
+    verified: observed
+    proposal: >
+      On finish, keep the user on the result. Turn the step foot's "Next: Step 4 ..." into the primary
+      button (it is grey/disabled-looking while running) and open the intro only when it is pressed. A step
+      with a pending choice (Leave flagged cells out) holds the Next button until the choice is made or
+      explicitly declined.
+    cost: S
+    conflicts_with: "commit b33532f9 (auto next) was deliberate: keeps momentum for beginners"
+  - id: UX-05
+    persona: ux
+    area: guided notebook (first screen)
+    severity: P2
+    title: Three guidance systems at once; empty state tells a guided user to "Pick a tool on the left"
+    evidence: >
+      After Prepare in a guided notebook (s4.mjs text): left = "Guided analysis" step list; column =
+      "Start an analysis / Pick a tool on the left ..." with 3 suggestion cards (Check quality, Name cell
+      types, Cluster cells) and a "First analysis of an image ... Start the guide" coach offer; plus the
+      "Step 2 of 10" intro modal; plus a "Guide" button in the plot sidebar foot. The left is not a tool list
+      in guided mode, and "Cluster cells" is not the guided route's next step.
+    verified: observed
+    proposal: >
+      In guided mode drop the empty-state cards and the coach offer; show one line "Next: Check quality"
+      with a primary button. Keep the coach (Guide) only in Custom mode, where the chooser already promises it
+      ("The coach card is still there if you want it").
+    cost: S
+    conflicts_with: none
+  - id: UX-06
+    persona: ux
+    area: failed step
+    severity: P1
+    title: 'Failed step says "That setting cannot be used" over a raw pandas error, four times'
+    evidence: >
+      Notebook nb_96a926e03969 (synth, 64 cells), step 08 Cell-cell interaction, expanded
+      (expand.mjs; ux/shots/31-synth-c_77d81559-open.png). Box: "That setting cannot be used / No objects to
+      concatenate / Retry / Settings / Nothing was written." History rows v1, v2 and "Why" repeat the same
+      text; "Kept in: the working file, as the current version" contradicts "Nothing was written". Step 09:
+      "Length of values (0) does not match length of index (64)". Retry is the primary button though a
+      retry with the same settings fails the same way.
+    verified: observed
+    proposal: >
+      Map unknown exceptions to "This step stopped with an internal error" + one-line cause in plain words
+      when known (here: too few cells within 30 px for any pair), the raw message behind "Details". Make
+      Settings the primary action, Retry secondary. Hide "Kept in" for a failed version.
+    cost: M
+    conflicts_with: advanced users want the raw message (keep it under Details)
+  - id: UX-07
+    persona: ux
+    area: plot sidebar (inspector)
+    severity: P2
+    title: Right-hand sidebar opens by default with nothing in it and a third copy of the step list
+    evidence: >
+      Every notebook at 1440x900 opens with the inspector showing "NOTEBOOK / Analysis 2 / Select a plot to
+      customize it / Steps (same list as the column) / Data 40K cells" (ux/shots/08-quality-configured-1440.png,
+      20-cohort-c_6b77b6df.png). With the guided or tool list on the left, the notebook column is ~715 px of
+      1440. static/scimapWorkspace.js:51 opens it unless the user closed it before.
+    verified: observed
+    proposal: >
+      Start closed; open it when a plot's Customize is pressed. Drop the Steps list from it (the column and
+      the left list already are the outline). Keep Data as a header popover (the "40K cells" header chip
+      already opens it).
+    cost: S
+    conflicts_with: Figure-style customizing becomes one click further away
+  - id: UX-08
+    persona: ux
+    area: guide coach pill / card
+    severity: P3
+    title: Guide coach pill and card are violet (#62548C) inside the notebook
+    evidence: >
+      ux/shots/31-synth-c_77d81559-open.png bottom-left "Guide · How this guide works 1/2" lilac pill.
+      client/src/css/main.css:18316 --plx-tut-brand: #62548C; :18343-18361 recolours .plx-guide-pill and
+      .plx-guide-card with rgba(98,84,140,..) and border #C6BCDD.
+    verified: observed
+    proposal: Inside the Analyze page use the notebook palette (#2B324B primary, neutral greys) for the coach.
+    cost: S
+    conflicts_with: the tutorials keep one brand app-wide
+  - id: UX-09
+    persona: ux
+    area: ST clustering (Xenium)
+    severity: P0
+    title: Xenium negative-control probes are clustered on and fill the cluster heatmap; a real gene (DNAAF1) is dropped as "DNA"
+    evidence: >
+      New notebook on Xenium_V1_Human_Ovarian_Cancer_Addon_FFPE_outs, Custom; Prepare -> Normalize -> PCA &
+      neighbours -> Clustering, defaults (s10-s12.mjs; 9 s, 4 s, 19 s, 8 s). Clustering settings before run:
+      "Genes 540 of 541 / DNAAF1 left out". Result head: "541 of 541 markers"; heatmap columns include
+      NegControlCodeword_0532, _0540, _0526, _0502, _0500, _0539, NegControlProbe_00024/_00022/_00014
+      (ux/shots/70-xenium-clustering-done.png). "21 clusters ... the smallest 0.0%".
+    verified: observed
+    proposal: >
+      Prepare marks Xenium control features (NegControlProbe_*, NegControlCodeword_*, BLANK_*, UnassignedCodeword_*)
+      as metadata, not features, and says so in Review ("9 control probes kept out"). The DNA/AF/background
+      exclusion matches stain names (DNA1, DAPI, Hoechst), never a gene symbol prefix; on ST data it is off.
+      The settings summary and the result head must report the same count.
+    cost: M
+    conflicts_with: none
+  - id: UX-10
+    persona: ux
+    area: tool list (blocked tools, "Add it")
+    severity: P1
+    title: Clicking a blocked tool silently adds a different step; on Compare groups it adds a second Prepare data to a prepared notebook
+    evidence: >
+      Cohort overview (nb_71f0ffbb318d, 9 steps done): click "Compare groups" (row says "Requires a sample
+      column, such as condition, in Prepare data / Add it") -> a new step "11 Prepare data / Not run / Not
+      prepared yet / Continue setup" is appended (ux/shots/40-blocked-compare.png). Xenium: click "Clustering"
+      (blocked, "Requires normalized counts") -> a "PCA & neighbours" step appears instead (s11.mjs output
+      "03 PCA & neighbours"). Code: static/scimapWorkspace.js:940-946 calls addTool(a.link) and skips the
+      existing-Prepare check at :948-953.
+    verified: observed
+    proposal: >
+      A blocked row opens a small popover: "Clustering needs normalized counts. [Add Normalize]". Never add a
+      second Prepare: route to the existing Prepare's sample-details editor (the "Data settings" path).
+      The link text names the step it adds ("Add Normalize", "Add sample details"), not "Add it".
+    cost: S
+    conflicts_with: one extra click for experts
+  - id: UX-11
+    persona: ux
+    area: ST empty state / guide offer
+    severity: P1
+    title: ST notebook's start cards are imaging cards (2 of 3 disabled) and never name the real next step, Normalize; the offered guide is "First analysis of an image"
+    evidence: >
+      Xenium after Prepare (ux/shots/63-xenium-notebook-1440.png): cards "Check quality", "Name cell types -
+      such as CD3+ is a T cell" (disabled), "Cluster cells - by marker expression" (disabled); coach offer
+      "First analysis of an image". Tool list shows "Requires normalized counts / Add it" seven times.
+      guides/st-cell-first-analysis.yaml:2 exists ("First analysis, single-cell spatial RNA").
+    verified: observed
+    proposal: >
+      Start cards follow the data: for counts data "Normalize" (primary), "Check quality", then Clustering
+      once normalized. Offer the ST guide on ST data. In the tool list show one line above the group,
+      "Most tools need normalized counts. [Add Normalize]", instead of seven repeats.
+    cost: S
+    conflicts_with: none
+  - id: UX-12
+    persona: ux
+    area: cross-screen wording (markers / genes / features)
+    severity: P2
+    title: ST data is called genes, features and markers on consecutive screens
+    evidence: >
+      Xenium Prepare summary "Features 541" (s9.mjs); Prepare step head "247,636 cells · 541 markers"; tool list
+      "Gene expression", "Spatially variable genes"; Clustering settings "Genes 540 of 541"; Clustering result
+      "541 of 541 markers", heatmap "21 group(s) x 541 marker(s)", axis "Markers" (s10-s12.mjs output).
+    verified: observed
+    proposal: One noun per modality from the server (genes for ST, markers for imaging) used by every label, summary and axis.
+    cost: S
+    conflicts_with: none
+  - id: UX-13
+    persona: ux
+    area: cross-screen wording (cell groups)
+    severity: P2
+    title: The same thing is called group, cluster, category, phenotype, cell labels and cell types
+    evidence: >
+      Clustering result "7 clusters", plot "Mean expression by group", y-axis "Categories" (ux/shots/20-cohort-c_6b77b6df.png);
+      interaction plot axes "Phenotype" / "Neighbour phenotype" (20-cohort-c_99961e88.png); blocked reason
+      "Requires cell labels"; tool "Cell types from gates"; neighborhoods result columns "domain_0..4" under a
+      step named "Neighborhood detection" (20-cohort-c_4ac91e1a text).
+    verified: observed
+    proposal: >
+      Plot axes use the column's display name ("Cell type", "Cluster", "Neighborhood") instead of
+      Categories/Phenotype; neighborhoods are labelled "Neighborhood 1..5", not domain_0..4.
+    cost: M
+    conflicts_with: scimappro plot defaults (pl.*) set these titles; override in the adapter
+  - id: UX-14
+    persona: ux
+    area: cross-screen wording (going to the viewer)
+    severity: P2
+    title: Five names for opening the image viewer
+    evidence: >
+      Header "Image viewer"; step foot "View in tissue" (static/scimapCells.js:1018); step head icon
+      "View in the image viewer" (scimapCells.js:156); UMAP "Open in viewer" (20-cohort-c_5ee61c2a.png); Gate
+      step "View in viewer" (50-gate-1440.png); tool list "Gate in the viewer · Viewer ↗".
+    verified: observed
+    proposal: '"View in tissue" for every result-to-image jump (it says what you will see); "Image viewer" only for the header button.'
+    cost: S
+    conflicts_with: none
+  - id: UX-15
+    persona: ux
+    area: result plots (all steps)
+    severity: P2
+    title: Plot subtitles and axes show internals ("7 bar(s), 3 categories", "imageid", "leiden_r0p6", "Share of bar (%)", "view")
+    evidence: >
+      ux/shots/20-cohort-c_6b77b6df.png "7 group(s) x 14 marker(s), 135,000 cells", colorbar group "view";
+      composition "3 bar(s), 7 categories, 135,000 cells; hiding a category renormalises the rest", x-axis
+      "imageid", y "Share of bar (%)"; quality "1 bar(s), 5 categories"; every plot carries "made with scimap".
+    verified: observed
+    proposal: >
+      Subtitle = what the plot shows in a sentence ("Share of each cell type per image"); axes use display
+      names (Image, Cluster, % of cells); drop "made with scimap" on screen (keep it in exports if wanted).
+    cost: S
+    conflicts_with: none
+  - id: UX-16
+    persona: ux
+    area: interaction (Cell-cell interaction result)
+    severity: P1
+    title: Interaction result has no sentence and no direction key; a beginner cannot read the -1..1 heatmap
+    evidence: >
+      Cohort overview step 07 (ux/shots/20-cohort-c_99961e88.png): text is only the experimental-unit line;
+      heatmap "Neighbors against chance", colorbar "co-occurrence" -1..1, axes "Phenotype"/"Neighbour phenotype".
+      Clustering, composition and neighborhoods all start with a computed sentence; interaction does not.
+    verified: observed
+    proposal: >
+      Lead sentence from the result: "Strongest together: CD4 T cells with CD4 T cells; most apart: B cells
+      with Epithelium (vs. shuffled labels, 200 permutations)". Colorbar ends labelled "apart" and "together".
+    cost: S
+    conflicts_with: none
+  - id: UX-17
+    persona: ux
+    area: step footer at 1440 (View in tissue, Suggested next)
+    severity: P2
+    title: At the default 1440 layout the step footer collapses to an unlabeled image icon and "Next ▾"
+    evidence: >
+      Cohort overview with tool list + plot sidebar open, UMAP and interaction steps: footer shows a bare image
+      icon and a dashed "Next ▾" (ux/shots/20-cohort-c_5ee61c2a.png, 20-cohort-c_99961e88.png). With the plot
+      sidebar closed the same footer reads "View in tissue · Suggested next + Find markers ..." (s12.mjs text).
+      static/scimapCells.js:1002-1005 folds labels by container query.
+    verified: observed
+    proposal: >
+      Closing the plot sidebar by default (UX-07) fixes most of it; also keep the "View in tissue" label down
+      to a 560 px column and fold only the suggestions.
+    cost: S
+    conflicts_with: none
+  - id: UX-18
+    persona: ux
+    area: header data bar at 1100
+    severity: P2
+    title: At 1100 px View data, Regions, Subset, Data settings and Save data become five unlabeled icons
+    evidence: ux/shots/21-cohort-c_6b77b6df-1100.png and 08-quality-configured-1100.png top bar.
+    verified: observed
+    proposal: >
+      Keep labels for Subset and Regions (actions that change the analysis); fold View data, Data settings,
+      Save data into one "Data ▾" menu next to the "All cells" picker.
+    cost: S
+    conflicts_with: none
+  - id: UX-19
+    persona: ux
+    area: tool list "Add it" links
+    severity: P3
+    title: '"Add it" is a blue link (#0369a1), against the no-blue-links rule'
+    evidence: >
+      ux/shots/63-xenium-notebook-1440.png (seven blue "Add it"); static/scimap.css:806-807
+      .sm-tool-link color var(--accent-channel-strong) = #0369a1 (scimap.css:30). Step selection outline is
+      also light blue (41-data-picker.png steps 10-11).
+    verified: observed
+    proposal: Use --sm-primary (#2B324B) text with underline-on-hover; neutral grey selection ring.
+    cost: S
+    conflicts_with: none
+  - id: UX-20
+    persona: ux
+    area: configured step (every tool)
+    severity: P3
+    title: Every step shows "Result name" (a column id such as spatialOutlier) and "Runs on this computer, one step at a time" to everyone
+    evidence: >
+      ux/shots/08-quality-configured-1440.png: "Result name  spatialOutlier" between the real settings and
+      More settings; foot hint "Runs on this computer, one step at a time". server/tools.py:121,137,163
+      list "Result name" as a main field; scimapCells.js:564,581 default hint.
+    verified: observed
+    proposal: Move Result name into More settings; drop the hint (show where a step runs only when it is remote).
+    cost: S
+    conflicts_with: advanced users who name every result keep it one click away
+  - id: UX-21
+    persona: ux
+    area: notebook title bar
+    severity: P3
+    title: Title meta prints the full results path ("results in /private/tmp/.../scimap_analysis") under every notebook title
+    evidence: ux/shots/08-quality-configured-1440.png, 63-xenium-notebook-1440.png (path truncated mid-way).
+    verified: observed
+    proposal: '"2 steps" only; the folder lives in the notebook menu ("Show results folder").'
+    cost: S
+    conflicts_with: none
+  - id: UX-22
+    persona: ux
+    area: new notebook (chooser + intro)
+    severity: P2
+    title: A new notebook stacks two modals over a half-done Prepare screen before the user has seen anything
+    evidence: >
+      ?project=tonsil_LSP2&new=1 (s2.mjs): Prepare opens on step 4 Review, the "How would you like to work?"
+      dialog covers it (ux/shots/02-chooser-1440.png); choosing Guided opens a second dialog "Step 1 of 10 /
+      Prepare the data" (03-guided-prepare-1440.png) whose "What to do" says "press Prepare" (the button
+      reads "Prepare data") and uses "an AnnData". Choosing Custom on Xenium starts the coach
+      ("Guide · How this guide works 1/2", s9.mjs) though the Custom card promises it only "if you want it".
+    verified: observed
+    proposal: >
+      Ask Guided/Custom on the landing card (before a notebook exists), then show Prepare with the intro's
+      three lines inline at its top, no second modal. Custom does not start the coach.
+    cost: M
+    conflicts_with: none
+  - id: UX-23
+    persona: ux
+    area: Prepare (re-entry)
+    severity: P3
+    title: Reopening an unprepared notebook lands on Columns (step 2) although the first visit opened on Review (step 4) with all steps checked
+    evidence: >
+      nb_69f66d6614b1: first open shows the stepper Data/Columns/Preprocess done and Review active
+      (02-chooser-1440.png); after entering Columns edit and reloading, it opens on "Map the columns" with
+      Next greyed while "Reading the data…" stays visible ~6 s (05-prepare-columns-reopen-1440.png).
+    verified: observed
+    proposal: Reopen where the user left (Review if every answer is in place); keep Next enabled once the columns are read.
+    cost: S
+    conflicts_with: none
+  - id: UX-24
+    persona: ux
+    area: data picker ("All cells")
+    severity: P3
+    title: The data picker opens a one-option menu titled "Data new steps start on"
+    evidence: ux/shots/41-data-picker.png; b.eval text "Data new steps start on / All cells · 135K cells".
+    verified: observed
+    proposal: >
+      Show the chip as plain text until a subset or region exists; title the menu "New steps use"; add a last
+      row "+ Make a subset…" so the menu is the way to subsets.
+    cost: S
+    conflicts_with: none
+  - id: UX-25
+    persona: ux
+    area: plot sidebar open (Customize)
+    severity: P3
+    title: Opening Customize makes the heatmap overflow its card (right columns cut), and the "Figure Builder" button is clipped at the window edge
+    evidence: >
+      Cohort overview, Clustering, Customize on "Mean expression by group" (s7.mjs):
+      ux/shots/43-inspector-open-plot.png shows the heatmap running past the card's right border (DNA1, KI67,
+      PANCK gone) and the foot "Figure Builder" touching the viewport edge.
+    verified: observed
+    proposal: Reflow plots after the sidebar's width transition ends (transitionend), not on a fixed 220 ms timer; give the foot buttons a 16 px right inset.
+    cost: S
+    conflicts_with: none
+  - id: UX-26
+    persona: ux
+    area: history rows, gate scatter
+    severity: P3
+    title: Text collisions in history rows and the gate scatter axis
+    evidence: >
+      ux/shots/31-synth-c_77d81559-open.png history: "From leiden_r1 · Radius 30 px · 1000 per12:54"
+      (settings run into the time); 50-gate-1440.png: CD8 y-axis title reads "CD" under the "4.35" gate tag.
+    verified: observed
+    proposal: Ellipsis the settings column with a fixed time column; offset the gate value tag from the axis title.
+    cost: S
+    conflicts_with: none
+  - id: UX-27
+    persona: ux
+    area: clustering result (ST and imaging)
+    severity: P2
+    title: Cluster plots are hard to read at ST scale - 541-gene heatmap, lexicographic cluster order (0,1,10,11,...,2,20,3)
+    evidence: >
+      Xenium Clustering (ux/shots/70-xenium-clustering-done.png): one heatmap with 541 columns, ~60 labels
+      legible; "Cells per group" x-axis 0,1,10,11,...,19,2,20,3,...,9 (s12.mjs text). Imaging cohort heatmap
+      rows clustered 2,1,6,4,5,0,3 with no dendrogram (20-cohort-c_6b77b6df.png).
+    verified: observed
+    proposal: >
+      For >40 features show the top 3-5 markers per cluster (dot plot), full matrix behind Customize;
+      sort cluster ids numerically; when rows are reordered say "ordered by similarity".
+    cost: M
+    conflicts_with: experts may want the full matrix (keep it as a view)
+  - id: UX-28
+    persona: ux
+    area: viewer overlay from View in tissue
+    severity: P3
+    title: View in tissue opens the viewer with the overlay column named "scimap", not the step
+    evidence: >
+      Cohort overview, Clustering, View in tissue (s7.mjs): Cell Explorer "OVERLAY COLUMN  scimap / 7
+      categories" while the return bar says "Clustering (leiden_r0p6)" (ux/shots/45-view-in-tissue.png).
+      Back to analysis returns to the same notebook (46-back-from-viewer.png).
+    verified: observed
+    proposal: Name the overlay column after the step and its result ("Clustering · leiden_r0p6", or the named groups when Name groups ran).
+    cost: S
+    conflicts_with: none
+  - id: UX-29
+    persona: ux
+    area: brand and spelling
+    severity: P3
+    title: '"Scimap Pro" (82 strings) vs "SCIMAP Pro" (5, incl. the brand mark); "neighbours" vs "neighbors" in one step'
+    evidence: >
+      grep static/*.js: 82 x "Scimap Pro", 5 x "SCIMAP Pro". PCA step: tool "PCA & neighbours", setting
+      "Neighbors", result "15 nearest neighbours" (s11.mjs text). Interaction axis "Neighbour phenotype" under a
+      plot titled "Neighbors against chance".
+    verified: observed
+    proposal: One spelling each (SCIMAP Pro; US "neighbor") across client copy and adapter plot titles.
+    cost: S
+    conflicts_with: none
+  - id: UX-30
+    persona: ux
+    area: Compare groups (blocked on a dataset that has sample columns)
+    severity: P2
+    title: Compare groups says "Requires a sample column, such as condition" on a dataset that already has patient/condition/timepoint
+    evidence: >
+      Tonsil cohort datasets.json meta.samples columns [patient, condition, timepoint]; GET notebook
+      nb_71f0ffbb318d availability.compare {enabled: false, reason: "Requires a sample column, such as
+      condition, in Prepare data"}. Re-entering Prepare shows "Sample details 3 columns · patient, condition,
+      timepoint · 3 of 3 images matched" (ux/shots/47-duplicate-prepare-review.png): the working file predates
+      them.
+    verified: observed
+    proposal: >
+      Reason names the fix: "Sample columns (condition, patient, timepoint) were added after Prepare. [Prepare
+      again]" - one click to the existing Prepare's Review.
+    cost: S
+    conflicts_with: none
+
+# Screenshot paths below are relative to
+# /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r1/ux/shots/
+screen_inventory:
+  - screen: Landing (no project open)
+    screenshots: [01-landing-1440.png, 01-landing-1100.png]
+    primary_action: "Open project (dark) - but 'Browse file…' is a second dark primary 250 px below; two primaries compete. Not immediately clear which is the start."
+    elements:
+      - {element: "Breadcrumb 'No project open' + card heading 'No project open'", verdict: "reword", why: "Said twice; the heading should say what to do: 'Start an analysis'"}
+      - {element: "Open project / Open dataset / Create dataset", verdict: keep, why: "The three real entry points"}
+      - {element: "Add your cell table drop zone with dark 'Browse file…'", verdict: "move(below Recent, quiet button)", why: "Rarer path; a second primary dilutes Open project"}
+      - {element: "Recent list", verdict: "move(top of the card)", why: "Most visits resume work; it is below the fold at 1100x800"}
+      - {element: "Card flush against the header (no top margin)", verdict: "reword", why: "Pixel polish: 24 px top gap like Figure Builder"}
+    competing_actions: ["Open project vs Browse file… (both primary)"]
+    wording_before_after:
+      - {before: "Open a project or a dataset to start a SCIMAP notebook. Each project and dataset keeps its own notebooks.", after: "Pick data to analyze."}
+      - {before: "CSV, TSV, Parquet or .h5ad · it becomes a project in Plexora", after: "CSV, TSV, Parquet or .h5ad"}
+  - screen: New notebook mode chooser
+    screenshots: [02-chooser-1440.png, 02-chooser-1100.png]
+    primary_action: "Pick a card (Guided/Custom). Apparent, but there is no button; the cards are the buttons."
+    elements:
+      - {element: "Dialog over a dimmed Prepare Review screen", verdict: "move(landing card, before the notebook exists)", why: "Two decisions stacked; the Prepare behind it is noise (UX-22)"}
+      - {element: "'Recommended for beginners' tag", verdict: keep, why: "Helps the decision"}
+      - {element: "Three ticks per card", verdict: "reword", why: "Six lines to say one thing per card"}
+      - {element: "'The coach card is still there if you want it'", verdict: remove, why: "'coach card' is undefined here, and Custom starts the coach anyway"}
+      - {element: "Foot 'Prepare the data is the first step either way.'", verdict: remove, why: "Does not help choose"}
+    competing_actions: []
+    wording_before_after:
+      - {before: "Choose how this notebook leads you. You can switch from guided to custom at any time; nothing is lost.", after: "You can switch to Custom at any time."}
+      - {before: "One step at a time, in a sensible order.", after: "One step at a time, each explained."}
+      - {before: "Every tool is open from the start.", after: "All tools, any order."}
+  - screen: Guided step intro modal ("Step N of 10")
+    screenshots: [03-guided-prepare-1440.png, 07-after-prepare-1440.png, 10-quality-done-1440.png]
+    primary_action: "'Go to the step' / 'Start this step' - clear, but it appears on top of the previous result (UX-04)."
+    elements:
+      - {element: "What it does / Why it matters / What to do", verdict: "move(inline at the top of the step, collapsible)", why: "Useful text; a modal forces it at the wrong moment"}
+      - {element: "'Read it again any time: step menu, About this step.'", verdict: remove, why: "Unneeded if the text is inline"}
+      - {element: "'an AnnData'", verdict: "reword", why: "Jargon for the target user"}
+    competing_actions: ["Close (x) vs Start this step"]
+    wording_before_after:
+      - {before: "Reads your cell table and makes one working file, an AnnData, that every other step reads and writes.", after: "Reads your cell table into one working file that every step uses."}
+      - {before: "Check the data, the columns and the samples, then press Prepare.", after: "Check the summary, then press Prepare data."}
+  - screen: Prepare (Review, Columns)
+    screenshots: [04-prepare-review-1440.png, 04-prepare-review-1100.png, 05-prepare-columns-reopen-1440.png, 05-prepare-columns-reopen-1100.png, 06-prepare-running-1440.png, 61-xenium-prepare-1440.png]
+    primary_action: "'Prepare data' bottom-right - apparent."
+    elements:
+      - {element: "4-step stepper (Data, Columns, Preprocess, Review)", verdict: keep, why: "Clear progress"}
+      - {element: "Summary rows with Edit", verdict: keep, why: "Good: one page to check"}
+      - {element: "'The analysis reads log; the originals stay in raw' / 'The analysis reads X'", verdict: "move(Advanced)", why: "Layer names mean nothing to a beginner"}
+      - {element: "'Runs on this computer' + 'Your original files are not changed' + foot 'Runs on this computer · your files are not changed'", verdict: "reword", why: "Same reassurance three times on one screen; keep the foot line only"}
+      - {element: "Images table (Project, Image file, Table image value, Shown as, Status 'Written by Prepare')", verdict: "move(Advanced) for one-image projects", why: "Five columns to confirm one obvious match"}
+      - {element: "Markers 'DNA1' listed under Markers on Columns but Summary says '13 of 14 · DNA, AF and background left out'", verdict: "reword", why: "Show DNA1 as 'left out' in the Columns list too"}
+    competing_actions: ["Back vs Prepare data (fine)"]
+    wording_before_after:
+      - {before: "Turn your table into the file Scimap Pro analyzes.", after: "Check your table, then prepare it."}
+      - {before: "Missing values, duplicate ids and positions on the image are checked when the data is prepared.", after: "(remove - shown as the result of Prepare)"}
+  - screen: Guided sidebar (step list)
+    screenshots: [07-after-prepare-1100.png, 08-quality-configured-1440.png, 10-quality-done-1440.png]
+    primary_action: "Current step row is highlighted - apparent; but no button says 'Continue'."
+    elements:
+      - {element: "Progress '6 of 8 required steps done · 2 optional'", verdict: "reword", why: "Wrong (UX-01): '1 of 8 done'"}
+      - {element: "'Name the cell types — Done' with an inline 'From marker gates' select", verdict: "reword", why: "Not done (UX-02); a select inside a nav list reads as a step state"}
+      - {element: "Status lines 'Requires cell labels' x5", verdict: "reword", why: "'Opens after step 4' - says when, not a jargon prerequisite"}
+      - {element: "'Switch to Custom analysis' button", verdict: keep, why: "Clear escape hatch"}
+      - {element: "SCIMAP Pro brand footer", verdict: remove, why: "Brand is already in the header; costs a row"}
+    competing_actions: ["Sidebar step rows vs step foot 'Next: Step 4' vs empty-state cards vs Guide button (UX-05)"]
+    wording_before_after:
+      - {before: "6 of 8 required steps done · 2 optional", after: "1 of 8 done"}
+      - {before: "Requires cell labels", after: "Opens after step 4"}
+      - {before: "Current step", after: "Now"}
+  - screen: Configured step before running (Check quality)
+    screenshots: [08-quality-configured-1440.png, 08-quality-configured-1100.png, 64-xenium-normalize-configured.png, 68-xenium-clustering-configured.png]
+    primary_action: "Run (dark, bottom-left of the step) - apparent."
+    elements:
+      - {element: "Radius '30 px'", verdict: "reword", why: "Show µm when the pixel size is known ('30 px ≈ 19 µm')"}
+      - {element: "Strictness segmented control", verdict: keep, why: "Good beginner control"}
+      - {element: "Plexora image QC / Size and nuclear stain toggles", verdict: keep, why: "Clear"}
+      - {element: "Result name 'spatialOutlier'", verdict: "move(More settings)", why: "UX-20"}
+      - {element: "'Advanced  Any other parameter Scimap Pro takes, by name.'", verdict: keep, why: "Expert path, already folded"}
+      - {element: "'Runs on this computer, one step at a time'", verdict: remove, why: "UX-20"}
+      - {element: "Head: number, icon, name, TV icon, state pill 'Not run', chevron, menu", verdict: "reword", why: "TV icon unlabeled; 'Not run' pill adds nothing on a step you just added"}
+      - {element: "Foot 'Step 2 of 10 · Skip this step · Next: Step 4: Cell types from gates' (greyed)", verdict: keep, why: "Right place for guided next; make it primary after Run (UX-04)"}
+    competing_actions: ["Run (step) vs Run all (title bar) vs Run all (sidebar foot)"]
+    wording_before_after:
+      - {before: "How far around each cell its neighbors are counted.", after: "Neighbors are counted within this distance."}
+      - {before: "Any other parameter Scimap Pro takes, by name.", after: "Other SCIMAP Pro parameters"}
+  - screen: Running
+    screenshots: [09-quality-running-1440.png, 6x-cluster-running.png, 62-xenium-preparing.png]
+    primary_action: "Cancel - visible; progress stage text 'Opening the working file · 0:01 elapsed'."
+    elements:
+      - {element: "Stage text + elapsed time", verdict: keep, why: "Tells the user it is alive"}
+      - {element: "'Stops after the current stage. Earlier results stay as they are.'", verdict: keep, why: "Answers the cancel worry"}
+      - {element: "Guided 'Next: Step 4' greyed while running", verdict: keep, why: "Correct"}
+    competing_actions: []
+    wording_before_after: []
+  - screen: Done - Check quality
+    screenshots: [10-quality-done-1440.png, 10-quality-done-1100.png]
+    primary_action: "'Leave flagged cells out' - the decision; hidden under the next step's intro modal (UX-04)."
+    elements:
+      - {element: "Lead sentence '2,765 of 40,000 cells flagged (6.9%): 286 crowded, ...'", verdict: keep, why: "Exactly what a beginner needs"}
+      - {element: "'Experimental unit: image · 1 replicate. Descriptive ...'", verdict: keep, why: "Rigour, short"}
+      - {element: "100% stacked bar 'Flagged cells per image' with 'keep' 93%", verdict: "reword", why: "One bar dominated by 'keep'; show flagged counts per category (bar) or the tissue map first"}
+      - {element: "Table 'Flagged cells in tonsil_LSP2'", verdict: keep, why: "Readable numbers"}
+    competing_actions: ["Leave flagged cells out vs guided Next"]
+    wording_before_after:
+      - {before: "1 bar(s), 5 categories, 40,000 cells; hiding a category renormalises the rest", after: "Share of cells by flag"}
+      - {before: "Also read: no image QC in Plexora yet (run QC in the viewer to add it); the extreme 1% of size (flagged by definition).", after: "No viewer QC yet. Size flags are the extreme 1% by definition."}
+  - screen: Done - Clustering
+    screenshots: [20-cohort-c_6b77b6df.png, 21-cohort-c_6b77b6df-1100.png, 70-xenium-clustering-done.png, 70-xenium-clustering-done-1100.png]
+    primary_action: "None stated. The natural next step (Name groups / Find markers) sits in a folded 'Next ▾' at 1440."
+    elements:
+      - {element: "Head chips 'leiden_r0p6', 'v1 ⟲', truncated 'Leiden · Resolution 0.6 · 13 of …'", verdict: "reword", why: "Column id chip and truncated settings line are expert detail; keep the version, move the rest to the tooltip"}
+      - {element: "Lead sentence '7 clusters across 135,000 cells...'", verdict: keep, why: "Good"}
+      - {element: "Heatmap 'Mean expression by group', y 'Categories', colorbar 'view'", verdict: "reword", why: "UX-15; DNA1 column shown although left out of clustering"}
+      - {element: "'Cells per group, by image' stacked bar", verdict: keep, why: "Shows per-image balance (batch check)"}
+      - {element: "'made with scimap' on each plot", verdict: remove, why: "Noise on screen"}
+    competing_actions: ["Customize / fullscreen / ⋯ on every plot + step ⋯ + cog"]
+    wording_before_after:
+      - {before: "7 group(s) x 14 marker(s), 135,000 cells", after: "Average of each marker per cluster"}
+      - {before: "Categories", after: "Cluster"}
+  - screen: Done - UMAP
+    screenshots: [20-cohort-c_5ee61c2a.png]
+    primary_action: "Color by - apparent."
+    elements:
+      - {element: "Color by select + help (?)", verdict: keep, why: "The one control that matters"}
+      - {element: "Left vertical toolbar of 9 unlabeled icons (select, lasso, polygon, brush, eraser, +, -, undo, redo, delete)", verdict: "move(collapse behind one 'Select cells' button)", why: "Dense, unexplained for beginners"}
+      - {element: "Legend with counts and %", verdict: keep, why: "Useful"}
+      - {element: "'Open in viewer'", verdict: "reword", why: "'View in tissue' (UX-14)"}
+      - {element: "Palette: '5' dark blue next to 'CD8 T cells' light blue", verdict: "reword", why: "Adjacent hues hard to tell apart on neighboring islands"}
+    competing_actions: ["Open in viewer vs footer image icon (View in tissue) - same action twice"]
+    wording_before_after: []
+  - screen: Done - Cell composition
+    screenshots: [20-cohort-c_dc10df11.png]
+    primary_action: "None; read-only."
+    elements:
+      - {element: "100% stacked bar per image", verdict: keep, why: "Right chart for composition"}
+      - {element: "'The numbers' table 'pooled over images; cells as the unit, descriptive'", verdict: keep, why: "Honest unit statement"}
+      - {element: "Unnamed groups '5', '6' among named cell types", verdict: "reword", why: "Show 'Cluster 5' so a number is not read as a type"}
+    competing_actions: []
+    wording_before_after:
+      - {before: "3 bar(s), 7 categories, 135,000 cells; hiding a category renormalises the rest", after: "Share of each cell type per image"}
+      - {before: "imageid", after: "Image"}
+  - screen: Done - Cell-cell interaction
+    screenshots: [20-cohort-c_99961e88.png]
+    primary_action: "None; no lead sentence (UX-16)."
+    elements:
+      - {element: "Unit warning 'Pairs are not independent samples ...'", verdict: keep, why: "Essential rigour; shorten"}
+      - {element: "Heatmap -1..1 'co-occurrence'", verdict: "reword", why: "Label ends 'apart'/'together'"}
+      - {element: "Axis 'Phenotype' / 'Neighbour phenotype'", verdict: "reword", why: "'Cell type' / 'Neighbor type'"}
+    competing_actions: []
+    wording_before_after:
+      - {before: "Experimental unit: neighbor pair · 799,844 pairs in 3 images. Pairs are not independent samples, so with this many nearly any difference has a small p; compare images to generalize.", after: "Counted over 799,844 neighbor pairs in 3 images. Pairs are not independent: compare images before generalizing."}
+  - screen: Outdated step
+    screenshots: [30-lsp-c_70e0ebcb-open.png]
+    primary_action: "'Run again' (amber) - apparent; but it is a third primary colour (dark, amber, red pill)."
+    elements:
+      - {element: "Pill 'Input changed'", verdict: "reword", why: "UX-03: 'Needs rerun'"}
+      - {element: "Banner 'Marker expression was rerun at 21:54.  Keep as is / Run again'", verdict: keep, why: "Says why and offers both choices"}
+      - {element: "Faded plot", verdict: keep, why: "Signals stale result"}
+      - {element: "Inputs 'Clustering v? · kmeans_k5'", verdict: "reword", why: "'v?' leaks an unknown version"}
+    competing_actions: ["Keep as is vs Run again (fine)"]
+    wording_before_after:
+      - {before: "Keep as is", after: "Keep this result"}
+  - screen: Failed step
+    screenshots: [31-synth-c_77d81559-open.png]
+    primary_action: "Retry (dark) - apparent but wrong (UX-06)."
+    elements:
+      - {element: "'That setting cannot be used' + raw exception", verdict: "reword", why: "UX-06"}
+      - {element: "History panel open with v1/v2 rows repeating the error", verdict: "move(behind the version chip only)", why: "Error printed four times"}
+      - {element: "'Nothing was written.'", verdict: keep, why: "Reassuring and true"}
+    competing_actions: ["Retry vs Settings"]
+    wording_before_after:
+      - {before: "That setting cannot be used", after: "This step stopped"}
+      - {before: "No objects to concatenate", after: "No pairs of cells were found within 30 px. Try a larger radius. (Details)"}
+  - screen: Blocked tool (tool list)
+    screenshots: [40-blocked-compare.png, 63-xenium-notebook-1440.png]
+    primary_action: "'Add it' - ambiguous; adds a different step (UX-10)."
+    elements:
+      - {element: "Greyed row + reason line + blue 'Add it'", verdict: "reword", why: "UX-10, UX-19"}
+      - {element: "Reason text wrapping into the next row ('Compare groups' row clipped at the list bottom)", verdict: "reword", why: "Pixel: reason should ellipsis to one line with a tooltip"}
+    competing_actions: []
+    wording_before_after:
+      - {before: "Requires a sample column, such as condition, in Prepare data · Add it", after: "Needs sample columns · Add sample details"}
+      - {before: "Requires normalized counts · Add it", after: "Needs Normalize · Add Normalize"}
+  - screen: Custom tool list
+    screenshots: [20-cohort-c_6b77b6df.png, 63-xenium-notebook-1440.png]
+    primary_action: "Click a tool - apparent."
+    elements:
+      - {element: "Groups Prepare / Cell types / Explore / Spatial / Compare", verdict: keep, why: "Sensible order"}
+      - {element: "'Gate on the data', 'Gate in the viewer · Viewer ↗', 'Cell types from gates'", verdict: "reword", why: "Three gate entries; merge the first two into 'Gates' with a 'Open in viewer' secondary"}
+      - {element: "'Prepare data' check mark + 'Start here' tag", verdict: keep, why: "Good"}
+      - {element: "Search tools", verdict: keep, why: "Fast for experts"}
+    competing_actions: []
+    wording_before_after: []
+  - screen: Right-hand plot sidebar (open with a plot / open empty / closed)
+    screenshots: [43-inspector-open-plot.png, 43-inspector-open-plot-1100.png, 44-inspector-closed.png, 08-quality-configured-1440.png]
+    primary_action: "Open with a plot: pick a visualization (Heatmap / Dot plot / Violin / Tissue map / Sizes) - apparent. Open empty: none."
+    elements:
+      - {element: "Empty state 'Select a plot to customize it' + Steps + Data", verdict: "remove (start closed)", why: "UX-07"}
+      - {element: "Steps list with unexplained plot-count badges '2', '1'", verdict: remove, why: "Third outline; badges tooltip-only"}
+      - {element: "Visualization tiles", verdict: keep, why: "Clear, visual"}
+      - {element: "Data (Groups, Markers, Layer 'Main matrix (X)')", verdict: "reword", why: "'Layer: Main matrix (X)' is jargon; 'Values: normalized / raw'"}
+      - {element: "Foot 'Reset view · copy · Figure Builder'", verdict: keep, why: "Figure Builder hand-off is valuable; fix clipping (UX-25)"}
+    competing_actions: ["Plot's own fullscreen/⋯ menu vs sidebar Export"]
+    wording_before_after:
+      - {before: "Select a plot to customize it", after: "(not shown - sidebar opens from Customize)"}
+  - screen: Gate step
+    screenshots: [50-gate-1440.png, 50-gate-1100.png, 50-gate-c_bee09ee5-open.png]
+    primary_action: "Drag the gate line, then Save (greyed until a change) - apparent to someone who knows gating."
+    elements:
+      - {element: "Image / Values 'raw' / Log / GMM controls", verdict: "reword", why: "'GMM' is jargon: 'Suggest gate'"}
+      - {element: "Marker list with gated dots", verdict: keep, why: "Overview of which markers are gated"}
+      - {element: "Histogram + 2-marker scatter with quadrant counts", verdict: keep, why: "Excellent: counts update with the gate"}
+      - {element: "Pill 'Saved'", verdict: "reword", why: "A fifth state word; use 'Done' + 'Unsaved changes' when dirty"}
+      - {element: "'View in viewer'", verdict: "reword", why: "UX-14"}
+    competing_actions: ["Reset vs Save vs undo/redo arrows"]
+    wording_before_after:
+      - {before: "Gates on marker values, shared with the image viewer", after: "Shared with the image viewer"}
+  - screen: Data picker / Subset
+    screenshots: [41-data-picker.png, 42-subset.png, 42-subset-1100.png]
+    primary_action: "Subset: 'Make the subset' (disabled until a condition) - apparent; picker: none (one option)."
+    elements:
+      - {element: "Picker 'Data new steps start on'", verdict: "reword", why: "UX-24"}
+      - {element: "Subset condition builder + live 'kept' count + by-image bars + tissue map", verdict: keep, why: "Strong: immediate feedback"}
+      - {element: "Name placeholder 'Tumor cells' on tonsil data", verdict: "reword", why: "Generic 'e.g. T cells only'"}
+      - {element: "'SUBSETTING All cells · 135K cells · 3 images' caps label", verdict: "reword", why: "'From: All cells'"}
+      - {element: "Subset added as a numbered step (12) from a header button", verdict: keep, why: "Reproducible, but say so: 'Added as step 12'"}
+    competing_actions: ["Reset filters vs Make the subset"]
+    wording_before_after:
+      - {before: "The subset is new data; nothing is deleted. It stays in the notebook's folder until you keep it with Save data.", after: "Nothing is deleted. Save data keeps the subset as a file."}
+  - screen: View in tissue and back
+    screenshots: [45-view-in-tissue.png, 45-view-in-tissue-1100.png, 46-back-from-viewer.png]
+    primary_action: "'Back to analysis' pill at the bottom - apparent and good."
+    elements:
+      - {element: "Return bar 'Clustering (leiden_r0p6) · on every image of Tonsil cohort · Back to analysis · x'", verdict: keep, why: "Clear context and way back"}
+      - {element: "Overlay column 'scimap'", verdict: "reword", why: "UX-28"}
+    competing_actions: []
+    wording_before_after:
+      - {before: "scimap", after: "Clustering · leiden_r0p6"}
+  - screen: ST notebook (Xenium) vs imaging
+    screenshots: [60-xenium-chooser.png, 61-xenium-prepare-1440.png, 63-xenium-notebook-1440.png, 63-xenium-notebook-1100.png, 65-xenium-normalize-done.png, 67-xenium-cluster-done.png, 70-xenium-clustering-done.png]
+    primary_action: "After Prepare: unclear - Normalize is the real next step but is not suggested (UX-11)."
+    elements:
+      - {element: "Same chrome as imaging (header, tool list, steps, plot sidebar)", verdict: keep, why: "Meets 'ST reuses the imaging UI'"}
+      - {element: "Normalize result plot 'drag the line to move the gate'", verdict: "reword", why: "No gate on a normalization check; 'Distribution after normalization'"}
+      - {element: "Clustering on control probes / DNAAF1 excluded", verdict: "reword", why: "UX-09 (P0)"}
+      - {element: "Nouns markers/features/genes", verdict: "reword", why: "UX-12"}
+    competing_actions: ["Disabled start cards vs 'Start the guide' (imaging guide) vs tool list"]
+    wording_before_after:
+      - {before: "First analysis of an image", after: "First analysis, single-cell spatial RNA"}
+      - {before: "Group cells by marker expression, then name the groups.", after: "Group cells by gene expression, then name the groups."}

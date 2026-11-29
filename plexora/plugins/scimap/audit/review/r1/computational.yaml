@@ -1,0 +1,539 @@
+# Computational-scientist review (r1) of the Analyze notebook: analytical correctness, assumptions,
+# dependencies, defaults, statistics. Instance: port 8802 (isolated clone), scimappro 0.1.34 from
+# /Users/aj/softwares/biocognia/scimappro (pure .py, no .so). Notebook nb_6888429eb42c = tonsil_LSP1
+# (60,000 cells, 13 markers, 1 image). Scratch scripts: audit/review/r1/computational/*.py.
+# Paths: S = plexora/plugins/scimap/server, G = plexora/plugins/scimap/guides, P = scimappro/scimappro.
+persona: computational
+findings:
+- id: COMPUTATIONAL-01
+  persona: computational
+  area: interaction (sp.spatialCooccurrence) / primary view
+  severity: P0
+  title: The interaction matrix colours by neighbour abundance, not by enrichment over chance
+  evidence: >-
+    P/sp/spatialCooccurrence.py:646-662: `score` = observed pair count / centre-type cell count, divided by the
+    row maximum, times sign(observed - expected). Its size is how common the neighbour type is next to that
+    centre type; only its sign comes from the null. P/pl/spatialCooccurrence.py:78 averages this `score` over
+    images, and S/views.py:470-472 draws it as "Neighbors against chance". The log ratio (observed/expected)
+    goes only to the CSV (S/results.py:298-301). Observed on LSP1 (run c_8b77c500, leiden_r1, radius 30):
+    Spearman(|score|, |logRatio|) = -0.05; Spearman(|score|, neighbour-type abundance) = 0.76 (script
+    coocc.py). Pair 4->5 (logRatio +1.44, the strongest enrichment) draws +1.00 but 5->4 (same logRatio +1.44)
+    draws +0.44. Pair 1->5 (logRatio -0.14, about 10% below chance) draws -0.82, darker than the real
+    enrichment 5->4. Five pairs with neighbour type 6 (the most common, 12,042 cells) all draw -1.00 with
+    logRatio only -0.24 to -0.28.
+  verified: observed
+  proposal: >-
+    Draw logRatio (log2 observed/expected, signed, symmetric colour scale) as the default matrix value and
+    title it "Times more (or fewer) neighbours than chance"; keep `score` only as an option named
+    "Share of neighbours (row-scaled)". Pass `sampleStatistic="logRatio"` and average logRatio across images,
+    not score. Grey out pairs whose |logRatio| < log2(1.25) whatever their p.
+  cost: S
+  conflicts_with: ""
+- id: COMPUTATIONAL-02
+  persona: computational
+  area: interaction / statistics
+  severity: P0
+  title: Every pair is "significant" because edges are the unit; the page equates p with importance
+  evidence: >-
+    Same run: 81 of 81 pairs (100%) have pval_adj < 0.05, including pairs only 10-20% from chance (logRatio
+    -0.14 .. -0.28). The p-value is a normal approximation of the permutation z (P/sp/spatialCooccurrence.py:642
+    `2*norm.sf(|z|)`), adjusted within each image only (:451-462); the run record says unit "edge",
+    nReplicates 448,686 (effective.experimental_unit). The caution text exists (S/results.py:138-145) but the
+    "binary" and "network" views (S/views.py:474-482) show only more/less and the p threshold, so every pair is
+    drawn as a hit.
+  verified: observed
+  proposal: >-
+    Rank and filter by effect size (|logRatio|) with the permutation p as a secondary gate; state in the
+    headline "N of M pairs differ from chance by more than 25%" rather than counting p<0.05. With >= 3 images,
+    report the per-image logRatio and a one-sample test across images (sign/Wilcoxon on image logRatios via
+    tl.summarizeSamples) as the only generalisable p. Use an empirical permutation p (rank of observed among
+    permutations, (b+1)/(n+1)) instead of the normal approximation, which is wrong for rare pairs.
+  cost: M
+  conflicts_with: ""
+- id: COMPUTATIONAL-03
+  persona: computational
+  area: cluster (tl.cluster) / call construction
+  severity: P0
+  title: Clustering on chosen genes silently clusters the whole PCA graph; the chip claims the subset
+  evidence: >-
+    S/tools.py:861-874 always passes useGraph=True; P/tl/cluster.py:1194-1199 + 1458-1468: with a stored
+    obsp['connectivities'] Leiden partitions that graph and "the matrix is not read at all", so subsetMarkers
+    and layer are ignored. Observed on Xenium (nb_f4bc19023cd5, 247,636 cells, 541 genes): after PCA &
+    neighbours, Cluster default (c_4993c35e) and Cluster with markers [CD3E, CD8A, CD68, CD4, CD19]
+    (c_f2affc5b, effective.kwargs.subsetMarkers listed) gave IDENTICAL labels for every cell (21 clusters);
+    uns leiden_5genes_params.graph = 'connectivities'. The chip (S/tools.py:1214-1215) reads "5 of 541
+    markers" and the export writes subsetMarkers, so the record and the result disagree. Same on imaging if
+    a PCA graph exists. Matrix (layer) override is ignored the same way.
+  verified: observed
+  proposal: >-
+    When markers or layer are set on Cluster, pass useGraph=False (private kNN over the chosen markers of the
+    chosen matrix, scaled) or rebuild PCA+neighbours on that subset into a named graph (graphKey
+    'connectivities_<label>'); otherwise hide the Markers/Matrix fields when a graph will be partitioned and
+    show "Partitions the PCA & neighbours graph (N comps, k=15)" as the chip. Record uns <label>_params.graph
+    in effective so the export reproduces what ran.
+  cost: S
+  conflicts_with: ""
+- id: COMPUTATIONAL-04
+  persona: computational
+  area: dependency tracking (notebooks._reads/_columns_made, facets)
+  severity: P0
+  title: Rewriting a layer or graph never outdates the steps that read it
+  evidence: >-
+    S/notebooks.py:690-706: a step's reads are its obs input columns plus its colour column; what it made is
+    its label. Layers (log, normalized, scaled, gated), obsm (X_pca, umap) and obsp (connectivities) are not
+    in the lineage, and S/facets.py:20-31 tracks only images/coords/markers/policy. Observed on Xenium:
+    Normalize rerun with target 1000 instead of 10000 (set_params + run c_57a23121, targetSum 1000.0)
+    rewrote layers['log']; PCA & neighbours (built on the target-10000 log layer), both Cluster steps and
+    UMAP all stayed "done" (GET notebook: [prepare done, normalize done, pca done, cluster done, cluster
+    done, umap done]). The same holds for PCA rerun (new graph, clusters not outdated) and for Prepare's
+    log layer feeding cluster/markers on imaging.
+  verified: observed
+  proposal: >-
+    Give every call a declared reads/writes set over all slots (obs:, layers:, obsm:, obsp:, uns:) - SCIMAP
+    Pro already declares them per function (registry requires/outputs, incremental STAGES reads=) - store the
+    content fingerprint of each slot read at run time, and mark a step outdated when any read slot's
+    fingerprint changes. See dependency_edges below for the edges this must encode.
+  cost: M
+  conflicts_with: ""
+- id: COMPUTATIONAL-05
+  persona: computational
+  area: coordinates / units (st-cell)
+  severity: P0
+  title: Xenium positions are micrometres but the notebook calls them pixels and converts them again
+  evidence: >-
+    S/working.py:482-484 records readXenium coordinates as "um"; the file's X_centroid spans 22-9,478 and
+    cell_area has median 73 um^2 (observed, xcoords.py) - micrometres. Yet the working record/data type say
+    coordinate_unit 'px', microns_per_unit 0.2125 (GET notebook nb_f4bc19023cd5: chip "Xenium . single-cell
+    RNA . 541 genes . px"; S/facts.py:28-31 assumes Plexora tables are pixels). The radius field has unit
+    "px" (S/tools.py:172) and static/scimapCells.js:481-486 shows "px . (value x 0.2125) um", so the recipe's
+    19.3-um reach (P/ai/_harness/parameters.py:56-62,99: 2 x diameter from median area) is displayed as
+    "19.3 px . 4.1 um", 4.7x too small; the distance result is labelled px (S/results.py:281).
+  verified: observed
+  proposal: >-
+    Take coordinate_unit from the working file's own record (record["coordinates"]) over facts; set the
+    radius field unit from work.coordinate_unit and convert only when unit is px; label every distance
+    figure/CSV with the real unit. Add a check in validate.py comparing median nearest-neighbour spacing with
+    the expected cell diameter (5-20 um) to catch unit errors.
+  cost: S
+  conflicts_with: ""
+- id: COMPUTATIONAL-06
+  persona: computational
+  area: normalize / quality (st-cell)
+  severity: P1
+  title: No count-depth QC before normalization; 12% of Xenium cells have <20 counts and are scaled up to 10,000
+  evidence: >-
+    Xenium total_counts: median 56, 1st percentile 4; 182 cells with 0 counts, 9,978 with <10, 30,230
+    (12.2%) with <20 (observed). SCIMAP Pro's own st-cell recipe starts with a qc wave (qc-metrics,
+    qc-filter, minCounts 20 for a targeted panel; P/ai/_harness/parameters.py:77-79, catalogue
+    templates.yaml:359) that the notebook never runs: Check quality only flags size/position/DNA
+    (S/tools.py:349-407), and nothing excludes flagged cells unless the person adds Subset. Normalize then
+    scales each cell to targetSum 10,000 (178x the median; a 4-count cell becomes 2,500 per count),
+    so near-empty cells get extreme log values and form spurious clusters. Observed on the default Leiden
+    (c_4993c35e, 21 clusters): clusters 17-20 (24-250 cells) have median 0-1 counts and cluster 8 (6,860
+    cells) median 8 counts with 91% of cells under 20 - five of 21 "cell types" are capture depth.
+  verified: observed
+  proposal: >-
+    On counts data add "Too few counts / genes" to Check quality (pp.qcMetrics + pp.filterCells with the
+    recipe's minCounts/minGenes, adaptive: max(recipe floor, 3 MADs below log median)), and make Normalize,
+    PCA and Cluster read the kept cells by default (or refuse with a one-click Subset). Default targetSum to
+    the median total count (scanpy target_sum=None) for targeted panels; record it.
+  cost: M
+  conflicts_with: ""
+- id: COMPUTATIONAL-07
+  persona: computational
+  area: region_expression (sp.roiPseudobulkDE) / call construction
+  severity: P1
+  title: Pseudobulk DE sums logged values although the function needs counts; the image pairing is ignored
+  evidence: >-
+    S/tools.py:967-970 passes matrix_for(work, takes_log=False) = layers['log'] (log1p of normalized counts
+    on ST, log1p intensities on imaging). P/sp/roiPseudobulkDE.py:143-146: "layer ... should hold counts,
+    which are what a pseudobulk sum means"; :300-303 sums it per region (x cell type), then P/sc/_de.py:122-155
+    takes log-CPM of those sums. So logFC is a log of a CPM of summed logs: not a fold change. On a 13-marker
+    imaging panel the CPM step makes the markers compete (a region with high CD20 lowers every other marker's
+    share), giving spurious "down" calls. Each image contributes one target and one reference profile
+    (_collapseToReplicate, :313-316), but Welch's unpaired t-test is used (docstring :98), discarding the
+    within-image pairing. minReplicates is 2 (:60).
+  verified: inferred
+  proposal: >-
+    ST: pass the raw counts layer (X / raw) and let the function do log-CPM (or pydeseq2). Imaging: aggregate
+    the mean of log intensities per region x image (no CPM) and test the paired difference per image
+    (paired t / Wilcoxon signed-rank, pairBy=image). Require >= 3 images and show the per-image differences
+    as the primary view.
+  cost: S
+  conflicts_with: ""
+- id: COMPUTATIONAL-08
+  persona: computational
+  area: compare (tl.compareGroups) / statistics
+  severity: P1
+  title: Compare groups opens at 3 samples per group, where no result can reach p < 0.05; no power warning
+  evidence: >-
+    S/tools.py:513-549 MIN_SAMPLES = 3 enables the tool at 3 per group. tl.compareGroups uses
+    Mann-Whitney / Kruskal on per-replicate proportions (P/_stats.py:521-524) with BH over cell types
+    (P/tl/compareGroups.py:631-636). scipy exact Mann-Whitney minimum two-sided p (observed): 3 vs 3 = 0.100,
+    4 vs 4 = 0.029, 5 vs 5 = 0.008; with BH over ~10 cell types 4 vs 4 cannot pass 0.05 either. A beginner
+    reads "no significant differences" as "no difference".
+  verified: observed
+  proposal: >-
+    Show before running: "With n1 and n2 samples the smallest possible p is X; after correction over K cell
+    types nothing can pass unless ...". Lead the result with the effect (difference in share, CI per group,
+    per-sample dots) and label p as secondary. Keep running at n=3 but call it descriptive.
+  cost: S
+  conflicts_with: ""
+- id: COMPUTATIONAL-09
+  persona: computational
+  area: compare / region_expression / unit of replication
+  severity: P1
+  title: Replicate defaults to the image even when a patient column groups several images
+  evidence: >-
+    S/tools.py:932 and :966: replicate = chosen column else the image column; S/tools.py:518-549 counts
+    samples per group by image rows of the sample table, not by patient. No design check is run
+    (SCIMAP Pro's st recipe runs tl.cohortDesign first: catalogue templates.yaml:330-335; compareGroups
+    only raises when groupBy varies inside the replicate, P/tl/compareGroups.py:899-904, not when the
+    replicate is finer than the true unit). No pairBy is offered for designs where one patient is seen
+    in both groups (pre/post).
+  verified: inferred
+  proposal: >-
+    When a sample column is constant across >1 image and nests the images (a patient/donor id), default
+    Count each to it and say why; count MIN_SAMPLES on that unit. Run tl.cohortDesign(groupBy, replicateBy)
+    before compare and show its confound/balance verdict. Offer "Paired by" when every replicate has both
+    groups.
+  cost: M
+  conflicts_with: ""
+- id: COMPUTATIONAL-10
+  persona: computational
+  area: svg (sp.spatiallyVariableFeatures) / statistics
+  severity: P1
+  title: 88% of genes are called "patterned" because cells are the unit; most have negligible Moran's I
+  evidence: >-
+    Xenium run c_62a11750 (Moran's I, knn 6, 247,636 cells): 477 of 541 genes pval_adj < 0.05, 295 of them with
+    I < 0.05; median I 0.026 (observed). Headline (S/results.py:445-462) counts "N of M gene-sample pairs
+    patterned" by p. The p is the analytic normal approximation (P/sp/_spatialAutocorr.py:374), run record
+    unit "cell" n=247,636 with no caution (S/results.py:129-146 cautions only "edge"). Moran's I on
+    log-normalized expression also mostly re-finds cell-type markers because cell types are spatially
+    clustered; nothing says so.
+  verified: observed
+  proposal: >-
+    Headline by effect: "K genes with Moran's I above 0.1 (clearly patterned), M weakly"; keep p as a
+    filter. With several images, require consistency (I > threshold in >= 2/3 of images). Offer
+    "patterned beyond cell type" (Moran's I on residuals after regressing the cell-type label, or
+    within one cell type) as the follow-up, and say the plain ranking mirrors cell-type layout.
+  cost: M
+  conflicts_with: ""
+- id: COMPUTATIONAL-11
+  persona: computational
+  area: cluster / umap (imaging) / matrix
+  severity: P2
+  title: Imaging clusters and UMAP run on unscaled log intensities with no PCA; markers weigh by their spread
+  evidence: >-
+    S/tools.py:861-864 imaging: layer 'log', no scaling; PCA & neighbours is hidden on imaging (GET notebook
+    nb_6888429eb42c availability pca hidden:true), so P/tl/cluster.py:1217-1223 (scale 'auto' off for
+    expression) builds a kNN on the raw log matrix. LSP1 per-marker variance share of the log layer ranges
+    from 4.5% (PD1, SD 0.76) to 11.8% (CD3, SD 1.35), so CD3/CD45/CD4 dominate the distances ~3x over PD1,
+    FOXP3, CD31 (observed, scale_check.py). On noisier panels the spread differs by an order of magnitude and
+    background-heavy markers drive the clusters. UMAP has no markers field, so it embeds markers the
+    clustering left out.
+  verified: observed
+  proposal: >-
+    Imaging default: pp.scale (z-score per marker, maxValue 10) on the log layer into 'scaled' and cluster
+    that (the code already exists for imaging PCA, S/tools.py:1008-1029); expose PCA & neighbours on imaging
+    as optional. Give UMAP the same Markers field and default it to the clustering step's markers.
+  cost: S
+  conflicts_with: ""
+- id: COMPUTATIONAL-12
+  persona: computational
+  area: spatial radius (interaction, neighborhoods, quality, svg) / defaults
+  severity: P2
+  title: Imaging radius is a fixed 30 px; SCIMAP Pro's data-derived reach is used only on counts data
+  evidence: >-
+    S/tools.py:801-807 reads recipe defaults only when _rna(work); S/modes.py:56-58 maps radius to
+    @maxDistance. P/ai/_harness/parameters.py:56-62 derives reach = 2 x diameter from median area (or NN
+    spacing). LSP1: median Area 130 px^2 -> diameter 12.9 px -> 25.7 px (30 px is close by chance); median NN
+    spacing 8.9 px, 7 neighbours within 30 px (observed). On a 0.325 um/px scan the same 30 px is ~one
+    cell diameter and most cells have 0-2 neighbours.
+  verified: observed
+  proposal: >-
+    Imaging default radius = 2 x sqrt(4 x median(Area)/pi) in the coordinates' units (fallback 3 x median NN
+    spacing), shown as "about two cell widths (N px, M um)". Show the median neighbour count the radius gives
+    before running, and warn below 3.
+  cost: S
+  conflicts_with: ""
+- id: COMPUTATIONAL-13
+  persona: computational
+  area: cluster / neighborhoods / umap / randomness
+  severity: P2
+  title: Seeds are stored but stability is never measured; UMAP has no seed at all
+  evidence: >-
+    S/tools.py:12-14, 877: UMAP randomState None by default (chip "No seed"), so the layout cannot be
+    reproduced from the record. Leiden seed 0 vs 1 gave 9 vs 7 clusters on LSP1 (audit/tools/celltypes.yaml:213,
+    observed by the audit). k-means neighbourhoods with nDomains 6 fixed (S/tools.py:192) have no selection aid.
+  verified: observed
+  proposal: >-
+    Default UMAP seed 0. After Cluster/Neighborhoods, run 3-5 extra seeds on the fit sample and report
+    the mean ARI to the stored labels and the cluster count range ("stable: ARI 0.93; 8-9 clusters"); flag
+    clusters whose members split across seeds. For neighborhoods show a silhouette/inertia curve over 3-12.
+  cost: M
+  conflicts_with: ""
+- id: COMPUTATIONAL-14
+  persona: computational
+  area: distance (sp.spatialDistance)
+  severity: P2
+  title: Distances have no null; nearest distance is mostly abundance
+  evidence: >-
+    P/sp/spatialDistance.py docstring "There is no null model" (audit spatial.yaml:121,146); LSP1 median
+    distance to the small cluster 4 = 1,038 px from 8 of 9 kinds, versus 20.6 px from cluster 4 to itself
+    (audit spatial.yaml:120): rarity, not avoidance. The matrix is a
+    median per image averaged over images.
+  verified: observed
+  proposal: >-
+    Add an expected distance under label permutation within image (same positions) and draw
+    log2(observed/expected median); keep the raw distance as a secondary view in real units.
+  cost: M
+  conflicts_with: ""
+- id: COMPUTATIONAL-15
+  persona: computational
+  area: cluster / name_groups / expression summaries (st-*)
+  severity: P1
+  title: On counts data the cluster heatmap and "Top markers" are means of raw counts, not normalized values
+  evidence: >-
+    S/results.py:108-116 group_means calls pl.heatmap with no layer; P/pl/heatmap.py:26 layer=None reads X;
+    S/views.py:221-223 and :272-273 default the heatmap/dotplot layer to "X". On Xenium X is raw counts
+    (working layers ['X'] before Normalize). Observed: GET .../cells/c_4993c35e/result heat means for EPCAM in
+    groups 0 and 1 = 1.0668, 0.049, equal to the raw-count means (1.067, 0.049) and not the log-layer means
+    (2.096, 0.166). Group means of raw counts carry each cluster's capture depth, so the z-scored heatmap and
+    the "Top markers" a beginner names clusters from (S/results.py:167-170) are depth-confounded; the
+    low-depth clusters of COMPUTATIONAL-06 look "low in everything" rather than flagged.
+  verified: observed
+  proposal: >-
+    On counts data read layers['log'] (the layer the step itself used) for every summary, heatmap, dotplot
+    and violin by default; generally default the view layer to effective.kwargs.layer of the step that made
+    the labels (or of Normalize), and say the layer on the figure.
+  cost: S
+  conflicts_with: ""
+
+per_tool:
+- tool: prepare
+  assumptions: "Imaging tables hold mean intensities per cell (non-negative); log1p is applied unless the values already look logged (working.log_default). Readers: io.readIntensityTable / io.readXenium / io.init."
+  layer_path:
+    imaging: "raw = original intensities; X and layers['log'] = log1p(raw) (x_logged true, observed LSP1 layers [raw, X, log])."
+    st-cell: "Xenium: X = raw integer counts, no raw/log layer (observed layers ['X']); coordinates in um but recorded as px (COMPUTATIONAL-05)."
+    st-spot: "io.init of the AnnData; X as stored (often counts); coordinates from obsm['spatial'] (working.py:304-312). inferred"
+    st-bin: "same as st-spot; bin size from facts. inferred"
+  defaults:
+    - {param: log, current: "auto (log unless values look logged)", recommended: keep, adaptive_rule: "values_of(info) in (logged, scaled) -> no log", why: "intensities are right-skewed"}
+    - {param: drop_dna, current: "suspectChannels removed from markers", recommended: keep, adaptive_rule: "scimappro._channels.suspectChannels", why: "nuclear/background channels are not identity markers"}
+    - {param: sample, current: "none (all cells)", recommended: keep, adaptive_rule: "", why: "subsample uses randomState 0 when used (working.py:314)"}
+  statistics: {unit_of_replication: "n/a", test: none, multiple_testing: none, pseudo_replication_risk: "none", minimum_n: "1 image"}
+  randomness: "subsample randomState 0 only when sampling."
+  failure_or_misleading_cases: ["Xenium coordinate unit mislabelled (COMPUTATIONAL-05)", "no count-depth QC recorded for counts data (COMPUTATIONAL-06)"]
+- tool: quality
+  assumptions: "Spatial outliers are cells whose local density (neighbours within radius) is > nDeviations MADs from the image's median; size and DNA tails are percentiles per dataset."
+  layer_path:
+    imaging: "obs coords + obs Area + nuclear marker from X (log); viewer QC via hl.syncFromViewer."
+    st-cell: "coords (um) + cell_area; no nuclear marker; no total_counts/n_genes check (COMPUTATIONAL-06)."
+    st-spot: "coords only; size/DNA checks skipped. inferred"
+    st-bin: "same as st-spot. inferred"
+  defaults:
+    - {param: radius, current: "30 px imaging; recipe @maxDistance on counts (19.3 um Xenium observed)", recommended: "2 x median cell diameter", adaptive_rule: "2*2*sqrt(median(Area)/pi), fallback cellSpacing (P/ai/_harness/parameters.py:56-62)", why: "a fixed pixel radius means a different tissue scale per scanner"}
+    - {param: strict, current: "standard = 5 MAD, 1% tails", recommended: keep, adaptive_rule: "", why: "MAD is robust; tails at 1% flag a fixed share whatever the data (a clean slide still loses 2%)"}
+    - {param: low counts (missing), current: "absent", recommended: "minCounts = max(recipe floor 20 targeted / 200 whole-transcriptome, exp(median(log counts) - 3*MAD))", adaptive_rule: "pp.calculateQcThresholds", why: "near-empty cells form depth clusters"}
+  statistics: {unit_of_replication: "n/a (flagging)", test: "MAD rule", multiple_testing: none, pseudo_replication_risk: none, minimum_n: "per image, enough cells for a stable median (>500)"}
+  randomness: deterministic
+  failure_or_misleading_cases: ["fixed percentile tails always flag 1% at each end", "flags are not used downstream unless Subset is added"]
+- tool: subset
+  assumptions: "tl.subset writes a new data file with layers; later steps read it as their own data."
+  layer_path: {imaging: "copies all layers", st-cell: "copies all layers incl. log/normalized: a log layer normalized on the full set stays valid per cell (per-cell normalization)", st-spot: same, st-bin: same}
+  defaults: []
+  statistics: {unit_of_replication: "n/a", test: none, multiple_testing: none, pseudo_replication_risk: none, minimum_n: "n/a"}
+  randomness: deterministic
+  failure_or_misleading_cases: ["obsp graph / X_pca from the parent no longer match the subset's cells if copied: PCA & neighbours must be rerun on the subset (check tl.subset drops obsp). inferred"]
+- tool: normalize
+  assumptions: "Total-count scaling (library size) then log1p; assumes most genes are not differentially expressed between cells, which a targeted panel weakens."
+  layer_path:
+    imaging: "hidden (not for intensities)"
+    st-cell: "X (counts) -> layers['normalized'] (targetSum) -> layers['log'] = log1p (observed c_57a23121)"
+    st-spot: "same; spots/bins sum several cells. inferred"
+    st-bin: "same; 2-8 um bins have very low counts, so the 10,000 target inflates noise further. inferred"
+  defaults:
+    - {param: target, current: 10000, recommended: "median total counts of the kept cells", adaptive_rule: "targetSum=None (scanpy) i.e. median(total_counts)", why: "Xenium median 56 counts: 10,000 multiplies by 178; log1p(CP10k) compresses differences between low and moderate counts"}
+  statistics: {unit_of_replication: "n/a", test: none, multiple_testing: none, pseudo_replication_risk: none, minimum_n: "n/a"}
+  randomness: deterministic
+  failure_or_misleading_cases: ["rerun does not outdate PCA/cluster/markers/svg (COMPUTATIONAL-04)", "zero-count cells (182 on Xenium) stay in"]
+- tool: pca
+  assumptions: "Linear structure in log expression; HVG selection only for whole-transcriptome panels (recipe useHvg)."
+  layer_path:
+    imaging: "hidden by default; if shown: log -> pp.scale maxValue 10 -> 'scaled' -> PCA on chosen markers (S/tools.py:1008-1029)"
+    st-cell: "layers['log'], no scaling, nComps = min(20, n_genes//10) for a targeted panel (observed nComps 20, useHighlyVariable false); pp.neighbors useRep X_pca, 15 neighbours, writes obsp connectivities/distances + uns neighbors"
+    st-spot: same
+    st-bin: same
+  defaults:
+    - {param: components, current: "recipe (20 for 541 genes)", recommended: "keep, but show the variance-explained elbow", adaptive_rule: "min(20, genes//10) targeted; 30 whole", why: "too many PCs add noise to the kNN"}
+    - {param: neighbors, current: 15, recommended: "15 (<100k cells) to 30 (>500k)", adaptive_rule: "round(clip(0.5*sqrt(n_cells)/10, 15, 30))", why: "larger datasets give fragmented graphs at k=15"}
+    - {param: scale (counts), current: "none", recommended: "optional pp.scale(maxValue 10) on log before PCA", adaptive_rule: "", why: "standard scanpy recipe; without it highly expressed genes dominate the PCs"}
+  statistics: {unit_of_replication: "n/a", test: none, multiple_testing: none, pseudo_replication_risk: none, minimum_n: "n_markers > components"}
+  randomness: "randomState 0 (arpack/randomized SVD); pynndescent seeded"
+  failure_or_misleading_cases: ["rerun does not outdate cluster/umap (COMPUTATIONAL-04)", "hidden on imaging, so imaging clusters run on unscaled log (COMPUTATIONAL-11)"]
+- tool: gate
+  assumptions: "A marker's positive population is separable by one threshold on log(raw+1); gates are per image."
+  layer_path: {imaging: "raw, logged on the fly (gatestep defaults)", st-cell: "not meaningful for counts (registry imaging only) but enabled", st-spot: "not meaningful", st-bin: "not meaningful"}
+  defaults:
+    - {param: gate value, current: "user/viewer", recommended: "GMM suggestion shown with its posterior", adaptive_rule: "tl.gmmGate two-component split on log intensities", why: "demo gates at 70th percentile made 30% of cells positive for every marker (audit celltypes.yaml:5-8)"}
+  statistics: {unit_of_replication: "n/a", test: none, multiple_testing: none, pseudo_replication_risk: none, minimum_n: "n/a"}
+  randomness: deterministic
+  failure_or_misleading_cases: ["per-image gates differ, so cross-image composition differences can be gate differences"]
+- tool: celltypes
+  assumptions: "Rule-based phenotyping on rescaled values where each gate maps to 0.5 (pp.rescale), hierarchical rules."
+  layer_path: {imaging: "uns['gates'] from viewer -> pp.rescale(layer raw, log per gate scale) -> layers['gated'] -> sc.phenotype(gate 0.5)", st-cell: hidden, st-spot: hidden, st-bin: hidden}
+  defaults:
+    - {param: gate, current: 0.5, recommended: keep, adaptive_rule: "", why: "pp.rescale maps each gate to 0.5"}
+  statistics: {unit_of_replication: "n/a", test: none, multiple_testing: none, pseudo_replication_risk: none, minimum_n: "n/a"}
+  randomness: "pp.rescale randomState 0 (GMM for ungated markers; all used markers must be gated)"
+  failure_or_misleading_cases: ["large Unknown when a gate is too high", "results inherit gate placement"]
+- tool: cluster
+  assumptions: "Cells of one type are near each other in expression space; Leiden on a kNN graph; resolution sets granularity."
+  layer_path:
+    imaging: "layers['log'] unscaled, all non-nuclear markers, own kNN (no PCA) (observed effective kwargs layer log, log false)"
+    st-cell: "obsp['connectivities'] from PCA & neighbours; layer and markers ignored (COMPUTATIONAL-03)"
+    st-spot: "same; clusters are tissue compartments of mixed spots"
+    st-bin: "same"
+  defaults:
+    - {param: resolution, current: "1.0 (recipe on counts)", recommended: "1.0 with a stability readout", adaptive_rule: "choose the resolution maximising mean ARI across 5 seeds among 0.3-1.5", why: "seed 0 vs 1: 9 vs 7 clusters (audit)"}
+    - {param: markers, current: "all non-nuclear", recommended: "keep; must actually be applied", adaptive_rule: "", why: "ignored when a graph exists"}
+    - {param: scale (imaging), current: "none", recommended: "z-score per marker", adaptive_rule: "pp.scale maxValue 10", why: "markers weigh by their spread"}
+  statistics: {unit_of_replication: "n/a (descriptive)", test: none, multiple_testing: none, pseudo_replication_risk: "fit jointly across images; batch effects become clusters (no integration step)", minimum_n: "n/a"}
+  randomness: "randomState 0 stored; stability not measured; fitSample auto stratified by image above 200,000"
+  failure_or_misleading_cases: ["depth clusters on counts (COMPUTATIONAL-06)", "batch-driven clusters across images with no per-image composition check", "cluster ids not comparable across runs"]
+- tool: markers
+  assumptions: "Group vs rest Welch t-test per marker on log values; double-dipping (groups made from the same data), so p is a ranking only."
+  layer_path: {imaging: "layers['log']", st-cell: "layers['log']", st-spot: "layers['log']", st-bin: "layers['log']"}
+  defaults:
+    - {param: method, current: ttest, recommended: "ttest for ranking; wilcoxon with tieCorrect=True if offered", adaptive_rule: "", why: "tieCorrect=False on zero-inflated counts makes Wilcoxon p anti-conservative"}
+  statistics: {unit_of_replication: "cell (descriptive)", test: "Welch t / rank-sum, one-vs-rest", multiple_testing: "BH (not shown)", pseudo_replication_risk: "high: cells as replicates and clusters derived from the same data", minimum_n: "n/a"}
+  randomness: deterministic
+  failure_or_misleading_cases: ["a marker shared by two groups ranks low in both", "top-markers list in the summary comes from raw counts on ST (COMPUTATIONAL-15), not from this ranking"]
+- tool: name_groups
+  assumptions: "Mapping of cluster ids to names; merging by same name."
+  layer_path: {imaging: "obs only", st-cell: "obs only", st-spot: "obs only", st-bin: "obs only"}
+  defaults: []
+  statistics: {unit_of_replication: "n/a", test: none, multiple_testing: none, pseudo_replication_risk: none, minimum_n: "n/a"}
+  randomness: none
+  failure_or_misleading_cases: ["names re-applied by id after the clusters change (audit)"]
+- tool: umap
+  assumptions: "2-D embedding for display only; distances between clusters are not meaningful."
+  layer_path: {imaging: "layers['log'] own kNN (nNeighbors), all markers (no markers field)", st-cell: "stored graph when its k matches, else private graph; fitSample auto (observed 30 neighbours did not overwrite the stored 15-neighbour graph)", st-spot: same, st-bin: same}
+  defaults:
+    - {param: seed, current: None, recommended: 0, adaptive_rule: "", why: "reproducibility goal; 'no seed' layout cannot be regenerated"}
+    - {param: neighbors, current: 15, recommended: "same as PCA & neighbours", adaptive_rule: "inherit pp.neighbors n_neighbors", why: "one graph for cluster and UMAP"}
+  statistics: {unit_of_replication: "n/a", test: none, multiple_testing: none, pseudo_replication_risk: none, minimum_n: "n/a"}
+  randomness: "unseeded by default"
+  failure_or_misleading_cases: ["embeds markers the clustering excluded (imaging)"]
+- tool: composition
+  assumptions: "Counts and shares per image of a label column."
+  layer_path: {imaging: "obs", st-cell: "obs", st-spot: "obs (spot labels are compartments)", st-bin: "obs"}
+  defaults: []
+  statistics: {unit_of_replication: "image", test: none, multiple_testing: none, pseudo_replication_risk: "pooled shares hide per-image variation", minimum_n: "n/a"}
+  randomness: none
+  failure_or_misleading_cases: ["pooled bar weighted by image size"]
+- tool: expression
+  assumptions: "Mean per group, z-scored across groups."
+  layer_path: {imaging: "X (= log)", st-cell: "X = raw counts by default (COMPUTATIONAL-15)", st-spot: "X", st-bin: "X"}
+  defaults:
+    - {param: layer, current: X, recommended: "the layer the labels were made from (log)", adaptive_rule: "effective.kwargs.layer of the producing step", why: "raw counts carry depth"}
+  statistics: {unit_of_replication: "cell (descriptive)", test: none, multiple_testing: none, pseudo_replication_risk: none, minimum_n: "n/a"}
+  randomness: none
+  failure_or_misleading_cases: ["z-score colours exaggerate small differences with few groups"]
+- tool: distance
+  assumptions: "Per cell, distance to the nearest cell of each kind, summarised per image (median); no null."
+  layer_path: {imaging: "obs coords (px)", st-cell: "obs coords (um, labelled px)", st-spot: hidden, st-bin: hidden}
+  defaults:
+    - {param: statistic, current: median, recommended: keep, adaptive_rule: "", why: "right-skewed"}
+  statistics: {unit_of_replication: "image", test: none, multiple_testing: none, pseudo_replication_risk: "matrix averages images; per-cell values are not independent", minimum_n: ">= 3 images to generalise"}
+  randomness: none
+  failure_or_misleading_cases: ["rare types look far from everything (COMPUTATIONAL-14)"]
+- tool: interaction
+  assumptions: "Label permutation within image keeps positions and abundances (CSR of labels on fixed points); radius graph."
+  layer_path: {imaging: "obs coords + label column", st-cell: "obs coords (um) + labels", st-spot: "spot labels: adjacency of compartments, not cells. inferred", st-bin: "same as st-spot"}
+  defaults:
+    - {param: radius, current: "30 px imaging; recipe 2x diameter on counts", recommended: "2 x median cell diameter", adaptive_rule: "4*sqrt(median(Area)/pi)", why: "COMPUTATIONAL-12"}
+    - {param: permutations, current: 1000, recommended: "1000 (raise to 10,000 when an empirical p near 0.001 matters)", adaptive_rule: "", why: "p is a normal approximation of z, not the permutation rank"}
+    - {param: statistic drawn, current: "score (row-max normalized frequency x sign)", recommended: logRatio, adaptive_rule: "", why: "COMPUTATIONAL-01"}
+  statistics: {unit_of_replication: "edge within image (run record 'edge', n 448,686)", test: "permutation z -> two-sided normal p", multiple_testing: "BH within image", pseudo_replication_risk: "very high: every pair significant (COMPUTATIONAL-02)", minimum_n: ">= 3 images for any generalisation; rare types (<50 cells) unstable"}
+  randomness: "randomState 0 stored"
+  failure_or_misleading_cases: ["proximity is not interaction; density differences between images are not handled", "regions/neighbourhoods accepted as labels (circular, audit X2)"]
+- tool: neighborhoods
+  assumptions: "Each cell's neighbour composition (fractions within radius, self excluded), standardised per type, k-means into nDomains; fit jointly across images."
+  layer_path: {imaging: "obs coords + labels", st-cell: "obs coords + labels", st-spot: "spot labels", st-bin: "bin labels"}
+  defaults:
+    - {param: n, current: 6, recommended: "chosen from a silhouette/inertia curve over 3-12", adaptive_rule: "argmax silhouette on a 20k-cell sample", why: "fixed 6 has no basis"}
+    - {param: radius, current: "30 px imaging", recommended: "3-5 cell diameters for niches", adaptive_rule: "~ 8*sqrt(median(Area)/pi)", why: "a 2-diameter radius holds ~7 neighbours: a noisy composition"}
+  statistics: {unit_of_replication: "n/a (descriptive)", test: none, multiple_testing: none, pseudo_replication_risk: none, minimum_n: "n/a"}
+  randomness: "randomState 0; k-means local optima; stability not reported"
+  failure_or_misleading_cases: ["standardising rare-type columns lets a single rare neighbour define a domain", "cells with no neighbours form an 'empty' domain"]
+- tool: region_enrichment
+  assumptions: "Hypergeometric over/under-representation of each type per region per image; cells independent."
+  layer_path: {imaging: "obs ROI + labels", st-cell: same, st-spot: same, st-bin: same}
+  defaults:
+    - {param: min_cells, current: 10, recommended: "30", adaptive_rule: "", why: "shares of 10 cells swing by 10% per cell"}
+  statistics: {unit_of_replication: "cell (registry says image; audit X4)", test: hypergeometric, multiple_testing: "BH", pseudo_replication_risk: "high: spatially autocorrelated cells", minimum_n: ">= 3 images with the region"}
+  randomness: none
+  failure_or_misleading_cases: ["large regions make every type significant"]
+- tool: region_expression
+  assumptions: "Pseudobulk per region (x cell type) per image, Welch t on log-CPM."
+  layer_path: {imaging: "layers['log'] summed (should be mean of log, COMPUTATIONAL-07)", st-cell: "layers['log'] summed (should be raw counts)", st-spot: same, st-bin: same}
+  defaults:
+    - {param: replicate, current: image, recommended: "patient when nested", adaptive_rule: "COMPUTATIONAL-09", why: "pseudo-replication"}
+    - {param: test, current: "Welch unpaired", recommended: "paired by image", adaptive_rule: "", why: "both regions come from the same images"}
+  statistics: {unit_of_replication: "image (replicateBy)", test: "Welch t on log-CPM", multiple_testing: "BH (fdrScope)", pseudo_replication_risk: "medium (ROIs collapsed to image)", minimum_n: "2 per side in code; 3+ needed"}
+  randomness: none
+  failure_or_misleading_cases: ["CPM over a 13-marker panel makes markers compete (COMPUTATIONAL-07)"]
+- tool: svg
+  assumptions: "Moran's I / Geary's C on a kNN graph per image; analytic normal p."
+  layer_path: {imaging: "hidden unless the roadmap lists it", st-cell: "layers['log'], knn 6 (observed)", st-spot: "layers['log']", st-bin: "layers['log']"}
+  defaults:
+    - {param: knn, current: 6, recommended: keep, adaptive_rule: "", why: "squidpy default"}
+    - {param: significance, current: "padj < 0.05", recommended: "Moran's I >= 0.1 and padj < 0.05", adaptive_rule: "", why: "COMPUTATIONAL-10"}
+  statistics: {unit_of_replication: "cell (run record)", test: "analytic Moran z", multiple_testing: "BH within image", pseudo_replication_risk: "high", minimum_n: ">= 2 images for consistency"}
+  randomness: deterministic (nPerms off)
+  failure_or_misleading_cases: ["recovers cell-type layout, not within-type patterning"]
+- tool: compare
+  assumptions: "Per-replicate proportion of each type; Mann-Whitney (2 groups) / Kruskal (>2); BH across types; effect = difference of medians with bootstrap CI."
+  layer_path: {imaging: "obs labels + sample metadata", st-cell: same, st-spot: same, st-bin: same}
+  defaults:
+    - {param: replicate, current: image, recommended: "patient when images nest within it", adaptive_rule: "a sample column constant within images and repeated across images", why: "COMPUTATIONAL-09"}
+    - {param: minimum samples, current: 3, recommended: "run at 3 but call it descriptive; testing from 5 per group", adaptive_rule: "minimum achievable p after BH < 0.05", why: "COMPUTATIONAL-08"}
+  statistics: {unit_of_replication: "replicateBy (image default)", test: "Mann-Whitney / Kruskal-Wallis", multiple_testing: "BH across cell types", pseudo_replication_risk: "high when images nest in patients", minimum_n: "5 per group for p < 0.05 after BH over ~10 types"}
+  randomness: "bootstrap CI seed 0"
+  failure_or_misleading_cases: ["compositional: one type rising forces others down; tests are not independent", "no paired option"]
+- tool: regions
+  assumptions: "Viewer polygons mapped to cells by centroid."
+  layer_path: {imaging: "obs ROI columns", st-cell: "obs ROI (coords must be in the viewer's units: um vs px mismatch risk, COMPUTATIONAL-05)", st-spot: same, st-bin: same}
+  defaults: []
+  statistics: {unit_of_replication: "n/a", test: none, multiple_testing: none, pseudo_replication_risk: none, minimum_n: "n/a"}
+  randomness: none
+  failure_or_misleading_cases: ["regions drawn after looking at the result are post-hoc"]
+
+dependency_edges:
+# from -> to : slot read by `to`; required | optional. Slots: obs:, layers:, obsm:, obsp:, uns:, viewer:.
+- {from: prepare, to: "*", slot: "file + obs:imageid + obs:X_centroid/Y_centroid + var (markers)", kind: required}
+- {from: prepare, to: "cluster, umap, markers, region_expression, pca (imaging)", slot: "layers:log (imaging)", kind: "required on imaging"}
+- {from: prepare, to: "celltypes, gate", slot: "layers:raw", kind: required}
+- {from: normalize, to: "pca, markers, svg, region_expression, expression (should)", slot: "layers:log (st-*)", kind: required}
+- {from: normalize, to: "(internal)", slot: "layers:normalized -> layers:log", kind: required}
+- {from: quality, to: "normalize, pca, cluster (should)", slot: "obs:<label> flags via subset", kind: "optional today; should be required on counts"}
+- {from: quality, to: subset, slot: "obs:<label> (keep/reason)", kind: optional}
+- {from: subset, to: "every later step on that data", slot: "new data file (all layers; obsp/obsm must be rebuilt)", kind: required}
+- {from: pca, to: "cluster (st-*)", slot: "obsp:connectivities (+ uns:neighbors)", kind: required}
+- {from: pca, to: "umap (st-*)", slot: "obsp:connectivities when k matches; obsm:X_pca", kind: required}
+- {from: pca, to: "(internal)", slot: "obsm:X_pca, uns:pca, layers:scaled (imaging)", kind: required}
+- {from: gate, to: celltypes, slot: "viewer gates -> uns:gates (hl.syncFromViewer)", kind: required}
+- {from: gating, to: celltypes, slot: "viewer gates", kind: "alternative to gate"}
+- {from: celltypes, to: "(internal)", slot: "layers:gated (pp.rescale)", kind: required}
+- {from: "cluster | celltypes | name_groups | neighborhoods", to: "markers, name_groups, composition, expression, distance, interaction, neighborhoods, region_enrichment, region_expression (cellType), compare, umap (colour)", slot: "obs:<label>", kind: required}
+- {from: cluster, to: name_groups, slot: "obs:<label> + its categories (names keyed by id)", kind: required}
+- {from: regions, to: "region_enrichment, region_expression", slot: "obs:ROI (+ obs:ROI_qc)", kind: required}
+- {from: regions, to: quality, slot: "viewer QC -> obs:<label>_image", kind: optional}
+- {from: "Prepare sample metadata", to: "compare, region_expression", slot: "obs:<sample columns> (groupBy, replicateBy)", kind: required}
+- {from: interaction, to: "(views)", slot: "uns:<label>, uns:<label>_pairs, uns:<label>_samples, uns:<label>_params", kind: "self"}
+- {from: distance, to: "(views)", slot: "uns:<label>, uns:<label>_samples, uns:<label>_params", kind: "self"}
+- {from: svg, to: "(views)", slot: "uns:<label>, _samples, _scores, _params", kind: "self"}
+- {from: umap, to: "(views)", slot: "obsm:<label>", kind: "self"}
+- {from: "viewer pixel size / coordinate unit", to: "distance, interaction, neighborhoods, quality, svg, regions", slot: "facet coords + unit", kind: required}

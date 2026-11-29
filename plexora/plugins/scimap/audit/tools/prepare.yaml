@@ -1,0 +1,528 @@
+# Audit of the Prepare-category tools of the Analyze notebook: prepare, regions, quality, subset, normalize, pca.
+# Method: isolated Plexora on :8781 (audit-prepare), driven over HTTP exactly as the page does; code read at the
+# file:line cited. "observed" = I ran it or read it in code; "inferred" = reasoned from code, not run.
+# Test data: tonsil_LSP1 (60,000 cells, 1 image, CSV, 14 channels), "Tonsil cohort" (135,000 cells, 3 images),
+# CRC AnnData b015...LSP35766A.h5ad (448,649 cells, 38 markers, one section, Xenium-CyCIF).
+# Paths: P = /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap ; srv = P/server ; st = P/static.
+# Notebooks used: nb_4f44a6e52424 (LSP1), nb_91fa88091c4f (cohort), nb_7b48e888c115 (CRC copy).
+# Caveat on timings/conflicts: four other review instances ran in parallel on this machine.
+
+cross_cutting_findings:
+  - id: X1
+    severity: P0
+    observation: >-
+      Normalize is hidden on imaging in the sidebar but nothing stops it. Added and run through the API on imaging
+      it overwrites the `log` layer (log1p of raw intensities, written by Prepare) with log1p(total-count-normalised
+      intensities). Every imaging step that reads "the log layer Prepare wrote" (cluster, umap, PCA, markers,
+      expression) then reads the distorted values. SCIMAP Pro's registry says pp.normalizeTotal is not for imaging
+      ("dividing by it destroys the staining"). Nothing marks later steps outdated.
+    status: observed
+    evidence: >-
+      Added+ran normalize on tonsil_LSP1 (run_ae88a5e6d34e): HTTP 200, state done in ~1 s. Read the h5ad after:
+      layers['log'] max 9.07 / first row [4.99,5.39,5.83,8.22] vs X (log1p raw) max 8.43 / [3.43,3.82,4.26,6.64];
+      layers['normalized'] max 8666. PCA afterwards ran on 'scaled' built from 'log' (run effective.before[0]
+      kwargs layer 'log'); cluster ran with layer 'log' (run effective.kwargs). Code: modes.hidden only affects
+      the catalogue and availability (modes.py:225-232; availability hidden:true via notebooks.py:187-188);
+      notebooks._apply add_cell (notebooks.py:511-531) and workflow.check_add accept it; validate.check_run
+      (validate.py:177) never consults hidden; tools.effective normalize branch (tools.py:991-1006) has no modality
+      check; tools.expression_layer (tools.py:719-742) reads LOG_LAYER first.
+  - id: X2
+    severity: P1
+    observation: >-
+      Staleness is obs-column lineage only (notebooks._reads/_readers/_columns_made, _finish). PCA & neighbours has
+      label None and writes obsm/obsp/uns/layers, Normalize's label is the layer name "log", Quality's readers are
+      found only through a Subset's `where` column. Rerunning PCA with other settings (5 components, 30 neighbours)
+      or rerunning Normalize does not mark Clustering/UMAP (which read obsp graph via useGraph:true and layer 'log')
+      outdated.
+    status: observed
+    evidence: >-
+      LSP1: cluster run leiden_r1 (kwargs useGraph True, layer log, inputs {}). set_params pca components 5 /
+      neighbors 30 and rerun (version 3): view states [prepare done, quality done, regions done, subset outdated
+      (its own legitimate reason), normalize done, pca done, cluster done]. Code: notebooks.py:660-690 (_columns_made,
+      _reads, _readers), 1186-1194 (stale only `if label and previous done and not same`), cluster inputs {} in
+      tools.effective cluster branch (tools.py:861-874); facets.py:21-24 (facets cover markers/policy/coords/images
+      only).
+  - id: X3
+    severity: P1
+    observation: >-
+      Check quality's "faint nucleus" check and the Nuclear stain choice can never work on a table read by Prepare,
+      because Prepare drops the DNA channel from the markers (drop_dna default on) and Quality looks for the nuclear
+      channel among work["markers"]. The step's summary, its form and the guide all promise the check; it is silently
+      skipped. (The result headline does say "no area column or nuclear stain to check" on the CRC table, but on
+      LSP1 only the size check is mentioned, and the form offers an empty choice list.)
+    status: observed
+    evidence: >-
+      LSP1 prepare: working.markers has 13 names, 'DNA1' not among them, markers_dropped [] (so the record does not
+      even say DNA1 was dropped); obs still has column 'DNA1'. Quality cell view: choices {"nuclear": []}. Quality
+      run effective.checks {"size":"Area","dna":null,"tail":1.0}; obs has no spatialOutlier_dna column. Code:
+      tools.nuclear_choices/nuclear_marker read work["markers"] (tools.py:330-346); working._read_project drops
+      suspect channels from the marker list (working.py:243-253).
+  - id: X4
+    severity: P1
+    observation: >-
+      A table the notebook itself produced cannot be re-imported. Importing the CRC AnnData (which already holds three
+      earlier Check-quality results) is refused with "holds 3 images in the column spatialOutlier_2_image_region
+      (background, background_review, review)": the "likely image identifier" rule is name-based ("image" in the
+      name, >1 value), so Plexora's own spatialOutlier_N_image_region columns look like image columns, while the real
+      single-valued section_id / cycif_sample columns are never offered. The page's split dialog lists only those two
+      QC columns as candidate image columns.
+    status: observed
+    evidence: >-
+      POST /plugins/scimap/api/tables {"path": <CRC h5ad>} -> HTTP 400 error table_spans_images, detail.images =
+      {spatialOutlier_2_image_region:[background,background_review,review], spatialOutlier_3_image_region:[...]}.
+      Code: plexora/server/models/adapters/anndata_adapter.py:308-318 (is_multi_image_identifier),
+      adapters/inspection.py:133,225-227, api/records.py:259,450-455, st/scimapSetup.js:1037-1041 (split dialog).
+      After I dropped the 10 *_image* columns from a copy the import worked (3.1 s).
+  - id: X5
+    severity: P1
+    observation: >-
+      Prepare again silently erases every computed column in the working file (QC flags, regions, PCA, clusters, ...)
+      because the file is rebuilt; the other steps are only marked "The data was prepared again." and their results
+      then point at columns that no longer exist.
+    status: observed
+    evidence: >-
+      Cohort: after quality+regions+normalize+pca, rerun prepare (version 2): obs columns back to
+      [DNA1,X_centroid,Y_centroid,Area,CellID,imageid,batch,condition,patient,timepoint], obsm [], layers [None,log],
+      uns lost spatialOutlier*, ROI*, neighbors, pca. States: quality/regions/normalize/pca outdated with reason
+      "The data was prepared again." Code: notebooks.py:1119-1127 (marks all others stale), working.prepare writes the
+      file anew.
+  - id: X6
+    severity: P2
+    observation: >-
+      Importing an AnnData that is "in place" (working file = the user's own file, mode in_place, reused true)
+      makes the notebook look prepared before Prepare has run: working exists, images [], and many tools disabled with
+      "The data has no image column imageid" (gate, celltypes, distance, interaction, neighborhoods, svg, regions,
+      quality) while cluster/umap/pca look enabled. After Prepare the file is a copy (mode copy) in the results
+      folder and imageid = project name.
+    status: observed
+    evidence: >-
+      nb_7b48e888c115 view before run: working {mode in_place, reused true, exists true, images []}; availability
+      quality {enabled false, reason "The data has no image column imageid"}; cells [prepare idle]. After prepare
+      (24 s, 448,649 cells): working.mode copy, images [crc_noimagecols]. Code: working.target (working.py:189-211).
+  - id: X7
+    severity: P2
+    observation: >-
+      Nothing recognises work already in the file. The CRC file holds three QC runs (spatialOutlier, _2, _3), a
+      spatial neighbour graph (obsp spatial_radius_30), area_px/area_um2, nuclear channels in obsm/uns, a
+      prepare_check column, registration QC. Prepare's card reports none of it; the Notebook then runs a 4th Check
+      quality (label spatialOutlier_4, identical flags 10,878 vs the file's earlier ones) and lists the old QC
+      columns and the constant columns section_id / cycif_sample / mask_method as "cell labels" (roles = labels) that
+      Composition/Distance may be pointed at.
+    status: observed
+    evidence: >-
+      CRC notebook view roles: spatialOutlier, spatialOutlier_2, spatialOutlier_3, section_id, cycif_sample,
+      mask_method, xenium_region, reg_link_status, ... all 'labels'. Quality run effective.label spatialOutlier_4;
+      headline "10,878 of 448,502 cells flagged (2.4%): 8,929 edge, 1,949 isolated ... no area column or nuclear
+      stain to check size and stain". Size check missed 'area_px'/'area_um2' because the regex is ^(area|cell_?area)$
+      (tools.py:320). No clusters/phenotypes/embeddings exist in this file (obs, obsm checked), so nothing of that
+      kind to recognise.
+  - id: X8
+    severity: P2
+    observation: >-
+      Check quality has no guard on its radius: radius 1 px flags 100% of cells (59,486 "isolated") and reports it as
+      a normal result with no warning.
+    status: observed
+    evidence: >-
+      LSP1 set radius 1 -> headline "60,000 of 60,000 cells flagged (100.0%): 514 crowded, 59,486 isolated";
+      run.warnings [].
+  - id: X9
+    severity: P2
+    observation: >-
+      Rerunning a step right after another one fails with the title "Someone else changed it first" and message
+      "scimappro (pid N on <host>) is writing this dataset (obs); it expires in 40 s". In this review the pid was
+      another review instance's server, so the lease is not keyed by full path (or is machine-wide). On one user's
+      machine it would appear only with two Plexora instances, but the wording blames "someone else" and gives no
+      action.
+    status: observed (cause across instances inferred)
+    evidence: >-
+      LSP1 pca rerun 1 s after the cluster run: state failed, error code conflict (pid 30414 = ps shows the
+      audit-spatial instance). CRC prepare first attempt: same error, pid 29850 = audit-explore-compare instance.
+      Both succeeded after ~50 s.
+
+tools:
+- tool: prepare
+  name: Prepare data
+  purpose: Reads the chosen tables once and writes the one working AnnData that every other step reads and writes.
+  data_types:
+    imaging: "supported (observed: CSV project, 3-image cohort, CRC AnnData)"
+    st-cell: "untested here (no ST data in this instance); code path in working._read_xenium and modes.work_facts (working.py:298, modes.py:329)"
+    st-spot: "untested"
+    st-bin: "untested"
+  prerequisites:
+    required:
+      - "at least one project with a table; the plan has no 'problems' (working.plan, working.py:113; notebooks._effective_now notebooks.py:825-841)"
+      - "a results folder (defaults to <data root>/tables/scimap_analysis, or the AnnData's own folder)"
+    optional:
+      - "marker list, strip text, log yes/no, drop DNA (default on), sample metadata (dataset) - notebooks.py:833-840"
+    registry_says: "none (prepare has no scimappro call; it wraps io.readIntensityTable / io.init, whose registry rows were not reviewed here)"
+    disagreements:
+      - "Availability (tools.py:579-583) never blocks prepare, correct; but with an in-place AnnData the sidebar already reads the file as prepared (X6)."
+  inputs: "CSV/Parquet/AnnData/Xenium projects; sample metadata sheet; params markers, log, strip, drop_dna"
+  outputs:
+    obs: "CellID, X_centroid, Y_centroid, imageid (= project name), Area and DNA channel kept as obs columns, sample metadata columns (batch, condition, patient, timepoint on the cohort), prepare_check when invalid values exist"
+    obsm: none on tables; AnnData inputs keep their own
+    uns: "all_markers, plexora_analysis, scimappro, concatenate/concatenate_params (dataset), plexora_samples_params"
+    layers: "X (log1p), raw (the originals; shows in work.layers as 'raw' though adata.layers has no 'raw' key - it is adata.raw), log (log1p of raw)"
+    note: "observed by reading tonsil_LSP1.h5ad and Tonsil_cohort.h5ad after the run"
+  defaults:
+    - {param: drop_dna, label_shown: "(Prepare setup)", default: "on", adaptive: "Scimap Pro suspectChannels names (DNA, AF, A488-style, isotype)", verdict: "change -> record what was dropped. markers_dropped stays [] while DNA1 was dropped, and Quality then loses its nuclear check (X3). Either keep the DNA channel available to Quality or say so in the Prepare card."}
+    - {param: log, label_shown: "log values", default: "auto: log unless values look logged (working.log_default, working.py:181-186)", adaptive: "yes, from a value sample", verdict: "keep. AnnData inputs ignore log/drop_dna entirely (working._read_project AnnData branch, working.py:272-296): X_logged is only reported, X untouched."}
+    - {param: results_dir, label_shown: "Results folder", default: "<data>/tables/scimap_analysis (or the file's folder)", adaptive: "no", verdict: "keep; but AnnData in the same folder means in_place, which writes the user's own file (working.target). Say so before running (CLAUDE.md rule: ask before writing user files)."}
+  primary_view: "Card with the data summary, then the setup panel; Prepare has no result figure (result is the working record). Answers 'what do I have' (cells, images, markers) but not 'what is already done in this file'."
+  alternative_views:
+    - {id: dataview, question: "What do the columns hold? (dataview/structure, dataview/table routes, routes.py:774-800)"}
+    - {id: checks, question: "Is the data usable? deep checks io.checkData (validate.py:95-232)"}
+  interpretation: "Checks report (validate.report) gives plain-language issues. A beginner may misread 'Measured cells' (data object d_valid) as a choice; new steps silently start on it (notebooks._register_valid sets data_current). Nothing explains that X holds log1p values while raw is kept separately."
+  viewer_integration: "Prepare is viewable ('View in the image viewer' always ok, scimapCells.js:314) but overlay none. Would help: a one-click 'check image names against viewer projects' (images registry exists, validate.cheap)."
+  next_steps:
+    per_mode: "custom: next is null on imaging (view.next null); static NEXT map prepare -> quality, cluster, celltypes (scimapCells.js:17-19). guided imaging-first-analysis: prepare -> quality -> identity (guides/imaging-first-analysis.yaml)."
+    should_be: "If the file already carries QC flags or clusters/phenotypes, offer 'use existing' (and name them) instead of Check quality; if X is raw counts, offer Normalize (counts data only)."
+  alternatives: "scimappro io.init / io.readIntensityTable directly; the viewer's own project import"
+  incompatible_with:
+    - situation: "AnnData whose obs holds Plexora QC 'image' columns"
+      today: "import refused (X4)"
+    - situation: "Re-running Prepare after analysis"
+      today: "results erased, steps marked outdated (X5); no confirmation on the API path"
+    - situation: "pixel size missing"
+      today: "pixel_size {project: null}; coordinates 'px'. Only warns when coordinates are um (validate.py cheap 'coords.pixel_size'). Observed null for all three tonsil projects, no warning."
+  downstream_affected:
+    stale_marking: "Every other done step -> 'The data was prepared again.' (notebooks.py:1119-1127). Correct but too coarse for a settings-only edit; facets (images/coords/markers/policy) give finer marking for Edit data settings (facets.py)."
+    correct_today: yes
+  failure_modes:
+    - {scenario: "Run any step before Prepare", what_happened: "HTTP 400 'Prepare the data first.' for quality/regions/subset/normalize/pca (observed); sidebar says 'Requires prepared data' but add_cell still succeeds", message_quality: good}
+    - {scenario: "CRC AnnData import", what_happened: "refused with misleading image-column message (X4)", message_quality: misleading}
+    - {scenario: "another instance holds the dataset lease", what_happened: "failed, conflict 'Someone else changed it first' (X9)", message_quality: poor}
+  limits: "Prepare decides what a marker is and what an image is. imageid = project name means one image per project; the unit of replication (patient) comes only from sample metadata. Nothing here says how many replicates exist."
+  timings:
+    - "LSP1 60,000 cells CSV: 2.76 s (1.4 s in function)"
+    - "cohort 135,000 cells, 3 CSVs: 3.18 s (first), 3.1 s (rerun)"
+    - "CRC AnnData 448,649 x 38: 24-27 s (10 s in function; rest is memory report, io.checkData, leave_out subset 'Measured cells')"
+  evidence:
+    - "srv/tools.py:75-79,573-583 ; srv/working.py:113,189-296,365 ; srv/notebooks.py:825-841,1013-1042,1119-1127"
+    - "srv/validate.py:95-232,310 ; srv/modes.py:329-340"
+    - "POST /api/notebooks {kind project, ref tonsil_LSP1} -> nb_4f44a6e52424; POST .../cells/c_69a087d6/run -> done 2.76 s; GET .../plan"
+    - "POST /api/notebooks {kind dataset, ref 64fc10a082ac} -> nb_91fa88091c4f; prepare 3.18 s, 135,000 cells, 3 images"
+    - "POST /api/tables {path CRC h5ad} -> HTTP 400 table_spans_images; copy without *_image* columns -> nb_7b48e888c115, prepare 24 s"
+
+- tool: regions
+  name: Regions from the viewer
+  purpose: Labels each cell with the region it is in, from regions drawn in the Plexora viewer, and keeps the labels following the viewer.
+  data_types:
+    imaging: "supported (observed on LSP1 and cohort)"
+    st-cell: "untested; registry lists hl.syncFromViewer modalities [imaging] only, code does not hide the tool on ST (validate.SPATIAL_TOOLS includes regions)"
+    st-spot: "untested; same"
+    st-bin: "untested; same"
+  prerequisites:
+    required:
+      - "prepared data (availability off('Requires prepared data'), tools.py:579)"
+      - "an image column that maps to projects (validate IMAGE_TOOLS/SPATIAL_TOOLS block with 'The data has no image column imageid', validate.py:26-33,48-58)"
+      - "regions drawn in the viewer in at least one chosen category (regionstep.plan raises 'No regions are drawn in the viewer yet...', regionstep.py:100-104)"
+      - "SCIMAP Pro supporting 'regions' (install.supports)"
+    optional: "categories, overlap rule (combine / smallest / category order), QC categories, result name (default ROI)"
+    registry_says: "hl.syncFromViewer requires data pulledGates/pulledQc/pulledSelection and extra scimappro[bridge] + a running viewer; outputs listed are gates, gates_provenance, plexora_qc, plexora_qc_reason; modalities imaging; not_when: 'when regions can be stated as a rule, sm.sp.defineRois needs no viewer'."
+    disagreements:
+      - "Registry outputs do not list the ROI / ROI_name obs columns this step writes (what=['regions'], regionsLabel); the registry row describes the gates/QC pull, not the regions pull."
+      - "Availability reports regions enabled with no regions drawn (observed enabled true, reason ''); the refusal comes only at run time."
+      - "Registry says needs a running viewer; the call uses peer 'inprocess', so no separate viewer is needed (kwargs peer inprocess)."
+  inputs: "Plexora ROI store (/plugins/roi/api/state), per project; image->project mapping; coordinate transform (identity here)"
+  outputs:
+    obs: "ROI (category name, 'Outside', or 'No regions' for images without regions), ROI_name (region name, overlaps joined 'Left_Mid'), ROI_qc only if QC categories chosen"
+    uns: "ROI_params"
+    note: "observed: LSP1 ROI {'Zone':60000}; ROI_name {Right 34471, Left 25529}; cohort ROI {Zone 60000, Outside 40000, No regions 35000}"
+  defaults:
+    - {param: categories, label_shown: "Regions", default: "none chosen", adaptive: "no", verdict: "keep"}
+    - {param: overlap, label_shown: "Both names", default: combine, adaptive: no, verdict: "change -> consider 'Smallest region': 'Left_Mid' style composite labels are new categories that splinter downstream counts"}
+    - {param: label, label_shown: "Result name", default: ROI, adaptive: "free_label avoids collisions (regions.free_label)", verdict: keep}
+  primary_view: "No figure views (catalogue views [] ), a custom panel (st/scimapRegions.js) listing categories, regions per image, on-image share. The result summary has only the unit line: no counts of cells per region. Does not answer 'how many cells fell in each region'."
+  alternative_views:
+    - {id: "(none)", question: "A per-region cell count table would answer 'did my regions catch cells?'; Cell types by region (region_enrichment) answers composition."}
+  interpretation: "ROI holds the CATEGORY (here 'Zone' for all 60,000 cells); the region's own name is in ROI_name. A beginner picking ROI for 'Cell types by region' compares categories, not the two regions they drew. Both columns are offered as 'regions' roles (observed roles ROI, ROI_name)."
+  viewer_integration: "Strong: regions follow the viewer. Observed: edit in viewer -> next page poll (/api/stamp?notebook=) shows regions_pending {text '1 added'}, after SETTLE_SECONDS=3 s idle the step reruns itself in place (version unchanged); needs the page open (sync_regions is only called from the stamp route, routes.py:379-415). 'View in tissue' opens the viewer with NO overlay for regions (show_in_viewer clears it, notebooks.py:1750-1781; observed overlay null)."
+  next_steps:
+    per_mode: "static NEXT has no entry for regions (scimapCells.js:17-31) so no 'Suggested next'; sidebar enables Cell types by region / Expression between regions once ROI exists."
+    should_be: "After a run, suggest 'Cell types by region' when cell labels exist, else 'Cell types from gates' or Clustering; warn when some images have no regions (cohort: LSP2/LSP3 'No regions')."
+  alternatives: "scimappro sp.defineRois (rule-based regions, needs no viewer); hl.addExternalROI (file); sp.spatialDomains / neighborhoods (data-driven regions)"
+  incompatible_with:
+    - situation: "no regions drawn"
+      today: "HTTP 400 'No regions are drawn in the viewer yet. Draw some with Regions in the viewer, then run this step.' (observed) - clear"
+    - situation: "fewer than 90% of an image's cells land on its image"
+      today: "refused (regionstep.py plan/setup, regions.MIN_ON_IMAGE=0.9) - not triggered here"
+    - situation: "a column of the same name not made by this step"
+      today: "ValueError 'The working file has a column named ... choose another name.'"
+  downstream_affected:
+    stale_marking: "Auto reruns (following the viewer) mark readers of ROI/ROI_name outdated with 'The regions changed in the viewer.'; manual reruns mark them 'Regions from the viewer was rerun at HH:MM.' (notebooks.py:1160-1194). Not exercised (no region reader added). Only obs-column lineage; fine for regions because they are obs columns."
+    correct_today: "yes for obs readers (inferred from code); readers are marked, not rerun"
+  failure_modes:
+    - {scenario: "run with no regions", what_happened: "400 + clear text", message_quality: good}
+    - {scenario: "run before Prepare", what_happened: "400 'Prepare the data first.'", message_quality: good}
+    - {scenario: "regions drawn on one of three images (cohort)", what_happened: "run succeeded; other images 'No regions'; result card has no warning", message_quality: silent}
+    - {scenario: "no page open while regions change (agent only)", what_happened: "no follow; sync only on the page's poll (inferred from code)", message_quality: n/a}
+  limits: "A region is a drawing, not a replicate. Counting cells per region gives per-image numbers; comparisons need >1 image per group (unit = image or patient). Regions drawn on one image say nothing about other images. Cells are assigned by centre point, no boundary uncertainty."
+  timings: ["LSP1 60,000 cells: 0.85-1.3 s", "cohort 135,000 cells: 2.1 s", "auto follow rerun after an edit: ~4 s from the edit with the page polling"]
+  evidence:
+    - "srv/regionstep.py:30-140 ; srv/regions.py:1-60 ; srv/notebooks.py:903-975,1160-1194 ; srv/routes.py:379-415,693-700"
+    - "POST /plugins/roi/api/operations {datasource tonsil_LSP1, roi.bulk_create} revisions 1,2 (own instance)"
+    - "GET .../regions/setup ; POST .../cells/c_7792bd4e/run -> HTTP 400 then done 1.29 s ; GET /api/stamp?notebook=... x3 shows regions_pending then run"
+    - "POST .../cells/c_7792bd4e/view -> overlay null"
+    - "h5ad value_counts ROI / ROI_name"
+
+- tool: quality
+  name: Check quality
+  purpose: Flags cells whose position, size, nuclear stain or image region looks wrong; deletes nothing.
+  data_types:
+    imaging: "supported (observed LSP1, cohort, CRC)"
+    st-cell: "untested; registry modalities [imaging, spatialTranscriptomics]; code hides the nuclear check on counts (tools.nuclear_marker returns None when _rna)"
+    st-spot: "untested"
+    st-bin: "untested"
+  prerequisites:
+    required:
+      - "prepared data; image column; position columns (validate SPATIAL_TOOLS, validate.py:26,48-70)"
+      - "coordinates (x_column/y_column present as numbers)"
+    optional: "viewer image QC (per project, skipped if none), Area column, nuclear channel"
+    registry_says: "sp.filterSpatialOutliers requires obs imageid; its 'next' lists sp.spatialNeighbors, pp.filterCells; alternative sp.spatialQcMetrics 'run it first, this reads its columns'. pp.filterCells (used here for size/nuclear) not_when: 'the thresholds have not been looked at. Run pp.calculateQcThresholds and pl.qc first.'"
+    disagreements:
+      - "Registry says pp.filterCells should only be used after looking at thresholds; this step applies fixed percentile cut-offs (0.5/1/2% per tail) with no look at the distribution first (tools.py:349-405, TAILS tools.py:316)."
+      - "Step description promises a faint-nuclear-stain check; unreachable after Prepare drops DNA (X3)."
+  inputs: "obs X/Y, imageid, Area (regex ^(area|cell_?area)$), nuclear marker, Plexora image-QC regions (via hl.syncFromViewer what=['qc'])"
+  outputs:
+    obs: "spatialOutlier (keep/edge/isolated/crowded/size/faint nucleus/image QC), spatialOutlier_size (pass/fail), spatialOutlier_qc_density, _isEdge, _nearestDistance, _neighbors; on rerun label is numbered (CRC -> spatialOutlier_4)"
+    uns: "spatialOutlier_params, spatialOutlier_qc, spatialOutlier_qc_params, spatialOutlier_qc_samples, spatialOutlier_size_params"
+    note: "observed in LSP1 h5ad; run.outputs lists only obs:spatialOutlier and uns:spatialOutlier_params (the _qc/_size/density columns are not in outputs)"
+  defaults:
+    - {param: radius, label_shown: Radius, default: "30 px", adaptive: "from SCIMAP Pro recipe parameter @maxDistance when the roadmap gives one (modes.FIELD_ARGS, modes.py:57-59); catalogue default was 30 here", verdict: "keep but guard: radius 1 flags 100% (X8); a radius below cell spacing should warn. 30 px is 15 um at 0.5 um/px: unit shown as 'px' only"}
+    - {param: strict, label_shown: Strictness, default: standard, adaptive: "no (7/5/3 MADs; 0.5/1/2% tails)", verdict: "keep; but the size tails flag a fixed share by definition (headline admits it): rename to 'always flags the extreme 2%' or make off by default when no look at the distribution has been made"}
+    - {param: image_qc, label_shown: "Plexora image QC", default: "on", adaptive: "skipped per image without QC", verdict: keep}
+    - {param: cells, label_shown: "Size and nuclear stain", default: "on", adaptive: "no", verdict: "change -> split into Size and Nuclear stain; nuclear stain is dead (X3); on CRC size was missed too (area_px/area_um2 not matched)"}
+    - {param: edge, label_shown: "Flag edge cells", default: "field default off, but NEW steps are created with edge=True (NEW_STEP_PARAMS notebooks.py:81)", adaptive: "no", verdict: "change -> pick one. Observed: edge is the biggest flag on all images (LSP1 1,180 of 3,016; CRC 8,929 of 10,878) and these are the rectangular image boundary, not damage. Field default (off) and the guide text 'Flag edge cells, under the form's other settings' disagree with the on-by-default behaviour."}
+  primary_view: "perimage stacked bar (share per image) and tissue map coloured by reason. The bar is dominated by 'keep' so flagged shares are hairlines (y-axis titled 'Share of bar'); the table view and headline carry the numbers. Tissue map answers 'where' well (observed: a crowded cluster visible, edge ring)."
+  alternative_views:
+    - {id: perimage, question: "How many flagged per image and why"}
+    - {id: tissue, question: "Where are the flagged cells"}
+    - {id: histograms, question: "Marker distributions: does the positive peak look clean (default layer raw)"}
+    - {id: table, question: "The numbers per image"}
+  interpretation: "Headline: '3,016 of 60,000 cells flagged (5.0%): 336 crowded, 1,180 edge, 341 isolated, 1,159 size. Nothing was deleted ... the extreme 1% of size (flagged by definition)'. Guide module quality.yaml explains radius/strictness/checks well. Misreadable: 'flagged' sounds like 'bad'; size and edge are conventions; isolated cells can be biology (registry not_when: 'An isolated cell in a desert stroma is a finding'). No report on whether flagged cells are concentrated in one marker's tissue region."
+  viewer_integration: "View in tissue colours the viewer by spatialOutlier (all categories incl. 'keep'; focus null, notebooks.py:1750-1751). Would help: focus on flagged categories only; show in the viewer the image-QC regions the check consumed."
+  next_steps:
+    per_mode: "NEXT quality -> cluster, celltypes (scimapCells.js:19); followup button 'Leave flagged cells out' adds a Subset prefilled spatialOutlier=keep (notebooks.py _followups ~432-450; observed on result)."
+    should_be: "Offer the follow-up only if flagged share is plausible (<~10%); if a previous quality column exists, offer to reuse it; if an image has far more flags than the rest, suggest viewing it."
+  alternatives: "sp.spatialQcMetrics (measure only), pp.filterCells, pp.calculateQcThresholds + pl.qc (look first), the viewer's QC tools (artifact/blur/DNA retention; Quality's own image-QC toggle imports them), sp.normalizeSpatialDensity (correct instead of drop)"
+  incompatible_with:
+    - situation: "an image with deliberate sparse regions (e.g. desert stroma, necrosis)"
+      today: "isolated cells flagged without caution; no message"
+    - situation: "tiny radius"
+      today: "100% flagged, no warning (X8)"
+    - situation: "file already holds spatialOutlier results"
+      today: "writes spatialOutlier_N and does not say a previous run exists (X7)"
+    - situation: "no Area/DNA available"
+      today: "headline notes 'no area column or nuclear stain to check size and stain' (CRC) - good"
+  downstream_affected:
+    stale_marking: "Subset reads spatialOutlier through its where: observed 'outdated' with reason 'Check quality was rerun at 20:22.' after a strict rerun. Cluster/composition etc. do not read it unless pointed at it. Changing quality PARAMS without rerunning leaves the step state 'done' (observed: strict set, state done, stale None) - the page may compare params client-side; not checked."
+    correct_today: "partly: obs-lineage works, param drift on server state is silent"
+  failure_modes:
+    - {scenario: "run before Prepare", what_happened: "400 'Prepare the data first.'", message_quality: good}
+    - {scenario: "no viewer QC", what_happened: "skipped, noted in headline 'no image QC in Plexora yet (run QC in the viewer to add it)'", message_quality: good}
+    - {scenario: "radius 1", what_happened: "100% flagged, success", message_quality: silent}
+    - {scenario: "step run twice quickly / other instance", what_happened: "conflict error (X9)", message_quality: poor}
+  limits: "Per-image statistics (MAD of each image's density): with one image the 'usual crowding' is that image's own, so a uniformly bad image passes. Flags are not a replicate-level claim; do not compare flagged % across images as a quality ranking when size tails are fixed (cohort: LSP1 1.9%, LSP2 1.9%, LSP3 1.9% of cells size-flagged regardless of quality)."
+  timings: ["LSP1 60,000 cells: 2.1 s (first), 1.1 s (rerun)", "cohort 135,000: 1.6 s", "CRC 448,502: 3.0 s"]
+  evidence:
+    - "srv/tools.py:280-305,316-405,939-950 ; srv/notebooks.py:81,432-450,1750-1751 ; guides/modules/quality.yaml"
+    - "LSP1 nb_4f44a6e52424 cell c_33204eb5: edge default; run_a6eb10c3d319 headline; h5ad value_counts spatialOutlier {keep 56984, edge 1180, size 1159, isolated 341, crowded 336}"
+    - "figures: GET .../figures/quality.png?view=tissue and ?view=perimage (screenshotted)"
+    - "set strict -> rerun: subset outdated; set radius 1 -> 60,000 of 60,000"
+    - "CRC cell: label spatialOutlier_4, checks {size None, dna None}"
+
+- tool: subset
+  name: Subset
+  purpose: Keeps the cells that meet your conditions as a new data object that later steps can run on; nothing is deleted.
+  data_types:
+    imaging: "supported (observed)"
+    st-cell: "untested; registry modalities include spatialTranscriptomics, scRNASeq"
+    st-spot: "untested"
+    st-bin: "untested"
+  prerequisites:
+    required:
+      - "prepared data"
+      - "at least one condition on an obs column ('Add a condition: a column and what to keep from it.' subsetstep.py:107-108)"
+      - "SCIMAP Pro 'subset' support"
+    optional: "a name; conditions as category lists or numeric min/max/in/not"
+    registry_says: "tl.subset requiredParams ['where']; modalities imaging, ST, scRNA; experimental unit default imageid; alternatives pp.subsample (random), pp.filterCells (in place), pp.dropFeatures"
+    disagreements:
+      - "Plexora adds a hidden condition prepare_check=keep when Prepare left cells out (subsetstep.with_leave_out, subsetstep.py:88-100) that the user did not write and the result card does not list among 'conditions' (conditions come from before the addition)."
+      - "Only obs columns can be conditions; a marker expression condition fails with 'The data has no column CD3' (observed) although tl.subset by markers would be a normal request."
+  inputs: "obs columns of the step's data object (All cells, Measured cells, or an earlier subset)"
+  outputs:
+    obs: "kept rows with all columns plus source_row"
+    uns: "subset (record), all_markers, plexora_analysis, scimappro, spatialOutlier_qc, spatialOutlier_size"
+    layers: "copied (layers=True): [None, log]"
+    note: "observed passed_quality-*.h5ad (56,984 x 13); registered as data object d_<cell id> in the notebook folder (not the user's folder until saved). obsm/obsp are not shown in the copy (obsm []) - the subset drops PCA and graphs"
+  defaults:
+    - {param: where, label_shown: "Conditions", default: "none", adaptive: "followup from Check quality prefills spatialOutlier=['keep']", verdict: keep}
+    - {param: name, label_shown: "Name", default: "Subset", adaptive: no, verdict: "keep; several 'Subset' steps are indistinguishable in data pickers"}
+  primary_view: "Custom panel (st/scimapSubset.js) with live preview (POST /subset/preview: kept/total, per-image kept, per-condition 'removed'); the result has no figures (catalogue views []). Answers 'how many did I keep and from which images' before and after the run."
+  alternative_views:
+    - {id: preview, question: "What would these conditions keep, per image, and which condition removes how many? (observed on the cohort: condition=reactive keeps 100,000 of 135,000; images kept 2 of 3, LSP3 0 of 35,000)"}
+  interpretation: "Preview states 'images_kept 2 / images_total 3' - the key beginner warning: subsetting by condition silently changes the number of replicates. The result card itself shows no replicate count after run beyond 'Experimental unit: image - N replicates'."
+  viewer_integration: "None: 'View in tissue' is enabled but opens the viewer with no overlay (observed overlay null). Would help: highlight kept vs left-out cells in the viewer."
+  next_steps:
+    per_mode: "none in NEXT map (scimapCells.js:17-31); new steps start on the latest subset (notebooks._apply add_cell uses data_current)."
+    should_be: "After a subset, show 'Steps now on <subset>' and warn that earlier results were made on All cells; suggest rerunning cluster/composition on the subset."
+  alternatives: "pp.subsample (random), pp.filterCells (remove failures in place), selecting by regions (ROI column) or by labels, Leave flagged cells out follow-up"
+  incompatible_with:
+    - situation: "no condition"
+      today: "HTTP 400 'Add a condition...' on LSP1; on the cohort the same condition produced a 'failed' step state after the 400"
+    - situation: "condition matches nothing"
+      today: "state failed, 'No cell meets {\"Area\": {\"min\": 1000000000.0}}; nothing to keep.' (observed) - clear; the earlier subset's data object stays"
+    - situation: "unknown column"
+      today: "HTTP 400 'The data has no column X; choose another.'"
+    - situation: "condition on a marker's expression"
+      today: "refused as unknown column (CD3)"
+  downstream_affected:
+    stale_marking: "Subset's readers are found by `inputs` {where:<col>: col} so a rerun of the step that WROTE the column marks the subset outdated (observed with quality). A rerun of the subset itself changes its data object in place; steps run on it are not marked (not tested; notebooks.py:1226 _register_subset and the data-pairing rule 'a result made on other data is outdated' apply only to set_data)."
+    correct_today: "upstream direction yes; downstream-of-subset not verified"
+  failure_modes:
+    - {scenario: "empty condition", what_happened: "400 (LSP1) / failed state (cohort)", message_quality: good text, inconsistent state}
+    - {scenario: "zero cells", what_happened: "failed with clear message", message_quality: good}
+    - {scenario: "subset on LSP1 after quality rerun", what_happened: "step outdated 'Check quality was rerun at 20:22.'", message_quality: good}
+  limits: "Subsetting reduces replicates; the preview reports images kept but not patients kept. A subset of a single image is exploratory description only. Conditions on QC flags move the denominator for every later composition."
+  timings: ["LSP1 60,000 -> 56,984: 0.32 s (1.0 s wall)", "cohort 135,000 -> 100,000: ~1.0 s", "preview/count routes are interactive (obs only)"]
+  evidence:
+    - "srv/subsetstep.py:80-160 ; srv/notebooks.py:1226,1396-1420 ; srv/routes.py:685-700,765-770"
+    - "LSP1 cell c_63cb133c: run_eb489502fb4b, data object d_c_63cb133c n_cells 56,984"
+    - "cohort nb_91fa88091c4f: POST /subset/preview {where condition reactive} -> kept 100000, per_image LSP3 0 of 35000"
+    - "POST .../cells/c_63cb133c/view -> overlay null"
+
+- tool: normalize
+  name: Normalize
+  purpose: Scales each cell to the same total count and logs it into a layer later counts steps read.
+  data_types:
+    imaging: "HIDDEN in the sidebar and catalogue (availability hidden:true even before Prepare, observed), but runnable through API/agents (X1)"
+    st-cell: "supported by code (tools.COUNTS_TOOLS, _rna branch tools.py:991-1006); not run here (no ST data)"
+    st-spot: "same; untested"
+    st-bin: "same; untested"
+  prerequisites:
+    required:
+      - "prepared data; SCIMAP Pro 'advice' support (tools.py:597-599)"
+      - "an expression-valid dataset (validate EXPRESSION_TOOLS: markers present; left_out_block for unmeasured cells)"
+    optional: "target sum (10,000, or the recipe's targetSum), counts matrix (raw if present else X)"
+    registry_says: "pp.normalizeTotal modalities [spatialTranscriptomics, scRNASeq]; not_when: 'Not for multiplexed imaging intensity. A total across twenty markers is not a library size, and dividing by it destroys the staining; sm.pp.rescale is the transform there.'"
+    disagreements:
+      - "Registry excludes imaging; code only hides the tool and enforces nothing on add or run (X1)."
+      - "No check that X is already normalised/logged on counts data (facts 'normalised' exists in data_type; the step reads raw else X regardless) - inferred from tools.py:991-1000."
+  inputs: "raw layer if present else X (counts)"
+  outputs:
+    layers: "normalized (scaled counts) and log (log1p) - observed on imaging: [None, log, normalized]"
+    obs: none
+    note: "run.outputs shows only layer:log; 'normalized' is written but not listed. On imaging 'log' already exists from Prepare and is overwritten."
+  defaults:
+    - {param: target, label_shown: "Counts per cell", default: 10000, adaptive: "yes: recipe targetSum from SCIMAP Pro for the data (modes.FIELD_ARGS)", verdict: "keep for counts; for imaging the tool must not be runnable"}
+    - {param: counts, label_shown: Counts, default: "automatic: raw layer else X", adaptive: yes, verdict: "keep; add a check that the chosen matrix is integer-like (validate deep checks already store 'integer' and 'looks_logged' per matrix)"}
+  primary_view: "histograms of each gene, normalised and logged (one view). Answers 'did it work' loosely; the question 'does depth still explain variation' (library-size vs total counts) is not shown."
+  alternative_views:
+    - {id: histograms, question: "Distribution of each gene after normalising"}
+  interpretation: "No reading help found in guides for normalize (guides list only quality/prepare/... in imaging guide; ST guides include it via module). A beginner may normalise already-normalised data. On imaging the step looks legitimate once added."
+  viewer_integration: "none (View in tissue -> overlay null)"
+  next_steps:
+    per_mode: "counts data: server-provided order from SCIMAP Pro recipe (modes.next_steps, modes.py:304-326): prepare -> normalize, pca; imaging: not in NEXT map at all"
+    should_be: "imaging: do not suggest or allow. counts: after Normalize suggest PCA & neighbours then Clustering (as recipe)."
+  alternatives: "pp.transform (log only), pp.rescale (imaging transform), pp.scale"
+  incompatible_with:
+    - situation: "imaging data"
+      today: "runs and silently overwrites the 'log' layer (X1)"
+    - situation: "run before Prepare"
+      today: "400 'Prepare the data first.'"
+    - situation: "counts already normalised"
+      today: "inferred: runs anyway, double normalisation"
+  downstream_affected:
+    stale_marking: "Rerun identical params is reused from cache (0.1 s, version 2) - observed. Readers of the 'log' layer are not found (label 'log' is not an obs column input); cluster stayed 'done' after Normalize reran. On counts, tools in READS_LOG are blocked with 'Requires normalized counts' until the layer exists (tools.py:604-606) but not marked outdated after a rerun."
+    correct_today: "no (X2)"
+  failure_modes:
+    - {scenario: "Normalize on imaging", what_happened: "success, destroys 'log' (X1)", message_quality: silent}
+    - {scenario: "before Prepare", what_happened: "400", message_quality: good}
+  limits: "Library-size normalisation assumes cell depth is a nuisance; in spatial data total counts can reflect cell size/type. Normalised values are not per-sample comparable without a batch/sample model."
+  timings: ["LSP1 (imaging, 60,000 x 13): 0.7-1.0 s", "cohort 135,000: 0.74 s", "rerun with same params: 0.1 s from cache"]
+  evidence:
+    - "srv/tools.py:50,207-215,597-608,991-1006 ; srv/modes.py:31-60,225-232,304-326 ; srv/notebooks.py:187-188"
+    - "scimappro/ai/registry.json pp.normalizeTotal.not_when"
+    - "LSP1 nb_4f44a6e52424 cell c_417c230f: run_ae88a5e6d34e done; h5ad layers"
+
+- tool: pca
+  name: PCA & neighbours
+  purpose: Reduces the markers or genes to their main axes of variation and links each cell to its most similar cells, the graph clustering and UMAP read.
+  data_types:
+    imaging: "SHOWN (not hidden) and runnable (observed); but no imaging guide step or NEXT entry uses it, and imaging Clustering/UMAP are built to work without it (cluster ran with no PCA on LSP1). Settings offered: Scale each marker, Markers, Components, Neighbors."
+    st-cell: "supported by code: variable-genes -> pp.highlyVariableGenes + pp.pca + pp.neighbors (tools.py:1031-1043); not run (no ST data)"
+    st-spot: "same; untested"
+    st-bin: "same; untested"
+  prerequisites:
+    required:
+      - "prepared data; SCIMAP Pro 'advice' support; expression-valid (validate EXPRESSION_TOOLS)"
+      - "counts data: the logged layer from Normalize ('Requires normalized counts', link normalize; tools.py:604-606)"
+    optional: "markers subset (imaging), scale, components, neighbours, variable genes (counts)"
+    registry_says: "pp.neighbors requires obsm X_pca; modalities ST, scRNA, imaging; pp.pca modalities ST, scRNA, imaging. No registry restriction on imaging."
+    disagreements:
+      - "Registry says neighbours need X_pca: the tool builds scale -> pp.pca -> pp.neighbors itself (effective.before), fine. The page's availability does not require Normalize on imaging (correct) but also does not say PCA is optional there."
+      - "PCA availability on a table with unmeasured cells is off with link 'prepare' (CRC: '147 cells ... run this step on Measured cells instead') while new steps start on Measured cells; confusing (see X6, CRC)."
+  inputs: "layer 'log' (imaging; log1p made first if absent), scaled copy 'scaled' (maxValue 10), chosen markers"
+  outputs:
+    obsm: "X_pca"
+    obsp: "connectivities, distances"
+    uns: "pca, neighbors, scale, normalizeTotal (the last one is from my Normalize run)"
+    layers: "scaled"
+    obs: none
+    note: "run.outputs is [] and label None: the record does not say what the step wrote (observed). Result headline: '12 principal components of every gene, from the layer scaled, and a graph of each cell's 15 nearest neighbours in them. Clustering and UMAP read the graph.' - says 'gene' on imaging."
+  defaults:
+    - {param: components, label_shown: Components, default: 30, adaptive: "capped at markers-1 (imaging: 13 markers -> 12; tools.py:1012-1017); recipe nComps on counts", verdict: "change -> on imaging with 13 markers 12 components is a full rotation, not a reduction; say 'all axes' or default to a variance threshold"}
+    - {param: scale, label_shown: "Scale each marker", default: on, adaptive: no, verdict: keep}
+    - {param: markers, label_shown: Markers, default: "all", adaptive: no, verdict: "keep; at <2 markers fails with 'subsetMarkers needs at least two features to decompose.' (observed)"}
+    - {param: neighbors, label_shown: Neighbors, default: 15, adaptive: "recipe on counts", verdict: "keep; UI max 200, API accepted 300"}
+    - {param: variable, label_shown: "Variable genes only", default: "on (counts only)", adaptive: "recipe useHighlyVariable", verdict: keep}
+  primary_view: "'Principal components': cells on PC1/PC2 with the variance each explains (note 'PC1: 20.1%, PC2: 12.7%, 33% through PC2'). Answers 'how much structure do the first axes hold' but not 'which markers drive PC1' (no loadings) nor 'how many components to keep' (no scree beyond the note)."
+  alternative_views:
+    - {id: pca, question: "Do the cells separate on the first two components, and how much variance do they carry"}
+  interpretation: "No loadings, no explanation of what a component is. A beginner may read PC1 as a cell type, or read 'every gene' on a marker panel. The graph is consumed silently by Clustering and UMAP (useGraph true) with no marker on those steps saying which graph they used."
+  viewer_integration: "none (View in tissue overlay null). Would help: colour tissue by a chosen PC to see tissue-level gradients."
+  next_steps:
+    per_mode: "imaging: no NEXT entry (scimapCells.js:17-31), no guide stage. counts: PCA is the second step of the recipe order (modes.next_steps) -> cluster, umap."
+    should_be: "counts: after PCA suggest Clustering then UMAP. imaging: do not suggest unless the user picks a PCA-based clustering."
+  alternatives: "sc.* factorisations; UMAP directly on markers; Clustering without a stored graph (useGraph false); harmony/integration (pp.integrate) when batches exist"
+  incompatible_with:
+    - situation: "fewer than 2 markers"
+      today: "failed, 'subsetMarkers needs at least two features to decompose.' - clear"
+    - situation: "run on All cells that include unmeasured cells (CRC)"
+      today: "sidebar disabled with link 'prepare' while the notebook's default data is Measured cells"
+    - situation: "a batch/sample effect (cohort)"
+      today: "runs PCA on pooled cells with no batch correction and no warning (cohort batch column exists); components can encode image/batch"
+    - situation: "Normalize run on imaging first"
+      today: "PCA reads the wrong 'log' layer (X1)"
+  downstream_affected:
+    stale_marking: "Rerun with 5 components / 30 neighbours: Clustering, UMAP stay 'done' (X2). Prepare rerun marks it outdated correctly."
+    correct_today: "no for graph readers"
+  failure_modes:
+    - {scenario: "PCA before Prepare", what_happened: "400 'Prepare the data first.'", message_quality: good}
+    - {scenario: "PCA 1 marker", what_happened: "failed 'subsetMarkers needs at least two features to decompose.'", message_quality: good}
+    - {scenario: "rerun within ~40 s of another run", what_happened: "failed 'Someone else changed it first' (X9)", message_quality: poor}
+  limits: "PCA/neighbours on image-level pooled cells treats cells as units: no replicate claim. Cells from different images/patients are pooled (cohort), so structure may be sample structure. Variance explained is of the scaled marker matrix, not of biology."
+  timings: ["LSP1 60,000 x 13: 15.7 s first run (numba compile), 1.1-2.1 s afterwards", "cohort 135,000: 1.96 s", "CRC 448,502 x 38 (30 comps): 8.3 s (12 s wall)"]
+  evidence:
+    - "srv/tools.py:216-232,604-608,1008-1043 ; srv/modes.py:304-326 ; srv/validate.py:30-31"
+    - "LSP1 cell c_636b728d: run_397af932020e headline; h5ad obsm ['X_pca'], uns neighbors/pca/scale; draw view 'pca' note"
+    - "scimappro/tl/cluster.py:1194 useGraph doc; LSP1 cluster run effective.kwargs useGraph true"
+    - "markers=['CD3'] -> failed message; markers 2 -> '2 principal components of every gene'"
+    - "CRC nb_7b48e888c115: pca availability disabled with 'Measured cells' reason; run on d_valid 8.33 s"
+
+crc_import_record:
+  file: "b015_postxenium_cycif.xenium_default.LSP35766A.h5ad (448,649 cells x 38 markers; copy in the instance data dir)"
+  recognised_by_import:
+    image_column: "NONE recognised. Import is refused because Plexora's own spatialOutlier_2_image_region / spatialOutlier_3_image_region (3 values) look like image columns (X4). The file is one section (section_id s04_cycif_LSP35766A, cycif_sample LSP35766A) - not offered."
+    after_dropping_the_10_QC_image_columns: "imported as one project crc_noimagecols; Prepare sets imageid = project name (448,649 cells, one image)"
+    coordinates: "X_centroid / Y_centroid obs columns read (also obsm 'spatial'); unit reported 'px' (coordinate_unit null in data_type; the file also has x_centroid_px and area_um2 so micron scale is derivable but pixel_size stays null)"
+    markers: "38 var_names all taken as markers (no DNA to drop; nuclear channels live in obsm 'nuclear*' and uns nuclear_channels, not recognised)"
+    existing_clusters_phenotypes: "none exist in the file (no cluster/phenotype obs, no X_umap) - nothing to forgo"
+    existing_embeddings: "none (obsm: nuclear, nuclear_mean_raw, nuclear_sum_raw, spatial, spatial_pixels, *_not_called)"
+    existing_graph: "obsp spatial_radius_30 present; not reported, not reused"
+    existing_qc: "spatialOutlier, spatialOutlier_2, spatialOutlier_3 (+ _qc_* columns, uns *_qc*, *_params) and prepare_check (147 'unmeasured'); Prepare reports none; a 4th Check quality was run on top (X7)"
+    gated_state: "Measured cells (448,502) registered and made the default data for new steps (147 unmeasured excluded); gate/celltypes/cluster/umap/markers/expression/pca/svg are disabled on All cells with 'run this step on Measured cells instead'"
+    layers: "X, mean_raw, measured, saturated_pixels, sum_raw; x_logged false; no 'raw' or 'log' layer; PCA made a log layer from X via pp.transform"
+  timings: ["import copy: 3.1 s", "Prepare: 24-27 s", "Check quality: 3.0 s", "PCA & neighbours (30 comps): 8.3 s"]
+  verdict: "The notebook does force repeating work already in the file (QC flags) and cannot import the file as it came out of the notebook family (X4, X7)."

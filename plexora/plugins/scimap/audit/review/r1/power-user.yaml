@@ -1,0 +1,245 @@
+persona: power-user
+instance: http://127.0.0.1:8795 (notebooks nb_1ab463545877 "PU main" tonsil_LSP1; nb_10fff1ed3a1b "PU cohort" Tonsil cohort)
+evidence_dir: power-user/ (drivers *.mjs, run_main/PU_main.py, run_cohort/PU_cohort*.py, shots/)
+overall: >
+  Custom mode is efficient and the provenance is strong (per-version call string, software, ARI between versions, typo-checked Advanced box).
+  Weak points: the exported script (a PCA & neighbours step makes it crash; lasso labels, sample metadata and UMAP seed are not carried),
+  an unseeded UMAP by default, float32/float64 sensitivity between notebook and script, compare only works between versions of one step,
+  and the selection does not carry from UMAP to the Tissue map.
+judgements:
+  guided_blocks_power_user: >
+    No. Guided/Custom is a one-time modal per notebook ("You can switch from guided to custom at any time; nothing is lost").
+    In Guided the sidebar tools are hidden until Prepare is done (clicking Clustering in a fresh Guided notebook finds nothing: only Prepare exists),
+    so a power user must pick Custom first. 1 click. Observed in nb_5d1efaee6d8b (workflow.mode=guided, cells=[prepare]).
+  custom_mode_efficient: >
+    Yes. Add step = 1 click, number field typed directly (slider has a number box), Run = 1 click, re-run with new params = "Run as v2" with automatic
+    versioning. Re-runs of clustering/co-occurrence took 1-4 s on 60-135k cells (graph cached).
+  auto_parameters_visible_and_overridable: >
+    Partly. Visible: card summary line (resolution, markers N of M, seed, fit-on, matrix), Matrix dropdown (Automatic/raw/X/log), More settings, Advanced box.
+    Not visible: the neighbour count Leiden clustering used (tl.cluster leidenNearestNeighbors default None; no graph stored in obsp, uns params 'graph': ''),
+    what "Automatic" matrix resolved to (it does show "Matrix log" after the run), and that "Fit on a sample of large tables" is a no-op for <200k cells.
+  seeds_and_versions_recorded: >
+    Versions: yes (Run details: Scimap Pro 0.1.34, Plexora 0.0.60, Python 3.13.14; the stored run also has anndata and numba but the UI omits them).
+    Seeds: clustering/interaction default 0 and are shown; UMAP default is None ("No seed") so the layout is not reproducible; warning is given.
+task_log:
+  - task: "1 Leiden at two resolutions on tonsil_LSP1, compare"
+    clicks: "~6 (add step 1, type number 1 + Tab, Run 1; then re-edit 1, 'Run as v2' 1; History: 2 checkboxes)"
+    seconds: "first run 11 s (graph build), later runs 1.5 s"
+    blockers: "Compare is only between versions of the SAME step (History). Two separate Clustering steps cannot be compared. Compare shows settings table + adjusted Rand index (0.87 for r1 vs r0.5), no side-by-side UMAP/tissue plots, no confusion matrix."
+    result_matches_code: "yes. Script re-run reproduced leiden_r0p5, leiden_r2, leiden_r1_2 with ARI 1.0 and identical cluster sizes."
+    what_would_make_it_fast: "A 'Compare with...' action across steps/columns: two tissue maps or UMAPs side by side plus a confusion matrix. Resolution values as a list (0.5, 1, 2) in one step."
+  - task: "2 custom marker subset + change expression layer"
+    clicks: "Choose 1 + Clear selection 1 + 7 marker chips + Esc 1 + More settings 1 + Matrix 1 + option 1 + Run 1 = ~14"
+    seconds: "~2 s run"
+    blockers: "Marker chooser has Only/Select all/Clear but no paste-a-list or search. The data only had 'log' and X (identical) so a layer change is barely observable; the options 'raw (originals, logged on the fly)', 'X (logged)', 'log' are labelled well."
+    result_matches_code: "partly. Same call from the notebook's saved h5ad reproduces ARI 1.0 (3 recomputes); the exported script reproduced it only at ARI 0.78 because the script's CSV read gives float64 and the notebook's file stores float32 (max raw diff 2e-4). See finding POWER-USER-02."
+    what_would_make_it_fast: "Paste/type a marker list; presets 'lineage markers only'."
+  - task: "3 Advanced box with non-exposed parameter"
+    clicks: "add step 1, Advanced 1, click box 1, type, Run 1 = 4"
+    seconds: "~2 s run"
+    blockers: "none. leidenNearestNeighbour (typo) refused live with 'Did you mean leidenNearestNeighbors?'. Accepted value is shown on the card ('leidenNearestNeighbors = 30') and in the recorded call/export."
+    result_matches_code: "yes. Clustering differs from the default (ARI 0.968 vs leiden_r1) and exported script has leidenNearestNeighbors=30 and reproduces it with ARI 1.0. Caveat: scimappro itself does not store the neighbour count in uns['..._params'], so the h5ad alone cannot confirm it."
+    what_would_make_it_fast: "Show the parameter's default next to the Advanced list (what tl.cluster used when unset); autocompletion on names."
+  - task: "4 annotate clusters then merge two"
+    clicks: "Name groups 1 + 8 name boxes + Save 1 = 10 (merge = typing the same name on two rows)"
+    seconds: "~15 s of typing"
+    blockers: "No merge button; relies on the helper sentence 'the same name on several groups joins them'. Group rows show top markers (good). Draft state after editing is easy to miss: names live in params until Save."
+    result_matches_code: "yes for the mapping; recorded as sm.tl.rename(rename={...}). Script reproduction differs only because upstream leiden_r1_3 differed (task 2)."
+    what_would_make_it_fast: "Drag one group onto another to merge; keyboard Tab/Enter down the name column; autocomplete of earlier names."
+  - task: "5 interaction, custom radius + permutations, per image, Tonsil cohort"
+    clicks: "add 1, radius field 1, More settings 1, permutations field 1, Run 1 = 5 (+2 to open 'By image' view)"
+    seconds: "2.6 s for 1000 permutations on 135k cells, 0.9 s for 200"
+    blockers: "In More settings the order is Seed then Permutations; I typed into the wrong box once (an unlabelled-looking numeric stack). Radius unit is px only (no pixel size known), no micron option. Result headline is one pooled 7x7 heatmap; per-image is a separate view (By image) with only every other axis label printed (49 x 3)."
+    result_matches_code: "yes. Exported script on a copy of the data gives identical observed/expected/z for all 147 (image, pair) rows (max abs diff 0.0) and identical clusters (ARI 1.0)."
+    what_would_make_it_fast: "Per-image panels as default when >1 image; group the permutations field next to radius."
+  - task: "6 lasso on UMAP, label, find in tissue"
+    clicks: "UMAP 1 + Run 1 (7 s) + 1 drag + Annotate open 1 + label combo 1 + type + Label 1 = ~6; then Tissue map 1"
+    seconds: "7 s UMAP, 8,330 cells selected by one freehand drag"
+    blockers: "Selection is lost when switching to the Tissue map view (no highlight, no chip), so 'find them in the tissue' needs Color by cell_label or Open in viewer. The Annotate section is collapsed by default. A lasso label (cell_label column) is not a step, so it is absent from history and from the exported script."
+    result_matches_code: "n/a for the label; the export contains no trace of it (finding POWER-USER-04)."
+    what_would_make_it_fast: "Keep the selection highlighted in the linked Tissue map; one-click 'Show selection in tissue'."
+  - task: "7 subset to one cell type and re-cluster"
+    clicks: "Subset 1 + column + value + Make = ~5 (done through API for speed), then add Clustering 1 + Run 1"
+    seconds: "subset 1 s, re-cluster 0.8 s"
+    blockers: "The first column-picker click that I scripted chose DNA1 (UI list is a searchable dropdown); not a product issue. New cluster step starts on the subset automatically (data_id) and the card shows 'CD4 T · 13,789 cells'."
+    result_matches_code: "yes. 13,789 cells = clusters 5+7 (11,765+2,024). Script subset differs in size (14,770) only because of the upstream float64 mismatch."
+    what_would_make_it_fast: "'Subset to this group' action from the Name groups table or legend."
+  - task: "8 compare across images/conditions"
+    clicks: "n/a"
+    seconds: "n/a"
+    blockers: "Compare groups is disabled in the sidebar with reason 'Needs 3 samples per group (condition: hyperplasia 1, reactive 2)'. Correct, but nothing descriptive is offered instead. Forcing it through the API (add_cell tool=compare) is accepted by the server and the run then fails: 'Some groups have fewer than 3 replicates of imageid: {P01:1,P02:1,P03:1}', with the generic title 'That setting cannot be used' although the message says it is not a settings problem. The auto-chosen groupBy was 'patient' not 'condition'."
+    result_matches_code: "yes (refusal is right). Per-image views of interaction and composition are the available descriptive route."
+    what_would_make_it_fast: "When blocked, offer 'Describe per image' (composition and interaction by image with condition annotated) instead of a dead end. Keep the sidebar and API gate consistent."
+  - task: "9 export script, run, compare"
+    clicks: "export is GET /api/notebooks/<id>/export?format=py (default ipynb); not timed in UI"
+    seconds: "script 25 s (main), 17 s (cohort)"
+    blockers: "PU main: 5 of 5 whole-data cluster columns reproduce except leiden_r1_3 (float32 vs float64, ARI 0.78). Cohort with PCA step: script crashes (TypeError nComps). Cohort script drops patient/condition/timepoint columns. Lasso label missing."
+    result_matches_code: "partly. Cluster sizes identical for 3 of 4 clustering steps; interaction values identical; one clustering step ARI 0.78; PCA export breaks."
+    what_would_make_it_fast: "Fix the pp.neighbors export call, include sample metadata join, cast to float32 (or store float64) so both agree; add a self-check cell 'compare to notebook results'."
+  - task: "10 reopen later, find what produced a plot"
+    clicks: "reload URL 0 (page reopens the last notebook); History chip 1 -> version row shows exact call; Run details 1"
+    seconds: "~5 s"
+    blockers: "Run details lists Scimap Pro, Plexora, Python only (anndata/numba stored but hidden). Plot display choices (heatmap layer 'Main matrix (X)', order, color scale) are per-view settings not shown in Run details. UMAP shows 'No seed'. History call for a PCA step omits the pp.scale/pp.pca calls that ran before it."
+    result_matches_code: "yes for the cluster/interaction calls (call string = exported script line)."
+    what_would_make_it_fast: "A 'Reproduce' block per plot: call(s), layer, seed, versions, plot settings, one copy button."
+findings:
+  - id: POWER-USER-01
+    persona: power-user
+    area: export (script) / PCA & neighbours
+    severity: P1
+    title: Exported script crashes on a PCA & neighbours step and drops the neighbour count
+    evidence: "Exported PU cohort (format=py) line 39: sm.pp.neighbors(adata, layer='scaled', nComps=12, useHighlyVariable=False, randomState=0, recompute=True). Running it with the plexora python: TypeError: neighbors() got an unexpected keyword argument 'nComps' (run_cohort/PU_cohort2.py). The in-notebook call (History) was nNeighbors=30, randomState=0; the script has no nNeighbors at all. Repeat: PU cohort notebook, add PCA & neighbours with neighbors=30 components=12, Run, GET /plugins/scimap/api/notebooks/nb_10fff1ed3a1b/export?format=py."
+    verified: observed
+    proposal: "Build the export's pp.neighbors line from the same kwargs the run used (nNeighbors=30, no nComps/layer unless the function takes them); add a test that execs every exported step against a tiny AnnData."
+    cost: S
+    conflicts_with: "none"
+  - id: POWER-USER-02
+    persona: power-user
+    area: reproducibility (notebook vs exported script)
+    severity: P1
+    title: Same parameters and seed give a different clustering (ARI 0.78) in the exported script because of float32 vs float64
+    evidence: "tl.cluster(layer='raw', log=True, 7 markers, randomState=0): notebook file ARI 1.0 over 3 recomputes; script output vs notebook ARI 0.7842, sizes [11765,9616,...] vs [11733,9452,...]. Cause: notebook h5ad stores X/raw/log as float32, script's readIntensityTable gives float64 (max abs raw diff 2.2e-4). The same-marker 13-marker clusterings were identical (ARI 1.0), so the result is fragile, not the export wholly broken. No warning anywhere."
+    verified: observed
+    proposal: "Make Prepare and the script use one dtype (cast to float32 in the script, or keep float64 in the saved file) and record dtype in Run details; ideally have the notebook flag results that change under 1e-4 jitter (stability check) since the clustering is that sensitive."
+    cost: M
+    conflicts_with: "File size if float64 stored."
+  - id: POWER-USER-03
+    persona: power-user
+    area: UMAP
+    severity: P2
+    title: UMAP defaults to no seed, so the layout changes on every run and cannot be reproduced from the record
+    evidence: "UMAP card: 'No seed'; run warning 'No seed: the layout changes each run. Add a seed to keep it the same.' effective.kwargs has no randomState (nb_1ab463545877 step 07). Clustering and interaction default to seed 0."
+    verified: observed
+    proposal: "Default the UMAP seed to 0 like the other steps (still editable, 'None' selectable) so a stored plot is reproducible; a warning is not enough."
+    cost: S
+    conflicts_with: "Multi-threaded UMAP is slower with a fixed seed (numba)."
+  - id: POWER-USER-04
+    persona: power-user
+    area: UMAP lasso labelling / export
+    severity: P2
+    title: A lasso label is not a notebook step, so it is missing from history and from the exported script
+    evidence: "After labelling 8,330 cells ('Already labeled 8,330' in column cell_label), cells list of nb_1ab463545877 is unchanged (last step is UMAP) and the exported .py/.ipynb has no cell_label/selection code. Screenshot shots/28-annotate.png."
+    verified: observed
+    proposal: "Record each Label action as a step (or a group of the step) storing the selection (cell ids or the polygon in embedding coordinates) and export it as sm.tl.labelCells(...) / an ids file."
+    cost: M
+    conflicts_with: "Large id lists make the notebook file big; store as a sidecar file."
+  - id: POWER-USER-05
+    persona: power-user
+    area: UMAP -> Tissue map
+    severity: P2
+    title: The lasso selection disappears when the view is switched to Tissue map
+    evidence: "Lasso 8,330 cells on Embedding; click 'Tissue map': no highlight and no selection chip (shots/31-tissue.png, legend covers part of the tissue). To see them in tissue one must label then Color by cell_label, or Open in viewer."
+    verified: observed
+    proposal: "Carry the active selection into Tissue map as highlight/dim (the Embedding view already has Highlight/Dim/Only) and add 'Show in tissue' under the selection chip."
+    cost: S
+    conflicts_with: "none"
+  - id: POWER-USER-06
+    persona: power-user
+    area: History / compare
+    severity: P2
+    title: Compare works only between versions of one step; two clusterings in two steps cannot be compared
+    evidence: "History compare (shots/12-compare.png) shows settings diff + ARI 0.87 for v1 (res 1) vs v2 (res 0.5) of the same step. Steps 03 (leiden_r2) and 04 have no way to be compared to step 02. Also no side-by-side plots; v2 overwrote nothing (labels leiden_r1 vs leiden_r0p5) but 'Making v1 current puts its result back into leiden_r1' relabels columns."
+    verified: observed
+    proposal: "'Compare with...' choosing any two label columns: side-by-side tissue/UMAP, confusion matrix, ARI/NMI, with the step of origin named."
+    cost: M
+    conflicts_with: "Adds UI to the Clustering card; keep it behind the History/overflow menu for beginners."
+  - id: POWER-USER-07
+    persona: power-user
+    area: Cell composition / Compare groups
+    severity: P2
+    title: Compare groups is blocked in the sidebar with a reason but the server accepts it and then fails with a mislabelled error; no descriptive fallback is offered
+    evidence: "Sidebar: 'Needs 3 samples per group (condition: hyperplasia 1, reactive 2)'. API PATCH add_cell tool=compare succeeds; run fails: code invalid_input, title 'That setting cannot be used', message '... fewer than 3 replicates of imageid: {P01: 1, P02: 1, P03: 1} ... study-size problem, not a settings problem'. Default groupBy was 'patient' (3 groups of 1) although the sidebar cites condition."
+    verified: observed
+    proposal: "Refuse add_cell server-side with the same reason; default groupBy to the first sample column with >=2 levels (condition); title 'The data is too small for this test'; offer 'Describe per image'."
+    cost: S
+    conflicts_with: "none"
+  - id: POWER-USER-08
+    persona: power-user
+    area: Clustering / Run details
+    severity: P2
+    title: The neighbour graph used by Leiden is not shown or stored anywhere
+    evidence: "tl.cluster signature has leidenNearestNeighbors=None; the card says 'Leiden · Resolution 1 · 13 of 13 markers · Seed 0 · Fit on a sample of large tables · Matrix log' with no k. h5ad obsp is empty after clustering, uns['leiden_r2_params']['graph']='' , no neighbour count. After a PCA & neighbours step it silently switches to the stored graph (uns graph 'connectivities', ARI 0.964 vs without). UMAP card says 'reuses the neighbor graph' when none exists in the notebook."
+    verified: observed
+    proposal: "State on the card and in Run details which graph was used ('built here, k=15' / 'from step 04, k=30') and the effective k; show defaults in the Advanced list."
+    cost: S
+    conflicts_with: "More text on a beginner card; put it in Run details only."
+  - id: POWER-USER-09
+    persona: power-user
+    area: Clustering card text
+    severity: P3
+    title: Card says 'Fit on a sample of large tables' for tables far below the 200,000-cell threshold
+    evidence: "60,000-cell run: card text 'Fit on a sample of large tables'; uns params fitSample 60000, sampleMethod 'none', fitted 60000 (all cells)."
+    verified: observed
+    proposal: "Show the resolved value ('Fit on all 60,000 cells')."
+    cost: S
+    conflicts_with: "none"
+  - id: POWER-USER-10
+    persona: power-user
+    area: History 'Call' for PCA & neighbours
+    severity: P2
+    title: The recorded call for PCA & neighbours omits the pp.scale and pp.pca calls that ran before it
+    evidence: "History version call: 'sm.pp.neighbors(adata, nNeighbors=30, randomState=0, recompute=True)'. effective.before holds pp.scale (maxValue 10) and pp.pca(nComps=12, useHighlyVariable=False); the user's 'components 12' is nowhere in the shown call."
+    verified: observed
+    proposal: "Show the full sequence in the Call row, as the exported script does."
+    cost: S
+    conflicts_with: "none"
+  - id: POWER-USER-11
+    persona: power-user
+    area: Export (cohort)
+    severity: P2
+    title: Exported cohort script drops the sample metadata (patient, condition, timepoint)
+    evidence: "Notebook obs columns: patient, condition, timepoint (from Sample details). Script results.h5ad obs: DNA1, X_centroid, Y_centroid, Area, CellID, imageid, batch, leiden_r0p6 only; no tl.addMetadata call in run_cohort/PU_cohort.py."
+    verified: observed
+    proposal: "Emit sm.tl.addMetadata(... ) for the notebook's sample table (or write it to a CSV in the bundle and read it)."
+    cost: S
+    conflicts_with: "none"
+  - id: POWER-USER-12
+    persona: power-user
+    area: Run details
+    severity: P3
+    title: Run details hides anndata/numba versions and the seed/dtype/graph that are in the stored record
+    evidence: "Stored run.software has scimappro, plexora, anndata, numba, python; Run details panel shows only Scimap Pro, Plexora, Python (shots/35-run-details.png). The export markdown cell lists all five."
+    verified: observed
+    proposal: "Show all five, plus a copy-to-clipboard of the full record."
+    cost: S
+    conflicts_with: "none"
+  - id: POWER-USER-13
+    persona: power-user
+    area: Cell-cell interaction settings
+    severity: P3
+    title: More settings lists Seed above Permutations, easy to type into the wrong box
+    evidence: "Scripted type of 200 into the second numeric box set randomState=200 not nPerms (effective.kwargs: nPerms 1000, randomState 200). Radius unit is px only."
+    verified: observed
+    proposal: "Put Permutations first, next to Radius; accept microns when pixel size is known."
+    cost: S
+    conflicts_with: "none"
+  - id: POWER-USER-14
+    persona: power-user
+    area: Interaction 'By image' view
+    severity: P3
+    title: By-image heatmap prints only every other axis label (49 x 3)
+    evidence: "shots/23-by-image.png and page text list rows 6-6, 6-4, 6-2, 6-0, 5-5, 5-3 ... (odd pairs missing)."
+    verified: observed
+    proposal: "Show all labels (smaller font/rotation) or a pair filter."
+    cost: S
+    conflicts_with: "none"
+  - id: POWER-USER-15
+    persona: power-user
+    area: Result column naming / marker chooser
+    severity: P3
+    title: Auto result-column names do not carry the settings (leiden_r1_2, leiden_r1_3) and the marker chooser has no paste/search
+    evidence: "Three resolution-1 runs got leiden_r1, leiden_r1_2, leiden_r1_3 for different neighbour count/marker set/layer. Marker chooser: Select all, Clear selection, Only per marker, no list input; 7 markers took 9 clicks."
+    verified: observed
+    proposal: "Suffix names with the distinguishing setting (e.g. _k30, _lineage) or leave the user's name; add a paste box for markers."
+    cost: S
+    conflicts_with: "none"
+  - id: POWER-USER-16
+    persona: power-user
+    area: Notebook demo data / harness
+    severity: P3
+    title: Pre-existing demo notebooks point their results at another session's scratch folder
+    evidence: "Notebook nb_a425b9cf3e7d 'Immune landscape' shows 'results in /private/tmp/.../c6181176-.../scratchpad/demo/tables' (not this instance's data root). Review-harness artefact; flagged because a run in it would write outside the clone."
+    verified: observed
+    proposal: "Harness: rewrite notebook JSON paths on clone (the instance.sh sed only covers the current session's path)."
+    cost: S
+    conflicts_with: "none"

@@ -1,0 +1,247 @@
+# Observations reported by the owner during the review. Same schema as the agents' findings.
+findings:
+  - id: OWNER-01
+    persona: owner
+    area: figure export (all views; seen on expression dotplot, Xenium)
+    severity: P1
+    title: Exported plots do not look like the displayed plot; Xenium dotplot export has tiny dots
+    evidence: >
+      Owner report (2026-11-29). Lead, read from code, not yet reproduced:
+      figures.export (server/figures.py:249-275) calls the SCIMAP Pro pl.* function
+      in matplotlib with the page's spec and only dpi=300 (figures.py:269). No figsize,
+      font size or marker cap is passed, so the size comes from SCIMAP Pro's own layout
+      (scimappro/pl/dotplot.py:241-251, panelGrid(1, 1, layout.figsize)). The page draws
+      plotly figures that scale to the panel (figures.py page look). With ~540 Xenium genes the
+      matplotlib layout probably packs all genes into a capped figure, so the dots shrink.
+      It is unconfirmed whether the page shows a narrowed marker set that the export does not.
+    verified: inferred
+    proposal: >
+      Export what the page shows: the same markers/groups/order/narrowing, and a figure
+      size derived from the displayed panel's aspect and item counts (or a chosen journal
+      width). Add a per-view golden check that compares displayed and exported item counts,
+      and a dot-size floor in SCIMAP Pro's dotplot layout. Check every view family, not only the dotplot.
+    cost: M
+    conflicts_with: none
+  - id: OWNER-02
+    persona: owner
+    area: guided analysis (auto-advance)
+    severity: P1
+    title: In guided mode the next step opens by itself when a step finishes, leaving no time to look at the result
+    evidence: >
+      Owner report (2026-11-29). Independently observed by the UX reviewer as UX-04: after Check quality ran,
+      within 6 s the result was dimmed under the next step's intro modal (r1/ux/shots/10-quality-done-1440.png).
+      Code: ScimapWorkflow.advance (static/scimapWorkflow.js:178), added in b33532f9 "a guided analysis moves
+      on to the next step when a step finishes"; ebc5d416 keeps the move pending for up to 30 s.
+      Origin: an earlier owner request (session 9e435f04, 2026-11-28) to show a modal explaining the next
+      section after Prepare and move straight to it, for every step.
+    verified: observed
+    proposal: >
+      When a step finishes, stay on its result. Under the result, a Next block names the next step with its
+      one-line why. The next step, and its intro shown once, opens only when the user clicks Next. That keeps
+      the earlier request (an explanation of each step, a direct way to it) without taking the result away.
+      Never open a modal over a result the user has not dismissed.
+    cost: S
+    conflicts_with: the earlier owner request to move directly to the next step (resolved above; owner to confirm at the checkpoint)
+  - id: OWNER-03
+    persona: owner
+    area: guided analysis (step intro popup)
+    severity: P1
+    title: The guided step popup feels unintentional; users should anticipate it, and it should look designed
+    evidence: >
+      Owner report (2026-11-29). Related: OWNER-02 and UX-04. The intro (static/scimapIntro.js, built on
+      ws.dialog with the .sm-intro-part / .sm-intro-glyph / .sm-intro-kicker layout) opens over the page when
+      advance() fires, not as the answer to something the user did. The UX inventory scored its
+      What it does / Why it matters / What to do text as useful but shown at the wrong moment
+      (r1/ux.yaml screen_inventory, around line 490).
+    verified: observed
+    proposal: >
+      Make the explanation the visible result of the user's own action, and design it as part of the product:
+      1. Announced before it appears. The Next block under a result reads "Next: Cell types · What it does ›",
+         so the user knows what clicking will show.
+      2. Spatially continuous. It grows out of the element clicked (the Next button or the sidebar step), using
+         the existing ScimapDom.slide/morph motion, and settles at the top of the new step as an inline intro card,
+         not a page-dimming modal. Reduced motion means no animation.
+      3. Designed. One illustration per step from the shared illustration module (the same vocabulary as
+         "How to read this" and the parameter illustrations), the three parts as short lines, one primary action
+         ("Start" / "Set up this step"), and a quiet "Don't show intros". Figure Builder tokens throughout.
+      4. Stays reachable. It folds to a one-line header on the step ("What this step does ›") after the first view.
+      Mock-up states at the checkpoint: announced Next block, the transition (3 frames), intro card open,
+      intro folded.
+    cost: M
+    conflicts_with: none (supersedes the modal form of the earlier "show a modal of what the next section does" request; owner to confirm)
+  - id: OWNER-04
+    persona: owner
+    area: Find markers, Top markers view (and every view with a quick control)
+    severity: P1
+    title: Markers per cluster plot shows only cluster 0
+    evidence: >
+      Owner report (2026-11-29). Cause, read from code, not yet reproduced in the browser:
+      SCIMAP Pro pl.rankFeatures draws one group at a time, so the view takes groups=[_pick_group(c, o)] and
+      declares the group as a quick control (server/views.py:519-529, quick=("group",)).
+      No file in static/ reads `quick` (grep "quick" static/*.js finds nothing). The plot-bar quick controls went
+      in the round-6 cleanup, so the group switch survives only in the right sidebar's settings, and the plot stays
+      on its first group.
+      The same loss applies to every view that declares quick controls (views.py:283, 292, 308, 404, 438, 444,
+      450, 458, 462, 467, 502): the image picker on tissue maps, markers on violins, from/to on the distance
+      distribution, colour on the embedding, groupby on composition, and so on.
+    verified: inferred
+    proposal: >
+      For Top markers, show every group at once as the primary view: small multiples, one bar list per cluster
+      in a grid, or a cluster x top-marker dot plot. Keep one-group focus as the drill-down when a cluster is
+      clicked. Generally: a control that changes what a plot shows (which image, which group, which pair) must be
+      visible on the plot, not only in a sidebar. Decide at the checkpoint, against the owner's round-6
+      "no controls in the plot bar" decision, between restoring compact quick controls on the plot and choosing
+      primary views that need no selector.
+    cost: M
+    conflicts_with: round-6 owner decision (plot bar = title + narrowing chips + Customize/fullscreen/⋯)
+  - id: OWNER-05
+    persona: owner
+    area: right sidebar view cards and the step's plot area
+    severity: P1
+    title: Choosing a plot in the right sidebar should replace what the step shows; instead there are empty plots and unintended stacking or misalignment
+    evidence: >
+      Owner report (2026-11-29). Read from code, not yet reproduced:
+      a card click calls ScimapViews.setView(cell, current panel, view) (static/scimapInspector.js:238), so only the
+      panel the inspector follows changes. 7 of 14 view families open with two panels (server/views.py:593-608
+      DEFAULTS), so the other panel stays beside or under it, and which panel changes depends on an invisible
+      "selected panel". Likely sources of the empty plots, all to confirm:
+      - "compute" views draw nothing until their Compute button is pressed (scimapViews.js:565-583);
+      - "image" views wait on a server PNG;
+      - a draw that fails or returns no data leaves the frame blank;
+      - fitAspect sizes point maps from _fullLayout._size before the panel has its final size.
+    verified: inferred
+    proposal: >
+      One plot per step by default (plan 4.6, views.primary). A sidebar card replaces that plot in place, keeping
+      the frame's height while the new one draws, with a loading state and never a blank frame. A compute view
+      starts computing when chosen, with progress. A view that cannot draw for this data is not offered, or is
+      shown greyed with the reason. "Add a view beside" stays an explicit ⋯ action, and the panels then line up
+      on a fixed grid. Add a browser check that switches through every card of every family on imaging and
+      Xenium, asserting a non-empty plot and an unchanged layout.
+    cost: M
+    conflicts_with: none
+  - id: OWNER-06
+    persona: owner
+    area: heatmaps (spatial transcriptomics above all; every categorical heatmap)
+    severity: P2
+    title: The white grid between heatmap cells hides the heatmap when there are many features
+    evidence: >
+      Owner report (2026-11-29). Cause, from code: server/figures.py:447-449 sets xgap = ygap = 1 px on every
+      heatmap with a categorical axis, whatever the number of cells. With hundreds of genes a column is 2-3 px
+      wide, so the white gaps cover about a third or more of the plot.
+    verified: observed (code); the visual effect is owner-reported
+    proposal: >
+      Draw gaps only when a cell is large enough to read them as a table: for example at least 14 px in both
+      directions, or 30 columns or fewer. Otherwise no gaps. When there are gaps, colour them as the surface rather
+      than pure white.
+      Separately, for ST: a default heatmap of 500 genes is unreadable either way. Default to the top marker or
+      variable genes per group (N ≈ 5 per group, de-duplicated), ordered by group, with "all genes" one click away.
+      The export follows the same rule (OWNER-01).
+    cost: S
+    conflicts_with: none
+
+# Owner design requirements (2026-11-29). These are binding inputs to the redesign, not findings to debate;
+# reviewers may raise risks against them, but the requirement stands unless the owner changes it.
+requirements:
+  - id: OWNER-REQ-01
+    area: "cell types: choosing a route"
+    requirement: >
+      The Cell types stage offers three routes, each with its own next steps:
+      (1) Gate in the image viewer, marked preferred, with an honest note that it takes longer;
+      (2) Gate on the data, in the notebook's Gate step;
+      (3) Clustering.
+      Routes 1 and 2 lead to the post-gating choice (OWNER-REQ-02). Route 3 leads to Find markers, then Name groups.
+    mapping: >
+      Today the guide's identity stage has options gating/viewer/clustering (guides/imaging-first-analysis.yaml).
+      Put this into the analysis graph as one choose-node with per-route next edges, with the same wording in Guided
+      and Custom. The "preferred · takes longer" note goes on the option card, not in a paragraph.
+  - id: OWNER-REQ-02
+    area: cell types after gating
+    requirement: >
+      After gating, two options:
+      Option 1, Automatic cell types (autophenotyping from the marker graph). Before running, show which cell
+      types the panel can identify from its matched markers. Show it as a visual summary, not a list. Clicking it
+      opens the marker graph. Also show "x of N markers matched".
+      Option 2, Define custom cell types (today's Cell types from gates rules).
+    mapping: >
+      SCIMAP Pro tl.autoPhenotype(markers=, gate=0.5, tissue=, mode="conservative", label=) reads the gated
+      0.5-rescaled layer; Plexora already makes that layer for Cell types from gates (pp.rescale targetLayer
+      "gated", server/gates.py).
+      The pre-run summary comes from SCIMAP Pro's marker coverage (ai/_mcp/_toolset.py:2170 marker_coverage):
+      each channel used / ambiguous / absent with suggestions; each cell type resolvable / implied / unresolvable,
+      with what it falls back to and which marker would recover it.
+      The graph view uses the BioCognia marker graph (scimappro/_markergraph; Plexora MCP marker_graph).
+      SCIMAP Pro gap: marker coverage and marker resolution are private or MCP-only. They need public sm.*
+      functions before Plexora may call them (scimappro-only rule).
+      Visual summary idea, to mock up: lineage tiles grouped as immune / epithelial / stromal / ..., each showing
+      resolvable types solid, implied types outlined and unresolvable types faded with the missing marker
+      named; a "13 of 14 markers matched" ring; clicking a tile opens the graph focused on it.
+      tools.LEGACY maps the old "autophenotype" id to celltypes. Option 1 needs its own tool id again, or a mode
+      of celltypes; decide in the graph design.
+  - id: OWNER-REQ-03
+    area: "cell types: matching marker names"
+    requirement: >
+      When Option 1 is chosen and some panel names do not match the graph (spelling, added text such as
+      "CD3_570" or "CD8a-AF488"), an intermediate step lets the user match each channel name to a graph marker,
+      pre-filled with the closest match.
+    mapping: >
+      SCIMAP Pro resolveMarkers / candidates (_markergraph/registry.py:68-104) match by id, alias, gene or
+      normalised spelling, and return ambiguous names with their candidates.
+      marker_coverage gives suggestions for absent names (never applied).
+      The pre-fill is the top candidate; ambiguous and unknown rows are highlighted.
+      The user's matches are stored per notebook and data object, and passed as tl.autoPhenotype(markers=...).
+      A changed match makes the automatic cell types out of date.
+      Reuse ScimapUi.pickList for the per-row graph-marker chooser (searchable).
+  - id: OWNER-REQ-04
+    area: every scatter plot, the tissue map above all (also PCA components, distance and SVG tissue maps, quality
+      tissue map, UMAP's tissue twin)
+    requirement: >
+      Every scatter plot has everything the UMAP plot has now:
+      - scroll to zoom and pan;
+      - the editing tools: lasso/polygon, brush, eraser, add to / take from the selection, undo/redo, clear;
+      - annotation, i.e. naming a selection and writing a label;
+      - colour overlay chosen directly on the plot, not only in the right sidebar;
+      - every other UMAP feature.
+    mapping: >
+      Facts (code):
+      - Today the tissue maps are SCIMAP Pro pl.spatialScatterPlot drawn by plotly, capped at
+        TISSUE_POINTS = 40,000 cells (server/views.py:27, 289-309, 464, 546, 571).
+      - The UMAP is Plexora's WebGL scatter (static/scimapScatterGL.js + scimapEmbed.js) over every cell, fed
+        by server/embedding.py binary coordinates.
+      - embedding.py deliberately excludes "spatial" keys (NOT_EMBEDDING, :114).
+      UMAP features to carry over (scimapEmbed.js):
+      - tool rail: polygon, brush, eraser, add/subtract, undo/redo, clear (:276, :409-428);
+      - wheel zoom and pan;
+      - colour-by picker on the plot, grouped Labels / Samples and metadata / Markers with a ramp (:347, :553-557);
+      - interactive legend: drag to toggle, all/none, Alt to solo, double-click to select (:102-119);
+      - how the selection shows: highlight, only or dim (:356);
+      - point size;
+      - Annotate panel to name a selection and write a label column (:370, :1669);
+      - save as a core selection;
+      - selection shared with the tissue viewer through PlexoraCellSelection;
+      - open in the viewer's floating window;
+      - settings kept between visits (:33).
+      Build direction: generalise the embed component to any 2-D coordinate source: obsm embeddings, X_pca
+      components and cell positions per image. Positions need equal aspect, y down as in the image, a µm scale
+      bar when the pixel size is known, and an image picker on the plot for datasets. Every tissue-map view then
+      uses it instead of the plotly figure: all cells, no 40k cap. Keep pl.spatialScatterPlot for the matplotlib
+      export (OWNER-01 parity applies). One component, one control vocabulary, as the owner's ST and imaging
+      rules require. Annotations from any scatter go to the same label column and selection store.
+  - id: OWNER-REQ-05
+    area: dot plots on multiplexed imaging
+    requirement: >
+      On multiplexed imaging, dot plots are generally useless because the dots do not differ in size.
+      When that is so, do not show them.
+    mapping: >
+      Dot size is the share of cells "expressing" (value > 0). Continuous imaging intensities are positive in almost
+      every cell, so every dot is about 100%; the audit saw "% of group 100.0" on every markers row
+      (r1/celltypes audit, results.py:169).
+      Rule for the view catalogue: a dot plot is offered only when its size channel varies. Counts data (st-cell,
+      st-spot, st-bin) qualifies. Imaging qualifies only if size means something real, e.g. the share of
+      gate-positive cells once gates exist; owner to confirm at the checkpoint whether that variant is wanted.
+      Otherwise it is neither the default nor a card. Also check it at draw time: if the size range across dots is
+      below a few percentage points, drop the view and say why in run details.
+      Today the expression family opens on heatmap + dotplot (views.py:597), and DOTPLOT is in the groups and
+      markers catalogues too (views.py:276, 528).
+
+      Unmatched channels may be "not a cell-type marker" (DNA, background); prefill those from SCIMAP Pro's
+      suspectChannels list (working.non_marker_channels).

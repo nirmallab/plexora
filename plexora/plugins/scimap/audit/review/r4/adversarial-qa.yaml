@@ -1,0 +1,591 @@
+# Round 4 - adversarial QA attack on proposal.md (v1). Reviewer: adversarial-qa. 2026-11-29.
+# Lens: for each mechanism (A2 tokens/derived states, A3 stamps/reconcile, A4 copy/same/overwrite/keep-both,
+# A5 pinning, A6 pseudo-steps, A9 export, A10 runner) the scenario that breaks it, verified against code.
+# Paths: S = plexora/plugins/scimap/server, P = /Users/aj/softwares/biocognia/scimappro/scimappro.
+# Nothing was run; no code was changed.
+
+attacks:
+
+- id: ADVQA-R4-01
+  section: A3
+  severity: P0
+  claim: >
+    "Each step writes its stamp in the same flush as the data; all calls of one step run on one handle and flush once"
+    cannot be built on streamed (out-of-core) runs, which every paid licence uses. Streamed SCIMAP Pro writes each
+    element straight into the HDF5 file as it goes; there is no flush to join. A step is also several separate
+    io.init/close cycles (before, main, after). So a run killed mid-write leaves a half-rewritten column with the OLD
+    stamp still in place. The stamp check then certifies the corrupted column as the previous run's output. QA-STATE-03,
+    a P0, stays open, and worse: it now carries a "verified" badge.
+  evidence: >
+    S/adapter.py:11-15 (streaming "the result goes straight into the file one column at a time"); S/adapter.py:360
+    (one sm.io.init per call); S/notebooks.py:1085-1117 (before/main/after each call adapter.execute(path, ...) and open
+    their own handle); P/_store/_h5ad.py:882-909 writeObs = _replaceElem per element, no transaction. Only the
+    in-memory path writes back at the end (S/adapter.py:398-400, flushSections). RC-10's own fix said "write to a temp
+    copy and swap at the end"; A10 dropped that part.
+  consequence: >
+    A kill or crash during a streamed Clustering or Normalize rerun leaves leiden_r1 or the log layer half new and half
+    old. Startup reconcile marks the run Interrupted. The previous run's stamp still matches, so readers stay Done on
+    corrupt data. A kill inside an HDF5 metadata write can also leave the whole file unreadable, and then reconcile
+    cannot open it at all.
+  counter_proposal: >
+    Two-phase stamps: before the first call of a step, set stamps[out] = "writing:<run_id>" for every declared output;
+    after the last call, set it to result_of. Any "writing:" stamp found at startup or on read means Needs fixing, with
+    "Restore v<N>" offered from the kept version (_keep_current already saved it). For crash safety of the file itself,
+    write into a clone and os.replace at the end: APFS clonefile (cp -c) or a Linux reflink makes the clone nearly free,
+    and a full copy is the fallback, offered only below a size threshold. Tests:
+    test_streamed_run_killed_midwrite_is_needs_fixing_not_done, test_writing_stamp_survives_restart,
+    test_clone_swap_leaves_original_on_crash.
+
+- id: ADVQA-R4-02
+  section: A3
+  severity: P1
+  claim: >
+    A run_id stamp written by Plexora proves only that Plexora wrote the slot last. Several writers bypass the runner
+    and the stamp: the viewer's ROI plugin (obs columns and uns["plexora"]), the gating plugin (gate columns in the
+    AnnData), the scimappro MCP server and Jupyter in other processes, and a second Plexora instance. In in-place mode
+    the working file is the user's own .h5ad, which the viewer reads and writes. When any of them rewrites a column,
+    its stamp still names the old run, and every reader shows Done over changed data.
+  evidence: >
+    plexora/plugins/roi/server/adapters.py:402 write_cell_columns and :136/:487 _open_group(writable=True);
+    plexora/plugins/gating/server/anndata_gates.py:234-259 save_gates_to_anndata. Neither takes working.writing (an
+    in-process threading.RLock, S/working.py:46-56). S/working.py:226-227: in_place is chosen automatically when the
+    results folder sits beside the .h5ad. SCIMAP Pro already keeps content stamps per product inside the file:
+    P/_incremental.py:370-386 _stamp and 971-982 _productsValid, ledger at uns["scimappro"]["results"][label].
+  consequence: >
+    A result reads Done although the data under it changed: exactly the "never mislead silently" violation RC-3 was
+    meant to end. The cause line "changed in <notebook B>" can never name the viewer, Jupyter or an agent.
+  counter_proposal: >
+    A token carries a content fingerprint taken at write time: SCIMAP Pro's fingerprint* functions, made public in B
+    next to sm.ai.existing, with the run_id kept for provenance. A mismatch with an unknown writer reads "changed
+    outside this notebook". Run every Plexora-side writer (ROI write_cell_columns, gate saves, Label cells) through
+    one write entry point that takes a cross-process lease (see G1) and updates the stamps. Tests:
+    test_viewer_roi_write_on_inplace_file_outdates_readers, test_external_h5py_edit_detected_by_fingerprint.
+
+- id: ADVQA-R4-03
+  section: A3
+  severity: P1
+  claim: >
+    "A stamp mismatch means not in the file and the step recomputes" is the wrong action for views, figures and
+    history. Opening an older version's view card, or a non-default view of a step a later run replaced, would
+    rerun the step. That rerun overwrites the current output and outdates its readers, all from a click on a plot.
+  evidence: >
+    S/notebooks.py:1607-1660: _drawn, view_for and figure_file draw from the live working file (ARCHITECTURE-R2-04).
+    S/notebooks.py:2114-2172 make_current restores versions into the file. The proposal routes "reuse, views, figure
+    cache, exports and Make current" through one rule that ends in "recomputes".
+  consequence: >
+    Browsing history silently changes the current results. Combined with ADVQA-R4-05, notebook B's results change
+    when A's user opens a view.
+  counter_proposal: >
+    Split the rule. Reuse and Make current may recompute or restore, and only as explicit run actions. A view, figure
+    or export on a mismatch shows "This result is no longer in the file - Make current / Rerun" and never writes. Serve
+    the per-run artefact for the run itself (immutable, keyed by run_id, as ARCHITECTURE-03's dispute said), labelled
+    with its version. Test: test_opening_old_version_view_never_enqueues_a_run.
+
+- id: ADVQA-R4-04
+  section: A3/A10
+  severity: P2
+  claim: >
+    Figures "served from per-run artefacts without the runner" conflicts with "figure cache verifies the stamp".
+    Reading the stamps means opening the h5ad, which needs the file lock. A streamed run holds that lock for minutes,
+    and reading() times out after 30 s. So either the figure waits on the runner again (RC-10 returns), or it is
+    checked against a cached description and shows stale state.
+  evidence: >
+    S/working.py:98-113 reading() acquires the per-file lock with a 30 s timeout. S/working.py:589-593 describe()
+    returns the last description when the lock is taken. S/notebooks.py:1046 and 1076 hold working.writing for the
+    whole step.
+  consequence: Spinners or TimeoutError on figure requests during long runs, or Done badges computed from a stale cache.
+  counter_proposal: >
+    Keep the stamps in a sidecar next to the file (<file>.stamps.json, written with os.replace) or in the notebook
+    store, under the two-phase protocol of ADVQA-R4-01, so readers never open HDF5 to check validity. Alternatively use
+    spatialbridge's dataset revision, which adapter.execute already receives (S/adapter.py:401), as the file
+    generation. Test: test_figure_request_during_streamed_run_answers_under_1s.
+
+- id: ADVQA-R4-05
+  section: A4
+  severity: P0
+  claim: >
+    "Use the same data" keeps every single-notebook delete and restore path, and each one destroys another notebook's
+    data. Deleting a step drops its column when no step in THIS notebook reads it. Make current, Reuse and the
+    one-level label undo write old content back over whatever the shared file holds now. Cross-notebook tokens only
+    report the loss afterwards ("Needs fixing"); nothing prevents it.
+  evidence: >
+    S/notebooks.py:757-770 _drop_column checks readers in document["cells"] only. S/notebooks.py:1995-1998 _reuse
+    restores a kept version. S/notebooks.py:2490-2506 undo_label restores label_undo.npz from this notebook's folder.
+    Versions live per notebook (S/versions.py, notebook_dir). D1's design_note covers only outdating, not deletion.
+  consequence: >
+    Notebook A deletes its Clustering step, and notebook B's Find markers, Name groups and Cell types lose leiden_r1
+    from the file. A's Undo of a lasso label reverts labels B drew after it. Data loss across notebooks.
+  counter_proposal: >
+    Keep a file-level registry of which notebooks read and write which slots (a sidecar, or uns["plexora_owners"]).
+    _drop_column, restore, make_current and undo_label consult it: a slot another notebook reads is never dropped
+    (the step is detached instead). A restore over a slot another notebook wrote since asks first. Label undo becomes
+    Make current of the previous Label cells version (A6), never a raw npz restore. Tests:
+    test_delete_step_in_A_keeps_column_B_reads, test_label_undo_in_A_does_not_revert_B_labels,
+    test_make_current_in_A_asks_when_B_wrote_since.
+
+- id: ADVQA-R4-06
+  section: A4
+  severity: P1
+  claim: >
+    "Copy = copy-on-first-write from the prepared file" is undefined at three points. (a) Which state is copied? No
+    pristine prepared file exists, because A's steps mutate it in place, and in in_place mode the "prepared file" is
+    the user's own .h5ad. (b) Until its first write, a copy-mode notebook B reads A's file. A re-Prepare or overwrite
+    in A during that window changes B's inputs, and B is never asked, because A4 asks only when B is "on a shared
+    file". (c) At the moment of copying, B's tokens name file_id=F while its data is now F_B, so every read B made
+    before the copy turns Out of date or Needs fixing.
+  evidence: >
+    S/notebooks.py:58-64 create() adopts the existing file ("reused": True). S/working.py:444-493 Prepare writes a
+    tmp file and os.replaces the path. S/working.py:403-428 in_place writes nothing at Prepare. Proposal A4 bullet 1
+    and bullet 3.
+  consequence: >
+    A notebook the user explicitly made a copy for still changes when the other notebook works. The first write
+    after a copy marks the whole notebook outdated.
+  counter_proposal: >
+    Copy eagerly at creation with a filesystem clone (APFS clonefile, or reflink) when available: free and
+    instantaneous, and no lazy window exists. Fall back to copying on first write only when no clone is possible, and
+    then also copy before any foreign write to F (A's Prepare or A's run on F checks the registry and copies for
+    pending copy-mode notebooks first). Tokens name a logical data id (notebook data object), never a physical path,
+    so the copy rebinds without changing state. Define what is copied: the file as it is now, A's results included
+    and listed as "adopted from <A>". Tests: test_copy_mode_B_unaffected_by_A_reprepare_before_B_writes,
+    test_copy_rebind_keeps_B_states_done.
+
+- id: ADVQA-R4-07
+  section: A4
+  severity: P1
+  claim: >
+    The Overwrite / Keep both radio, "shown only when the name exists in the file", fires on every rerun, because a
+    rerun's own previous output always exists. Its two outcomes also break the reader model. Keep both on Normalize
+    writes log_<yymmdd>_<hhmm>, but every reader hard-codes the layer name "log", so the new normalisation is ignored
+    silently. Keep both on Clustering moves the step's output to a new column while pinned readers (A5) stay Done on
+    the old one. Minute resolution collides: two Keep-both runs of one step in the same minute overwrite the first
+    "kept" copy. A Keep-both column belongs to no step, so it has no lineage, no version and no export, against
+    RC-6.
+  evidence: >
+    S/tools.py:827-833 (taken = obs columns only; own label discarded, so a rerun overwrites).
+    S/tools.py:665-669 _unique already dodges clashes with _2, so a new step's default name never clashes.
+    S/tools.py:38, 719-742 expression_layer always picks LOG_LAYER="log". S/tools.py:844-850 Name groups refuses a
+    typed clash today. Owner D1 answer (consolidated.yaml:249-251).
+  consequence: >
+    A beginner is asked "Overwrite?" on every rerun. A user who picks the safe-sounding "Keep both" gets later steps
+    that silently use the old normalisation or the old clustering.
+  counter_proposal: >
+    Spell out when the radio appears: when a step would write a name that exists and is NOT this step's own current
+    output (typed names, Label cells columns, cross-notebook clashes on a shared file). A step's own rerun is covered by
+    kept versions, with no radio. Keep both creates a new step version that owns the new name. Readers follow the
+    producing step's current output (see ADVQA-R4-08), never a fixed literal such as "log". Use seconds, or a _2
+    suffix on collision. Tests: test_rerun_never_shows_clash_radio, test_keep_both_normalize_is_read_by_next_step_or_marks_outdated,
+    test_keep_both_same_minute_no_overwrite.
+
+- id: ADVQA-R4-08
+  section: A5/A2
+  severity: P1
+  claim: >
+    Pinning inputs by column NAME trades drift for silent staleness. A rerun of Clustering with another resolution
+    writes a NEW column (leiden_r0p5), because the label carries the resolution, and the old leiden_r1 stays in the
+    file. Readers pinned to leiden_r1 keep tokens that match its stamp, so they stay Done while the Clustering card
+    shows r0.5. The same happens on renaming a step's output label, and on Keep both. Today's code has the same hole:
+    _finish outdates readers of the new label only.
+  evidence: >
+    S/tools.py:672-677 default_label("leiden_r{resolution}"). S/tools.py:828-833 own label discarded, so the new name
+    is made. S/notebooks.py:1212-1222 _finish marks readers of _columns_made(run) | {label}, the new names only.
+    S/notebooks.py:1886-1892 _producer finds by label.
+  consequence: >
+    A guided route reads "Find markers - Done" next to a clustering it does not describe: a P0-class misleading
+    result, the mirror image of PRINCIPLES-02.
+  counter_proposal: >
+    A read token names the producing step and slot (cell_id/data_id/slot-role), plus the name and stamp. Add a fourth
+    derived state, or a cause on Out of date: "Clustering now writes leiden_r0p5 - switch to it / keep leiden_r1
+    (pinned)". Keeping requires an explicit choice that is recorded. Tests: test_rerun_with_new_resolution_outdates_pinned_readers,
+    test_renamed_output_label_outdates_readers.
+
+- id: ADVQA-R4-09
+  section: A2
+  severity: P1
+  claim: >
+    Reads cannot be computed from tools.effective alone. SCIMAP Pro calls read, and sometimes WRITE, slots that no
+    kwarg names. tl.cluster with useGraph=True reads obsp[graphKey], which defaults to "connectivities", and the
+    representation recorded with it. When leidenNearestNeighbors differs, it REBUILDS and overwrites the shared graph,
+    a hidden write that would outdate UMAP/PAGA. pl.* and tl.compareGroups read uns[label+"_samples"] and
+    "_params". Every function reads uns["scimappro"] ledgers, imageId and the coordinates.
+  evidence: >
+    P/tl/cluster.py:544-602 _graphReady (reads obsp[graphKey] and obsm[use_rep]; buildAndStore overwrites).
+    P/tl/cluster.py:1077 graphKey="connectivities" default. P/tl/compareGroups.py:68 reads "uns:{label}_samples".
+    P/ai/_mcp/_lineage.py:197-250 readKeys already resolves registry requires + optional_reads + kwargs + layer.
+    S/tools.py:851, 861-864: inputs={"source"} only; useGraph=True with no graph key.
+  consequence: >
+    Tokens would miss the graph read and the hidden graph write. ARCHITECTURE-01 and COMPUTATIONAL-03, two P0s,
+    survive the redesign.
+  counter_proposal: >
+    Make SCIMAP Pro's _lineage.readKeys / declaredOutputs public (B already promises "registry reads"). Record the
+    reads that SCIMAP Pro reports at run time, inside the call, instead of predicting them from the form. Pass an
+    explicit per-step graphKey to pp.neighbors(label=), tl.cluster(graphKey=), tl.umap and sc.paga. Treat a call that
+    may rebuild a shared slot as a writer of it. Test: test_cluster_with_new_k_rebuilds_graph_and_outdates_umap.
+
+- id: ADVQA-R4-10
+  section: A2
+  severity: P2
+  claim: >
+    Per-step result names collide with SCIMAP Pro's incremental cache. Above 1,000,000 cells, a second step with an
+    identical call under a new label stores no product, only a POINTER (ledger alias) to the first step's obsm, layer
+    or result. Plexora reads obsm[<new label>] directly and finds nothing ("Needs fixing"). Worse, when the first step
+    is rerun or deleted, the alias follows or dangles, so INTERPRETATION-23 returns for big data.
+  evidence: >
+    P/_incremental.py:80-84 (_ALWAYS_COPY obs/var/uns; _PER_CELL result/obsm/layer). P/_incremental.py:992-1014
+    _adopt aliases when nObs > UNS_RESULT_LIMIT. P/_store/_base.py:42 UNS_RESULT_LIMIT = 1_000_000.
+    P/_incremental.py:588-602 resolveProductKey.
+  consequence: >
+    On Visium HD bins or large CyCIF, a duplicated UMAP or PCA step shows as broken, or silently follows another
+    step's rerun.
+  counter_proposal: >
+    Resolve every product key through sm's resolveProductKey (made public). Or pass recompute=True, or
+    settings.cacheResults=False, for label-only differences, and record aliases as read tokens on the donor. Test:
+    test_duplicate_umap_step_over_1M_cells_reads_own_or_alias.
+
+- id: ADVQA-R4-11
+  section: A2
+  severity: P1
+  claim: >
+    The proposal has no migration for existing notebooks and .scimap bundles. Their runs carry no reads/writes
+    tokens and their files no stamps. "Nothing is stored except the tokens" means legacy cells get either every state
+    Out of date (Run all recomputes everything; params also get re-resolved, ADVQA-R4-13) or Done with nothing
+    verified (the old bugs persist, now unmarked). Import also gives every cell a NEW id, so per-step keys such as
+    spatialDistance__<cell> change on rerun and pinned readers lose their input. Imported data objects keep the
+    ORIGINAL notebook's subset file paths, so with "same data" an imported notebook writes into another notebook's
+    subset (QA-STATE-09).
+  evidence: >
+    S/export.py:415-421 import_native: cell["id"] = store.new_cell_id(); stored stale "Imported"; document["data"]
+    kept with paths. S/export.py:320-333 _public_document strips working.path but not data[].path. S/notebooks.py:495-511
+    _reconcile handles only missing jobs.
+  consequence: Upgrading Plexora either floods every notebook with Out of date or hides real staleness. Imports silently share files.
+  counter_proposal: >
+    Add a migration state "Not verified (made before this version)". Synthesise tokens from inputs_at, identity and
+    SCIMAP Pro ledger stamps where the file still matches, and show "Verify (recompute)" once per notebook. Key
+    per-step names on a stable step uid that survives import (keep the old id in cell["uid"]). Import resets data[]
+    paths to "missing - locate or rebuild". Tests: test_legacy_notebook_opens_not_verified_not_done,
+    test_import_keeps_step_uids_and_detaches_subset_paths.
+
+- id: ADVQA-R4-12
+  section: A3
+  severity: P1
+  claim: >
+    The reconcile rule "outputs whose stamp names a run the document does not show are reported" fires on every
+    output written by another notebook on a shared file (A4), and the stamp {output: run_id} cannot say which
+    notebook. A3 therefore cannot produce A4's "changed in <notebook B>". The ordinary crash case also has no rule:
+    the data and its stamp are written, then Plexora dies before _finish saves the document.
+  evidence: >
+    Proposal A3 bullet 1 (stamp = run_id) vs A4 bullet 3 (cause names notebook B). S/notebooks.py:1139-1151: _finish
+    runs after the data write. S/notebooks.py:1032 put_run(status running) runs before it.
+  consequence: >
+    Permanent "unknown outputs" noise on shared files. After a crash at the end of a run, the completed result is
+    thrown away or shown as Needs fixing.
+  counter_proposal: >
+    Stamp = {run_id, result_of, notebook_id, fingerprint}. In reconcile, a final (non-"writing:") stamp naming a run
+    recorded as running in this notebook means the run completed: promote it to Done ("finished while Plexora was
+    closed"). A stamp from another notebook on the file registry is attributed, not reported. Test:
+    test_crash_after_flush_before_finish_promotes_run.
+
+- id: ADVQA-R4-13
+  section: A5/A10
+  severity: P1
+  claim: >
+    The run record's params are captured when the run is queued; the call is resolved when it starts. An edit made
+    in a second tab, or by the agent, while the step waits in the queue therefore runs, but version history,
+    "what changed" and A5's pinned record show the old params. Which of the two A5 pins is unspecified, and A10's
+    atomic enqueue does not fix this.
+  evidence: >
+    S/notebooks.py:813-815 stamp["params"] = cell.params at enqueue. S/notebooks.py:822-831 work_fn calls
+    _effective_now(store.load(...)) at start. QA-STATE-06 (second tab never sees edits) is not addressed anywhere in
+    the proposal.
+  consequence: History says resolution 1.0 for a run that clustered at 0.5. An export from history and the version record disagree.
+  counter_proposal: >
+    Freeze params at enqueue and resolve the call from the frozen params. Only inputs produced by steps queued ahead
+    are settled at start, and they are recorded as tokens. Editing a queued step either cancels and requeues it, or is
+    refused ("queued - cancel to edit"). Put the notebook revision in the status poll (QA-STATE-06 fix). Tests:
+    test_edit_while_queued_runs_frozen_params, test_second_tab_sees_revision_change.
+
+- id: ADVQA-R4-14
+  section: A6
+  severity: P2
+  claim: >
+    Making every lasso stroke a Label cells run is unspecified on three counts. (a) The thread: today labels write on
+    the request thread with a 3 s lock attempt. Queued on the serial runner, a stroke waits behind a 20-minute
+    clustering. (b) Granularity: each stroke would be a version with a kept copy, and would outdate every reader.
+    (c) Undo/redo: the scatter's undo (OWNER-REQ-04) and the one-level label_undo.npz are a second history beside the
+    versions.
+  evidence: >
+    S/notebooks.py:2458-2507 label_cells/undo_label on request threads. S/embedding.py:432-447 _write_lock with a
+    3 s timeout. S/notebooks.py:2484 _mark_dependents per stroke.
+  consequence: A sluggish lasso, a version list flooded by strokes, and two undo systems that disagree.
+  counter_proposal: >
+    A Label cells run is a session: strokes edit a draft in memory or a sidecar, and "Save labels" (or leaving the
+    tool) commits one run with one version, one token and one outdating. Undo/redo work inside the draft, and once
+    committed, undo is Make current. Commits use a fast write lane (a short exclusive lease) rather than the analysis
+    queue. Test: test_ten_strokes_one_save_one_version_one_outdate.
+
+- id: ADVQA-R4-15
+  section: A1
+  severity: P1
+  claim: >
+    The coordinate cross-check (median NN distance vs sqrt(median cell area)) is confounded by Prepare's own
+    subsampling. Starter caps at 100,000 cells and Prepare samples uniformly. Sampling a fraction f inflates NN
+    distance by about 1/sqrt(f): 1.58x for Xenium 250k sampled to 100k, 3.2x for 1M cells. The um/px factor it
+    must detect is 1/0.65 = 1.54x at a typical pixel size, so the check cannot tell the two apart. It also has
+    nothing to work with on Visium spots or HD bins (no cell area) or on sparse tissue. "Refuses Prepare" turns this
+    noise into a hard block for beginners.
+  evidence: >
+    S/working.py:236-320 (_read_project randomSample / sm.pp.subsample method="uniform"). S/licence.py:38
+    STARTER_LIMITS max_cells 100_000. S/notebooks.py:891-896 "prepare a sample of the cells".
+  consequence: >
+    A correct Xenium run on Starter is refused, or its unit flipped, while a wrong one passes. BIOLOGIST-02 is traded
+    for a new false alarm.
+  counter_proposal: >
+    Unit from the reader's record first (readXenium declares coordinate_unit um, P/io/readXenium.py:155). Run the NN
+    check on all positions (cheap, coordinates only) before sampling. Never refuse: show both numbers and ask once
+    only when the reader gave no unit. Skip the check for spot and bin modalities. Test:
+    test_starter_sampled_xenium_not_flagged, test_visium_skips_area_check.
+
+- id: ADVQA-R4-16
+  section: A1
+  severity: P1
+  claim: >
+    "Controls moved out of X into obsm['controls']" breaks three things. (a) In-place mode: it rewrites the user's own
+    .h5ad (X and var) and changes the viewer's channel list there. On Starter, _InMemory refuses any change to the
+    feature count. (b) Embeddings: obsm["controls"] (dims >= 2) passes NOT_EMBEDDING and would appear as a
+    "controls" map in the embedding picker and in C5's any-coordinate-pair scatter. (c) Consistency: it diverges
+    from SCIMAP Pro's own convention (readMerscope dropControls plus obs["control_counts"]), so the exported script
+    cannot reproduce X and the A9 round trip fails.
+  evidence: >
+    S/embedding.py:112-118 NOT_EMBEDDING = spatial|gate|calls|count|connectiv|distance|neighbo ("controls" does not
+    match). S/adapter.py:221-223 refuses "changes which cells or features". P/io/readMerscope.py:25-26, 74-76.
+    P/io/readXenium.py:143-146 keeps control_probe_counts in obs and controls in X.
+  consequence: A plot of NegControlProbe_1 against NegControlProbe_2 offered as an embedding; the user's file mutated; export mismatch.
+  counter_proposal: >
+    Put the move in SCIMAP Pro (B): readXenium(dropControls=True) with the same convention as readMerscope, plus an
+    optional obsm["control_counts"]/uns record of control names for QA and the SVG null. Plexora never rewrites X in
+    place: in in-place mode it masks controls through var["plexora_role"] and passes markers= to each call. Add
+    "control" to NOT_EMBEDDING. Tests: test_controls_not_offered_as_embedding, test_inplace_prepare_never_rewrites_X,
+    test_export_roundtrip_xenium_controls.
+
+- id: ADVQA-R4-17
+  section: A4
+  severity: P1
+  claim: >
+    A4 keeps automatic in-place writing to the user's own .h5ad and only "names it on the Prepare card". D1's
+    recommendation was "in-place only by explicit choice, locked to one notebook". QA-DATA-24 (written without
+    telling) remains, and it collides with the default "Make a copy" the owner chose: the first notebook on a dropped
+    .h5ad still writes into the original.
+  evidence: >
+    S/working.py:215-228 target() returns "in_place" whenever the results folder is beside the source and writable.
+    consolidated.yaml:246-247 D1 recommendation. The plexora MCP instructions also say "Nothing writes into the
+    user's source files unless ... the user explicitly asked".
+  consequence: The user's original file gains umap, uns and leiden columns, and Plexora's ROI writes land in it.
+  counter_proposal: >
+    Default to a copy (a clone where available) for every notebook, the first one included. In-place becomes a
+    Prepare option with its own confirmation, and it takes an exclusive lease that refuses "Use the same data" from
+    another notebook. Test: test_first_notebook_on_dropped_h5ad_does_not_write_source.
+
+- id: ADVQA-R4-18
+  section: A7
+  severity: P1
+  claim: >
+    "Significance by image as the unit when there are >= 3 images" for Interaction is pseudo-replication whenever
+    images nest in patients or samples. It contradicts A5's own Compare rule (patient column pre-filled when it groups
+    images, COMPUTATIONAL-09) and the keep item on replicate counting.
+  evidence: Proposal A7 last paragraph vs A5 bullet 4 and keep list (consolidated.yaml:433).
+  consequence: Six cores from two patients give a "significant" interaction with an effective n of 2.
+  counter_proposal: >
+    One unit resolver shared by Compare, Interaction, Distance and Regions: the replicate column from Sample details
+    (or the image column only when no sample column exists, stated as such), and its n gates significance. Test:
+    test_interaction_unit_is_patient_when_images_nest.
+
+- id: ADVQA-R4-19
+  section: A4/A10
+  severity: P2
+  claim: >
+    Within one process the serial runner prevents two writes from overlapping, but it does not keep a notebook's
+    batch together. Run all in A queues [Clustering, Find markers]. A run from notebook B on the same file can land
+    between them and change what A's Find markers reads. The poll-driven Regions auto-rerun also starts from every
+    open tab and every notebook. Two notebooks with Regions steps on one shared file rewrite the same ROI columns
+    and outdate each other in a loop.
+  evidence: >
+    S/runner.py:203-216 submit (one FIFO across notebooks). S/notebooks.py:804 "ahead" counts this notebook's jobs
+    only. S/notebooks.py:933-987 sync_regions runs from the page poll and calls run_cell(auto=True), which reuses
+    the shown run_id (S/notebooks.py:816-819).
+  consequence: >
+    A's Run all finishes with a step already Out of date ("changed in B"). Two tabs can start duplicate auto runs
+    under the same run_id, and the Regions steps ping-pong.
+  counter_proposal: >
+    A per-file batch lease: Run all and Run from here hold the file until their batch drains, and other notebooks'
+    jobs on that file wait. Move sync_regions to one server-side watcher per project, not the poll, and give each
+    file one Regions owner. Tests: test_run_all_batch_not_interleaved_by_other_notebook,
+    test_two_tabs_one_auto_regions_run.
+
+- id: ADVQA-R4-20
+  section: A3
+  severity: P2
+  claim: >
+    "Kept versions save layers and graphs they wrote" multiplies disk. _keep_current saves the current version
+    before EVERY non-auto rerun. On Xenium-scale data (250k x 541 float32, about 540 MB per layer, plus about 45 MB
+    per graph) each Normalize or PCA rerun adds hundreds of MB to the notebook folder, on top of D1's per-notebook
+    copies.
+  evidence: S/notebooks.py:1076-1078 and 1951-1968 _keep_current. S/versions.py:115-153 save (obs/obsm/uns today).
+  consequence: Silent disk exhaustion. A version restore then fails half-way, which is a data-loss path.
+  counter_proposal: >
+    Keep a size budget per notebook: layers and graphs above a threshold are kept as "recompute to restore"
+    (params plus tokens), not as data. Show the space in Data settings. Test: test_version_budget_marks_large_layer_not_restorable.
+
+- id: ADVQA-R4-21
+  section: A10
+  severity: P1
+  claim: >
+    Cancel and failure of a rerun destroy the previous result in the file while the card keeps showing it. A cancel
+    during a streamed main call takes effect only after the call returns. Then drop_result(label) deletes the
+    column, which by now holds the NEW output, having overwritten the old. _finish keeps "previous" on show as Done.
+    A failure mid-way through before/main/after leaves the outputs of the calls that did run. The proposal mentions
+    only cancel during Prepare.
+  evidence: >
+    S/notebooks.py:1120-1122 drop_result on a streamed cancel. S/notebooks.py:1223-1226 a cancelled or failed run
+    keeps previous as the shown run. S/notebooks.py:1078 _keep_current saved the old one, but nothing restores it.
+  consequence: >
+    The card shows v3 Done, the column is gone or half-new, and readers built on v3 now read nothing or the wrong
+    data.
+  counter_proposal: >
+    On cancel or failure after any write, restore the kept version (it was saved at the start) and its stamp in the
+    same lease. If no kept version exists, the step is Needs fixing. Tests: test_cancel_streamed_rerun_restores_previous,
+    test_failed_after_call_restores_before_outputs.
+
+- id: ADVQA-R4-22
+  section: A9
+  severity: P1
+  claim: >
+    "Script = stored effective call list per run" cannot reproduce a notebook whose results depend on another
+    notebook's writes ("same data"), or on a copy that inherited A's columns. The script holds only this notebook's
+    calls, and a Label cells or Sample details pseudo-step is data, not a call. The round-trip test "compares with
+    the working file", but on a shared file that file also holds B's outputs, so the test either fails or must
+    exclude what it cannot explain. For the WebGL scatter (C5), the figure export has no access to client-only
+    state: zoom, legend toggles, highlight mode and point size in screen pixels (OWNER-01 parity).
+  evidence: >
+    S/export.py:184-256 _program/script built from this document's done cells. S/notebooks.py:2458 labels exist
+    only as a bitmask on disk. scimapEmbed settings kept client-side (OWNER-REQ-04 mapping).
+  consequence: An exported script that runs but gives different clusters or markers, with no comment saying why.
+  counter_proposal: >
+    The export walks read tokens to their producers across notebooks and includes those calls, marked "from
+    notebook B". Pseudo-steps export a cell-id CSV next to the script. Scatter export takes the client view spec
+    (zoom box, hidden categories, point size in data units) in the request and states what it omits. The round trip
+    compares only the slots this notebook's tokens name, with an ARI or tolerance check where SCIMAP Pro is
+    nondeterministic (POWER-USER-02). Tests: test_export_includes_foreign_producer_calls,
+    test_export_label_cells_writes_ids_csv.
+
+uncovered:
+- finding_or_requirement_id: QA-STATE-03 (P0)
+  why: >
+    A3's "transactional flush" exists only for in-memory runs; streamed runs write element by element. See
+    ADVQA-R4-01.
+  what_would: Two-phase writing stamps, plus a clone-and-swap of the file (APFS clonefile or reflink), plus restore-from-kept on failure.
+- finding_or_requirement_id: QA-DATA-24 / D1 recommendation (in-place only by explicit choice)
+  why: A4 keeps automatic in-place mode and only labels it.
+  what_would: Copy by default for the first notebook too; in-place becomes an opt-in under an exclusive lease (ADVQA-R4-17).
+- finding_or_requirement_id: ARCHITECTURE-14 / QA-STATE-13 (RC-4)
+  why: >
+    The single global overlay.json and selections stored as row positions are not mentioned in A4. Per-notebook
+    copies and re-Prepare make row positions point at the wrong cells.
+  what_would: Selections keyed by cell identity (image + cell id) plus the file generation; overlay records per notebook and data object.
+- finding_or_requirement_id: QA-STATE-09
+  why: Import keeps the original notebook's data[] paths and assigns new cell ids; the proposal has no import or migration story.
+  what_would: ADVQA-R4-11 (stable step uid, data paths detached on import, "Not verified" migration state).
+- finding_or_requirement_id: QA-STATE-06, QA-STATE-11
+  why: >
+    Two tabs and offline edits are not in the proposal. A5's "confirm once" makes the two-tab case worse: a second
+    tab re-confirms a stale value.
+  what_would: Notebook revision in the status poll and re-apply on change; failed ops kept as pending and retried; Run disabled while unsaved (ADVQA-R4-13).
+- finding_or_requirement_id: ARCHITECTURE-09
+  why: A6 makes Sample details a pseudo-step but does not say it is written into every data object (subsets, Measured cells).
+  what_would: The Sample details run writes every data object of the notebook, or each data object reads metadata through a token on the main one.
+- finding_or_requirement_id: ARCHITECTURE-R2-01
+  why: >
+    A2 says tokens carry data_id, but nothing replaces _producer's name-only lookup (notebooks.py:1886) or the identity
+    hash built from it (notebooks.py:1902-1918), which _reuse trusts.
+  what_would: _producer and identity keyed on (data_id, slot, name), with the reuse identity built from read tokens.
+- finding_or_requirement_id: OWNER-REQ-04 (parts)
+  why: >
+    C5 omits several listed features: selection shared with the tissue viewer (PlexoraCellSelection), save as core
+    selection, image picker for datasets, um scale bar and equal aspect with y down, settings kept, and
+    pl.spatialScatterPlot kept for the matplotlib export.
+  what_would: List them in C5 acceptance; tie the scatter undo/redo to the Label cells draft (ADVQA-R4-14).
+- finding_or_requirement_id: OWNER-02 (regression already merged)
+  why: >
+    main carries b33532f9 "a guided analysis moves on to the next step when a step finishes" (merged
+    2026-11-28 18:56), the behaviour OWNER-02 rejects. C3 does not say to remove it.
+  what_would: C3 names the revert of scimapWorkflow.js auto-next as its first change, with a CDP check that a finished step stays on its result.
+- finding_or_requirement_id: BEGINNER-03, QA-DATA-15, QA-DATA-02, COMPUTATIONAL-07 (P1, outside any RC)
+  why: >
+    Not mapped to any section. Flagged cells silently return; an image is dropped whole when one marker is missing;
+    text cells demote a marker; pseudobulk sums logged values.
+  what_would: >
+    A data-scope note on any step whose data differs from the latest filter. Per-image marker availability in the A1
+    contract. The A1 matrix kind feeds pseudobulk (counts layer required). Prepare reports demoted columns.
+
+answers_to_G:
+- question: Is A4's "use the same data" safe enough with A2/A3, or does it need a lock while another notebook runs?
+  answer: >
+    No. It needs a lease, and an in-process lock is not enough. Within one Plexora process the serial runner and the
+    per-path RLock already stop two writes from overlapping, so the dangers are elsewhere. (1) Semantic interleaving:
+    another notebook's run can land between the steps of a Run all batch, so a per-file batch lease is needed
+    (ADVQA-R4-19). (2) Destructive single-notebook paths: drop, restore, Make current and label undo need a file-level
+    registry of readers and writers (ADVQA-R4-05). (3) Writers outside the runner, some in other processes: the ROI
+    and gating plugins, the scimappro MCP server, Jupyter and a second Plexora instance. Those need a cross-process
+    lease. spatialbridge.workspace already has file-based leases (Lease, LEASE_TTL_S, MUTEX_STALE_S) and a dataset
+    revision. adapter.execute takes that lease today, but only around the main function call with scope="obs".
+    Extend it to the whole step (before, main and after, with renewal for long runs) and to every Plexora writer.
+    Treat its revision as the file generation.
+  evidence: >
+    S/working.py:46-56 (threading.RLock); S/adapter.py:378-401 (workspace.writing scope obs, revision);
+    spatialbridge.workspace exports Lease, LEASE_TTL_S, MUTEX_STALE_S; plugins/roi/server/adapters.py:402,
+    plugins/gating/server/anndata_gates.py:234; S/notebooks.py:757-770.
+- question: Does moving controls out of X break readers that expect all features in var (viewer, exports)?
+  answer: >
+    Yes, in four places. (a) In-place mode rewrites the user's file and the viewer's channel list; on Starter the
+    in-memory write-back refuses a change in feature count. (b) obsm["controls"] would be listed as an embedding
+    and offered by C5's coordinate-pair scatter. (c) The exported script replays SCIMAP Pro's readXenium, which keeps
+    controls in X, so the A9 round trip fails unless SCIMAP Pro gains readXenium(dropControls=True) like readMerscope.
+    (d) Old working files have no contract and still carry controls. It is safe only as a SCIMAP Pro reader option
+    on copy and convert files, with in-place files masked by var role.
+  evidence: S/embedding.py:112-118; S/adapter.py:221-223; P/io/readMerscope.py:25-26,74-76; P/io/readXenium.py:143-160; S/working.py:403-428.
+- question: Can A2's reads be computed for every tool from tools.effective, or do some SCIMAP Pro calls read slots implicitly?
+  answer: >
+    Not from tools.effective alone. Several reads are implicit. tl.cluster(useGraph=True) reads obsp[graphKey]
+    (default "connectivities") and its stored representation, and when leidenNearestNeighbors differs it rebuilds
+    and overwrites that graph, a hidden write. pl.* and tl.compareGroups read uns[label + "_samples"/"_params"].
+    Every call reads the uns["scimappro"] ledger, imageId and the coordinates. Above 1M cells, product keys may be
+    aliases (resolveProductKey). SCIMAP Pro already computes most of this in ai/_mcp/_lineage.readKeys (registry
+    requires, optional_reads, kwargs and layer). Make that public in B and record reads at run time. Pass explicit
+    per-step graph keys.
+  evidence: P/tl/cluster.py:544-602,1077; P/tl/compareGroups.py:68; P/ai/_mcp/_lineage.py:197-250; P/_incremental.py:588-602,992-1014; S/tools.py:851,861-864.
+- question: Is the per-step uns key compatible with SCIMAP Pro plotting functions that look up fixed uns keys?
+  answer: >
+    Mostly yes. The pl.* functions and tl.compareGroups take label= and derive label + "_samples", "_params", "_count",
+    "_n" and "_pairs" by suffix. legacyLabel substitutes an old key only for the default names in LEGACY_LABELS, so a
+    custom key passes through unchanged. Four caveats. (1) Plexora must pass label= to every pl call and to views.py
+    readers. (2) Tools whose label also names an obs column (spatialProximityScore writes obs:{label}) would show
+    spatialProximityScore__<cellid> in colour-by lists and the viewer; use a readable unique name (_unique with _2)
+    rather than raw cell ids. (3) Cell ids change on import (S/export.py:418), so keys must use a stable uid. (4)
+    Above 1M cells the incremental cache may alias rather than copy per-cell products under the new label.
+  evidence: P/pl/_utils.py:891-907; P/pl/spatialDistance.py:28-33; P/sp/spatialDistance.py:64; P/sp/spatialProximityScore.py:81; P/tl/compareGroups.py:68,502.
+
+verdict: >
+  Build with changes. A1, A5 (with ADVQA-R4-08), A7, A8 and C are sound in direction. The state machinery (A2-A4, A6,
+  A10) needs these changes before build, or it ships new silent errors and new data-loss paths. (1) A3: two-phase
+  "writing:" stamps, clone-and-swap where the filesystem allows it, restore-from-kept on cancel and failure.
+  Single-flush transactions are impossible on streamed runs. (2) Tokens carry a content fingerprint (SCIMAP Pro's
+  _stamp/fingerprint*), the producing step's uid and the notebook id, not a bare run_id and name, so outside
+  writers, renamed outputs and resolution changes outdate readers. (3) Reads come from SCIMAP Pro's lineage
+  (public readKeys) recorded at run time, with explicit per-step graph keys. (4) A4: eager clone copy, in-place
+  opt-in with an exclusive lease, a file-level registry that guards drop, restore and undo, and a cross-process
+  spatialbridge lease covering whole steps and batches. The clash radio fires only for names that are not the step's
+  own; Keep both makes an owned version, and readers follow the producer rather than a literal such as "log".
+  (5) Views and exports never recompute on a stamp mismatch. (6) A migration and import plan ("Not verified",
+  stable uids, detached data paths). (7) A6 Label cells as a draft-then-commit session. (8) A1: the coordinate check
+  runs on unsampled positions and never refuses; controls handled by a SCIMAP Pro reader option, with in-place
+  files masked rather than rewritten. (9) A7: the interaction unit comes from the shared replicate resolver, not the
+  image. Add the uncovered P1s (QA-STATE-06/09/11, ARCHITECTURE-09, ARCHITECTURE-R2-01, ARCHITECTURE-14, the
+  OWNER-02 auto-next revert) to the change map before Stage 6.

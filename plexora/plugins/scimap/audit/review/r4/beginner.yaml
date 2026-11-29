@@ -1,0 +1,410 @@
+# Round 4 attack on proposal.md -- lens: the beginner (no coding, no statistics, no spatial biology).
+# Walked section C (D1 radios, routes, Next block, Match markers, sidebar, messages) as a user would, and checked
+# the claims that touch that walk against code. Paths: S = plexora/plugins/scimap/server, P = scimappro/scimappro.
+reviewer: beginner
+round: 4
+
+attacks:
+  - id: BEGINNER-R4-01
+    section: A4
+    severity: P1
+    claim: >
+      "Keep both" on a rerun leaves the step showing the new result while every later step, pinned by A5, still
+      reads the old column and stays Done. The page then shows Clustering = new clusters and Find markers / Name
+      groups = markers of the old clusters, all green.
+    evidence: >
+      Default names never clash today: tools.default_label ends in _unique(base, taken) (S/tools.py:670-706), so the
+      only way "a step would write a column that already exists" is a rerun of the step's own output (or a typed
+      name). A5: "A pinned input never drifts". A2 derives Out of date only when a read token differs; with Keep
+      both the old column (leiden_r1) is untouched, so its readers' tokens still match. The proposal never says
+      which column the step card then represents, nor what downstream reads.
+    consequence: >
+      A beginner who reruns Clustering at another resolution and picks Keep both sees the new UMAP and the old
+      markers and names, with no mark anywhere. That is exactly the "silently analyses something else" class of
+      PRINCIPLES-02 (P0) moved to a new door.
+    counter_proposal: >
+      Keep both = a new sibling step card (a copy of the step writing <name>_<yymmdd>_<hhmm>), so the original step
+      and its readers keep matching what they show; the new card's Next block offers "Use these in the later steps"
+      which repoints them (and marks them Out of date). On a plain rerun of a step's own output, hide the radio
+      and rely on the existing Kept versions, so a beginner meets the radio only on a real clash.
+
+  - id: BEGINNER-R4-02
+    section: A4
+    severity: P1
+    claim: >
+      "Overwrite" checked by default destroys columns the user brought in (an in-place .h5ad, adopted results),
+      which have no run and therefore no version to restore.
+    evidence: >
+      In-place mode writes into the user's own file (S/working.py:10, 224-227, 403-421). A1 "adopted" recognises
+      existing clusters/phenotypes; A3 Kept versions exist only per run. A typed result name equal to an imported
+      column (e.g. "phenotype", "leiden", "celltypes"), or Name groups writing <source>_named over a column the
+      import already had, takes the Overwrite default.
+    consequence: Data loss in the user's own file from one click on a pre-checked radio a beginner does not understand.
+    counter_proposal: >
+      Treat the import as run 0 (A6 "every write is a run"): every adopted column is a versioned output of an
+      "Imported data" pseudo-step, so Overwrite stays the owner's default but is always reversible. Until then,
+      when the clashing name has no producing step, show the radio with Keep both pre-checked and say "This column
+      came with your file".
+
+  - id: BEGINNER-R4-03
+    section: A4
+    severity: P1
+    claim: >
+      "Use the same data" + C1's one action "Rerun 3 steps" makes two notebooks undo each other forever, and two
+      Run-alls interleave on the single FIFO runner so a step in A records reads from B's run.
+    evidence: >
+      One process-wide FIFO queue (S/runner.py:1-20, submit at :203) runs jobs of both notebooks in arrival order;
+      nothing reserves the file for one notebook's chain. A2: "an overwrite in notebook B makes notebook A's readers
+      Out of date"; A's offered fix is to rerun, which overwrites B's column, which outdates B. During interleaved
+      Run all: A.step3 writes leiden_r1, B.step3 overwrites it, A.step4 reads B's token. If state compares with the
+      file stamp, A.step4 is Done and A.step3 is "Needs fixing (own output gone)"; A.step4's card shows A's
+      settings over B's clusters.
+    consequence: >
+      A beginner has no idea two notebooks share anything (they chose a radio once, weeks ago). They see results
+      flip between Done and Out of date, and a Done result built on another notebook's settings.
+    counter_proposal: >
+      (1) Derive A's state from tokens produced by A's own steps, not from the file stamp alone: a read whose
+      run_id is not the upstream step's latest run in this notebook is Out of date with cause "changed in <B>".
+      (2) Hold a per-file chain reservation for a Run all / Rerun N (B's jobs wait, with "waiting for <A>").
+      (3) When the cause is another notebook, the one action is "Make this notebook's own copy", not "Rerun".
+
+  - id: BEGINNER-R4-04
+    section: A1
+    severity: P1
+    claim: >
+      The coords cross-check cannot catch the P0 it is cited for (BIOLOGIST-02), and the reader record it trusts is
+      the one that is wrong.
+    evidence: >
+      Xenium: median NN 6.8 and sqrt(median cell_area 73 um^2) = 8.5 are both in um, so their ratio is ~0.8 whatever
+      label is attached (consolidated.yaml BIOLOGIST-02 evidence). The ratio only detects coordinates and area in
+      different units. The "record" today hard-codes px for Plexora tables: S/facts.py:29-31 ("Xenium's micrometres
+      are converted at import, so coordinate_unit is px"), :79 and :115-118 (coordinate_unit "px" by "decision"),
+      while the working file holds um (BIOLOGIST-02). The finding's fix used an absolute range (cell spacing 5-20 um);
+      the proposal dropped it.
+    consequence: The P0 stays - radius chips 4.7x wrong on Xenium, and no question is ever asked.
+    counter_proposal: >
+      Take the unit from the file actually written (io reader output for ST is um), not from facts.py; cross-check
+      with an absolute plausibility test (sqrt(area) and NN spacing, converted with the claimed scale, must land
+      in 3-30 um); on failure, ask in plain words with a picture (see R4-05), never with two raw numbers.
+
+  - id: BEGINNER-R4-05
+    section: A1
+    severity: P2
+    claim: >
+      Prepare now asks a beginner questions only an expert can answer, in a row, before any result: mode chooser,
+      copy/same, "both numbers" unit mismatch, pixel size per image, adopted results, image column.
+    evidence: >
+      A1 "refuses Prepare with both numbers and asks once"; "asks pixel size per image when they differ";
+      "adopted ... offered once for confirmation"; QA-DATA-10 "asks"; A4 radio; mode chooser
+      (S/../static/scimapWorkflow.js:116 "How would you like to work?"). PR-6 says ask only what only the user knows;
+      "median NN distance 4.2 vs sqrt(cell area) 19.8" is not something a beginner knows how to answer.
+    consequence: A beginner guesses, and every later result inherits the guess.
+    counter_proposal: >
+      One "Here is what we read" card in Prepare: each fact one row with the software's answer pre-filled and a
+      plain reason ("Cells sit about 10 um apart -> coordinates are micrometres"), anything uncertain marked
+      "check this" with a visual (a 10 um bar drawn on the cells at each reading; pick the one where cells look
+      cell-sized), one Confirm. Adopted results: pre-ticked "Use the clusters already in your file", reversible.
+
+  - id: BEGINNER-R4-06
+    section: A4
+    severity: P2
+    claim: >
+      "Make a copy of the data" does not say a copy of what. "copy-on-first-write from the prepared file": no
+      pristine prepared file exists, so the copy is either the current shared file with notebook A's results in it,
+      or a new snapshot that the proposal does not create.
+    evidence: >
+      The working file is <results_dir>/<context>.h5ad, adopted by later notebooks and replaced by Prepare
+      (S/working.py:211-230, 444-493; ARCHITECTURE-02 evidence notebooks.py:54-64). Nothing keeps a post-Prepare copy.
+      If B copies the current file, A's leiden_r1 etc. appear in B's pickers with run_ids B's document does not
+      show, which A3's startup reconcile then reports as foreign outputs.
+    consequence: >
+      A beginner who made notebook B "to try again from scratch" finds A's clusters offered as inputs, or one who
+      wanted to continue from A's clusters finds them gone; plus unexplained reconcile warnings.
+    counter_proposal: >
+      Word the radio with the consequence: "Start fresh from the prepared data (your other analysis is not
+      affected; uses ~N GB)" / "Work on the same data as <A> (changes in one appear in the other)". Snapshot the
+      file at Prepare end (or copy and strip run outputs), and list any carried-over results through A1 "adopted"
+      as "From <A>". Show disk use (D1 recommendation, dropped in the proposal).
+
+  - id: BEGINNER-R4-07
+    section: C4
+    severity: P1
+    claim: >
+      Match markers "pre-filled with the closest graph name per channel" over-applies: SCIMAP Pro's public resolver
+      has no "closest" for unknown names, and the owner mapping says suggestions for absent names are never applied.
+      A beginner clicks through whatever is pre-filled.
+    evidence: >
+      P/_markergraph/registry.py:68-104: candidates/resolveOne/resolveMarkers return resolved / ambiguous /
+      unresolved and `collisions` (two channels -> one id); nothing ranks a fuzzy closest. r1/owner.yaml:186-193
+      (OWNER-REQ-03 mapping): "marker_coverage gives suggestions for absent names (never applied)"; "ambiguous and
+      unknown rows are highlighted"; "Unmatched channels may be 'not a cell-type marker' (DNA, background); prefill
+      those from suspectChannels" (owner.yaml:246-247). The proposal has no "not a marker" choice, no ambiguous
+      state, no collisions.
+    consequence: >
+      A wrong silent pre-fill (PD1 -> PD-L1, CD45RO -> CD45, two CD3 cycles -> one CD3) turns into confidently
+      named cell types. "x/N matched" counts the bad pre-fills as matched.
+    counter_proposal: >
+      Three row states, coloured: Matched (pre-filled, resolved by id/alias/gene), Check this (ambiguous or
+      suggestion only - empty until the user picks, suggestion shown as a one-click chip), Not a cell-type marker
+      (pre-filled from suspectChannels). Collisions flagged ("CD3 and CD3_570 both match CD3 - keep one"). Count
+      only Matched rows in "x of N".
+
+  - id: BEGINNER-R4-08
+    section: A2
+    severity: P1
+    claim: >
+      The slot list has no slot for marker matches, so changing a match never outdates Automatic cell types
+      (an explicit owner requirement).
+    evidence: >
+      A2 slot types: "obs, layer, obsm, obsp, uns, gates, regions, samples, contract". r1/owner.yaml:191-192
+      "The user's matches are stored per notebook and data object ... A changed match makes the automatic cell
+      types out of date." Match markers in C4 is called a step but A6 does not list it as a run.
+    consequence: Cell types stay Done after the user corrects a match - the beginner thinks the fix took effect.
+    counter_proposal: Add a `matches` slot (token per notebook+data object), make Match markers a recorded run (A6), and have tl.autoPhenotype's reads include it.
+
+  - id: BEGINNER-R4-09
+    section: C4
+    severity: P2
+    claim: >
+      The pre-run visual summary counts name matches, not usable markers: a matched marker with no gate in some
+      image cannot be used, so the summary promises cell types the run will refuse or drop.
+    evidence: >
+      gates.missing returns (marker, image) pairs with no stored gate (S/gates.py:118-120) and Cell types checks it
+      at run time (S/tools.py:905). C4 shows "x/N matched" and "identifiable types" only. BEGINNER-22 (the beginner
+      never made gates and cannot see which exist) is not addressed.
+    consequence: The summary says 9 cell types are identifiable, Run gives a refusal or fewer types, and the beginner cannot tell why.
+    counter_proposal: >
+      A tile is solid only if every marker it needs is matched AND gated in every image; otherwise outlined with
+      "needs a gate for CD8 in image 3 - Gate it". Show per-marker gate status (BEGINNER-22 fix) in the same panel.
+      Tile click: plain "Found by CD3+ CD8+" first; the marker graph as a secondary link.
+
+  - id: BEGINNER-R4-10
+    section: C3
+    severity: P1
+    claim: >
+      The new Automatic cell types route breaks at the same place the old one did: on quality-filtered cells the
+      gated rescale needs .raw, which the Subset file lacks. The proposal does not touch BEGINNER-01/02/03.
+    evidence: >
+      S/tools.py:897-899 still raises "Cell types from gates rescales the raw values, and this working file has none
+      (.raw)." OWNER-REQ-02 mapping: autoPhenotype reads the same gated 0.5-rescaled layer (pp.rescale). Subset
+      files are written to the notebook folder (S/subsetstep.py:100-111) with no raw carry-over in the proposal.
+      The guided route goes Check quality > Leave flagged out > Cell types (walk A).
+    consequence: >
+      The owner's preferred route fails at its most important step for every beginner who followed the guide's
+      quality step; the only escape (switch to All cells) silently puts flagged cells back (BEGINNER-03).
+    counter_proposal: >
+      Subset carries .raw and every layer (or reads raw from the parent through the data object); Name groups
+      inherits the data scope of the step that made its column (BEGINNER-02); a step whose data is wider than the
+      notebook's latest filter shows "Includes 3,016 cells you chose to leave out" (BEGINNER-03). Add a guided
+      end-to-end check with the quality filter on, imaging and RNA, for each of the three routes.
+
+  - id: BEGINNER-R4-11
+    section: C3
+    severity: P2
+    claim: >
+      The route cards ask "Gate in the viewer / Gate on the data / Cluster" of someone who does not know what a gate
+      or a cluster is, and the viewer route has no step whose state can drive progress.
+    evidence: >
+      C3 lists the three cards; no plain description, time, or what the user will do. A2: progress = step states;
+      viewer gating writes gates (a slot), not a step, so the route node cannot become Done and the guide cannot
+      say when the user is "finished gating" (how many markers?). D6 pending.
+    consequence: >
+      The beginner picks at random or the first card; on route 1 they leave for the viewer and come back to a guide
+      that does not know where they are.
+    counter_proposal: >
+      Each card: one plain line of what you do ("Look at each marker in the image and drag a line between
+      stained and unstained cells - about 2 min per marker"), what you get, and a "Not sure? Use <recommended>"
+      default chosen from the data. Route 1's node is Done when every matched marker has a gate in every image
+      (from gates.missing), shown as "12 of 14 markers gated" on the return.
+
+  - id: BEGINNER-R4-12
+    section: C5
+    severity: P1
+    claim: >
+      The owner accepted D5 "as recommended", which includes the caveat on tests over hand-drawn groups; C5 and A6
+      drop it.
+    evidence: >
+      consolidated.yaml D5 recommendation: tests on a hand-drawn label carry "groups drawn by hand on this data -
+      describes, does not test"; answer "collapsed + recorded as recommended". Proposal C5: "a drawn label is a
+      Label cells run" only; A7's headline generator has no input for "groups were drawn from this data".
+    consequence: >
+      A beginner lassos the CD8-bright cells, runs Find markers / Compare on the label, and is told CD8 is the top
+      marker with a small p - circular, presented as a finding.
+    counter_proposal: Label cells runs set a `drawn_by_hand` flag on the label; A7 reads it and forces the "describes, does not test" unit line and drops p-values for any test grouped by it.
+
+  - id: BEGINNER-R4-13
+    section: C7
+    severity: P2
+    claim: '"How to read this" as a modal covers the plot the user is trying to read, against PR-7 and C3''s own "no modal over results".'
+    evidence: 'principles.yaml PR-7: "Nothing covers a result the user is reading." C3: "No modal over results (PRINCIPLES-23)". C7: "modal per view family".'
+    consequence: The beginner reads "the red cells mean ..." then closes the modal to look, then reopens it. Reading help that hides the thing it explains.
+    counter_proposal: Render it in the right sidebar (open by default per D2) or as an inline fold under the plot, with pointers that highlight the part of the plot each sentence names.
+
+  - id: BEGINNER-R4-14
+    section: C6
+    severity: P2
+    claim: >
+      "Inspector follows the step the user chose" + Next opening the next step inline means the sidebar jumps to the
+      new, not-yet-run step while the result the user is still reading sits above it.
+    evidence: >
+      C3: Next "opens the next step inline"; C6: sidebar view cards replace "the step's plot" and follow the chosen
+      step. A not-yet-run step has no views; the proposal does not say what the sidebar shows then ("never empty").
+    consequence: The beginner who wants another view of the previous result finds the view cards gone.
+    counter_proposal: >
+      Sidebar header always names the step it controls ("Views for: Clustering"), follows the step in view
+      (scroll position), and for a not-yet-run step shows its intro/settings, not blank.
+
+  - id: BEGINNER-R4-15
+    section: D
+    severity: P2
+    claim: >
+      The "integration offer" after a "clusters follow images" check is a one-click trap: when images are different
+      conditions, integrating removes the very difference the user wants to see.
+    evidence: >
+      D: "a 'clusters follow images' check (pp.batchMetrics) with an integration offer". COMPUTATIONAL-R2-02's fix
+      asked for a sentence first ("check for a stain or batch difference before reading it as biology"). Nothing
+      in the proposal ties the offer to Sample details (same condition or not).
+    consequence: A guided beginner accepts the offered button and later compares conditions on integrated clusters.
+    counter_proposal: >
+      Lead with the sentence and a side-by-side per-image picture; offer integration only when Sample details say
+      the images are the same condition, otherwise say "these images differ in condition; clusters that follow an
+      image may be real biology or staining - check in the viewer".
+
+  - id: BEGINNER-R4-16
+    section: D
+    severity: P2
+    claim: >
+      "Leave flagged out chooses reasons" without defaults hands a beginner five checkboxes (isolated, crowded,
+      size, faint nucleus, image QC) and no basis to pick; the per-cell-type loss report cannot exist yet at QC time.
+    evidence: >
+      BIOLOGIST-R2-01 fix: default on only for image QC and faint nucleus; isolated and crowded default to "keep,
+      flagged"; per-cell-type loss "once labels exist". The proposal states neither the defaults nor where the
+      later report appears; the guided route puts quality before cell types.
+    consequence: Ticking all removes sparse immune infiltrate (the bias the finding describes) with no later warning.
+    counter_proposal: State the defaults; put the per-cell-type loss line on the first Cell types / Clustering result after a leave-out ("Flagged cells removed 18% of T cells vs 4% overall").
+
+  - id: BEGINNER-R4-17
+    section: A7
+    severity: P2
+    claim: >
+      The interaction display still has no sentence and no key a beginner can read (UX-16, P1): log2(observed /
+      expected), hatched cells, self-pairs "marked apart" are three new visual codes, none explained on the plot.
+    evidence: A7 Interaction paragraph; UX-16 "no sentence and no direction key"; C7's interpretation line is one generic line per step.
+    consequence: The beginner reads red as "interact" and hatched as "missing".
+    counter_proposal: >
+      Legend in words on the colour bar ("found together 2x more than by chance" ... "2x less"), hatch legend
+      "too few cells to say", diagonal legend "same type next to itself", and a generated sentence naming the top
+      two pairs with their observed counts.
+
+  - id: BEGINNER-R4-18
+    section: A7
+    severity: P3
+    claim: '"describes this image; does not test" is still statistics vocabulary for a beginner.'
+    evidence: A7 example unit line; BEGINNER-R2-03 (guides speak statistics vocabulary).
+    consequence: The beginner does not know what they may and may not say from the result.
+    counter_proposal: '"1 image, 247,636 cells: true for this image; you need 3 or more samples per group to say it holds in general."'
+
+  - id: BEGINNER-R4-19
+    section: C2
+    severity: P2
+    claim: >
+      "blocked tools: reason + the step that unlocks it" has no answer for Compare groups with < 3 samples per group:
+      no step unlocks it, so the beginner is still left with a dead end (BEGINNER-14).
+    evidence: BEGINNER-14 fix (descriptive side-by-side composition grouped by condition); keep item "Compare's honest refusal under 3 per group".
+    consequence: The most common beginner question ("is it different between my conditions?") ends at a refusal.
+    counter_proposal: A blocked tool may name an alternative, not only an unlocking step - "See the samples side by side by condition (description only)", adding Cell composition with Group by = condition.
+
+  - id: BEGINNER-R4-20
+    section: A4
+    severity: P3
+    claim: Keep-both names to the minute collide when two notebooks on a shared file (or two quick reruns) keep both in the same minute, and the suffix is unreadable in pickers.
+    evidence: A4 "<name>_<yymmdd>_<hhmm>"; S/tools.py:706 _unique already exists but the proposal does not say it applies to the suffixed name.
+    consequence: A kept copy silently overwritten; pickers listing leiden_r1, leiden_r1_261129_1432, leiden_r1_261129_1433 with no way to tell which is which.
+    counter_proposal: Run the suffixed name through _unique; pickers show the step name and run time ("Clustering, 14:32") beside the column id.
+
+uncovered:
+  - finding_or_requirement_id: BEGINNER-01
+    why: Not mentioned; tools.py:897-899 refusal on Subset files without .raw stays, and the new Automatic cell types route needs the same rescale.
+    what_would: Subset carries .raw and layers (or reads from the parent); inline persistent error with "Use all cells / Re-run filter keeping originals" (see R4-10).
+  - finding_or_requirement_id: BEGINNER-02
+    why: Name groups reading a different data object than the step that made its column; A2/A5 would show Needs fixing but not fix it.
+    what_would: Data scope inherited from the producing step's data object.
+  - finding_or_requirement_id: BEGINNER-03
+    why: Switching a step to All cells silently reintroduces flagged cells; no note planned.
+    what_would: Step and result note "Includes N cells you chose to leave out in step X"; guided steps never default wider than the guide's filter.
+  - finding_or_requirement_id: BEGINNER-05
+    why: No change to the project chip / File menu; a beginner still cannot open another project or dataset from the analysis page.
+    what_would: Project chip as a switcher with Open project / Open dataset / Create dataset.
+  - finding_or_requirement_id: BEGINNER-13
+    why: C3/A2 define when a route is Complete but nothing about what the user sees then.
+    what_would: Final card with 4-6 plain sentences from results (computed vs check), the replicate caveat, "Make a figure / Export report / Compare with other samples".
+  - finding_or_requirement_id: BEGINNER-R2-05
+    why: Guided intros still say "keep the suggested settings"; nothing tells the beginner whether the result is sane.
+    what_would: A computed post-run check line in the Next block ("Looks fine" / "Check this - 3 groups hold under 0.1% of cells"); the D stability check can feed it.
+  - finding_or_requirement_id: BEGINNER-22
+    why: No per-marker gate status in the cell-type rules or the C4 summary.
+    what_would: Gate exists / threshold / who set it per marker, with "check this gate" to the viewer (R4-09).
+  - finding_or_requirement_id: D5 (owner answer, hand-drawn caveat)
+    why: C5/A6/A7 record the label but drop "groups drawn by hand - describes, does not test".
+    what_would: drawn_by_hand flag read by the headline generator (R4-12).
+  - finding_or_requirement_id: OWNER-REQ-03 (ambiguous, not-a-marker, changed match outdates)
+    why: C4 pre-fills every channel with a "closest" name; no ambiguous/unknown highlight, no not-a-marker prefill, no matches slot.
+    what_would: R4-07 + R4-08.
+  - finding_or_requirement_id: OWNER-REQ-04 (image picker on the plot, um scale bar, y down, equal aspect)
+    why: C5 lists zoom/pan, Select cells, Colour by, legend; the tissue-specific parts of the owner mapping are absent.
+    what_would: Add them to C5's component spec, and the CDP check.
+  - finding_or_requirement_id: UX-16
+    why: Only a generic interpretation line (C7); no direction key on the interaction plot.
+    what_would: R4-17.
+  - finding_or_requirement_id: BEGINNER-14
+    why: C2 offers only unlocking steps; Compare with < 3 per group has none.
+    what_would: R4-19.
+  - finding_or_requirement_id: UX-05 / UX-13 / UX-14
+    why: C1 unifies state words only; group/cluster/category/phenotype/labels/cell types and five names for the viewer stay; the proposal adds new nouns (marker graph, Match markers, Label cells, Sample details, Kept versions, Make current, Interrupted, not restorable).
+    what_would: One lexicon (S/lexicon.py exists) covering every noun the proposal adds, with a beginner word and a CDP check that no other spelling appears.
+
+answers_to_G:
+  - question: Is A4's "use the same data" safe enough with A2/A3, or does it need a lock while another notebook runs?
+    answer: >
+      Not safe as written. One process-wide FIFO runner (S/runner.py:1-20, :203) means no two writes at once, so a
+      byte-level lock is not needed, but chains interleave: A's Run all and B's Run all alternate jobs, so A.step4
+      can read B's leiden_r1. Needed: a per-file chain reservation for Run all / Rerun N, state derived against the
+      upstream step's own latest run in this notebook (not only the file stamp), and for a cross-notebook cause the
+      action "Make this notebook's own copy" instead of "Rerun", which would ping-pong (R4-03).
+    evidence: S/runner.py:1-20, 203-215; proposal A2, A4, C1.
+  - question: Does moving controls out of X break readers that expect all features in var (viewer, exports)?
+    answer: >
+      From the beginner's side the risk is counts that disagree between screens (Prepare says "541 genes", the
+      viewer or the Xenium panel lists more) and "Colour by" not finding a probe the QC result names. Say on the
+      Prepare card "541 genes + 20 control probes (kept for quality checks)", and let Colour by reach
+      obsm["controls"] under a "Control probes" group so the QC map can show them. Export: the script must recreate
+      the move or the round-trip test (A9) fails.
+    evidence: proposal A1 features, A9 round-trip test; UX-12 (genes/features/markers on consecutive screens).
+  - question: Can A2's reads be computed for every tool from tools.effective, or do some SCIMAP Pro calls read slots implicitly?
+    answer: >
+      Some read implicitly: tl.cluster with method "spatial" reads uns[layer] (P/tl/cluster.py:1149, 1553-1557) and
+      graph-based clustering reads obsp without a named argument; so reads need the registry `reads` from B, not
+      only the form. Beginner consequence if missed: Clustering stays Done after PCA & neighbours is rerun - the
+      ARCHITECTURE-01 P0.
+    evidence: P/tl/cluster.py:1149, 1553-1557; proposal B "registry reads (e.g. tl.cluster reads obsp)".
+  - question: Is the per-step uns key compatible with SCIMAP Pro plotting functions that look up fixed uns keys?
+    answer: >
+      For distance and interaction, yes: pl.spatialDistance(label="spatialDistance"), pl.spatialProximityScore(label=...),
+      pl.spatialCooccurrence(label=None) take the key, Plexora's views already pass label=c.label, and the
+      _samples/_params companions are derived from label (P/sp/spatialDistance.py:138, 194-196). Beginner note: the
+      key (spatialDistance__c7f3) must never reach the page or the default Result name field (UX-20).
+    evidence: P/pl/spatialDistance.py:74-77, P/pl/spatialProximityScore.py:19-21, P/pl/spatialCooccurrence.py:37-40; S/views.py:329, 350; S/tools.py:694-697.
+
+verdict: >
+  Build with changes. The server foundations (A2 tokens, A3 stamps, A5 pinning) are the right fixes and a beginner
+  benefits most from C1's three state words and C3's announced Next block. But walked as a beginner the proposal
+  adds as many expert questions as it removes, and several of its new doors lead to silent wrong results. Changes
+  before building: (1) Keep both as a sibling step, radio only on a real clash, imports as versioned run 0
+  (R4-01, R4-02); (2) cross-notebook state against the notebook's own runs, a chain reservation, and "Make own copy"
+  as the action for a cross-notebook cause (R4-03); (3) A1 unit from the written file plus an absolute spacing
+  test, asked as one pre-filled "Here is what we read" card with pictures (R4-04, R4-05, R4-06); (4) Match markers
+  with Matched / Check this / Not a marker states, collisions, a matches slot, and gate-aware tiles (R4-07..09);
+  (5) fix BEGINNER-01/02/03 before the Automatic cell types route ships, with a guided end-to-end check per route
+  with the quality filter on (R4-10); (6) restore the D5 hand-drawn caveat (R4-12); (7) reading help beside the
+  plot, not over it (R4-13); (8) plain card text and a recommended default on the route cards (R4-11); plus the
+  uncovered beginner P1s (BEGINNER-05) and an ending card (BEGINNER-13).

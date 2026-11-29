@@ -1,0 +1,463 @@
+# qa-state: adversarial QA (state, sync and lifecycle) of the Analyze notebook
+# Instance: isolated Plexora on :8793 (own data clone). Repro scripts: audit/review/r1/qa-state/
+#   (stdlib HTTP helper qa.py, BASE http://127.0.0.1:8793; cdp drivers *.mjs; outputs *_out.txt)
+agent: qa-state
+persona: adversarial QA (state, sync and lifecycle)
+findings:
+  - id: QA-STATE-01
+    persona: adversarial-qa
+    area: notebook engine (notebooks._finish) / any step that reruns
+    severity: P0
+    title: A good rerun after a failed attempt never marks the steps that read its column outdated; they keep showing the old result as current
+    evidence: >
+      qa-state/s01b_fail_same_label.py (output s01b_out.txt, notebook nb_1e3eefe6200c on tonsil_LSP1):
+      Clustering (label mycl, res 1.0) -> Cell composition (reads mycl): 9 groups. Clustering rerun with method
+      "nonsense" -> failed. Clustering rerun with res 0.3 -> done, mycl now has 7 groups. View: composition state
+      'done', stale None; its result still shows 9 categories of mycl. Cause: notebooks.py:1213
+      `if label and previous.get("status") == "done" and not same:` -- after a failed attempt `previous` is the
+      failed run (notebooks.py:1226 stores {failed, previous: kept}), so the readers are never marked.
+    verified: observed
+    proposal: >
+      In _finish compare against the last good result, not the last attempt: `previous = cell["run"].get("previous")
+      if cell["run"].get("status") in ("failed","cancelled") else cell["run"]`. Better: mark readers outdated from the
+      column's content fingerprint (written by adapter.execute) instead of from run history, so any path that
+      rewrites a column (rerun, another notebook, make_current) is caught.
+    cost: S
+    conflicts_with: none
+  - id: QA-STATE-02
+    persona: adversarial-qa
+    area: Prepare data / working file shared across notebooks
+    severity: P0
+    title: Two notebooks on one project share one working .h5ad; Prepare in the second wipes the first's results and the first then reads columns it never made, all shown as done
+    evidence: >
+      Notebook A nb_8757f5703e28 (s01_fail_then_rerun.py) and notebook B nb_1e3eefe6200c (s01b) on tonsil_LSP1 both
+      have working path root/tables/scimap_analysis/tonsil_LSP1.h5ad (GET /api/notebooks/<id> -> view.working.path,
+      identical mtime). After B's Prepare + clustering, the file's obs holds only
+      [Area, CellID, DNA1, X_centroid, Y_centroid, _index, imageid, mycl]: A's leiden_r1 and leiden_r0p3 are gone,
+      yet A's view lists prepare/pca/cluster/composition all 'done' with no reason, and its result cards still show
+      leiden_r0p3 / leiden_r1. s02_shared_working_file.py: a new Find markers step in A ran 'done' on B's column
+      `mycl` (groupBy mycl, "Top markers of 7 groups in mycl"), a column A never created. Path chosen by
+      working.target (working.py:211-230): `<results folder>/<project>.h5ad`, the same folder default for every notebook.
+    verified: observed
+    proposal: >
+      Give each notebook its own working file by default (`<results>/<project>__<notebook-slug>.h5ad`), or keep the
+      shared file but record in it an owner/revision attribute and, on every view, compare it with the notebook's
+      own record (working.mtime + the columns each run made): a mismatch marks the notebook "Another notebook changed
+      this data" with Prepare again / Open a copy. Never default a column choice to a column the notebook did not make.
+    cost: M
+    conflicts_with: Disk use doubles per extra notebook on a project; the in-place mode (viewer reads the notebook's columns) relies on sharing.
+  - id: QA-STATE-03
+    persona: adversarial-qa
+    area: notebook engine (notebooks._reconcile) / app restart mid-run
+    severity: P0
+    title: A run killed while writing leaves its new column in the working file while the step shows the old version as done, with no word that anything was interrupted
+    evidence: >
+      qa-state/s03c_interrupt_step.py nb_6bed00b54077 cluster 2.5 '{"label":"clx"}' '{"resolution":2.0,"label":"clx"}'
+      (output s03d_out.txt; Xenium ovarian, 247,636 cells). v1 (res 1.0) done in 6.6 s; rerun at res 2.0, server
+      restarted 5.1 s in, stage "Writing the result". After restart: state 'done', shown version 1, params {label: clx},
+      error null -- no "interrupted" note (notebooks.py:495-512 only sets one when cell.run was running, but a rerun never
+      puts cell.run in a running state; it only sets job_id). History: [(1,'done',True),(2,'running',False)] -- v2 stays
+      "running" for ever. The working file: obs['clx'] has 38 groups and uns['clx_params'].resolution == 2.0, i.e. the
+      interrupted v2's result, under a card that shows v1.
+    verified: observed
+    proposal: >
+      In _reconcile, for every cell whose job vanished: mark the orphan version record failed ("Plexora closed while this
+      ran"), and if the run had reached a write (record the stage, or compare the file's `<label>_params`/a content hash
+      with the shown run), restore the shown version from its kept copy (versions.restore, the copy _keep_current made
+      before writing) or mark the step and its readers outdated with "This step was interrupted; run it again". Show a
+      one-line banner on reopen: "Plexora closed while Clustering ran. The earlier result is kept."
+    cost: M
+    conflicts_with: none
+  - id: QA-STATE-04
+    persona: adversarial-qa
+    area: version reuse (notebooks._reuse)
+    severity: P0
+    title: Rerunning with the shown version's settings "reuses" it without checking the file, so a result labelled resolution 1.0 is the resolution 2.0 clustering
+    evidence: >
+      qa-state/s04_rerun_after_interrupt.py right after S03d: settings set back to res 1.0 -> run: done in 0.1 s, version 3,
+      cache {kind: reused, from: 1}; card now shows 38 groups; working file clx_params.resolution == 2.0. Cause:
+      notebooks.py:1983 `if match is not None and not cell.get("stale") ...: source = match  # the working file already holds it`
+      -- an assumption, never verified. The same branch fires after another notebook rewrote the shared file (QA-STATE-02).
+    verified: observed
+    proposal: >
+      Verify before trusting: store a cheap fingerprint of the written column(s) in the run record (hash of codes +
+      categories, or the `<label>_params` dict) and compare it in _reuse; on mismatch restore from the kept copy or
+      compute. Never label a run "reused" unless the fingerprint matched.
+    cost: S
+    conflicts_with: Adds a read of the column per reuse (milliseconds for obs columns, more for obsm on huge data).
+  - id: QA-STATE-05
+    persona: adversarial-qa
+    area: app lifecycle (plexora._lifetime / runner daemon thread) + errors.translate "busy"
+    severity: P1
+    title: Stopping Plexora while a step writes leaves a deadlocked process holding the HDF5 lock; every later run on that data fails "The data is busy... Try again when it finishes" for ever
+    evidence: >
+      During S03d (s03c_interrupt_step.py, kill = instance.sh restart = SIGTERM, stage "Writing the result") the old
+      server pid 70046 stopped listening but never exited: 25 min later still alive, holding
+      Xenium_..._FFPE_outs.h5ad open (lsof fd 22r). `sample 70046` (qa-state/s70046_stuck_process_sample.txt): main thread
+      in _Py_Finalize -> gc -> subtype_dealloc -> PyThread_acquire_lock_timed (a finaliser waiting on a lock held by a
+      daemon thread that 3.13 hangs at shutdown, PyThread_hang_thread). Consequence on the new server (p05_switch_during_run.mjs,
+      p05_out.txt): Clustering v4 and v5 on that notebook failed in 0 s with code busy, "The data is busy / Another step is
+      writing the data. Try again when it finishes." -- no step was running anywhere; h5py.File(path,'r+') from a
+      fresh process: "unable to lock file, errno 35". The only way out was kill -9 of a process the user cannot see.
+    verified: observed
+    proposal: >
+      (1) On SIGTERM/quit: set a stop flag the runner checks (job.cancel_requested for the current job), wait a bounded
+      time for it, then os._exit() after atexit work instead of letting interpreter finalisation run with hung daemon
+      threads holding h5py's lock. (2) Make "busy" honest: when runner.active() is empty and the open fails with a lock
+      error, say "Another program has this file open (perhaps an earlier Plexora that did not close). Close it or restart
+      the computer." and name the file, instead of "Try again when it finishes".
+    cost: M
+    conflicts_with: A hard exit can cut a write short (already the case with kill -9); pair it with the reconcile fix in QA-STATE-03.
+  - id: QA-STATE-06
+    persona: adversarial-qa
+    area: notebook page sync (scimapWorkspace.watchRecords / API.patch)
+    severity: P1
+    title: A second tab never sees edits made in the first; its Run button then runs settings its form does not show
+    evidence: >
+      qa-state/p04_two_tabs_track.mjs nb_2976b2cf0889 <cluster cell> (p04_out.txt). Tab A (its own page code
+      window.__scimap.setParams + op add_cell) set Clustering resolution 0.2 and added a Marker expression step.
+      Tab B polled for 20 s: cells unchanged (no expression step), card still "Leiden · Resolution 1". Tab B then ran
+      Clustering as its Run button does (__scimap.run): the run used 0.2 -- card after run "v2 Leiden · Resolution 0.2 ...
+      6 clusters". Cause: the page only re-reads the notebook when /api/stamp's records/gates/regions stamps move
+      (scimapWorkspace.js:1590-1640); the notebook revision is not in the stamp, and PATCH is sent without `revision`
+      (scimapApi.js:76, scimapWorkspace.js:1413) so the server's ConflictError guard (store.py:229-262) never fires.
+    verified: observed
+    proposal: >
+      Put the notebook revision in /api/stamp; when it moves and the change is not this tab's own, re-apply the view
+      (keep an open form's unsaved fields and show "Changed in another window" on the step). Send `revision` with every
+      PATCH and on 409 reload and re-apply the user's op. Show the settings actually used before a Run when they differ
+      from the form.
+    cost: M
+    conflicts_with: none
+  - id: QA-STATE-07
+    persona: adversarial-qa
+    area: sample metadata (notebooks.save_samples vs Plexora dataset record)
+    severity: P1
+    title: Sample metadata edited outside the notebook shows in the notebook's sample table but never reaches the data; analyses keep the old groups and nothing is marked outdated
+    evidence: >
+      qa-state/s06_sample_meta_outside.py (s06_out.txt, dataset "Tonsil cohort", nb_b80b744ad9e0). After Prepare, POST
+      /datasets/64fc10a082ac {meta.samples: LSP3 condition hyperplasia -> reactive} (what the home page writes).
+      GET /api/notebooks/<id>/samples now returns LSP3 = reactive, but the working file's obs.condition for
+      tonsil_LSP3 is still 'hyperplasia', all steps stay 'done', and a Compare groups rerun reads the old values:
+      its refusal says {'reactive': 2, 'hyperplasia': 1} while the sample table the user sees says 3 reactive. Only the
+      notebook's own save (notebooks.py:2334-2360) writes the file and marks steps.
+    verified: observed
+    proposal: >
+      Treat the dataset's samples as an input like gates: keep a digest of the samples the working file holds; in /api/stamp
+      compare it with the record and, on a difference, show "Sample information changed in Plexora" with Apply (writes the
+      columns as save_samples does and marks the steps that read them) or Keep. Never show a sample table that differs from
+      what the analysis uses without saying so.
+    cost: M
+    conflicts_with: none
+  - id: QA-STATE-08
+    persona: adversarial-qa
+    area: export (export._call_lines)
+    severity: P1
+    title: The exported script calls each step's main function with the arguments of its last preparatory call; it crashes (or silently runs other settings)
+    evidence: >
+      qa-state/s09_export_import.py nb_2976b2cf0889 -> s09_export/export_workflow.py. PCA & neighbours was run as
+      pp.neighbors(nNeighbors=15, randomState=0, recompute=True) (run.effective.kwargs), but the export writes
+      `sm.pp.neighbors(adata, layer='scaled', nComps=12, useHighlyVariable=False, randomState=0, recompute=True)` -- pp.pca's
+      kwargs. Running it outside Plexora: TypeError: neighbors() got an unexpected keyword argument 'nComps'. Cause:
+      export.py:92-106 reuses the name `kwargs` inside `for step in effective.get("before")`, so the main call takes the
+      last before-step's kwargs. Affects every tool with `before` calls (PCA, Check quality, Cell types from gates, Normalize...);
+      where the kwargs happen to be accepted it runs silently with the wrong settings. With that one line hand-corrected
+      (export_workflow_fixed.py) the script reproduced the notebook's composition exactly (5503, 8326, 3291, 8522, 3870,
+      1928, 7273, 1287; subset 5503/8326).
+    verified: observed
+    proposal: >
+      Rename the loop variable (step_kwargs) and add a round-trip test: export every tool's script and run it on the demo
+      table, comparing obs columns with the working file. Mark in the script any step whose shown result is outdated.
+    cost: S
+    conflicts_with: none
+  - id: QA-STATE-09
+    persona: adversarial-qa
+    area: export/import .scimap (export.import_native)
+    severity: P1
+    title: A .scimap exported "with results" opens with no results, and an imported subset step keeps reading the ORIGINAL notebook's subset file
+    evidence: >
+      qa-state/s10_import.py results (s10_out.txt, s10b_out.txt): export_results.scimap (131 kB, holds
+      results/summaries.json + columns.csv) imported as nb_4c72edc70715: every done step 'outdated' "Imported: run again",
+      and every result card answers 400 "The working file is missing." -- import_native reads only manifest.json and
+      notebook.json (export.py:396-433). After Run all, the data list holds both d_c_d4811059 -> .../notebooks/s05-two-tabs/data/two_clusters-c_d4811059.h5ad
+      (the source notebook's file) and the new d_c_0adc055d; the imported "composition on the subset" step still points
+      at d_c_d4811059 and reports done from the other notebook's file (cell ids are renewed on import, data ids are not).
+    verified: observed
+    proposal: >
+      On import: load results/summaries.json into the store and show those cards as "from the exported notebook (not
+      recomputed here)"; remap `d_<old cell id>` data ids and every cell's data_id to the new cell ids, and drop data
+      entries whose path is outside the new notebook. Or stop offering "with results" until it does something.
+    cost: S
+    conflicts_with: none
+  - id: QA-STATE-10
+    persona: adversarial-qa
+    area: notebook engine (notebooks._finish) / Cell composition, Marker expression
+    severity: P1
+    title: Summary steps record the column they read as their own output, so rerunning one marks every other reader outdated; two composition steps can never both be up to date
+    evidence: >
+      qa-state/s11_summary_steps_pingpong.py nb_2976b2cf0889 (s11_out.txt): two Cell composition steps (main data and a
+      subset), both effective.label 'tabcl'. Rerunning the first marks Subset and the second composition "Cell composition
+      was rerun at 00:58."; rerunning the second marks the first -- for two rounds, never all done. Run all on the
+      imported notebook (s10b_out.txt) ends with UMAP, Marker expression, Cell composition and Subset 'outdated' for the
+      same reason, although composition writes nothing. Cause: notebooks.py:1214-1222 marks readers of `{label} |
+      _columns_made(run)` for any rerun whose result_of changed; summary tools carry the source column as label.
+    verified: observed
+    proposal: >
+      Only mark readers of columns the run actually wrote (`_columns_made(run)` from the adapter's written list); skip
+      tools with no `key` (summary-only). False outdated flags teach users to press "Keep as is" on real ones.
+    cost: S
+    conflicts_with: none
+  - id: QA-STATE-11
+    persona: adversarial-qa
+    area: notebook page (scimapWorkspace.flush) / connection loss
+    severity: P1
+    title: A settings change made while Plexora is unreachable is dropped for good; after reconnecting the form shows it, the server never got it, and Run uses the old value
+    evidence: >
+      qa-state/p06_backend_loss.mjs nb_2976b2cf0889 <cluster> (p06_out.txt; shots/qa-state/12-*.png). Server stopped:
+      header "Disconnected" within 8 s (good). Resolution set to 0.77 while down: header "Not saved". Server restarted:
+      header back to "Live" but still "Not saved"; GET notebook -> resolution 0.5; the page's own copy says 0.77. Cause:
+      scimapWorkspace.js:1469-1484 flush() clears `pending` before the PATCH and never re-queues it on failure, so the
+      next flush (Run calls it) sends nothing. Run would use 0.5 under a form showing 0.77 (inferred from run(): flush() then API.run).
+    verified: observed
+    proposal: >
+      Keep failed ops in `pending` and retry on reconnect (the "Live" transition already exists); while anything is unsaved,
+      disable Run with "Not saved yet -- reconnecting". On reload with unsaved ops, offer to re-apply them.
+    cost: S
+    conflicts_with: none
+  - id: QA-STATE-12
+    persona: adversarial-qa
+    area: View in tissue round trip (scimapWorkspace.leaveReturn/restoreReturn)
+    severity: P2
+    title: Back from the viewer restores only the scroll offset; open panels close (so the same offset lands elsewhere) and the viewer's Cell Explorer guide pops up over the notebook
+    evidence: >
+      qa-state/p07_view_in_tissue.mjs nb_2976b2cf0889 (p07_out.txt). Before: Clustering's history panel open, scrollTop 1006
+      (shots/qa-state/13-before.png). View in tissue -> viewer /tonsil_LSP2 with card "Clustering (tabcl) / Back to analysis"
+      in 9.4 s. Back: scrollTop 1006 restored but the history panel is closed, so the view shows the result body instead
+      of the history, and a "Plexora Guide - Colour cells by a column" modal (a viewer tip) covers the notebook; the
+      notebook's top bar gains the viewer's "Tools" menu (shots/qa-state/13-after-back.png). Only `scroll` is saved
+      (scimapWorkspace.js:1675-1691).
+    verified: observed
+    proposal: >
+      Save the anchor step id and its offset (not a raw scrollTop) plus the open panels (history, settings, table sort,
+      colour-by) in the return note and restore them; do not carry viewer tips or menus back into the notebook page.
+    cost: S
+    conflicts_with: none
+  - id: QA-STATE-13
+    persona: adversarial-qa
+    area: viewer overlay (overlay.json, global)
+    severity: P2
+    title: One global overlay for every notebook -- another notebook's View in tissue silently replaces what this tab's viewer shows, and its Back to analysis then leads to the other notebook
+    evidence: >
+      qa-state/p08_overlay_two_notebooks.mjs + p09_overlay_reload.mjs (p08_out.txt, p09_out.txt). Tab A (S05, tonsil_LSP2)
+      View in tissue -> overlay notebook_id nb_2976b2cf0889 "Clustering (tabcl)", 8 categories. Notebook B (dataset S06,
+      includes tonsil_LSP2) POST .../view -> GET /api/overlay now nb_b80b744ad9e0 "Clustering (dscl)". A's viewer, on its
+      next load: "Clustering (dscl)", 9 categories; A presses Back to analysis -> /plugins/scimap/notebook/nb_b80b744ad9e0
+      ("S06 sample meta outside"), not the notebook it came from (shots/qa-state/14-A-viewer-after-B.png shows the live tab
+      still labelled tabcl before reload).
+    verified: observed
+    proposal: >
+      Key the overlay per viewer tab (pass an overlay id in the viewer URL, store overlays per notebook) and let Back use
+      the tab's own return note before the global record; when the global overlay is replaced while a viewer shows it,
+      say "Now showing <title> from <notebook>".
+    cost: M
+    conflicts_with: Agents and the MCP read one "current overlay"; keep a "latest" alias for them.
+  - id: QA-STATE-14
+    persona: adversarial-qa
+    area: notebook page (deep link / guide resume)
+    severity: P2
+    title: Observed once -- a fresh tab opened on a notebook link ended up showing a different notebook (lsp11385 "Analysis") with a guide tour running
+    evidence: >
+      qa-state/p02_two_tabs.mjs (p02_out.txt): tab B opened /plugins/scimap/notebook/nb_2976b2cf0889 ("S05 two tabs",
+      tonsil_LSP2); 12 s later its screenshot shows project lsp11385, notebook "Analysis", Spatial distance step, with
+      "Guide - How this guide works 1/2" at the bottom (shots/qa-state-b/05-tabB-stale.png). Not reproduced in two later
+      runs (p03_deeplink.mjs stayed on the link for 14 s; p04). Likely cause (inferred): a guide session kept in core
+      (PlexoraGuide.resume with provider/ref) resumed in the new tab and routed to its own notebook.
+    verified: observed
+    proposal: >
+      A notebook URL wins: a guide resumed on page load may only act on the notebook in the URL; a guide for another
+      notebook offers "Continue the guide in <title>" instead of navigating.
+    cost: S
+    conflicts_with: none
+  - id: QA-STATE-15
+    persona: adversarial-qa
+    area: notebook engine (staleness, transitive)
+    severity: P2
+    title: Outdated marks do not propagate -- when Cell types goes outdated (gates moved), Cell composition built on it still says Completed until Cell types is rerun
+    evidence: >
+      qa-state/s07_gates_outside.py (s07_out.txt): gates changed via POST /plugins/gating/save_gating_list -> celltypes
+      'outdated' ("The gates changed in Gating since this ran.") but composition (reads ctypes) 'done', showing B cell 57.5% /
+      T cell 42.5% from the old gates. Only after rerunning Cell types does composition go outdated. Same for Regions ->
+      Cell types by region (s08_out.txt), where the step is followed automatically so the gap is short.
+    verified: observed
+    proposal: >
+      In view(), derive a step's state from its inputs: if any step that produced a column it reads is outdated, show it as
+      "Depends on an outdated step (Cell types)" in a lighter tone, without forcing a rerun.
+    cost: S
+    conflicts_with: More amber on the page; keep it lighter than a direct outdated mark.
+  - id: QA-STATE-16
+    persona: adversarial-qa
+    area: Regions from the viewer (auto follow)
+    severity: P3
+    title: Following the viewer rewrites the current Regions version in place, so history can no longer show the regions an earlier downstream result used
+    evidence: >
+      s08_out.txt: ROI r1 reshaped outside -> Regions followed automatically (run.auto True) and stayed "v1"; Cell types by
+      region marked outdated (good). notebooks.py:788-821 (`auto`: "replaces the current version instead of adding one").
+      The v1 record now describes the new geometry; the enrichment v1 made on the old geometry has no matching regions version.
+    verified: observed
+    proposal: Record each followed change as a new minor version (v1.1) with the ROI fingerprint, so compare/history can show what changed.
+    cost: S
+    conflicts_with: More versions in the list; fold auto versions under their parent.
+  - id: QA-STATE-17
+    persona: adversarial-qa
+    area: error messages (errors.translate) for a forced failure
+    severity: P3
+    title: A bad method value fails with a Python internal message
+    evidence: >
+      s01b_out.txt: Clustering with method "nonsense" (set via PATCH; the form would not offer it) -> failed, title "Something
+      went wrong", message "local variable 'part' referenced before assignment (reference 12ade598)". The card adds "Nothing
+      was written. The previous result of this step is still shown below." (scimapCells.js:1124) -- true here, but that line is
+      printed for every failure, including ones after a write (QA-STATE-03).
+    verified: observed
+    proposal: Validate enum params in tools.effective (refuse with the allowed values); print "Nothing was written" only when the run never reached a write stage.
+    cost: S
+    conflicts_with: none
+scenario_matrix:
+  - scenario: 'Failed computation between two good runs (rerun after the failure)'
+    steps: 'Clustering (label mycl) -> Cell composition; Clustering rerun with method "nonsense" (fails); rerun res 0.3 (done)'
+    outcome: 'silent_wrong_result'
+    what_the_user_sees: 'Clustering "7 clusters", composition below it "Completed - 9 groups" from the old clustering, no outdated mark'
+    expected: 'composition marked outdated "Clustering was rerun"'
+    repro_script: 'qa-state/s01b_fail_same_label.py (QA-STATE-01)'
+  - scenario: 'Failed computation itself (what remains)'
+    steps: 'Clustering with an invalid method via PATCH; with markers ["NOT_A_MARKER"]'
+    outcome: 'detected_poor_message'
+    what_the_user_sees: '"Something went wrong / local variable ''part'' referenced before assignment", previous result kept below (correct). Unknown markers are dropped silently and the run "reuses" v1 in 0.0 s as a new version.'
+    expected: 'refusal naming the allowed methods / the unknown marker'
+    repro_script: 'qa-state/s01_fail_then_rerun.py, s01b_fail_same_label.py (QA-STATE-17)'
+  - scenario: 'Interrupted computation (server restarted while a step writes)'
+    steps: 'Xenium 247k cells, Clustering v1 res 1.0 done; rerun res 2.0; instance.sh restart 5 s in (stage "Writing the result")'
+    outcome: 'silent_wrong_result'
+    what_the_user_sees: 'step "Completed v1 res 1" with no interrupted note; history shows v2 "running" for ever; file holds the res-2.0 column; a rerun at res 1.0 "reuses v1" and shows 38 groups'
+    expected: '"Plexora closed while this ran"; file restored to the shown version or step outdated'
+    repro_script: 'qa-state/s03c_interrupt_step.py, s04_rerun_after_interrupt.py (QA-STATE-03, -04)'
+  - scenario: 'Interrupted computation, side effect on the next session'
+    steps: 'same; then any writing step on that data'
+    outcome: 'crash'
+    what_the_user_sees: 'every run fails at once "The data is busy - Another step is writing the data. Try again when it finishes." (nothing is running; the old process is deadlocked in finalisation holding the HDF5 lock)'
+    expected: 'the old process exits; or a message that names the file and the other program'
+    repro_script: 'qa-state/s03c_interrupt_step.py then p05_switch_during_run.mjs (p05_out.txt) (QA-STATE-05)'
+  - scenario: 'Restart while idle / while Prepare is already cached'
+    steps: 'instance.sh restart with no job running (s03 first attempt, s03b)'
+    outcome: 'prevented'
+    what_the_user_sees: 'all steps as they were, results load'
+    expected: 'same'
+    repro_script: 'qa-state/s03b_interrupt_prepare.py'
+  - scenario: 'Multiple analyses queued/running (two notebooks, one runner)'
+    steps: 'Notebook X (Xenium) Clustering running; tab switches to notebook Y and runs Clustering'
+    outcome: 'detected_recoverable'
+    what_the_user_sees: 'both finish in order; a step queued behind another notebook''s job says only "Waiting for one step" (the running job is not in this notebook''s list, scimapCells.js:1136-1144) -- inferred, the X run finished before Y queued on this fast machine'
+    expected: '"Waiting for Clustering in <other notebook>"'
+    repro_script: 'qa-state/p05_switch_during_run.mjs (p05b_out.txt)'
+  - scenario: 'Two tabs editing the same notebook'
+    steps: 'Tab A sets resolution 0.2 and adds a step; tab B (open) polls 20 s, then presses Run'
+    outcome: 'detected_poor_message'
+    what_the_user_sees: 'tab B never shows A''s changes; its Run runs res 0.2 under a form showing 1; the chips change only after the run'
+    expected: 'tab B refreshes (or warns "changed in another window") before running'
+    repro_script: 'qa-state/p04_two_tabs_track.mjs (QA-STATE-06)'
+  - scenario: 'Two notebooks on the same project'
+    steps: 'Notebook A: Prepare, clustering. Notebook B on the same project: Prepare, clustering mycl. Back in A: Find markers.'
+    outcome: 'silent_wrong_result'
+    what_the_user_sees: 'A''s steps all "Completed"; A''s columns are gone from the shared file; A''s Find markers runs on B''s mycl'
+    expected: 'per-notebook working file, or "another notebook changed this data"'
+    repro_script: 'qa-state/s01_fail_then_rerun.py + s01b_fail_same_label.py + s02_shared_working_file.py (QA-STATE-02)'
+  - scenario: 'Closing and reopening a notebook during a run'
+    steps: 'Run Clustering on Xenium from the page, navigate away, close Chrome at 8.4 s, reopen at 14.6 s'
+    outcome: 'prevented'
+    what_the_user_sees: 'the step completed (v6, 60 clusters); runs live on the server and the page picks them up'
+    expected: 'same'
+    repro_script: 'qa-state/p05_switch_during_run.mjs (p05b_out.txt)'
+  - scenario: 'Switching project/dataset during a run'
+    steps: 'same script: tab moves from the Xenium notebook to the tonsil_LSP2 notebook mid-run and runs a step there'
+    outcome: 'detected_recoverable'
+    what_the_user_sees: 'both notebooks end with their own results; nothing crossed over (different working files)'
+    expected: 'same'
+    repro_script: 'qa-state/p05_switch_during_run.mjs'
+  - scenario: 'Gates edited outside the notebook after downstream steps exist'
+    steps: 'Cell types from gates -> Cell composition; POST /plugins/gating/save_gating_list moves CD20'
+    outcome: 'detected_recoverable'
+    what_the_user_sees: 'Cell types "Input changed - The gates changed in Gating since this ran"; composition stays Completed (old numbers) until Cell types is rerun, then goes outdated'
+    expected: 'right step marked (yes); dependants shown as depending on an outdated step'
+    repro_script: 'qa-state/s07_gates_outside.py (QA-STATE-15)'
+  - scenario: 'ROIs edited outside the notebook'
+    steps: 'Regions from the viewer -> Cell types by region; POST /plugins/roi/api/operations reshapes then deletes the ROI'
+    outcome: 'detected_recoverable'
+    what_the_user_sees: 'Regions shows "1 reshaped", follows by itself when idle; Cell types by region "The regions changed in the viewer"; only those steps marked'
+    expected: 'same; keep the old regions as a version'
+    repro_script: 'qa-state/s08_rois_outside.py (QA-STATE-16)'
+  - scenario: 'Sample metadata edited outside the notebook'
+    steps: 'Dataset notebook; POST /datasets/<id> changes LSP3 condition; rerun Compare groups'
+    outcome: 'silent_wrong_result'
+    what_the_user_sees: 'the notebook''s sample table shows the new value; the data and every analysis keep the old one; nothing outdated'
+    expected: '"Sample information changed in Plexora - Apply / Keep"'
+    repro_script: 'qa-state/s06_sample_meta_outside.py (QA-STATE-07)'
+  - scenario: 'Stale plots / cached results -- parameters back and forth'
+    steps: 'Clustering res 1.0 -> 0.5 -> 1.0 -> 0.5 in a clean notebook'
+    outcome: 'prevented'
+    what_the_user_sees: 'each return reuses the right kept version (card groups = file groups 9/8/9/8) and readers go outdated; but every reuse adds a new version (v5..v8 for two settings)'
+    expected: 'same, without duplicate versions'
+    repro_script: 'qa-state/s12_params_back_and_forth.py'
+  - scenario: 'Stale results -- summary steps'
+    steps: 'two Cell composition steps on one clustering; rerun each in turn'
+    outcome: 'detected_poor_message'
+    what_the_user_sees: 'each rerun marks the other (and Subset) outdated; never all Completed; Run all ends with 4 steps outdated'
+    expected: 'summary steps never mark other steps'
+    repro_script: 'qa-state/s11_summary_steps_pingpong.py (QA-STATE-10)'
+  - scenario: 'Exporting a notebook (py, ipynb, html, .scimap workflow/results)'
+    steps: 'GET /api/notebooks/<id>/export?format=... for each'
+    outcome: 'detected_recoverable'
+    what_the_user_sees: 'all five download (2-131 kB); the script/ipynb carry wrong arguments for steps with preparatory calls (next row)'
+    expected: 'same, correct calls'
+    repro_script: 'qa-state/s09_export_import.py'
+  - scenario: 'Rerunning the exported script and comparing numbers'
+    steps: 'run s09_export/export_workflow.py with the source CSV in data/'
+    outcome: 'crash'
+    what_the_user_sees: 'TypeError neighbors() got an unexpected keyword argument ''nComps'' at PCA & neighbours; with that line corrected the composition counts match the notebook exactly'
+    expected: 'runs and matches'
+    repro_script: 'qa-state/s09_export/export_workflow.py, export_workflow_fixed.py (QA-STATE-08)'
+  - scenario: 'Re-importing a .scimap'
+    steps: 'POST /api/import with export_results.scimap; view; Run all'
+    outcome: 'detected_poor_message'
+    what_the_user_sees: 'every result card "The working file is missing." although the file carried results; after Run all the subset step''s composition reads the source notebook''s subset file; 4 steps outdated by QA-STATE-10'
+    expected: 'results shown as imported; ids remapped'
+    repro_script: 'qa-state/s10_import.py (QA-STATE-09)'
+  - scenario: 'Loss of backend connectivity'
+    steps: 'page open; SIGTERM the server; edit a setting; restart'
+    outcome: 'detected_poor_message'
+    what_the_user_sees: '"Disconnected" then "Not saved"; after restart "Live" but the edit is lost (server 0.5, form 0.77) and never retried'
+    expected: 'retry on reconnect; Run blocked while unsaved'
+    repro_script: 'qa-state/p06_backend_loss.mjs (QA-STATE-11)'
+  - scenario: 'View in tissue round trip'
+    steps: 'scroll to Clustering, open its history, View in tissue, Back to analysis'
+    outcome: 'detected_recoverable'
+    what_the_user_sees: 'viewer opens on the right project with "Clustering (tabcl)"; back restores scrollTop but closes the history panel and shows a viewer guide modal over the notebook'
+    expected: 'same step, same panels, no viewer tips'
+    repro_script: 'qa-state/p07_view_in_tissue.mjs (QA-STATE-12)'
+  - scenario: 'Two notebooks on the same project showing overlays'
+    steps: 'Notebook A View in tissue; notebook B (dataset incl. the project) View in tissue; A''s viewer reloads, Back to analysis'
+    outcome: 'detected_poor_message'
+    what_the_user_sees: 'A''s viewer now shows B''s clustering (labelled with B''s title); Back to analysis opens notebook B'
+    expected: 'each tab keeps its own overlay and way back'
+    repro_script: 'qa-state/p08_overlay_two_notebooks.mjs, p09_overlay_reload.mjs (QA-STATE-13)'
+state_sync_notes:
+  - "Notebook document (SQLite per notebook) vs working .h5ad: the document records runs/versions; the file holds the columns. Nothing ties them: no column fingerprint, so a rerun after a failure (QA-STATE-01), an interrupted write (QA-STATE-03), another notebook's Prepare/run on the shared file (QA-STATE-02) or a reuse (QA-STATE-04) leaves cards that do not describe the file."
+  - "Working file shared by every notebook of a project (working.target -> <results>/<project>.h5ad); in_place mode makes it the project's own AnnData, so the viewer and any other notebook write the same columns."
+  - "Version folders (kept copies) vs the working file: _keep_current saves the shown version before a write, but nothing restores it after an interrupted write; history keeps orphan 'running' records."
+  - "Run summaries cache (store results) vs the file: summaries are cached per run_id; a cached card can show the old result after the file changed (S03d 'result now' = v1 summary), and is recomputed from the file later (S04 shows 38 groups under a v1 label)."
+  - "Page state vs server document: a tab only re-reads on records/gates/regions stamp changes, not the notebook revision (QA-STATE-06); failed PATCHes are dropped (QA-STATE-11); PATCH never sends revision, so the server's conflict guard is unused."
+  - "Plexora gate store vs notebook: gates.revision digest -> Cell types outdated within one 4 s poll (works); downstream readers not marked until rerun (QA-STATE-15)."
+  - "Plexora ROI store vs notebook: regions digest + regions_pending -> Regions follows when idle (works, driven by the page's /api/stamp poll, so only while a notebook page is open); followed runs overwrite the version (QA-STATE-16)."
+  - "Plexora dataset sample metadata vs notebook samples vs AnnData obs: the notebook's sample table reads the record live; the file holds the copy written at Prepare/save_samples; outside edits never reach the file or mark steps (QA-STATE-07)."
+  - "overlay.json (one global record) vs each notebook and each viewer tab: last View in tissue wins for every viewer and for Back to analysis (QA-STATE-13); the overlay names a column by name and the viewer reads it live from the (shared) file, so a column rewritten by another notebook is drawn under the first notebook's title."
+  - "Runner jobs (in memory) vs the document's job_id: a restart loses jobs; _reconcile clears job_id but only marks 'interrupted' when cell.run itself was running, which a rerun never sets (QA-STATE-03). An old process that did not exit can keep writing/locking the file (QA-STATE-05)."
+  - "Exports vs the notebook: script/ipynb come from the shown runs' effective kwargs (wrong for steps with before-calls, QA-STATE-08) and include outdated steps without saying so; .scimap import drops the bundled results and keeps old data ids (QA-STATE-09)."
+  - "Guide session (core) vs the notebook in the URL: a resumed guide may route a fresh tab to its own notebook (QA-STATE-14, observed once)."

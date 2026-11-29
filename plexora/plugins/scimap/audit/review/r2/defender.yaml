@@ -1,0 +1,537 @@
+# Round 2 -- defender of the existing design.
+# Read: r2/digest.md (whole), r1/owner.yaml, principles.yaml, and the code lines cited below.
+# Paths: S = plugins/scimap/server, J = plugins/scimap/static, P = scimappro/scimappro.
+# Conceded without dispute (plainly right, kept at their severity): ARCHITECTURE-01/02/03/04/05, QA-STATE-01/04,
+# QA-DATA-11, PRINCIPLES-01/02/07, COMPUTATIONAL-01/02/03/06/07/08/10/15, BIOLOGIST-01/03/04/05/07,
+# INTERPRETATION-01..04/09/19, OWNER-01..06, POWER-USER-01/02/03 (see rebuttal note on COMPUTATIONAL-13).
+
+rebuttals:
+  - id: COMPUTATIONAL-05
+    verdict: wrong_severity
+    argument: >-
+      The analysis is not wrong; the labels are. The reviewer's own evidence says the recipe's reach is 19.3 um
+      (2 x diameter from median area 73 um^2) and that 19.3 is what is passed; only the field unit ("px") and the
+      client's px->um conversion (x0.2125) are wrong on screen. "Converts them again" happens only in the display
+      string, never in a computation. BEGINNER-08's own number (about 13 neighbours per cell) is exactly what a
+      19.3 um radius gives for 10 um cells, which confirms the run used micrometres. The defect is real and
+      misleading (a user who retypes a radius from the wrong um label would then compute wrong), so P1, not P0.
+      Root cause is a stale assumption in S/facts.py ("Xenium's micrometres are converted at import") that holds
+      for the Plexora table importer but not for the io.readXenium path, which records record["coordinates"]="um"
+      (S/working.py:482-484).
+    evidence: >-
+      computational.yaml:108-110 "the recipe's 19.3-um reach ... is displayed as '19.3 px . 4.1 um'";
+      S/facts.py:29-31; S/working.py:482-484; BEGINNER-08 "3,180,686 pairs ... (~13.4 neighbours per cell)".
+    proposed_severity: P1
+  - id: BIOLOGIST-02
+    verdict: duplicate_of:COMPUTATIONAL-05
+    argument: >-
+      Same defect. "The radius shown is 4.7x too small" is accurate for what is shown, not for what is computed;
+      the step computes with the 19.3 um reach. Severity follows COMPUTATIONAL-05 (P1).
+    evidence: "S/working.py:482-484; computational.yaml:108-110"
+    proposed_severity: P1
+  - id: BEGINNER-07
+    verdict: wrong
+    argument: >-
+      DNAAF1 is not dropped from the analysis. The server deliberately exempts counts data from the nuclear-stain
+      filter: _markers() returns every gene when _rna(work) ("genes such as DNAJB1 are not stains"), and the run
+      reports "541 of 541 markers", i.e. DNAAF1 was used. Only the settings form's summary is wrong: the client
+      re-implements the filter with its own regex and no RNA exemption, so it prints "DNAAF1 left out". The
+      reviewer's proposed fix ("apply the exclusion only to imaging channels") is what the server already does.
+      Real defect = a display mismatch between form and run (P3), folded into DEFENDER-R2-02.
+    evidence: >-
+      S/tools.py:1161-1172 (elif _rna(work): picked = every); J/scimapCells.js:489-494 (NUCLEAR regex applied to
+      ctx.work.markers with no modality check); digest BEGINNER-07 "after Run the summary says 541 of 541 markers".
+    proposed_severity: P3
+  - id: UX-09
+    verdict: duplicate_of:BIOLOGIST-01
+    argument: >-
+      The control-probe half duplicates BIOLOGIST-01 (agreed P0). The DNAAF1 half ("a real gene is dropped as DNA")
+      misreads the form text as the run; see BEGINNER-07: the run used all 541 features.
+    evidence: "S/tools.py:1168-1169; J/scimapCells.js:493-494"
+    proposed_severity: P0
+  - id: PRINCIPLES-25
+    verdict: wrong_fix
+    argument: >-
+      The split default is intentional and correct: NEW_STEP_PARAMS exists so that a new Check quality step flags
+      edge cells while every step made before keeps its old default, so a rerun of an existing notebook does not
+      silently change its result. The proposed "one default in one place (the tool definition)" would flip edge
+      to True for every older step on its next rerun -- exactly the silent change the product forbids. The real
+      bug is narrower: reset_params empties params and so drops the creation-time default. Fix: store the
+      creation-time defaults with the step (or have reset restore NEW_STEP_PARAMS for steps created with them) and
+      show "Edge cells flagged" on the card face.
+    evidence: >-
+      S/notebooks.py:79-81 "#: Settings a new step starts with that differ from the field's default. The default
+      stays what steps made before kept, so their reruns do not change."; S/tools.py:296 edge default False.
+    proposed_severity: P3
+  - id: PRINCIPLES-23
+    verdict: wrong
+    argument: >-
+      The scenario is a review-harness artefact, not a user path. A notebook made from the page gets the mode
+      chooser at once, and the chooser is not dismissable, so no steps can be added before a mode is chosen; an
+      agent's notebook is created Custom; legacy notebooks without a workflow record are read as Custom. A
+      9-step notebook with mode None arises only when steps are added through the HTTP API without answering the
+      chooser, which is what the harness scripts did. A cheap guard (ask only when only Prepare exists) is fine,
+      but this is P3, not P2.
+    evidence: >-
+      J/scimapWorkflow.js:97-126 (chooser, dismissable:false); S/capabilities.py:306 notebooks.create(...,
+      workflow_mode="custom"); S/workflow.py:55 legacy -> {"mode": CUSTOM}; S/workflow.py:63-64.
+    proposed_severity: P3
+  - id: QA-DATA-24
+    verdict: wrong_fix
+    argument: >-
+      In-place is a deliberate design, chosen only when the person put results beside their own writable .h5ad:
+      one copy of the data, and the viewer reads the very columns the notebook writes (the View in tissue loop
+      depends on it). Defaulting to a copy doubles disk for multi-GB AnnData (Xenium/CRC files) and breaks the
+      viewer's live columns. The legitimate part is disclosure: say on the Prepare card that results are written
+      into the file, and offer "Work on a copy" as a one-click alternative. Keep the default.
+    evidence: >-
+      S/working.py:216-227 ("The project's own AnnData is the working file when the results go beside it: one copy
+      of the data, and the viewer reads the same columns the notebook writes"; only when folder in beside and
+      os.access(src, W_OK)).
+    proposed_severity: P2
+  - id: ARCHITECTURE-11
+    verdict: wrong_fix
+    argument: >-
+      The single FIFO runner is a correctness choice, not an accident: numba's parallel pool is not re-entrant and
+      two analyses in one process corrupt each other. Draws already jump the queue (front=True), so they wait only
+      for the job that is running, not for the whole queue. A second worker for "read-only" draws would read the
+      working .h5ad while the runner may be flushing into it (in-memory steps flush sections at the end), which is
+      the HDF5 lock fragility QA-STATE-05 documents; several views also call numba-backed SCIMAP Pro code
+      (Across radii runs sp.spatialColocalization in figures.computed). Better fix: serve the last cached figure of
+      that view immediately with "redrawn when <step> finishes", and run uncached draws on the runner as today.
+    evidence: >-
+      S/runner.py:1-6 ("numba's thread pool is not re-entrant: two analyses in one process corrupt each other");
+      S/notebooks.py:1675-1677 (runner.submit(..., front=True)); S/figures.py:229-231 (computed view);
+      QA-STATE-05 (HDF5 lock held after interrupted write).
+    proposed_severity: P2
+  - id: QA-DATA-01
+    verdict: wrong_severity
+    argument: >-
+      Leiden partitions any kNN graph it is given; scanpy and Seurat do the same on iid noise, and real tissue is
+      never one iid Gaussian population. Calling this P0 equates a universal property of community detection with
+      a product defect. What is fair is that the page gives no quality signal and resolution 1 over-splits small
+      tables (13 clusters from 3 true populations in 1,500 cells). A cheap separation signal on the fit sample
+      (SCIMAP Pro tl.clusterQuality / silhouette) shown in the headline is the right fix -- not multi-seed reruns
+      after every clustering on a single FIFO runner (see COMPUTATIONAL-13).
+    evidence: >-
+      qa-data.yaml:14-20 (iid Normal(100,1), 1,500 cells; dup_ids.csv 3 populations -> 13 clusters); S/runner.py:1-6.
+    proposed_severity: P1
+  - id: COMPUTATIONAL-13
+    verdict: wrong_fix
+    argument: >-
+      The UMAP half is right and I concede it more strongly than the reviewer: the rationale in S/tools.py:12-14
+      ("none by default, so it runs fastest") is stale -- SCIMAP Pro's default layout="fast" is parallel and
+      reproducible under a seed, and umap-learn 0.6.0 (which enables it) is installed, so a default seed costs
+      nothing. The stability half is a wrong fix as default behaviour: 3-5 extra Leiden runs after every
+      Clustering/Neighborhoods on a 247k-cell table multiply runtime on the one serial runner and delay every
+      draw behind them. Offer stability as an on-demand "Check stability" action (or a single cheap silhouette in
+      the headline), not an automatic tail on every run.
+    evidence: >-
+      S/tools.py:12-14; P/tl/umap.py:210-212 ("The fast layout is parallel and reproducible under a seed"),
+      P/tl/umap.py:472; umap.__version__ 0.6.0 in the plexora env; S/runner.py:1-6.
+    proposed_severity: P2
+  - id: COMPUTATIONAL-14
+    verdict: overstated
+    argument: >-
+      Spatial distance is descriptive by design and its docstring says so. A large median distance to a rare kind is
+      a true geometric fact about the tissue, not an artefact; the risk is a reader turning it into "avoidance",
+      which is a wording problem (BEGINNER-09's caption and abundance note fix it). A label-permutation null over
+      247k cells x K^2 pairs is a substantial extra computation; offer it as an option, not as the default matrix.
+    evidence: >-
+      digest COMPUTATIONAL-14 ("P/sp/spatialDistance.py docstring 'There is no null model'"); BEGINNER-09 fix
+      (unit, plain reading, rare-type caveat).
+    proposed_severity: P3
+  - id: BIOLOGIST-14
+    verdict: overstated
+    argument: >-
+      Moran's I over all cells is supposed to recover tissue architecture; LUM/FN1/COL5A2 topping the list is the
+      method working, and it is a useful sanity check that the coordinates and genes line up. "Says nothing beyond
+      cell-type geography" is a feature request for within-type SVG, a fine enhancement, but not a P1 defect.
+      Adding the suggested reading line ("genes that mark a cell type are patterned because the type is") removes
+      the misreading risk at near-zero cost.
+    evidence: "digest BIOLOGIST-14 (tops are lineage markers); S/tools.py tool list (svg is all-cell by design)"
+    proposed_severity: P3
+  - id: BIOLOGIST-09
+    verdict: wrong_severity
+    argument: >-
+      A missing analysis is not a misleading one. Nothing on the page claims to report functional states; the
+      notebook says openly what it does not do (guides/modules/gaps.yaml) and points to the exported notebook for
+      the rest. Worth building (it reuses viewer gates and tl.gateSummary, and pairs with OWNER-REQ-05's
+      gate-positive dot plot), but P2.
+    evidence: "guides/modules/gaps.yaml:1-19; OWNER-REQ-05 mapping (share of gate-positive cells)"
+    proposed_severity: P2
+  - id: BIOLOGIST-10
+    verdict: wrong_severity
+    argument: >-
+      Same as BIOLOGIST-09: a gap, not a mis-statement. The share-vs-density misreading the reviewer describes is
+      real, but the cheap mitigation is a sentence under composition ("shares, not densities: a share falls when
+      another kind expands"); density itself needs a defensible tissue area (QC mask or hull), which is not a
+      quick add. P2.
+    evidence: "S/results.py:230-247 (composition reports counts and shares, titled as shares)"
+    proposed_severity: P2
+  - id: BIOLOGIST-11
+    verdict: wrong_severity
+    argument: >-
+      A feature gap (boundary/infiltration). It also depends on Regions from the viewer, which exists, and on
+      sp.boundaryAnalysis; nothing today states or implies an infiltration result. P2, and gaps.yaml should list it
+      (BIOLOGIST-22).
+    evidence: "guides/modules/gaps.yaml:13-19; S/tools.py:245-279 (regions tools exist)"
+    proposed_severity: P2
+  - id: BIOLOGIST-06
+    verdict: wrong_fix
+    argument: >-
+      The guide already avoids the claim: its title is "Who is next to whom", its summary says "neighbors more, or
+      less, often than chance", and the plot is titled "Neighbors against chance". The tool name "Cell-cell
+      interaction" is SCIMAP's tutorial vocabulary (gaps.yaml links the SCIMAP tutorial series) and what people
+      type in search -- and search already fails on synonyms (BEGINNER-14). Renaming outright would lose
+      findability. Fix: display "Who is next to whom" with "cell-cell interaction" kept as a search alias and
+      subtitle, and rewrite the one sentence that overreaches ("may work together" -> "share space; that can come
+      from signalling, a shared niche or the tissue's structure").
+    evidence: >-
+      guides/modules/interaction.yaml:1-10 (title "Who is next to whom"; why "Kinds that touch more than expected
+      may work together"); guides/modules/gaps.yaml:19.
+    proposed_severity: P2
+  - id: QA-DATA-07
+    verdict: overstated
+    argument: >-
+      The readers are not wrong: they show leiden_r1, which still exists in the file and is named on their chips.
+      Marking them "outdated" would itself be false -- their input did not change. Label names that carry the
+      resolution exist precisely so two resolutions can coexist and be compared (POWER-USER-06, POWER-USER-15);
+      the reviewer's alternative "stable per-step label" would destroy that. Fix: a non-blocking notice on readers
+      ("Clustering now makes leiden_r0p2; this step reads leiden_r1 [Switch]"), never an automatic switch
+      (PRINCIPLES-02).
+    evidence: >-
+      qa-data.yaml:124-134 (composition "still column leiden_r1 with 10 categories"; reviewer's own conflicts_with
+      note about side-by-side resolutions); S/tools.py:1151-1158 (_latest).
+    proposed_severity: P2
+  - id: BIOLOGIST-19
+    verdict: duplicate_of:PRINCIPLES-06
+    argument: >-
+      Per-marker standardisation is the intended, standard heatmap (each marker's own range is the comparison);
+      without it a bright marker hides all others. The defect is that the title and colour bar call it "Mean
+      expression", which PRINCIPLES-06/INTERPRETATION-08 cover. Greying low-range columns is a reasonable add-on,
+      not a separate defect.
+    evidence: "S/views.py:270-275; digest PRINCIPLES-06, INTERPRETATION-08"
+    proposed_severity: P3
+  - id: PRINCIPLES-26
+    verdict: wrong
+    argument: >-
+      One image for the whole notebook is a deliberate rule so that every tissue plot of a dataset notebook shows
+      the same tissue and steps can be read against each other; the user did ask for the change (they picked the
+      image). A "following notebook image" badge is a nice touch; per-panel images would reintroduce the mismatch
+      the rule removes.
+    evidence: >-
+      J/scimapViews.js:91-93 ("The notebook's one current image ... every tissue plot shows the same image, and
+      changing it in one changes it in all").
+    proposed_severity: P3
+  - id: PRINCIPLES-20
+    verdict: wrong_severity
+    argument: >-
+      The negative entries are drawn with their signed scores, so the plot does not hide their direction; on a
+      13-marker panel a top-5 list necessarily runs into negatives for clusters with 2-3 defining markers. Filtering
+      to positive scores and dropping "% of group" on intensity data are right (and the latter is OWNER-REQ-05's
+      rule), but nothing here inverts a conclusion. P2.
+    evidence: "digest PRINCIPLES-20 (CD20 274.59, CD45 102.93, PD1 -0.73 ... scores shown)"
+    proposed_severity: P2
+  - id: BIOLOGIST-13
+    verdict: wrong_fix
+    argument: >-
+      The neighborhoods were clustered on raw shares (k-means on composition profiles), so raw shares are the
+      faithful description of what each domain is; a log2-enrichment-only default hides absolute composition (a
+      domain of 90% tumour in an 85%-tumour image looks bland). Keep shares, add the log2 enrichment heatmap as
+      the companion view, and flag near-duplicate domains (correlation > 0.95) -- that flag is the valuable part.
+    evidence: "S/views.py:488-492; P/tl/cluster.py docstring scale 'auto' for mode='spatial' (composition profiles)"
+    proposed_severity: P2
+  - id: QA-DATA-04
+    verdict: wrong_severity
+    argument: >-
+      The Analyze notebook is a spatial notebook bound to image projects; a table with no positions is outside its
+      core scope, and the refusal names the missing column. Allowing Prepare without coordinates (and locking
+      spatial tools) is reasonable, but nothing is misleading today. P2.
+    evidence: "digest QA-DATA-04 (400 'no_coords has no column marked as the cell x, y')"
+    proposed_severity: P2
+  - id: BEGINNER-16
+    verdict: overstated
+    argument: >-
+      Reopening the last notebook is the right default for a returning user. The "expert notebook" the beginner
+      landed in was a pre-seeded demo fixture pointing at another session's scratch folder (POWER-USER-16), not a
+      notebook a real user would find on first open. A "Start your own analysis" offer is fine; P3.
+    evidence: "digest BEGINNER-16 ('Immune landscape' demo); POWER-USER-16 (demo notebooks from another session)"
+    proposed_severity: P3
+
+top_ten:
+  - rank: 1
+    id: ARCHITECTURE-02
+    why: Two notebooks on one project share and wipe one working file while both show Completed -- data integrity; dup QA-DATA-06/QA-STATE-02.
+  - rank: 2
+    id: BIOLOGIST-01
+    why: Xenium negative-control probes enter PCA, clustering and are the top markers of 17/21 clusters; every ST result built on them is contaminated.
+  - rank: 3
+    id: QA-DATA-11
+    why: A missing chosen column silently falls back to another (S/tools.py:928 by=samples[0]); Name groups pastes names onto a different clustering.
+  - rank: 4
+    id: ARCHITECTURE-03
+    why: Reuse trusts the document, not the file; a card labelled resolution 1.0 shows the 2.0 clustering (QA-STATE-04).
+  - rank: 5
+    id: COMPUTATIONAL-01
+    why: The default interaction matrix's colour size is neighbour abundance, only its sign is from the null; verified at P/sp/spatialCooccurrence.py:646-662.
+  - rank: 6
+    id: ARCHITECTURE-01
+    why: Layers/obsm/obsp are not in the lineage, so rebuilding PCA/neighbours or Normalize never outdates Clustering/UMAP (dup COMPUTATIONAL-04, ARCHITECTURE-05).
+  - rank: 7
+    id: COMPUTATIONAL-03
+    why: Chosen cluster markers are ignored once a graph exists (useGraph=True at S/tools.py:861-863) while the chip claims the subset.
+  - rank: 8
+    id: PRINCIPLES-01
+    why: A second Spatial distance step overwrites the first's uns result and the first then plots a mix (dup INTERPRETATION-23).
+  - rank: 9
+    id: PRINCIPLES-02
+    why: Inputs drift to the newest column on every view; a rerun analyses something else, including circular neighborhoods-on-neighborhoods (dup BIOLOGIST-18).
+  - rank: 10
+    id: BIOLOGIST-03
+    why: At 3 vs 3 the exact rank test cannot go below p = 0.1, yet the headline reports "0 of N differ" -- absence of evidence shown as sameness.
+
+conflicts:
+  - ids: [OWNER-02, OWNER-03, "earlier owner request (session 9e435f04): move straight to the next step with a modal"]
+    tension: The earlier request moves the user on automatically; the new owner items say stay on the result and open the next step only on click.
+    recommended_resolution: Stay on the result with an announced Next block; the intro opens inline from the click (OWNER-03). This keeps the explanation and the direct route.
+    needs_owner: true
+  - ids: [OWNER-04, OWNER-05, OWNER-REQ-04, "round-6 owner decision: plot bar = title + chips + Customize/fullscreen"]
+    tension: Controls that change what a plot shows must be on the plot (OWNER-04, REQ-04 colour overlay on the plot) versus the round-6 rule that keeps controls off the plot bar.
+    recommended_resolution: Prefer primary views that need no selector (small multiples for Top markers, all images tiled); where a selector is unavoidable (image, colour-by) put one compact control on the plot, as the UMAP component already does.
+    needs_owner: true
+  - ids: [OWNER-05, UX-07]
+    tension: OWNER-05 makes the right-sidebar cards the way to choose a step's plot; UX-07 wants that sidebar closed by default and stripped.
+    recommended_resolution: Closed by default only when nothing is selected; opening a step's Customize or "Other views" opens it with the view cards first. Drop its duplicate step list (UX-07) but keep the cards.
+    needs_owner: true
+  - ids: [ARCHITECTURE-02, QA-STATE-02, QA-DATA-24]
+    tension: A per-notebook working file fixes cross-notebook wiping; in-place mode deliberately has one copy that the viewer reads (S/working.py:216-227), and per-notebook copies of multi-GB AnnData cost disk and break the live viewer columns.
+    recommended_resolution: Per-notebook files for copy/convert/concatenate modes; for in-place, one notebook owns the file (owner recorded in the file) and a second notebook's Prepare must fork a copy or refuse with a named reason. Disclose in-place on the Prepare card.
+    needs_owner: true
+  - ids: [ARCHITECTURE-11, QA-STATE-05, "S/runner.py single FIFO"]
+    tension: Parallel read-only draws for responsiveness versus numba non-reentrancy and HDF5 lock fragility while the runner writes.
+    recommended_resolution: Keep one runner; serve the last cached figure at once with a "redrawn when X finishes" note; draws stay front-of-queue; no concurrent file reads during a write.
+    needs_owner: false
+  - ids: [QA-DATA-07, PRINCIPLES-02, POWER-USER-06, POWER-USER-15]
+    tension: QA-DATA-07 wants readers to follow a clustering's new label (or a stable per-step label); PRINCIPLES-02 forbids silent input switches and power users keep two resolutions side by side.
+    recommended_resolution: Freeze each step's resolved input; show a notice with a one-click Switch when its producer now makes a different column. Keep resolution-bearing labels.
+    needs_owner: false
+  - ids: [QA-STATE-15, QA-STATE-10, ARCHITECTURE-17]
+    tension: Transitive outdating (QA-STATE-15) multiplies today's false outdates (summary steps marking each other, any gate edit outdating every celltypes run).
+    recommended_resolution: First make write sets exact (QA-STATE-10, ARCHITECTURE-01 typed tokens, per-marker gate digests), then propagate transitively.
+    needs_owner: false
+  - ids: [COMPUTATIONAL-09, PRINCIPLES-24, "principle PR-6"]
+    tension: Defaulting the replicate to a nesting patient column is a guess about the unit of replication, which PR-6 says must never be guessed silently; PRINCIPLES-24 says never default the comparison column.
+    recommended_resolution: Detect nesting and propose it as an explicit decision ("Each patient has several images; count each patient once? [Yes]") shown on the step; never apply it silently.
+    needs_owner: false
+  - ids: [COMPUTATIONAL-08, BIOLOGIST-03, BEGINNER-14, QA-DATA-13]
+    tension: Statistical honesty argues against offering a test at 3 per group (minimum p 0.1); beginner reach argues for letting them compare and for a descriptive fallback.
+    recommended_resolution: Keep the step enabled at 3; compute the smallest achievable p before running; when it exceeds 0.05 the step runs as description (effect sizes, per-sample dots, CIs) and says why no test is shown.
+    needs_owner: false
+  - ids: [BIOLOGIST-06, BEGINNER-14, UX-14]
+    tension: Renaming "Cell-cell interaction" removes an overreaching word but breaks findability by the term users and SCIMAP tutorials use.
+    recommended_resolution: Display "Who is next to whom" with "cell-cell interaction" as search alias and subtitle; reword the guide's "may work together".
+    needs_owner: false
+  - ids: [COMPUTATIONAL-11, COMPUTATIONAL-12, POWER-USER-03, PRINCIPLES-25]
+    tension: Changing defaults (scale imaging before clustering, derived radius, UMAP seed 0) changes reruns of existing notebooks; PRINCIPLES-25 wants one default in one place.
+    recommended_resolution: Introduce new defaults through NEW_STEP_PARAMS (stored in the step's params at creation) so old steps rerun unchanged; reset restores the creation-time defaults.
+    needs_owner: false
+  - ids: [QA-DATA-01, COMPUTATIONAL-13, QA-DATA-09]
+    tension: Automatic stability checks after every clustering versus runtime on the one serial runner.
+    recommended_resolution: One cheap separation score on the fit sample in every headline; multi-seed stability on demand.
+    needs_owner: false
+  - ids: [COMPUTATIONAL-01, "SCIMAP classic interaction score"]
+    tension: logRatio as the default matrix value changes the long-standing SCIMAP figure experts know and have published.
+    recommended_resolution: logRatio (log2 observed/expected, symmetric scale) by default -- correctness first; the classic score stays as a named alternate view.
+    needs_owner: false
+  - ids: [BIOLOGIST-13, BEGINNER-19]
+    tension: Enrichment-only default versus raw shares that show what each domain actually holds and what k-means clustered.
+    recommended_resolution: Shares plus an enrichment companion view; auto-describe each domain by its top kinds and flag near-duplicates.
+    needs_owner: false
+  - ids: [UX-20, POWER-USER-15, PRINCIPLES-01]
+    tension: Hiding "Result name" from the main form versus experts controlling names, and names that must be unique across uns keys.
+    recommended_resolution: Auto-generated unique, setting-bearing name shown read-only on the card; editable in More settings.
+    needs_owner: false
+  - ids: [OWNER-REQ-05, INTERPRETATION-07, BIOLOGIST-09]
+    tension: Hide imaging dot plots entirely, versus a gate-positive dot plot that would answer BIOLOGIST-09's functional-state question.
+    recommended_resolution: Hide the intensity dot plot on imaging; offer the gate-positive variant only once gates exist, if the owner wants it.
+    needs_owner: true
+  - ids: [OWNER-REQ-01, QA-DATA-21]
+    tension: The preferred cell-type route is gating in the image viewer, but table-only projects cannot gate there (and notebook gating cannot save).
+    recommended_resolution: On table-only projects show routes 1-2 locked with the reason and make Clustering the open route; fix QA-DATA-21 separately.
+    needs_owner: false
+  - ids: [OWNER-REQ-04, OWNER-01, PRINCIPLES-05, INTERPRETATION-16]
+    tension: All-cells WebGL tissue maps on the page versus a matplotlib export that today subsamples to 40,000.
+    recommended_resolution: Export every cell with rasterised points (SCIMAP Pro keepVectorIfAsked); until REQ-04 lands, say "40,000 of N shown" on the plot.
+    needs_owner: false
+  - ids: [BEGINNER-18, UX-15, POWER-USER-08, POWER-USER-12]
+    tension: Hiding internal names (leiden_r0p6, imageid, layer names) for beginners versus experts and scripts that need the exact column ids.
+    recommended_resolution: Display names on plots and cards; exact ids in tooltips, Run details and the export.
+    needs_owner: false
+
+duplicates:
+  - ids: [ARCHITECTURE-02, QA-DATA-06, QA-STATE-02]
+    canonical_title: Notebooks on one project share one working file; one notebook's Prepare wipes the others' results
+  - ids: [ARCHITECTURE-03, QA-STATE-04, PRINCIPLES-04]
+    canonical_title: Reuse and result/figure caches trust the notebook record, not the working file
+  - ids: [ARCHITECTURE-10, QA-STATE-03]
+    canonical_title: An interrupted run leaves a permanent Running version and a written column with no notice
+  - ids: [ARCHITECTURE-01, COMPUTATIONAL-04, ARCHITECTURE-05]
+    canonical_title: Layers, embeddings and graphs are outside the lineage and are not kept with versions
+  - ids: [BEGINNER-06, BIOLOGIST-01, INTERPRETATION-01, UX-09]
+    canonical_title: Xenium negative-control features are analysed as genes
+  - ids: [COMPUTATIONAL-05, BIOLOGIST-02, INTERPRETATION-10, BEGINNER-08]
+    canonical_title: Xenium coordinates are micrometres but labelled and converted as pixels on screen
+  - ids: [BIOLOGIST-03, COMPUTATIONAL-08, INTERPRETATION-12]
+    canonical_title: Compare groups headline counts adjusted p < 0.05 at a design that cannot reach it
+  - ids: [BIOLOGIST-04, COMPUTATIONAL-10, INTERPRETATION-11]
+    canonical_title: Spatially variable genes headline counts p-values with cells as the unit
+  - ids: [BIOLOGIST-05, INTERPRETATION-13, BEGINNER-20]
+    canonical_title: Cells of one image are called replicates in the unit line
+  - ids: [BIOLOGIST-15, COMPUTATIONAL-06, INTERPRETATION-22]
+    canonical_title: No count-depth or control-fraction QC on spatial transcriptomics
+  - ids: [COMPUTATIONAL-15, INTERPRETATION-09]
+    canonical_title: Expression summaries on counts data read raw counts (x_logged heuristic misreads counts)
+  - ids: [OWNER-02, UX-04, BEGINNER-12]
+    canonical_title: Guided auto-advance covers the finished step's result with the next step's modal
+  - ids: [UX-01, UX-02, BEGINNER-11, QA-DATA-08, BEGINNER-04]
+    canonical_title: Guided progress counts blocked or pre-chosen stages as done and declares Complete early
+  - ids: [PRINCIPLES-01, INTERPRETATION-23]
+    canonical_title: Uns result keys are not unique per step; a second step overwrites the first
+  - ids: [PRINCIPLES-02, BIOLOGIST-18]
+    canonical_title: Step inputs default to the newest column, including neighborhoods, and drift on rerun
+  - ids: [POWER-USER-01, QA-STATE-08]
+    canonical_title: Exported script calls main functions with the preparatory call's kwargs and crashes
+  - ids: [ARCHITECTURE-13, POWER-USER-04, POWER-USER-11]
+    canonical_title: Exported script omits manual labels and sample metadata
+  - ids: [ARCHITECTURE-12, QA-STATE-09]
+    canonical_title: .scimap import ignores carried results and keeps links to the original notebook's data
+  - ids: [ARCHITECTURE-14, QA-STATE-13]
+    canonical_title: One global viewer overlay with row-position selections
+  - ids: [ARCHITECTURE-09, QA-STATE-07, UX-30]
+    canonical_title: Sample metadata changes do not reach the working data or outdate readers
+  - ids: [POWER-USER-03, COMPUTATIONAL-13]
+    canonical_title: UMAP has no default seed (and the speed rationale for it is stale)
+  - ids: [PRINCIPLES-05, INTERPRETATION-16]
+    canonical_title: Tissue maps and PCA silently draw a 40,000-cell sample (page and export)
+  - ids: [PRINCIPLES-06, INTERPRETATION-08, BIOLOGIST-19]
+    canonical_title: Heatmap shows per-marker z-scores under "Mean expression" labels
+  - ids: [PRINCIPLES-08, INTERPRETATION-18]
+    canonical_title: Composition "grouped by a sample column" groups by a QC flag column
+  - ids: [PRINCIPLES-15, INTERPRETATION-15]
+    canonical_title: Histograms say "drag the line to move the gate" where there is no gate
+  - ids: [INTERPRETATION-07, OWNER-REQ-05]
+    canonical_title: Imaging dot plots have a constant size channel
+  - ids: [INTERPRETATION-05, OWNER-01]
+    canonical_title: Exported dot plot differs from the page and has invisible dots on many features
+  - ids: [INTERPRETATION-06, PRINCIPLES-12]
+    canonical_title: Category order is lexicographic in some plots, numeric in others
+  - ids: [INTERPRETATION-24, PRINCIPLES-28]
+    canonical_title: Dot plot marker labels collide
+  - ids: [BEGINNER-21, OWNER-06, UX-27]
+    canonical_title: ST cluster heatmap of 541 genes is unreadable (gaps, no top-gene default)
+  - ids: [QA-DATA-13, POWER-USER-07, BEGINNER-14]
+    canonical_title: Compare groups refusal is jargon with no descriptive fallback
+  - ids: [QA-DATA-22, UX-06, QA-STATE-17]
+    canonical_title: Raw library exceptions reach the user under a wrong title
+  - ids: [BEGINNER-10, UX-16]
+    canonical_title: Interaction result has no sentence and no colour key
+  - ids: [QA-DATA-14, ARCHITECTURE-15]
+    canonical_title: Removing or re-pointing a data object leaves its steps shown as done
+  - ids: [BEGINNER-23, UX-21]
+    canonical_title: Full results path shown under the notebook title
+  - ids: [BIOLOGIST-13, BEGINNER-19]
+    canonical_title: Near-identical neighborhoods presented as distinct niches
+
+missed:
+  - id: DEFENDER-R2-01
+    persona: defender
+    area: region_expression (Expression between regions) / call construction
+    severity: P1
+    title: Expression between regions picks its cell-type column as the newest label column, with no field to change it
+    evidence: >-
+      S/tools.py:969-973: when by_type is on (default True), kwargs["cellType"] = _latest(plain, document), where
+      plain is every labels/clusters/neighborhoods column except regions (S/tools.py:555-561). There is no form
+      field for it; only the by_type toggle. _latest (S/tools.py:1151-1158) returns the last column in notebook
+      order, so after a Neighborhoods step the "per cell type" test silently runs within neighborhoods, and after
+      a second clustering within that clustering. The chip/inputs record it (inputs["labels"]) but the user never
+      chose it.
+    verified: code
+    proposal: >-
+      Add a "Within each" column field (default: the named cell-type column, never neighborhoods or regions), store
+      the resolved choice in params at first run, and name it in the headline.
+    cost: S
+    conflicts_with: none
+  - id: DEFENDER-R2-02
+    persona: defender
+    area: nuclear-stain detection (Prepare, QC, steps, views, form)
+    severity: P2
+    title: Four different "nuclear stain" rules disagree; the form, the run and the views exclude different channels
+    evidence: >-
+      S/tools.py:67 NUCLEAR = (dna|dapi|hoechst|nucle|^h3$|draq|sytox), unanchored, used by _markers (with an RNA
+      exemption, S/tools.py:1168-1171); S/tools.py:321 _NUCLEAR = ^(dna|dapi|hoechst) for QC; S/views.py:29 _NUCLEAR
+      fully anchored ^(...)\d*$ for views; J/scimapCells.js:489 a copy of the first without the RNA exemption. Hence
+      the form says "DNAAF1 left out" while the run uses it (BEGINNER-07), the heatmap and dot plot disagree on DNA1
+      (INTERPRETATION-21), and an imaging protein channel named e.g. "Nucleolin" would be dropped from clustering by
+      the unanchored "nucle" while views keep it.
+    verified: code
+    proposal: >-
+      One server-side resolver (per modality) that returns the excluded channels with reasons; the form, QC, steps
+      and views all read its answer (ship it in the notebook view), so the summary always equals the run.
+    cost: S
+    conflicts_with: none
+  - id: DEFENDER-R2-03
+    persona: defender
+    area: cluster / markers choice (tools._markers)
+    severity: P2
+    title: A marker selection that no longer matches the data silently becomes "every marker", nuclear stain included
+    evidence: >-
+      S/tools.py:1166-1172: picked = [m for m in chosen if m in every]; return None if picked == every or not
+      picked. When a user's chosen markers were all dropped or renamed (Data settings edit, re-Prepare -- see
+      QA-DATA-23), picked is empty and None is returned, which the call reads as "all markers" -- on imaging that
+      includes DNA, which the default would have left out. Partial loss (some chosen markers gone) also passes
+      silently with the survivors.
+    verified: code
+    proposal: >-
+      Refuse when a chosen marker is missing ("CD3 and CD20 are no longer in the data; choose again"), never widen a
+      selection silently; record the effective marker list in the run (it is already in subsetMarkers when set).
+    cost: S
+    conflicts_with: none
+
+keep:
+  - element: Single FIFO runner with draws at the front of the queue (S/runner.py:1-20, S/notebooks.py:1675-1677)
+    why_it_is_right: numba's parallel pool is not re-entrant; one serial runner is what keeps results uncorrupted, and front=True already bounds draw latency to the running job.
+    ids_that_threaten_it: [ARCHITECTURE-11, QA-DATA-09]
+  - element: In-place working file for a writable .h5ad whose results go beside it (S/working.py:216-227)
+    why_it_is_right: One copy of large data, and the viewer reads exactly the columns the notebook writes; copying multi-GB AnnData per notebook is costly and breaks the View in tissue loop.
+    ids_that_threaten_it: [QA-DATA-24, ARCHITECTURE-02, QA-STATE-02]
+  - element: NEW_STEP_PARAMS (S/notebooks.py:79-85) -- new defaults for new steps only
+    why_it_is_right: Lets defaults improve without silently changing reruns of existing notebooks; the right vehicle for UMAP seed 0, derived radius and imaging scaling.
+    ids_that_threaten_it: [PRINCIPLES-25]
+  - element: RNA exemption from the nuclear-stain filter on the server (S/tools.py:1161-1172)
+    why_it_is_right: Gene symbols like DNAAF1/DNAJB1 are not stains; the run already uses them. Only the client copy is wrong.
+    ids_that_threaten_it: [BEGINNER-07, UX-09]
+  - element: Compare groups counts replicates, refuses under 3 per group and says it is a study-size problem
+    why_it_is_right: The correct unit of replication and an honest refusal; fixes should improve wording and add a descriptive fallback, not weaken the gate.
+    ids_that_threaten_it: [BEGINNER-14, QA-DATA-13, POWER-USER-07]
+  - element: Experimental-unit line on every result (S/results.py:138-146)
+    why_it_is_right: It is the product's main guard against equating cells with samples; fix its wording for the cell case, never drop it to simplify the page.
+    ids_that_threaten_it: [BEGINNER-18, UX-15]
+  - element: Resolution-bearing labels (leiden_r1, leiden_r0p2) that coexist in the file
+    why_it_is_right: Two resolutions can be kept and compared; readers stay truthful about what they read.
+    ids_that_threaten_it: [QA-DATA-07]
+  - element: One notebook-wide current image for tissue plots (J/scimapViews.js:91-101)
+    why_it_is_right: Every map of a dataset notebook shows the same tissue, so steps can be read against each other.
+    ids_that_threaten_it: [PRINCIPLES-26]
+  - element: Conservative outdating on any gate change (S/gates.py:123-132, S/notebooks.py:479-492)
+    why_it_is_right: Over-outdating is the safe direction; finer granularity should come only with exact per-marker digests.
+    ids_that_threaten_it: [ARCHITECTURE-17]
+  - element: Guide wording "Who is next to whom" / "Neighbors against chance" (guides/modules/interaction.yaml:1-8)
+    why_it_is_right: Already avoids equating proximity with interaction; only the one "may work together" sentence needs rewording.
+    ids_that_threaten_it: [BIOLOGIST-06]
+  - element: The open "What this notebook does not do yet" module (guides/modules/gaps.yaml)
+    why_it_is_right: Missing analyses are disclosed, not hidden; update its list (BIOLOGIST-22) rather than removing it.
+    ids_that_threaten_it: [BIOLOGIST-22]
+  - element: Agent notebooks start Custom; legacy notebooks read as Custom (S/capabilities.py:306, S/workflow.py:55)
+    why_it_is_right: No mode chooser over agent or legacy work; only page-made notebooks ask, and they ask before any step.
+    ids_that_threaten_it: [PRINCIPLES-23]

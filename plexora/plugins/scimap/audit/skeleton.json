@@ -1,0 +1,5765 @@
+{
+ "tools": {
+  "prepare": {
+   "category": "Prepare",
+   "name": "Prepare data",
+   "call": null,
+   "produces": null,
+   "summary": "Makes the working AnnData every other step reads and writes.",
+   "fields": [],
+   "view_family": null,
+   "default_views": [],
+   "views": [],
+   "catalogue_analysis": null,
+   "registry": {}
+  },
+  "regions": {
+   "category": "Prepare",
+   "name": "Regions from the viewer",
+   "call": "hl.syncFromViewer",
+   "produces": "regions",
+   "summary": "Labels each cell with the region it is in, from the regions drawn in the viewer. Follows the viewer: a region drawn, reshaped or deleted there updates the labels.",
+   "fields": [],
+   "view_family": null,
+   "default_views": [],
+   "views": [],
+   "catalogue_analysis": null,
+   "registry": {
+    "hl.syncFromViewer": {
+     "summary": "Bring gates, regions, QC flags and selections made in an image viewer back into the table.",
+     "requires": {
+      "data": [
+       "pulledGates",
+       "pulledQc",
+       "pulledSelection"
+      ],
+      "extras": [
+       "scimappro[bridge] and a running or installed viewer (Plexora)"
+      ],
+      "requiredParams": []
+     },
+     "outputs": [
+      {
+       "key": "gates",
+       "kind": "uns",
+       "shared": true,
+       "spec": "~uns:gates",
+       "template": "gates"
+      },
+      {
+       "key": "gates_provenance",
+       "kind": "uns",
+       "shared": true,
+       "spec": "~uns:gates_provenance",
+       "template": "gates_provenance"
+      },
+      {
+       "key": "plexora_qc",
+       "kind": "obs",
+       "shared": false,
+       "spec": "obs:plexora_qc",
+       "template": "plexora_qc"
+      },
+      {
+       "key": "plexora_qc_reason",
+       "kind": "obs",
+       "shared": false,
+       "spec": "obs:plexora_qc_reason",
+       "template": "plexora_qc_reason"
+      }
+     ],
+     "modalities": [
+      "imaging"
+     ],
+     "not_for_modalities": {},
+     "next": [
+      "pp.rescale",
+      "sp.roiEnrichment"
+     ],
+     "alternatives": [
+      {
+       "key": "hl.addExternalROI",
+       "why": "reads a regions file that was exported by hand This asks the viewer for its current regions, and gates, QC and selections besides, with no file in between"
+      },
+      {
+       "key": "hl.viewImage",
+       "why": "the way there: opens the image with the cells coloured, so there is something to gate, draw or flag"
+      },
+      {
+       "key": "hl.syncToViewer",
+       "why": "the other direction: gates set on the data here, written into the viewer"
+      },
+      {
+       "key": "hl.autoGate",
+       "why": "same analysis step"
+      }
+     ],
+     "plotWith": null,
+     "not_when": [
+      "Not when the regions can be stated as a rule. `sm.sp.defineRois` needs no viewer and gives the same regions on every image."
+     ],
+     "experimental_unit": {
+      "defaultUnit": null,
+      "kind": "none",
+      "pairParam": null,
+      "replicateParam": null,
+      "sampleParam": "imageId",
+      "writesSamples": false
+     }
+    }
+   }
+  },
+  "quality": {
+   "category": "Prepare",
+   "name": "Check quality",
+   "call": "sp.filterSpatialOutliers",
+   "produces": "flags",
+   "summary": "Flags cells in regions Plexora's image QC left out, cells whose position looks wrong (isolated specks, crowded pile-ups), and cells of odd size or with a faint nuclear stain. Nothing is deleted.",
+   "fields": [
+    {
+     "name": "radius",
+     "label": "Radius",
+     "kind": "number",
+     "default": 30,
+     "help": "How far around each cell its neighbors are counted."
+    },
+    {
+     "name": "strict",
+     "label": "Strictness",
+     "kind": "segmented",
+     "default": "standard",
+     "help": "How far from the image's usual crowding a cell must be to be flagged, and how much of the size and nuclear-stain extremes is flagged."
+    },
+    {
+     "name": "image_qc",
+     "label": "Plexora image QC",
+     "kind": "toggle",
+     "default": true,
+     "help": "Flag the cells Plexora's image QC excluded: artifact regions, blur, lost tissue. Images with no QC in the viewer are skipped."
+    },
+    {
+     "name": "cells",
+     "label": "Size and nuclear stain",
+     "kind": "toggle",
+     "default": true,
+     "help": "Flag the smallest and largest cells and those with the faintest nuclear stain."
+    },
+    {
+     "name": "edge",
+     "label": "Flag edge cells",
+     "kind": "toggle",
+     "default": false,
+     "group": "advanced",
+     "help": "Also flag cells on the outer edge of the tissue."
+    },
+    {
+     "name": "nuclear",
+     "label": "Nuclear stain",
+     "kind": "column",
+     "group": "advanced",
+     "role": "nuclear",
+     "optional": true,
+     "help": "The channel whose faintest cells are flagged. Automatic finds a DNA, DAPI or Hoechst channel by its name."
+    },
+    {
+     "name": "label",
+     "label": "Result name",
+     "kind": "label"
+    }
+   ],
+   "view_family": "quality",
+   "default_views": [
+    "perimage",
+    "tissue"
+   ],
+   "views": [
+    {
+     "id": "perimage",
+     "title": "<function <lambda> at 0x106cec400>",
+     "hint": "How many cells were flagged in each image"
+    },
+    {
+     "id": "tissue",
+     "title": "<function <lambda> at 0x106cec540>",
+     "hint": "Where the flagged cells are"
+    },
+    {
+     "id": "histograms",
+     "title": "Distribution of each marker",
+     "hint": "Each marker's spread: look for a clear positive peak"
+    },
+    {
+     "id": "table",
+     "title": "",
+     "hint": "The numbers, sortable"
+    }
+   ],
+   "catalogue_analysis": "spatial-qc",
+   "registry": {
+    "sp.filterSpatialOutliers": {
+     "summary": "Mark, or remove, the cells whose position makes them untrustworthy.",
+     "requires": {
+      "obs": [
+       "imageid"
+      ],
+      "requiredParams": []
+     },
+     "outputs": [
+      {
+       "key": "spatialOutlier",
+       "kind": "obs",
+       "shared": false,
+       "spec": "obs:{label}",
+       "template": "{label}"
+      },
+      {
+       "key": "spatialOutlier_params",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}_params",
+       "template": "{label}_params"
+      }
+     ],
+     "modalities": [
+      "imaging",
+      "spatialTranscriptomics"
+     ],
+     "not_for_modalities": {},
+     "next": [
+      "sp.spatialNeighbors",
+      "pp.filterCells"
+     ],
+     "alternatives": [
+      {
+       "key": "sp.spatialQcMetrics",
+       "why": "measures the positions and judges nothing; run it first, since this reads its columns"
+      },
+      {
+       "key": "pp.filterCells",
+       "why": "bad counts rather than bad positions. A cell can pass one and fail the other, and neither sees the other's problem"
+      },
+      {
+       "key": "sp.normalizeSpatialDensity",
+       "why": "keeps every cell and corrects for uneven density instead of dropping the cells that cause it"
+      },
+      {
+       "key": "sp.detectSections",
+       "why": "same analysis step"
+      }
+     ],
+     "plotWith": "pl.spatialScatterPlot",
+     "not_when": [
+      "Not when the sparse regions are the biology you are looking for. An isolated cell in a desert stroma is a finding, not an artefact."
+     ],
+     "experimental_unit": {
+      "defaultUnit": "imageid",
+      "kind": "per-image",
+      "pairParam": null,
+      "replicateParam": null,
+      "sampleParam": "imageId",
+      "writesSamples": false
+     }
+    }
+   }
+  },
+  "subset": {
+   "category": "Prepare",
+   "name": "Subset",
+   "call": "tl.subset",
+   "produces": "data",
+   "summary": "Keeps the cells that meet your conditions, as data of its own for the steps that follow. Nothing is deleted.",
+   "fields": [],
+   "view_family": null,
+   "default_views": [],
+   "views": [],
+   "catalogue_analysis": null,
+   "registry": {
+    "tl.subset": {
+     "summary": "Keep the cells that meet a set of conditions, as a new dataset.",
+     "requires": {
+      "requiredParams": [
+       "where"
+      ]
+     },
+     "outputs": [],
+     "modalities": [
+      "imaging",
+      "spatialTranscriptomics",
+      "scRNASeq"
+     ],
+     "not_for_modalities": {},
+     "next": [],
+     "alternatives": [
+      {
+       "key": "pp.subsample",
+       "why": "draws cells at random to make a dataset smaller. This keeps the cells a condition describes, every one of them"
+      },
+      {
+       "key": "pp.filterCells",
+       "why": "removes cells that failed quality thresholds, in place. This leaves the source alone and returns the subset"
+      },
+      {
+       "key": "pp.dropFeatures",
+       "why": "removes named markers, cells or columns"
+      },
+      {
+       "key": "io.stackObs",
+       "why": "same analysis step"
+      },
+      {
+       "key": "tl.concatenate",
+       "why": "same analysis step"
+      }
+     ],
+     "plotWith": null,
+     "not_when": [],
+     "experimental_unit": {
+      "defaultUnit": "imageid",
+      "kind": "cell",
+      "pairParam": null,
+      "replicateParam": null,
+      "sampleParam": null,
+      "writesSamples": false
+     }
+    }
+   }
+  },
+  "normalize": {
+   "category": "Prepare",
+   "name": "Normalize",
+   "call": "pp.normalizeTotal",
+   "produces": "layer",
+   "summary": "Scales each cell to the same total count, then logs it, into a layer every later step reads.",
+   "fields": [
+    {
+     "name": "target",
+     "label": "Counts per cell",
+     "kind": "number",
+     "default": 10000,
+     "help": "Each cell's counts are scaled to add up to this before the log."
+    },
+    {
+     "name": "counts",
+     "label": "Counts",
+     "kind": "layer",
+     "group": "advanced",
+     "help": "Which matrix holds the raw counts. Automatic uses the raw layer when the file has one; else X."
+    }
+   ],
+   "view_family": "normalized",
+   "default_views": [
+    "histograms"
+   ],
+   "views": [
+    {
+     "id": "histograms",
+     "title": "Distribution of each gene, normalized and logged",
+     "hint": "Each gene's spread after normalizing"
+    }
+   ],
+   "catalogue_analysis": "normalize-counts",
+   "registry": {
+    "pp.normalizeTotal": {
+     "summary": "Put every cell on the same library size, so counts compare between cells.",
+     "requires": {
+      "requiredParams": []
+     },
+     "outputs": [
+      {
+       "key": "normalized",
+       "kind": "layer",
+       "shared": false,
+       "spec": "layer:normalized",
+       "template": "normalized"
+      }
+     ],
+     "modalities": [
+      "spatialTranscriptomics",
+      "scRNASeq"
+     ],
+     "not_for_modalities": {},
+     "next": [
+      "pp.transform",
+      "pp.highlyVariableGenes"
+     ],
+     "alternatives": [
+      {
+       "key": "pp.transform",
+       "why": "the other half of the pair, taking the skew out of the normalised values. Run this one first"
+      },
+      {
+       "key": "pp.scale",
+       "why": "works down the other axis, putting every feature on a common scale rather than every cell on a common total"
+      },
+      {
+       "key": "pp.rescale",
+       "why": "the imaging transform, which gates a marker at 0.5 and has nothing to do with library size"
+      },
+      {
+       "key": "sp.normalizeSpatialDensity",
+       "why": "evens out how many cells sit in a region, not how many counts sit in a cell"
+      },
+      {
+       "key": "pp.highlyVariableGenes",
+       "why": "same analysis step"
+      },
+      {
+       "key": "pp.regressOut",
+       "why": "same analysis step"
+      },
+      {
+       "key": "pp.scoreCellCycle",
+       "why": "same analysis step"
+      }
+     ],
+     "plotWith": "pl.distPlot",
+     "not_when": [
+      "Not for multiplexed imaging intensity. A total across twenty markers is not a library size, and dividing by it destroys the staining; `sm.pp.rescale` is the transform there."
+     ],
+     "experimental_unit": {
+      "defaultUnit": "imageid",
+      "kind": "cell",
+      "pairParam": null,
+      "replicateParam": null,
+      "sampleParam": null,
+      "writesSamples": false
+     }
+    }
+   }
+  },
+  "pca": {
+   "category": "Prepare",
+   "name": "PCA & neighbours",
+   "call": "pp.neighbors",
+   "produces": "graph",
+   "summary": "Reduces the genes to their main axes of variation and links each cell to the cells most like it: the graph clustering and UMAP read.",
+   "fields": [
+    {
+     "name": "components",
+     "label": "Components",
+     "kind": "number",
+     "default": 30,
+     "help": "At most one fewer than the markers used; more is reduced to that."
+    },
+    {
+     "name": "variable",
+     "label": "Variable genes only",
+     "kind": "toggle",
+     "default": true,
+     "only": "counts",
+     "help": "Reduce only the most variable genes, found first. Off uses every gene."
+    },
+    {
+     "name": "scale",
+     "label": "Scale each marker",
+     "kind": "toggle",
+     "default": true,
+     "only": "imaging",
+     "help": "Give every marker the same spread before the reduction, so a bright stain does not outweigh a dim one."
+    },
+    {
+     "name": "markers",
+     "label": "Markers",
+     "kind": "markers",
+     "only": "imaging",
+     "help": "Leave empty to use every marker."
+    },
+    {
+     "name": "neighbors",
+     "label": "Neighbors",
+     "kind": "number",
+     "default": 15
+    }
+   ],
+   "view_family": "graph",
+   "default_views": [
+    "pca"
+   ],
+   "views": [
+    {
+     "id": "pca",
+     "title": "Principal components",
+     "hint": "The cells on their first principal components, with the variance each explains"
+    }
+   ],
+   "catalogue_analysis": "reduce-dimensions",
+   "registry": {
+    "pp.neighbors": {
+     "summary": "Build the expression neighbour graph the rest of the package clusters and embeds.",
+     "requires": {
+      "obsm": [
+       "X_pca"
+      ],
+      "requiredParams": []
+     },
+     "outputs": [
+      {
+       "key": "connectivities",
+       "kind": "obsp",
+       "shared": false,
+       "spec": "obsp:{label}",
+       "template": "{label}"
+      },
+      {
+       "key": "distances",
+       "kind": "obsp",
+       "shared": true,
+       "spec": "~obsp:distances",
+       "template": "distances"
+      },
+      {
+       "key": "neighbors",
+       "kind": "uns",
+       "shared": true,
+       "spec": "~uns:neighbors",
+       "template": "neighbors"
+      }
+     ],
+     "modalities": [
+      "spatialTranscriptomics",
+      "scRNASeq",
+      "imaging"
+     ],
+     "not_for_modalities": {},
+     "next": [
+      "tl.cluster",
+      "tl.umap"
+     ],
+     "alternatives": [
+      {
+       "key": "sp.spatialNeighbors",
+       "why": "neighbours by physical coordinates, per image A different question entirely, and the two graphs share nothing"
+      },
+      {
+       "key": "tl.umap",
+       "why": "reads this graph to draw a picture; it builds no graph"
+      },
+      {
+       "key": "pp.pca",
+       "why": "same analysis step"
+      }
+     ],
+     "plotWith": null,
+     "not_when": [],
+     "experimental_unit": {
+      "defaultUnit": "imageid",
+      "kind": "cell",
+      "pairParam": null,
+      "replicateParam": null,
+      "sampleParam": null,
+      "writesSamples": false
+     }
+    }
+   }
+  },
+  "gate": {
+   "category": "Cell types",
+   "name": "Gate on the data",
+   "call": "hl.syncToViewer",
+   "produces": "table",
+   "summary": "A marker's distribution and two markers against each other, with the gate dragged on them. Saves to the viewer's gates, which Gate in the viewer shows too.",
+   "fields": [],
+   "view_family": null,
+   "default_views": [],
+   "views": [],
+   "catalogue_analysis": null,
+   "registry": {
+    "hl.syncToViewer": {
+     "summary": "Write gates set on the cell table into an image viewer, on the scale the viewer reads.",
+     "requires": {
+      "extras": [
+       "scimappro[bridge] and a running or installed viewer (Plexora)"
+      ],
+      "notes": "Writes the viewer's own gates (reversible there, with a receipt), never the dataset. The image has to be bound in the viewer (hl.viewImage) first, and the gates have to be on a matrix that is the raw intensities, their log1p or an arcsinh of them; gates on a rescaled or normalised matrix are reported as not convertible.",
+      "requiredParams": []
+     },
+     "outputs": [],
+     "modalities": [
+      "imaging"
+     ],
+     "not_for_modalities": {},
+     "next": [
+      "hl.syncFromViewer",
+      "tl.gateSummary"
+     ],
+     "alternatives": [
+      {
+       "key": "hl.syncFromViewer",
+       "why": "the other direction: gates, regions and QC flags set in the viewer, brought into the table"
+      },
+      {
+       "key": "hl.autoGate",
+       "why": "has the viewer set the gates itself, against the image"
+      },
+      {
+       "key": "pp.rescale",
+       "why": "applies gates to the values; this only stores them"
+      }
+     ],
+     "plotWith": null,
+     "not_when": [
+      "Not for a gate set on values `pp.rescale` produced, or on a layer normalised per cell: a threshold there has no single value on the viewer's matrix, and it is reported as `not convertible`."
+     ],
+     "experimental_unit": {
+      "defaultUnit": null,
+      "kind": "none",
+      "pairParam": null,
+      "replicateParam": null,
+      "sampleParam": "imageId",
+      "writesSamples": false
+     }
+    }
+   }
+  },
+  "gating": {
+   "category": "Cell types",
+   "name": "Gate in the viewer",
+   "call": null,
+   "produces": null,
+   "summary": "Opens Plexora's gating in the image viewer, on the tissue: the same gates as Gate on the data.",
+   "fields": [],
+   "view_family": null,
+   "default_views": [],
+   "views": [],
+   "catalogue_analysis": "annotate-cells-gating",
+   "registry": {}
+  },
+  "celltypes": {
+   "category": "Cell types",
+   "name": "Cell types from gates",
+   "call": "sc.phenotype",
+   "produces": "labels",
+   "summary": "Names cell types from your gates and a few simple rules, such as CD3+ is a T cell.",
+   "fields": [
+    {
+     "name": "rules",
+     "label": "Rules",
+     "kind": "rules",
+     "default": []
+    },
+    {
+     "name": "label",
+     "label": "Result column",
+     "kind": "label"
+    }
+   ],
+   "view_family": "groups",
+   "default_views": [
+    "heatmap",
+    "sizes"
+   ],
+   "views": [
+    {
+     "id": "heatmap",
+     "title": "Mean expression by group",
+     "hint": "Mean of each marker in each group"
+    },
+    {
+     "id": "dotplot",
+     "title": "Expression and prevalence",
+     "hint": "Mean and the share of cells expressing"
+    },
+    {
+     "id": "violin",
+     "title": "<function <lambda> at 0x106ccd6c0>",
+     "hint": "The spread of a marker in each group"
+    },
+    {
+     "id": "tissue",
+     "title": "<function _tissue.<locals>.<lambda> at 0x106cce200>",
+     "hint": "Where each group is"
+    },
+    {
+     "id": "sizes",
+     "title": "<function <lambda> at 0x106ccdd00>",
+     "hint": "How many cells each group holds, by image"
+    }
+   ],
+   "catalogue_analysis": "annotate-cells-gating",
+   "registry": {
+    "sc.phenotype": {
+     "summary": "Assign cell types by walking a hierarchical gating workflow, the way an immunologist would: lineage first, then the subsets within it.",
+     "requires": {
+      "data": [
+       "phenotype"
+      ],
+      "obs": [
+       "imageid"
+      ],
+      "requiredParams": [
+       "phenotype"
+      ]
+     },
+     "outputs": [
+      {
+       "key": "phenotype",
+       "kind": "obs",
+       "shared": false,
+       "spec": "obs:{label}",
+       "template": "{label}"
+      }
+     ],
+     "modalities": [
+      "imaging"
+     ],
+     "not_for_modalities": {},
+     "next": [
+      "tl.rename"
+     ],
+     "alternatives": [
+      {
+       "key": "sc.classify",
+       "why": "one boolean `pos`/`neg` rule, to pull out or split a single population rather than build a whole hierarchy"
+      },
+      {
+       "key": "sc.annotateCells",
+       "why": "relative scores against an expression-matched control, from a marker dictionary, not absolute gates on a panel"
+      },
+      {
+       "key": "sc.labelTransfer",
+       "why": "names copied from a dataset someone else annotated, rather than from rules you wrote"
+      },
+      {
+       "key": "sc.consensusAnnotation",
+       "why": "reconciles two labellings that already exist, such as this one and a transferred one"
+      },
+      {
+       "key": "tl.autoPhenotype",
+       "why": "same analysis step"
+      },
+      {
+       "key": "tl.labelCells",
+       "why": "same analysis step"
+      },
+      {
+       "key": "tl.rename",
+       "why": "same analysis step"
+      }
+     ],
+     "plotWith": "pl.spatialScatterPlot",
+     "not_when": [
+      "Not when you do not know which populations to expect, or the panel has no lineage markers to branch on: cluster with `sm.tl.cluster` and read the clusters with `sm.sc.rankFeatures`."
+     ],
+     "experimental_unit": {
+      "defaultUnit": "imageid",
+      "kind": "per-image",
+      "pairParam": null,
+      "replicateParam": null,
+      "sampleParam": "imageId",
+      "writesSamples": false
+     }
+    }
+   }
+  },
+  "cluster": {
+   "category": "Cell types",
+   "name": "Clustering",
+   "call": "tl.cluster",
+   "produces": "clusters",
+   "summary": "Groups cells by their marker expression.",
+   "fields": [
+    {
+     "name": "method",
+     "label": "Method",
+     "kind": "segmented",
+     "default": "leiden"
+    },
+    {
+     "name": "resolution",
+     "label": "Resolution",
+     "kind": "slider",
+     "default": 1.0,
+     "help": "Higher finds more, smaller clusters."
+    },
+    {
+     "name": "k",
+     "label": "Clusters",
+     "kind": "number",
+     "default": 10
+    },
+    {
+     "name": "markers",
+     "label": "Markers",
+     "kind": "markers"
+    },
+    {
+     "name": "label",
+     "label": "Result column",
+     "kind": "label"
+    },
+    {
+     "name": "seed",
+     "label": "Seed",
+     "kind": "seed",
+     "default": 0
+    },
+    {
+     "name": "fit",
+     "label": "Fit on",
+     "kind": "segmented",
+     "default": "auto",
+     "group": "advanced",
+     "help": "A sample of 200,000 cells, chosen per image, then every cell is assigned."
+    },
+    {
+     "name": "layer",
+     "label": "Matrix",
+     "kind": "layer",
+     "group": "advanced",
+     "help": "Which expression values to read. Automatic uses the log layer Prepare wrote when the file has one; else the raw layer, logged; else X."
+    }
+   ],
+   "view_family": "groups",
+   "default_views": [
+    "heatmap",
+    "sizes"
+   ],
+   "views": [
+    {
+     "id": "heatmap",
+     "title": "Mean expression by group",
+     "hint": "Mean of each marker in each group"
+    },
+    {
+     "id": "dotplot",
+     "title": "Expression and prevalence",
+     "hint": "Mean and the share of cells expressing"
+    },
+    {
+     "id": "violin",
+     "title": "<function <lambda> at 0x106ccd6c0>",
+     "hint": "The spread of a marker in each group"
+    },
+    {
+     "id": "tissue",
+     "title": "<function _tissue.<locals>.<lambda> at 0x106cce200>",
+     "hint": "Where each group is"
+    },
+    {
+     "id": "sizes",
+     "title": "<function <lambda> at 0x106ccdd00>",
+     "hint": "How many cells each group holds, by image"
+    }
+   ],
+   "catalogue_analysis": "cluster-expression",
+   "registry": {
+    "tl.cluster": {
+     "summary": "Group cells that resemble each other, by what they express or by what surrounds them.",
+     "requires": {
+      "layer": [
+       "raw"
+      ],
+      "notes": "Cluster labels are not comparable between runs, datasets or resolutions.",
+      "requiredParams": []
+     },
+     "outputs": [
+      {
+       "key": null,
+       "kind": "obs",
+       "shared": false,
+       "spec": "obs:{label}",
+       "template": "{label}"
+      },
+      {
+       "key": null,
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}_params",
+       "template": "{label}_params"
+      }
+     ],
+     "modalities": [
+      "imaging",
+      "spatialTranscriptomics",
+      "scRNASeq"
+     ],
+     "not_for_modalities": {},
+     "next": [
+      "sc.annotateCells",
+      "tl.compareGroups"
+     ],
+     "alternatives": [
+      {
+       "key": "sc.phenotype",
+       "why": "assigns known cell types from a marker gating workflow, which is reproducible between datasets. Cluster labels are not"
+      },
+      {
+       "key": "sp.spatialDomains",
+       "why": "builds the neighbourhood matrix and clusters it in one call, which is this function's `mode=\"spatial\"` with the first step done. Reach for it first"
+      },
+      {
+       "key": "sc.findRarePopulations",
+       "why": "looks for small populations a global clustering passes over"
+      },
+      {
+       "key": "tl.umap",
+       "why": "lays the same cells out for looking at. An embedding is not a partition, and clustering the coordinates is not this"
+      },
+      {
+       "key": "tl.clusterQuality",
+       "why": "same analysis step"
+      }
+     ],
+     "plotWith": "pl.spatialScatterPlot",
+     "not_when": [
+      "Not when the cell types are known and gateable; `sm.sc.phenotype` is reproducible and clustering is not.",
+      "Not when you want niches and have no neighbourhood matrix yet; `sm.sp.spatialDomains` does both steps."
+     ],
+     "experimental_unit": {
+      "defaultUnit": "imageid",
+      "kind": "per-image",
+      "pairParam": null,
+      "replicateParam": null,
+      "sampleParam": "imageId",
+      "writesSamples": false
+     }
+    }
+   }
+  },
+  "markers": {
+   "category": "Cell types",
+   "name": "Find markers",
+   "call": "sc.rankFeatures",
+   "produces": "table",
+   "summary": "The markers that set each cluster apart from the rest: what to read before naming it.",
+   "fields": [
+    {
+     "name": "source",
+     "label": "Groups",
+     "kind": "column",
+     "role": "clusters_first"
+    },
+    {
+     "name": "method",
+     "label": "Test",
+     "kind": "segmented",
+     "default": "ttest",
+     "group": "advanced",
+     "help": "Ranks the markers; with cells as the unit it describes the groups, it does not test them."
+    },
+    {
+     "name": "label",
+     "label": "Result name",
+     "kind": "label"
+    }
+   ],
+   "view_family": "markers",
+   "default_views": [
+    "ranked"
+   ],
+   "views": [
+    {
+     "id": "ranked",
+     "title": "<function <lambda> at 0x106cec0e0>",
+     "hint": "The markers that set one group apart"
+    },
+    {
+     "id": "heatmap",
+     "title": "Mean expression by group",
+     "hint": "Mean of each marker in each group"
+    },
+    {
+     "id": "dotplot",
+     "title": "Expression and prevalence",
+     "hint": "Mean and the share of cells expressing"
+    },
+    {
+     "id": "table",
+     "title": "",
+     "hint": "The numbers, sortable"
+    }
+   ],
+   "catalogue_analysis": "rank-markers",
+   "registry": {
+    "sc.rankFeatures": {
+     "summary": "Rank the features that mark each group, against the rest.",
+     "requires": {
+      "requiredParams": [
+       "groupBy"
+      ]
+     },
+     "outputs": [
+      {
+       "key": "rankFeatures",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}",
+       "template": "{label}"
+      },
+      {
+       "key": "rankFeatures_params",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}_params",
+       "template": "{label}_params"
+      }
+     ],
+     "modalities": [
+      "imaging",
+      "spatialTranscriptomics",
+      "scRNASeq"
+     ],
+     "not_for_modalities": {},
+     "next": [
+      "tl.rename"
+     ],
+     "alternatives": [
+      {
+       "key": "sc.differentialExpression",
+       "why": "what differs between arms of a study, inferred across replicates; this is what defines a cluster, ranked across cells"
+      },
+      {
+       "key": "tl.compareGroups",
+       "why": "the same replicate-level discipline over compositions and scores as well as expression"
+      },
+      {
+       "key": "sc.geneSetEnrichment",
+       "why": "turns this ranking into pathways"
+      },
+      {
+       "key": "sc.findRarePopulations",
+       "why": "which groups are worth ranking at all"
+      },
+      {
+       "key": "sc.markerScore",
+       "why": "same analysis step"
+      }
+     ],
+     "plotWith": "pl.rankFeatures",
+     "not_when": [
+      "Not when the groups are conditions rather than clusters: that counts each cell as a replicate."
+     ],
+     "experimental_unit": {
+      "defaultUnit": "imageid",
+      "kind": "cell",
+      "note": "Cells within a cluster are not independent, so the p-values here rank markers rather than test hypotheses. Say \"these markers characterise the cluster\", never \"significantly higher in condition A\".",
+      "pairParam": null,
+      "replicateParam": null,
+      "sampleParam": null,
+      "writesSamples": false
+     }
+    }
+   }
+  },
+  "name_groups": {
+   "category": "Cell types",
+   "name": "Name groups",
+   "call": "tl.rename",
+   "produces": "same",
+   "summary": "Names each cluster or neighborhood; the same name on several joins them. Writes a new column.",
+   "fields": [
+    {
+     "name": "source",
+     "label": "Groups",
+     "kind": "column",
+     "role": "clusters_first"
+    },
+    {
+     "name": "names",
+     "label": "Labels",
+     "kind": "mapping",
+     "default": {}
+    },
+    {
+     "name": "label",
+     "label": "Result column",
+     "kind": "label"
+    }
+   ],
+   "view_family": "groups",
+   "default_views": [
+    "heatmap",
+    "sizes"
+   ],
+   "views": [
+    {
+     "id": "heatmap",
+     "title": "Mean expression by group",
+     "hint": "Mean of each marker in each group"
+    },
+    {
+     "id": "dotplot",
+     "title": "Expression and prevalence",
+     "hint": "Mean and the share of cells expressing"
+    },
+    {
+     "id": "violin",
+     "title": "<function <lambda> at 0x106ccd6c0>",
+     "hint": "The spread of a marker in each group"
+    },
+    {
+     "id": "tissue",
+     "title": "<function _tissue.<locals>.<lambda> at 0x106cce200>",
+     "hint": "Where each group is"
+    },
+    {
+     "id": "sizes",
+     "title": "<function <lambda> at 0x106ccdd00>",
+     "hint": "How many cells each group holds, by image"
+    }
+   ],
+   "catalogue_analysis": "rename-labels",
+   "registry": {
+    "tl.rename": {
+     "summary": "Derive a coarser `obs` column by relabelling or merging the categories of an existing one.",
+     "requires": {
+      "data": [
+       "rename"
+      ],
+      "notes": "The mapping is keyed by the **new** label -- `{\"Tumour\": [\"ECAD+\", \"KI67+\"]}` -- and passing it the other way round is the one thing that goes wrong. It is checked before anything is written.",
+      "obs": [
+       "phenotype"
+      ],
+      "requiredParams": [
+       "rename"
+      ]
+     },
+     "outputs": [
+      {
+       "key": "phenotype_renamed",
+       "kind": "obs",
+       "shared": false,
+       "spec": "obs:{toColumn}",
+       "template": "{toColumn}"
+      }
+     ],
+     "modalities": [
+      "imaging",
+      "spatialTranscriptomics",
+      "scRNASeq"
+     ],
+     "not_for_modalities": {},
+     "next": [
+      "tl.compareGroups"
+     ],
+     "alternatives": [
+      {
+       "key": "tl.concatenate",
+       "why": "joins separate datasets and makes their image identifiers unique. This relabels categories inside one column"
+      },
+      {
+       "key": "tl.cluster",
+       "why": "derives labels from the data. This derives them from labels you already have"
+      },
+      {
+       "key": "sc.annotateCells",
+       "why": "names clusters from marker evidence, which is a claim about biology; a mapping here is a bookkeeping step"
+      },
+      {
+       "key": "sc.classify",
+       "why": "same analysis step"
+      },
+      {
+       "key": "sc.consensusAnnotation",
+       "why": "same analysis step"
+      },
+      {
+       "key": "sc.harmonizeAnnotations",
+       "why": "same analysis step"
+      },
+      {
+       "key": "sc.labelTransfer",
+       "why": "same analysis step"
+      },
+      {
+       "key": "sc.phenotype",
+       "why": "same analysis step"
+      },
+      {
+       "key": "tl.autoPhenotype",
+       "why": "same analysis step"
+      },
+      {
+       "key": "tl.labelCells",
+       "why": "same analysis step"
+      }
+     ],
+     "plotWith": "pl.spatialScatterPlot",
+     "not_when": [
+      "Not when the new grouping is not a function of the old column. If two cells with the same old label belong to different new ones, there is nothing to map from."
+     ],
+     "experimental_unit": {
+      "defaultUnit": "imageid",
+      "kind": "cell",
+      "pairParam": null,
+      "replicateParam": null,
+      "sampleParam": null,
+      "writesSamples": false
+     }
+    }
+   }
+  },
+  "umap": {
+   "category": "Explore",
+   "name": "UMAP",
+   "call": "tl.umap",
+   "produces": "embedding",
+   "summary": "A two-dimensional map of the cells by expression.",
+   "fields": [
+    {
+     "name": "neighbors",
+     "label": "Neighbors",
+     "kind": "number",
+     "default": 15
+    },
+    {
+     "name": "min_dist",
+     "label": "Minimum distance",
+     "kind": "slider",
+     "default": 0.1
+    },
+    {
+     "name": "label",
+     "label": "Result name",
+     "kind": "label"
+    },
+    {
+     "name": "seed",
+     "label": "Seed",
+     "kind": "seed",
+     "optional": true
+    },
+    {
+     "name": "color",
+     "label": "Color by",
+     "kind": "column",
+     "role": "labels",
+     "optional": true
+    },
+    {
+     "name": "fit",
+     "label": "Fit on",
+     "kind": "segmented",
+     "default": "auto",
+     "group": "advanced"
+    },
+    {
+     "name": "layer",
+     "label": "Matrix",
+     "kind": "layer",
+     "group": "advanced",
+     "help": "Which expression values to read. Automatic uses the log layer Prepare wrote when the file has one; else the raw layer, logged; else X."
+    }
+   ],
+   "view_family": "embedding",
+   "default_views": [
+    "embedding"
+   ],
+   "views": [
+    {
+     "id": "embedding",
+     "title": "<function <lambda> at 0x106cce3e0>",
+     "hint": "Every cell on the UMAP"
+    },
+    {
+     "id": "tissue",
+     "title": "<function <lambda> at 0x106ccdb20>",
+     "hint": "The same colors, in the tissue"
+    }
+   ],
+   "catalogue_analysis": "embed-umap",
+   "registry": {
+    "tl.umap": {
+     "summary": "Lay the cells out in two dimensions, so the structure in the data can be looked at.",
+     "requires": {
+      "notes": "Embeds obsm['X_pca'] when there is one (run pp.pca and pp.neighbors first for the usual layout), else the `layer` itself.",
+      "requiredParams": []
+     },
+     "outputs": [
+      {
+       "key": "umap",
+       "kind": "obsm",
+       "shared": false,
+       "spec": "obsm:{label}",
+       "template": "{label}"
+      }
+     ],
+     "modalities": [
+      "imaging",
+      "spatialTranscriptomics",
+      "scRNASeq"
+     ],
+     "not_for_modalities": {},
+     "next": [
+      "tl.cluster"
+     ],
+     "alternatives": [
+      {
+       "key": "tl.cluster",
+       "why": "partitions the cells into labelled groups. This only arranges them, and clustering the coordinates is not the same as clustering the data"
+      },
+      {
+       "key": "pp.pca",
+       "why": "a linear reduction that preserves distances and is what this embeds by default. Use PCA where a distance has to mean something"
+      },
+      {
+       "key": "sc.diffusionMap",
+       "why": "an embedding built for continuous transitions, where UMAP tends to break a gradient into clumps"
+      },
+      {
+       "key": "pl.spatialScatterPlot",
+       "why": "draws the cells where they sit in the tissue This arranges them by how alike they are, which is a different picture of the same cells"
+      },
+      {
+       "key": "pp.neighbors",
+       "why": "same analysis step"
+      },
+      {
+       "key": "sc.findRarePopulations",
+       "why": "same analysis step"
+      },
+      {
+       "key": "tl.clusterQuality",
+       "why": "same analysis step"
+      }
+     ],
+     "plotWith": "pl.umap",
+     "not_when": [
+      "Not when you plan to measure something on it. A UMAP distance, a cluster's area and the gap between two clusters mean nothing quantitative."
+     ],
+     "experimental_unit": {
+      "defaultUnit": "imageid",
+      "kind": "per-image",
+      "pairParam": null,
+      "replicateParam": null,
+      "sampleParam": "imageId",
+      "writesSamples": false
+     }
+    }
+   }
+  },
+  "composition": {
+   "category": "Explore",
+   "name": "Cell composition",
+   "call": null,
+   "produces": null,
+   "summary": "How many cells of each kind, per image.",
+   "fields": [
+    {
+     "name": "source",
+     "label": "Cell labels",
+     "kind": "column",
+     "role": "labels"
+    }
+   ],
+   "view_family": "composition",
+   "default_views": [
+    "stacked",
+    "table"
+   ],
+   "views": [
+    {
+     "id": "stacked",
+     "title": "<function <lambda> at 0x106cce520>",
+     "hint": "Share of each kind in each image"
+    },
+    {
+     "id": "counts",
+     "title": "<function <lambda> at 0x106cce660>",
+     "hint": "Cells of each kind in each image"
+    },
+    {
+     "id": "where",
+     "title": "Where each kind of cell is",
+     "hint": "Which images each kind comes from"
+    },
+    {
+     "id": "grouped",
+     "title": "<function <lambda> at 0x106cce8e0>",
+     "hint": "Images side by side within each group of samples"
+    },
+    {
+     "id": "similarity",
+     "title": "Correlation of the images' compositions",
+     "hint": "How alike the images' compositions are"
+    },
+    {
+     "id": "pies",
+     "title": "<function <lambda> at 0x106cceb60>",
+     "hint": "One pie per image"
+    },
+    {
+     "id": "table",
+     "title": "",
+     "hint": "The numbers, sortable"
+    }
+   ],
+   "catalogue_analysis": "describe-composition",
+   "registry": {}
+  },
+  "expression": {
+   "category": "Explore",
+   "name": "Marker expression",
+   "call": null,
+   "produces": null,
+   "summary": "Mean marker expression of each group.",
+   "fields": [
+    {
+     "name": "source",
+     "label": "Group by",
+     "kind": "column",
+     "role": "labels"
+    },
+    {
+     "name": "markers",
+     "label": "Markers",
+     "kind": "markers"
+    }
+   ],
+   "view_family": "expression",
+   "default_views": [
+    "heatmap",
+    "dotplot"
+   ],
+   "views": [
+    {
+     "id": "heatmap",
+     "title": "Mean expression by group",
+     "hint": "Mean of each marker in each group"
+    },
+    {
+     "id": "dotplot",
+     "title": "Expression and prevalence",
+     "hint": "Mean and the share of cells expressing"
+    },
+    {
+     "id": "violin",
+     "title": "<function <lambda> at 0x106ccd6c0>",
+     "hint": "The spread of a marker in each group"
+    },
+    {
+     "id": "correlation",
+     "title": "Correlation between markers",
+     "hint": "Which markers rise and fall together"
+    },
+    {
+     "id": "two",
+     "title": "<function <lambda> at 0x106ccede0>",
+     "hint": "The density of one marker against another"
+    },
+    {
+     "id": "histograms",
+     "title": "Distribution of each marker",
+     "hint": "Each marker's distribution over all cells"
+    }
+   ],
+   "catalogue_analysis": null,
+   "registry": {}
+  },
+  "distance": {
+   "category": "Spatial",
+   "name": "Spatial distance",
+   "call": "sp.spatialDistance",
+   "produces": "table",
+   "summary": "How far each kind of cell is from the nearest cell of each other kind.",
+   "fields": [
+    {
+     "name": "source",
+     "label": "Cell labels",
+     "kind": "column",
+     "role": "labels"
+    },
+    {
+     "name": "statistic",
+     "label": "Summary",
+     "kind": "segmented",
+     "default": "median"
+    },
+    {
+     "name": "label",
+     "label": "Result name",
+     "kind": "label"
+    }
+   ],
+   "view_family": "distance",
+   "default_views": [
+    "matrix"
+   ],
+   "views": [
+    {
+     "id": "matrix",
+     "title": "<function _distance_title at 0x106ccdee0>",
+     "hint": "Every pair at once"
+    },
+    {
+     "id": "distribution",
+     "title": "<function <lambda> at 0x106ccf2e0>",
+     "hint": "The spread behind a median"
+    },
+    {
+     "id": "byimage",
+     "title": "<function <lambda> at 0x106ccf420>",
+     "hint": "One image's matrix at a time"
+    },
+    {
+     "id": "tissue",
+     "title": "<function <lambda> at 0x106ccf600>",
+     "hint": "Cells colored by distance to one kind"
+    }
+   ],
+   "catalogue_analysis": "measure-distances",
+   "registry": {
+    "sp.spatialDistance": {
+     "summary": "Distance from every cell to the nearest cell of each cell type.",
+     "requires": {
+      "coords": [
+       "X_centroid",
+       "Y_centroid"
+      ],
+      "obs": [
+       "phenotype"
+      ],
+      "requiredParams": []
+     },
+     "outputs": [
+      {
+       "key": "spatialDistance",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}",
+       "template": "{label}"
+      },
+      {
+       "key": "spatialDistance_samples",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}_samples",
+       "template": "{label}_samples"
+      },
+      {
+       "key": "spatialDistance_params",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}_params",
+       "template": "{label}_params"
+      }
+     ],
+     "modalities": [
+      "imaging",
+      "spatialTranscriptomics"
+     ],
+     "not_for_modalities": {},
+     "next": [
+      "tl.compareGroups",
+      "sp.spatialCooccurrence"
+     ],
+     "alternatives": [
+      {
+       "key": "sp.spatialCooccurrence",
+       "why": "whether two cell types touch more often than chance, against a permutation null; this tests nothing"
+      },
+      {
+       "key": "sp.spatialProximityScore",
+       "why": "how much of one chosen set of types falls in their interaction zone, as a proportion rather than a distance"
+      },
+      {
+       "key": "sp.spatialColocalization",
+       "why": "the same pairs across a range of radii, which separates \"these touch\" from \"these share a region\""
+      },
+      {
+       "key": "sp.boundaryAnalysis",
+       "why": "distance to the interface between two populations, not to the nearest cell of a type"
+      },
+      {
+       "key": "sp.spatialGradients",
+       "why": "measures a feature as a function of distance rather than the distance itself"
+      },
+      {
+       "key": "sp.neighborhoodComposition",
+       "why": "same analysis step"
+      },
+      {
+       "key": "sp.spatialNeighbors",
+       "why": "same analysis step"
+      }
+     ],
+     "plotWith": "pl.spatialDistance",
+     "not_when": [
+      "Not when you need significance against a null; nothing here is shuffled \u2014 use `sm.sp.spatialCooccurrence`."
+     ],
+     "experimental_unit": {
+      "defaultUnit": "imageid",
+      "kind": "per-image",
+      "note": "Distances are per cell, and cells in one image are not independent. The `_samples` table summarises to one row per image; a comparison between conditions must be made on that table, with the image as the unit, not on the per-cell distances.",
+      "pairParam": null,
+      "replicateParam": null,
+      "sampleParam": "imageId",
+      "writesSamples": true
+     }
+    }
+   }
+  },
+  "interaction": {
+   "category": "Spatial",
+   "name": "Cell\u2013cell interaction",
+   "call": "sp.spatialCooccurrence",
+   "produces": "table",
+   "summary": "Which kinds of cell are neighbors more, or less, often than by chance.",
+   "fields": [
+    {
+     "name": "source",
+     "label": "Cell labels",
+     "kind": "column",
+     "role": "labels"
+    },
+    {
+     "name": "graph",
+     "label": "Neighbors",
+     "kind": "segmented",
+     "default": "radius"
+    },
+    {
+     "name": "radius",
+     "label": "Radius",
+     "kind": "number",
+     "default": 30
+    },
+    {
+     "name": "knn",
+     "label": "Nearest",
+     "kind": "number",
+     "default": 10
+    },
+    {
+     "name": "permutations",
+     "label": "Permutations",
+     "kind": "number",
+     "default": 1000,
+     "group": "advanced",
+     "help": "Shuffles of the labels that make the chance level."
+    },
+    {
+     "name": "seed",
+     "label": "Seed",
+     "kind": "seed",
+     "default": 0
+    },
+    {
+     "name": "label",
+     "label": "Result name",
+     "kind": "label"
+    }
+   ],
+   "view_family": "interaction",
+   "default_views": [
+    "matrix"
+   ],
+   "views": [
+    {
+     "id": "matrix",
+     "title": "Neighbors against chance",
+     "hint": "Every pair against chance"
+    },
+    {
+     "id": "network",
+     "title": "Pairs that are neighbors more or less than chance",
+     "hint": "The pairs that stand out, as a graph"
+    },
+    {
+     "id": "byimage",
+     "title": "Neighbors against chance, in each image",
+     "hint": "The scores of each image"
+    },
+    {
+     "id": "binary",
+     "title": "More or less than chance",
+     "hint": "Only whether a pair is together more or less than chance"
+    },
+    {
+     "id": "radii",
+     "title": "Neighbors against chance, across radii",
+     "hint": "The pairs scored at 20, 50, 100 and 200 px"
+    }
+   ],
+   "catalogue_analysis": "test-cooccurrence",
+   "registry": {
+    "sp.spatialCooccurrence": {
+     "summary": "Test whether pairs of cell types are adjacent more or less often than chance.",
+     "requires": {
+      "coords": [
+       "X_centroid",
+       "Y_centroid"
+      ],
+      "obs": [
+       "phenotype"
+      ],
+      "requiredParams": []
+     },
+     "outputs": [
+      {
+       "key": "spatialCooccurrence_pairs",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}_pairs",
+       "template": "{label}_pairs"
+      },
+      {
+       "key": "spatialCooccurrence",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}",
+       "template": "{label}"
+      },
+      {
+       "key": "spatialCooccurrence_samples",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}_samples",
+       "template": "{label}_samples"
+      },
+      {
+       "key": "spatialCooccurrence_params",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}_params",
+       "template": "{label}_params"
+      }
+     ],
+     "modalities": [
+      "imaging",
+      "spatialTranscriptomics"
+     ],
+     "not_for_modalities": {},
+     "next": [
+      "tl.summarizeSamples",
+      "sp.spatialColocalization"
+     ],
+     "alternatives": [
+      {
+       "key": "sp.spatialDistance",
+       "why": "how far apart two cell types sit, in microns, with no null to compare it against"
+      },
+      {
+       "key": "sp.spatialProximityScore",
+       "why": "one chosen set of types, as the fraction of tissue in their interaction zone, with no test"
+      },
+      {
+       "key": "sp.spatialColocalization",
+       "why": "the same question over several radii at once, which separates \"these touch\" from \"these share a region\""
+      },
+      {
+       "key": "sp.cellCellCommunication",
+       "why": "whether adjacent cells also express a ligand and its receptor, which is what proximity is often mistaken for"
+      },
+      {
+       "key": "sp.spatialDomains",
+       "why": "the per-cell composition of each neighbourhood, clustered into recurring domains \u2014 a description, not a test"
+      },
+      {
+       "key": "sp.neighborhoodComposition",
+       "why": "same analysis step"
+      },
+      {
+       "key": "sp.spatialNeighbors",
+       "why": "same analysis step"
+      }
+     ],
+     "plotWith": "pl.spatialCooccurrence",
+     "not_when": [
+      "Not when you want a distance in microns; use `sm.sp.spatialDistance`.",
+      "Not when there is one image and the claim is about a condition."
+     ],
+     "experimental_unit": {
+      "defaultUnit": "imageid",
+      "kind": "per-image",
+      "note": "The permutation null is computed inside each image, so the p-value is a statement about that image only. Aggregate across images with tl.summarizeSamples before saying anything about a group.",
+      "pairParam": null,
+      "replicateParam": null,
+      "sampleParam": "imageId",
+      "writesSamples": true
+     }
+    }
+   }
+  },
+  "neighborhoods": {
+   "category": "Spatial",
+   "name": "Neighborhood detection",
+   "call": "sp.spatialDomains",
+   "produces": "neighborhoods",
+   "summary": "Finds recurring mixtures of cell kinds around each cell.",
+   "fields": [
+    {
+     "name": "source",
+     "label": "Cell labels",
+     "kind": "column",
+     "role": "labels"
+    },
+    {
+     "name": "graph",
+     "label": "Neighbors",
+     "kind": "segmented",
+     "default": "radius"
+    },
+    {
+     "name": "radius",
+     "label": "Radius",
+     "kind": "number",
+     "default": 30
+    },
+    {
+     "name": "knn",
+     "label": "Nearest",
+     "kind": "number",
+     "default": 10
+    },
+    {
+     "name": "n",
+     "label": "Neighborhoods",
+     "kind": "number",
+     "default": 6
+    },
+    {
+     "name": "seed",
+     "label": "Seed",
+     "kind": "seed",
+     "default": 0
+    },
+    {
+     "name": "label",
+     "label": "Result column",
+     "kind": "label"
+    }
+   ],
+   "view_family": "neighborhoods",
+   "default_views": [
+    "holds",
+    "sizes"
+   ],
+   "views": [
+    {
+     "id": "holds",
+     "title": "What each neighborhood holds",
+     "hint": "The kinds of cell in each neighborhood"
+    },
+    {
+     "id": "tissue",
+     "title": "<function _tissue.<locals>.<lambda> at 0x106ccfba0>",
+     "hint": "Where each neighborhood is"
+    },
+    {
+     "id": "markers",
+     "title": "Mean expression by neighborhood",
+     "hint": "Mean of each marker in each neighborhood"
+    },
+    {
+     "id": "sizes",
+     "title": "<function <lambda> at 0x106ccdd00>",
+     "hint": "How many cells each group holds, by image"
+    },
+    {
+     "id": "voronoi",
+     "title": "<function <lambda> at 0x106ccfd80>",
+     "hint": "Each cell's tile, colored by neighborhood"
+    }
+   ],
+   "catalogue_analysis": "detect-domains",
+   "registry": {
+    "sp.spatialDomains": {
+     "summary": "Label every cell with the recurring spatial domain its neighbourhood belongs to.",
+     "requires": {
+      "coords": [
+       "X_centroid",
+       "Y_centroid"
+      ],
+      "obs": [
+       "imageid"
+      ],
+      "requiredParams": []
+     },
+     "outputs": [
+      {
+       "key": "spatialDomains",
+       "kind": "obs",
+       "shared": false,
+       "spec": "obs:{label}",
+       "template": "{label}"
+      },
+      {
+       "key": "spatialDomains_params",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}_params",
+       "template": "{label}_params"
+      }
+     ],
+     "modalities": [
+      "imaging",
+      "spatialTranscriptomics"
+     ],
+     "not_for_modalities": {},
+     "next": [
+      "sp.nicheDifferential",
+      "sp.boundaryAnalysis"
+     ],
+     "alternatives": [
+      {
+       "key": "sp.spatialAggregate",
+       "why": "patches of one cell type, called by a purity threshold. A lymphoid aggregate is that; a tumour\u2013immune interface is a domain"
+      },
+      {
+       "key": "sp.spatialCooccurrence",
+       "why": "whether two named cell types are adjacent more often than chance, with a p-value, rather than unnamed recurring neighbourhoods"
+      },
+      {
+       "key": "sp.boundaryAnalysis",
+       "why": "which cells sit on the interface between the domains this found"
+      },
+      {
+       "key": "sp.nicheDifferential",
+       "why": "same analysis step"
+      },
+      {
+       "key": "sp.normalizeSpatialDensity",
+       "why": "same analysis step"
+      },
+      {
+       "key": "sp.tileTissue",
+       "why": "same analysis step"
+      }
+     ],
+     "plotWith": "pl.spatialScatterPlot",
+     "not_when": [
+      "Not when you want a specific pair of cell types tested; use `sm.sp.spatialCooccurrence`.",
+      "Not when the tissue has anatomical regions you can state as a rule \u2014 `sm.sp.defineRois` names those directly, and is reproducible."
+     ],
+     "experimental_unit": {
+      "defaultUnit": "imageid",
+      "kind": "per-image",
+      "note": "Domains are a clustering, so domain identity is not comparable between runs. Their abundance per image is what a cohort comparison uses.",
+      "pairParam": null,
+      "replicateParam": null,
+      "sampleParam": "imageId",
+      "writesSamples": false
+     }
+    }
+   }
+  },
+  "region_enrichment": {
+   "category": "Spatial",
+   "name": "Cell types by region",
+   "call": "sp.roiEnrichment",
+   "produces": "table",
+   "summary": "Which cell types are over- or under-represented in each region, image by image.",
+   "fields": [
+    {
+     "name": "roi",
+     "label": "Regions",
+     "kind": "column",
+     "role": "regions"
+    },
+    {
+     "name": "source",
+     "label": "Cell labels",
+     "kind": "column",
+     "role": "labels"
+    },
+    {
+     "name": "min_cells",
+     "label": "Fewest cells",
+     "kind": "number",
+     "default": 10,
+     "group": "advanced",
+     "help": "A region with fewer cells than this is left out."
+    },
+    {
+     "name": "label",
+     "label": "Result name",
+     "kind": "label"
+    }
+   ],
+   "view_family": null,
+   "default_views": [],
+   "views": [],
+   "catalogue_analysis": null,
+   "registry": {
+    "sp.roiEnrichment": {
+     "summary": "Test which cell types are over- or under-represented inside each ROI (region of interest).",
+     "requires": {
+      "obs": [
+       "ROI",
+       "phenotype",
+       "imageid"
+      ],
+      "requiredParams": []
+     },
+     "outputs": [
+      {
+       "key": "roiEnrichment",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}",
+       "template": "{label}"
+      },
+      {
+       "key": "roiEnrichment_samples",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}_samples",
+       "template": "{label}_samples"
+      },
+      {
+       "key": "roiEnrichment_params",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}_params",
+       "template": "{label}_params"
+      }
+     ],
+     "modalities": [
+      "imaging",
+      "spatialTranscriptomics"
+     ],
+     "not_for_modalities": {},
+     "next": [
+      "tl.summarizeSamples",
+      "sp.roiPseudobulkDE"
+     ],
+     "alternatives": [
+      {
+       "key": "sp.roiPseudobulkDE",
+       "why": "which *genes* differ between regions, with the region as the unit; this asks which *cell types* are over-represented, with the cell as the unit"
+      },
+      {
+       "key": "sp.nicheDifferential",
+       "why": "compares regions between arms of a study across replicates; this compares a region against its own image's background, one image at a time"
+      },
+      {
+       "key": "sp.spatialCooccurrence",
+       "why": "whether two cell types are adjacent, which is a question about neighbours rather than about region membership"
+      },
+      {
+       "key": "tl.compareGroups",
+       "why": "the same composition question between conditions, with each replicate counted once"
+      },
+      {
+       "key": "hl.addExternalROI",
+       "why": "same analysis step"
+      },
+      {
+       "key": "sp.defineRois",
+       "why": "same analysis step"
+      },
+      {
+       "key": "sp.spatialSimilarityLookup",
+       "why": "same analysis step"
+      }
+     ],
+     "plotWith": "pl.volcano",
+     "not_when": [
+      "Not when no regions exist yet; run `sm.sp.defineRois`, `sm.sp.tileTissue` or `sm.hl.addExternalROI` first.",
+      "Not for a cohort claim on its own. Pass `label` to `sm.tl.summarizeSamples`, which tests the per-image log2 ratios across samples."
+     ],
+     "experimental_unit": {
+      "defaultUnit": "imageid",
+      "kind": "per-image",
+      "pairParam": null,
+      "replicateParam": null,
+      "sampleParam": "imageId",
+      "writesSamples": true
+     }
+    }
+   }
+  },
+  "svg": {
+   "category": "Spatial",
+   "name": "Spatially variable genes",
+   "call": "sp.spatiallyVariableFeatures",
+   "produces": "table",
+   "summary": "Ranks the genes whose expression is patterned in the tissue, each sample on its own.",
+   "fields": [
+    {
+     "name": "method",
+     "label": "Statistic",
+     "kind": "segmented",
+     "default": "moran"
+    },
+    {
+     "name": "graph",
+     "label": "Neighbors",
+     "kind": "segmented",
+     "default": "knn"
+    },
+    {
+     "name": "knn",
+     "label": "Nearest",
+     "kind": "number",
+     "default": 6
+    },
+    {
+     "name": "radius",
+     "label": "Radius",
+     "kind": "number",
+     "default": 30
+    },
+    {
+     "name": "markers",
+     "label": "Genes",
+     "kind": "markers",
+     "help": "Leave empty to rank every gene."
+    },
+    {
+     "name": "label",
+     "label": "Result name",
+     "kind": "label"
+    }
+   ],
+   "view_family": "svg",
+   "default_views": [
+    "table",
+    "tissue"
+   ],
+   "views": [
+    {
+     "id": "table",
+     "title": "",
+     "hint": "The numbers, sortable"
+    },
+    {
+     "id": "tissue",
+     "title": "<function <lambda> at 0x106cec9a0>",
+     "hint": "Where one gene is expressed"
+    }
+   ],
+   "catalogue_analysis": "spatially-variable-features",
+   "registry": {
+    "sp.spatiallyVariableFeatures": {
+     "summary": "Rank features by how spatially organised their expression is.",
+     "requires": {
+      "requiredParams": []
+     },
+     "outputs": [
+      {
+       "key": "spatiallyVariableFeatures_params",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}_params",
+       "template": "{label}_params"
+      },
+      {
+       "description": "One row per image and feature: the statistic (Moran's I or Geary's C), its z-score, pval and pval_adj, the most organised features first.",
+       "key": "spatiallyVariableFeatures",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:spatiallyVariableFeatures",
+       "template": null
+      },
+      {
+       "description": "One row per image, one column per feature, for the cohort tests.",
+       "key": "spatiallyVariableFeatures_samples",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:spatiallyVariableFeatures_samples",
+       "template": null
+      }
+     ],
+     "modalities": [
+      "imaging",
+      "spatialTranscriptomics"
+     ],
+     "not_for_modalities": {},
+     "next": [
+      "tl.summarizeSamples",
+      "sp.spatialHotspots"
+     ],
+     "alternatives": [
+      {
+       "key": "sp.spatialHotspots",
+       "why": "*where* one feature is locally concentrated, as a score per cell; this says whether it is organised at all, as one number per image and feature"
+      },
+      {
+       "key": "sp.spatialGradients",
+       "why": "whether a feature rises or falls with distance from a named structure, which is a direction rather than a degree of clustering"
+      },
+      {
+       "key": "sc.rankFeatures",
+       "why": "which features separate two groups of cells, with no reference to where the cells are"
+      },
+      {
+       "key": "sp.nicheDifferential",
+       "why": "which features differ between spatial domains you have already defined"
+      }
+     ],
+     "plotWith": "pl.spatiallyVariableFeatures",
+     "not_when": [
+      "Not when the panel is small; ranking twenty markers by spatial structure says very little."
+     ],
+     "experimental_unit": {
+      "defaultUnit": "imageid",
+      "kind": "per-image",
+      "pairParam": null,
+      "replicateParam": null,
+      "sampleParam": "imageId",
+      "writesSamples": true
+     }
+    }
+   }
+  },
+  "compare": {
+   "category": "Compare",
+   "name": "Compare groups",
+   "call": "tl.compareGroups",
+   "produces": "table",
+   "summary": "Whether the share of each cell type differs between groups of samples, counting each sample once.",
+   "fields": [
+    {
+     "name": "by",
+     "label": "Compare",
+     "kind": "column",
+     "role": "samples"
+    },
+    {
+     "name": "source",
+     "label": "Cell labels",
+     "kind": "column",
+     "role": "labels"
+    },
+    {
+     "name": "replicate",
+     "label": "Count each",
+     "kind": "column",
+     "role": "replicates",
+     "optional": true,
+     "help": "The unit of replication: a patient when several images come from one patient."
+    },
+    {
+     "name": "reference",
+     "label": "Against",
+     "kind": "text",
+     "group": "advanced",
+     "optional": true,
+     "help": "One group as the baseline; left empty, every group is tested at once."
+    },
+    {
+     "name": "label",
+     "label": "Result name",
+     "kind": "label"
+    }
+   ],
+   "view_family": "compare",
+   "default_views": [
+    "forest",
+    "table"
+   ],
+   "views": [
+    {
+     "id": "forest",
+     "title": "Difference in the share of each cell type",
+     "hint": "Each cell type's difference between the groups, with its interval"
+    },
+    {
+     "id": "samples",
+     "title": "<function <lambda> at 0x106cec2c0>",
+     "hint": "The samples behind one cell type"
+    },
+    {
+     "id": "table",
+     "title": "",
+     "hint": "The numbers, sortable"
+    }
+   ],
+   "catalogue_analysis": "compare-composition",
+   "registry": {
+    "tl.compareGroups": {
+     "summary": "Ask whether a measurement differs between arms of a study, counting each replicate once.",
+     "requires": {
+      "obs": [
+       "imageid"
+      ],
+      "requiredParams": [
+       "groupBy"
+      ]
+     },
+     "outputs": [
+      {
+       "key": "compareGroups",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}",
+       "template": "{label}"
+      },
+      {
+       "key": "compareGroups_params",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}_params",
+       "template": "{label}_params"
+      },
+      {
+       "key": "compareGroups_samples",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}_samples",
+       "template": "{label}_samples"
+      }
+     ],
+     "modalities": [
+      "imaging",
+      "spatialTranscriptomics",
+      "scRNASeq"
+     ],
+     "not_for_modalities": {},
+     "next": [
+      "tl.leaveOneOut",
+      "tl.cohortDesign"
+     ],
+     "alternatives": [
+      {
+       "key": "sc.differentialExpression",
+       "why": "also takes the replicate as the unit, but it is gene-level and builds a **summed** count pseudobulk, which is what a differential-expression test expects. This screens compositions, scores and stored results from the per-replicate **mean**"
+      },
+      {
+       "key": "tl.featureAssociation",
+       "why": "a screen of features against one variable that may be continuous, with no arms, no effect size and no pairing"
+      },
+      {
+       "key": "tl.summarizeSamples",
+       "why": "whether a per-image result sits away from its own null across the cohort \u2014 one arm, no comparison"
+      },
+      {
+       "key": "tl.foldChange",
+       "why": "how much more of a cell type one sample has than another. A descriptive ratio with no test behind it"
+      },
+      {
+       "key": "tl.cohortDesign",
+       "why": "same analysis step"
+      },
+      {
+       "key": "tl.leaveOneOut",
+       "why": "same analysis step"
+      },
+      {
+       "key": "tl.mixedModel",
+       "why": "same analysis step"
+      },
+      {
+       "key": "tl.pseudobulk",
+       "why": "same analysis step"
+      }
+     ],
+     "plotWith": "pl.compareGroups",
+     "not_when": [
+      "Not when the groups are groups of cells inside one image. That is not replication.",
+      "Not when the question is gene-level expression from counts; use `sm.sc.differentialExpression`."
+     ],
+     "experimental_unit": {
+      "defaultUnit": "imageid",
+      "kind": "cohort",
+      "pairParam": "pairBy",
+      "replicateParam": "replicateBy",
+      "sampleParam": null,
+      "writesSamples": true
+     }
+    }
+   }
+  },
+  "region_expression": {
+   "category": "Compare",
+   "name": "Expression between regions",
+   "call": "sp.roiPseudobulkDE",
+   "produces": "table",
+   "summary": "Which markers differ between two regions, each sample counted once.",
+   "fields": [
+    {
+     "name": "roi",
+     "label": "Regions",
+     "kind": "column",
+     "role": "regions"
+    },
+    {
+     "name": "target",
+     "label": "Region",
+     "kind": "text",
+     "help": "The region to test, as the Regions column names it."
+    },
+    {
+     "name": "reference",
+     "label": "Against",
+     "kind": "text",
+     "help": "The region to compare it with."
+    },
+    {
+     "name": "by_type",
+     "label": "Within each cell type",
+     "kind": "toggle",
+     "default": true,
+     "help": "Compare the regions within each cell type of the latest cell labels, which is usually the question worth asking. Off pools every cell of a region."
+    },
+    {
+     "name": "replicate",
+     "label": "Count each",
+     "kind": "column",
+     "role": "replicates",
+     "optional": true,
+     "help": "The unit of replication: a patient when several images come from one patient."
+    },
+    {
+     "name": "label",
+     "label": "Result name",
+     "kind": "label"
+    }
+   ],
+   "view_family": null,
+   "default_views": [],
+   "views": [],
+   "catalogue_analysis": null,
+   "registry": {
+    "sp.roiPseudobulkDE": {
+     "summary": "Find the genes that differ between ROIs (regions of interest), with the region and not the cell as the unit.",
+     "requires": {
+      "obs": [
+       "ROI"
+      ],
+      "requiredParams": []
+     },
+     "outputs": [
+      {
+       "key": "roiPseudobulkDE_pseudobulk",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}_pseudobulk",
+       "template": "{label}_pseudobulk"
+      },
+      {
+       "key": "roiPseudobulkDE_pseudobulk_obs",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}_pseudobulk_obs",
+       "template": "{label}_pseudobulk_obs"
+      },
+      {
+       "key": "roiPseudobulkDE",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}",
+       "template": "{label}"
+      },
+      {
+       "key": "roiPseudobulkDE_params",
+       "kind": "uns",
+       "shared": false,
+       "spec": "uns:{label}_params",
+       "template": "{label}_params"
+      }
+     ],
+     "modalities": [
+      "imaging",
+      "spatialTranscriptomics"
+     ],
+     "not_for_modalities": {},
+     "next": [
+      "sc.geneSetEnrichment"
+     ],
+     "alternatives": [
+      {
+       "key": "sc.differentialExpression",
+       "why": "the same pseudobulk machinery for a comparison between conditions over whole samples; this one's unit is the region, and its job is to keep several regions from one slide from counting as several observations"
+      },
+      {
+       "key": "sp.roiEnrichment",
+       "why": "which *cell types* are over-represented in a region, with the cell as the unit; this compares *genes*, with the region as the unit"
+      },
+      {
+       "key": "sp.nicheDifferential",
+       "why": "the same shape of question for spatial domains, including their abundance and composition as well as expression"
+      },
+      {
+       "key": "tl.pseudobulk",
+       "why": "makes the profiles without testing them"
+      },
+      {
+       "key": "hl.addExternalROI",
+       "why": "same analysis step"
+      },
+      {
+       "key": "sp.defineRois",
+       "why": "same analysis step"
+      },
+      {
+       "key": "sp.spatialSimilarityLookup",
+       "why": "same analysis step"
+      }
+     ],
+     "plotWith": "pl.volcano",
+     "not_when": [
+      "Not when there is one region per side. That is one observation each, and no test can rescue it.",
+      "Not when the comparison is really between conditions over whole samples; `sm.sc.differentialExpression` asks that directly."
+     ],
+     "experimental_unit": {
+      "defaultUnit": "imageid",
+      "kind": "cohort",
+      "pairParam": null,
+      "replicateParam": "replicateBy",
+      "sampleParam": null,
+      "writesSamples": false
+     }
+    }
+   }
+  }
+ },
+ "functions": {
+  "cl.responseAssociation": {
+   "tool": null,
+   "ns": "cl",
+   "summary": "Which tissue features separate the patients who responded from the ones who did not, and how well.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "data": [
+     "features",
+     "clinical"
+    ],
+    "obs": [
+     "imageid"
+    ],
+    "requiredParams": [
+     "response",
+     "features"
+    ]
+   },
+   "outputs": [
+    "uns:{label}_features",
+    "uns:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.responseAssociation",
+   "computedBy": null,
+   "next": [
+    "cl.survivalAnalysis"
+   ]
+  },
+  "cl.survivalAnalysis": {
+   "tool": null,
+   "ns": "cl",
+   "summary": "Test whether a feature of the tissue is associated with how long a patient survives.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "data": [
+     "feature",
+     "clinical"
+    ],
+    "obs": [
+     "imageid"
+    ],
+    "requiredParams": [
+     "time",
+     "event",
+     "feature"
+    ]
+   },
+   "outputs": [
+    "uns:{label}_features",
+    "uns:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.survivalAnalysis",
+   "computedBy": null,
+   "next": [
+    "cl.responseAssociation"
+   ]
+  },
+  "hl.addExternalROI": {
+   "tool": null,
+   "ns": "hl",
+   "summary": "Label each cell with the hand-drawn region it falls inside, from OMERO or Plexora.",
+   "modalities": [
+    "imaging"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ],
+    "data": [
+     "roi"
+    ],
+    "obs": [
+     "imageid"
+    ],
+    "requiredParams": [
+     "roi"
+    ]
+   },
+   "outputs": [
+    "obs:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "sp.roiEnrichment",
+    "sp.spatialSimilarityLookup"
+   ]
+  },
+  "hl.autoGate": {
+   "tool": null,
+   "ns": "hl",
+   "summary": "Gate the markers against the image in the viewer, and write the gates where pp.rescale reads them.",
+   "modalities": [
+    "imaging"
+   ],
+   "requires": {
+    "data": [
+     "pulledGates"
+    ],
+    "extras": [
+     "scimappro[bridge] and a running or installed viewer (Plexora) whose licence includes AI gating"
+    ],
+    "layer": [
+     "raw"
+    ],
+    "notes": "Spends credits from the organisation's AI wallet, up to the quote it logs, and runs for minutes per image: ask before running it. Each image has to be bound in the viewer (hl.viewImage) first, and the dataset needs its raw intensities (.raw) and a log1p matrix (X from io.readIntensityTable(log=True), or layers['log']). A licence or credit refusal raises AutoGateUnavailable; fall back to pp.rescale's fitted gates.",
+    "obs": [
+     "imageid"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "~uns:gates",
+    "~uns:gates_provenance"
+   ],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "pp.rescale",
+    "hl.viewImage"
+   ]
+  },
+  "hl.syncFromViewer": {
+   "tool": [
+    "regions"
+   ],
+   "ns": "hl",
+   "summary": "Bring gates, regions, QC flags and selections made in an image viewer back into the table.",
+   "modalities": [
+    "imaging"
+   ],
+   "requires": {
+    "data": [
+     "pulledGates",
+     "pulledQc",
+     "pulledSelection"
+    ],
+    "extras": [
+     "scimappro[bridge] and a running or installed viewer (Plexora)"
+    ]
+   },
+   "outputs": [
+    "~uns:gates",
+    "~uns:gates_provenance",
+    "obs:plexora_qc",
+    "obs:plexora_qc_reason"
+   ],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "pp.rescale",
+    "sp.roiEnrichment"
+   ]
+  },
+  "hl.syncToViewer": {
+   "tool": [
+    "gate"
+   ],
+   "ns": "hl",
+   "summary": "Write gates set on the cell table into an image viewer, on the scale the viewer reads.",
+   "modalities": [
+    "imaging"
+   ],
+   "requires": {
+    "extras": [
+     "scimappro[bridge] and a running or installed viewer (Plexora)"
+    ],
+    "notes": "Writes the viewer's own gates (reversible there, with a receipt), never the dataset. The image has to be bound in the viewer (hl.viewImage) first, and the gates have to be on a matrix that is the raw intensities, their log1p or an arcsinh of them; gates on a rescaled or normalised matrix are reported as not convertible."
+   },
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "hl.syncFromViewer",
+    "tl.gateSummary"
+   ]
+  },
+  "hl.viewImage": {
+   "tool": null,
+   "ns": "hl",
+   "summary": "Open the image behind the cells in an image viewer, coloured and pointed at.",
+   "modalities": [
+    "imaging"
+   ],
+   "requires": {
+    "extras": [
+     "scimappro[bridge] and a running or installed viewer (Plexora)"
+    ]
+   },
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "hl.syncFromViewer",
+    "pl.spatialScatterPlot"
+   ]
+  },
+  "io.checkData": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Check a dataset's values in one pass -- duplicate cell names, missing and infinite values, sentinels standing in for \"not measured\", where the coordinates are -- before anything is computed from them.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "io.describeData",
+    "pp.qcMetrics"
+   ]
+  },
+  "io.checkIntegrity": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Find out whether a stored dataset can be read back, before an analysis walks into the part that cannot.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "io.describeColumns": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Describe every cell-metadata column from its values, to tell which one is the sample, the patient, a cell type or an outcome.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "tl.addMetadata",
+    "tl.cohortDesign"
+   ]
+  },
+  "io.describeData": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Lay out what a dataset holds -- every obs column, matrix, layer, embedding, graph and uns entry -- without reading any of it.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "io.readWindow",
+    "io.checkData"
+   ]
+  },
+  "io.exportCells": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Export expression and metadata together as one flat table, one row per cell.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "io.exportObs": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Write the cell metadata to a file, without reading the expression matrix.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "outputDir"
+    ]
+   },
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "io.exportResults": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Write out what the analyses computed, one file per result, with a manifest.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "outputDir"
+    ]
+   },
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "io.init": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Open a dataset and decide whether the analysis holds it in memory or streams it from disk.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "io.readCosmx": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Read a NanoString CosMx export into a dataset scimappro can analyse.",
+   "modalities": [
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "requiredParams": [
+     "path"
+    ]
+   },
+   "outputs": [],
+   "plotWith": "pl.report",
+   "computedBy": null,
+   "next": [
+    "io.init",
+    "pp.qcMetrics"
+   ]
+  },
+  "io.readIntensityTable": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Read per-cell intensity tables from multiplexed imaging into a dataset.",
+   "modalities": [
+    "imaging"
+   ],
+   "requires": {
+    "requiredParams": [
+     "featureTablePath"
+    ]
+   },
+   "outputs": [],
+   "plotWith": "pl.report",
+   "computedBy": null,
+   "next": [
+    "io.init",
+    "pp.rescale"
+   ]
+  },
+  "io.readMerscope": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Read a Vizgen MERSCOPE run into a dataset scimappro can analyse.",
+   "modalities": [
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "requiredParams": [
+     "path"
+    ]
+   },
+   "outputs": [],
+   "plotWith": "pl.report",
+   "computedBy": null,
+   "next": [
+    "io.init",
+    "pp.qcMetrics"
+   ]
+  },
+  "io.readSparse": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Build a dataset from a count matrix and a table of cell positions.",
+   "modalities": [
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "requiredParams": [
+     "counts"
+    ]
+   },
+   "outputs": [],
+   "plotWith": "pl.report",
+   "computedBy": null,
+   "next": [
+    "io.init",
+    "pp.qcMetrics"
+   ]
+  },
+  "io.readVisium": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Read a 10x Visium or Visium HD run into a dataset scimappro can analyse.",
+   "modalities": [
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "requiredParams": [
+     "path"
+    ]
+   },
+   "outputs": [],
+   "plotWith": "pl.report",
+   "computedBy": null,
+   "next": [
+    "io.init",
+    "pp.qcMetrics"
+   ]
+  },
+  "io.readWindow": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Read one bounded window of a dataset -- a page of obs rows, a block of a matrix, a graph's edges, an uns entry -- as plain values.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "block"
+    ]
+   },
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "io.checkData"
+   ]
+  },
+  "io.readXenium": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Read a 10x Xenium run into a dataset scimappro can analyse.",
+   "modalities": [
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "requiredParams": [
+     "path"
+    ]
+   },
+   "outputs": [],
+   "plotWith": "pl.report",
+   "computedBy": null,
+   "next": [
+    "io.init",
+    "pp.qcMetrics"
+   ]
+  },
+  "io.repackH5ad": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Repair the chunking of an existing `.h5ad` so that streaming over it stops being random access.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "path"
+    ]
+   },
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "io.stackObs": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Stack the cell metadata of several objects into one table.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "io.toSpatialData": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Convert a cell table into a scverse `SpatialData`, for the rest of that ecosystem.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "io.toZarr": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Convert a dataset to the zarr layout the rest of the analysis works out of.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "outputDir"
+    ]
+   },
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "io.writeH5ad": {
+   "tool": null,
+   "ns": "io",
+   "summary": "Write the whole dataset to a single portable `.h5ad` file.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "outputDir"
+    ]
+   },
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pl.barplot": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "What each image is made of, as stacked or grouped composition bars.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pl.boundary": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Which regions meet which, and what sits on the interface between them.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pl.cohortDesign": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "What the study is, before any result says what it found.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": "tl.cohortDesign",
+   "next": []
+  },
+  "pl.compareGroups": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "A cohort comparison, as effects with intervals or as the replicates behind one.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": "tl.compareGroups",
+   "next": []
+  },
+  "pl.correlation": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Which features move together, or which groups have similar composition.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pl.densityPlot2D": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Two features against each other as a density \u2014 the biaxial view of gating.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "markerA"
+    ]
+   },
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pl.distPlot": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Per-feature intensity histograms, one panel per feature.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pl.dotplot": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Mean expression and the fraction of cells expressing, per group, as dots.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "markers"
+    ]
+   },
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pl.featureAssociation": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "A screen of features against a variable: the ranking, or one feature's samples.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": "tl.featureAssociation",
+   "next": []
+  },
+  "pl.foldChange": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Cell-type abundance fold changes between samples, as a heatmap or curves.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": "tl.foldChange",
+   "next": []
+  },
+  "pl.heatmap": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Mean marker expression per group of cells, as a heatmap.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "groupBy"
+    ]
+   },
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "pl.dotplot",
+    "sc.rankFeatures"
+   ]
+  },
+  "pl.leaveOneOut": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Whether a cohort finding survives dropping each replicate in turn.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": "tl.leaveOneOut",
+   "next": []
+  },
+  "pl.paga": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Draw the abstracted graph of how clusters connect.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": "sc.paga",
+   "next": []
+  },
+  "pl.pca": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Scatter two principal components, with the variance each explains.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": "pp.pca",
+   "next": []
+  },
+  "pl.pie": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Cell-type proportions as a grid of pie charts, one per image.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pl.qc": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "QC metrics per sample, with any suggested thresholds drawn on.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pl.rankFeatures": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "The top features per group, as a panel each.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": "sc.rankFeatures",
+   "next": []
+  },
+  "pl.report": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Summarise a whole dataset in one figure, from whatever it already holds.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pl.responseAssociation": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "How well each feature separates responders from non-responders.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": "cl.responseAssociation",
+   "next": []
+  },
+  "pl.spatialCommunication": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Which cell types signal to which, as a sender-by-receiver matrix or a network.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pl.spatialCooccurrence": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Which cell types sit next to which, as a matrix, a network or a scale profile.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": "sp.spatialCooccurrence",
+   "next": []
+  },
+  "pl.spatialDistance": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "How far each cell type sits from every other, as a matrix or a distribution.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": "sp.spatialDistance",
+   "next": []
+  },
+  "pl.spatialProximityScore": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "How much of each image lies in the interaction zone between cell types, as bars.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": "sp.spatialProximityScore",
+   "next": []
+  },
+  "pl.spatialScatterPlot": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "The map: every cell at its tissue coordinates, coloured by anything stored.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "requiredParams": [
+     "colorBy"
+    ]
+   },
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pl.spatiallyVariableFeatures": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "The most spatially organised features, one panel per image.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": "sp.spatiallyVariableFeatures",
+   "next": []
+  },
+  "pl.survivalAnalysis": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Survival curves, or hazard ratios, from a cohort survival run.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": "cl.survivalAnalysis",
+   "next": []
+  },
+  "pl.trajectory": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Cells on an embedding, coloured by pseudotime, with the PAGA backbone on top.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pl.umap": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Scatter an embedding, coloured by anything stored in the object.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": "tl.umap",
+   "next": []
+  },
+  "pl.violin": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "The distribution of one or more values across groups, not just their means.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "keys"
+    ]
+   },
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pl.volcano": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Effect size against significance, for any result table that has both.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "label"
+    ]
+   },
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pl.voronoi": {
+   "tool": null,
+   "ns": "pl",
+   "summary": "Cells as tiles filling the tissue, one polygon per cell.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pp.batchMetrics": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Score an integration on both halves of the bargain it makes.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "obs": [
+     "imageid"
+    ],
+    "obsm": [
+     "X_pca"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.umap",
+   "computedBy": null,
+   "next": []
+  },
+  "pp.calculateQcThresholds": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Suggest quality cut-offs from this dataset's own distributions.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq",
+    "imaging"
+   ],
+   "requires": {},
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.qc",
+   "computedBy": null,
+   "next": [
+    "pp.filterCells"
+   ]
+  },
+  "pp.coordinatesFromObsm": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Copy a position kept in an `obsm` array into two new `obs` columns.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "obsm": [
+     "spatial"
+    ]
+   },
+   "outputs": [
+    "obs:{xColumn}",
+    "obs:{yColumn}"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "hl.addExternalROI",
+    "sp.spatialNeighbors"
+   ]
+  },
+  "pp.detectDoublets": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Score every cell for how much it resembles two cells read as one.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [
+    "obs:{label}_score",
+    "obs:{label}_predicted",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.violin",
+   "computedBy": null,
+   "next": []
+  },
+  "pp.dropFeatures": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Remove markers, cells, metadata columns or whole cell-type groups you do not want.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pp.filterCells": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Apply quality cut-offs to cells, marking the ones that fail.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq",
+    "imaging"
+   ],
+   "requires": {},
+   "outputs": [
+    "obs:{label}",
+    "uns:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "pp.normalizeTotal"
+   ]
+  },
+  "pp.filterGenes": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Apply detection cut-offs to features, marking the ones that fail.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "uns": [
+     "qc"
+    ]
+   },
+   "outputs": [
+    "var:{label}",
+    "uns:{unsKey}_gene_{label}"
+   ],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "pp.highlyVariableGenes"
+   ]
+  },
+  "pp.flagInvalid": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Mark the cells whose measurements cannot be used: a sentinel for \"not measured\", or a NaN or infinity.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "uns": [
+     "measurement"
+    ]
+   },
+   "outputs": [
+    "obs:{label}",
+    "uns:{label}"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "tl.subset",
+    "pp.transform"
+   ]
+  },
+  "pp.highlyVariableGenes": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Pick the genes that vary more than their expression level explains.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [
+    "uns:{label}",
+    "var:{label}",
+    "var:{label}_rank",
+    "var:{label}_means",
+    "var:{label}_dispersions"
+   ],
+   "plotWith": "pl.heatmap",
+   "computedBy": null,
+   "next": [
+    "pp.pca"
+   ]
+  },
+  "pp.imageQcMetrics": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Measure the quality of each multiplexed image and flag the images that stand out from the cohort.",
+   "modalities": [
+    "imaging"
+   ],
+   "requires": {},
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_markers",
+    "uns:{label}_flags",
+    "uns:{label}_samples",
+    "uns:{label}_params"
+   ],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "tl.compareGroups",
+    "pp.filterCells"
+   ]
+  },
+  "pp.integrate": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Remove the difference between batches, so images can be pooled and compared.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "notes": "Score the result with pp.batchMetrics: integration always removes some biology as well as some batch."
+   },
+   "outputs": [
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.umap",
+   "computedBy": null,
+   "next": [
+    "pp.batchMetrics",
+    "pp.neighbors",
+    "tl.cluster",
+    "tl.umap"
+   ]
+  },
+  "pp.neighbors": {
+   "tool": [
+    "pca"
+   ],
+   "ns": "pp",
+   "summary": "Build the expression neighbour graph the rest of the package clusters and embeds.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq",
+    "imaging"
+   ],
+   "requires": {
+    "obsm": [
+     "X_pca"
+    ]
+   },
+   "outputs": [
+    "obsp:{label}",
+    "~obsp:distances",
+    "~uns:neighbors"
+   ],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "tl.cluster",
+    "tl.umap"
+   ]
+  },
+  "pp.normalizeTotal": {
+   "tool": [
+    "normalize"
+   ],
+   "ns": "pp",
+   "summary": "Put every cell on the same library size, so counts compare between cells.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [
+    "layer:normalized"
+   ],
+   "plotWith": "pl.distPlot",
+   "computedBy": null,
+   "next": [
+    "pp.transform",
+    "pp.highlyVariableGenes"
+   ]
+  },
+  "pp.pca": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Reduce the expression matrix to a few dozen axes the rest of the analysis runs on.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq",
+    "imaging"
+   ],
+   "requires": {},
+   "outputs": [
+    "obsm:{label}",
+    "~uns:pca"
+   ],
+   "plotWith": "pl.pca",
+   "computedBy": null,
+   "next": [
+    "pp.neighbors"
+   ]
+  },
+  "pp.qcMetrics": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Measure the quality of every cell and every gene, before anything is filtered.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [
+    "~obs:total_counts",
+    "~obs:n_genes_by_counts",
+    "uns:{label}",
+    "uns:{label}_by_imageid"
+   ],
+   "plotWith": "pl.qc",
+   "computedBy": null,
+   "next": [
+    "pp.calculateQcThresholds",
+    "pp.detectDoublets"
+   ]
+  },
+  "pp.regressOut": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Remove the part of every feature that a named covariate explains.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "keys"
+    ]
+   },
+   "outputs": [
+    "layer:regressed",
+    "uns:{label}"
+   ],
+   "plotWith": "pl.umap",
+   "computedBy": null,
+   "next": [
+    "pp.batchMetrics",
+    "pp.pca"
+   ]
+  },
+  "pp.rescale": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Put every marker on a scale where 0.5 is the boundary between positive and negative.",
+   "modalities": [
+    "imaging"
+   ],
+   "requires": {
+    "data": [
+     "gate"
+    ],
+    "layer": [
+     "raw"
+    ],
+    "notes": "Gates can be passed in, read from uns['gates'], or fitted per image with a Gaussian mixture. A fitted gate is a guess; check it on a histogram (pl.distPlot) before trusting the phenotypes built on top of it.",
+    "obs": [
+     "imageid"
+    ]
+   },
+   "outputs": [
+    "layer:{targetName}",
+    "~uns:gates"
+   ],
+   "plotWith": "pl.distPlot",
+   "computedBy": null,
+   "next": [
+    "sc.phenotype"
+   ]
+  },
+  "pp.scale": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Z-score every feature, so that distance-based methods weigh them equally.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq",
+    "imaging"
+   ],
+   "requires": {},
+   "outputs": [
+    "layer:scaled",
+    "uns:{label}"
+   ],
+   "plotWith": "pl.heatmap",
+   "computedBy": null,
+   "next": [
+    "pp.pca"
+   ]
+  },
+  "pp.scoreCellCycle": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Score how far through the cell cycle each cell is, and call a phase.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "data": [
+     "sGenes",
+     "g2mGenes"
+    ]
+   },
+   "outputs": [
+    "obs:{label}_S",
+    "obs:{label}_G2M",
+    "obs:{label}_phase",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.heatmap",
+   "computedBy": null,
+   "next": []
+  },
+  "pp.subsample": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Draw a smaller dataset out of a large one, keeping the rare populations.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "pp.transform": {
+   "tool": null,
+   "ns": "pp",
+   "summary": "Take the right-skew out of the expression values, into a layer of their own.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "layer": [
+     "raw"
+    ]
+   },
+   "outputs": [
+    "layer:{targetLayer}"
+   ],
+   "plotWith": "pl.distPlot",
+   "computedBy": null,
+   "next": [
+    "pp.highlyVariableGenes",
+    "pp.scale"
+   ]
+  },
+  "sc.annotateCells": {
+   "tool": null,
+   "ns": "sc",
+   "summary": "Name cells from a dictionary of type markers, with nothing to train.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "data": [
+     "markers"
+    ],
+    "requiredParams": [
+     "markers"
+    ]
+   },
+   "outputs": [
+    "result:{label}_scores",
+    "obs:{label}",
+    "obs:{label}_score",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "sc.consensusAnnotation"
+   ]
+  },
+  "sc.classify": {
+   "tool": null,
+   "ns": "sc",
+   "summary": "Pull out or split one population with a positive and negative marker rule.",
+   "modalities": [
+    "imaging"
+   ],
+   "requires": {
+    "obs": [
+     "imageid"
+    ]
+   },
+   "outputs": [
+    "obs:{label}"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "sp.spatialCooccurrence"
+   ]
+  },
+  "sc.consensusAnnotation": {
+   "tool": null,
+   "ns": "sc",
+   "summary": "Reconcile two or more annotations of the same cells, and find where they disagree.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "annotations"
+    ]
+   },
+   "outputs": [
+    "obs:{label}",
+    "obs:{label}_agreement",
+    "uns:{label}_agreement",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "sc.rankFeatures"
+   ]
+  },
+  "sc.differentialExpression": {
+   "tool": null,
+   "ns": "sc",
+   "summary": "Test which features differ between two conditions, across replicates rather than across cells.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "extras": [
+     "scimappro[de] for method='pydeseq2'"
+    ],
+    "obs": [
+     "imageid"
+    ],
+    "requiredParams": [
+     "groupBy",
+     "reference"
+    ]
+   },
+   "outputs": [
+    "uns:{label}_pseudobulk",
+    "uns:{label}_pseudobulk_obs",
+    "uns:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.volcano",
+   "computedBy": null,
+   "next": [
+    "sc.geneSetEnrichment"
+   ]
+  },
+  "sc.diffusionMap": {
+   "tool": null,
+   "ns": "sc",
+   "summary": "Embed cells so that distance between them is random-walk time.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [
+    "obsm:{label}",
+    "uns:{label}_evals",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.umap",
+   "computedBy": null,
+   "next": [
+    "sc.paga",
+    "sc.pseudotime"
+   ]
+  },
+  "sc.findRarePopulations": {
+   "tool": null,
+   "ns": "sc",
+   "summary": "Find the small cell populations that are also distinct enough to be real.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "obsm": [
+     "X_pca"
+    ]
+   },
+   "outputs": [
+    "obs:{label}_cluster",
+    "obs:{label}",
+    "uns:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.umap",
+   "computedBy": null,
+   "next": [
+    "sc.rankFeatures"
+   ]
+  },
+  "sc.geneSetEnrichment": {
+   "tool": null,
+   "ns": "sc",
+   "summary": "Ask which pathways a ranking of features is enriched for.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "data": [
+     "geneSets"
+    ],
+    "requiredParams": [
+     "geneSets"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "sc.pathwayActivity"
+   ]
+  },
+  "sc.harmonizeAnnotations": {
+   "tool": null,
+   "ns": "sc",
+   "summary": "Reconcile two cell-type columns into one, keeping the most specific name the markers support.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "data": [
+     "hierarchy",
+     "markers",
+     "phenotypeWorkflow",
+     "gates",
+     "synonyms",
+     "relationships"
+    ],
+    "requiredParams": [
+     "annotationA",
+     "annotationB"
+    ]
+   },
+   "outputs": [
+    "obs:{label}",
+    "obsm:{label}_provenance",
+    "uns:{label}_provenance",
+    "uns:{label}_params",
+    "uns:{label}_mapping",
+    "uns:{label}_review"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "hl.viewImage",
+    "sc.rankFeatures"
+   ]
+  },
+  "sc.labelTransfer": {
+   "tool": null,
+   "ns": "sc",
+   "summary": "Copy cell-type names from an annotated dataset onto an unannotated one.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "data": [
+     "reference"
+    ],
+    "requiredParams": [
+     "reference"
+    ]
+   },
+   "outputs": [
+    "obs:{label}",
+    "obs:{label}_confidence",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "sc.consensusAnnotation"
+   ]
+  },
+  "sc.lineageDrivers": {
+   "tool": null,
+   "ns": "sc",
+   "summary": "Rank features by how strongly they change along a trajectory.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "obs": [
+     "pseudotime"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_profile",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.volcano",
+   "computedBy": null,
+   "next": [
+    "sc.geneSetEnrichment"
+   ]
+  },
+  "sc.markerScore": {
+   "tool": null,
+   "ns": "sc",
+   "summary": "Score every cell for one set of features, corrected for expression level.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "data": [
+     "features"
+    ],
+    "requiredParams": [
+     "features"
+    ]
+   },
+   "outputs": [
+    "obs:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.umap",
+   "computedBy": null,
+   "next": [
+    "tl.compareGroups"
+   ]
+  },
+  "sc.nmfPrograms": {
+   "tool": null,
+   "ns": "sc",
+   "summary": "Discover gene programmes from the data, and how much each cell uses of each.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "obs": [
+     "imageid"
+    ]
+   },
+   "outputs": [
+    "result:{label}",
+    "uns:{label}_loadings",
+    "uns:{label}_topGenes",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.umap",
+   "computedBy": null,
+   "next": [
+    "tl.compareGroups"
+   ]
+  },
+  "sc.paga": {
+   "tool": null,
+   "ns": "sc",
+   "summary": "Ask whether a trajectory exists at all, by asking which groups are connected.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "obs": [
+     "phenotype"
+    ]
+   },
+   "outputs": [
+    "uns:{label}_connectivities",
+    "uns:{label}",
+    "uns:{label}_edges",
+    "uns:{label}_tree",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.paga",
+   "computedBy": null,
+   "next": [
+    "sc.pseudotime"
+   ]
+  },
+  "sc.pathwayActivity": {
+   "tool": null,
+   "ns": "sc",
+   "summary": "Score how active each of many gene sets is in each cell.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "data": [
+     "geneSets"
+    ],
+    "requiredParams": [
+     "geneSets"
+    ]
+   },
+   "outputs": [
+    "result:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.umap",
+   "computedBy": null,
+   "next": [
+    "tl.summarizeSamples"
+   ]
+  },
+  "sc.phenotype": {
+   "tool": [
+    "celltypes"
+   ],
+   "ns": "sc",
+   "summary": "Assign cell types by walking a hierarchical gating workflow, the way an immunologist would: lineage first, then the subsets within it.",
+   "modalities": [
+    "imaging"
+   ],
+   "requires": {
+    "data": [
+     "phenotype"
+    ],
+    "obs": [
+     "imageid"
+    ],
+    "requiredParams": [
+     "phenotype"
+    ]
+   },
+   "outputs": [
+    "obs:{label}"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "tl.rename"
+   ]
+  },
+  "sc.pseudotime": {
+   "tool": null,
+   "ns": "sc",
+   "summary": "Say how far along a continuum \u2014 a differentiation trajectory \u2014 each cell is, measured from a root.",
+   "modalities": [
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "root"
+    ]
+   },
+   "outputs": [
+    "uns:{label}_method"
+   ],
+   "plotWith": "pl.trajectory",
+   "computedBy": null,
+   "next": [
+    "sc.lineageDrivers"
+   ]
+  },
+  "sc.rankFeatures": {
+   "tool": [
+    "markers"
+   ],
+   "ns": "sc",
+   "summary": "Rank the features that mark each group, against the rest.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "groupBy"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.rankFeatures",
+   "computedBy": null,
+   "next": [
+    "tl.rename"
+   ]
+  },
+  "sp.boundaryAnalysis": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "Find the cells that sit on the interface between two regions, and say what each interface is made of.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ],
+    "obs": [
+     "spatialDomains",
+     "imageid"
+    ]
+   },
+   "outputs": [
+    "obs:{label}",
+    "obs:{label}_foreign",
+    "obs:{label}_faces",
+    "uns:{label}",
+    "uns:{label}_samples",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.boundary",
+   "computedBy": null,
+   "next": [
+    "sp.roiPseudobulkDE",
+    "tl.compareGroups"
+   ]
+  },
+  "sp.cellCellCommunication": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "Score which cell types are signalling to which, using only cells that actually touch.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "data": [
+     "pathways"
+    ],
+    "requiredParams": [
+     "pairs"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.spatialCommunication",
+   "computedBy": null,
+   "next": [
+    "sp.communicationPathways",
+    "sp.communicationDifferential"
+   ]
+  },
+  "sp.communicationDifferential": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "Test whether ligand-receptor signalling is stronger in one arm of a study than another, across replicates.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ],
+    "obs": [
+     "phenotype"
+    ],
+    "requiredParams": [
+     "pairs",
+     "groupBy"
+    ]
+   },
+   "outputs": [
+    "uns:{label}_scores",
+    "uns:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "sp.cellCellCommunication"
+   ]
+  },
+  "sp.communicationPathways": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "Read ligand-receptor scores at the level a biologist reads: the pathway.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "data": [
+     "pathways"
+    ],
+    "requiredParams": [
+     "pathways"
+    ],
+    "uns": [
+     "cellCellCommunication"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "sp.communicationDifferential"
+   ]
+  },
+  "sp.defineRois": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "Assign every cell to an ROI (region of interest) from a rule rather than by drawing one.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ],
+    "data": [
+     "regions"
+    ]
+   },
+   "outputs": [
+    "obs:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "sp.roiEnrichment",
+    "sp.roiPseudobulkDE",
+    "sp.boundaryAnalysis"
+   ]
+  },
+  "sp.detectSections": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "Find the separate pieces of tissue within one image \u2014 serial sections mounted side by side, the halves of a split core \u2014 and label every cell with the one it is in.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ]
+   },
+   "outputs": [
+    "obs:{label}",
+    "uns:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "sp.spatialNeighbors",
+    "sp.spatialDomains"
+   ]
+  },
+  "sp.filterSpatialOutliers": {
+   "tool": [
+    "quality"
+   ],
+   "ns": "sp",
+   "summary": "Mark, or remove, the cells whose position makes them untrustworthy.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "obs": [
+     "imageid"
+    ]
+   },
+   "outputs": [
+    "obs:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "sp.spatialNeighbors",
+    "pp.filterCells"
+   ]
+  },
+  "sp.neighborhoodComposition": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "The share of each cell type among the neighbours of the cells of a given type, per image and per group.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ],
+    "obs": [
+     "phenotype"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_samples",
+    "uns:{label}_params"
+   ],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "tl.compareGroups",
+    "tl.summarizeSamples"
+   ]
+  },
+  "sp.nicheDifferential": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "Test whether a spatial domain differs between arms of a study, across replicates.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "obs": [
+     "spatialDomains",
+     "imageid"
+    ],
+    "requiredParams": [
+     "groupBy",
+     "replicateBy"
+    ]
+   },
+   "outputs": [
+    "uns:{label}_features",
+    "uns:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.volcano",
+   "computedBy": null,
+   "next": [
+    "tl.compareGroups"
+   ]
+  },
+  "sp.normalizeSpatialDensity": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "Correct for uneven cell density, so a packed region stops counting for more than a sparse one.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ],
+    "obs": [
+     "imageid"
+    ]
+   },
+   "outputs": [
+    "obs:{label}_neighbors",
+    "uns:{label}",
+    "uns:{label}_samples",
+    "uns:{label}_params",
+    "obs:{label}_weight"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "sp.spatialCooccurrence",
+    "tl.pseudobulk"
+   ]
+  },
+  "sp.roiEnrichment": {
+   "tool": [
+    "region_enrichment"
+   ],
+   "ns": "sp",
+   "summary": "Test which cell types are over- or under-represented inside each ROI (region of interest).",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "obs": [
+     "ROI",
+     "phenotype",
+     "imageid"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_samples",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.volcano",
+   "computedBy": null,
+   "next": [
+    "tl.summarizeSamples",
+    "sp.roiPseudobulkDE"
+   ]
+  },
+  "sp.roiPseudobulkDE": {
+   "tool": [
+    "region_expression"
+   ],
+   "ns": "sp",
+   "summary": "Find the genes that differ between ROIs (regions of interest), with the region and not the cell as the unit.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "obs": [
+     "ROI"
+    ]
+   },
+   "outputs": [
+    "uns:{label}_pseudobulk",
+    "uns:{label}_pseudobulk_obs",
+    "uns:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.volcano",
+   "computedBy": null,
+   "next": [
+    "sc.geneSetEnrichment"
+   ]
+  },
+  "sp.spatialAggregate": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "Find the patches where one cell type dominates its own neighbourhood.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ],
+    "obs": [
+     "phenotype"
+    ]
+   },
+   "outputs": [
+    "obs:{label}"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "sp.nicheDifferential",
+    "tl.compareGroups"
+   ]
+  },
+  "sp.spatialColocalization": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "Measure how strongly two cell types sit together, across several distances at once.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ],
+    "obs": [
+     "phenotype",
+     "imageid"
+    ]
+   },
+   "outputs": [
+    "uns:{label}_null",
+    "uns:{label}",
+    "uns:{label}_profile",
+    "uns:{label}_samples",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.spatialCooccurrence",
+   "computedBy": null,
+   "next": [
+    "tl.summarizeSamples",
+    "sp.cellCellCommunication"
+   ]
+  },
+  "sp.spatialCooccurrence": {
+   "tool": [
+    "interaction"
+   ],
+   "ns": "sp",
+   "summary": "Test whether pairs of cell types are adjacent more or less often than chance.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ],
+    "obs": [
+     "phenotype"
+    ]
+   },
+   "outputs": [
+    "uns:{label}_pairs",
+    "uns:{label}",
+    "uns:{label}_samples",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.spatialCooccurrence",
+   "computedBy": null,
+   "next": [
+    "tl.summarizeSamples",
+    "sp.spatialColocalization"
+   ]
+  },
+  "sp.spatialDistance": {
+   "tool": [
+    "distance"
+   ],
+   "ns": "sp",
+   "summary": "Distance from every cell to the nearest cell of each cell type.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ],
+    "obs": [
+     "phenotype"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_samples",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.spatialDistance",
+   "computedBy": null,
+   "next": [
+    "tl.compareGroups",
+    "sp.spatialCooccurrence"
+   ]
+  },
+  "sp.spatialDomains": {
+   "tool": [
+    "neighborhoods"
+   ],
+   "ns": "sp",
+   "summary": "Label every cell with the recurring spatial domain its neighbourhood belongs to.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ],
+    "obs": [
+     "imageid"
+    ]
+   },
+   "outputs": [
+    "obs:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "sp.nicheDifferential",
+    "sp.boundaryAnalysis"
+   ]
+  },
+  "sp.spatialGradients": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "Measure how a feature changes with distance from a reference structure.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ],
+    "obs": [
+     "imageid"
+    ],
+    "requiredParams": [
+     "reference"
+    ]
+   },
+   "outputs": [
+    "obs:{label}_distance",
+    "uns:{label}",
+    "uns:{label}_profile",
+    "uns:{label}_samples",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.volcano",
+   "computedBy": null,
+   "next": [
+    "tl.summarizeSamples",
+    "sp.boundaryAnalysis"
+   ]
+  },
+  "sp.spatialHotspots": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "Find where a feature is locally concentrated, with a p-value for each cell.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ],
+    "obs": [
+     "imageid"
+    ],
+    "requiredParams": [
+     "feature"
+    ]
+   },
+   "outputs": [
+    "uns:{label}"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "tl.compareGroups",
+    "sp.nicheDifferential"
+   ]
+  },
+  "sp.spatialNeighbors": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "Build the neighbourhood graph the other spatial functions read.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ]
+   },
+   "outputs": [
+    "obsp:spatial_radius_30",
+    "obsp:{label}"
+   ],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "sp.spatialCooccurrence",
+    "sp.spatialDomains"
+   ]
+  },
+  "sp.spatialProximityScore": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "Measure how much of each image lies in the zone where a chosen set of cell types interact.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ],
+    "obs": [
+     "phenotype",
+     "imageid"
+    ],
+    "requiredParams": [
+     "proximity"
+    ]
+   },
+   "outputs": [
+    "obs:{label}",
+    "uns:{label}",
+    "uns:{label}_samples",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.spatialProximityScore",
+   "computedBy": null,
+   "next": [
+    "tl.compareGroups",
+    "sp.spatialCooccurrence"
+   ]
+  },
+  "sp.spatialQcMetrics": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "Measure the quality problems only the coordinates can reveal.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ],
+    "obs": [
+     "imageid"
+    ]
+   },
+   "outputs": [
+    "obs:{label}_neighbors",
+    "obs:{label}_nearestDistance",
+    "obs:{label}_density",
+    "obs:{label}_isEdge",
+    "uns:{label}",
+    "uns:{label}_samples",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "sp.filterSpatialOutliers",
+    "sp.spatialNeighbors"
+   ]
+  },
+  "sp.spatialSimilarityLookup": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "Find everywhere else in the tissue whose neighbourhood resembles a reference ROI (region of interest).",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ],
+    "layer": [
+     "raw"
+    ],
+    "requiredParams": [
+     "roiColumn"
+    ]
+   },
+   "outputs": [
+    "layer:{label}"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "sp.roiEnrichment",
+    "sp.spatialDomains"
+   ]
+  },
+  "sp.spatiallyVariableFeatures": {
+   "tool": [
+    "svg"
+   ],
+   "ns": "sp",
+   "summary": "Rank features by how spatially organised their expression is.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {},
+   "outputs": [
+    "uns:{label}_params",
+    "uns:spatiallyVariableFeatures",
+    "uns:spatiallyVariableFeatures_samples"
+   ],
+   "plotWith": "pl.spatiallyVariableFeatures",
+   "computedBy": null,
+   "next": [
+    "tl.summarizeSamples",
+    "sp.spatialHotspots"
+   ]
+  },
+  "sp.tileTissue": {
+   "tool": null,
+   "ns": "sp",
+   "summary": "Cut the tissue into tiles of a stated physical size, so a patch of tissue rather than a cell becomes the unit of analysis.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "coords": [
+     "X_centroid",
+     "Y_centroid"
+    ],
+    "obs": [
+     "imageid"
+    ]
+   },
+   "outputs": [
+    "obs:{label}",
+    "uns:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "tl.pseudobulk",
+    "sp.roiEnrichment"
+   ]
+  },
+  "tl.addMetadata": {
+   "tool": null,
+   "ns": "tl",
+   "summary": "Attach a sample sheet -- one row of clinical or design information per sample -- to every cell of that sample.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "data": [
+     "metadata"
+    ],
+    "notes": "One row per sample, joined by a column the two share (`on`, the sample by default). Fewer than `minMatched` of the samples finding a row is refused, with the ones that missed named; a column already in obs is never overwritten unless `overwrite=True`.",
+    "obs": [
+     "imageid"
+    ],
+    "requiredParams": [
+     "metadata"
+    ]
+   },
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "io.describeColumns",
+    "tl.cohortDesign"
+   ]
+  },
+  "tl.autoPhenotype": {
+   "tool": null,
+   "ns": "tl",
+   "summary": "Name every cell from the BioCognia marker graph, as specifically as the panel allows.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "notes": "Protein panels need the matrix rescaled by pp.rescale (each gate at 0.5); transcripts need counts or a normalised matrix with its zeros kept, and a cluster column (groupBy) is recommended. The rules come from the BioCognia marker graph: check what the panel resolves with the function's preflight (check_prerequisites) or the marker_coverage tool first, and fill gaps in the graph, not in the call."
+   },
+   "outputs": [
+    "uns:{label}_evidence",
+    "obs:{label}",
+    "obs:{label}_state",
+    "obs:{label}_confidence",
+    "obsm:{label}_provenance",
+    "obsm:{label}_states",
+    "uns:{label}_provenance",
+    "uns:{label}_params",
+    "uns:{label}_definitions",
+    "obs:{label}_outcome",
+    "obs:{label}_reason",
+    "obs:{label}_lineage",
+    "obs:{label}_competing",
+    "obs:{label}_rationale",
+    "uns:{label}_report",
+    "uns:{label}_markers",
+    "uns:{label}_types"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "sc.harmonizeAnnotations",
+    "tl.compareGroups"
+   ]
+  },
+  "tl.cluster": {
+   "tool": [
+    "cluster"
+   ],
+   "ns": "tl",
+   "summary": "Group cells that resemble each other, by what they express or by what surrounds them.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "layer": [
+     "raw"
+    ],
+    "notes": "Cluster labels are not comparable between runs, datasets or resolutions."
+   },
+   "outputs": [
+    "obs:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "sc.annotateCells",
+    "tl.compareGroups"
+   ]
+  },
+  "tl.clusterQuality": {
+   "tool": null,
+   "ns": "tl",
+   "summary": "Score a clustering: how well it separates, whether a reseed finds it again, and how far it agrees with another.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "obs": [
+     "leiden"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_summary",
+    "uns:{label}_params"
+   ],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "tl.cluster",
+    "sc.rankFeatures"
+   ]
+  },
+  "tl.cohortDesign": {
+   "tool": null,
+   "ns": "tl",
+   "summary": "Read off what a cohort can answer, before any test is run.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "groupBy"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_replicates",
+    "uns:{label}_confounds",
+    "uns:{label}_crosstab",
+    "uns:{label}_power",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.cohortDesign",
+   "computedBy": null,
+   "next": [
+    "tl.compareGroups"
+   ]
+  },
+  "tl.compareGroups": {
+   "tool": [
+    "compare"
+   ],
+   "ns": "tl",
+   "summary": "Ask whether a measurement differs between arms of a study, counting each replicate once.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "obs": [
+     "imageid"
+    ],
+    "requiredParams": [
+     "groupBy"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_params",
+    "uns:{label}_samples"
+   ],
+   "plotWith": "pl.compareGroups",
+   "computedBy": null,
+   "next": [
+    "tl.leaveOneOut",
+    "tl.cohortDesign"
+   ]
+  },
+  "tl.concatenate": {
+   "tool": null,
+   "ns": "tl",
+   "summary": "Join several datasets into one cohort, with the checks made first.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {},
+   "outputs": [
+    "uns:{label}"
+   ],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "tl.cohortDesign",
+    "tl.compareGroups"
+   ]
+  },
+  "tl.featureAssociation": {
+   "tool": null,
+   "ns": "tl",
+   "summary": "Screen many features against one variable, picking the test from the types.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "data": [
+     "features",
+     "clinical"
+    ],
+    "obs": [
+     "imageid"
+    ],
+    "requiredParams": [
+     "variable",
+     "features"
+    ]
+   },
+   "outputs": [
+    "uns:{label}_features",
+    "uns:{label}",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.featureAssociation",
+   "computedBy": null,
+   "next": [
+    "tl.compareGroups",
+    "tl.cohortDesign"
+   ]
+  },
+  "tl.foldChange": {
+   "tool": null,
+   "ns": "tl",
+   "summary": "How much more of each cell type a sample has than a reference sample.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "obs": [
+     "imageid",
+     "phenotype"
+    ],
+    "requiredParams": [
+     "fromGroup"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_samples",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.foldChange",
+   "computedBy": null,
+   "next": [
+    "tl.compareGroups"
+   ]
+  },
+  "tl.gateSummary": {
+   "tool": null,
+   "ns": "tl",
+   "summary": "How many cells each gate calls positive, image by image.",
+   "modalities": [
+    "imaging"
+   ],
+   "requires": {
+    "data": [
+     "gatesUsed"
+    ],
+    "obs": [
+     "imageid"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_samples",
+    "uns:{label}_params",
+    "~uns:{label}_pairs"
+   ],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "pp.rescale",
+    "tl.compareGroups",
+    "tl.labelCells"
+   ]
+  },
+  "tl.gmmGate": {
+   "tool": null,
+   "ns": "tl",
+   "summary": "Propose a gate for each marker in each image from its distribution alone.",
+   "modalities": [
+    "imaging"
+   ],
+   "requires": {
+    "notes": "Writes proposals to uns['gmmGate'] only, never uns['gates']: the same gate pp.rescale fits for a marker with none. A proposal is a guess from the distribution alone; check it on a histogram (pl.distPlot) before accepting it.",
+    "obs": [
+     "imageid"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_samples",
+    "uns:{label}_params"
+   ],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "pl.distPlot",
+    "tl.gateSummary",
+    "hl.syncToViewer",
+    "pp.rescale"
+   ]
+  },
+  "tl.labelCells": {
+   "tool": null,
+   "ns": "tl",
+   "summary": "Put one label on chosen cells of an `obs` column, leaving every other cell as it was.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "data": [
+     "cells",
+     "where"
+    ]
+   },
+   "outputs": [
+    "~obs:{label}"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "tl.compareGroups"
+   ]
+  },
+  "tl.leaveOneOut": {
+   "tool": null,
+   "ns": "tl",
+   "summary": "Drop each replicate in turn from a stored comparison and see whether the finding survives.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "uns": [
+     "compareGroups_samples",
+     "compareGroups_params"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_drops",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.leaveOneOut",
+   "computedBy": null,
+   "next": [
+    "tl.cohortDesign"
+   ]
+  },
+  "tl.mixedModel": {
+   "tool": null,
+   "ns": "tl",
+   "summary": "Ask whether a per-image value differs between groups when several images come from each patient, with the patient as a random intercept -- and, when the design has them, a random slope over a repeated measurement and a crossed factor such as the batch.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "values",
+     "groupBy"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_samples",
+    "uns:{label}_params"
+   ],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "tl.leaveOneOut",
+    "pl.compareGroups"
+   ]
+  },
+  "tl.populationArea": {
+   "tool": null,
+   "ns": "tl",
+   "summary": "How much of each image's segmented cell area a population occupies.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics"
+   ],
+   "requires": {
+    "obs": [
+     "imageid",
+     "phenotype",
+     "Area"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_samples",
+    "uns:{label}_params"
+   ],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "tl.compareGroups"
+   ]
+  },
+  "tl.pseudobulk": {
+   "tool": null,
+   "ns": "tl",
+   "summary": "Sum or average cells into one expression profile per group, so a sample becomes a row.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "groupBy"
+    ]
+   },
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": [
+    "sc.differentialExpression"
+   ]
+  },
+  "tl.rename": {
+   "tool": [
+    "name_groups"
+   ],
+   "ns": "tl",
+   "summary": "Derive a coarser `obs` column by relabelling or merging the categories of an existing one.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "data": [
+     "rename"
+    ],
+    "notes": "The mapping is keyed by the **new** label -- `{\"Tumour\": [\"ECAD+\", \"KI67+\"]}` -- and passing it the other way round is the one thing that goes wrong. It is checked before anything is written.",
+    "obs": [
+     "phenotype"
+    ],
+    "requiredParams": [
+     "rename"
+    ]
+   },
+   "outputs": [
+    "obs:{toColumn}"
+   ],
+   "plotWith": "pl.spatialScatterPlot",
+   "computedBy": null,
+   "next": [
+    "tl.compareGroups"
+   ]
+  },
+  "tl.subset": {
+   "tool": [
+    "subset"
+   ],
+   "ns": "tl",
+   "summary": "Keep the cells that meet a set of conditions, as a new dataset.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "requiredParams": [
+     "where"
+    ]
+   },
+   "outputs": [],
+   "plotWith": null,
+   "computedBy": null,
+   "next": []
+  },
+  "tl.summarizeSamples": {
+   "tool": null,
+   "ns": "tl",
+   "summary": "Ask whether a per-image result holds up across the whole cohort.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "data": [
+     "values"
+    ],
+    "obs": [
+     "imageid"
+    ],
+    "requiredParams": [
+     "values"
+    ]
+   },
+   "outputs": [
+    "uns:{label}",
+    "uns:{label}_samples",
+    "uns:{label}_params"
+   ],
+   "plotWith": "pl.volcano",
+   "computedBy": null,
+   "next": [
+    "tl.featureAssociation",
+    "cl.survivalAnalysis"
+   ]
+  },
+  "tl.umap": {
+   "tool": [
+    "umap"
+   ],
+   "ns": "tl",
+   "summary": "Lay the cells out in two dimensions, so the structure in the data can be looked at.",
+   "modalities": [
+    "imaging",
+    "spatialTranscriptomics",
+    "scRNASeq"
+   ],
+   "requires": {
+    "notes": "Embeds obsm['X_pca'] when there is one (run pp.pca and pp.neighbors first for the usual layout), else the `layer` itself."
+   },
+   "outputs": [
+    "obsm:{label}"
+   ],
+   "plotWith": "pl.umap",
+   "computedBy": null,
+   "next": [
+    "tl.cluster"
+   ]
+  }
+ }
+}
