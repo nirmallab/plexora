@@ -495,6 +495,12 @@ def column_roles(document, work) -> dict:
             for name in present:
                 if column and name.startswith(f"{column}_"):
                     roles[name] = "flags"
+        elif produces == "labels" and eff.get("key") == "tl.autoPhenotype" and column:
+            # Strict cell types write per-cell records beside the label (`<label>_reason`, `_outcome`,
+            # `_rationale`, ...): read in the result, not offered as cell labels.
+            for suffix in ("outcome", "reason", "rationale", "lineage", "competing", "state"):
+                if f"{column}_{suffix}" in present:
+                    roles[f"{column}_{suffix}"] = "details"
     return roles
 
 
@@ -897,10 +903,20 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             raise ValueError(install.why_not("gated_layer"))
         if not work.get("raw", True):
             raise ValueError("Cell types from gates rescales the raw values, and this working file has none (.raw).")
-        rules = clean_rules(p.get("rules"), work)
-        if not rules:
-            raise ValueError("Add at least one rule: a cell type and the markers it is positive for.")
-        used = sorted({m for r in rules for m in r["pos"] + r["neg"]})
+        from plexora.plugins.scimap.server import phenostep
+
+        strict = phenostep.strict(p) and install.supports(phenostep.FEATURE)
+        if strict:
+            rules = phenostep.clean_rows(p.get("rules"), work)
+            states = phenostep.clean_states(p.get("states"), work, {r["name"] for r in rules})
+            if not rules:
+                raise ValueError("Add at least one cell type.")
+            used = phenostep.used(rules, states)
+        else:
+            rules = clean_rules(p.get("rules"), work)
+            if not rules:
+                raise ValueError("Add at least one rule: a cell type and the markers it is positive for.")
+            used = sorted({m for r in rules for m in r["pos"] + r["neg"]})
         source_of = _gates.sources(document, work)
         missing = _gates.missing(source_of, used)
         if missing:
@@ -920,8 +936,13 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                                   "imageId": image, "randomState": 0, "recompute": True}})
         # The layer it reads was just rewritten, which Scimap Pro's ledger
         # cannot see: recompute, never reuse an earlier answer.
-        kwargs = {"phenotype": rules_frame(rules, used), "gate": 0.5, "label": label,
-                  "imageId": image, "layer": GATED_LAYER, "recompute": True}
+        if strict:
+            # The table as a workflow SCIMAP Pro holds strictly (rows with markers) or weighs (suggested rows).
+            call = "tl.autoPhenotype"
+            kwargs = phenostep.plan_kwargs(p, work, rules, states, label, image, GATED_LAYER)
+        else:
+            kwargs = {"phenotype": rules_frame(rules, used), "gate": 0.5, "label": label,
+                      "imageId": image, "layer": GATED_LAYER, "recompute": True}
         gates_revision = _gates.revision(document)
     elif tool_id == "compare":
         samples = columns_for("samples", roles, work)

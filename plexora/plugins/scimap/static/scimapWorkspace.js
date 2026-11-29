@@ -1083,7 +1083,7 @@ window.ScimapWorkspace = (function () {
                 cell.stale, job.status, job.stage, job.ahead, cell.chips, cell.choices,
                 this.view.working && this.view.working.mtime, this.view.notebook.cells.length,
                 this.locals.get(cell.id) && this.locals.get(cell.id).version,
-                cell.tool === "celltypes" ? [cell.params.rules, cell.gated] : null, cell.params.source,
+                cell.tool === "celltypes" ? [cell.params.rules, cell.params.states, cell.params.engine, cell.gated] : null, cell.params.source,
                 Cells().shownRun(cell) ? null : cell.params.method, cell.params.graph,
                 cell.tool === "prepare" ? [cell.params, this.view.notebook.results_dir, this.view.notebook.context,
                     this.view.notebook.memory, (this.view.working || {}).reading] : null, cell.version, cell.versions,
