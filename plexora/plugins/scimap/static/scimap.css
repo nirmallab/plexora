@@ -1571,6 +1571,11 @@ input[type="checkbox"].sm-check {
     font-size: 12px;
 }
 
+/* Owner D1 (mock-up M7): Overwrite / Keep both on a real clash. */
+.sm-clash .sm-set-options { max-width: 560px; }
+.sm-clash code, .sm-set-option-facts code { font-family: var(--sm-mono); font-size: 12px; }
+.sm-set-option-title { color: var(--sm-ink); font-size: 13px; font-weight: 600; }
+
 .sm-details {
     background: var(--surface-0);
     border-radius: var(--radius-md, 8px);

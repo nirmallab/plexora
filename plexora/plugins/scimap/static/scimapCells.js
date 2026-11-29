@@ -1126,6 +1126,8 @@ window.ScimapCells = (function () {
     function failure(cell, ctx) {
         const err = (cell.run && cell.run.error) || {};
         const local = ctx.local(cell.id);
+        if (err.detail && err.detail.reason === "clash") return clashChoice(cell, ctx, err.detail.clash || {});
+        if (err.detail && err.detail.reason === "shared" && cell.tool === "prepare") return sharedPrepare(cell, ctx, err);
         if (err.code === "license_required" && err.detail && err.detail.reason === "limit_exceeded") {
             const cap = err.detail.max_cells || 100000;
             return h("div.sm-failure", null,
@@ -1174,6 +1176,61 @@ window.ScimapCells = (function () {
                     : "Nothing was written.")));
     }
 
+    /** Owner D1 (mock-up M7): the step's result name is already in the data
+     *  and is not its own. Overwrite (default) or Keep both as a new step. */
+    function clashChoice(cell, ctx, clash) {
+        const local = ctx.local(cell.id);
+        const pick = local.clash || "overwrite";
+        const over = clash.kind === "imported" ? "The imported column is kept as version 0 and can be restored."
+            : clash.kind === "notebook" ? "“" + clash.source + "” reads the new values too."
+                : "The " + clash.source + " step's column is replaced.";
+        const opts = [["overwrite", "Overwrite", over],
+            ["keep_both", "Keep both", h("span", null, "Save as ", h("code", null, clash.keep_both))]];
+        return h("div.sm-failure.sm-clash", null,
+            h("p", null, h("strong", null, "The column "), h("code", null, clash.name),
+                h("strong", null, " already exists"), " (" + (clash.from || "") + ")."),
+            h("div.sm-set-options", { role: "radiogroup", "aria-label": "Column already present" },
+                opts.map(([id, title, sub]) => h("button.sm-set-option" + (pick === id ? ".is-on" : ""), {
+                    type: "button", role: "radio", "aria-checked": String(pick === id), "data-choice": id,
+                    onclick: () => { local.clash = id; ctx.rerender(cell.id); } },
+                h("span.sm-set-radio" + (pick === id ? ".is-on" : ""), { "aria-hidden": "true" }),
+                h("span.sm-set-option-text", null, h("strong.sm-set-option-title", null, title),
+                    h("span.sm-set-option-facts", null, sub))))),
+            h("div.sm-failure-actions", null,
+                button("Run", { kind: "primary", icon: "play", onclick: () => { delete local.clash; ctx.run(cell.id, pick === "keep_both" ? { on_clash: pick, keep_as: clash.keep_both } : { on_clash: pick }); } }),
+                h("span", null, "Nothing was written yet.")));
+    }
+
+    /** Prepare again on data other notebooks share resets their results too. */
+    function sharedPrepare(cell, ctx, err) {
+        return h("div.sm-failure", null,
+            h("p", null, h("strong", null, "Shared data. "), err.message || ""),
+            h("div.sm-failure-actions", null,
+                button("Make own copy", { kind: "primary", onclick: () => ctx.ownCopy() }),
+                button("Prepare again anyway", { kind: "warn", onclick: () => ctx.run(cell.id, { confirm: true }) }),
+                h("span", null, "Nothing was written.")));
+    }
+
+    /** Keep both (BEGINNER-R4-01): this step writes a new column; the steps
+     *  that read the original keep reading it. */
+    function keptBothNote(cell) {
+        const kept = cell.kept_both;
+        if (!kept) return null;
+        const n = (kept.readers || []).length;
+        return h("div.sm-scope-note", { role: "note" }, h("span.sm-dot"),
+            h("span.sm-banner-text", null, "Kept both: " + (n ? (n === 1 ? "1 later step still reads " : n + " later steps still read ") :
+                "the original stays as ") + kept.name + "."));
+    }
+
+    /** BEGINNER-R4-02: the imported column this step overwrote is kept as version 0. */
+    function importedNote(cell, ctx) {
+        const kept = cell.imported;
+        if (!kept) return null;
+        return h("div.sm-scope-note", { role: "note" }, h("span.sm-dot"),
+            h("span.sm-banner-text", null, "The imported " + kept.name + " is kept as version 0."),
+            button("Put it back", { class: "sm-btn-sm", onclick: () => ctx.restoreImported(cell.id) }));
+    }
+
     function staleBanner(cell, ctx) {
         // A data setting that changed is the head's small pill, not a banner.
         if (cell.stale && cell.stale.kind === "data") return null;
@@ -1186,6 +1243,13 @@ window.ScimapCells = (function () {
                 button("Keep " + moved.from, { onclick: () => ctx.op({ op: "keep", id: cell.id }) }),
                 button("Switch to " + moved.to, { kind: "warn", onclick: () =>
                     ctx.op({ op: "switch", id: cell.id, from: moved.from, to: moved.to }) }));
+        }
+        // Another notebook on this shared file changed it: a rerun would change
+        // theirs back, so the action is this notebook's own copy (BEGINNER-R4-03).
+        if (cell.derived && cell.derived.elsewhere) {
+            return h("div.sm-stale", { role: "status" }, icon("warning"), text,
+                button("Keep as is", { onclick: () => ctx.op({ op: "keep", id: cell.id }) }),
+                button("Make own copy", { kind: "warn", onclick: () => ctx.ownCopy() }));
         }
         return h("div.sm-stale", { role: "status" }, icon("warning"), text,
             button("Keep as is", { onclick: () => ctx.op({ op: "keep", id: cell.id }) }),
@@ -1293,6 +1357,10 @@ window.ScimapCells = (function () {
         if (scope) section.append(scope);
         const stopped = interruptedNote(cell, ctx);
         if (stopped) section.append(stopped);
+        const both = keptBothNote(cell);
+        if (both) section.append(both);
+        const imported = importedNote(cell, ctx);
+        if (imported) section.append(imported);
 
         if (cell.state === "running") {
             section.append(progress(cell, ctx));

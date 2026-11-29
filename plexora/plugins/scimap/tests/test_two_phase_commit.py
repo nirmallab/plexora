@@ -186,6 +186,9 @@ def _setup(client):
     _, step = _run(client, nb, clus)
     comp = _add(client, nb, "composition", {"source": "groups"})
     _run(client, nb, comp)
+    # The composition's figures are drawn after it is done; a test that
+    # writes the file must not race that read (it then fails to open r+).
+    _idle()
     return nb, clus, comp, step["run"], store.load(nb)["working"]["path"]
 
 

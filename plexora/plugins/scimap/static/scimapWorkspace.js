@@ -156,6 +156,11 @@ window.ScimapWorkspace = (function () {
             this.schedulePoll();
             this.watchRecords();
             API.warm().catch(() => null);
+            // Data another notebook works on: copy it or share it first (D1).
+            if (this.view.notebook.data_choice) {
+                this.dataChoice();
+                return;
+            }
             // A notebook made on this page asks Guided or Custom first.
             const wf = this.view.workflow || {};
             if (window.ScimapWorkflow && wf.mode === null && !wf.legacy && !wf.error) {
@@ -1218,12 +1223,36 @@ window.ScimapWorkspace = (function () {
                     return () => this.closeFloating();
                 },
                 viewerUrl: (project) => this.viewerHref(project),
-                makeCurrent: async (id, version) => {
+                makeCurrent: async (id, version, confirm) => {
                     await this.flush();
-                    const answer = await API.makeCurrent(this.notebookId, id, version);
+                    let answer;
+                    try {
+                        answer = await API.makeCurrent(this.notebookId, id, version, confirm);
+                    } catch (err) {
+                        // Another notebook on this file changed the result since (ADVQA-R4-05).
+                        if (!(err.detail && err.detail.reason === "shared")) throw err;
+                        this.dialog((close) => [
+                            h("div.sm-dialog-head", null, h("div", null, h("h1", null, "Make v" + version + " current?"))),
+                            h("div.sm-dialog-body", null, h("p", null, err.message)),
+                            h("div.sm-dialog-foot", null, button("Cancel", { onclick: close }),
+                                button("Make current", { kind: "warn", onclick: () => { close(); self.ctx().makeCurrent(id, version, true); } })),
+                        ], { alert: true, width: 460 });
+                        return;
+                    }
                     this.forgetResults(id);
                     this.apply(answer.view);
                     this.rerender(id);
+                },
+                ownCopy: () => this.ownCopy(),
+                restoreImported: async (id) => {
+                    try {
+                        const answer = await API.restoreImported(this.notebookId, id);
+                        this.forgetResults(id);
+                        this.apply(answer.view);
+                        this.rerender(id);
+                    } catch (err) {
+                        this.toast(err.message);
+                    }
                 },
                 ticker: (id, fn) => {
                     self.stopTicker(id);
@@ -1539,7 +1568,8 @@ window.ScimapWorkspace = (function () {
                 const answer = await API.run(this.notebookId, cellId, body || {});
                 this.apply(answer.view);
             } catch (err) {
-                if (err.code === "license_required" || err.status === 402) {
+                const asks = err.detail && (err.detail.reason === "clash" || err.detail.reason === "shared");
+                if (err.code === "license_required" || err.status === 402 || asks) {
                     const cell = this.view.notebook.cells.find((c) => c.id === cellId);
                     if (cell) {
                         cell.run = Object.assign({}, cell.run || {}, { status: "failed", error: { code: err.code, message: err.message, detail: err.detail }, previous: Cells().shownRun(cell) });
@@ -1993,6 +2023,59 @@ window.ScimapWorkspace = (function () {
                     { label: "Delete notebook", icon: "trash", danger: true, onSelect: () => this.confirmDeleteNotebook() });
                 this.menu(anchor, items, { scroll: true });
             }).catch((err) => this.toast(err.message));
+        }
+
+        /** Owner D1 (mock-up M7): a new notebook on data another notebook
+         *  works on copies it (the default) or shares it. Asked once. */
+        dataChoice() {
+            const nb = this.view.notebook;
+            const c = nb.data_choice || {};
+            const names = (c.notebooks || []).map((t) => "“" + t + "”").join(", ");
+            let pick = "copy";
+            const opts = [
+                ["copy", "Make a copy of the data", "Results in " + (names || "the other notebook") + " stay as they are." +
+                    (c.size ? " Uses up to " + bytes(c.size) + " more disk." : "")],
+                ["same", "Use the same data", "Both notebooks share results; a change in one can change the other."],
+            ];
+            const list = h("div.sm-set-options", { role: "radiogroup", "aria-label": "Working file" });
+            const paint = () => {
+                list.replaceChildren(...opts.map(([id, title, sub]) => h("button.sm-set-option" + (pick === id ? ".is-on" : ""), {
+                    type: "button", role: "radio", "aria-checked": String(pick === id), "data-choice": id,
+                    onclick: () => { pick = id; paint(); } },
+                h("span.sm-set-radio" + (pick === id ? ".is-on" : ""), { "aria-hidden": "true" }),
+                h("span.sm-set-option-text", null, h("strong.sm-set-option-title", null, title),
+                    h("span.sm-set-option-facts", null, sub)))));
+            };
+            paint();
+            this.dialog((close) => [
+                h("div.sm-dialog-head", null, h("div", null, h("h1", null, "New analysis"),
+                    h("p", null, "This data already has a working file (used by " + (names || "another notebook") + ")."))),
+                h("div.sm-dialog-body", null, list),
+                h("div.sm-dialog-foot", null, button("Continue", { kind: "primary", onclick: async (e) => {
+                    e.currentTarget.disabled = true;
+                    try {
+                        const answer = await API.chooseData(this.notebookId, pick);
+                        close();
+                        this.apply(answer.view);
+                        const wf = this.view.workflow || {};
+                        if (window.ScimapWorkflow && wf.mode === null && !wf.legacy && !wf.error) window.ScimapWorkflow.chooser(this);
+                    } catch (err) {
+                        e.currentTarget.disabled = false;
+                        this.toast(err.message);
+                    }
+                } })),
+            ], { width: 520, dismissable: false });
+        }
+
+        /** This notebook's own copy of a file it shares (BEGINNER-R4-03). */
+        async ownCopy() {
+            try {
+                const answer = await API.ownCopy(this.notebookId);
+                this.apply(answer.view);
+                this.toast("This notebook now works on its own copy of the data.");
+            } catch (err) {
+                this.toast(err.message);
+            }
         }
 
         confirmDeleteNotebook() {

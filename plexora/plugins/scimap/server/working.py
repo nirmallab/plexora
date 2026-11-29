@@ -162,6 +162,11 @@ def plan(context: dict, results_dir: str, options=None) -> dict:
                      "log_transformed": info["log_transformed"], "values": ctx.values_of(info),
                      "why": f"No {', '.join(missing)} column" if missing else ""})
     path, mode = target(context, folder, (options or {}).get("file"))
+    own = (options or {}).get("path")
+    if own and path and os.path.realpath(own) != os.path.realpath(path):
+        # The notebook's own copy (owner D1): Prepare remakes that file, never
+        # the one another notebook works on.
+        path, mode = str(own), ("copy" if mode == "in_place" else mode)
     if context["kind"] == "dataset" and (options or {}).get("log") is None:
         # Judged from the values, not the viewer's log1p switch: a table whose
         # values are logged already is read as it is, a raw one is logged, and
@@ -638,7 +643,12 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     if metadata and metadata.get("columns"):
         record.update(_add_metadata(str(tmp), metadata, IMAGE_COLUMN, say))
     write_record(str(tmp), record)
+    # A file read from another one may carry its spatialbridge workspace id;
+    # this one is a new file and gets its own (ARCHITECT-R4-04).
+    from plexora.plugins.scimap.server import sharing
+
     os.replace(tmp, path)
+    sharing.fresh_identity(path)
     return {**record, **describe(path, refresh=True)}
 
 

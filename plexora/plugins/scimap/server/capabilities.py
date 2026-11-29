@@ -268,8 +268,10 @@ def notebook_specs():
         ref: str = Field(description="The project name or the dataset id.")
         title: str | None = None
         data: Literal["copy", "same"] | None = Field(
-            None, description='"copy": the notebook works on a copy of the data; "same": on the project\'s '
-                              "own file where it can (each step then writes into it). Left out: the notebook's rule.")
+            None, description='"copy": the notebook works on its own copy of the data (when another notebook '
+                              "already works on it, the file is copied now) and never on the project's own file; "
+                              "\"same\": it shares that file, so a change in one notebook can change the other. "
+                              "Left out: a copy when another notebook works on the data, else the notebook's rule.")
 
     class NotebookInput(Base):
         notebook_id: str
@@ -290,7 +292,13 @@ def notebook_specs():
         wait: bool = True
         confirm: bool = Field(False, description="Confirm the pre-filled choices a step asks to be confirmed "
                                                  "before its first run (Compare groups: what is compared and "
-                                                 "what counts as one sample). Say them to the user first.")
+                                                 "what counts as one sample), or Prepare again on data other "
+                                                 "notebooks share. Say them to the user first.")
+        on_clash: Literal["overwrite", "keep_both"] | None = Field(
+            None, description="When the step's result name is already in the data and is not its own (another "
+                              "step's, another notebook's, or a column of the imported file): \"overwrite\" "
+                              "(an imported column is kept as version 0) or \"keep_both\" (a new step writes "
+                              "<name>_<yymmdd>_<hhmmss>; later steps keep reading the original). Ask the user.")
 
     class ShowInput(Base):
         notebook_id: str
@@ -311,7 +319,8 @@ def notebook_specs():
     def create(call, inp):
         data = _data(inp)
         # An agent's notebook is Custom: every tool open, no chooser.
-        document = notebooks.create(data["kind"], data["ref"], data.get("title"), workflow_mode="custom")
+        document = notebooks.create(data["kind"], data["ref"], data.get("title"), workflow_mode="custom",
+                                    data=data.get("data") or "copy")
         if data.get("data"):
             # Copy or same (A11): Prepare's own setting, as the page sets it.
             prepare = next((c for c in document.get("cells") or [] if c["tool"] == "prepare"), None)
@@ -371,7 +380,8 @@ def notebook_specs():
             if asked:
                 notebooks.apply_ops(data["notebook_id"], [{"op": "set_params", "id": cell["id"], "params": {
                     "by": asked["by"], "replicate": asked["replicate"], "confirmed": True}}])
-        queued = notebooks.run_cell(data["notebook_id"], data["cell_id"], initiated_by="agent")
+        queued = notebooks.run_cell(data["notebook_id"], data["cell_id"], initiated_by="agent",
+                                    on_clash=data.get("on_clash"), confirm=bool(data.get("confirm")))
         if not data.get("wait", True):
             return queued
         answer = runner.wait(queued["job_id"], WAIT_SECONDS)

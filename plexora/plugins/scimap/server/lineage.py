@@ -588,8 +588,12 @@ def derive(cell, document, work, sections_of=None) -> dict | None:
     for found in [] if writing_now else moved(run, document, lambda _file: sections):
         # The file no longer holds this run's result (ARCHITECTURE-03): Keep
         # cannot accept that, only a kept version made current or a rerun.
-        return {"state": "needs_fixing", "cause": f"Its result {found['name']} was changed by {found['by']}.",
-                "fix": cell.get("id"), "not_in_file": True}
+        out = {"state": "needs_fixing", "cause": f"Its result {found['name']} was changed by {found['by']}.",
+               "fix": cell.get("id"), "not_in_file": True}
+        other = _other_notebook(sections.get(found["section"]), document)
+        if other:
+            out["elsewhere"] = other
+        return out
     for token in lin.get("reads") or []:
         if token.get("stamp") and _gone(token, present, sections):
             return {"state": "needs_fixing", "input": token["name"],
@@ -614,9 +618,28 @@ def derive(cell, document, work, sections_of=None) -> dict | None:
             continue
         if accepted.get(token_key(lin, token)) == current:
             continue
-        return {"state": "outdated", "input": token["name"],
-                "cause": _cause(document, lin, token, current, data_id)}
+        out = {"state": "outdated", "input": token["name"],
+               "cause": _cause(document, lin, token, current, data_id)}
+        other = _other_notebook(sections.get(_sec(token)), document)
+        if other:
+            # Another notebook on this shared file changed it: the action is
+            # this notebook's own copy, not a rerun that changes theirs back
+            # (BEGINNER-R4-03).
+            out.update(cause=f"{token['name']} was changed in \u201c{other}\u201d.", elsewhere=other)
+        return out
     return {"state": "done", "cause": None}
+
+
+def _other_notebook(record, document) -> str | None:
+    """The other notebook whose run last wrote a section, or None."""
+    if not str((record or {}).get("execution_id") or "").startswith("ex_scimap_"):
+        return None
+    try:
+        from plexora.plugins.scimap.server import sharing
+
+        return sharing.writer_notebook(record, document)
+    except Exception:  # noqa: BLE001 -- a view never fails on the registry
+        return None
 
 
 def own_results(run) -> list:
@@ -652,7 +675,8 @@ def describe_writer(record, document=None) -> str:
                 if run.get("run_id") == run_id:
                     version = f" v{run['version']}" if run.get("version") else ""
                     return f"{_name_of(cell)}{version}"
-        return "another notebook"
+        other = _other_notebook(record, document)
+        return f"the notebook \u201c{other}\u201d" if other else "another notebook"
     if record.get("writer") in (None, "external"):
         return "a program outside this notebook"
     return str(record["writer"])

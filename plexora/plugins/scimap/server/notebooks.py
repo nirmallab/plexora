@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import os
+from pathlib import Path
 import platform
 import secrets
 import time
@@ -44,10 +45,18 @@ def software() -> dict:
 # -- creating and reading -------------------------------------------------
 
 
-def create(kind, ref, title=None, workflow_mode=None) -> dict:
+def create(kind, ref, title=None, workflow_mode=None, data=None) -> dict:
     """A new notebook. Made from the page it asks Guided or Custom first
-    (`workflow_mode` None); an agent's starts Custom."""
-    from plexora.plugins.scimap.server import workflow
+    (`workflow_mode` None); an agent's starts Custom.
+
+    `data` answers "This data already has a working file" when another
+    notebook uses it (owner D1): "copy" copies it now, with a fresh bridge
+    id; "same" shares it; "ask" leaves the question for the page
+    (`data_choice`, answered by op `choose_data`). None keeps the old rule
+    (share), for callers that predate the question."""
+    from pathlib import Path
+
+    from plexora.plugins.scimap.server import sharing, workflow
 
     context = ctx.resolve(kind, ref)
     folder = ctx.default_results_dir(context)
@@ -55,14 +64,69 @@ def create(kind, ref, title=None, workflow_mode=None) -> dict:
                 "results_dir": folder, "working": None, "cells": [],
                 "workflow": {**workflow.new_notebook(), "mode": workflow_mode}}
     path, _mode = working.target(context, folder)
-    if path:
-        from pathlib import Path
-
-        if Path(path).is_file():
-            document["working"] = {"path": path, "file": Path(path).name,
-                                   "results_dir": folder, "mode": _mode, "reused": True}
+    users = []
+    if path and Path(path).is_file():
+        document["working"] = {"path": path, "file": Path(path).name,
+                               "results_dir": folder, "mode": _mode, "reused": True}
+        users = sharing.users(path, context_id=context["id"])
+        if users and data == "ask":
+            # Nothing is used until the page has the answer.
+            document["data_choice"] = {"file": Path(path).name, "size": sharing.size_of(path),
+                                       "notebooks": [u["title"] for u in users]}
+        elif users and data == sharing.COPY:
+            document["working"] = sharing.copy_working(document)
+        elif users:
+            document["working"]["shared"] = True
     document["cells"].append(_new_cell("prepare"))
     return store.create(document)
+
+
+def choose_data(notebook_id, choice) -> dict:
+    """The page's answer to "This data already has a working file": copy it
+    now (fresh bridge id, owner D1) or use the same file."""
+    from plexora.plugins.scimap.server import sharing
+
+    if choice not in (sharing.COPY, sharing.SAME):
+        raise RunError("invalid_input", "Choose Make a copy of the data or Use the same data.")
+    document = store.load(notebook_id)
+    if not document.get("data_choice"):
+        return view(notebook_id)
+    record = sharing.copy_working(document) if choice == sharing.COPY else \
+        {**(document.get("working") or {}), "shared": True}
+
+    def change(doc):
+        doc["working"] = record
+        doc.pop("data_choice", None)
+        _rebind(doc, record)
+    store.mutate(notebook_id, change)
+    return view(notebook_id)
+
+
+def _rebind(doc, record):
+    from plexora.plugins.scimap.server import sharing
+
+    copied = record.get("copied_from") or {}
+    sharing.rebind(doc, copied.get("workspace_from"), copied.get("workspace"))
+
+
+def own_copy(notebook_id) -> dict:
+    """Make this notebook's own copy of a shared working file (the action when
+    another notebook changed what this one read, BEGINNER-R4-03): the file as
+    it is now, with a fresh bridge id; the other notebooks keep the original."""
+    from plexora.plugins.scimap.server import sharing
+
+    document = store.load(notebook_id)
+    if not (document.get("working") or {}).get("path"):
+        raise RunError("invalid_input", "Prepare the data first.")
+    if any(_busy(notebook_id, c) for c in document["cells"]):
+        raise RunError("invalid_input", "Wait for the running steps to finish first.")
+    record = sharing.copy_working(document, why="own_copy")
+
+    def change(doc):
+        doc["working"] = record
+        _rebind(doc, record)
+    store.mutate(notebook_id, change)
+    return view(notebook_id)
 
 
 def _default_title(context):
@@ -942,6 +1006,116 @@ def _mark_dependents(document, label, reason):
     lineage.mark_readers(document, label, reason)
 
 
+def clash(document, cell, work, effective) -> dict | None:
+    """A real clash (owner D1, ADVQA-R4-07): the step would write a column
+    that is in the file and is not its own current result -- another step's,
+    another notebook's, or one that came with the imported file. A step's
+    own rerun is no clash: it replaces its own result, kept as a version.
+
+    `{name, kind: step|notebook|imported, from, keep_both}` or None."""
+    from plexora.plugins.scimap.server import sharing
+
+    label = effective.get("label")
+    tool = tools.TOOLS.get(cell["tool"]) or {}
+    if not label or not effective.get("key") or tool.get("produces") not in tools.COLUMN_PRODUCTS:
+        return None
+    names = {c["name"] for c in work.get("columns") or []}
+    if label not in names:
+        return None
+    shown = lineage.shown_run(cell) or {}
+    kind, source = None, None
+    if (shown.get("effective") or {}).get("label") == label:
+        # Its own column -- unless another notebook or another step of this
+        # one wrote it since. A program outside Plexora (or a crash) leaves it
+        # the step's own: the rerun repairs it.
+        moved = lineage.moved(shown, document)
+        record = (lineage.workspace_sections(shown["lineage"]["file"]) or {}).get(moved[0]["section"]) \
+            if moved else None
+        other = sharing.writer_notebook(record, document) if record else None
+        step = _writer_step(document, record) if record and not other else None
+        if other:
+            kind, source = "notebook", other
+        elif step is not None and step["id"] != cell["id"]:
+            kind, source = "step", tools.TOOLS[step["tool"]]["name"]
+        else:
+            return None
+    if kind is None:
+        made, _run = lineage.producer(document, label, data_id_of(document, cell))
+        if made is not None and made["id"] != cell["id"]:
+            kind, source = "step", tools.TOOLS[made["tool"]]["name"]
+    if kind is None:
+        elsewhere = sharing.writers_elsewhere(document, label, work.get("path"))
+        if elsewhere:
+            kind, source = "notebook", elsewhere[0]
+    if kind is None:
+        kind = "imported"
+    said = {"step": f"from the {source} step", "notebook": f"from the notebook “{source}”",
+            "imported": "from the imported file"}[kind]
+    return {"name": label, "kind": kind, "from": said, "source": source,
+            "keep_both": sharing.keep_both_name(label, names)}
+
+
+def _writer_step(document, record):
+    """The step of this notebook whose run wrote a bridge section, or None."""
+    execution = str((record or {}).get("execution_id") or "")
+    run_id = execution[len("ex_scimap_"):] if execution.startswith("ex_scimap_") else None
+    for c in document.get("cells") or [] if run_id else []:
+        run = c.get("run") or {}
+        if run_id in (run.get("run_id"), (run.get("previous") or {}).get("run_id")):
+            return c
+    return None
+
+
+IMPORTED = "imported"
+
+
+def _keep_imported(notebook_id, path, name) -> dict | None:
+    """Before Overwrite replaces a column that came with the imported file,
+    keep it as version 0, so the choice can be undone (BEGINNER-R4-02). The
+    caller holds `working.writing(path)`."""
+    dest = store.notebook_dir(notebook_id) / IMPORTED / working.safe_name(name)
+    if versions.is_saved(dest):
+        return {"name": name, "dir": str(dest)}
+    saved = versions.save(path, [f"obs:{name}"], name, dest)
+    if saved.get("refused"):
+        return None
+    return {"name": name, "dir": str(dest), "at": time.time()}
+
+
+def restore_imported(notebook_id, cell_id, timeout=600) -> dict:
+    """Put the imported column a step overwrote back (its version 0)."""
+    document = store.load(notebook_id)
+    cell = _find(document, cell_id)
+    if _busy(notebook_id, cell):
+        raise RunError("invalid_input", "Wait for the step to finish first.")
+    kept = (cell.get("imported") or {})
+    dest = kept.get("dir")
+    if not dest or not versions.is_saved(Path(dest)):
+        raise RunError("invalid_input", "No imported column is kept for this step.")
+    work = work_for(document, cell)
+
+    def work_fn(job):
+        with working.writing(work["path"]):
+            with commit.committed(work["path"], versions.sections_of(Path(dest)), what="restore_imported"):
+                versions.restore(work["path"], Path(dest))
+        return True
+
+    job = runner.submit(runner.Job("restore", work_fn, notebook_id=notebook_id, cell_id=cell_id,
+                                   label=f"Putting back the imported {kept['name']}"))
+    state = runner.wait(job.id, timeout) or {}
+    if state.get("status") != "done":
+        error = state.get("error") or {}
+        raise RunError(error.get("code") or "internal_error", error.get("message") or "That did not finish.")
+
+    def change(doc):
+        c = _find(doc, cell_id)
+        c.pop("imported", None)
+        lineage.mark(c, f"The imported {kept['name']} was put back.")
+        lineage.mark_readers(doc, kept["name"], f"The imported {kept['name']} was put back.", skip=cell_id)
+    store.mutate(notebook_id, change)
+    return view(notebook_id)
+
+
 def _drop_column(document, cell, label):
     work = work_for(document, cell)
     if not work.get("exists"):
@@ -949,6 +1123,13 @@ def _drop_column(document, cell, label):
     still = any(label in set(((c.get("run") or {}).get("effective") or {}).get("inputs", {}).values())
                 for c in document["cells"])
     if still:
+        return
+    from plexora.plugins.scimap.server import sharing
+
+    # On a shared file, a column another notebook reads (or wrote) is never
+    # dropped: the step goes, the column stays (ADVQA-R4-05).
+    if sharing.readers_elsewhere(document, [label], work["path"]) or \
+            sharing.writers_elsewhere(document, label, work["path"]):
         return
     from plexora.plugins.scimap.server.adapter import drop_result
 
@@ -973,10 +1154,16 @@ VIEWER_SAVED = "Saved to the viewer"
 VIEWER_REFUSED = "The viewer refused some gates"
 
 
-def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer", auto=False) -> dict:
+def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer", auto=False,
+             on_clash=None, confirm=False, keep_as=None) -> dict:
     """Queue a step's run. `auto` is Regions from the viewer following the
     viewer: the run replaces the current version instead of adding one, and
-    the steps that read its columns go outdated with the viewer as the reason."""
+    the steps that read its columns go outdated with the viewer as the reason.
+
+    `on_clash` answers a real clash of its result name (owner D1):
+    "overwrite", or "keep_both", which runs a sibling step that writes
+    `<name>_<yymmdd>_<hhmmss>` while this step and its readers stay as they
+    are. `confirm` answers Prepare again on a shared file."""
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
     if _busy(notebook_id, cell):
@@ -986,12 +1173,21 @@ def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer", auto=F
         raise RunError("not_installed", "Scimap Pro is not installed here." if not status["installed"]
                        else f"Scimap Pro {status['version']} is older than this notebook needs.")
     tool_id = cell["tool"]
+    if on_clash == "keep_both":
+        return _keep_both(notebook_id, cell, sample=sample, keep_as=keep_as)
+    from plexora.plugins.scimap.server import sharing
+
+    path = work_for(document, cell).get("path") or (document.get("working") or {}).get("path")
+    if path:
+        # Another notebook's Run all on this file finishes queueing first, so
+        # this run waits behind its whole chain (BEGINNER-R4-03).
+        sharing.wait_for_chain(path)
     # Checked now so a refusal reaches the button at once -- unless another
     # step of this notebook is queued ahead, whose result this one may read
     # (Run all): then the arguments are settled when the step starts.
     ahead = any(j["cell_id"] != cell_id for j in runner.active(notebook_id))
     if not ahead:
-        _effective_now(document, cell_id, tool_id, sample)
+        _effective_now(document, cell_id, tool_id, sample, confirm=confirm, on_clash=on_clash)
     run_id = "run_" + secrets.token_hex(6)
     known = _versions(notebook_id, cell_id)
     # A new version comes from the one on show (the last good result), not
@@ -1009,7 +1205,8 @@ def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer", auto=F
 
     def work_fn(job):
         try:
-            effective = _effective_now(store.load(notebook_id), cell_id, tool_id, sample)
+            effective = _effective_now(store.load(notebook_id), cell_id, tool_id, sample,
+                                       confirm=confirm, on_clash=on_clash)
         except RunError as exc:
             now = time.time()
             _finish(notebook_id, cell_id, {"run_id": run_id, "cell_id": cell_id, "tool": tool_id,
@@ -1034,7 +1231,46 @@ def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer", auto=F
             c["folder"] = versions.step_folder(store.notebook_dir(notebook_id), c, index)
     store.mutate(notebook_id, mark)
     runner.submit(job)
-    return {"job_id": job.id, "run_id": run_id}
+    out = {"job_id": job.id, "run_id": run_id}
+    waiting = sharing.reserved_by(path, notebook_id) if path else None
+    if waiting:
+        out["waiting_for"] = waiting
+    return out
+
+
+def _keep_both(notebook_id, cell, sample=None, keep_as=None) -> dict:
+    """Keep both (owner D1, BEGINNER-R4-01): a sibling step, a copy of this
+    one that writes `<name>_<yymmdd>_<hhmmss>`, is added after it and run.
+    This step, and every step reading its column, stay as they are."""
+    document = store.load(notebook_id)
+    effective = _effective_now(document, cell["id"], cell["tool"], sample, on_clash="overwrite")
+    found = effective.get("overwrite")
+    if not found:
+        # No clash any more: an ordinary run.
+        return run_cell(notebook_id, cell["id"], sample=sample)
+    name = found["keep_both"]
+    # The name the radio showed, when it is still free.
+    columns = {c["name"] for c in work_for(document, cell).get("columns") or []}
+    if keep_as and str(keep_as).startswith(found["name"] + "_") and keep_as not in columns \
+            and len(str(keep_as)) <= len(name) + 4:
+        name = str(keep_as)
+    params = {**(cell.get("params") or {}), "label": name}
+    params.pop("on_clash", None)
+    readers = [c["id"] for c in lineage.readers(document, [found["name"]])]
+    created = {}
+
+    def add(doc):
+        sibling = _new_cell(cell["tool"], params)
+        sibling["params"] = params
+        if cell.get("data_id"):
+            sibling["data_id"] = cell["data_id"]
+        sibling["kept_both"] = {"name": found["name"], "from": found["from"], "readers": readers}
+        index = next(i for i, c in enumerate(doc["cells"]) if c["id"] == cell["id"])
+        doc["cells"].insert(index + 1, sibling)
+        created["id"] = sibling["id"]
+    store.mutate(notebook_id, add)
+    out = run_cell(notebook_id, created["id"], sample=sample)
+    return {**out, "cell_id": created["id"], "kept_both": name}
 
 
 def _pin(notebook_id, cell_id, tool_id, effective, stamp):
@@ -1055,16 +1291,33 @@ def _pin(notebook_id, cell_id, tool_id, effective, stamp):
         stamp["params"] = {**stamp.get("params", {}), **found}
 
 
-def _effective_now(document, cell_id, tool_id, sample=None) -> dict:
-    """The step's exact call, from the notebook as it is now, or a refusal."""
+def _effective_now(document, cell_id, tool_id, sample=None, *, confirm=False, on_clash=None) -> dict:
+    """The step's exact call, from the notebook as it is now, or a refusal.
+
+    `confirm`: Prepare again on a file other notebooks share. `on_clash`:
+    "overwrite" or "keep_both", the answer when the step's result name is
+    already in the file and is not its own (owner D1)."""
+    from plexora.plugins.scimap.server import sharing
+
     cell = _find(document, cell_id)
     work = work_for(document, cell_id)
     if tool_id == "prepare":
         folder = document.get("results_dir")
         params = cell.get("params") or {}
-        planned = working.plan(document["context"], folder, {"log": params.get("log"), "file": params.get("file")})
+        own = (document.get("working") or {})
+        planned = working.plan(document["context"], folder, {
+            "log": params.get("log"), "file": params.get("file"),
+            "path": own.get("path") if own.get("copied_from") else None})
         if planned["problems"]:
             raise RunError("invalid_input", " ".join(planned["problems"]))
+        shared = sharing.users(planned["path"], skip=document.get("id"),
+                               context_id=document["context"].get("id")) if planned.get("exists") else []
+        if shared and not confirm:
+            names = " and ".join(f"“{u['title']}”" for u in shared)
+            raise RunError("invalid_input",
+                           f"{names} {'uses' if len(shared) == 1 else 'use'} this data too. "
+                           "Preparing it again removes their results as well.",
+                           {"reason": "shared", "notebooks": [u["title"] for u in shared]})
         return {"key": "io.readIntensityTable", "kwargs": {}, "label": None, "inputs": {},
                 "results_dir": folder, "sample": sample,
                 "options": {"markers": params.get("markers") or None, "log": params.get("log"),
@@ -1072,6 +1325,7 @@ def _effective_now(document, cell_id, tool_id, sample=None) -> dict:
                             # On unless switched off: DNA, AF and background are no markers.
                             "drop_dna": params.get("drop_dna") is not False,
                             "file": params.get("file"),
+                            "path": own.get("path") if own.get("copied_from") else None,
                             "metadata": _sample_metadata(document)}}
     if not work.get("exists"):
         data_id = data_id_of(document, cell)
@@ -1103,6 +1357,12 @@ def _effective_now(document, cell_id, tool_id, sample=None) -> dict:
             effective["before"] = first + list(effective.get("before") or [])
     except ValueError as exc:
         raise RunError("invalid_input", str(exc)) from exc
+    found = clash(document, cell, work, effective)
+    if found and on_clash not in ("overwrite", "keep_both"):
+        raise RunError("invalid_input", f"The column {found['name']} already exists ({found['from']}).",
+                       {"reason": "clash", "clash": found})
+    if found and on_clash == "overwrite":
+        effective["overwrite"] = found
     cap = licence.max_cells()
     if cap and work.get("n_cells", 0) > cap and effective.get("key"):
         raise RunError("license_required",
@@ -1203,16 +1463,25 @@ def sync_regions(notebook_id) -> dict:
 
 
 def run_all(notebook_id) -> list:
+    """Queue every step that needs a run, in order. The whole chain is
+    queued while the working file is reserved for this notebook, so a Run all
+    (or a single run) from another notebook on the same file queues behind
+    it, never between its steps (BEGINNER-R4-03)."""
+    from plexora.plugins.scimap.server import sharing
+
     document = store.load(notebook_id)
     queued = []
-    for cell in document["cells"]:
-        state = _cell_view(cell, document, {}, {})["state"]
-        if state in ("idle", "failed", "outdated", "cancelled"):
-            try:
-                queued.append(run_cell(notebook_id, cell["id"]))
-            except RunError as exc:
-                queued.append({"cell_id": cell["id"], "error": exc.to_dict()})
-                break
+    path = (document.get("working") or {}).get("path") or ""
+    with sharing.chain(path, notebook_id, document.get("title") or "another notebook") as jobs:
+        for cell in document["cells"]:
+            state = _cell_view(cell, document, {}, {})["state"]
+            if state in ("idle", "failed", "outdated", "cancelled"):
+                try:
+                    queued.append(run_cell(notebook_id, cell["id"]))
+                    jobs.append(queued[-1]["job_id"])
+                except RunError as exc:
+                    queued.append({"cell_id": cell["id"], "error": exc.to_dict()})
+                    break
     return queued
 
 
@@ -1266,6 +1535,10 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                 made = working.prepare(document["context"], effective["results_dir"],
                                        sample=effective.get("sample"), say=job.say,
                                        options=effective.get("options"))
+                for key in ("copied_from", "shared"):
+                    # A notebook's own copy stays its own when prepared again.
+                    if (document.get("working") or {}).get(key):
+                        made[key] = document["working"][key]
                 # Prepare always ends by asking Scimap Pro how it will read the
                 # file; every later step opens it with the same setting.
                 job.say("Asking Scimap Pro how to read it")
@@ -1302,6 +1575,14 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                 kept = None
                 if not (stamp or {}).get("auto"):
                     kept = _keep_current(notebook_id, me, work["path"], job)
+                over = effective.get("overwrite") or {}
+                if over.get("kind") == "imported":
+                    # Overwrite of a column that came with the file: kept as
+                    # version 0 first, so it can be put back (BEGINNER-R4-02).
+                    job.say(f"Keeping the imported {over['name']}")
+                    imported = _keep_imported(notebook_id, work["path"], over["name"])
+                    if imported:
+                        store.mutate(notebook_id, lambda d: _find(d, cell_id).__setitem__("imported", imported))
                 shown = _shown_run(me) or {}
                 writing = commit.begin(work["path"], run_id=run_id, notebook_id=notebook_id, cell_id=cell_id,
                                        job_id=getattr(job, "id", None), sections=_declared(me, effective),
@@ -1508,6 +1789,12 @@ def _register_subset(document, cell, run, previous):
     if not made.get("id"):
         return
     column = (document.get("working") or {}).get("image_column")
+    if made.get("path") and os.path.isfile(made["path"]):
+        # The subset file is written from the data it subsets and carries its
+        # bridge id; it is a new file and gets its own (ARCHITECT-R4-04).
+        from plexora.plugins.scimap.server import sharing
+
+        sharing.fresh_identity(made["path"])
     info = working.describe(made["path"], image_column=column) if made.get("path") else {}
     entries = [d for d in document.get("data") or [] if isinstance(d, dict)]
     old = next((d for d in entries if d.get("id") == made["id"]), None)
@@ -2063,6 +2350,10 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
 
         chosen = embedding.rows_from_bitmask(cells, int(work.get("n_cells") or 0))
         np.save(store.notebook_dir(notebook_id) / f"selection_{cell_id}.npy", np.flatnonzero(chosen))
+        with _reading(work["path"]):
+            overlay.save_selection(store.notebook_dir(notebook_id) / f"selection_{cell_id}.npz", work["path"],
+                                   work.get("image_column") or "imageid", work.get("cell_column"),
+                                   np.flatnonzero(chosen))
         selection = True
     context = document["context"]
     projects = list(context["projects"])
@@ -2074,13 +2365,20 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
               "images_by_project": shown_by_project,
               "cell_column": work.get("cell_column"), "projects": projects,
               "context": {"kind": context["kind"], "id": context["id"], "name": context["name"]},
-              "title": f"{tools.TOOLS[tool_id]['name']}" + (f" ({column})" if column else ""),
-              "column": column, "focus": [str(f) for f in focus] if focus else None, "kind": "labels"}
+              "title": f"{tools.TOOLS[tool_id]['name']}" + (f" v{run['version']}" if (run or {}).get("version")
+                                                             else "") + (f" ({column})" if column else ""),
+              "column": column, "focus": [str(f) for f in focus] if focus else None, "kind": "labels",
+              # Keyed to the file it was made on and the step's version
+              # (ARCHITECTURE-14): a record on another file is dropped.
+              "data_id": data_id_of(document, cell), "version": (run or {}).get("version"),
+              "workspace": _file_workspace(work["path"])}
     if selection:
         path = store.notebook_dir(notebook_id) / f"selection_{cell_id}.npy"
         if not path.is_file():
             raise RunError("invalid_input", "Draw a selection first.")
-        record.update(kind="selection", selection=str(path), title="Selected cells")
+        ids = path.with_suffix(".npz")
+        record.update(kind="selection", selection=str(path), title="Selected cells",
+                      **({"selection_ids": str(ids)} if ids.is_file() else {}))
     if column is None and not selection:
         overlay.clear()
         record = None
@@ -2194,6 +2492,13 @@ def _workspace_of(document, data_id):
         if lin.get("file") and (lin.get("data") or MAIN) == data_id:
             return lin["file"]
     return None
+
+
+def _file_workspace(path):
+    from plexora.plugins.scimap.server import sharing
+
+    with _reading(path):
+        return sharing.workspace_id(path)
 
 
 def _facets_now(document, effective) -> dict:
@@ -2411,14 +2716,24 @@ def _result_line(notebook_id, run) -> str | None:
     return cached.get("headline")
 
 
-def make_current(notebook_id, cell_id, version, timeout=600) -> dict:
+def make_current(notebook_id, cell_id, version, timeout=600, confirm=False) -> dict:
     """Put a kept version's result back into the working file and make it the
     step's current version. Nothing is recomputed; the steps that read the
-    step's column say Outdated, with their results kept."""
+    step's column say Outdated, with their results kept.
+
+    On a shared file, when another notebook wrote the step's column since,
+    it asks first (`confirm`, ADVQA-R4-05)."""
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
     if _busy(notebook_id, cell):
         raise RunError("invalid_input", "Wait for the step to finish first.")
+    if not confirm:
+        other = _written_elsewhere(document, cell)
+        if other:
+            raise RunError("invalid_input",
+                           f"\u201c{other}\u201d changed this step's result after it ran. Making a kept version "
+                           "current puts it back over theirs.",
+                           {"reason": "shared", "notebooks": [other]})
     known = {r["version"]: r for r in _versions(notebook_id, cell_id)}
     run = known.get(int(version))
     if run is None or run.get("status") != "done":
@@ -2470,6 +2785,22 @@ def make_current(notebook_id, cell_id, version, timeout=600) -> dict:
     store.mutate(notebook_id, change)
     _notify(notebook_id, (run.get("effective") or {}).get("label"))
     return view(notebook_id)
+
+
+def _written_elsewhere(document, cell) -> str | None:
+    """The other notebook on this file that rewrote the step's current
+    result since it ran, or None."""
+    from plexora.plugins.scimap.server import sharing
+
+    shown = _shown_run(cell)
+    path = work_for(document, cell).get("path")
+    if not shown or not path:
+        return None
+    for moved in commit.changed(path, shown):
+        other = sharing.writer_notebook(moved, document, path)
+        if other:
+            return other
+    return None
 
 
 def compare(notebook_id, cell_id, a, b) -> dict:
@@ -2638,17 +2969,41 @@ def save_samples(notebook_id, table) -> dict:
     saved = samples.put(document["context"], table)
     work = work_of(document)
     written = None
-    if work.get("exists"):
-        def write(job):
-            with working.writing(work["path"]):
-                return samples.write_into(work["path"], saved, work.get("image_column") or "imageid",
-                                          previous=before.get("columns") or [])
-        written = _on_runner("samples", write, notebook_id, None, 300)
-        changed = set(before.get("columns") or []) | set(saved["columns"])
+    changed = set(before.get("columns") or []) | set(saved["columns"])
+    # Sample details belong to the data, not to one notebook (proposal A4):
+    # every notebook on it gets them, each copy of the file is written once,
+    # and the steps that read them go out of date everywhere.
+    context = document["context"]
+    targets = [(document, work)]
+    for other in for_context(context["kind"], context["id"]):
+        if other["id"] != notebook_id:
+            try:
+                doc = store.load(other["id"])
+            except Exception:  # noqa: BLE001
+                continue
+            targets.append((doc, work_of(doc)))
+    done_paths = set()
+    for doc, each in targets:
+        if not each.get("exists"):
+            continue
+        real = os.path.realpath(each["path"])
+        if real not in done_paths:
+            done_paths.add(real)
 
-        def mark(doc):
-            lineage.mark_readers(doc, changed, "The sample metadata changed.", input=None)
-        store.mutate(notebook_id, mark)
+            def write(job, each=each):
+                with working.writing(each["path"]):
+                    # Through adapter.execute: committed on the bridge.
+                    return samples.write_into(each["path"], saved, each.get("image_column") or "imageid",
+                                              previous=before.get("columns") or [])
+            answer = _on_runner("samples", write, doc["id"], None, 300)
+            if doc["id"] == notebook_id:
+                written = answer
+        why = ("The sample metadata changed." if doc["id"] == notebook_id else
+               f"Sample details changed in \u201c{document.get('title') or 'another notebook'}\u201d.")
+
+        def mark(d, why=why):
+            lineage.mark_readers(d, changed, why, input=None)
+        store.mutate(doc["id"], mark)
     images = work.get("images") if work.get("exists") else _images_before(document)
     return {"samples": saved, "written": written, "match": samples.matched(saved, images)}
 
@@ -2766,6 +3121,10 @@ def label_cells(notebook_id, column, label, bitmask: bytes, *, overwrite=False, 
                                     undo_path=store.notebook_dir(notebook_id) / "label_undo.npz")
     except embedding.LabelError as exc:
         raise RunError("invalid_input", str(exc)) from exc
+    # The column's content stamp after this label: Undo puts the column back
+    # only while it still holds this (ADVQA-R4-05).
+    section = f"obs:{column}"
+    after = commit._stamps(work["path"], [section]).get(section)  # noqa: SLF001
 
     def change(doc):
         cols = list(doc.get("label_columns") or [])
@@ -2773,7 +3132,7 @@ def label_cells(notebook_id, column, label, bitmask: bytes, *, overwrite=False, 
             cols.append(column)
         doc["label_columns"] = cols
         doc["label_undo"] = {"column": column, "label": out["label"], "labelled": out["labelled"],
-                             "at": time.time()}
+                             "at": time.time(), "stamp": after}
         _mark_dependents(doc, column, f"Labels in {column} changed.")
     store.mutate(notebook_id, change)
     _labels_changed(document, work, column)
@@ -2784,6 +3143,23 @@ def undo_label(notebook_id) -> dict:
     from plexora.plugins.scimap.server import embedding
 
     document, work = _embedding_work(notebook_id)
+    last = document.get("label_undo") or {}
+    if last.get("stamp") and last.get("column"):
+        section = f"obs:{last['column']}"
+        if commit._stamps(work["path"], [section]).get(section) != last["stamp"]:  # noqa: SLF001
+            # Someone labelled since (another notebook on this file, the
+            # viewer, a tool): Undo would wipe their labels too.
+            commit.observe(work["path"])
+            ws = commit.workspace(work["path"], create=False)
+            record = ((ws.read().get("sections") or {}).get(section) if ws is not None else None) or {}
+            from plexora.plugins.scimap.server import sharing
+
+            other = sharing.writer_notebook(record, document, work["path"])
+            who = f" in \u201c{other}\u201d" if other else ""
+            raise RunError("invalid_input",
+                           f"{last['column']} was changed{who} after your label. Undo would put back the "
+                           "column as it was before and lose that change.",
+                           {"reason": "changed_since", "by": other})
     try:
         out = embedding.undo_label(work["path"], store.notebook_dir(notebook_id) / "label_undo.npz")
     except embedding.LabelError as exc:
@@ -2909,7 +3285,8 @@ def overlay_column(notebook_id, column) -> dict:
               "image_column": work.get("image_column") or "imageid",
               "cell_column": work.get("cell_column"), "projects": list(context["projects"]),
               "context": {"kind": context["kind"], "id": context["id"], "name": context["name"]},
-              "title": column, "column": column, "focus": None, "kind": "labels"}
+              "title": column, "column": column, "focus": None, "kind": "labels",
+              "data_id": MAIN, "workspace": _file_workspace(work["path"])}
     overlay.put(record)
     for project in context["projects"]:
         try:

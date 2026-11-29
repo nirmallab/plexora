@@ -72,6 +72,9 @@ window.ScimapApi = (function () {
         notebooks: (kind, ref) => request("GET", "/api/notebooks" +
             (kind ? "?kind=" + encodeURIComponent(kind) + "&ref=" + encodeURIComponent(ref) : "")),
         create: (kind, ref, title) => request("POST", "/api/notebooks", { kind, ref, title }),
+        // Owner D1: copy or share data another notebook already works on.
+        chooseData: (id, data) => request("POST", nb(id) + "/data_choice", { data }),
+        ownCopy: (id) => request("POST", nb(id) + "/own_copy", {}),
         view: (id) => request("GET", nb(id)),
         patch: (id, ops, revision) => request("PATCH", nb(id), { ops, revision }),
         remove: (id) => request("DELETE", nb(id)),
@@ -110,7 +113,8 @@ window.ScimapApi = (function () {
         connectPoll: (code) => request("POST", "/api/licence/connect/poll", { code }),
         history: (id, cid) => request("GET", cell(id, cid) + "/history"),
         compare: (id, cid, a, b) => request("GET", cell(id, cid) + "/compare?a=" + a + "&b=" + b),
-        makeCurrent: (id, cid, version) => request("POST", cell(id, cid) + "/current", { version }),
+        makeCurrent: (id, cid, version, confirm) => request("POST", cell(id, cid) + "/current", confirm ? { version, confirm } : { version }),
+        restoreImported: (id, cid) => request("POST", cell(id, cid) + "/imported", {}),
         checkAdvanced: (id, cid, key, text, params) => request("POST", cell(id, cid) + "/advanced", { key, text, params }),
         functions: (tool) => request("GET", "/api/tools/" + encodeURIComponent(tool) + "/functions"),
         reading: (id, memory) => request("POST", nb(id) + "/reading", memory ? { memory } : {}),

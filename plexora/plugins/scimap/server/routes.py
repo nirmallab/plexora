@@ -159,8 +159,31 @@ def list_notebooks():
 @_guarded
 def create_notebook():
     body = _body()
-    document = notebooks.create(body.get("kind"), body.get("ref"), body.get("title"))
+    document = notebooks.create(body.get("kind"), body.get("ref"), body.get("title"),
+                                data=body.get("data") or "ask")
     return _ok(notebook_id=document["id"], view=notebooks.view(document["id"]))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/data_choice", methods=["POST"])
+@_guarded
+def choose_data(notebook_id):
+    """`{data: "copy" | "same"}`: the answer to "This data already has a
+    working file" (owner D1)."""
+    return _ok(view=notebooks.choose_data(notebook_id, _body().get("data")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/imported", methods=["POST"])
+@_guarded
+def restore_imported(notebook_id, cell_id):
+    """Put back the imported column a step's Overwrite replaced (its version 0)."""
+    return _ok(view=notebooks.restore_imported(notebook_id, cell_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/own_copy", methods=["POST"])
+@_guarded
+def own_copy(notebook_id):
+    """Make this notebook's own copy of a shared working file."""
+    return _ok(view=notebooks.own_copy(notebook_id))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>", methods=["GET"])
@@ -235,7 +258,9 @@ def run_all(notebook_id):
 def run_cell(notebook_id, cell_id):
     body = _body()
     sample = body.get("sample")
-    queued = notebooks.run_cell(notebook_id, cell_id, sample=int(sample) if sample else None)
+    queued = notebooks.run_cell(notebook_id, cell_id, sample=int(sample) if sample else None,
+                                on_clash=body.get("on_clash"), confirm=bool(body.get("confirm")),
+                                keep_as=body.get("keep_as"))
     return _ok(**queued, view=notebooks.view(notebook_id))
 
 
@@ -275,7 +300,8 @@ def cell_make_current(notebook_id, cell_id):
     version = _body().get("version")
     if version is None:
         raise RunError("invalid_input", "Which version?")
-    return _ok(view=notebooks.make_current(notebook_id, cell_id, int(version)))
+    return _ok(view=notebooks.make_current(notebook_id, cell_id, int(version),
+                                           confirm=bool(_body().get("confirm"))))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/advanced", methods=["POST"])
@@ -1154,7 +1180,7 @@ def notebook_page():
             existing = notebooks.for_context(kind, ref)
             if existing and request.args.get("new") != "1":
                 return redirect(f"{PLUGIN.url_prefix}/notebook/{existing[0]['id']}")
-            document = notebooks.create(kind, ref)
+            document = notebooks.create(kind, ref, data="ask")
             return redirect(f"{PLUGIN.url_prefix}/notebook/{document['id']}")
         except ContextError:
             pass
