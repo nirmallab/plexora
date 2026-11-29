@@ -482,7 +482,7 @@ def _column_codes(path, column, n):
     return True, [str(c) for c in series.categories], np.asarray(series.codes, dtype=np.int32)
 
 
-def _label_with_scimappro(path, column, value, cells, overwrite):
+def _label_with_scimappro(path, column, value, cells, overwrite, run_id=None):
     """One `tl.labelCells` call through the notebook's run path (it opens the
     file the way every step does and writes the column back)."""
     from plexora.plugins.scimap.server import adapter, install
@@ -492,10 +492,10 @@ def _label_with_scimappro(path, column, value, cells, overwrite):
     adapter.execute(path, "tl.labelCells",
                     {"cells": np.asarray(cells, dtype=bool), "value": value, "label": column,
                      "overwrite": bool(overwrite)},
-                    label=None, writes=[f"obs:{column}"])
+                    label=None, writes=[f"obs:{column}"], run_id=run_id)
 
 
-def write_label(path, column, label, chosen, *, overwrite, undo_path) -> dict:
+def write_label(path, column, label, chosen, *, overwrite, undo_path, run_id=None) -> dict:
     """Label the `chosen` rows (a bool mask) of `column` with Scimap Pro's
     `tl.labelCells`. Returns `{column, label, labelled, kept, counts}`; the
     column before is kept at `undo_path` for one Undo."""
@@ -513,7 +513,7 @@ def write_label(path, column, label, chosen, *, overwrite, undo_path) -> dict:
                  codes=codes, categories=np.asarray(categories, dtype=str))
         empty = codes < 0
         target = chosen if overwrite else (chosen & empty)
-        _label_with_scimappro(path, column, label, chosen, overwrite)
+        _label_with_scimappro(path, column, label, chosen, overwrite, run_id)
         _existed, after_cats, after = _column_codes(path, column, n)
     used = np.bincount(after[after >= 0], minlength=len(after_cats))
     return {"column": column, "label": label, "labelled": int(target.sum()),
@@ -521,7 +521,7 @@ def write_label(path, column, label, chosen, *, overwrite, undo_path) -> dict:
             "counts": {c: int(k) for c, k in zip(after_cats, used) if k}}
 
 
-def undo_label(path, undo_path) -> dict:
+def undo_label(path, undo_path, run_id=None) -> dict:
     """Put the column back as it was before the last label, one
     `tl.labelCells` call per earlier label (and one clearing the rest)."""
     try:
@@ -532,12 +532,12 @@ def undo_label(path, undo_path) -> dict:
     codes = saved["codes"]
     categories = [str(c) for c in saved["categories"].tolist()]
     with _write_lock(path):
-        _label_with_scimappro(path, column, None, np.ones(codes.size, dtype=bool), True)
+        _label_with_scimappro(path, column, None, np.ones(codes.size, dtype=bool), True, run_id)
         if bool(saved["existed"]):
             for k, category in enumerate(categories):
                 cells = codes == k
                 if cells.any():
-                    _label_with_scimappro(path, column, category, cells, True)
+                    _label_with_scimappro(path, column, category, cells, True, run_id)
     os.remove(undo_path)
     # A column the label made stays, emptied: Scimap Pro writes columns, it
     # does not delete them.

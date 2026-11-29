@@ -142,6 +142,12 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
                 "error": "This step does not offer that view."}
     spec = _advanced(eff, views.spec(tool_id, view, c, opts))
     entry = {"view": view.id, "title": spec["title"], "fn": view.fn, "kind": view.kind, "call": call_text(spec)}
+    if view.kind == "compute":
+        # What the view computes is recorded with it, and its call text is
+        # both lines: the analysis, then the plot (PRINCIPLES-19).
+        made = compute_call(tool_id, eff, work)
+        entry["compute"] = made
+        entry["call"] = compute_text(made) + "\n" + entry["call"]
     if view.kind in ("table", "embedding"):
         return entry
     if view.kind == "compute" and data is None:
@@ -207,6 +213,29 @@ def _picture(spec, data) -> str:
 
 _computed: dict = {}
 
+#: The radii Across radii scores, in the data's own coordinate unit.
+RADII = (20.0, 50.0, 100.0, 200.0)
+
+
+def compute_call(tool_id, eff, work) -> dict:
+    """The analysis a compute view runs, as a recorded call: the step's own
+    permutations and seed, the radii in the data's unit (PRINCIPLES-19)."""
+    c = views.context(tool_id, eff, work)
+    k = eff.get("kwargs") or {}
+    perms = next((k[n] for n in ("nPerms", "permutation") if k.get(n) is not None), 1000)
+    seed = k.get("randomState")
+    return {"key": "sp.spatialColocalization",
+            "kwargs": {"phenotype": c.source, "radii": list(RADII), "nPerms": int(perms),
+                       "randomState": 0 if seed is None else int(seed),
+                       "xCoordinate": c.x, "yCoordinate": c.y, "imageId": c.image,
+                       "label": "spatialColocalization"},
+            "unit": "µm" if (work or {}).get("coordinate_unit") == "um" else "px"}
+
+
+def compute_text(call) -> str:
+    args = ", ".join(f"{k}={v!r}" for k, v in call["kwargs"].items())
+    return f"sm.{call['key']}(adata, {args})  # radii in {call['unit']}"
+
 
 def computed(run_id, tool_id, eff, path, work):
     """What a compute view reads, made in memory from the working file and kept
@@ -226,9 +255,9 @@ def computed(run_id, tool_id, eff, path, work):
     finally:
         backed.file.close()
     adata = ad.AnnData(obs=obs)
-    made = scimappro().sp.spatialColocalization(
-        adata, phenotype=c.source, radii=(20.0, 50.0, 100.0, 200.0), nPerms=100, randomState=0,
-        xCoordinate=c.x, yCoordinate=c.y, imageId=c.image, label="spatialColocalization", verbose=False)
+    call = compute_call(tool_id, eff, work)
+    kwargs = {**call["kwargs"], "radii": tuple(call["kwargs"]["radii"])}
+    made = getattr(scimappro().sp, call["key"].split(".", 1)[1])(adata, **kwargs, verbose=False)
     adata = made if made is not None and hasattr(made, "uns") else adata
     while len(_computed) >= 3:
         _computed.pop(next(iter(_computed)))

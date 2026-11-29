@@ -136,18 +136,20 @@ def test_region_columns_group_and_compare_but_are_never_the_default_labels():
 
 
 def test_a_step_reading_regions_that_changed_runs_the_regions_first(monkeypatch):
+    """The Regions step whose regions changed is named, to be queued as its
+    own run first: its calls are never made inside the reader's run
+    (ARCHITECTURE-08)."""
     made = regionstep.plan(DOCUMENT, WORK, {"categories": ["Tumor"]}, "imageid")
     regions_cell = {"id": "r", "tool": "regions", "params": {"categories": ["Tumor"]},
                     "run": {"status": "done", "tool": "regions", "outputs": ["obs:ROI", "obs:ROI_name"],
                             "effective": made}}
     document = {**DOCUMENT, "cells": [regions_cell]}
     effective = {"inputs": {"source": "ROI"}, "before": []}
-    assert notebooks._regions_first(document, WORK, effective, "other") == []
+    assert notebooks._stale_regions(document, WORK, effective, "other") == []
     STORE["imgB"]["features"].append({"id": "b2", "name": "", "category_id": "tumor", "hash": "h5"})
     try:
-        first = notebooks._regions_first(document, WORK, effective, "other")
-        assert [c["key"] for c in first] == ["hl.syncFromViewer", "hl.syncFromViewer"]
-        assert notebooks._regions_first(document, WORK, {"inputs": {"source": "phenotype"}}, "other") == []
+        assert notebooks._stale_regions(document, WORK, effective, "other") == ["r"]
+        assert notebooks._stale_regions(document, WORK, {"inputs": {"source": "phenotype"}}, "other") == []
     finally:
         STORE["imgB"]["features"].pop()
 

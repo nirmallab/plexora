@@ -851,6 +851,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     after = []
     quality = None
     gates_revision = None
+    gate_thresholds = None
     call = tool.get("call")
     if tool_id == "cluster":
         kwargs = {"method": p["method"], "randomState": int(p.get("seed", 0)), "label": label,
@@ -948,6 +949,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         kwargs = {"phenotype": rules_frame(rules, used), "gate": 0.5, "label": label,
                   "imageId": image, "layer": GATED_LAYER, "recompute": True}
         gates_revision = _gates.revision(document)
+        # The thresholds themselves, stored with the run (proposal A6).
+        gate_thresholds = _gates.thresholds(document, used)
     elif tool_id == "compare":
         samples = columns_for("samples", roles, work)
         by = p.get("by")
@@ -1107,6 +1110,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             # revision, which makes a rerun after the QC changed a new run).
             **({"checks": quality} if quality is not None else {}),
             **({"gates": gates_revision} if gates_revision else {}),
+            **({"gate_thresholds": gate_thresholds} if gate_thresholds is not None else {}),
             "extra": extra.get(call) or {} if call else {},
             "advanced": {k: v for k, v in extra.items() if k != call},
             # The colour a UMAP is drawn in is settled when it runs, so a label

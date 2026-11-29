@@ -527,9 +527,28 @@ def _keep_subset(sm, adata, info):
     return out if out is not None else adata
 
 
-def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=None) -> dict:
+_partial = threading.local()
+
+
+def discard_partial() -> bool:
+    """Remove the temporary file a Prepare stopped on this thread left."""
+    tmp = getattr(_partial, "path", None)
+    _partial.path = None
+    if tmp is None:
+        return False
+    try:
+        Path(tmp).unlink(missing_ok=True)
+    except OSError:
+        return False
+    return True
+
+
+def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=None, settle=None) -> dict:
     """Make the working file. Runs on the runner thread (it imports Scimap Pro
-    and its reader is numba-backed). Returns the working record."""
+    and its reader is numba-backed). Returns the working record.
+
+    `settle` is called just before the finished temporary file replaces the
+    working file: until then a Cancel may stop it anywhere (QA-DATA-09)."""
     from plexora.plugins.scimap.server.adapter import licence_refusal, scimappro
 
     say = say or (lambda m: None)
@@ -557,6 +576,8 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
             mode = "copy"
             path = str(Path(folder) / f"{safe_name(context['name'])}.h5ad")
         else:
+            if settle is not None:
+                settle()  # in place: the user's own file, never stopped half-way
             record = _record(context, mode, path, infos, [{"function": "in place", "file": info["file"]}],
                              None, image if IMAGE_COLUMN not in obs_columns else IMAGE_COLUMN, started)
             x, y = info["roles"].get("x"), info["roles"].get("y")
@@ -590,6 +611,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     # Scimap Pro reads a path by its ending: the temporary file ends in .h5ad.
     tmp = Path(path).with_name(Path(path).stem + ".part.h5ad")
     tmp.unlink(missing_ok=True)
+    _partial.path = tmp
     if len(per) == 1:
         adata = per[0][1]
         cell_col = per[0][2]
@@ -647,7 +669,10 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     # this one is a new file and gets its own (ARCHITECT-R4-04).
     from plexora.plugins.scimap.server import sharing
 
+    if settle is not None:
+        settle()  # from here on a Cancel waits for the end (the rename is not undone)
     os.replace(tmp, path)
+    _partial.path = None
     sharing.fresh_identity(path)
     return {**record, **describe(path, refresh=True)}
 

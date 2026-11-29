@@ -1432,11 +1432,48 @@ window.ScimapWorkspace = (function () {
             this.schedulePoll();
         }
 
+        /** The notebook revision this page drew. Every op and Run carries it:
+         *  the server refuses one on a step changed since in another window
+         *  (QA-STATE-06). */
+        revision() {
+            return this.view && this.view.notebook ? this.view.notebook.revision : undefined;
+        }
+
+        /** PATCH `ops` with the drawn revision. A step changed elsewhere since:
+         *  reload, show its new settings, and apply this window's change on top,
+         *  once (the person's own edit is never dropped). */
+        async patchOps(ops) {
+            try {
+                return await API.patch(this.notebookId, ops, this.revision());
+            } catch (err) {
+                if (!err || err.status !== 409 || err.code !== "stale_revision") throw err;
+                const before = this.view;
+                await this.loadView();
+                this.reloadChanged(before, ops.map((o) => o.id).filter(Boolean));
+                return API.patch(this.notebookId, ops, this.revision());
+            }
+        }
+
+        /** Steps whose settings another window changed: their forms are drawn
+         *  again from the server's copy (fields with unsaved typing keep it). */
+        reloadChanged(before, ids, quiet) {
+            const old = new Map(((before && before.notebook && before.notebook.cells) || []).map((c) => [c.id, c]));
+            const changed = this.view.notebook.cells.filter((c) => (ids || []).includes(c.id) ||
+                (old.has(c.id) && JSON.stringify(old.get(c.id).params) !== JSON.stringify(c.params)));
+            changed.forEach((c) => {
+                const typed = this.pending.get(c.id);
+                if (typed) Object.assign(c.params, typed);
+                this.signatures.delete(c.id);
+            });
+            if (changed.length && !quiet) this.toast("Settings changed in another window: the form shows them now.");
+            return changed;
+        }
+
         async op(op, options) {
             if (op.op === "set_collapsed") this.collapseNow(op);
             this.setSaving("saving");
             try {
-                const answer = await API.patch(this.notebookId, [op]);
+                const answer = await this.patchOps([op]);
                 this.setSaving("saved");
                 if (!(options && options.quiet)) this.apply(answer.view);
                 else this.view = answer.view;
@@ -1495,18 +1532,26 @@ window.ScimapWorkspace = (function () {
         async flush() {
             clearTimeout(this.flushTimer);
             if (!this.pending.size) return;
-            const ops = Array.from(this.pending.entries()).map(([id, params]) => ({ op: "set_params", id, params }));
+            const sent = new Map(this.pending);
+            const ops = Array.from(sent.entries()).map(([id, params]) => ({ op: "set_params", id, params }));
             this.pending.clear();
             try {
-                const answer = await API.patch(this.notebookId, ops);
+                const answer = await this.patchOps(ops);
                 this.view = answer.view;
-                this.setSaving("saved");
+                this.setSaving(this.pending.size ? "saving" : "saved");
                 // Settings changes alter what a form offers (a method's fields,
                 // a column's choices) but never what a step shows, so only the
                 // sidebar is repainted; the form already shows what was typed.
                 if (this.sidebar) this.paintSidebar();
+                if (this.signatures.size && this.column) this.paintColumn();
             } catch (err) {
-                this.setSaving("failed");
+                const refused = err && err.status && err.status < 500 && err.status !== 409;
+                if (!refused) {
+                    // Not saved (Plexora unreachable): kept, and sent again on
+                    // reconnect; typing since then wins (QA-STATE-11).
+                    sent.forEach((params, id) => this.pending.set(id, Object.assign({}, params, this.pending.get(id) || {})));
+                }
+                this.setSaving(refused ? "saved" : "failed");
                 this.toast(err.message);
             }
         }
@@ -1514,6 +1559,8 @@ window.ScimapWorkspace = (function () {
         setSaving(state) {
             this.saveState = state;
             this.paintSaved();
+            // Run waits while anything is unsaved (QA-STATE-11).
+            if (this.root) this.root.classList.toggle("sm-unsaved", state === "failed" && this.pending.size > 0);
         }
 
         // A tool picked from the list (or a suggestion) takes the stage: every
@@ -1562,12 +1609,27 @@ window.ScimapWorkspace = (function () {
 
         async run(cellId, body) {
             await this.flush();
+            if (this.pending.size) {
+                // A setting the server never got: Run would use the old value.
+                this.toast("Not saved yet. Reconnecting…");
+                return;
+            }
             const local = this.local(cellId);
             local.editing = false;
             try {
-                const answer = await API.run(this.notebookId, cellId, body || {});
+                const answer = await API.run(this.notebookId, cellId, Object.assign({ revision: this.revision() }, body || {}));
                 this.apply(answer.view);
             } catch (err) {
+                if (err && err.status === 409 && err.code === "stale_revision") {
+                    // The step's settings changed in another window: its form
+                    // reloads, and nothing runs until the person looks.
+                    const before = this.view;
+                    await this.loadView();
+                    this.reloadChanged(before, [cellId], true);
+                    this.apply(this.view);
+                    this.toast("This step's settings changed in another window. Check them, then run again.");
+                    return;
+                }
                 const asks = err.detail && (err.detail.reason === "clash" || err.detail.reason === "shared");
                 if (err.code === "license_required" || err.status === 402 || asks) {
                     const cell = this.view.notebook.cells.find((c) => c.id === cellId);
@@ -1621,6 +1683,18 @@ window.ScimapWorkspace = (function () {
                 if (!document.hidden) {
                     try {
                         const answer = await API.stamp(this.notebookId);
+                        // Reachable again with settings the server never got:
+                        // send them now (QA-STATE-11).
+                        if (this.pending.size && this.saveState === "failed") await this.flush();
+                        // The notebook changed in another window or by an agent:
+                        // draw the server's copy; a changed form says so (QA-STATE-06).
+                        const mine = this.revision();
+                        if (answer.revision != null && mine != null && answer.revision > mine && !this.pending.size) {
+                            const before = this.view;
+                            await this.loadView();
+                            this.reloadChanged(before, []);
+                            this.apply(this.view);
+                        }
                         // Gates moved in the viewer (or by an agent): the view
                         // marks Cell types from gates outdated, and an open
                         // Gate cells step takes the stored gates on.

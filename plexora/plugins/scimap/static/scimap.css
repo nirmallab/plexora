@@ -594,6 +594,12 @@ input[type="checkbox"].sm-check {
     color: var(--accent-danger);
 }
 
+/* A setting the server never got: Run waits until it is saved (QA-STATE-11). */
+.sm-unsaved .sm-run-row .sm-btn-primary {
+    opacity: 0.45;
+    pointer-events: none;
+}
+
 .sm-spacer {
     flex: 1;
     min-width: 8px;

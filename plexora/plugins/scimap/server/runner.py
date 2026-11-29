@@ -62,6 +62,8 @@ class Job:
         self.progress = None
         self._samples = collections.deque(maxlen=30)
         self._eta = None
+        # The runner thread's id while the job is inside `interruptible`.
+        self._interrupt_tid = None
 
     def say(self, stage):
         """A stage boundary: record what is happening, and stop here if asked."""
@@ -76,7 +78,8 @@ class Job:
         out = {"id": self.id, "kind": self.kind, "status": self.status, "stage": self.stage,
                "notebook_id": self.notebook_id, "cell_id": self.cell_id, "label": self.label,
                "ahead": ahead, "created_at": self.created_at, "started_at": self.started_at,
-               "finished_at": self.finished_at, "error": self.error}
+               "finished_at": self.finished_at, "error": self.error,
+               "cancel_requested": self.cancel_requested}
         if self.status == "running":
             out["progress"] = self.progress or {"stage": self.stage, "elapsed": _elapsed(self)}
         return out
@@ -84,6 +87,47 @@ class Job:
 
 def _elapsed(job):
     return round(time.time() - job.started_at, 1) if job.started_at else 0.0
+
+
+def _raise_in(tid, exc_type):
+    """Raise `exc_type` in thread `tid` at its next Python line (None clears
+    one not yet raised)."""
+    import ctypes
+
+    ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(tid),
+                                               ctypes.py_object(exc_type) if exc_type else None)
+
+
+class interruptible:
+    """Work inside may be stopped at any Python line by Cancel, not only at a
+    stage boundary: for work whose output is a temporary file thrown away on
+    the way out (Prepare writes `<name>.part.h5ad` and renames it only after
+    this block). A long write inside Scimap Pro then stops within a moment
+    of Cancel (QA-DATA-09). Never wrap a write into a file someone reads."""
+
+    def __init__(self, job):
+        self.job = job
+
+    def __enter__(self):
+        with _cond:
+            self.job._interrupt_tid = threading.get_ident()
+        self.job.check()
+        return self
+
+    def close(self):
+        """End the stoppable part early (before a rename that is not undone)."""
+        with _cond:
+            tid, self.job._interrupt_tid = self.job._interrupt_tid, None
+        if tid is not None:
+            _raise_in(tid, None)  # a Cancel that arrived on the way out
+        self.job.check()  # ...is honoured here, before the rename
+
+    def __exit__(self, *exc):
+        with _cond:
+            tid, self.job._interrupt_tid = self.job._interrupt_tid, None
+        if tid is not None:
+            _raise_in(tid, None)
+        return False
 
 
 def _reader():
@@ -191,6 +235,13 @@ _warm_queued = [False]
 _FINISHED_KEEP = 200
 
 
+_stopping = threading.Event()
+_exit_hook = [False]
+
+#: Seconds Plexora waits at quit for a running step to stop.
+STOP_SECONDS = float(os.environ.get("PLEXORA_RUNNER_STOP_SECONDS", "15"))
+
+
 def _ensure_thread():
     with _cond:
         if _thread[0] is not None and _thread[0].is_alive():
@@ -198,11 +249,80 @@ def _ensure_thread():
         thread = threading.Thread(target=_loop, name="scimap-runner", daemon=True)
         _thread[0] = thread
         thread.start()
+        _install_exit_hook()
+
+
+def _install_exit_hook():
+    """At quit, before `atexit`: stop the runner (QA-STATE-05). Python's
+    thread-shutdown hooks run first in finalisation, while threads still run."""
+    if _exit_hook[0]:
+        return
+    _exit_hook[0] = True
+    register = getattr(threading, "_register_atexit", None)
+    try:
+        if register is not None:
+            register(_at_exit)
+            return
+    except RuntimeError:  # finalisation already started
+        return
+    import atexit
+
+    atexit.register(_at_exit)
+
+
+def stop(timeout=STOP_SECONDS) -> bool:
+    """Stop taking jobs, cancel the queued ones and ask the running one to
+    stop; wait up to `timeout` seconds. True when nothing runs any more."""
+    _stopping.set()
+    with _cond:
+        for job in list(_queue):
+            cancel(job.id)
+        current = _current[0]
+    if current is not None:
+        cancel(current.id)
+    deadline = time.time() + max(0.0, timeout)
+    while time.time() < deadline:
+        with _cond:
+            if _current[0] is None:
+                return True
+        time.sleep(0.05)
+    with _cond:
+        return _current[0] is None
+
+
+def _at_exit(exit_fn=os._exit):
+    """A step still writing after the wait holds the HDF5 file lock in a
+    daemon thread, and Python's finalisation then hangs for ever on it, with
+    the file locked for every later Plexora. So run the exit handlers now and
+    leave without finalising."""
+    if stop():
+        return
+    _log.warning("A SCIMAP step was still running at quit; leaving without waiting for it.")
+    try:
+        import atexit
+
+        atexit._run_exitfuncs()  # noqa: SLF001 -- the clean-up the hard exit would skip
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import sys
+
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:  # noqa: BLE001
+        pass
+    exit_fn(0)
+
+
+def stopping() -> bool:
+    return _stopping.is_set()
 
 
 def submit(job: Job, front: bool = False) -> Job:
     """Queue `job`. `front` puts it next in line, for the short jobs a page is
     waiting on (drawing a figure), never ahead of the one already running."""
+    if _stopping.is_set():
+        raise RunError("interrupted", "Plexora is closing.")
     _ensure_thread()
     with _cond:
         _jobs[job.id] = job
@@ -276,6 +396,9 @@ def cancel(job_id) -> bool:
             job.status = "cancelled"
             job.finished_at = time.time()
             job.done.set()
+        elif job.status == "running" and job._interrupt_tid is not None:
+            # Inside `interruptible`: stop now, not at the next stage.
+            _raise_in(job._interrupt_tid, Cancelled)
         return True
 
 

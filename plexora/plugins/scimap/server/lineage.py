@@ -521,7 +521,10 @@ def _gone(token, present, sections) -> bool:
 def _name_of(cell):
     from plexora.plugins.scimap.server import tools
 
-    return (tools.TOOLS.get((cell or {}).get("tool")) or {}).get("name") or "A step"
+    from plexora.plugins.scimap.server import pseudo
+
+    tool = (cell or {}).get("tool")
+    return (tools.TOOLS.get(tool) or pseudo.TOOLS.get(tool) or {}).get("name") or "A step"
 
 
 def _by_id(document, cell_id):
@@ -670,7 +673,8 @@ def describe_writer(record, document=None) -> str:
     execution = str(record.get("execution_id") or "")
     if execution.startswith("ex_scimap_"):
         run_id = execution[len("ex_scimap_"):]
-        for cell in (document or {}).get("cells") or []:
+        # Steps, and the pseudo-steps every hand-made write is recorded on.
+        for cell in list((document or {}).get("cells") or []) + list((document or {}).get("pseudo") or []):
             for run in (cell.get("run") or {}, (cell.get("run") or {}).get("previous") or {}):
                 if run.get("run_id") == run_id:
                     version = f" v{run['version']}" if run.get("version") else ""

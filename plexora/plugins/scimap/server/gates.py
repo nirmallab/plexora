@@ -132,6 +132,25 @@ def revision(document) -> str:
     return hashlib.sha1("|".join(revisions).encode()).hexdigest()[:16]
 
 
+def thresholds(document, markers=None) -> dict:
+    """`{project: {marker: [low, high]}}`: the stored gates as they are now
+    (store only), kept with a Cell types run so it says which thresholds
+    named its cells, after the gates have moved on (proposal A6)."""
+    from plexora import api
+    from plexora.plugins.gating.server import model
+
+    wanted = set(markers) if markers is not None else None
+    out = {}
+    for project in _projects(document):
+        try:
+            active = model.active_gates(api.project_data(project))
+        except Exception:  # noqa: BLE001 -- a project that cannot be read has none
+            continue
+        out[project] = {str(m): [float(lo), float(hi)] for m, (lo, hi) in active.items()
+                        if wanted is None or m in wanted}
+    return out
+
+
 def state(document) -> dict:
     """`{marker: [projects with a stored gate]}`, for the rules editor."""
     out = {}

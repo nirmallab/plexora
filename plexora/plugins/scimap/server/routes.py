@@ -260,7 +260,7 @@ def run_cell(notebook_id, cell_id):
     sample = body.get("sample")
     queued = notebooks.run_cell(notebook_id, cell_id, sample=int(sample) if sample else None,
                                 on_clash=body.get("on_clash"), confirm=bool(body.get("confirm")),
-                                keep_as=body.get("keep_as"))
+                                keep_as=body.get("keep_as"), revision=body.get("revision"))
     return _ok(**queued, view=notebooks.view(notebook_id))
 
 
@@ -418,6 +418,12 @@ def records_stamp():
     out = {"stamp": api.records_stamp()}
     notebook_id = request.args.get("notebook")
     if notebook_id:
+        # The notebook's revision: an edit made in another tab or by an agent
+        # reaches this page on its next poll (QA-STATE-06).
+        try:
+            out["revision"] = store.load(notebook_id).get("revision")
+        except Exception:  # noqa: BLE001 -- the stamp always answers
+            out["revision"] = None
         try:
             out["gates"] = gates.revision(store.load(notebook_id))
         except Exception:  # noqa: BLE001 -- a notebook gone or unreadable has no gates to watch

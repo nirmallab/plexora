@@ -97,7 +97,7 @@ def matched(table, images) -> dict:
             "unknown": sorted(have - set(images))}
 
 
-def write_into(path, table, image_column=KEY, previous=()) -> list:
+def write_into(path, table, image_column=KEY, previous=(), run_id=None) -> list:
     """Write the columns into a working file with Scimap Pro's
     `tl.addMetadata` (one row per image, joined on `image_column`), replacing
     the columns it already holds. On a Scimap Pro without it nothing is
@@ -121,6 +121,6 @@ def write_into(path, table, image_column=KEY, previous=()) -> list:
                     {"metadata": tools.frame([image_column, *table["columns"]], rows), "on": image_column,
                      "columns": list(table["columns"]), "overwrite": True, "minMatched": 0.0,
                      "label": "plexora_samples", "recompute": True},
-                    label="plexora_samples",
+                    label="plexora_samples", run_id=run_id,
                     writes=[f"obs:{c}" for c in table["columns"]] + ["uns:plexora_samples_params"])
     return table["columns"]

@@ -14,6 +14,7 @@ id, and the page shows the first line and the id.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import uuid
 
@@ -86,6 +87,18 @@ def non_finite(message=None, detail=None) -> RunError:
         detail, action={"label": "Edit data settings", "kind": "data_settings"})
 
 
+def _running_here() -> bool:
+    """Whether another step of this Plexora is running now. On the runner
+    thread the running step is the one that failed: there is no other."""
+    import threading
+
+    from plexora.plugins.scimap.server import runner
+
+    if threading.current_thread() is runner._thread[0]:  # noqa: SLF001
+        return False
+    return any(j.get("status") == "running" for j in runner.active())
+
+
 def translate(exc: BaseException, *, log=True) -> RunError:
     """`exc` as a RunError the page can show. A RunError passes through."""
     if isinstance(exc, RunError):
@@ -113,6 +126,15 @@ def translate(exc: BaseException, *, log=True) -> RunError:
             "This step needs more memory than this computer has free. Close other programs, or "
             "set Memory to Automatic in Edit data settings so the data is read from disk.", {}))
     if isinstance(exc, (BlockingIOError, TimeoutError)) or (isinstance(exc, OSError) and _LOCKED.search(text)):
+        if isinstance(exc, OSError) and _LOCKED.search(text) and not _running_here():
+            # The file's lock is held and no step of this Plexora runs: another
+            # process has it open, never "try again when it finishes" (QA-STATE-05).
+            name = getattr(exc, "filename", None)
+            name = os.path.basename(str(name)) if name else "the data file"
+            return with_title(RunError(
+                "busy", f"Another program has {name} open (perhaps an earlier Plexora that did not close). "
+                        "Close it, or restart the computer, then run the step again.",
+                {"reason": "locked_elsewhere", "file": name}))
         return with_title(RunError("busy", "Another step is writing the data. Try again when it "
                                            "finishes.", {}))
     if isinstance(exc, (FileNotFoundError, PermissionError, IsADirectoryError)) or (
