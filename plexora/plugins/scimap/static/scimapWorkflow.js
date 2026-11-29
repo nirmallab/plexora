@@ -171,23 +171,29 @@ window.ScimapWorkflow = (function () {
 
     /**
      * After a view: a step that just finished moves a guided analysis on to
-     * the next stage by itself, when that stage has no step yet. `before` is
-     * the previous view. Once per finished run.
+     * the next stage by itself, when that stage has no step yet. The view
+     * that reports the finish can still show the stage unfinished, so the
+     * move stays pending (and the page looks again) for up to 30 s.
      */
     function advance(ws, before) {
-        if (!active(ws) || !before || !before.notebook) return;
-        const was = {};
-        before.notebook.cells.forEach((c) => { was[c.id] = c.state; });
-        const finished = ws.view.notebook.cells.filter((c) => c.state === "done" &&
-            (was[c.id] === "running" || was[c.id] === "queued"));
-        if (!finished.length) return;
-        ws._wfDone = ws._wfDone || new Set();
-        const fresh = finished.filter((c) => !ws._wfDone.has(c.id + ":" + ((c.run || {}).run_id || "")));
-        if (!fresh.length) return;
-        fresh.forEach((c) => ws._wfDone.add(c.id + ":" + ((c.run || {}).run_id || "")));
+        if (!active(ws)) { ws._wfPendingUntil = 0; return; }
+        if (before && before.notebook) {
+            const was = {};
+            before.notebook.cells.forEach((c) => { was[c.id] = c.state; });
+            const finished = ws.view.notebook.cells.some((c) => c.state === "done" &&
+                (was[c.id] === "running" || was[c.id] === "queued"));
+            if (finished) ws._wfPendingUntil = Date.now() + 30000;
+        }
+        if (!ws._wfPendingUntil || Date.now() > ws._wfPendingUntil) { ws._wfPendingUntil = 0; return; }
+        if (ws.busy && ws.busy()) return; // another step is running: wait for it
         const cur = pointerStage(ws);
-        if (!cur || cur.id === "prepare" || (cur.cells || []).length || ws._chooserOpen) return;
-        if (!["current", "available"].includes(cur.status)) return;
+        const ready = cur && cur.id !== "prepare" && !(cur.cells || []).length &&
+            ["current", "available"].includes(cur.status) && !ws._chooserOpen;
+        if (!ready) {
+            if (ws.pollSoon) ws.pollSoon(); // the stage may still read unfinished
+            return;
+        }
+        ws._wfPendingUntil = 0;
         open(ws, cur.id);
     }
 

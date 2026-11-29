@@ -300,7 +300,7 @@ def check_add(document, tool_id) -> None:
     from plexora.plugins.scimap.server import notebooks
 
     work = notebooks.work_of(document)
-    ok, why, detail = may_add(document, work, None, tool_id)
+    ok, why, detail = may_add(document, work, notebooks.workflow_bits(document), tool_id)
     if not ok:
         raise RunError("workflow_locked", why, detail,
                        action={"label": "Switch to Custom analysis", "kind": "workflow", "target": "custom"})

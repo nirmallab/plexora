@@ -1642,6 +1642,15 @@ window.ScimapWorkspace = (function () {
             }, 4000);
         }
 
+        /** One more look in a second, while a guided move is pending. */
+        pollSoon() {
+            clearTimeout(this.soonTimer);
+            this.soonTimer = setTimeout(async () => {
+                if (this.destroyed || this.busy()) return;
+                try { this.apply((await API.view(this.notebookId)).view); } catch (err) { /* the next poll */ }
+            }, 1000);
+        }
+
         schedulePoll() {
             clearTimeout(this.pollTimer);
             if (this.destroyed || !this.busy()) return;

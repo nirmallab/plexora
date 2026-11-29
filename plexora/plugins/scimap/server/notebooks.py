@@ -178,7 +178,15 @@ def view(notebook_id, guide=True) -> dict:
     document = _reconcile(document)
     work = work_of(document)
     status = install.probe()
-    roles = tools.column_roles(document, work)
+    main_roles = tools.column_roles(document, work)
+    # New steps start on `data_current`: what they can do, and the roles of
+    # its columns, are read from it (Check quality writes into Measured cells).
+    start = work
+    if document.get("data_current") not in (None, MAIN):
+        other = work_of(document, document["data_current"])
+        if other.get("exists"):
+            start = other
+    roles = main_roles if start is work else tools.column_roles(document, start)
     # SCIMAP Pro's reading of the data: what it is, which analyses fit it, its
     # standard workflow. A tool that does not fit is neither listed nor
     # suggested: it is off, and marked so.
@@ -186,11 +194,11 @@ def view(notebook_id, guide=True) -> dict:
     data_type = {key: (said.get("facts") or {}).get(key) for key in DATA_TYPE_KEYS}
     leave_out = modes.hidden(said)
     availability = {tid: ({"enabled": False, "reason": "", "link": None, "hidden": True} if tid in leave_out
-                          else tools.availability(tid, document, work, status)) for tid in tools.TOOLS}
+                          else tools.availability(tid, document, start, status)) for tid in tools.TOOLS}
     counts = {}
     for run in store.runs(notebook_id):
         counts[run["cell_id"]] = counts.get(run["cell_id"], 0) + 1
-    works = {MAIN: (work, roles)}
+    works = {MAIN: (work, main_roles)}
 
     def for_cell(cell):
         data_id = data_id_of(document, cell)
@@ -214,6 +222,9 @@ def view(notebook_id, guide=True) -> dict:
     out = {"notebook": {**document, "cells": cells}, "working": _public_work(work),
            "data": _data_view(document),
            "availability": availability, "roles": roles,
+           # Every data object's roles: a guided stage is done when its result
+           # exists in any of them.
+           "workflow_roles": {**{k: v for _, r in works.values() for k, v in r.items()}, **roles},
            "catalog": modes.catalog(said), "data_type": data_type, "next": modes.next_steps(said),
            "running": runner.active(notebook_id), "warmed": runner.warmed()}
     # Which steps a rerun of each step would mark out of date.
@@ -323,10 +334,29 @@ def _data_view(document) -> list:
     return out
 
 
+def workflow_bits(document) -> dict:
+    """What `guide_bits` gives, without drawing a view: every data object's
+    roles and SCIMAP Pro's data type (both cached), and the steps. Used where
+    a step is added, so the guided lock sees the stages the page sees."""
+    work = work_of(document)
+    roles = {}
+    ids = [MAIN] + [c.get("data_id") for c in document.get("cells") or [] if c.get("data_id")]
+    ids.append(document.get("data_current") or MAIN)
+    for data_id in dict.fromkeys(ids):
+        other = work if data_id == MAIN else work_of(document, data_id)
+        if other.get("exists"):
+            roles.update(tools.column_roles(document, other))
+    said = _advice(document, work)
+    return {"availability": {}, "roles": roles,
+            "data_type": {key: (said.get("facts") or {}).get(key) for key in DATA_TYPE_KEYS},
+            "cells": document.get("cells") or []}
+
+
 def guide_bits(view_out) -> dict:
     """What the guide's evaluator reads from a view: the same availability,
     roles, data type and step states the page draws."""
-    return {"availability": view_out.get("availability") or {}, "roles": view_out.get("roles") or {},
+    return {"availability": view_out.get("availability") or {},
+            "roles": view_out.get("workflow_roles") or view_out.get("roles") or {},
             "data_type": view_out.get("data_type") or {}, "cells": (view_out.get("notebook") or {}).get("cells") or []}
 
 
