@@ -254,6 +254,17 @@ def stages(document, work, bits, wf=None) -> list:
                         "done": bool((st.get("options") or {}).get(o["id"], {}).get("done")),
                         "route": _route(o["id"], missing)}
                        for o in item["choose"]["options"]]
+            viewer = next((o for o in options if o["id"] == "viewer" and o["route"]), None)
+            if viewer is not None and not missing:
+                # "12 of 14 markers gated" on the viewer route's card (WP18a).
+                try:
+                    from plexora.plugins.scimap.server import gates as _gates
+
+                    made = ctx.gate_progress() if hasattr(ctx, "gate_progress") else _gates.progress(document, work)
+                    if made.get("total"):
+                        viewer["progress"] = {k: made[k] for k in ("gated", "total", "text", "done")}
+                except Exception:  # noqa: BLE001 -- a card without its count still opens
+                    pass
             if any(o["route"] for o in options):
                 # D6: the viewer route is the suggestion with an image; with
                 # none, Cluster is (the gating routes are locked).
@@ -330,6 +341,12 @@ def view(document, work, bits) -> dict:
     wf = stored(document)
     out = {"mode": wf.get("mode"), "status": wf.get("status"), "guide": wf.get("guide"),
            "legacy": bool(wf.get("legacy"))}
+    if wf.get("mode") is None and any(c.get("tool") != "prepare" and (c.get("run") or {}).get("status") == "done"
+                                      for c in document.get("cells") or []):
+        # A notebook that already holds results (made by an agent or a script) opens on them, as Custom:
+        # never with the Guided or Custom question over its results (PR-7, PRINCIPLES-23).
+        out["mode"] = CUSTOM
+        return out
     if wf.get("mode") != GUIDED or not wf.get("guide"):
         return out
     listed = stages(document, work, bits, wf)

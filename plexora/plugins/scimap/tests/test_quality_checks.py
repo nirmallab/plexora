@@ -80,7 +80,8 @@ def test_no_area_no_stain_and_counts_data_have_nothing_to_cut(supported, tails):
     # Counts data has no stain to read.
     assert tools.nuclear_marker(None, {**WORK, "data_mode": "st-cell"}) is None
     assert tools.nuclear_choices({**WORK, "data_mode": "st-spot"}) == []
-    assert tools.nuclear_choices(WORK) == ["DNA1", "DNA2", "CD3", "CD8"]
+    # PR-6.2 (WP18a): only channels named like a nuclear stain are offered.
+    assert tools.nuclear_choices(WORK) == ["DNA1", "DNA2"]
     assert tools.area_column({"columns": [{"name": "cell_area", "kind": "number"}]}) == "cell_area"
 
 

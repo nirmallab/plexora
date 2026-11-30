@@ -476,13 +476,27 @@ def region_expression(rows, target, reference, params, *, hand=False) -> dict:
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
 
 
+def share_text(count, total) -> str:
+    """A share as a percent, with the count when the percent would round to 0.0% (PR-5: "the smallest
+    0.0%" hid a 24-cell cluster)."""
+    if not total:
+        return f"{count:,} cells"
+    pct = 100.0 * count / total
+    if count and pct < 0.05:
+        return f"{count:,} cells (<0.1%)"
+    return f"{pct:.1f}%"
+
+
 def labels(body, tool) -> dict:
     """Clusters, cell types, names, neighborhoods: how many, and how even."""
     noun = {"neighborhoods": "neighborhoods", "cluster": "clusters", "celltypes": "cell types"}.get(tool, "groups")
     groups = body.get("groups") or []
     rest = f" across {body.get('n_cells', 0):,} cells."
     if groups and body.get("largest_pct") is not None:
-        rest += f" The largest holds {body['largest_pct']:.1f}% of cells, the smallest {body['smallest_pct']:.1f}%."
+        smallest = min(groups, key=lambda g: g.get("count") or 0)
+        small = (share_text(smallest["count"], body.get("n_cells") or 0) if smallest.get("count") is not None
+                 else f"{body['smallest_pct']:.1f}%")
+        rest += f" The largest holds {body['largest_pct']:.1f}% of cells, the smallest {small}."
     return {"headline": {"strong": f"{len(groups)} {noun}", "rest": rest},
             "contract": {"effect": None, "p_read": False, "describes": True}}
 

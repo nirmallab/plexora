@@ -9729,6 +9729,15 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     padding-top: 6px;
 }
 
+.sm-wf-route-progress {
+    color: var(--sm-warn-ink);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.sm-wf-route-progress.is-done { color: var(--sm-ok-ink); }
+
 .sm-wf-route-note,
 .sm-wf-route-hint {
     align-items: center;

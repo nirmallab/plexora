@@ -474,13 +474,13 @@ window.ScimapCells = (function () {
             // A chosen or pinned column the data no longer holds is shown as
             // it is, never swapped for another (QA-DATA-11).
             const bad = (cell.invalid || []).find((i) => i.field === field.name);
-            if (!choices.length && !bad) return h("span.sm-form-help", null, "Nothing to choose yet");
+            if (!choices.length && !bad) return h("span.sm-form-help", null, field.empty || "Nothing to choose yet");
             const fallback = (cell.choice_defaults && cell.choice_defaults[field.name]) || choices[choices.length - 1];
             const current = bad ? bad.value : value && choices.includes(value) ? value
                 : (field.optional ? ((cell.confirm && cell.confirm[field.name]) || "") : fallback);
             const items = (field.optional ? [{ value: "", label: "Automatic" }] : [])
                 .concat(bad ? [{ value: bad.value, label: bad.value + " (gone)" }] : [])
-                .concat(choices.map((c) => ({ value: c, label: c })));
+                .concat(choices.map((c) => ({ value: c, label: (cell.from_file || []).includes(c) ? c + " · from the file" : c })));
             const pick = pickField(field.label, items, current, (v) => set(v || null, true));
             const pinned = (cell.pinned || []).includes(field.name) && !bad;
             if (!bad && !pinned) return pick;
@@ -571,7 +571,9 @@ window.ScimapCells = (function () {
         const id = "sm-help-" + cell.id + "-" + f.name;
         const auto = cell.auto && cell.auto[f.name] && (values[f.name] === undefined || values[f.name] === null || values[f.name] === "")
             ? h("span.sm-form-help.sm-auto-note", { "data-auto": f.name }, cell.auto[f.name]) : null;
-        const help = f.help ? h("span.sm-form-help", { id }, f.help) : null;
+        // What the value means in this data (a radius in cells), else the field's own help (PR-6).
+        const said = (cell.field_notes && cell.field_notes[f.name]) || f.help;
+        const help = said ? h("span.sm-form-help", { id }, said) : null;
         const control = fieldControl(f, cell, ctx, values, refresh);
         if (help) [].concat(control).forEach((n) => {
             if (!n || !n.setAttribute) return;

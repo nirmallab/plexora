@@ -12,6 +12,7 @@ working as it was when that step ran; nothing reruns by itself.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.metadata
 import os
 from pathlib import Path
@@ -677,6 +678,15 @@ def _cell_view(cell, document, work, roles):
     out["choice_defaults"] = {name: ran.get(name) or tools.default_choice(roles_of.get(name), choices, roles,
                                                                          document, exclude=mine)
                               for name, choices in out["choices"].items()}
+    # Label columns that came with the data are marked in the pickers (PR-6).
+    listed = {c for values in out["choices"].values() for c in values}
+    from_file = listed & tools.file_columns(document, work) if listed else set()
+    if from_file:
+        out["from_file"] = sorted(from_file)
+    # What a radius or a neighbor count means in this data, under the field (PR-6).
+    notes = tools.field_notes(cell["tool"], cell.get("params") or {}, work) if work.get("exists") else {}
+    if notes:
+        out["field_notes"] = notes
     if cell["tool"] == "compare" and work.get("exists"):
         prefill = compare_confirm(document, cell, work, roles)
         if prefill:
@@ -979,6 +989,12 @@ def _apply(document, op):
 
         workflow.check_add(document, tool_id)
         cell = _new_cell(tool_id, op.get("params"))
+        # A radius from the cells' own spacing, for new steps only (PR-6).
+        if "radius" in {f["name"] for f in tools.TOOLS[tool_id].get("fields", [])} \
+                and "radius" not in (op.get("params") or {}):
+            radius = tools.derived_radius(document.get("working") or {})
+            if radius:
+                cell["params"]["radius"] = radius
         # A new step starts on the data last used (a subset just made, or the
         # one a step was switched to), unless the page says which.
         wanted = op.get("data_id") or document.get("data_current")
@@ -2473,7 +2489,9 @@ def _summary(notebook_id, cell_id, refresh=False) -> dict:
         if cell["tool"] == "quality":
             effective["types_column"] = _types_column(document, work, exclude=effective.get("label"))
         try:
-            body = results.summarize(cell["tool"], effective, work["path"], work, hand=hand_drawn(document))
+            # Under the file's lock, on whichever thread builds it (WP18 lock audit).
+            with working.reading(work["path"]):
+                body = results.summarize(cell["tool"], effective, work["path"], work, hand=hand_drawn(document))
         except KeyError as exc:
             raise RunError("precondition_missing",
                            f"The result {exc.args[0] if exc.args else ''} is no longer in the working file. "
@@ -2566,11 +2584,13 @@ def _drawn(notebook_id, cell, run, work, effective, display, view, opts, compute
     if cached is not None:
         return cached
     data = None
-    if compute:
-        data = figures.computed(run["run_id"], cell["tool"], effective, work["path"], work)
-    elif run["run_id"] in figures._computed:
-        data = figures._computed[run["run_id"]]
-    entry = figures.draw(cell["tool"], effective, work["path"], work, view, opts, display, data=data)
+    # Under the file's lock: a label written meanwhile waits for this read (WP18 lock audit).
+    with working.reading(work["path"]):
+        if compute:
+            data = figures.computed(run["run_id"], cell["tool"], effective, work["path"], work)
+        elif run["run_id"] in figures._computed:
+            data = figures._computed[run["run_id"]]
+        entry = figures.draw(cell["tool"], effective, work["path"], work, view, opts, display, data=data)
     if not entry.get("needs_compute") and not entry.get("error"):
         store.put_result(notebook_id, key, entry)
     return entry
@@ -2649,11 +2669,12 @@ def figure_file(notebook_id, cell_id, name, fmt, view=None, opts=None, timeout=1
 
     def draw(job):
         try:
-            data = figures._computed.get(run["run_id"]) if view == "radii" else None
-            if view == "radii" and data is None:
-                data = figures.computed(run["run_id"], cell["tool"], effective, work["path"], work)
-            return figures.export(cell["tool"], effective, work["path"], work, name, fmt, display,
-                                  cell=cell, view=view, opts=opts, data=data)
+            with working.reading(work["path"]):
+                data = figures._computed.get(run["run_id"]) if view == "radii" else None
+                if view == "radii" and data is None:
+                    data = figures.computed(run["run_id"], cell["tool"], effective, work["path"], work)
+                return figures.export(cell["tool"], effective, work["path"], work, name, fmt, display,
+                                      cell=cell, view=view, opts=opts, data=data)
         except KeyError as exc:
             raise RunError("invalid_input", f"This step has no figure {name!r}.") from exc
         except ValueError as exc:
@@ -2748,7 +2769,8 @@ def color_codes(notebook_id, cell_id, column) -> dict:
     if run is None or not work.get("exists"):
         raise RunError("invalid_input", "This step has no result yet.")
     label = (run.get("effective") or {}).get("label")
-    scatter = results.scatter(work["path"], label)  # same sample, same order
+    with _reading(work["path"]):
+        scatter = results.scatter(work["path"], label)  # same sample, same order
     import numpy as np
 
     n = scatter["n_total"]
@@ -2949,7 +2971,8 @@ def _lineage_of(notebook_id, cell_id, effective, calls_made, outcome) -> dict | 
         work = work_for(document, cell)
         file = next((r.get("workspace") for _c, r in calls_made if (r or {}).get("workspace")), None) \
             or _workspace_of(document, data_id_of(document, cell))
-        return lineage.record(document, cell, effective, work, calls_made, file=file)
+        with working.reading(work["path"]) if work.get("path") else contextlib.nullcontext():
+            return lineage.record(document, cell, effective, work, calls_made, file=file)
     except Exception:  # noqa: BLE001 -- a run is never failed for its record
         return None
 

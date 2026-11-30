@@ -222,6 +222,8 @@ window.ScimapDom = (function () {
     function pct(value, digits) {
         if (value === null || value === undefined) return "—";
         const d = digits === undefined ? (value >= 10 ? 1 : 1) : digits;
+        // A share above zero never reads 0.0% (PR-5).
+        if (value > 0 && value < 0.5 * Math.pow(10, -d)) return "<" + Math.pow(10, -d).toFixed(d) + "%";
         return value.toFixed(d) + "%";
     }
 

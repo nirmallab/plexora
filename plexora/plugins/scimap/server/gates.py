@@ -233,6 +233,27 @@ def thresholds(document, markers=None) -> dict:
     return out
 
 
+def set_aside(document) -> set:
+    """The channels the Cell types step's marker matches set aside ("" or "not": not a marker)."""
+    cells = [c for c in (document or {}).get("cells") or [] if c.get("tool") == "celltypes"]
+    matches = ((cells[-1].get("params") or {}).get("matches") or {}) if cells else {}
+    return {str(ch) for ch, v in matches.items() if v in (None, "", "not")}
+
+
+def progress(document, work=None, status=None) -> dict:
+    """The viewer route's progress: how many of the markers the analysis uses have a gate in every
+    project ("12 of 14 markers gated"). Done only when every one has. A marker Prepare left out, or one the
+    Cell types step's matches set aside, is not counted (`marker_status` for the gates)."""
+    status = marker_status(document) if status is None else status
+    markers = [str(m) for m in (work or {}).get("markers") or []] or list(status)
+    aside = set_aside(document)
+    wanted = [m for m in markers if m not in aside and m in status]
+    gated = [m for m in wanted if status[m].get("gated") and not status[m].get("missing")]
+    return {"gated": len(gated), "total": len(wanted), "missing": [m for m in wanted if m not in gated],
+            "done": bool(wanted) and len(gated) == len(wanted),
+            "text": f"{len(gated)} of {len(wanted)} markers gated"}
+
+
 def state(document) -> dict:
     """`{marker: [projects with a stored gate]}`, for the rules editor."""
     out = {}

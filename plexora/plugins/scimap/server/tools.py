@@ -318,6 +318,8 @@ TOOLS = {
                       help="Also flag cells on the outer edge of the tissue."),
                    _f("nuclear", "Nuclear stain", "column", None, role="nuclear", optional=True,
                       group="advanced",
+                      empty="No channel is named like a nuclear stain (DNA, DAPI, Hoechst), so the faint-nucleus "
+                            "check is skipped.",
                       help="The channel whose faintest cells are flagged. Automatic finds a DNA, DAPI or "
                            "Hoechst channel by its name."),
                    _f("label", "Result name", "label", None)],
@@ -361,11 +363,79 @@ def area_column(work):
 
 
 def nuclear_choices(work) -> list:
-    """The markers the Nuclear stain field offers, DNA-like names first; none on counts data."""
+    """The markers the Nuclear stain field offers: only those named like a nuclear stain (PR-6: it offered
+    CD3...PD1 once Prepare had left DNA1 out). None on counts data; with none, the field says why."""
     if _rna(work):
         return []
     markers = [str(m) for m in (work or {}).get("markers") or []]
-    return [m for m in markers if _NUCLEAR.match(m)] + [m for m in markers if not _NUCLEAR.match(m)]
+    return [m for m in markers if _NUCLEAR.match(m)]
+
+
+def file_columns(document, work) -> set:
+    """The label columns that came with the data (PR-6: offered in the pickers, marked "from the file"):
+    categorical columns of the working file that no step, hand label or sample table wrote."""
+    present = {c["name"] for c in (work or {}).get("columns") or [] if c.get("kind") == "category"}
+    if not present:
+        return set()
+    made = {(work or {}).get("image_column") or "imageid"} | set(sample_columns(document))
+    for cell in (document or {}).get("cells") or []:
+        if cell.get("tool") == "prepare":
+            continue
+        run = cell.get("run") or {}
+        for each in (run, run.get("previous") or {}):
+            if (each.get("effective") or {}).get("label"):
+                made.add(each["effective"]["label"])
+            for spec in each.get("outputs") or []:
+                kind, _, name = str(spec).partition(":")
+                if kind == "obs":
+                    made.add(name)
+    try:
+        from plexora.plugins.scimap.server import pseudo
+
+        made |= {p.get("key") for p in pseudo.public(document) if p.get("key")}
+    except Exception:  # noqa: BLE001 -- a mark is a courtesy
+        pass
+    return present - made
+
+
+def derived_radius(work):
+    """A new step's radius from the cells' own spacing (PR-6): twice the median distance to the nearest
+    cell, which reaches about the first ring of neighbors. None when Prepare measured no spacing."""
+    median = ((work or {}).get("spacing") or {}).get("median")
+    try:
+        median = float(median)
+    except (TypeError, ValueError):
+        return None
+    return int(max(1, round(2 * median))) if median > 0 else None
+
+
+def field_notes(tool_id, params, work) -> dict:
+    """One line under the Radius and Nearest fields saying what the value means in this data (PR-6)."""
+    import math
+
+    from plexora.plugins.scimap.server.views import unit_of
+
+    names = {f["name"]: f for f in TOOLS.get(tool_id, {}).get("fields", [])}
+    median = ((work or {}).get("spacing") or {}).get("median")
+    if not median or not ({"radius", "knn"} & set(names)):
+        return {}
+    median, unit, out = float(median), unit_of(work), {}
+    if "radius" in names:
+        radius = float(params.get("radius") or names["radius"]["default"] or 0)
+        around = math.pi * radius ** 2 / (4 * median ** 2)
+        out["radius"] = (f"Cells are {median:.0f} {unit} apart here (median nearest cell); {radius:g} {unit} "
+                         f"reaches about {max(0, round(around)):,} cells around each.")
+    if "knn" in names:
+        k = int(params.get("knn") or names["knn"]["default"] or 0)
+        out["knn"] = f"The {k} nearest cells reach about {2 * median * math.sqrt(k / math.pi):.0f} {unit} here."
+    return out
+
+
+def nuclear_left_out(work) -> list:
+    """The nuclear-stain channels Prepare left out of the analysis (DNA1 by default)."""
+    dropped = (work or {}).get("markers_dropped") or []
+    names = [str(d.get("name") if isinstance(d, dict) else d) for d in dropped]
+    return [n for n in names if _NUCLEAR.match(n)]
 
 
 def nuclear_marker(chosen, work):
@@ -435,6 +505,9 @@ def _cell_checks(p, work, label, image, before, fold, checks, tail):
 
     area = area_column(work)
     dna = nuclear_marker(p.get("nuclear"), work)
+    if dna is None and not _rna(work) and nuclear_left_out(work):
+        # Said in the headline, never silent (PR-2: Prepare's drop of DNA1 switched the check off).
+        checks["no_stain"] = ", ".join(nuclear_left_out(work)) + " left out at Prepare"
     per_image = install.has_param("pp.filterCells", "sampleBy")
     if not per_image:
         _tail_checks(area, dna, label, before, fold, tail)
@@ -1413,6 +1486,10 @@ def _sample_rows(document) -> dict:
         return {}
 
 
+#: Sample columns named for the unit of replication, not a condition.
+_UNIT_NAME = re.compile(r"patient|donor|subject|participant|individual|mouse|animal|case|^sample|_id$|^id$", re.I)
+
+
 def compare_prefill(document, work, roles) -> dict:
     """`{by, replicate, why}`: what Compare groups proposes, to be confirmed
     once (RC-5, PRINCIPLES-24). Never a column with one image per value (a
@@ -1448,7 +1525,9 @@ def compare_prefill(document, work, roles) -> dict:
         if others and len(tallies[column][0]) > len(tallies[others[0]][0]):
             replicate = column  # a patient with several images, inside one condition
             break
-    ranked = sorted((c for c in groupings if c != replicate),
+    # A column named for the unit (patient, donor, subject) is never proposed as the thing to compare (PR-6),
+    # even when its values happen to group several images; the person can still pick it.
+    ranked = sorted((c for c in groupings if c != replicate and not _UNIT_NAME.search(str(c))),
                     key=lambda c: (-min(tallies[c][0].values() or [0]), len(tallies[c][0])))
     by = ranked[0] if ranked else None
     why = None

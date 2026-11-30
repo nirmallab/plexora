@@ -148,7 +148,9 @@ def setup(notebook_id, layer=None, log=None) -> dict:
     savable, why = _savable(work, layer)
     with notebooks._reading(work["path"]):
         adata = _copy(work["path"])
-    with _GMM_LOCK:  # the same copy tl.gmmGate works on
+    # SCIMAP Pro's sync reads the working file again: under its lock (WP18 lock audit). The GMM lock is
+    # never held while the file's is taken, so the order cannot deadlock.
+    with notebooks._reading(work["path"]), _GMM_LOCK:  # the same copy tl.gmmGate works on
         stored, reason = _stored(adata, images, layer, log, image_column)
     if reason and savable and not stored:
         savable, why = False, reason

@@ -240,7 +240,9 @@ window.ScimapWorkflow = (function () {
             h("span.sm-wf-route-tag.is-" + r.tone, null, r.locked ? icon("lock", "xs") : null, r.tag),
             h("span.sm-wf-route-title", null, r.card_title),
             h("span.sm-wf-route-what", null, r.what),
-            h("span.sm-wf-route-next", null, r.next));
+            h("span.sm-wf-route-next", null, r.next),
+            // The viewer route's count of gated markers, done only when every one is (WP18a).
+            o.progress ? h("span.sm-wf-route-progress" + (o.progress.done ? ".is-done" : ""), null, o.progress.text) : null);
         }));
         const out = h("div.sm-wf-routebox", null, cards);
         if (missing.length && options.some((o) => o.route.locked)) {

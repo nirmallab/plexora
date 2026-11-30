@@ -17,6 +17,8 @@ Two things are kept honest here rather than in the page:
 
 from __future__ import annotations
 
+import json
+
 import math
 
 import numpy as np
@@ -594,15 +596,28 @@ def markers_summary(path, label, source, work, top=5):
                          _num(100 * float(getattr(row, "pctDifference", float("nan"))), 1)])
     made = headlines.markers(tops, scores, len(groups), source, measure="AUROC" if by == "auroc" else "score",
                              hand=_hand(work))
-    return {**made, "tops": tops, "column": source, "ranked_by": by,
-            "table": {"columns": [{"key": "group", "label": "Group"}, {"key": "rank", "label": "Rank", "num": True},
-                                  {"key": "marker", "label": "Marker"},
-                                  {"key": "auroc", "label": "AUROC", "num": True},
-                                  {"key": "score", "label": "Score", "num": True},
-                                  {"key": "fc", "label": "log fold change", "num": True},
-                                  {"key": "pct", "label": "% of group", "num": True},
-                                  {"key": "pctdiff", "label": "% difference", "num": True}],
-                      "rows": rows}}
+    columns = [{"key": "group", "label": "Group"}, {"key": "rank", "label": "Rank", "num": True},
+               {"key": "marker", "label": "Marker"},
+               {"key": "auroc", "label": "AUROC", "num": True},
+               {"key": "score", "label": "Score", "num": True},
+               {"key": "fc", "label": "log fold change", "num": True},
+               {"key": "pct", "label": "% of group", "num": True},
+               {"key": "pctdiff", "label": "% difference", "num": True}]
+    columns, rows = _drop_constant(columns, rows, keep=3)
+    return {**made, "tops": tops, "column": source, "ranked_by": by, "table": {"columns": columns, "rows": rows}}
+
+
+def _drop_constant(columns, rows, keep=0):
+    """A number column with one value on every row says nothing (PR-5: "% of group" read 100.0 on every
+    imaging row): left out. The first `keep` columns always stay."""
+    if len(rows) < 2:
+        return columns, rows
+    drop = {i for i in range(keep, len(columns))
+            if len({json.dumps(row[i]) for row in rows if i < len(row)}) <= 1}
+    if not drop:
+        return columns, rows
+    return ([c for i, c in enumerate(columns) if i not in drop],
+            [[v for i, v in enumerate(row) if i not in drop] for row in rows])
 
 
 def _reason_word(reason) -> str:
@@ -635,6 +650,8 @@ def _quality_checks_note(eff, images=None) -> str:
                      + " (flagged by definition)")
     elif "tail" in checks or checks.get("per_image"):
         parts.append("no area column or nuclear stain to check size and stain")
+    if checks.get("no_stain") and not checks.get("dna"):
+        parts.append(f"no faint-nucleus check: {checks['no_stain']}")
     out = f" Also read: {'; '.join(parts)}." if parts else ""
     images = images or {}
     if images.get("failed"):

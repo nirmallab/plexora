@@ -2,7 +2,8 @@ id: gating
 tool: gating
 title: Gate in the image viewer
 summary: Set each {feature}'s gate on the tissue, where you can see which cells are stained.
-done_when: {gates: {min: 1}}
+# Done when every marker the analysis uses has a gate in every project, not at the first one (WP18a).
+done_when: {gates: {all: true}}
 intro:
   what: >-
     Opens the image viewer, where you set each {feature}'s gate while looking at the stained

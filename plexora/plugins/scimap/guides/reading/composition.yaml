@@ -27,6 +27,18 @@ views:
     cannot_conclude: A condition effect without Compare and >= 3 samples per group; absolute abundance.
     mistakes: Reading a share drop as fewer cells; comparing images that sample different regions.
     next: Counts view; Compare groups; density per area when available.
+  kinds:
+    question: How many cells of each type does this image hold?
+    patterns:
+    - see: One type holds most of the cells.
+      may_mean: The tissue is dominated by that type.
+      or: The type is a catch-all for cells the labels did not separate.
+    - see: A type has only a handful of cells.
+      may_mean: A rare population.
+      or: A few mislabelled cells; check them on the tissue.
+    cannot_conclude: How common the type is in other samples; one image is one section.
+    mistakes: Reading counts as densities (no area).
+    next: Where each type is on the tissue; more images for a comparison.
   counts:
     question: How many cells of each type are in each image?
     patterns:

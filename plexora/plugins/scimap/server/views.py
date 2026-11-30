@@ -360,10 +360,15 @@ def _heatmap(c, o):
     # The choice is stored as "column" (Marker) or "row" (Group); which
     # `standardScale` gives that depends on the SCIMAP Pro release.
     axis = {"column": "marker", "row": "group"}.get(standard)
+    clustered = _cluster(o, "name")
+    # The groups in natural order (0, 1, 2, ..., 10) in the call itself, so the
+    # download and a rerun of the call draw the page's order (PR-1, PR-4).
+    order = [g for g in r["order"] if g in set(_clean(o, "groups") or r["order"])] if not clustered else None
     return dict(groupBy=c.group, standardScale=install.heatmap_scale(axis),
                 subsetGroups=_clean(o, "groups"), subsetMarkers=r["markers"],
                 showPrevalence=bool(o.get("prevalence")) or None,
-                clusterRows=_cluster(o, "name"), clusterColumns=_cluster(o, "name"),
+                clusterRows=clustered, clusterColumns=clustered,
+                orderRow=(order or None) if install.has_param("pl.heatmap", "orderRow") else None,
                 layer=None if r["layer"] == "X" else r["layer"], _log=True if r["log"] else None,
                 _top=r["top"])
 
@@ -410,9 +415,20 @@ def _matrix_kw(c, o, **extra):
     return dict(layer=None if r["layer"] == "X" else r["layer"], _log=True if r["log"] else None, **extra)
 
 
+def _order(c, column, chosen=None):
+    """A bar chart's categories in natural order (0, 1, 2, ..., 10), in the call itself, so the page, the
+    download and a rerun of the call agree (PR-4). Only the chosen ones when some are."""
+    from plexora.plugins.scimap.server.results import natural
+
+    values = c.images if column == c.image else c.categories(column)
+    picked = [v for v in natural(values) if not chosen or v in set(chosen)]
+    return picked or None
+
+
 def _sizes(c, o):
     return dict(xAxis=c.group, yAxis=c.image, method=o.get("bars") or "absolute",
                 subsetXAxis=_clean(o, "groups"), subsetYAxis=_clean(o, "images"),
+                orderXAxis=_order(c, c.group, _clean(o, "groups")),
                 horizontal=o.get("horizontal") == "h" or None)
 
 
@@ -445,7 +461,12 @@ DOTPLOT = View("dotplot", "Dot plot", "Mean and the share of cells expressing", 
 VIOLIN = View("violin", "Violin", "The spread of a {feature} in each group", "violin", "violin", _violin,
               lambda c, o: "Spread of " + ", ".join(_violin(c, o)["keys"]) + " by group",
               controls=("markers", "images", "layer", "log"), quick=("markers",), axes={"x": "group"},
-              defaults={**READING, "markers": lambda c: c.markers[:3]})
+              # No markers by default: figures.prepare puts the step's own top
+              # markers in place of the first three of the panel (PR-3).
+              defaults=dict(READING))
+
+#: How many markers a violin opens on, picked from the step's group means.
+VIOLIN_TOP = 3
 
 
 def _tissue(name="Tissue map", hint="Where each group is"):
@@ -484,6 +505,8 @@ SIZES = View("sizes", "Sizes", "How many cells each group holds, by image", "col
 def _composition(method):
     return lambda c, o: dict(xAxis=c.image, yAxis=c.source, method=method,
                              subsetXAxis=_clean(o, "images"), subsetYAxis=_clean(o, "groups"),
+                             orderXAxis=_order(c, c.image, _clean(o, "images")),
+                             orderYAxis=_order(c, c.source, _clean(o, "groups")),
                              horizontal=o.get("horizontal") == "h" or None, color=_custom_colors(c, c.source))
 
 
@@ -548,6 +571,13 @@ CATALOGUE = {
         UMAP_TISSUE,
     ),
     "composition": (
+        # One image: a bar per kind. The per-image views would draw one bar (PR-5).
+        View("kinds", "Cells of each kind", "How many cells of each kind", "columns", "barplot",
+             lambda c, o: dict(xAxis=c.source, yAxis=c.image, method="absolute",
+                               subsetXAxis=_clean(o, "groups"), orderXAxis=_order(c, c.source, _clean(o, "groups")),
+                               horizontal=o.get("horizontal") == "h" or None),
+             "Cells of each kind", controls=("groups", "horizontal"), axes={"x": "group"},
+             when=lambda c: not c.many),
         View("stacked", "Stacked share", "Share of each kind in each image", "stacked", "barplot",
              _composition("percent"), lambda c, o: "Share of cells" + (" per image" if c.many else ""),
              controls=("images", "groups", "horizontal"), axes={"x": "image", "series": "group"}),
@@ -557,6 +587,7 @@ CATALOGUE = {
         View("where", "Where each kind is", "Which images each kind comes from", "hbars", "barplot",
              lambda c, o: dict(xAxis=c.source, yAxis=c.image, method="percent",
                                subsetXAxis=_clean(o, "groups"), subsetYAxis=_clean(o, "images"),
+                               orderXAxis=_order(c, c.source, _clean(o, "groups")),
                                horizontal=o.get("horizontal") == "h" or None),
              "Where each kind of cell is", controls=("groups", "images", "horizontal"),
              axes={"x": "group", "series": "image"}, when=lambda c: c.many),
@@ -688,7 +719,7 @@ CATALOGUE["markers"] = (
                            nFeatures=int(o.get("top") or 5),
                            sortBy=o.get("rank") if o.get("rank") in ("score", "logFC") else "score"),
          lambda c, o: f"Top markers of {_pick_group(c, o)}" if _pick_group(c, o) else "Top markers of each group",
-         controls=("group", "top", "rank"),
+         controls=("group", "top", "rank"), quick=("group",),
          defaults={"top": 5, "rank": "score"}),
     HEATMAP, DOTPLOT, TABLE,
 )
@@ -789,11 +820,17 @@ def find(tool_id, view_id, c: Ctx | None = None) -> View | None:
     return next((v for v in offered(tool_id, c) if v.id == view_id), None)
 
 
+#: A family's default on a one-image notebook, where its usual default has an image axis of one (PR-5).
+ONE_IMAGE = {"composition": ("kinds",), "quality": ("tissue",)}
+
+
 def primary(tool_id, c: Ctx | None = None) -> View | None:
     """The one view a step opens on: its family's default when this data can
     have it, else the first view it offers."""
     offer = offered(tool_id, c)
     wanted = DEFAULTS.get(FAMILY.get(tool_id), ())
+    if c is not None and not c.many:
+        wanted = ONE_IMAGE.get(FAMILY.get(tool_id), ()) + tuple(wanted)
     return next((v for name in wanted for v in offer if v.id == name), offer[0] if offer else None)
 
 
@@ -886,6 +923,8 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
         r = resolve(c, o)
         if view.fn not in ("heatmap", "dotplot"):
             r["top"] = None  # a ranking or a spread draws what it is given
+        if view.id == "violin" and not _clean(o, "markers") and c.group and len(c.markers) > VIOLIN_TOP:
+            r["pick"] = VIOLIN_TOP
         if view.fn == "dotplot" and kwargs.get("_gate"):
             r["reads"] = reads_text(c, GATED, False)
         r["standard"] = {"column": "marker", "row": "group"}.get(o.get("standard") or "column") \
@@ -946,6 +985,7 @@ def catalogue(tool_id, c: Ctx) -> dict:
     every = lexicon.fill_all(controls(c), c.mode)
     roles = _roles(c)
     views, used = [], set()
+    offered_ids = {v.id for v in offered(tool_id, c)}
     for v in offered(tool_id, c):
         names = [k for k in v.controls
                  # Top per group and Show all only where there are too many to show (D4).
@@ -956,7 +996,8 @@ def catalogue(tool_id, c: Ctx) -> dict:
             "id": v.id, "name": v.name, "hint": hint, "icon": v.icon, "kind": v.kind, "cost": v.cost,
             "controls": names, "quick": list(v.quick), "defaults": defaults(v, c),
             "axes": {axis: {"role": role, **roles.get(role, {})} for axis, role in v.axes.items()},
-            "actions": [dict(a) for a in v.actions],
+            # Only actions that land on a view this step offers (PR-4: a drill entry always draws).
+            "actions": [dict(a) for a in v.actions if a.get("view") in offered_ids | {None}],
         })
     return {"views": views, "controls": {k: every[k] for k in sorted(used) if k in every},
             "sections": list(SECTIONS), "max_panels": MAX_PANELS,

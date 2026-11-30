@@ -14,13 +14,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import tempfile
 from pathlib import Path
 
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 25
+FIGURE_VERSION = 26
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -181,6 +182,8 @@ def prepare(spec, data) -> dict:
     group put in place of every feature (D4). Shared by the page's figure and
     the download, so both draw the same features in the same order."""
     r = spec.get("resolved") or {}
+    if r.get("pick"):
+        return _picked_spread(spec, data)
     if not r.get("top"):
         return spec
     picked = top_markers(spec, data)
@@ -191,6 +194,22 @@ def prepare(spec, data) -> dict:
     kwargs["subsetMarkers" if spec["fn"] == "heatmap" else "markers"] = picked
     return {**spec, "kwargs": kwargs, "resolved": {**r, "markers": picked,
                                                    "top": {**r["top"], "shown": len(picked)}}}
+
+
+def _picked_spread(spec, data) -> dict:
+    """A violin opened with no markers chosen: the markers that set the groups apart most (each group's
+    highest standardised mean, group by group, as the heatmap's top of each group), never the first of
+    the panel by position (PR-3). The title names them."""
+    r = spec["resolved"]
+    try:
+        picked = top_markers({**spec, "resolved": {**r, "top": {"n": 1}}}, data)[:int(r["pick"])]
+    except Exception:  # noqa: BLE001 -- the panel's first markers still draw
+        return spec
+    if not picked:
+        return spec
+    kwargs = {**spec["kwargs"], "keys": picked}
+    return {**spec, "kwargs": kwargs, "title": "Spread of " + ", ".join(picked) + " by group",
+            "resolved": {**r, "markers": picked, "pick": None, "picked": True}}
 
 
 #: The layer a logged view reads, made in memory by SCIMAP Pro's `pp.log1p`.
@@ -276,15 +295,20 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
         else:
             source = data if data is not None else path
             spec = prepare(spec, source)
+            entry["title"] = spec["title"]
             entry["call"] = call_text(spec) if view.kind != "compute" else entry["call"]
             made = _call(spec, source, interactive=True, returnFig=True)
             figure = made[0] if isinstance(made, tuple) else made
             raw = json.loads(figure.to_json())
             note = _subtitle(raw)
             fig, thinned = restyle(raw, spec, opts)
+            _image_axes(fig, c)
+            if view.id == "kinds":
+                fig.setdefault("layout", {})["showlegend"] = False  # one series: the one image
             if thinned:
                 note = (note + " · " if note else "") + thinned
             note = _spec_note(spec, note)
+            note = _pooling_note(view, c, spec, opts, note, entry["title"])
             entry.update(note=note, figure=fig)
             r = spec.get("resolved") or {}
             if r.get("top"):
@@ -299,6 +323,60 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
     except Exception as exc:  # noqa: BLE001 -- one figure must not cost the others
         entry["error"] = _first_line(exc)
     return entry
+
+
+def _image_axes(fig, c) -> None:
+    """An axis whose categories are the images is titled "Image" (PR-4: no "Neighbor phenotype" over
+    the images of a per-image matrix)."""
+    images = set(c.images)
+    if not images:
+        return
+    layout, data = fig.get("layout") or {}, fig.get("data") or []
+    for name, axis in list(layout.items()):
+        if not re.fullmatch(r"[xy]axis\d*", name) or not isinstance(axis, dict):
+            continue
+        letter, ref = name[0], name[1:].replace("axis", "")
+        values = [str(v) for v in axis.get("categoryarray") or []]
+        if not values:
+            for t in data:
+                if str(t.get(f"{letter}axis") or letter) == letter + ref and isinstance(t.get(letter), list):
+                    values += [str(v) for v in t[letter]]
+        if not values or not set(values) <= images:
+            continue
+        title = axis.get("title") if isinstance(axis.get("title"), dict) else {"text": axis.get("title")}
+        if "image" not in str(title.get("text") or "").lower():
+            axis["title"] = {**title, "text": "Image"}
+
+
+#: Views that draw each image on its own (a bar, a panel or a row per image).
+PER_IMAGE = frozenset({"byimage", "perimage", "pies", "similarity", "stacked", "counts", "where", "sizes"})
+_SAYS_HOW = re.compile(r"pooled|mean of|each image|per image|one image|image by image|averaged", re.I)
+
+
+def _pooling_note(view, c, spec, opts, note, title) -> str:
+    """On a dataset, how a view summarises its images (PR-3): image by image, one image, the mean of the
+    images, or every cell pooled. Said once, unless the note or title already says it."""
+    if not c.many or _SAYS_HOW.search(f"{note} {title}"):
+        return note
+    o = {**views.defaults(view, c), **dict(opts or {})}
+    chosen = [i for i in (o.get("images") or []) if i in c.images] if isinstance(o.get("images"), list) else []
+    n = len(chosen) or len(c.images)
+    roles = set(view.axes.values()) if isinstance(view.axes, dict) else set()
+    if view.id in PER_IMAGE or "image" in roles:
+        how = "image by image"
+    elif "image" in view.controls:
+        image = o.get("image") if o.get("image") in c.images else c.images[0]
+        how = f"one image ({image}) of {len(c.images)}; pick another on the plot"
+    elif n == 1:
+        how = f"one image ({chosen[0]})"
+    elif "averaged" in view.controls:
+        how = (f"every cell of the {n} images pooled" if o.get("averaged") == "cell"
+               else f"the mean of the {n} images' medians")
+    elif view.fn == "spatialCooccurrence":
+        how = f"the mean of the {n} images' scores, each image counted once"
+    else:
+        how = f"the cells of {n} images pooled"
+    return (note + " · " if note else "") + how[:1].upper() + how[1:]
 
 
 def _spec_note(spec, note) -> str:
