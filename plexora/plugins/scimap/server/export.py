@@ -336,6 +336,23 @@ def _header(document):
     }
 
 
+def _unit_note(unit) -> str:
+    """The step's unit under its heading. Cells and neighbor pairs are never
+    called replicates (BIOLOGIST-05); with a cross-image test the test's unit
+    is named and the pairs describe (POWER-USER-R5-01)."""
+    unit = unit or {}
+    if not unit.get("unit"):
+        return ""
+    n = unit.get("nReplicates")
+    what = {"cell": "cells, each counted separately: describes, does not test",
+            "edge": "neighbor pairs, not independent: describes, does not test"}.get(
+        str(unit["unit"]), f"{unit['unit']}, each counted once")
+    described = unit.get("descriptive") or {}
+    if described.get("unit") == "edge":
+        what += f" in the test across images; {described.get('nReplicates')} neighbor pairs describe them"
+    return f"\n\nUnit: {n} {what}."
+
+
 def _program(document, work):
     """`[(markdown, code)]` per step, for the script and the notebook."""
     head = _header(document)
@@ -377,15 +394,7 @@ def _program(document, work):
             labels.remove(entry)
             blocks.append((f"## Label cells: {entry[0]}", "\n".join(_label_lines(document, *entry))))
         name = tools.TOOLS.get(cell["tool"], {}).get("name", cell["tool"])
-        unit = run.get("experimental_unit") or {}
-        note = f"## {index:02d} {name}"
-        if unit.get("unit"):
-            # Cells and neighbor pairs are never called replicates (BIOLOGIST-05).
-            n = unit.get("nReplicates")
-            what = {"cell": "cells, each counted separately: describes, does not test",
-                    "edge": "neighbor pairs, not independent: describes, does not test"}.get(
-                str(unit["unit"]), f"{unit['unit']}, each counted once")
-            note += f"\n\nUnit: {n} {what}."
+        note = f"## {index:02d} {name}" + _unit_note(run.get("experimental_unit"))
         lines = _call_lines(cell, run, work, document)
         if cell["tool"] == "prepare":
             lines = [line.replace("__VALID__", names.get("d_valid", "adata_measured_cells")) for line in lines]

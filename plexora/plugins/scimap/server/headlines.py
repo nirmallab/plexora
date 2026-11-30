@@ -13,7 +13,8 @@ for every tool:
 * **the unit in words.** "1 image, 247,636 cells – describes this image";
   "6 patients (3 A, 3 B), each counted once". Cells are never "replicates";
 * **thresholds from the data.** The interaction and region count floor
-  (fewer than 3 expected or observed, -ln 0.05), the control-probe floor for
+  (fewer than 3 expected, -ln 0.05; never the observed count, since none seen
+  where many were expected is avoidance), the control-probe floor for
   spatially variable genes, the label-shuffle expectation for distances;
 * **hand-drawn groups describe.** A test grouped by a label drawn by hand on
   this data says so and shows no p (owner D5, BEGINNER-R4-12).
@@ -28,10 +29,15 @@ import math
 
 #: The significance level every gate reads (SCIMAP Pro's `_params.alpha`).
 ALPHA = 0.05
-#: Fewer than this many expected or observed pairs: a depletion cannot be seen
-#: (P(0 | e) = exp(-e) > 0.05 while e < -ln 0.05 ~ 3) and an enrichment rests on
-#: one or two contacts. SCIMAP Pro's `pl._utils.COUNT_FLOOR`.
+#: Fewer than this many expected pairs: a depletion cannot be seen (P(0 | e) =
+#: exp(-e) > 0.05 while e < -ln 0.05 ~ 3). On the expected count only: a pair
+#: never seen where hundreds were expected is the clearest avoidance there is
+#: (COMPUTATIONAL-R5-01). SCIMAP Pro's `pl._utils.COUNT_FLOOR`.
 COUNT_FLOOR = 3.0
+#: The headline names pairs only among kinds at least this large in a typical
+#: image (the median over images): cells, and percent of the image's cells.
+#: Smaller kinds stay in the matrix (INTERPRETATION-R5-01, BIOLOGIST-R5-07).
+KIND_FLOOR = {"cells": 50, "share": 0.5}
 #: Said under every test grouped by labels drawn by hand.
 HAND_NOTE = "Groups drawn by hand on this data – describes, does not test."
 #: The interaction null in words, and what it cannot tell apart (D8, R4-06).
@@ -126,7 +132,17 @@ def unit_line(record, work, *, n_cells=None, tested=False, groups=None, per_grou
     scope = f"this {sample}" if n_images == 1 else f"these {sample}s"
     out = {"unit": name or sample, "n": n if n is not None else (n_images if not name else None),
            "n_images": n_images, "describes": True, "hand": bool(hand)}
-    if name == "edge":
+    described = record.get("descriptive") or {}
+    if described.get("unit") == "edge" and name and isinstance(n, int):
+        # Cell-cell interaction with its cross-image test: the test's replicate
+        # is the unit, the neighbor pairs the descriptive n (POWER-USER-R5-01).
+        one, many = _replicate_word(name, sample)
+        edges = described.get("nReplicates")
+        pairs = f", {edges:,} neighbor pairs" if isinstance(edges, int) else ""
+        out.update(unit=one, pairs=True,
+                   text=f"{n:,} {plural(n, one, many)}, each counted once in the test across images "
+                        f"({images}{pairs})")
+    elif name == "edge":
         pairs = f", {n:,} neighbor pairs" if isinstance(n, int) else ""
         out.update(unit="neighbor pair", pairs=True,
                    text=f"{images}{pairs} – describes {scope}; pairs are not independent samples")
@@ -305,7 +321,7 @@ def _pair_name(a, b):
     return f"{a} next to {b}"
 
 
-def interaction(pairs, *, n_images, symmetric, hand=False, across=None) -> dict:
+def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=None, floor=None) -> dict:
     """Cell-cell interaction: the most enriched and most avoided pairs by
     observed over expected, pairs under the count floor left unread, the
     null said plainly, and with several images the per-image agreement
@@ -313,16 +329,33 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None) -> dict:
 
     `pairs`: dicts with `from`, `to`, `log_ratio` (median over images of
     log2((o+1)/(e+1))), `observed`, `expected` (medians), `n_images`, `above`
-    (images with log_ratio > 0) and `floored`.
+    (images with log_ratio > 0), `absent` (images where none was seen) and
+    `floored` (fewer than 3 expected).
+
+    `kinds`: `{kind: {"cells": total, "large": bool}}`. The headline names
+    pairs only between large kinds, with both counts, and says when the most
+    extreme pair involves a smaller one (INTERPRETATION-R5-01). A pair never
+    seen where chance expected some is named as such (COMPUTATIONAL-R5-01).
     """
+    floor = {**KIND_FLOOR, **(floor or {})}
+    kinds = kinds or {}
     readable = [p for p in pairs if not p["floored"] and p["log_ratio"] is not None]
     floored = len(pairs) - len([p for p in pairs if not p["floored"]])
-    up = max((p for p in readable if p["log_ratio"] > 0), key=lambda p: p["log_ratio"], default=None)
-    down = min((p for p in readable if p["log_ratio"] < 0), key=lambda p: p["log_ratio"], default=None)
+
+    def large(p):
+        return all((kinds.get(k) or {}).get("large", True) for k in (p["from"], p["to"]))
+
+    pool = [p for p in readable if large(p)]
+    up = max((p for p in pool if p["log_ratio"] > 0), key=lambda p: p["log_ratio"], default=None)
+    down = min((p for p in pool if p["log_ratio"] < 0), key=lambda p: p["log_ratio"], default=None)
+    small = sorted({k for p in readable if not large(p) for k in (p["from"], p["to"])
+                    if not (kinds.get(k) or {}).get("large", True)})
     contract = {"effect": "log2 observed/expected", "p_read": False, "describes": True, "count_floor": COUNT_FLOOR,
                 "floored": floored, "n_pairs": len(pairs), "symmetric": bool(symmetric), "n_images": n_images,
+                "kind_floor": {**floor, "below": small},
+                "never_seen": [[p["from"], p["to"]] for p in readable if _never(p)],
                 "across_images": ({"n": across["n"], "unit": across["unit"], "min_p": across["min_p"],
-                                   "can_reach_alpha": across["can_reach_alpha"], "tested": True,
+                                   "can_reach_alpha": across["can_reach_alpha"], "tested": bool(across.get("n_tested")),
                                    "test": across.get("test")} if across else
                                   {"n": n_images, "min_p": 2.0 / 2 ** n_images if n_images else None,
                                    "can_reach_alpha": bool(n_images and 2.0 / 2 ** n_images <= ALPHA),
@@ -332,37 +365,83 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None) -> dict:
         # p is read only across replicates, never over pairs within an image.
         contract["p_read"] = bool(across.get("can_reach_alpha"))
         contract["describes"] = not contract["p_read"]
+
+    def kind(k):
+        cells = (kinds.get(k) or {}).get("cells")
+        return f"{k} ({count(int(cells), 'cell')})" if isinstance(cells, (int, float)) else str(k)
+
+    def name(p):
+        if p["from"] == p["to"]:
+            return f"{p['from']} next to {kind(p['to'])}"
+        return f"{kind(p['from'])} next to {kind(p['to'])}"
+
+    def avoided(p):
+        """'A and B are never neighbors in 6 of 6 images; about 2,500 expected'."""
+        pair = (f"{kind(p['from'])} cells are never neighbors of each other" if p["from"] == p["to"]
+                else f"{kind(p['from'])} and {kind(p['to'])} are never neighbors")
+        n = int(p.get("n_images") or 1)
+        where = f" in {p.get('absent', n)} of {n} images" if n_images > 1 else ""
+        return f"{pair}{where}; about {_about(p.get('expected'))} expected"
+
     if up is None and down is None:
-        strong = "No pair stands out from chance"
+        strong = ("No pair stands out from chance" if not small else
+                  f"No pair of kinds with at least {int(floor['cells'])} cells stands out from chance")
         rest = ""
     elif up is not None:
-        strong = f"{_pair_name(up['from'], up['to'])}: {times(up['log_ratio'])} chance"
-        rest = (f"; least: {_pair_name(down['from'], down['to'])}, {times(down['log_ratio'])}"
-                if down is not None else "")
+        strong = f"{name(up)}: {times(up['log_ratio'])} chance"
+        if down is None:
+            rest = ""
+        elif _never(down):
+            rest = f"; least: {avoided(down)}"
+        else:
+            rest = f"; least: {name(down)}, {times(down['log_ratio'])}"
     else:
-        strong = f"Least: {_pair_name(down['from'], down['to'])}, {times(down['log_ratio'])} chance"
+        strong = avoided(down) if _never(down) else f"Least: {name(down)}, {times(down['log_ratio'])} chance"
         rest = ""
     lead = up or down
-    if lead is not None and n_images > 1:
+    if lead is not None and n_images > 1 and not (lead is down and _never(down)):
         agree = lead["above"] if lead is up else lead["n_images"] - lead["above"]
         rest += (f". {'More' if lead is up else 'Fewer'} than chance in {agree} of {lead['n_images']} "
                  f"{plural(lead['n_images'], 'image')} that have both")
     rest += "."
+    extreme = max(readable, key=lambda p: abs(p["log_ratio"]), default=None)
+    if extreme is not None and not large(extreme):
+        rest += (f" The most extreme pairs involve kinds under {int(floor['cells'])} cells; see the matrix.")
     rest += _across_line(readable, across)
     if floored:
-        rest += (f" {floored} of {len(pairs)} pairs rest on fewer than {COUNT_FLOOR:.0f} expected or observed "
+        rest += (f" {floored} of {len(pairs)} pairs rest on fewer than {COUNT_FLOOR:.0f} expected "
                  "neighbors and are not read.")
     rest += " " + INTERACTION_NULL
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
 
 
+def _never(p) -> bool:
+    """A pair chance expected but nobody saw: none observed in a typical image."""
+    o = _finite(p.get("observed"))
+    return o is not None and o == 0 and bool(p.get("absent"))
+
+
+def _about(value) -> str:
+    """A count to two significant figures: 2477.7 -> "2,500", 48.3 -> "48"."""
+    v = _finite(value)
+    if v is None:
+        return "some"
+    if v < 10:
+        return f"{v:.0f}"
+    digits = int(math.floor(math.log10(v))) - 1
+    return f"{round(v, -digits):,.0f}"
+
+
 def _across_line(readable, across) -> str:
     """The cross-image test in words, p read only as a gate: the pairs that
     differ from chance across the replicates, or why the test cannot say."""
-    if not across or not across.get("n_tested"):
+    if not across:
         return ""
     n, unit = int(across.get("n") or 0), str(across.get("unit") or "image")
     units = f"{n} {plural(n, unit)}"
+    if not across.get("n_tested"):
+        # The test ran on too few replicates to give any pair a p (COMPUTATIONAL-R5-03).
+        return f" With {units} there are too few to test across them: this describes the images."
     if not across.get("can_reach_alpha"):
         floor = across.get("min_p")
         return (f" Across {units} the test cannot reach p < {ALPHA:g}"
@@ -413,8 +492,10 @@ def distance(pairs, *, unit, null, hand=False) -> dict:
 
 
 def _floored(row) -> bool:
-    e, o = _finite(row.get("expected")), _finite(row.get("observed"))
-    return (e is not None and e < COUNT_FLOOR) or (o is not None and o < COUNT_FLOOR)
+    """Too few expected to read: on the expected count only, never the observed
+    (COMPUTATIONAL-R5-01)."""
+    e = _finite(row.get("expected"))
+    return e is not None and e < COUNT_FLOOR
 
 
 def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None) -> dict:
@@ -554,6 +635,6 @@ def composition(body) -> dict:
             "contract": {"effect": "share", "p_read": False, "describes": True}}
 
 
-__all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "HAND_NOTE", "INTERACTION_NULL", "compare", "composition",
+__all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "compare", "composition",
            "count", "distance", "gate", "interaction", "labels", "markers", "p_text", "plural", "region_enrichment",
            "region_expression", "svg", "text", "times", "unit_line"]

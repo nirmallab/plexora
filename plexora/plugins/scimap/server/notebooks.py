@@ -35,7 +35,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 7  # 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
+SUMMARY_VERSION = 8  # 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:
@@ -2244,6 +2244,12 @@ def _calls(work, effective, document, run_id, job, calls_made):
                                   say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
                                   writes=step.get("writes") or ())
         calls_made.append((step, ran))
+        unit = (ran or {}).get("experimental_unit") or {}
+        if step.get("unit") and unit.get("unit"):
+            # The call that tests across replicates sets the run's unit; what
+            # the main call counted stays as the descriptive n (POWER-USER-R5-01).
+            outcome = {**outcome, "experimental_unit": {**unit,
+                                                        "descriptive": outcome.get("experimental_unit")}}
     if receipts:
         outcome["receipts"] = receipts
     return outcome, receipts

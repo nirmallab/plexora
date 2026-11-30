@@ -196,6 +196,13 @@ TOOLS = {
                       group="advanced",
                       help="With 3 images or more, each pair is tested across them, once per this unit: "
                            "a patient when several images come from one patient."),
+                   # INTERPRETATION-R5-01: the headline's kinds; smaller ones stay in the matrix.
+                   _f("min_cells", "Headline kinds of at least", "number", 50, min=0, max=100000, step=10,
+                      unit="cells", group="advanced",
+                      help="The headline names pairs of kinds at least this large in a typical image. "
+                           "Smaller kinds stay in the matrix."),
+                   _f("min_share", "Headline kinds' share at least", "number", 0.5, min=0, max=100, step=0.1, unit="% of an image",
+                      group="advanced"),
                    _f("label", "Result name", "label", None)],
     },
     "neighborhoods": {
@@ -1099,6 +1106,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     # its other checks into the reasons `filterSpatialOutliers` wrote).
     after = []
     quality = None
+    across_n = None
     gates_revision = None
     gate_thresholds = None
     read_as = None
@@ -1306,7 +1314,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                 raise ValueError("Name the region to test and the region to compare it with.")
             if target == reference:
                 raise ValueError("Compare a region with a different one.")
-            replicate = _replicate(p, roles, work, image)
+            replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
             matrix, made = matrix_for(work, takes_log=False)
             before += made
             kwargs = {"roiColumn": roi, "target": target, "reference": reference,
@@ -1334,17 +1342,20 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         # A7 / WP17: across images, each pair's per-image log ratio against 0
         # (`tl.summarizeSamples`, the signed-rank test), with the replicate
         # pinned (a patient groups its images). Three images or more.
-        replicate = _replicate(p, roles, work, image)
+        # COMPUTATIONAL-R5-03: the replicate every tool starts from (a patient
+        # that groups several images), shown in the chip and pinned after the run.
+        replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
         if len((work or {}).get("images") or []) >= ACROSS_MIN:
             from plexora.plugins.scimap.server import install
 
             if install.has_function("tl.summarizeSamples"):
                 across = f"{label}_across"
-                after.append({"key": "tl.summarizeSamples", "label": across,
+                after.append({"key": "tl.summarizeSamples", "label": across, "unit": True,
                               "writes": [f"uns:{across}", f"uns:{across}_samples", f"uns:{across}_params"],
                               "kwargs": {"values": label, "nullValue": 0.0, "replicateBy": replicate,
                                          "label": across, "recompute": True}})
                 inputs["replicate"] = replicate
+                across_n = {"replicate": replicate, "n": replicate_count(document, work, replicate)}
     elif tool_id == "neighborhoods":
         kwargs = {"method": "count", "phenotype": source, "graphMethod": p.get("graph", "radius"),
                   "radius": float(p.get("radius", 30)), "knn": int(p.get("knn", 10)),
@@ -1448,13 +1459,19 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             **({"read_as": read_as} if read_as else {}),
             # The graph Clustering partitioned or built: where from, k, features, layer (QA-R5-03, POWER-USER-R5-04).
             **({"graph": cluster_graph} if cluster_graph else {}),
+            # The cross-image test's replicate and how many there are, for the chip (COMPUTATIONAL-R5-03).
+            **({"across": across_n} if across_n else {}),
             "extra": extra.get(call) or {} if call else {},
             "advanced": {k: v for k, v in extra.items() if k != call},
             # The colour a UMAP is drawn in is settled when it runs, so a label
             # column made later does not repaint it by itself.
-            "display": {"color": p.get("color") if p.get("color") in roles
-                        else (_latest(columns_for("labels", roles), document)
-                              if columns_for("labels", roles) else None)} if tool_id == "umap" else {}}
+            "display": ({"color": p.get("color") if p.get("color") in roles
+                         else (_latest(columns_for("labels", roles), document)
+                               if columns_for("labels", roles) else None)} if tool_id == "umap" else
+                        # INTERPRETATION-R5-01: which kinds the headline may name.
+                        {"headline_floor": {"cells": float(p.get("min_cells", 50)),
+                                            "share": float(p.get("min_share", 0.5))}}
+                        if tool_id == "interaction" else {})}
 
 
 #: The layer Cell types from gates rescales: a copy of the raw values, so the
@@ -1595,11 +1612,22 @@ def ran_on(cell) -> dict:
     fields = {f["name"] for f in TOOLS.get((cell or {}).get("tool"), {}).get("fields") or ()
               if f["kind"] == "column" and not f.get("display")}
     out = {}
-    for name, (where, key) in PINNED_FIELDS.items():
-        value = (eff.get(where) or {}).get(key)
+    for name in PINNED_FIELDS:
+        value = _pinned_value(eff, name)
         if name in fields and value:
             out[name] = value
     return out
+
+
+def _pinned_value(eff, name):
+    """The column a run read for a pinned field. A replicate given to a call
+    after the main one (Cell-cell interaction's cross-image test) is the
+    run's `inputs.replicate` (COMPUTATIONAL-R5-03)."""
+    where, key = PINNED_FIELDS[name]
+    value = ((eff or {}).get(where) or {}).get(key)
+    if not value and name == "replicate":
+        value = ((eff or {}).get("inputs") or {}).get("replicate")
+    return value
 
 
 def pins(tool_id, params, effective) -> dict:
@@ -1609,10 +1637,10 @@ def pins(tool_id, params, effective) -> dict:
     fields = {f["name"] for f in TOOLS.get(tool_id, {}).get("fields") or ()
               if f["kind"] == "column" and not f.get("display")}
     out = {}
-    for name, (where, key) in PINNED_FIELDS.items():
+    for name in PINNED_FIELDS:
         if name not in fields or (params or {}).get(name) not in (None, ""):
             continue
-        value = ((effective or {}).get(where) or {}).get(key)
+        value = _pinned_value(effective, name)
         if value:
             out[name] = value
     return out
@@ -1631,12 +1659,9 @@ def _sample_rows(document) -> dict:
 _UNIT_NAME = re.compile(r"patient|donor|subject|participant|individual|mouse|animal|case|^sample|_id$|^id$", re.I)
 
 
-def compare_prefill(document, work, roles) -> dict:
-    """`{by, replicate, why}`: what Compare groups proposes, to be confirmed
-    once (RC-5, PRINCIPLES-24). Never a column with one image per value (a
-    patient id is the unit, not a grouping); the replicate is a sample column
-    that groups several images and sits inside one group each, else the image."""
-    image = (work or {}).get("image_column") or "imageid"
+def _tallies(document, work, roles):
+    """The sample columns as `{column: (counts per value, images per value)}`,
+    and which of them are groupings (some value holds several images)."""
     candidates = columns_for("samples", roles, work)
     rows = _sample_rows(document)
 
@@ -1650,11 +1675,15 @@ def compare_prefill(document, work, roles) -> dict:
         return counts, members
 
     tallies = {c: groups(c) for c in candidates}
-    # An identifier: every value is one image. Never compared.
     ids = {c for c, (counts, _m) in tallies.items() if counts and max(counts.values()) == 1}
-    groupings = [c for c in candidates if c not in ids]
-    replicate, by = image, None
+    return candidates, tallies, [c for c in candidates if c not in ids]
 
+
+def _nested_replicate(tallies, groupings):
+    """A sample column that groups several images and nests inside another
+    grouping with fewer values (a patient inside a condition); else a column
+    named for the unit (patient, donor) that groups images and nests inside
+    every other grouping. None when neither."""
     def nests(inner, outer):
         """Every value of `inner` falls in one value of `outer`."""
         inner_m = tallies[inner][1]
@@ -1664,8 +1693,44 @@ def compare_prefill(document, work, roles) -> dict:
     for column in groupings:
         others = [o for o in groupings if o != column and nests(column, o)]
         if others and len(tallies[column][0]) > len(tallies[others[0]][0]):
-            replicate = column  # a patient with several images, inside one condition
-            break
+            return column  # a patient with several images, inside one condition
+    for column in groupings:
+        if _UNIT_NAME.search(str(column)) and all(nests(column, o) for o in groupings if o != column):
+            return column
+    return None
+
+
+def replicate_for(document, work, roles) -> str:
+    """The replicate every tool with a replicate field starts from (Compare,
+    Cell-cell interaction's cross-image test, Expression between regions):
+    compare_prefill's nested-patient rule, else the image column
+    (COMPUTATIONAL-R5-03). A choice in the step's settings wins."""
+    image = (work or {}).get("image_column") or "imageid"
+    _c, tallies, groupings = _tallies(document, work, roles)
+    return _nested_replicate(tallies, groupings) or image
+
+
+def replicate_count(document, work, replicate) -> int:
+    """How many replicates the images hold: distinct values of `replicate`
+    over the images read, or the images themselves."""
+    images = [str(i) for i in (work or {}).get("images") or []]
+    if replicate == ((work or {}).get("image_column") or "imageid"):
+        return len(images)
+    rows = _sample_rows(document)
+    values = {str((rows.get(i) or {}).get(replicate) or "").strip() for i in images}
+    values.discard("")
+    return len(values) or len(images)
+
+
+def compare_prefill(document, work, roles) -> dict:
+    """`{by, replicate, why}`: what Compare groups proposes, to be confirmed
+    once (RC-5, PRINCIPLES-24). Never a column with one image per value (a
+    patient id is the unit, not a grouping); the replicate is a sample column
+    that groups several images and sits inside one group each, else the image
+    (`replicate_for`, the rule every tool with a replicate field shares)."""
+    image = (work or {}).get("image_column") or "imageid"
+    candidates, tallies, groupings = _tallies(document, work, roles)
+    replicate = _nested_replicate(tallies, groupings) or image
     # A column named for the unit (patient, donor, subject) is never proposed as the thing to compare (PR-6),
     # even when its values happen to group several images; the person can still pick it.
     ranked = sorted((c for c in groupings if c != replicate and not _UNIT_NAME.search(str(c))),
@@ -1771,6 +1836,14 @@ def chips(tool_id, eff, work, ran=None) -> list:
         out += [f"From {k.get('phenotype')}",
                 _radius_chip(k, work) if k.get("graphMethod", k.get("method")) == "radius" else f"{k.get('knn')} nearest",
                 f"{k.get('nPerms', k.get('permutation'))} permutations", f"Seed {k.get('randomState')}"]
+        across = eff.get("across") or {}
+        if across.get("n"):
+            from plexora.plugins.scimap.server import headlines, lexicon
+
+            one, many = headlines._replicate_word(across.get("replicate"),
+                                                  lexicon.words((work or {}).get("data_mode")).get("sample")
+                                                  or "image")
+            out.append(f"Across {across['n']} {headlines.plural(int(across['n']), one, many)}")
     elif tool_id == "neighborhoods":
         out += [f"From {k.get('phenotype')}",
                 _radius_chip(k, work) if k.get("graphMethod") == "radius" else f"{k.get('knn')} nearest",

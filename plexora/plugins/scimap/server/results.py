@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 
 import math
+import re
 
 import numpy as np
 
@@ -56,13 +57,22 @@ def _read(group, key):
     return read_elem(group[key])
 
 
+#: A row note SCIMAP Pro appends to a matrix label ("10 (n=12,576)").
+_ROW_NOTE = re.compile(r"\s*\(n=[\d,]+\)$")
+_DIGITS = re.compile(r"(\d+)")
+
+
 def natural(values):
+    """Natural order, as SCIMAP Pro's `naturalOrder`: 0, 1, 2, ..., 10, and CD8
+    before CD10. A label's "(n=...)" note is not part of its name, so rows
+    with counts sort as their labels do (INTERPRETATION-R5-04)."""
     def key(v):
-        text = str(v)
+        text = _ROW_NOTE.sub("", str(v))
         try:
-            return (0, float(text), "")
+            return (0, float(text), ())
         except ValueError:
-            return (1, 0.0, text.lower())
+            return (1, 0.0, tuple((0, int(part), "") if part.isdigit() else (1, 0, part.lower())
+                                  for part in _DIGITS.split(text) if part != ""))
     return sorted(values, key=key)
 
 
@@ -516,9 +526,11 @@ def _distance_null(path, label):
     return out
 
 
-def interaction(path, label, source, work):
+def interaction(path, label, source, work, floor=None):
     """Cell-cell interaction per image, and per pair the median over images
-    of SCIMAP Pro's stored log2((o+1)/(e+1)) with the count floor (A7)."""
+    of SCIMAP Pro's stored log2((o+1)/(e+1)) with the count floor (A7): on the
+    expected count only (COMPUTATIONAL-R5-01). `floor` is the headline's kind
+    size floor (`{cells, share}`, INTERPRETATION-R5-01)."""
     from plexora.plugins.scimap.server import headlines
 
     frame = _uns_frame(path, label)
@@ -555,17 +567,67 @@ def interaction(path, label, source, work):
             e = float(np.median(exp)) if exp else None
             pairs.append({"from": a, "to": b, "log_ratio": float(np.median(ratios)), "observed": o, "expected": e,
                           "n_images": len(ratios), "above": int(sum(1 for r in ratios if r > 0)),
-                          "floored": bool((e is not None and e < headlines.COUNT_FLOOR)
-                                          or (o is not None and o < headlines.COUNT_FLOOR))})
+                          # Images where chance expected the pair and none was seen: SCIMAP Pro
+                          # writes those rows (observed 0) since WP25.
+                          "absent": int(sum(1 for v in obs if v == 0)),
+                          "floored": bool(e is not None and e < headlines.COUNT_FLOOR)})
     across = _across_images(path, f"{label}_across", pairs, symmetric, work)
+    floor = {**headlines.KIND_FLOOR, **(floor or {})}
+    kinds = _kind_sizes(path, str(params.get("phenotype") or source or ""),
+                        str(params.get("imageId") or (work or {}).get("image_column") or "imageid"),
+                        images, floor)
     made = headlines.interaction(pairs, n_images=len(images), symmetric=symmetric, hand=_hand(work),
-                                 across=across)
+                                 across=across, kinds=kinds, floor=floor)
     perms = params.get("nPerms", params.get("permutation", "?"))
     return {**made, "categories": cats, "images": images, "matrices": per, "statistic": "log_ratio",
+            "aggregate": INTERACTION_AGGREGATE,
             "pairs": pairs, "symmetric": symmetric, "count_floor": headlines.COUNT_FLOOR,
+            "kinds": kinds, "kind_floor": floor,
             "null_model": f"Labels shuffled over the whole image, positions kept ({perms} label permutations per image)",
-            "experimental_unit": {"unit": params.get("unitOfReplication"),
-                                  "nReplicates": params.get("nReplicates")}}
+            "experimental_unit": interaction_unit(params, across)}
+
+
+#: How the interaction matrix summarises its images, in the subtitle and on the
+#: colour bar alike: SCIMAP Pro's `pl.spatialCooccurrence(value="logRatio")`
+#: takes the median of the stored per-image log ratios (INTERPRETATION-R5-11).
+INTERACTION_AGGREGATE = "median"
+
+
+def interaction_unit(params, across) -> dict:
+    """The interaction run's unit: the cross-image test's replicate and n when
+    the step ran one, the neighbor-pair count kept as the descriptive n
+    (POWER-USER-R5-01). Without the test, the pairs describe."""
+    edges = {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")}
+    if not across or not across.get("column"):
+        return edges
+    return {"unit": across["column"], "nReplicates": int(across.get("n") or 0), "descriptive": edges}
+
+
+def _kind_sizes(path, column, image_column, images, floor) -> dict:
+    """`{kind: {cells, large}}`: each kind's cells over the images read, and
+    whether it reaches the headline floor in a typical image (the median over
+    images of its count and of its percent of the image's cells)."""
+    import pandas as pd
+
+    try:
+        labels = obs_column(path, column)
+        where = obs_column(path, image_column)
+    except (KeyError, OSError):
+        return {}
+    frame = pd.DataFrame({"kind": np.asarray(labels).astype(str), "image": np.asarray(where).astype(str)})
+    frame = frame[frame["image"].isin([str(i) for i in images])] if images else frame
+    if not len(frame):
+        return {}
+    table = pd.crosstab(frame["kind"], frame["image"])
+    share = table / table.sum(axis=0).replace(0, 1) * 100.0
+    out = {}
+    for kind in table.index:
+        if kind in ("nan", "None", ""):
+            continue
+        out[str(kind)] = {"cells": int(table.loc[kind].sum()),
+                          "large": bool(float(np.median(table.loc[kind])) >= float(floor["cells"])
+                                        and float(np.median(share.loc[kind])) >= float(floor["share"]))}
+    return out
 
 
 def _across_images(path, key, pairs, symmetric, work=None) -> dict | None:
@@ -597,10 +659,11 @@ def _across_images(path, key, pairs, symmetric, work=None) -> dict | None:
     min_p = _num(params.get("minP"), 4)
     from plexora.plugins.scimap.server import lexicon
 
-    unit = str(params.get("unitOfReplication") or params.get("sampleBy") or "")
+    column = str(params.get("unitOfReplication") or params.get("sampleBy") or "")
+    unit = column
     if not unit or unit == (work or {}).get("image_column", "imageid"):
         unit = lexicon.words((work or {}).get("data_mode")).get("sample") or "image"
-    return {"n": n, "unit": unit,
+    return {"n": n, "unit": unit, "column": column or None,
             "min_p": min_p, "can_reach_alpha": bool(params.get("canReachAlpha")),
             "n_tested": len(tested), "test": "signed-rank, each pair's log ratio against 0"}
 
@@ -1071,7 +1134,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     elif tool_id == "distance":
         body = distance(path, label, source, work)
     elif tool_id == "interaction":
-        body = interaction(path, label, source, work)
+        body = interaction(path, label, source, work, floor=(eff.get("display") or {}).get("headline_floor"))
     elif tool_id == "neighborhoods":
         body = neighborhoods(path, label, source, work)
         body.update(headlines.labels(body, tool_id))

@@ -99,7 +99,7 @@ def test_computational_r4_08_three_arms_name_the_arm_of_the_effect():
 
 
 def _pair(a, b, ratio, o=50.0, e=20.0, n=1, above=1):
-    floored = e < headlines.COUNT_FLOOR or o < headlines.COUNT_FLOOR
+    floored = e < headlines.COUNT_FLOOR  # the expected count only (COMPUTATIONAL-R5-01)
     return {"from": a, "to": b, "log_ratio": ratio, "observed": o, "expected": e, "n_images": n, "above": above,
             "floored": floored}
 
@@ -110,7 +110,7 @@ def test_computational_02_r4_05_interaction_leads_by_ratio_reads_no_p_and_skips_
     said = headlines.text(made["headline"])
     # C-D is the largest ratio but rests on 2 contacts: never the lead.
     assert said.startswith("A next to B: 2.5x chance; least: A next to C, 0.5x.")
-    assert "1 of 3 pairs rest on fewer than 3 expected or observed neighbors and are not read." in said
+    assert "1 of 3 pairs rest on fewer than 3 expected neighbors and are not read." in said
     assert " p " not in said and "significan" not in said
     assert made["contract"]["p_read"] is False and made["contract"]["count_floor"] == 3.0
 

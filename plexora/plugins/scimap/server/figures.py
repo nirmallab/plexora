@@ -21,7 +21,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 26
+FIGURE_VERSION = 27  # 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -373,7 +373,14 @@ def _pooling_note(view, c, spec, opts, note, title) -> str:
         how = (f"every cell of the {n} images pooled" if o.get("averaged") == "cell"
                else f"the mean of the {n} images' medians")
     elif view.fn == "spatialCooccurrence":
-        how = f"the mean of the {n} images' scores, each image counted once"
+        # The colour bar's word (INTERPRETATION-R5-11): SCIMAP Pro takes the median of
+        # the stored log ratios, the mean only of the older row-scaled score.
+        value = (spec.get("kwargs") or {}).get("value") or "logRatio"
+        from plexora.plugins.scimap.server.results import INTERACTION_AGGREGATE
+
+        word = INTERACTION_AGGREGATE if value == "logRatio" else "mean"
+        what = "log ratios" if value == "logRatio" else "scores"
+        how = f"the {word} of the {n} images' {what}, each image counted once"
     else:
         how = f"the cells of {n} images pooled"
     return (note + " · " if note else "") + how[:1].upper() + how[1:]
