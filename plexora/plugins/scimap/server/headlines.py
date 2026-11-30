@@ -501,6 +501,47 @@ def labels(body, tool) -> dict:
             "contract": {"effect": None, "p_read": False, "describes": True}}
 
 
+#: QA-R5-08: when a clustering is likely over-split. More than this share of
+#: clusters under SMALL_CLUSTER cells, or fewer markers or cells than these.
+SMALL_CLUSTER, SMALL_SHARE, FEW_MARKERS, FEW_CELLS = 10, 0.05, 3, 200
+
+
+def cluster_warnings(groups, n_cells, n_markers, noun="markers") -> list[str]:
+    """The over-splitting warnings a clustering's headline carries (QA-R5-08)."""
+    out = []
+    small = [g for g in groups or () if (g.get("count") or 0) < SMALL_CLUSTER]
+    if groups and len(small) / len(groups) > SMALL_SHARE:
+        out.append(f"{len(small)} of {len(groups)} clusters hold under {SMALL_CLUSTER} cells: "
+                   "likely over-split; try a lower resolution.")
+    if n_markers is not None and n_markers < FEW_MARKERS:
+        out.append(f"Clustered on {count(n_markers, noun[:-1], noun)}: too few to tell cell types apart.")
+    if n_cells is not None and n_cells < FEW_CELLS:
+        out.append(f"Only {n_cells:,} cells: too few for stable clusters.")
+    return out
+
+
+def stability_words(found) -> str | None:
+    """The quick stability check's verdict, in one short sentence for the headline (QA-R5-08)."""
+    found = found or {}
+    verdict, ari, sep = found.get("verdict"), found.get("seed_ari"), found.get("separation")
+    if verdict == "separated":
+        return f"Stable: reseeds agree (ARI {ari:g}) and the groups separate {sep:g}x better than shuffled markers."
+    if verdict == "unstable":
+        return f"Not reproducible: a reseed regroups many cells (ARI {ari:g})."
+    if verdict == "continuum":
+        return (f"Separation is {sep:g}x shuffled markers: possibly a continuum or one population cut "
+                "into pieces.")
+    return None
+
+
+def with_cluster_checks(headline, warnings, stability) -> dict:
+    """`headline` with the stability verdict and the over-splitting warnings after its text."""
+    extra = [w for w in [stability_words(stability), *(warnings or ())] if w]
+    if not extra or not isinstance(headline, dict):
+        return headline
+    return {**headline, "rest": (headline.get("rest") or "").rstrip() + " " + " ".join(extra)}
+
+
 def composition(body) -> dict:
     cats, images = body.get("categories") or [], body.get("images") or []
     pooled = body.get("pooled_pcts") or []

@@ -41,10 +41,9 @@ NOTEBOOK = frozenset(catalog.SUPPLIED) | {"adata", "data", "maxWorkers", "recomp
 FIELD_ARGS = {
     "cluster": {"method": "method", "leidenResolution": "resolution", "k": "k",
                 "subsetMarkers": "markers", "label": "label", "randomState": "seed",
-                "fitSample": "fit", "layer": "layer", "log": "layer", "useGraph": None},
+                "fitSample": "fit", "layer": "layer", "log": "layer"},
     "umap": {"nNeighbors": "neighbors", "minDist": "min_dist", "label": "label",
-             "randomState": "seed", "fitSample": "fit", "layer": "layer", "log": "layer",
-             "useGraph": None},
+             "randomState": "seed", "fitSample": "fit", "layer": "layer", "log": "layer"},
     "name_groups": {"rename": "names", "fromColumn": "source", "toColumn": "label"},
     "markers": {"groupBy": "source", "method": "method", "label": "label", "layer": None},
     "celltypes": {"phenotype": "rules", "gate": None, "label": "label", "layer": None,
@@ -62,6 +61,12 @@ FIELD_ARGS = {
                       "knn": "knn", "nDomains": "n", "randomState": "seed", "label": "label",
                       "method": None, "xCoordinate": None, "yCoordinate": None},
 }
+
+#: Arguments the notebook passes itself but no form field holds: the box may
+#: set them (POWER-USER-R2-04). Clustering reads them when it decides which
+#: graph to partition or build (tools.effective).
+OPEN = {"cluster": frozenset({"useGraph", "leidenNearestNeighbors", "nPcs"}),
+        "umap": frozenset({"useGraph"})}
 
 _LINE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+?)\s*$")
 
@@ -164,7 +169,7 @@ def check(tool_id, key, text, form=None) -> dict:
                            "message": f"{name} is already set on line {seen[name]}."})
             continue
         seen[name] = number
-        if name in field_of or name in form:
+        if name in field_of or (name in form and name not in OPEN.get(tool_id, ())):
             field = labels.get(field_of.get(name) or "", "")
             where = f"the {field} field above" if field else ("the Cell types step" if tool_id == "celltypes" else "the form above")
             shown = _shown(field, form.get(name))

@@ -35,7 +35,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 6  # 6: per-image quality, image check, clusters by image; 5: A7 headlines
+SUMMARY_VERSION = 7  # 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:
@@ -2165,6 +2165,19 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
         done["working"] = {k: v for k, v in outcome["working"].items() if k != "columns"}
     else:
         done["lineage"] = _lineage_of(notebook_id, cell_id, effective, calls_made, outcome)
+    if tool_id == "cluster":
+        # QA-R5-08: the quick stability check after every clustering, on a
+        # sample of at most STABILITY_CELLS cells, before the step shows done,
+        # so its verdict is in the first headline the page draws.
+        try:
+            job.say("Checking stability")
+            work = work_for(store.load(notebook_id), cell_id)
+            with working.reading(work["path"]):
+                found = results.stability_check(work["path"], effective, work)
+            store.put_result(notebook_id, STABILITY_KEY.format(run_id=run_id), found)
+        except Exception:  # noqa: BLE001 -- the check is offered on the step instead
+            import logging
+            logging.getLogger(__name__).warning("stability after clustering failed", exc_info=True)
     _finish(notebook_id, cell_id, done)
     # The summary and figures now, on this thread and while the file is warm,
     # so the page draws at once. Under the file's lock: the cell shows done
@@ -2630,10 +2643,24 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
         found = None
     if found:
         body = {**body, "check": found}
+    warned = False
+    if tool == "cluster" and body.get("run_id"):
+        # QA-R5-08: the quick stability check that ran after the clustering, in its headline.
+        from plexora.plugins.scimap.server import headlines
+
+        kept = store.get_result(notebook_id, STABILITY_KEY.format(run_id=body["run_id"]))
+        if kept:
+            body = {**body, "stability": kept,
+                    "headline": headlines.with_cluster_checks(body.get("headline"), (), kept)}
+        warned = bool(body.get("warnings")) or (kept or {}).get("verdict") in ("unstable", "continuum")
     try:
         said = reading.line(tool, body, work_for(document, cell_id).get("data_mode")) if document else None
     except Exception:  # noqa: BLE001 -- nor for want of its reading line
         said = None
+    if said and warned:
+        # Not "each group is a different cell type" when the checks doubt it (QA-R5-08).
+        said = {"kind": "hypothesis", "text": "These clusters may not be distinct cell types: check them before "
+                                              "naming any."}
     return {**body, "interpretation": said} if said else body
 
 

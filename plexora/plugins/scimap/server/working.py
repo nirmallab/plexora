@@ -65,6 +65,53 @@ def being_written(path) -> bool:
         return bool(_writers.get(os.path.realpath(str(path))))
 
 
+_graph_cache: dict = {}
+
+
+def graph_check(path, key="connectivities") -> dict | None:
+    """`{rows, cols, isolated}` of a neighbor graph in the working file
+    (`obsp[key]`): its shape, and how many cells have no neighbor. Read from
+    the sparse index alone, cached on the file's modification time. None when
+    it cannot be read now (missing, or a step is writing the file)."""
+    import h5py
+    import numpy as np
+
+    try:
+        stamp = os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+    hit = _graph_cache.get((str(path), key))
+    if hit and hit[0] == stamp:
+        return hit[1]
+    lock = read_lock(path)
+    if lock is None:
+        return None
+    try:
+        with h5py.File(path, "r") as f:
+            node = f.get(f"obsp/{key}")
+            if node is None:
+                return None
+            if isinstance(node, h5py.Dataset):
+                rows, cols = (int(v) for v in node.shape)
+                dense = node[()]
+                degree = (dense != 0).sum(axis=1) - (np.diag(dense) != 0 if rows == cols else 0)
+            else:
+                rows, cols = (int(v) for v in node.attrs["shape"])
+                indptr = np.asarray(node["indptr"][()])
+                kind = str(node.attrs.get("encoding-type", "csr_matrix"))
+                if kind.startswith("csc"):
+                    degree = np.bincount(np.asarray(node["indices"][()]), minlength=rows)
+                else:
+                    degree = np.diff(indptr)
+        found = {"rows": rows, "cols": cols, "isolated": int((np.asarray(degree) <= 0).sum())}
+    except (OSError, KeyError, ValueError):
+        return None
+    finally:
+        lock.release()
+    _graph_cache[(str(path), key)] = (stamp, found)
+    return found
+
+
 def read_lock(path, wait=15.0):
     """The file's lock for a short read, or None when a step is writing the file (or a reader keeps it past
     `wait` seconds): the caller then answers from its last reading. A read never waits on a write, which can

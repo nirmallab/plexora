@@ -253,29 +253,86 @@ SEPARATION_FLOOR = 1.5
 REPRODUCIBLE_ARI = 0.5
 
 
+#: What a stability check that could not run says (INTERPRETATION-R5-02): a plain sentence, no developer error.
+STABILITY_FAILED = ("The stability check could not recluster a sample of these cells, so there is no verdict. "
+                    "The clusters themselves are unchanged.")
+#: The sample's own log layer, when the run logged its matrix on the fly.
+_STABILITY_LOG = "_stability_log"
+
+
+def _stability_recipe(sm, sample, eff, work) -> tuple[dict, dict]:
+    """`(rerun, space)`: the step's own `tl.cluster` call as it can run on an
+    in-memory sample, and where `tl.clusterQuality` measures the silhouette
+    (INTERPRETATION-R5-02). The run's own layer and log; a graph the step
+    partitioned is rebuilt the way it was made (kNN over the sample's rows of
+    X_pca, or over the matrix, reduced first on counts), since a sample keeps
+    no graph."""
+    from plexora.plugins.scimap.server import tools
+
+    kwargs = {k: v for k, v in (eff.get("kwargs") or {}).items() if k not in ("label", "recompute")}
+    if "layer" not in kwargs:
+        # A run made before the step named its matrix: the one it would read now.
+        kwargs.update(tools.expression_layer(work))
+    layer = kwargs.get("layer")
+    if layer == "raw" and sample.raw is None and "raw" not in sample.layers:
+        raise ValueError("the sample has no raw values")
+    if kwargs.get("log"):
+        sm.pp.transform(sample, method="log1p", layer=layer, targetLayer=_STABILITY_LOG,
+                        recompute=True, verbose=False, progress=False)
+        kwargs.update(layer=_STABILITY_LOG, log=False)
+    graph = eff.get("graph") or {}
+    leiden = kwargs.get("method") == "leiden"
+    partitioned = leiden and bool(kwargs.get("useGraph")) and not kwargs.get("subsetMarkers")
+    kwargs["useGraph"] = False
+    kwargs.pop("graphKey", None)
+    space = {"useRep": None, "layer": kwargs.get("layer")}
+    if partitioned and graph.get("from") != "file" and "X_pca" in sample.obsm:
+        kwargs.update(useRep="X_pca", leidenNearestNeighbors=int(
+            graph.get("neighbors") or kwargs.get("leidenNearestNeighbors") or tools.CLUSTER_NEIGHBORS))
+        kwargs.pop("nPcs", None)
+        space = {"useRep": "X_pca", "layer": None}
+    elif leiden:
+        kwargs["useRep"] = None
+        kwargs.setdefault("leidenNearestNeighbors", tools.CLUSTER_NEIGHBORS)
+        if tools._rna(work) and not kwargs.get("nPcs"):  # noqa: SLF001
+            kwargs["nPcs"] = max(1, min(tools.CLUSTER_PCS, sample.n_vars - 1))
+    return kwargs, space
+
+
 def stability_check(path, eff, work) -> dict:
     """Reseeds and a shuffled-marker null for a clustering, by SCIMAP Pro's
     `tl.clusterQuality` on a stratified sample read into memory (`pp.subsample`):
     nothing is written to the data. The call is the step's own `tl.cluster`
     arguments (`rerun=`), since a sample carries the labels but not the
     record of the call. `{seed_ari, separation, silhouette, null_silhouette,
-    n, text, verdict}`."""
+    n, text, verdict}`; a check that cannot run is `verdict: "failed"` with a
+    plain sentence (INTERPRETATION-R5-02)."""
+    import logging
+
+    try:
+        return _stability(path, eff, work)
+    except Exception:  # noqa: BLE001 -- said in words on the step, never as a traceback
+        logging.getLogger(__name__).warning("stability check failed", exc_info=True)
+        return {"verdict": "failed", "text": STABILITY_FAILED, "n": 0}
+
+
+def _stability(path, eff, work) -> dict:
     from plexora.plugins.scimap.server.adapter import scimappro, stream_mode
 
     sm = scimappro()
     label = eff.get("label")
-    kwargs = dict(eff.get("kwargs") or {})
     image = work.get("image_column") or "imageid"
     n_cells = int(work.get("n_cells") or 0)
     take = min(n_cells, STABILITY_CELLS + 1) if n_cells else STABILITY_CELLS + 1
     sample = sm.pp.subsample(str(path), n=take, method="stratified", groupBy=image, layers=True,
                              streamData=stream_mode(), verbose=False, progress=False)
+    kwargs, space = _stability_recipe(sm, sample, eff, work)
     # One fewer than the sample, so the reseeds always draw (and rebuild the
     # neighbor graph on) a sample of their own rather than reuse a graph the
     # sample did not keep.
     sm.tl.clusterQuality(sample, labels=label, rerun=kwargs, seeds=STABILITY_SEEDS, nullRuns=STABILITY_NULLS,
                          sampleSize=max(2, sample.n_obs - 1), imageId=image, label="_stability",
-                         verbose=False, progress=False)
+                         verbose=False, progress=False, **space)
     summary = dict(sample.uns.get("_stability_summary") or {})
     ari = _num(summary.get("seedAri"), 2)
     sep = _num(summary.get("separation"), 1)
@@ -976,6 +1033,14 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
             note = follows_images(body.get("_by_image"), work)
             if note:
                 body["notes"] = [note]
+            # QA-R5-08: an over-split clustering says so in its headline.
+            from plexora.plugins.scimap.server import tools
+
+            used = len(kwargs.get("subsetMarkers") or []) or len(work.get("markers") or [])
+            body["warnings"] = headlines.cluster_warnings(
+                body.get("groups"), body.get("n_cells"), used,
+                "genes" if tools._rna(work) else "markers")  # noqa: SLF001
+            body["headline"] = headlines.with_cluster_checks(body.get("headline"), body["warnings"], None)
         if tool_id == "name_groups" and source:
             body["mapping"] = kwargs.get("rename")
         if tool_id == "celltypes" and eff.get("key") == "tl.autoPhenotype":

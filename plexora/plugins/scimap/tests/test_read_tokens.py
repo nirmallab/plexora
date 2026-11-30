@@ -254,7 +254,10 @@ def test_interpretation_23_two_distance_steps_write_their_own_uns_keys():
 def test_computational_03_chosen_markers_never_partition_the_stored_graph():
     work = {"exists": True, "markers": ["CD3", "CD8", "CD20"], "columns": [], "layers": ["raw", "X", "log"],
             "images": ["a"]}
-    document = {"cells": [], "context": {}}
+    # The graph PCA & neighbors built on this data (QA-R5-03: only such a graph is partitioned).
+    pca = cell("c_p", "pca", run(None, key="pp.neighbors"))
+    pca["run"]["effective"]["kwargs"] = {"nNeighbors": 15}
+    document = {"cells": [pca], "context": {}}
     plain = tools.effective("cluster", {}, work, document, "c_1")
     assert plain["kwargs"]["useGraph"] is True
     chosen = tools.effective("cluster", {"markers": ["CD3", "CD8"]}, work, document, "c_1")
@@ -263,7 +266,7 @@ def test_computational_03_chosen_markers_never_partition_the_stored_graph():
     assert layer["kwargs"]["useGraph"] is False
     # The chip says what SCIMAP Pro reports it read, not what the form asked.
     ran = {"reads": [tok("obsp", "connectivities", "G")]}
-    assert "On the PCA & neighbors graph" in tools.chips("cluster", plain, work, ran=ran)
+    assert any(c.startswith("On the PCA & neighbors graph") for c in tools.chips("cluster", plain, work, ran=ran))
     assert "2 of 3 markers" in tools.chips("cluster", chosen, work, ran={"reads": [tok("layers", "log", "L")]})
 
 

@@ -10,9 +10,10 @@ The arguments a tool passes are the ones that make a run reproducible and
 fast, said explicitly rather than left to defaults that may change:
 
 * every random step gets a stored seed (`randomState`), except UMAP: none by
-  default, so it runs fastest; SCIMAP Pro then warns that the layout changes
-  each run;
-* `useGraph=True` lets UMAP reuse the neighbor graph clustering built;
+  default (D10); the step then says that the layout changes each run;
+* Clustering partitions a neighbor graph only when this notebook's PCA &
+  neighbors step built it on the same data; otherwise it builds its own over
+  the markers it reads (QA-R5-03);
 * `fitSample="auto"` fits on a stratified sample of a large table and projects
   the rest, which is SCIMAP Pro's own speed path;
 * `imageId` and the coordinate columns are the working file's, so a spatial
@@ -927,15 +928,93 @@ def raw_confirmed(document, work) -> bool:
     return read in ("intensity", "counts")
 
 
-def _graph_neighbors(document):
+def _graph_neighbors(document, work=None):
     """The neighbor count of the shared graph (`obsp['connectivities']`) the
-    PCA & neighbors step built, or None when no step built one."""
+    PCA & neighbors step built, or None when no step built one. With `work`,
+    only a step on that data object counts."""
+    run = _graph_run(document, work)
+    if run is None:
+        return None
+    value = ((run.get("effective") or {}).get("kwargs") or {}).get("nNeighbors")
+    return int(value) if value is not None else None
+
+
+def _graph_run(document, work=None):
+    """The done run of this notebook's PCA & neighbors step that built the
+    graph `work` holds (`obsp['connectivities']`), or None. `work=None`: any
+    data object (the earlier rule, kept for UMAP)."""
+    data_id = (work or {}).get("data_id") or "main"
     for cell in document.get("cells") or []:
         run = cell.get("run") or {}
-        if cell.get("tool") == "pca" and run.get("status") == "done":
-            value = ((run.get("effective") or {}).get("kwargs") or {}).get("nNeighbors")
-            return int(value) if value is not None else None
+        if cell.get("tool") != "pca" or run.get("status") != "done":
+            continue
+        if work is not None and (cell.get("data_id") or "main") != data_id:
+            continue
+        if work is not None and "obsp" in work and "connectivities" not in (work.get("obsp") or ()):
+            continue  # the graph is no longer in the file
+        return run
     return None
+
+
+#: Neighbors in the graph Clustering builds when it partitions none (SCIMAP Pro's own default, said).
+CLUSTER_NEIGHBORS = 15
+#: Principal components Clustering reduces counts to when it builds its own graph.
+CLUSTER_PCS = 50
+
+
+def _asked(p, call) -> dict:
+    """`{argument: value}` the step's Advanced box sets for `call`, parsed but
+    not yet checked (the check comes with the rest, in `effective`)."""
+    from plexora.plugins.scimap.server import advanced as _advanced
+
+    text = (p.get("advanced") or {}).get(call) if isinstance(p.get("advanced"), dict) else None
+    if not str(text or "").strip():
+        return {}
+    rows, _ = _advanced.parse(text)
+    return {name: value for _, name, value in rows}
+
+
+def _graph_words(run, work) -> dict:
+    """What the PCA & neighbors step's graph was built from: `{neighbors,
+    features, layer}` (POWER-USER-R5-04)."""
+    eff = (run or {}).get("effective") or {}
+    pca = next((s.get("kwargs") or {} for s in eff.get("before") or () if s.get("key") == "pp.pca"), {})
+    chosen = pca.get("subsetMarkers")
+    noun = "genes" if _rna(work) else "markers"
+    if pca.get("useHighlyVariable"):
+        features = "variable genes"
+    else:
+        features = f"{len(chosen) if chosen else len(work.get('markers') or [])} {noun}"
+    return {"neighbors": (eff.get("kwargs") or {}).get("nNeighbors"), "features": features,
+            "layer": pca.get("layer") or "X"}
+
+
+def _two_features(name, n, work):
+    """QA-R5-13: PCA and UMAP need at least two features to reduce."""
+    if n < 2:
+        noun = "genes" if _rna(work) else "markers"
+        raise ValueError(f"{name} needs at least 2 {noun}; this data has {n}.")
+
+
+def _file_graph(work) -> dict:
+    """The check on a neighbor graph the file came with, before Clustering
+    partitions it (QA-R5-03): one row per cell, and how many cells have no
+    neighbor. `{rows, isolated}`, or ValueError saying why it cannot be used."""
+    from plexora.plugins.scimap.server import working
+
+    if "connectivities" not in (work.get("obsp") or ()):
+        raise ValueError("useGraph = True: this file has no neighbor graph (obsp connectivities). "
+                         "Remove that line to build one from the markers.")
+    found = working.graph_check(work["path"]) if work.get("path") else None
+    if found is None:
+        raise ValueError("The neighbor graph that came with the file could not be read. "
+                         "Remove useGraph = True to build one from the markers.")
+    n = int(work.get("n_cells") or 0)
+    if not (found["rows"] == found["cols"] == n):
+        raise ValueError(f"The neighbor graph that came with the file has {found['rows']:,} rows for "
+                         f"{n:,} cells, so it was made for other cells. Remove useGraph = True to build "
+                         "one from the markers.")
+    return {"rows": found["rows"], "isolated": found["isolated"]}
 
 
 def effective(tool_id, params, work, document, cell_id) -> dict:
@@ -1023,21 +1102,13 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     gates_revision = None
     gate_thresholds = None
     read_as = None
+    cluster_graph = None
     call = tool.get("call")
     if tool_id == "cluster":
         kwargs = {"method": p["method"], "randomState": int(p.get("seed", 0)), "label": label,
-                  "imageId": image, "useGraph": True,
+                  "imageId": image, "useGraph": False,
                   "fitSample": "auto" if p.get("fit", "auto") == "auto" else None,
                   **expression_layer(work, p.get("layer"))}
-        if p.get("on_log") and not p.get("layer") and not _rna(work) and kwargs.get("layer") != LOG_LAYER \
-                and raw_confirmed(document, work):
-            # D7: clustering reads log expression from a layer of its own. The
-            # data card confirmed the raw values; SCIMAP Pro logs them into
-            # the `log` layer first (`pp.transform`), and the step reads it.
-            matrix, made = logged_matrix(work)
-            if made:
-                before += made
-                kwargs.update(layer=matrix["layer"], log=False)
         if p["method"] == "leiden":
             kwargs["leidenResolution"] = float(p.get("resolution", 1.0))
         else:
@@ -1045,22 +1116,64 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         markers = _markers(p.get("markers"), work)
         if markers is not None:
             kwargs["subsetMarkers"] = markers
-        if said:
-            # The graph PCA & neighbors built, read as SCIMAP Pro's workflow reads it.
-            kwargs = {**_recipe(said, "tl.cluster"), **kwargs}
-        if markers is not None or p.get("layer"):
-            # Chosen markers or a chosen matrix: a stored graph would be
-            # partitioned instead and the choice ignored (COMPUTATIONAL-03).
-            # SCIMAP Pro builds its own neighbors over the choice and stores none.
-            kwargs["useGraph"] = False
-            for knob in ("graphKey", "useRep", "leidenNearestNeighbors"):
+        n_used = len(markers) if markers is not None else len(work.get("markers") or [])
+        asked = _asked(p, "tl.cluster")
+        own = _graph_run(document, work)
+        chosen = markers is not None or bool(p.get("layer"))
+        graph = None
+        if p["method"] == "leiden":
+            # QA-R5-03: a graph is partitioned only when this notebook's PCA &
+            # neighbors step built it on this data. A graph the file came with
+            # is used only when asked (Advanced: useGraph = True), after a check.
+            if asked.get("useGraph") is True and chosen:
+                raise ValueError("useGraph = True partitions a stored graph, which ignores the chosen "
+                                 "markers or values. Read every marker, or remove that line.")
+            if asked.get("useGraph") is True and own is None:
+                graph = {"from": "file", **_file_graph(work)}
+            elif own is not None and not chosen and asked.get("useGraph") is not False:
+                graph = {"from": "step", **_graph_words(own, work)}
+            else:
+                graph = {"from": "built", "neighbors": int(asked.get("leidenNearestNeighbors") or CLUSTER_NEIGHBORS),
+                         "features": n_used}
+        if graph and graph["from"] in ("step", "file"):
+            kwargs["useGraph"] = True
+            if said and graph["from"] == "step":
+                # The graph PCA & neighbors built, read as SCIMAP Pro's workflow reads it.
+                kwargs = {**_recipe(said, "tl.cluster"), **kwargs}
+            if asked.get("leidenNearestNeighbors") is not None:
+                kwargs["leidenNearestNeighbors"] = asked["leidenNearestNeighbors"]
+            built = _graph_neighbors(document, work)
+            if kwargs.get("leidenNearestNeighbors") and (built is None or int(kwargs["leidenNearestNeighbors"]) != built):
+                # Another neighbor count than the stored graph's: its own graph,
+                # never a silent rebuild of the one other steps read (ADVQA-R4-09).
+                kwargs["graphKey"] = f"connectivities_{label}"
+        else:
+            # Chosen markers, a chosen matrix (COMPUTATIONAL-03), no graph of
+            # this notebook (QA-R5-03), or k-means: SCIMAP Pro builds its own
+            # neighbors over what the step reads and stores none.
+            if p.get("on_log") and not p.get("layer") and not _rna(work) and kwargs.get("layer") != LOG_LAYER \
+                    and raw_confirmed(document, work):
+                # D7: clustering reads log expression from a layer of its own.
+                # The data card confirmed the raw values; SCIMAP Pro logs them
+                # into the `log` layer first (`pp.transform`), and the step
+                # reads it. Not when a graph is partitioned: the matrix is not
+                # read then (COMPUTATIONAL-R5-09).
+                matrix, made = logged_matrix(work)
+                if made:
+                    before += made
+                    kwargs.update(layer=matrix["layer"], log=False)
+            for knob in ("graphKey", "useRep"):
                 kwargs.pop(knob, None)
-        elif kwargs.get("leidenNearestNeighbors") and _graph_neighbors(document) is not None and \
-                int(kwargs["leidenNearestNeighbors"]) != _graph_neighbors(document):
-            # Another neighbor count than the stored graph's: its own graph,
-            # never a silent rebuild of the one other steps read (ADVQA-R4-09).
-            kwargs["graphKey"] = f"connectivities_{label}"
+            if graph:
+                kwargs["leidenNearestNeighbors"] = graph["neighbors"]
+                if _rna(work):
+                    # Counts are sparse and wide: reduced first, as PCA & neighbors would.
+                    graph["pcs"] = int(asked.get("nPcs") or max(1, min(CLUSTER_PCS, n_used - 1)))
+                    kwargs["nPcs"] = graph["pcs"]
+                graph["layer"] = kwargs.get("layer") or "X"
+        cluster_graph = graph
     elif tool_id == "umap":
+        _two_features("UMAP", len(work.get("markers") or []), work)
         kwargs = {"nNeighbors": int(p.get("neighbors", 15)), "minDist": float(p.get("min_dist", 0.1)),
                   "randomState": None if p.get("seed") in (None, "") else int(p["seed"]),
                   "label": label, "imageId": image, "useGraph": True, "fitSample": "auto" if p.get("fit", "auto") == "auto" else None,
@@ -1268,7 +1381,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             layer = SCALED_LAYER
         markers = _markers(p.get("markers"), work)
         n_markers = len(markers) if markers is not None else len(work.get("markers") or [])
-        n_comps = max(2, min(int(p.get("components", 30)), max(2, n_markers - 1)))
+        _two_features("PCA & neighbors", n_markers, work)
+        # QA-R5-13: never more components than features minus one.
+        n_comps = max(1, min(int(p.get("components", 30)), n_markers - 1))
         pca = {"layer": layer, "nComps": n_comps, "useHighlyVariable": False,
                "randomState": int(p.get("seed", 0)), "recompute": True}
         if markers is not None:
@@ -1280,11 +1395,15 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     elif tool_id == "pca":
         layer = expression_layer(work)["layer"]
         variable = bool(p.get("variable", True))
+        n_features = len(work.get("markers") or [])
+        _two_features("PCA & neighbors", n_features, work)
         if variable:
             before.append({"key": "pp.highlyVariableGenes", "label": None,
                            "kwargs": {**_recipe(said, "pp.highlyVariableGenes"), "layer": layer}})
         before.append({"key": "pp.pca", "label": None,
-                       "kwargs": {**_recipe(said, "pp.pca"), "layer": layer, "nComps": int(p.get("components", 30)),
+                       "kwargs": {**_recipe(said, "pp.pca"), "layer": layer,
+                                  # QA-R5-13: never more components than features minus one.
+                                  "nComps": max(1, min(int(p.get("components", 30)), n_features - 1)),
                                   "useHighlyVariable": variable, "randomState": int(p.get("seed", 0))}})
         kwargs = {**_recipe(said, "pp.neighbors"), "nNeighbors": int(p.get("neighbors", 15)),
                   "randomState": int(p.get("seed", 0))}
@@ -1327,6 +1446,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             **({"gate_thresholds": gate_thresholds} if gate_thresholds is not None else {}),
             # Marker names a rule wrote otherwise than the panel ("Ki-67 as KI67"), said on the step (QA-R5-02).
             **({"read_as": read_as} if read_as else {}),
+            # The graph Clustering partitioned or built: where from, k, features, layer (QA-R5-03, POWER-USER-R5-04).
+            **({"graph": cluster_graph} if cluster_graph else {}),
             "extra": extra.get(call) or {} if call else {},
             "advanced": {k: v for k, v in extra.items() if k != call},
             # The colour a UMAP is drawn in is settled when it runs, so a label
@@ -1612,14 +1733,32 @@ def chips(tool_id, eff, work, ran=None) -> list:
         else:
             out += ["k-means", f"{k.get('k')} clusters"]
         used = len(k.get("subsetMarkers") or []) or n_markers
-        # A stored graph was partitioned: the markers were not read (COMPUTATIONAL-03).
-        out.append("On the PCA & neighbors graph" if graph else f"{used} of {n_markers} markers")
+        said = eff.get("graph") or {}
+        # What was read: the graph it partitioned, or the matrix it built its
+        # own graph over (COMPUTATIONAL-03, COMPUTATIONAL-R5-09, POWER-USER-R5-04).
+        partitioned = bool(graph) if ran is not None else (said.get("from") in ("step", "file"))
+        if partitioned and said.get("from") == "file":
+            # QA-R5-03: never called a PCA & neighbors graph when no step built it.
+            iso = int(said.get("isolated") or 0)
+            out.append("On the neighbor graph that came with the file"
+                       + (f", {iso:,} cell{'' if iso == 1 else 's'} without neighbors" if iso else ""))
+        elif partitioned:
+            words = [f"{said['neighbors']} neighbors" if said.get("neighbors") else None,
+                     said.get("features"), f"layer {said['layer']}" if said.get("layer") else None]
+            words = [w for w in words if w]
+            out.append("On the PCA & neighbors graph" + (f" ({', '.join(words)})" if words else ""))
+        else:
+            out.append(f"{used} of {n_markers} markers")
+            if k.get("method") == "leiden" and k.get("leidenNearestNeighbors"):
+                out.append(f"Graph of {k['leidenNearestNeighbors']} neighbors"
+                           + (f" over {k['nPcs']} PCs" if k.get("nPcs") else ""))
         out.append(f"Seed {k.get('randomState', 0)}")
         out.append("Fit on a sample of large tables" if k.get("fitSample") == "auto" else "Fit on every cell")
-        made = next((b for b in eff.get("before") or () if b.get("key") in ("pp.transform", "pp.log1p")), None)
-        # D7: the layer it read, and that the step made it from the raw values.
-        out += ([f"Matrix {k.get('layer')}, logged from {(made.get('kwargs') or {}).get('layer') or 'X'}"]
-                if made else _matrix_chip(k, work))
+        if not partitioned:
+            made = next((b for b in eff.get("before") or () if b.get("key") in ("pp.transform", "pp.log1p")), None)
+            # D7: the layer it read, and that the step made it from the raw values.
+            out += ([f"Matrix {k.get('layer')}, logged from {(made.get('kwargs') or {}).get('layer') or 'X'}"]
+                    if made else _matrix_chip(k, work))
     elif tool_id == "umap":
         out += [f"{k.get('nNeighbors')} neighbors", f"Minimum distance {k.get('minDist'):g}",
                 "No seed" if k.get("randomState") is None else f"Seed {k.get('randomState')}"]
