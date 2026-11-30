@@ -64,8 +64,16 @@ def create(kind, ref, title=None, workflow_mode=None, data=None) -> dict:
                 "results_dir": folder, "working": None, "cells": [],
                 "workflow": {**workflow.new_notebook(), "mode": workflow_mode}}
     attach_working(document, data)
+    if not title:
+        # Unique among the notebooks on the same data too, so the copy-or-same
+        # question and the notebook menu can tell them apart (UX-R5-09).
+        document["title"] = _default_title(context, _titles_on(document))
     document["cells"].append(_new_cell("prepare"))
-    return store.create(document)
+    made = store.create(document)
+    if (made.get("working") or {}).get("shared") and not made.get("data_choice"):
+        if adopt_prepare(made["id"]):
+            made = store.load(made["id"])
+    return made
 
 
 def attach_working(document, data=None) -> None:
@@ -110,7 +118,58 @@ def choose_data(notebook_id, choice) -> dict:
         doc.pop("data_choice", None)
         _rebind(doc, record)
     store.mutate(notebook_id, change)
+    if choice == sharing.SAME:
+        adopt_prepare(notebook_id)
     return view(notebook_id)
+
+
+def adopt_prepare(notebook_id) -> dict | None:
+    """"Use the same data" adopts the file as it is prepared (UX-R5-11): the
+    notebook's Prepare step is done with the settings and record of the
+    notebook that prepared it, so it opens on its steps, and the shared file
+    is never prepared again behind the other notebook's back. Returns the
+    adopted run, or None when no notebook on the file has prepared it."""
+    import copy
+
+    from plexora.plugins.scimap.server import sharing
+
+    document = store.load(notebook_id)
+    path = (document.get("working") or {}).get("path")
+    mine = next((c for c in document.get("cells") or [] if c.get("tool") == "prepare"), None)
+    if not path or mine is None or (mine.get("run") or {}).get("status") == "done":
+        return None
+    real = os.path.realpath(path)
+    source = None
+    for other in sharing.users(path, skip=notebook_id, context_id=(document.get("context") or {}).get("id")):
+        for cell in other["document"].get("cells") or []:
+            run = lineage.shown_run(cell) if cell.get("tool") == "prepare" else None
+            made = (run or {}).get("working") or {}
+            if run and made.get("path") and os.path.realpath(made["path"]) == real:
+                source = (other, cell, run)
+                break
+        if source:
+            break
+    if source is None:
+        return None
+    other, theirs, run = source
+    adopted = {k: copy.deepcopy(v) for k, v in run.items() if k not in ("previous", "job_id")}
+    adopted.update(run_id="run_" + secrets.token_hex(6), cell_id=mine["id"], version=1, parent=None,
+                   adopted={"notebook": other["title"], "notebook_id": other["id"], "run_id": run["run_id"]})
+    store.put_run(notebook_id, adopted)
+
+    def change(doc):
+        cell = _find(doc, mine["id"])
+        if (cell.get("run") or {}).get("status") == "done":
+            return
+        cell["run"] = adopted
+        cell["params"] = dict(theirs.get("params") or {})
+        cell["collapsed"] = True
+        made = dict(adopted.get("working") or {})
+        valid = made.pop("valid_data", None)
+        doc["working"] = {**(doc.get("working") or {}), **made, "shared": True}
+        _register_valid(doc, valid)
+    store.mutate(notebook_id, change)
+    return adopted
 
 
 def _rebind(doc, record):
@@ -140,9 +199,17 @@ def own_copy(notebook_id) -> dict:
     return view(notebook_id)
 
 
-def _default_title(context):
+def _titles_on(document) -> set:
+    """The titles of the other notebooks on this notebook's working file."""
+    from plexora.plugins.scimap.server import sharing
+
+    path = (document.get("working") or {}).get("path")
+    return {u["title"] for u in sharing.users(path)} if path else set()
+
+
+def _default_title(context, taken=()):
     existing = {n["title"] for n in store.list_all()
-                if (n.get("context") or {}).get("id") == context["id"]}
+                if (n.get("context") or {}).get("id") == context["id"]} | set(taken)
     base = "Analysis" if context["kind"] == "project" else "Dataset analysis"
     title, i = base, 2
     while title in existing:
@@ -1605,9 +1672,10 @@ def _writer_step(document, record):
     """The step of this notebook whose run wrote a bridge section, or None."""
     execution = str((record or {}).get("execution_id") or "")
     run_id = execution[len("ex_scimap_"):] if execution.startswith("ex_scimap_") else None
+    from plexora.plugins.scimap.server import sharing
+
     for c in document.get("cells") or [] if run_id else []:
-        run = c.get("run") or {}
-        if run_id in (run.get("run_id"), (run.get("previous") or {}).get("run_id")):
+        if run_id in sharing.run_ids(c):
             return c
     return None
 
@@ -1840,9 +1908,9 @@ def _keep_both(notebook_id, cell, sample=None, keep_as=None) -> dict:
     This step, and every step reading its column, stay as they are."""
     document = store.load(notebook_id)
     effective = _effective_now(document, cell["id"], cell["tool"], sample, on_clash="overwrite")
-    found = effective.get("overwrite")
+    found = effective.get("overwrite") or _kept_name(document, cell, effective)
     if not found:
-        # No clash any more: an ordinary run.
+        # The name is not in the file any more: an ordinary run.
         return run_cell(notebook_id, cell["id"], sample=sample)
     name = found["keep_both"]
     # The name the radio showed, when it is still free.
@@ -1869,6 +1937,24 @@ def _keep_both(notebook_id, cell, sample=None, keep_as=None) -> dict:
     return {**out, "cell_id": created["id"], "kept_both": name}
 
 
+def _kept_name(document, cell, effective) -> dict | None:
+    """Keep both was asked and `clash` finds none (the step's own column,
+    changed by a program outside Plexora): while the name is in the file the
+    answer is still a sibling, never a plain run over it (QA-R5-04)."""
+    from plexora.plugins.scimap.server import sharing
+
+    label = effective.get("label")
+    slot = CLASH_SLOTS.get((tools.TOOLS.get(cell["tool"]) or {}).get("produces"))
+    if not label or slot is None:
+        return None
+    names = _slot_names(work_for(document, cell), slot)
+    if label not in names:
+        return None
+    own = ((lineage.shown_run(cell) or {}).get("effective") or {}).get("label") == label
+    said = f"from the {tools.TOOLS[cell['tool']]['name']} step" if own else "from the file"
+    return {"name": label, "from": said, "keep_both": sharing.keep_both_name(label, names)}
+
+
 def _pin(notebook_id, cell_id, tool_id, effective, stamp):
     """Store the columns this run resolved for the fields left empty, marked
     default (proposal A5): the form shows them and a rerun reads them."""
@@ -1887,6 +1973,18 @@ def _pin(notebook_id, cell_id, tool_id, effective, stamp):
         stamp["params"] = {**stamp.get("params", {}), **found}
 
 
+def prepare_plan(document, folder=None) -> dict:
+    """What this notebook's Prepare will do (`working.plan`), with its own
+    settings and its own file: a notebook's copy is the file it remakes, so
+    the Output card names that file (BEGINNER-R5-14, POWER-USER-R5-09)."""
+    cell = next((c for c in document.get("cells") or [] if c.get("tool") == "prepare"), None) or {}
+    params = cell.get("params") or {}
+    own = document.get("working") or {}
+    return working.plan(document["context"], folder if folder is not None else document.get("results_dir"), {
+        "log": params.get("log"), "file": params.get("file"),
+        "path": own.get("path") if own.get("copied_from") else None})
+
+
 def _effective_now(document, cell_id, tool_id, sample=None, *, confirm=False, on_clash=None) -> dict:
     """The step's exact call, from the notebook as it is now, or a refusal.
 
@@ -1901,9 +1999,7 @@ def _effective_now(document, cell_id, tool_id, sample=None, *, confirm=False, on
         folder = document.get("results_dir")
         params = cell.get("params") or {}
         own = (document.get("working") or {})
-        planned = working.plan(document["context"], folder, {
-            "log": params.get("log"), "file": params.get("file"),
-            "path": own.get("path") if own.get("copied_from") else None})
+        planned = prepare_plan(document, folder)
         if planned["problems"]:
             raise RunError("invalid_input", " ".join(planned["problems"]))
         shared = sharing.users(planned["path"], skip=document.get("id"),
@@ -3466,7 +3562,9 @@ def _reuse(notebook_id, cell, record, job):
             _keep_current(notebook_id, cell, work["path"], job)
             dest = _version_dir(notebook_id, cell, source["version"])
             try:
-                with commit.committed(work["path"], versions.sections_of(dest), run_id=source["run_id"],
+                # Committed under this run, the one the step now holds: the
+                # file names the notebook that put it back (QA-R5-04).
+                with commit.committed(work["path"], versions.sections_of(dest), run_id=record["run_id"],
                                       what="reuse"):
                     versions.restore(work["path"], dest)
             except versions.Mismatch:

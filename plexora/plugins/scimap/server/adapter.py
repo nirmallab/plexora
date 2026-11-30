@@ -33,7 +33,7 @@ import sys
 import warnings
 from pathlib import Path
 
-from plexora.plugins.scimap.server import catalog
+from plexora.plugins.scimap.server import catalog, commit
 
 
 class RunError(Exception):
@@ -384,21 +384,29 @@ def execute(path, key, kwargs, *, label=None, say=None, run_id=None, memory="aut
             pass
         except Exception:  # noqa: BLE001 -- the run does not need the bridge
             workspace = None
-        writing = (workspace.writing("all", "scimappro", scope="obs",
-                                     execution_id=f"ex_scimap_{run_id or os.getpid()}")
-                   if workspace is not None and namespace != "pl"
-                   else contextlib.nullcontext())
+        execution = f"ex_scimap_{run_id or os.getpid()}"
+        committing = workspace is not None and namespace != "pl"
+        writing = (workspace.writing("all", "scimappro", scope="obs", execution_id=execution)
+                   if committing else contextlib.nullcontext())
+        before = None
         say("Running")
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             try:
                 with writing as written, contextlib.redirect_stdout(sys.stderr):
+                    if committing:
+                        # Who wrote each section, after the bridge observed the file.
+                        before = commit.section_records(workspace)
                     output = function(handle, **call)
                     returned = _returned_table(output)
                     if memory is not None:
                         say("Writing the result")
                         written_sections = memory.write_back(output, path, key, writes)
                 revision = getattr(written, "revision", None)
+                if before is not None:
+                    # The commit stamped every section: one the call only read
+                    # keeps its writer (QA-R5-15).
+                    commit.keep_unchanged(workspace, before, execution)
             except LicenseError as exc:
                 raise licence_refusal(exc) from exc
             except RunError:

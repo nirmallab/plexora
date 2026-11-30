@@ -787,7 +787,8 @@ def describe_writer(record, document=None) -> str:
         # Steps, and the pseudo-steps every hand-made write is recorded on.
         for cell in list((document or {}).get("cells") or []) + list((document or {}).get("pseudo") or []):
             for run in (cell.get("run") or {}, (cell.get("run") or {}).get("previous") or {}):
-                if run.get("run_id") == run_id:
+                # A reuse put back the version it names (`result_of`, QA-R5-04).
+                if run_id in (run.get("run_id"), run.get("result_of")):
                     version = f" v{run['version']}" if run.get("version") else ""
                     return f"{_name_of(cell)}{version}"
         other = _other_notebook(record, document)

@@ -1822,11 +1822,21 @@ window.ScimapWorkspace = (function () {
                         cell.state = "failed";
                         this.signatures.delete(cellId);
                         this.paintColumn();
+                        this.setupRefused(cellId, err);
                         return;
                     }
                 }
                 this.refusal(err, { cell: cellId });
+                this.setupRefused(cellId, err);
             }
+        }
+
+        /** A refusal while the setup sheet shows Prepare running (UX-R5-11, M14):
+         *  the sheet goes back to Review with the refusal and its buttons there. */
+        setupRefused(cellId, err) {
+            if (!this.setupOpen || !this.setupView) return;
+            const cell = this.view.notebook.cells.find((c) => c.id === cellId);
+            if (cell && cell.tool === "prepare") this.setupView.refused(err);
         }
 
         async runAll(unverified) {

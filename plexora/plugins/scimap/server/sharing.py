@@ -258,11 +258,23 @@ def notebook_of_run(run_id, document=None, path=None) -> str | None:
         return None
     for other in others(document or {}, path):
         for cell in other["document"].get("cells") or []:
-            run = cell.get("run") or {}
-            for one in (run, run.get("previous") or {}):
-                if one.get("run_id") == run_id:
-                    return other["title"]
+            if run_id in run_ids(cell):
+                return other["title"]
     return None
+
+
+def run_ids(cell) -> set:
+    """The run ids whose writes are a step's own: its run, the done result a
+    failed rerun kept, and the version each of them put back (`result_of`:
+    a reuse made before WP28 committed under the version's own run id,
+    QA-R5-04)."""
+    run = (cell or {}).get("run") or {}
+    out = set()
+    for one in (run, run.get("previous") or {}):
+        if isinstance(one, dict):
+            out |= {one.get("run_id"), one.get("result_of")}
+    out.discard(None)
+    return out
 
 
 def writer_notebook(record, document, path=None) -> str | None:
@@ -273,8 +285,7 @@ def writer_notebook(record, document, path=None) -> str | None:
         return None
     run_id = execution[len("ex_scimap_"):]
     for cell in (document or {}).get("cells") or []:
-        run = cell.get("run") or {}
-        if run_id in (run.get("run_id"), (run.get("previous") or {}).get("run_id")):
+        if run_id in run_ids(cell):
             return None
     return notebook_of_run(run_id, document, path)
 

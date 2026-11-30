@@ -280,14 +280,21 @@ def list_all() -> list:
     base = root()
     if base.is_dir():
         ids |= {c.name for c in base.iterdir() if valid_id(c.name)}
-    for notebook_id in ids:
+    seen: dict = {}
+    for notebook_id in sorted(ids):
         if not valid_id(notebook_id) or not _db_path(notebook_id).is_file():
             continue
         try:
             document = load(notebook_id)
         except Exception:  # noqa: BLE001 -- one damaged notebook must not hide the rest
             continue
-        out.append(summary(document))
+        row = summary(document)
+        # One row per notebook (UX-R5-09): a second entry that opens the same
+        # notebook (its id under another key) is the same notebook, listed once.
+        held = seen.get(row["id"])
+        if held is None or (notebook_id == row["id"] and held[0] != row["id"]):
+            seen[row["id"]] = (notebook_id, row)
+    out = [row for _key, row in seen.values()]
     out.sort(key=lambda d: d.get("updated_at") or 0, reverse=True)
     return out
 

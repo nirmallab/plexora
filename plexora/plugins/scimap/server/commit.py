@@ -150,6 +150,39 @@ def _stamps(path, sections) -> dict:
         return {}
 
 
+def section_records(ws) -> dict:
+    """`{section: record}` of the bridge workspace as it is now (empty without one)."""
+    if ws is None:
+        return {}
+    try:
+        return {k: dict(v) for k, v in (ws.read().get("sections") or {}).items()}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def keep_unchanged(ws, before, execution) -> list:
+    """After a call committed every section of the file: put back the record
+    of each section whose content stamp the call did not change. A section a
+    call only read keeps the writer that made it, so a notebook that read a
+    graph is never named as the one that changed it (QA-R5-15). Returns the
+    sections put back."""
+    if ws is None or not before or not execution:
+        return []
+    kept = []
+    try:
+        with ws._edit() as data:  # noqa: SLF001 -- the bridge's locked read-modify-write
+            sections = data.get("sections") or {}
+            for key, now in sections.items():
+                old = before.get(key)
+                if (old and now.get("execution_id") == execution and old.get("execution_id") != execution
+                        and now.get("stamp") and now.get("stamp") == old.get("stamp")):
+                    sections[key] = old
+                    kept.append(key)
+    except Exception:  # noqa: BLE001 -- attribution only; the write itself is committed
+        return []
+    return kept
+
+
 def records(ws) -> dict:
     """`{run_id: record}` of the steps writing (or that died writing) into `ws`."""
     if ws is None:

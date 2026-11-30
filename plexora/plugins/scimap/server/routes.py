@@ -236,11 +236,9 @@ def duplicate_notebook(notebook_id):
 @scimap_bp.route("/api/notebooks/<notebook_id>/plan", methods=["GET"])
 @_guarded
 def prepare_plan(notebook_id):
-    from plexora.plugins.scimap.server import working
-
     document = store.load(notebook_id)
     folder = request.args.get("folder") or document.get("results_dir") or ""
-    return _ok(plan=working.plan(document["context"], folder))
+    return _ok(plan=notebooks.prepare_plan(document, folder))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/column", methods=["GET"])
