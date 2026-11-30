@@ -740,16 +740,28 @@ def test_pr_6_4_radius_and_neighbour_count_come_with_a_data_default_and_its_cons
         _remove(client, b["nb"], made)
 
 
-@pytest.mark.xfail(strict=True, reason="The approved data card (M8) asks only when the spacing is implausible: an "
-                   "unknown pixel size is an 'ok' row with 'no pixel size to check them against', and distances "
-                   "stay in px and say so (test_data_card pins it). Asking here needs the owner's word (WP18a left).")
 def test_pr_6_5_images_without_a_known_pixel_size_ask_once_before_a_distance_step(built, client):
+    """Owner D12 (WP29): a distance, interaction or neighborhood step asks for the pixel size only when an image
+    has none, once (the card's positions row and the step say it), and runs in pixels meanwhile: never blocked.
+    Images in different units are converted per image, or refused (test_wp29_data_facts)."""
     b = built["three"]
     view = _view(client, b["nb"])
     card = view.get("data_card") or {}
     rows = {r.get("key") or r.get("id"): r for r in card.get("rows") or []}
     positions = rows.get("positions") or {}
-    assert positions.get("ask") or positions.get("state") in ("ask", "uncertain", "unknown"), positions
+    ask = positions.get("ask") or {}
+    assert ask.get("kind") == "pixel_size" and len(ask.get("images") or []) == 3, positions
+    assert ask["text"].startswith("No pixel size for ")
+    for tool in ("distance", "interaction", "neighborhoods"):
+        assert view["availability"][tool]["enabled"] or "pixel" not in (view["availability"][tool]["reason"] or "")
+        made = _add(client, b["nb"], tool, {})
+        cell = _cell(client, b["nb"], made)
+        assert cell.get("pixel_ask") == ask["text"], cell.get("pixel_ask")
+        _remove(client, b["nb"], made)
+    # Not asked about anywhere else: an expression step carries no question.
+    made = _add(client, b["nb"], "markers", {})
+    assert "pixel_ask" not in _cell(client, b["nb"], made)
+    _remove(client, b["nb"], made)
 
 
 # -- PR-2 and PR-1, last: they add steps and change the file ---------------------------------------------------------

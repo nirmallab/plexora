@@ -582,20 +582,29 @@ window.ScimapCells = (function () {
         return field.node;
     }
 
+    /** A distance field's unit: the coordinates' recorded unit, never the field's static "px"
+     *  (BEGINNER-R5-02). Micrometres need no conversion; pixels say what they are in µm when the
+     *  pixel size is known, and a µm per-image scale (images in different units) is µm too. */
     function unitText(field, ctx, value) {
-        const sizes = Object.values((ctx.work && ctx.work.pixel_size) || {}).filter(Boolean);
-        if (field.unit === "px" && sizes.length && sizes.every((s) => s === sizes[0]) && value) {
+        if (field.unit !== "px") return field.unit;
+        const work = ctx.work || {};
+        if ((work.coordinate_unit || work.coordinates) === "um" || (work.spatial_scale || {}).unit === "um") return "µm";
+        const sizes = Object.values(work.pixel_size || {}).filter(Boolean);
+        if (sizes.length && sizes.every((s) => s === sizes[0]) && value) {
             return "px · " + (value * sizes[0]).toFixed(1) + " µm at " + window.ScimapFormat.pixel(sizes[0]);
         }
-        return field.unit;
+        return "px";
     }
 
-    const NUCLEAR = /(dna|dapi|hoechst|nucle|^h3$|draq|sytox)/i;
+    // The nuclear stains a step leaves out by default: the server's list (whole names, imaging only), so a
+    // gene such as DNAAF1 is never one (BEGINNER-R5-07).
+    const stainsOf = (ctx) => new Set(((ctx && ctx.work) || {}).stains || []);
 
     function markersControl(field, cell, ctx, values, set) {
         const all = (ctx.work && ctx.work.markers) || [];
+        const stains = stainsOf(ctx);
         const chosen = values[field.name] && values[field.name].length ? values[field.name]
-            : all.filter((m) => !NUCLEAR.test(m));
+            : all.filter((m) => !stains.has(m));
         const left = all.length - chosen.length;
         const summary = h("span", { style: { fontSize: "13px", color: "var(--sm-ink)" } }, chosen.length + " of " + all.length);
         const out = all.filter((m) => !chosen.includes(m));
@@ -608,8 +617,8 @@ window.ScimapCells = (function () {
         const choose = button("Choose", {
             onclick: (e) => ctx.chooseMarkers(e.currentTarget, all, chosen, (picked) => {
                 changed = true;
-                set(picked.length === all.filter((m) => !NUCLEAR.test(m)).length &&
-                    picked.every((m) => !NUCLEAR.test(m)) ? null : picked, true);
+                set(picked.length === all.filter((m) => !stains.has(m)).length &&
+                    picked.every((m) => !stains.has(m)) ? null : picked, true);
                 summary.textContent = picked.length + " of " + all.length;
             }, () => { if (changed) ctx.rerender(cell.id); }),
         });
@@ -656,6 +665,14 @@ window.ScimapCells = (function () {
             const advanced = tool.fields.filter((f) => f.group === "advanced" && visible(f, values, tool.fields));
             const out = [];
             if (cell.confirm) out.push(confirmStrip(cell, ctx));
+            // WP29 (D12, QA-R5-09): an image with no pixel size is asked for here, once; cells without a
+            // position are said to be left out of this step.
+            if (cell.pixel_ask || cell.unplaced) {
+                out.push(h("div.sm-units-note", { role: "note" },
+                    cell.pixel_ask ? h("span", null, cell.pixel_ask) : null,
+                    cell.pixel_ask ? h("button.sm-ui-link", { type: "button", onclick: () => ctx.ws && ctx.ws.openSetup && ctx.ws.openSetup("columns") }, "Set pixel size") : null,
+                    cell.unplaced ? h("span", null, (cell.pixel_ask ? " · " : "") + cell.unplaced + ".") : null));
+            }
             if (tool.fields.some((f) => f.kind === "rules")) out.push(rulesEditor(cell, ctx, values));
             if (common.length) {
                 out.push(h("div.sm-form", null, common.map((f) => fieldRow(f, cell, ctx, values, refresh))));
@@ -1165,7 +1182,8 @@ window.ScimapCells = (function () {
     function rulesEditor(cell, ctx, values) {
         if (values.engine === "strict" && !strictWhyNot(ctx)) return window.ScimapBuilder.step(cell, ctx, values);
         const U = window.ScimapUi;
-        const markers = ((ctx.work && ctx.work.markers) || []).filter((m) => !NUCLEAR.test(m));
+        const stains = stainsOf(ctx);
+        const markers = ((ctx.work && ctx.work.markers) || []).filter((m) => !stains.has(m));
         const gated = new Set(cell.gated || []);
         const rules = (values.rules || []).map((r) => ({ parent: r.parent || "all", name: r.name || "",
             pos: (r.pos || []).slice(), neg: (r.neg || []).slice() }));

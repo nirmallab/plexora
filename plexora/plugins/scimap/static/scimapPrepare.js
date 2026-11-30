@@ -262,13 +262,19 @@ window.ScimapPrepare = (function () {
                         else if (act.kind === "unadopt") send({ action: "unadopt" }, e.currentTarget);
                         else if (act.kind === "samples") ctx.openSetup("samples");
                         else if (act.kind === "setup") ctx.openSetup(act.step);
+                        // WP29 (INTERPRETATION-R5-03): control probes still in the matrix are set aside by
+                        // preparing again, with today's readers.
+                        else if (act.kind === "prepare_again") { e.currentTarget.disabled = true; ctx.run(cell.id); }
                     } }, label);
             }
+            // D12: an image with no pixel size is asked for once, on the positions row.
+            const ask = r.ask ? h("span.sm-dc-ask", null, r.ask.text + " ",
+                h("button.sm-ui-link", { type: "button", onclick: () => ctx.openSetup("columns") }, "Set pixel size")) : null;
             grid.append(h("div.sm-dc-row" + (check ? ".is-check" : ""), { role: "listitem" },
                 h("span.sm-dc-k", null, r.label),
                 h("span.sm-dc-v", null, h("strong", null, r.value),
                     r.note ? h("small", null, " · " + r.note) : null,
-                    check ? h("span.sm-dc-flag", null, icon("warning", "xs"), "Check this") : null),
+                    check ? h("span.sm-dc-flag", null, icon("warning", "xs"), "Check this") : null, ask),
                 edit));
             if (open[r.key] && r.key === "positions") grid.append(unitPicker(card.positions, (unit, node) => send({ action: "unit", unit }, node)));
             if (open[r.key] && r.key === "features") grid.append(h("div.sm-dc-more", null, (r.lists || []).map((l) =>

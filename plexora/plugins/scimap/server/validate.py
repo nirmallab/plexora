@@ -81,6 +81,20 @@ def cheap(document, work) -> list:
         out.append(_issue("coords.missing", "error", "No columns hold the cell positions",
                           f"The data has no number columns {x} and {y}. Choose the columns that hold "
                           "each cell's position.", fix={"kind": "coords"}, blocks=SPATIAL_TOOLS))
+    # WP29 (QA-DATA-16, D12): images in different units are converted per image, or the spatial steps are
+    # refused until each has its pixel size. An image with no pixel size is asked for on the card's positions
+    # row and on the spatial step (D12: once, never blocked), not again here.
+    from plexora.plugins.scimap.server import units
+
+    found = units.scale(document, work)
+    if found["refuse"]:
+        out.append(_issue("coords.units_differ", "error", "The images seem to be in different units",
+                          found["refuse"], fix={"kind": "pixel_size"}, blocks=units.SPATIAL))
+    n = units.unplaced(document, work)
+    if n:
+        out.append(_issue("coords.unplaced", "info", f"{n:,} cells have no position",
+                          "They are left out of the spatial steps; every other step uses them.",
+                          counts={"cells": n}))
     if work.get("coordinates") == "um":
         pixel = work.get("pixel_size") or {}
         missing = [p for p, v in (pixel.items() if isinstance(pixel, dict) else []) if not v]

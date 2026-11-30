@@ -303,6 +303,43 @@ def non_marker_channels(names, strip=None) -> list:
     return [n for n, c in zip(names, cut) if c in found]
 
 
+def nonfinite_counts(path, columns) -> dict:
+    """`{"columns": {name: count}, "cells": n}`: the missing or infinite values in a flat table's marker
+    columns (QA-R5-09). The reader refuses to log them; this only names them."""
+    import polars as pl
+
+    frame = pl.read_csv(path, columns=list(columns), infer_schema_length=10000) if columns else pl.read_csv(path)
+    numbers = [c for c, t in zip(frame.columns, frame.dtypes) if t.is_numeric()]
+    if not numbers:
+        return {"columns": {}, "cells": 0}
+    bad = frame.select([(pl.col(c).is_null() | (pl.col(c).cast(pl.Float64).is_nan())
+                         | pl.col(c).cast(pl.Float64).is_infinite()).alias(c) for c in numbers])
+    counts = {c: int(bad[c].sum()) for c in numbers}
+    cells = int(bad.select(pl.any_horizontal(pl.all())).to_series().sum())
+    return {"columns": {c: n for c, n in sorted(counts.items(), key=lambda kv: -kv[1]) if n}, "cells": cells}
+
+
+def nonfinite_offer(path, kwargs) -> RunError:
+    """Prepare's refusal of missing or infinite values, with the columns named and one button: leave the
+    cells out (Prepare reads the values unlogged, then flags and subsets them through SCIMAP Pro)."""
+    try:
+        found = nonfinite_counts(path, kwargs.get("markers"))
+    except Exception:  # noqa: BLE001 -- the refusal still offers the fix
+        found = {"columns": {}, "cells": 0}
+    columns, cells = found["columns"], found["cells"]
+    named = ", ".join(f"{c} ({n:,})" for c, n in list(columns.items())[:4])
+    if len(columns) > 4:
+        named += f" and {len(columns) - 4} more"
+    head = (f"{cells:,} cells have missing or infinite values" if cells else "Some cells have missing or "
+            "infinite values")
+    label = f"Leave the {cells:,} cells out" if cells else "Leave those cells out"
+    return RunError("non_finite_values", head + (f": {named}." if named else ".") +
+                    " They cannot be logged. Leave them out (the values are read as they are and each step logs "
+                    "them), or fix the table.",
+                    {"columns": columns, "cells": cells, "where": "X"},
+                    action={"label": label, "kind": "prepare_params", "params": {"log": False}})
+
+
 def log_default(info) -> bool:
     """Whether Prepare logs a flat table's values when nobody chose: yes
     unless they look logged already (`ctx.values_of`). The viewer's
@@ -391,6 +428,12 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         say(f"Reading {info['file']}")
         try:
             adata = sm.io.readIntensityTable(src, **kwargs)
+        except Exception as exc:
+            if type(exc).__name__ == "NonFiniteError" and kwargs.get("log"):
+                # QA-R5-09: name the columns and the cells, and offer to leave them out (read unlogged, then
+                # Prepare's own flag-and-subset) rather than tell the person to call a function.
+                raise nonfinite_offer(src, kwargs) from exc
+            raise
         finally:
             if cleanup:
                 Path(cleanup).unlink(missing_ok=True)

@@ -23,7 +23,7 @@ import time
 
 from plexora.plugins.scimap.server import (
     commit, context as ctx, figures, install, lexicon, licence, lineage, modes, overlay, pseudo, results, runner, store,
-    tools, versions, working)
+    tools, units, versions, working)
 from plexora.plugins.scimap.server.adapter import RunError
 
 
@@ -272,7 +272,16 @@ def work_of(document, data_id=None) -> dict:
     work = _inherit_colors(document, work)
     # The kind of data (imaging, single-cell RNA, spots, bins) and the unit of
     # its coordinates: which matrix a step reads, what a radius is in.
-    return {**work, **modes.work_facts(document, work)}
+    work = {**work, **modes.work_facts(document, work)}
+    # The markers a step leaves out by default: nuclear stains by their whole name, on imaging only
+    # (BEGINNER-R5-07: DNAAF1 is a gene). The page reads this list rather than a pattern of its own.
+    work["stains"] = [str(m) for m in work.get("markers") or () if tools.is_stain(m, work)]
+    # The unit a radius is entered in, image by image (WP29): µm, px, converted per image, or asked for.
+    try:
+        work["spatial_scale"] = units.scale(document, work)
+    except Exception:  # noqa: BLE001 -- the steps then read the coordinates as they are
+        work["spatial_scale"] = None
+    return work
 
 
 def _inherit_colors(document, work) -> dict:
@@ -854,6 +863,15 @@ def _cell_view(cell, document, work, roles):
     notes = tools.field_notes(cell["tool"], cell.get("params") or {}, work) if work.get("exists") else {}
     if notes:
         out["field_notes"] = notes
+    if cell["tool"] in units.SPATIAL and work.get("exists"):
+        # D12: an image with no pixel size is asked for on the step, once, and the step runs in pixels
+        # meanwhile; cells without a position are said to be left out (QA-R5-09).
+        asked = units.ask_text(work.get("spatial_scale"))
+        if asked:
+            out["pixel_ask"] = asked
+        unplaced = units.unplaced_text(units.unplaced(document, work))
+        if unplaced:
+            out["unplaced"] = unplaced
     if cell["tool"] == "compare" and work.get("exists"):
         prefill = compare_confirm(document, cell, work, roles)
         if prefill:

@@ -69,7 +69,7 @@ tools:
       - {when: {rna: true}, reason: Gates are thresholds on marker intensities, instead: cluster}
 
   quality:
-    calls: [sp.filterSpatialOutliers, sp.spatialQcMetrics, pp.qcMetrics, pp.filterCells, tl.labelCells, hl.syncFromViewer]
+    calls: [sp.filterSpatialOutliers, sp.spatialQcMetrics, pp.qcMetrics, pp.filterCells, tl.labelCells, hl.syncFromViewer, pp.micronCoordinates]
     needs: []
     gives:
       - {slot: "obs:{label}", role: flags}
@@ -341,7 +341,7 @@ tools:
     not_for: []
 
   distance:
-    calls: [sp.spatialDistance]
+    calls: [sp.spatialDistance, pp.micronCoordinates]
     needs:
       - id: labels
         if: {role: labels}
@@ -353,6 +353,7 @@ tools:
     waives:
       "coords:X_centroid": the positions are passed from the working record
       "coords:Y_centroid": the positions are passed from the working record
+      "obs:imageid": the image column is passed from the working record
     next:
       - {tool: interaction, why: Test which kinds sit together more than chance.}
     alternatives:
@@ -360,7 +361,7 @@ tools:
     not_for: []
 
   interaction:
-    calls: [sp.spatialCooccurrence, tl.summarizeSamples]
+    calls: [sp.spatialCooccurrence, tl.summarizeSamples, pp.micronCoordinates]
     needs:
       - id: labels
         if: {role: labels}
@@ -380,7 +381,7 @@ tools:
     not_for: []
 
   neighborhoods:
-    calls: [sp.spatialDomains]
+    calls: [sp.spatialDomains, pp.micronCoordinates]
     needs:
       - id: labels
         if: {role: labels}
@@ -431,7 +432,7 @@ tools:
       - {when: {images: {max: 1}}, reason: One image cannot be compared, instead: composition}
 
   svg:
-    calls: [sp.spatiallyVariableFeatures, pp.transform]
+    calls: [sp.spatiallyVariableFeatures, pp.transform, pp.micronCoordinates]
     needs:
       - id: advice
         if: {supports: advice}
@@ -452,6 +453,9 @@ tools:
       - {slot: "uns:{label}_params", role: table}
     waives:
       "layer:raw": the layer is passed by name
+      "coords:X_centroid": the positions are passed from the working record
+      "coords:Y_centroid": the positions are passed from the working record
+      "obs:imageid": the image column is passed from the working record
     next:
       - {tool: expression, why: Look at the genes it found.}
     alternatives: []
@@ -540,6 +544,7 @@ functions:
     io.writeH5ad: Save data
     pp.flagInvalid: Prepare leaves invalid cells out (validate.py)
     pp.coordinatesFromObsm: positions held in obsm (settings.py)
+    pp.micronCoordinates: spatial steps on images in pixels of different sizes (units.py, WP29)
     tl.addMetadata: Sample details (samples.py)
   # Drawn by a step's views (views.py, figures.py).
   views: [pl.barplot, pl.correlation, pl.densityPlot2D, pl.distPlot, pl.dotplot, pl.heatmap, pl.pie,

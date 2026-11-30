@@ -475,7 +475,11 @@ def distance(path, label, source, work):
     one = list(pixel.values())[0] if len(set(pixel.values())) == 1 and pixel else None
     # Distances are in the coordinates' own unit; with a scale on record
     # they are said in micrometres (WP04's unit from the reader record).
-    scale = 1.0 if work.get("coordinate_unit") == "um" else _float(work.get("microns_per_unit"))
+    # A run on the per-image µm columns (`pp.micronCoordinates`, WP29) is in micrometres already.
+    from plexora.plugins.scimap.server import units
+
+    converted = str(params.get("xCoordinate") or "") == units.X_UM
+    scale = 1.0 if (work.get("coordinate_unit") == "um" or converted) else _float(work.get("microns_per_unit"))
     unit = "µm" if scale else "px"
     pooled = []
     for i, a in enumerate(cats):

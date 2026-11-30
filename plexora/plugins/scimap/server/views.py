@@ -14,7 +14,6 @@ Statistic, Order, Style, Export (`SECTIONS`).
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -32,8 +31,6 @@ TISSUE_POINTS = 40_000
 #: group, says so on the plot, and offers "Show all" (owner D4).
 MANY_FEATURES = 40
 TOP_EACH = 5
-
-_NUCLEAR = re.compile(r"^(dna|dapi|hoechst|nuclear|nucleus|h3|hh3|draq\d*|sytox)\d*$", re.I)
 
 
 @dataclass(frozen=True)
@@ -130,6 +127,15 @@ class Ctx:
         return [name for name in self.columns if name != self.image]
 
 
+def _view_markers(work) -> list:
+    """The features a view offers and its top-N picker ranks: never a nuclear stain (imaging, whole names:
+    DNAAF1 is a gene), never a control probe still analysed as a gene (INTERPRETATION-R5-03)."""
+    from plexora.plugins.scimap.server import tools
+
+    controls = set(tools.controls_in_matrix(work))
+    return [m for m in work.get("markers") or [] if not tools.is_stain(m, work) and str(m) not in controls]
+
+
 def context(tool_id, eff, work, display=None) -> Ctx:
     label = eff.get("label")
     source = (eff.get("inputs") or {}).get("source")
@@ -138,11 +144,13 @@ def context(tool_id, eff, work, display=None) -> Ctx:
     raw = work.get("raw", True)
     c = Ctx(tool=tool_id, label=label, source=source, image=image,
             images=[str(i) for i in work.get("images") or []],
-            markers=[m for m in work.get("markers") or [] if not _NUCLEAR.match(str(m))],
+            markers=_view_markers(work),
             columns=columns,
             layer="raw" if raw else "X",
             log=False if raw is False and work.get("x_logged") else None,
-            x=work.get("x_column") or "X_centroid", y=work.get("y_column") or "Y_centroid",
+            # A step that ran on the per-image µm columns (WP29) is drawn and computed on them too.
+            x=(eff.get("kwargs") or {}).get("xCoordinate") or work.get("x_column") or "X_centroid",
+            y=(eff.get("kwargs") or {}).get("yCoordinate") or work.get("y_column") or "Y_centroid",
             layers=[str(v) for v in (work.get("layers") or (["raw", "X"] if raw else ["X"])) if v not in (None, "None", "")],
             color=(display or {}).get("color"),
             mode=work.get("data_mode"), unit=unit_of(work),
@@ -164,7 +172,8 @@ def unit_of(work) -> str:
     """The coordinates' unit as a view prints it: the data facts' unit, else the working record's."""
     work = work or {}
     unit = work.get("coordinate_unit") or work.get("coordinates")
-    return "µm" if unit == "um" else "px"
+    converted = bool((work.get("spatial_scale") or {}).get("convert"))  # per-image µm (WP29)
+    return "µm" if unit == "um" or converted else "px"
 
 
 # -- the one reading every panel shares (proposal A8) ---------------------------

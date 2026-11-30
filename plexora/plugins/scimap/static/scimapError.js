@@ -56,12 +56,20 @@ window.ScimapError = (function () {
         if (kind === "stage" && target && window.ScimapWorkflow) { window.ScimapWorkflow.open(ws, target); return true; }
         if (kind === "link_image" && window.ScimapWorkflow) { window.ScimapWorkflow.linkImage(ws, target); return true; }
         if (kind === "url" && target) { window.open(target, "_blank", "noopener"); return true; }
+        // QA-R5-09: Prepare again with the settings the refusal names ("Leave the 308 cells out").
+        if (kind === "prepare_params" && ws.setParams && ws.run && ws.view) {
+            const prep = (ws.view.notebook.cells || []).find((c) => c.tool === "prepare");
+            if (!prep) return false;
+            ws.setParams(prep.id, action.params || {}, true);
+            Promise.resolve(ws.flush && ws.flush()).then(() => ws.run(prep.id));
+            return true;
+        }
         return false;
     }
 
     function known(action) {
         return Boolean(action && ["data_settings", "workflow", "licence", "license", "prepare", "setup", "viewer",
-            "tool", "step", "stage", "link_image", "url"].includes(action.kind));
+            "tool", "step", "stage", "link_image", "url", "prepare_params"].includes(action.kind));
     }
 
     /**

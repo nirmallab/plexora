@@ -323,9 +323,27 @@ def build(document, work, mode=None) -> dict | None:
         note = f"cells {_num(where['spacing'])} px apart · no pixel size to check them against"
     else:
         note = where["why"]
+    # WP29 (D12, QA-DATA-16, QA-R5-09): an image with no pixel size is asked for once, images in different
+    # units are said, and cells without a position are counted.
+    from plexora.plugins.scimap.server import units
+
+    scale = work.get("spatial_scale") or units.scale(document, work)
+    state = "check" if where["state"] == "check" else "ok"
+    if scale.get("refuse"):
+        note, state = scale["refuse"], "check"
+    elif scale.get("convert"):
+        note += " · each image converted to µm by its own pixel size"
+    unplaced = units.unplaced(document, work)
+    if unplaced:
+        note += f" · {units.unplaced_text(unplaced)}"
+    ask = units.ask_text(scale)
     rows.append({"key": "positions", "label": "Positions", "value": word, "note": note,
-                 "state": "check" if where["state"] == "check" else "ok", "source": where["source"],
+                 "state": state, "source": where["source"],
+                 **({"ask": {"kind": "pixel_size", "images": scale.get("ask"), "text": ask}} if ask else {}),
+                 **({"unplaced": unplaced} if unplaced else {}),
                  "action": {"kind": "unit", "label": "Change"}})
+    if ask or scale.get("refuse"):
+        where = {**where, "ask": {"images": scale.get("ask") or [], "text": ask or scale["refuse"]}}
 
     kinds = matrix_kinds(work)
     read = kinds.get("X")
@@ -351,7 +369,18 @@ def build(document, work, mode=None) -> dict | None:
     def count(word):
         return f"{len(markers):,} {word}" + ("" if len(markers) == 1 else "s")
 
-    if st:
+    stray = tools.controls_in_matrix({**work, "data_mode": mode}) if st else []
+    features_state, features_action = "ok", None
+    if st and stray:
+        # INTERPRETATION-R5-03, UX-R5-08: read from the file's feature names with SCIMAP Pro's control rule,
+        # never from the Prepare record alone (a file prepared before the readers set controls aside).
+        genes = [m for m in markers if m not in set(stray)]
+        value = f"{len(genes):,} gene" + ("" if len(genes) == 1 else "s")
+        note = (f"{len(stray):,} control probe{'s are' if len(stray) != 1 else ' is'} still analysed as genes"
+                " · Prepare again to set them aside")
+        listed = [{"title": "Control probes, still in the data", "names": stray}]
+        features_state, features_action = "check", {"kind": "prepare_again", "label": "Prepare again"}
+    elif st:
         value = count("gene")
         note = (f"{controls['n']:,} control probes set aside for quality checks" if controls.get("n")
                 else "no control probes")
@@ -368,8 +397,9 @@ def build(document, work, mode=None) -> dict | None:
             parts.append(f"{len(dropped)} left out when joining")
             listed.append({"title": "Left out when joining (not in every table)", "names": dropped})
         note = " · ".join(parts)
-    rows.append({"key": "features", "label": "Features", "value": value, "note": note, "state": "ok",
-                 "lists": listed, "action": {"kind": "show", "label": "Show"} if listed else None})
+    rows.append({"key": "features", "label": "Features", "value": value, "note": note, "state": features_state,
+                 "lists": listed, "action": features_action or ({"kind": "show", "label": "Show"} if listed else None),
+                 **({"controls_in_matrix": len(stray)} if stray else {})})
 
     candidates = adoptable(document, work)
     taken = adopted(document)

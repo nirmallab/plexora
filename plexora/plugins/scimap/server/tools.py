@@ -24,6 +24,9 @@ from __future__ import annotations
 
 import re
 
+from plexora.plugins.scimap.server import units
+from plexora.plugins.scimap.server.adapter import RunError
+
 #: Sidebar order, by category: the order a first analysis runs in. Ids are
 #: stable: they are stored in notebooks.
 CATEGORIES = (
@@ -73,7 +76,30 @@ LEGACY = {"annotate_clusters": "name_groups", "merge_clusters": "name_groups",
 #: Tools whose result is one categorical column of cell labels (`label`).
 LABEL_TOOLS = frozenset({"cluster", "name_groups", "neighborhoods", "celltypes"})
 
-NUCLEAR = re.compile(r"(dna|dapi|hoechst|nucle|^h3$|draq|sytox)", re.I)
+#: A nuclear stain's channel, matched on the whole name (DNA1, DNA_2, DAPI, Hoechst33342, H3): a gene symbol
+#: such as DNAAF1 or DNAJB1 is never one (BEGINNER-R5-07). Read on imaging only (`is_stain`).
+NUCLEAR = re.compile(r"^(dna|dapi|hoechst|nuclear|nucleus|nuclei|h3|hh3|draq|sytox)[\s_.\-]*\d*$", re.I)
+
+
+def is_stain(name, work=None) -> bool:
+    """Whether a channel is a nuclear stain: imaging only, by its whole name. Counts data has no stain."""
+    if work is not None and _rna(work):
+        return False
+    return bool(NUCLEAR.match(str(name)))
+
+
+def controls_in_matrix(work) -> list:
+    """The control probes still analysed as genes: features of the working file that SCIMAP Pro's control
+    rule (`_controls.controlMask`, by name) calls a control. Empty once Prepare set them aside, and on
+    imaging. A file prepared before the readers set controls aside still holds them (INTERPRETATION-R5-03)."""
+    if not _rna(work):
+        return []
+    names = [str(m) for m in (work or {}).get("markers") or ()]
+    try:
+        from scimappro._controls import controlMask
+    except ImportError:  # an older SCIMAP Pro: nothing is called a control
+        return []
+    return [n for n, m in zip(names, controlMask(names)) if m]
 
 
 def _f(name, label, kind, default=None, **extra):
@@ -361,7 +387,6 @@ QUALITY_REASONS = {"image": "image QC", "images": "odd image", "size": "size", "
 #: The obs columns `pp.qcMetrics` writes that the spatial RNA checks read.
 TRANSCRIPTS, CONTROL_SHARE = "total_counts", "pct_counts_control"
 _AREA = re.compile(r"^(area|cell_?area)$", re.I)
-_NUCLEAR = re.compile(r"^(dna|dapi|hoechst)", re.I)
 
 
 def area_column(work):
@@ -376,7 +401,17 @@ def nuclear_choices(work) -> list:
     if _rna(work):
         return []
     markers = [str(m) for m in (work or {}).get("markers") or []]
-    return [m for m in markers if _NUCLEAR.match(m)]
+    return [m for m in markers if is_stain(m)] + stain_columns(work)
+
+
+def stain_columns(work) -> list:
+    """The nuclear stains Prepare kept in obs rather than as markers (DNA1 when Prepare left the stains out of
+    the markers): number columns named like a stain (BIOLOGIST-R5-13). Imaging only."""
+    if _rna(work):
+        return []
+    markers = {str(m) for m in (work or {}).get("markers") or []}
+    return [c["name"] for c in (work or {}).get("columns") or []
+            if c.get("kind") == "number" and c["name"] not in markers and is_stain(c["name"])]
 
 
 def file_columns(document, work) -> set:
@@ -406,10 +441,36 @@ def file_columns(document, work) -> set:
     return present - made
 
 
+def _micron_call(document, work, tool_id, image, xy):
+    """SCIMAP Pro's `pp.micronCoordinates` call when this spatial step's images are in pixels of different
+    sizes (WP29, QA-DATA-16), else None. Refused, never pooled, when they are in different units and an image
+    has no pixel size (`units.scale`); a SCIMAP Pro without the call refuses too."""
+    if tool_id not in units.SPATIAL:
+        return None
+    found = units.scale(document, work)
+    if found["refuse"]:
+        raise RunError("validation_blocked", found["refuse"], {"tool": tool_id},
+                       action={"label": "Set pixel sizes", "kind": "prepare", "target": "columns"})
+    if not found["convert"]:
+        return None
+    from plexora.plugins.scimap.server import install
+
+    if not install.has_function("pp.micronCoordinates"):
+        raise RunError("not_available", "The images are in pixels of different sizes, and the installed SCIMAP "
+                                        "Pro cannot convert them to micrometres yet. A newer release adds it.",
+                       {"tool": tool_id})
+    return {"key": "pp.micronCoordinates", "label": None, "writes": [f"obs:{units.X_UM}", f"obs:{units.Y_UM}"],
+            "kwargs": {"micronsPerUnit": found["convert"], "imageId": image, **xy,
+                       "xColumn": units.X_UM, "yColumn": units.Y_UM, "overwrite": True}}
+
+
 def derived_radius(work):
     """A new step's radius from the cells' own spacing (PR-6): twice the median distance to the nearest
     cell, which reaches about the first ring of neighbors. None when Prepare measured no spacing."""
     median = ((work or {}).get("spacing") or {}).get("median")
+    scale = (work or {}).get("spatial_scale") or {}
+    if scale.get("convert") and scale.get("spacing"):
+        median = scale["spacing"]  # per-image µm (WP29)
     try:
         median = float(median)
     except (TypeError, ValueError):
@@ -428,6 +489,10 @@ def field_notes(tool_id, params, work) -> dict:
     if not median or not ({"radius", "knn"} & set(names)):
         return {}
     median, unit, out = float(median), unit_of(work), {}
+    scale = (work or {}).get("spatial_scale") or {}
+    if scale.get("convert") and scale.get("spacing"):
+        # Images in pixels of different sizes are converted per image: the radius is in µm (WP29).
+        median = float(scale["spacing"])
     if "radius" in names:
         radius = float(params.get("radius") or names["radius"]["default"] or 0)
         around = math.pi * radius ** 2 / (4 * median ** 2)
@@ -443,18 +508,20 @@ def nuclear_left_out(work) -> list:
     """The nuclear-stain channels Prepare left out of the analysis (DNA1 by default)."""
     dropped = (work or {}).get("markers_dropped") or []
     names = [str(d.get("name") if isinstance(d, dict) else d) for d in dropped]
-    return [n for n in names if _NUCLEAR.match(n)]
+    kept = set(stain_columns(work))
+    return [n for n in names if is_stain(n) and n not in kept]
 
 
 def nuclear_marker(chosen, work):
     """The nuclear-stain channel: the one chosen, else the first marker named
-    DNA, DAPI or Hoechst. None on counts data, which has no stain."""
+    DNA, DAPI or Hoechst, else the first stain Prepare kept in obs (DNA1,
+    BIOLOGIST-R5-13). None on counts data, which has no stain."""
     if _rna(work):
         return None
-    markers = [str(m) for m in (work or {}).get("markers") or []]
-    if chosen and str(chosen) in markers:
+    choices = nuclear_choices(work)
+    if chosen and str(chosen) in choices:
         return str(chosen)
-    return next((m for m in markers if _NUCLEAR.match(m)), None)
+    return choices[0] if choices else None
 
 
 def _quality_checks(p, work, document, label, image):
@@ -518,7 +585,7 @@ def _cell_checks(p, work, label, image, before, fold, checks, tail):
         checks["no_stain"] = ", ".join(nuclear_left_out(work)) + " left out at Prepare"
     per_image = install.has_param("pp.filterCells", "sampleBy")
     if not per_image:
-        _tail_checks(area, dna, label, before, fold, tail)
+        _tail_checks(area, dna, label, before, fold, tail, in_obs=bool(dna) and dna in stain_columns(work))
         checks.update(size=area, dna=dna, tail=tail)
         return
     k = STRICTNESS.get(p.get("strict"), 5.0)
@@ -551,8 +618,10 @@ def _cell_checks(p, work, label, image, before, fold, checks, tail):
     whole, image_ranges, image_markers = IMAGE_MADS.get(p.get("strict"), 3.5), {}, {}
     if area:
         image_ranges[area] = {"minGroupMads": whole, "maxGroupMads": whole}
+    # A stain kept in obs (DNA1 beside the markers) is a column of `ranges`, not a marker (BIOLOGIST-R5-13).
+    in_obs = bool(dna) and dna in stain_columns(work)
     if dna:
-        image_markers[dna] = {"minGroupMads": whole}
+        (image_ranges if in_obs else image_markers)[dna] = {"minGroupMads": whole}
     if rna:
         image_ranges[TRANSCRIPTS] = {"minGroupMads": whole}
     if n_images >= 3 and (image_ranges or image_markers):
@@ -562,7 +631,9 @@ def _cell_checks(p, work, label, image, before, fold, checks, tail):
     if area:
         fold({bound("size", ranges={area: both}): "fail", label: "keep"}, QUALITY_REASONS["size"])
     if dna:
-        fold({bound("dna", markers={dna: {"minMads": k}}): "fail", label: "keep"}, QUALITY_REASONS["dna"])
+        stain = {dna: {"minMads": k}}
+        fold({(bound("dna", ranges=stain) if in_obs else bound("dna", markers=stain)): "fail", label: "keep"},
+             QUALITY_REASONS["dna"])
     if rna:
         fold({bound("transcripts", ranges={TRANSCRIPTS: both}): "fail", label: "keep"},
              QUALITY_REASONS["transcripts"])
@@ -573,7 +644,7 @@ def _cell_checks(p, work, label, image, before, fold, checks, tail):
                   per_image=True, transcripts=bool(rna), controls=bool(controls), n_images=n_images)
 
 
-def _tail_checks(area, dna, label, before, fold, tail):
+def _tail_checks(area, dna, label, before, fold, tail, in_obs=False):
     """The pooled percentile tails of a SCIMAP Pro without `sampleBy`."""
     if area:
         before.append({"key": "pp.filterCells", "label": f"{label}_size",
@@ -584,7 +655,7 @@ def _tail_checks(area, dna, label, before, fold, tail):
     if dna:
         before.append({"key": "pp.filterCells", "label": f"{label}_dna",
                        "writes": [f"obs:{label}_dna"],
-                       "kwargs": {"markers": {dna: {"minPercentile": tail}},
+                       "kwargs": {("ranges" if in_obs else "markers"): {dna: {"minPercentile": tail}},
                                   "label": f"{label}_dna", "recompute": True}})
         fold({f"{label}_dna": "fail", label: "keep"}, QUALITY_REASONS["dna"])
 
@@ -1057,6 +1128,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         return {**made, "extra": {}, "advanced": {}, "display": {}}
     xy = {"xCoordinate": work.get("x_column") or "X_centroid",
           "yCoordinate": work.get("y_column") or "Y_centroid"}
+    scaled = _micron_call(document, work, tool_id, image, xy)
+    if scaled:
+        xy = {"xCoordinate": units.X_UM, "yCoordinate": units.Y_UM}
     roles = column_roles(document, work)
     # Result names are unique across the notebook and every slot: the file's
     # columns and uns keys, and the label of every other step on any data
@@ -1448,6 +1522,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     extra = _advanced.for_step(tool_id, p.get("advanced"), kwargs)
     if call and extra.get(call):
         kwargs.update(extra[call])
+    if scaled:
+        # Each image's positions in µm first, then the step reads them (WP29).
+        before = [scaled] + list(before)
     return {"key": call, "kwargs": kwargs, "label": label, "inputs": inputs, "before": before,
             **({"after": after} if after else {}),
             # What Check quality's other checks found to read (and the QC

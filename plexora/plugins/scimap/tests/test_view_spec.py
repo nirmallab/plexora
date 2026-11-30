@@ -44,8 +44,11 @@ def test_principles_13_every_expression_panel_reads_one_layer_and_the_same_marke
     work = _work(["DNA1", "CD3", "CD20", "CD68"], mode="st-cell", layers=["raw", "X"])
     c = _ctx("expression", work)
     heat, dots, violin = (_spec("expression", v, c) for v in ("heatmap", "dotplot", "violin"))
-    # The heatmap no longer reads every var (DNA1 included) while the dot plot drops it.
-    assert heat["kwargs"]["subsetMarkers"] == dots["kwargs"]["markers"] == ["CD3", "CD20", "CD68"]
+    # The heatmap and the dot plot read one marker list. A stain is read on imaging only, by its whole name
+    # (BEGINNER-R5-07, WP29): on counts data a "DNA1" feature is a gene and stays.
+    assert heat["kwargs"]["subsetMarkers"] == dots["kwargs"]["markers"] == ["DNA1", "CD3", "CD20", "CD68"]
+    imaging = views._view_markers({**work, "data_mode": "imaging"})
+    assert imaging == ["CD3", "CD20", "CD68"]
     # One layer and one log for all three, named on the plot.
     assert heat["kwargs"]["layer"] == dots["kwargs"]["layer"] == violin["kwargs"]["layer"] == "raw"
     assert heat["kwargs"]["_log"] is True and dots["kwargs"]["log"] is True and violin["kwargs"]["log"] is True

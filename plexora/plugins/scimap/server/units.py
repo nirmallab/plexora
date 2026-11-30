@@ -1,0 +1,128 @@
+"""One length for every spatial step (WP29: QA-DATA-16, BEGINNER-R5-02, owner D12).
+
+A radius or a distance is one number for the whole data, so it means one length only when every image is in one
+unit. `scale(document, work)` reads which case the data is in:
+
+* micrometres (a Xenium run, a reader's record): nothing to convert, the radius is in µm;
+* pixels of one known size, or one recorded `microns_per_unit`: the radius stays in pixels and the form says what
+  it is in µm;
+* pixels of different known sizes per image: each image is converted by its own size (SCIMAP Pro
+  `pp.micronCoordinates` into `X_um` / `Y_um`, called before the step), and the radius is in µm;
+* an image with no pixel size: the step asks for it (D12), and runs in pixels meanwhile, unless the images' cell
+  spacings differ by more than `RATIO`, which says they are in different units: then the step is refused until
+  each image has its pixel size.
+
+The cells without a position (a missing X or Y) are counted from Prepare's deep checks (`unplaced`): SCIMAP Pro's
+spatial functions leave them out, and the data card and the spatial steps say so (QA-R5-09).
+"""
+
+from __future__ import annotations
+
+#: Spacings this many times apart across images say the images are in different units.
+RATIO = 3.0
+#: The µm columns `pp.micronCoordinates` writes.
+X_UM, Y_UM = "X_um", "Y_um"
+#: The steps that read a radius or a distance.
+SPATIAL = ("distance", "interaction", "neighborhoods", "svg", "quality")
+
+
+def _number(value):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+def _image_sizes(document, work) -> dict:
+    """`{image: pixel size or None}`: each image's project's pixel size."""
+    from plexora.plugins.scimap.server import images
+
+    pixel = (work or {}).get("pixel_size")
+    pixel = pixel if isinstance(pixel, dict) else {}
+    try:
+        entries = images.build(document, work)["entries"]
+    except Exception:  # noqa: BLE001 -- no mapping, no per-image sizes
+        return {}
+    return {str(e["value"]): _number(pixel.get(e.get("project"))) for e in entries}
+
+
+def _fmt(value) -> str:
+    return f"{value:.3g}" if value < 100 else f"{value:,.0f}"
+
+
+def scale(document, work) -> dict:
+    """`{unit, microns_per_unit, convert, ask, refuse, spacing}`, see the module's docstring.
+
+    `unit` is the unit a radius is entered in (`um` or `px`); `convert` is `{image: µm per pixel}` when each
+    image is converted; `ask` lists the images with no pixel size; `refuse` is the plain reason a spatial step
+    cannot run, or ""."""
+    work = work or {}
+    raw = work.get("coordinate_unit") or work.get("coordinates") or "px"
+    out = {"unit": "um" if raw == "um" else "px", "microns_per_unit": None, "convert": None, "ask": [],
+           "refuse": "", "spacing": None}
+    if raw == "um":
+        out["microns_per_unit"] = 1.0
+        return out
+    recorded = _number(work.get("microns_per_unit"))
+    if recorded:
+        out["microns_per_unit"] = recorded
+        return out
+    sizes = _image_sizes(document, work)
+    if not sizes:
+        return out
+    known = {k: v for k, v in sizes.items() if v}
+    missing = sorted(k for k, v in sizes.items() if not v)
+    if not missing:
+        if len(set(known.values())) == 1:
+            out["microns_per_unit"] = next(iter(known.values()))
+            return out
+        per = ((work.get("spacing") or {}).get("per_image")) or {}
+        in_um = sorted(float(per[k]) * known[k] for k in known if per.get(k))
+        out.update(unit="um", convert=dict(sorted(known.items())),
+                   spacing=in_um[len(in_um) // 2] if in_um else None)
+        return out
+    per = {k: float(v) for k, v in (((work.get("spacing") or {}).get("per_image")) or {}).items()
+           if k in sizes and _number(v)}
+    if len(per) >= 2 and max(per.values()) / min(per.values()) > RATIO:
+        wide = max(per, key=per.get)
+        tight = min(per, key=per.get)
+        out["refuse"] = (f"The images seem to be in different units: cells are {_fmt(per[tight])} apart in "
+                         f"{tight} and {_fmt(per[wide])} in {wide}, so one radius would mean different lengths. "
+                         f"Set each image's pixel size in Prepare, then run this step.")
+        out["ask"] = missing
+        return out
+    out["ask"] = missing
+    return out
+
+
+def ask_text(found) -> str:
+    """The one line a spatial step shows when an image has no pixel size (D12), or ""."""
+    missing = (found or {}).get("ask") or []
+    if not missing or (found or {}).get("refuse"):
+        return ""
+    names = ", ".join(missing[:3]) + (f" and {len(missing) - 3} more" if len(missing) > 3 else "")
+    return f"No pixel size for {names}: distances are in pixels. Set it to read them in µm."
+
+
+def unplaced(document, work) -> int:
+    """Cells with no position (a missing or infinite X or Y), from Prepare's deep checks (`io.checkData`)."""
+    record = (document or {}).get("working") or {}
+    checks = record.get("checks") or {}
+    total = checks.get("n_obs") or (work or {}).get("n_cells")
+    x, y = (work or {}).get("x_column"), (work or {}).get("y_column")
+    for pair in checks.get("coordinates") or ():
+        if pair.get("source", "obs") == "obs" and pair.get("x") == x and pair.get("y") == y:
+            try:
+                return max(0, int(total) - int(pair.get("finite")))
+            except (TypeError, ValueError):
+                return 0
+    return 0
+
+
+def unplaced_text(n) -> str:
+    return (f"{n:,} cell{'s' if n != 1 else ''} without a position "
+            f"{'are' if n != 1 else 'is'} left out of spatial steps") if n else ""
+
+
+__all__ = ["RATIO", "SPATIAL", "X_UM", "Y_UM", "ask_text", "scale", "unplaced", "unplaced_text"]
