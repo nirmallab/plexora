@@ -100,6 +100,10 @@ class Ctx:
     hidden: list = field(default_factory=list)
     #: A Spatial distance run with label shuffles: its matrix against chance can be drawn (WP31).
     shuffled: bool = False
+    #: A Neighborhood detection run that scored each neighborhood against the tissue (WP32).
+    enriched: bool = False
+    #: The step's own top feature (Spatially variable genes), which its tissue map opens on (WP32).
+    top: str | None = None
 
     @property
     def imaging(self) -> bool:
@@ -140,6 +144,16 @@ def _view_markers(work) -> list:
     return [m for m in work.get("markers") or [] if not tools.is_stain(m, work) and str(m) not in controls]
 
 
+def _svg_top(work, label):
+    """The step's most patterned feature, as its headline names it (INTERPRETATION-R5-15)."""
+    from plexora.plugins.scimap.server import results
+
+    try:
+        return results.svg_top(work.get("path"), label, work)
+    except Exception:  # noqa: BLE001 -- a map with no top gene falls back to the first one
+        return None
+
+
 def context(tool_id, eff, work, display=None) -> Ctx:
     label = eff.get("label")
     source = (eff.get("inputs") or {}).get("source")
@@ -164,6 +178,10 @@ def context(tool_id, eff, work, display=None) -> Ctx:
     shown = set(c.markers)
     c.hidden = [str(m) for m in work.get("markers") or [] if m not in shown]
     c.shuffled = bool((eff.get("kwargs") or {}).get("nPerms")) if tool_id == "distance" else False
+    c.enriched = tool_id == "neighborhoods" and any(
+        step.get("key") == "sp.domainEnrichment" for step in eff.get("after") or ())
+    if tool_id == "svg":
+        c.top = _svg_top(work, label)
     c.group = label if FAMILY.get(tool_id) in ("groups", "neighborhoods", "nbh_labels") else source
     if tool_id == "umap":
         c.group = c.color
@@ -471,6 +489,10 @@ def _heatmap_title(c, o):
     return f"z-score of the group mean, by {group}" if standard else f"Mean expression by {group}"
 
 
+#: Neighborhoods against the tissue (WP32, BIOLOGIST-13): SCIMAP Pro's pl.domainEnrichment.
+#: The colour bar names the ratio (log2 share in domain / share in tissue); the title stays short enough to fit.
+ENRICHMENT_TITLE = "Each neighborhood against the tissue (log2 ratio)"
+
 HEATMAP = View("heatmap", "Heatmap", "Mean of each {feature} in each group", "grid", "heatmap", _heatmap,
                _heatmap_title,
                controls=("groups", "markers", "top", "all", "layer", "log", "standard", "prevalence", "order"),
@@ -732,6 +754,14 @@ CATALOGUE = {
              controls=("from", "to"), kind="compute", cost="a few seconds"),
     ),
     "neighborhoods": (
+        # BIOLOGIST-13, COMPUTATIONAL-R5-08 (WP32): the default view is each neighborhood against the tissue,
+        # so a neighborhood holding the tissue's own mix reads white, not as a niche; raw shares come second.
+        View("enrichment", "Against the tissue", "Each neighborhood's cell kinds against the whole tissue",
+             "grid", "domainEnrichment",
+             lambda c, o: dict(domains=c.label, label=f"{c.label}_enrichment",
+                               subsetDomains=_clean(o, "groups")),
+             ENRICHMENT_TITLE, controls=("groups",), axes={"y": "group", "x": "kind"},
+             when=lambda c: c.enriched and bool(c.source)),
         View("holds", "What each holds", "The kinds of cell in each neighborhood", "stacked", "barplot",
              lambda c, o: dict(xAxis=c.group, yAxis=c.source, method="percent",
                                subsetXAxis=_clean(o, "groups"), horizontal=o.get("horizontal") == "h" or None),
@@ -825,13 +855,20 @@ CATALOGUE["graph"] = (
                                                        if _chosen_color(c, o, None) else ""),
          controls=("color", "points"), defaults={"points": 1.0}, kind="embedding"),
 )
+def _svg_gene(c, o):
+    """The gene the SVG map shows: the one chosen, else the step's top gene (INTERPRETATION-R5-15), else
+    the panel's first."""
+    return _clean(o, "markerA") or c.top or (c.markers[0] if c.markers else None)
+
+
 CATALOGUE["svg"] = (
     TABLE,
     View("tissue", "Tissue map", "Where one gene is expressed", "map", "spatialScatterPlot",
-         lambda c, o: {**_scatter(c, o, _clean(o, "markerA") or (c.markers[0] if c.markers else None)),
-                       "layer": "log"},
-         lambda c, o: (_clean(o, "markerA") or "A gene") + " in " + (_one(c, o) or "the tissue"),
-         controls=("markerA", "image", "points"), quick=("markerA",), defaults={"points": 1.0},
+         lambda c, o: {**_scatter(c, o, _svg_gene(c, o)), "layer": "log"},
+         lambda c, o: (_svg_gene(c, o) or "A gene") + (" (the top gene)" if c.top and _svg_gene(c, o) == c.top
+                                                        else "") + " in " + (_one(c, o) or "the tissue"),
+         controls=("markerA", "image", "points"), quick=("markerA",),
+         defaults={"points": 1.0, "markerA": lambda c: c.top},
          kind="embedding", when=lambda c: bool(c.markers)),
 )
 
@@ -847,7 +884,7 @@ CATALOGUE["regions"] = (
 
 # A renamed neighborhood column has no phenotype beside it: no "What each
 # holds", and Sizes (its default) first.
-CATALOGUE["nbh_labels"] = tuple(sorted((v for v in CATALOGUE["neighborhoods"] if v.id != "holds"),
+CATALOGUE["nbh_labels"] = tuple(sorted((v for v in CATALOGUE["neighborhoods"] if v.id not in ("holds", "enrichment")),
                                        key=lambda v: v.id != "sizes"))
 
 FAMILY = {
@@ -868,7 +905,7 @@ DEFAULTS = {
     "expression": ("heatmap",),
     "distance": ("chance", "matrix"),
     "interaction": ("matrix",),
-    "neighborhoods": ("holds",),
+    "neighborhoods": ("enrichment", "holds"),
     "nbh_labels": ("sizes",),
     "markers": ("ranked",),
     "compare": ("forest",),

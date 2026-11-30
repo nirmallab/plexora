@@ -216,7 +216,7 @@ tools:
       - {when: {rna: false}, reason: Imaging data needs no separate PCA step, instead: cluster}
 
   cluster:
-    calls: [tl.cluster]
+    calls: [tl.cluster, tl.groupDistinctness]
     needs:
       - id: log
         when: {rna: true}
@@ -381,7 +381,7 @@ tools:
     not_for: []
 
   neighborhoods:
-    calls: [sp.spatialDomains, pp.micronCoordinates]
+    calls: [sp.spatialDomains, sp.domainEnrichment, pp.micronCoordinates]
     needs:
       - id: labels
         if: {role: labels}
@@ -390,6 +390,8 @@ tools:
     gives:
       - {slot: "obs:{label}", role: neighborhoods}
     waives:
+      "obs:spatialDomains": sp.domainEnrichment reads the domains the step's own call just wrote (WP32)
+      "obs:phenotype": the cell labels are passed by name, the column the labels need names
       "obs:imageid": imageId is passed from the working record
       "coords:X_centroid": the positions are passed from the working record
       "coords:Y_centroid": the positions are passed from the working record
@@ -514,6 +516,8 @@ functions:
     sp.spatialDistance: distance
     sp.spatialCooccurrence: interaction
     sp.spatialDomains: neighborhoods
+    sp.domainEnrichment: neighborhoods
+    tl.groupDistinctness: cluster
     tl.compareGroups: compare
     pp.normalizeTotal: normalize
     pp.transform: normalize
@@ -549,7 +553,7 @@ functions:
   # Drawn by a step's views (views.py, figures.py).
   views: [pl.barplot, pl.correlation, pl.densityPlot2D, pl.distPlot, pl.dotplot, pl.heatmap, pl.pie,
           pl.spatialCooccurrence, pl.spatialDistance, pl.spatialScatterPlot, pl.umap, pl.violin, pl.voronoi,
-          pl.spatiallyVariableFeatures, pl.rankFeatures, pl.compareGroups, pl.pca]
+          pl.spatiallyVariableFeatures, pl.rankFeatures, pl.compareGroups, pl.pca, pl.domainEnrichment]
   # Not offered in the notebook yet ("does not do yet"), with the reason.
   not_offered:
     other readers, the notebook reads cell tables, AnnData and Xenium: [io.readCosmx, io.readMerscope, io.readSparse,

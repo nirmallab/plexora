@@ -345,10 +345,14 @@ def stability_check(path, eff, work) -> dict:
     import logging
 
     try:
+        if eff.get("key") == "sp.spatialDomains":
+            return _stability_domains(path, eff, work)
         return _stability(path, eff, work)
     except Exception:  # noqa: BLE001 -- said in words on the step, never as a traceback
         logging.getLogger(__name__).warning("stability check failed", exc_info=True)
-        return {"verdict": "failed", "text": STABILITY_FAILED, "n": 0}
+        text = STABILITY_FAILED if eff.get("key") != "sp.spatialDomains" else \
+            STABILITY_FAILED.replace("recluster", "regroup").replace("clusters", "neighborhoods")
+        return {"verdict": "failed", "text": text, "n": 0}
 
 
 def _stability(path, eff, work) -> dict:
@@ -368,7 +372,55 @@ def _stability(path, eff, work) -> dict:
     sm.tl.clusterQuality(sample, labels=label, rerun=kwargs, seeds=STABILITY_SEEDS, nullRuns=STABILITY_NULLS,
                          sampleSize=max(2, sample.n_obs - 1), imageId=image, label="_stability",
                          verbose=False, progress=False, **space)
-    summary = dict(sample.uns.get("_stability_summary") or {})
+    return _stability_verdict(dict(sample.uns.get("_stability_summary") or {}))
+
+
+#: The profile column a neighborhoods stability check clusters, on the in-memory sample.
+_DOMAIN_PROFILE = "_domain_profile"
+
+
+def _stability_domains(path, eff, work) -> dict:
+    """Check stability for Neighborhood detection (WP32, COMPUTATIONAL-R5-08): the neighborhood profiles
+    `sp.spatialDomains` kept (each cell's mix of neighbor kinds), standardised as it clustered them, are
+    re-clustered with other seeds on a stratified sample, and their separation is measured against shuffled
+    kinds, by SCIMAP Pro's `tl.clusterQuality`. Nothing is written to the data."""
+    import pandas as pd
+
+    from plexora.plugins.scimap.server.adapter import scimappro, stream_mode
+
+    sm = scimappro()
+    from scimappro.tl.cluster import standardiseColumns
+
+    label = eff.get("label")
+    params = _uns_dict(path, f"{label}_params")
+    key = params.get("profileKey") or f"{label}_{params.get('method') or 'count'}"
+    image = work.get("image_column") or "imageid"
+    n_cells = int(work.get("n_cells") or 0)
+    take = min(n_cells, STABILITY_CELLS + 1) if n_cells else STABILITY_CELLS + 1
+    sample = sm.pp.subsample(str(path), n=take, method="stratified", groupBy=image, layers=None,
+                             streamData=stream_mode(), verbose=False, progress=False)
+    if key in sample.obsm:
+        profile = np.asarray(sample.obsm[key], dtype=float)
+    else:
+        stored = sample.uns.get(key) if key in sample.uns else _uns_frame(path, key)
+        stored = pd.DataFrame(stored)
+        stored.index = stored.index.astype(str)
+        profile = stored.reindex(sample.obs_names.astype(str)).fillna(0.0).to_numpy(float)
+    if params.get("log"):
+        profile = np.log1p(profile)
+    sample.obsm[_DOMAIN_PROFILE] = standardiseColumns(profile) if params.get("scale", True) else profile
+    method = params.get("clusterMethod") or "kmeans"
+    rerun = {"mode": "expression", "useRep": _DOMAIN_PROFILE, "method": method,
+             "k": int(params.get("nDomains") or (eff.get("kwargs") or {}).get("nDomains") or 6)}
+    sm.tl.clusterQuality(sample, labels=label, useRep=_DOMAIN_PROFILE, rerun=rerun, seeds=STABILITY_SEEDS,
+                         nullRuns=STABILITY_NULLS, sampleSize=max(2, sample.n_obs - 1), imageId=image,
+                         label="_stability", verbose=False, progress=False)
+    return _stability_verdict(dict(sample.uns.get("_stability_summary") or {}), groups="neighborhoods",
+                              shuffled="shuffled neighbor mixes")
+
+
+def _stability_verdict(summary, groups="clusters", shuffled="shuffled markers") -> dict:
+    """The verdict and its sentence, from `tl.clusterQuality`'s summary."""
     ari = _num(summary.get("seedAri"), 2)
     sep = _num(summary.get("separation"), 1)
     out = {"seed_ari": ari, "separation": sep, "silhouette": _num(summary.get("silhouette"), 3),
@@ -376,21 +428,21 @@ def _stability(path, eff, work) -> dict:
            "seeds": STABILITY_SEEDS, "null_runs": STABILITY_NULLS}
     parts = []
     if ari is None:
-        parts.append("The clustering could not be re-run with other seeds")
+        parts.append(f"The {groups} could not be re-found with other seeds")
     elif ari >= REPRODUCIBLE_ARI:
-        parts.append(f"Reproducible: reseeded runs agree with these clusters (ARI {ari:g}; 1 is identical)")
+        parts.append(f"Reproducible: reseeded runs agree with these {groups} (ARI {ari:g}; 1 is identical)")
     else:
         parts.append(f"Not reproducible: a reseed regroups many cells (ARI {ari:g}; 1 is identical)")
     if sep is None:
         out["verdict"] = "unknown"
-        parts.append("separation could not be measured against shuffled markers")
+        parts.append(f"separation could not be measured against {shuffled}")
     elif sep < SEPARATION_FLOOR:
         out["verdict"] = "continuum"
-        parts.append(f"separation is {sep:g}x what shuffled markers give, so these groups may be a continuum or "
+        parts.append(f"separation is {sep:g}x what {shuffled} give, so these groups may be a continuum or "
                      "one population cut into pieces")
     else:
         out["verdict"] = "separated" if (ari or 0) >= REPRODUCIBLE_ARI else "unstable"
-        parts.append(f"separation is {sep:g}x what shuffled markers give")
+        parts.append(f"separation is {sep:g}x what {shuffled} give")
     out["text"] = "; ".join(parts) + (f". On {out['n']:,} cells sampled across images, "
                                       f"{STABILITY_SEEDS} reseeds and {STABILITY_NULLS} shuffles.")
     return clean(out)
@@ -718,6 +770,42 @@ def neighborhoods(path, label, source, work):
     cats = [g["id"] for g in out["groups"]]
     table = table.reindex(index=cats, columns=kinds).fillna(0.0)  # fractions
     out["composition"] = {"kinds": kinds, "fractions": np.round(table.to_numpy(float), 4).tolist()}
+    # WP32 (BIOLOGIST-13, BEGINNER-R5-09): SCIMAP Pro's sp.domainEnrichment, when the run made it.
+    params = _uns_dict(path, f"{label}_enrichment_params")
+    if params:
+        found = params.get("nearDuplicates")
+        # SCIMAP Pro stores the sets as {"0": [...], "1": [...]}.
+        sets = [found[k] for k in sorted(found, key=int)] if isinstance(found, dict) else (
+            found if found is not None else ())
+        out["near_duplicates"] = [[str(m) for m in members] for members in sets]
+        out["enrichment"] = {"threshold": params.get("threshold"), "reference": params.get("reference")}
+    return out
+
+
+def near_duplicate_clusters(path, label) -> list:
+    """The pairs of clusters SCIMAP Pro's tl.groupDistinctness found alike (WP32, BIOLOGIST-R5-06):
+    `[{groups: [a, b], left_out, r, same_without}]`, the closest first. `same_without`: they agree even with
+    the left-out feature in."""
+    params = _uns_dict(path, f"{label}_distinctness_params")
+    if not params:
+        return []
+    import pandas as pd
+
+    try:
+        pairs = _uns_frame(path, f"{label}_distinctness")
+    except KeyError:
+        return []
+    pairs = pd.DataFrame(pairs)
+    if pairs.empty or "similar" not in pairs:
+        return []
+    alike = pairs[pairs["similar"].astype(bool)].sort_values("r", ascending=False)
+    threshold = float(params.get("threshold") or 0.95)
+    out = []
+    for row in alike.to_dict("records"):
+        r_all = _num(row.get("rAll"), 3)
+        out.append({"groups": natural([str(row["groupA"]), str(row["groupB"])]),
+                    "left_out": str(row.get("leftOut") or "") or None, "r": _num(row.get("r"), 3),
+                    "same_without": r_all is not None and r_all >= threshold})
     return out
 
 
@@ -1066,20 +1154,44 @@ SVG_ROWS = 2000
 SVG_P = 0.05
 
 
-def svg_summary(path, label, work):
-    """Spatially variable genes: SCIMAP Pro's ranked table (`pl.spatiallyVariableFeatures`, `returnData`), most
-    organised first in each sample, with what it marks as patterned (adjusted p below `pVal`)."""
-    from plexora.plugins.scimap.server import headlines
+_SVG_TOP = {}
 
+
+def svg_top(path, label, work):
+    """The step's most patterned feature, never a control probe: what the headline names first and the
+    tissue map opens on (INTERPRETATION-R5-15). Cached on the file's mtime."""
+    import os
+
+    if not path or not label:
+        return None
+    key = (str(path), label, os.path.getmtime(path))
+    if key not in _SVG_TOP:
+        tops = _svg_ranked(path, label, work)[2]
+        _SVG_TOP.clear()
+        _SVG_TOP[key] = tops[0] if tops else None
+    return _SVG_TOP[key]
+
+
+def _svg_ranked(path, label, work):
+    """`(frame, params, tops, ranked)` of a Spatially variable genes run."""
     n = len(work.get("markers") or ()) or SVG_ROWS
     frame = scimappro_data("spatiallyVariableFeatures", path, label=label, nFeatures=n, pVal=SVG_P)
-    word = {"I": "Moran's I", "C": "Geary's C"}.get(str(frame["statistic"].iloc[0]) if len(frame) else "", "Statistic")
     params = _uns_dict(path, f"{label}_params")
     # Control probes are background, never a top gene (INTERPRETATION-11).
     controls = {str(c) for c in (params.get("controls") if params.get("controls") is not None else [])}
     ranked = frame.sort_values("rank")
     ranked = ranked[~ranked["feature"].astype(str).isin(controls)]
     tops = [str(f) for f in ranked["feature"].astype(str).drop_duplicates().head(10)]
+    return frame, params, tops, ranked
+
+
+def svg_summary(path, label, work):
+    """Spatially variable genes: SCIMAP Pro's ranked table (`pl.spatiallyVariableFeatures`, `returnData`), most
+    organised first in each sample, with what it marks as patterned (adjusted p below `pVal`)."""
+    from plexora.plugins.scimap.server import headlines
+
+    frame, params, tops, ranked = _svg_ranked(path, label, work)
+    word = {"I": "Moran's I", "C": "Geary's C"}.get(str(frame["statistic"].iloc[0]) if len(frame) else "", "Statistic")
     values = {}
     for r in ranked.to_dict("records"):
         values.setdefault(str(r["feature"]), _num(r["value"], 4))
@@ -1242,6 +1354,11 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
             body["warnings"] = headlines.cluster_warnings(
                 body.get("groups"), body.get("n_cells"), used,
                 "genes" if tools._rna(work) else "markers")  # noqa: SLF001
+            # WP32 (BIOLOGIST-R5-06): after the over-splitting warnings, the pairs that agree but for one feature.
+            near = near_duplicate_clusters(path, label)
+            if near:
+                body["near_duplicates"] = near
+                body["warnings"] = body["warnings"] + headlines.near_duplicate_clusters(near)
             body["headline"] = headlines.with_cluster_checks(body.get("headline"), body["warnings"], None)
         if tool_id == "name_groups" and source:
             body["mapping"] = kwargs.get("rename")
@@ -1277,6 +1394,11 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     elif tool_id == "neighborhoods":
         body = neighborhoods(path, label, source, work)
         body.update(headlines.labels(body, tool_id))
+        said = headlines.near_duplicate_domains(body.get("near_duplicates"))
+        if said:
+            body["warnings"] = said
+            body["headline"] = {**body["headline"],
+                                "rest": body["headline"]["rest"].rstrip() + " " + " ".join(said)}
     elif tool_id == "region_enrichment":
         roi = kwargs.get("roiColumn") or kwargs.get("roi") or (eff.get("inputs") or {}).get("roi")
         body = region_table(path, label, "log2Ratio", "region–cell type pairs over- or under-represented",

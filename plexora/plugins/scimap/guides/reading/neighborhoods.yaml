@@ -33,6 +33,21 @@ views:
     cannot_conclude: A difference between conditions.
     mistakes: Comparing counts between images of different sizes.
     next: Composition (shares); for a group from one image, check that image's staining.
+  enrichment:
+    question: What sets each neighborhood apart from the tissue as a whole?
+    patterns:
+    - see: A row with one strong red cell.
+      may_mean: A compartment rich in that kind (tumour nest, B-cell follicle, stroma).
+      or: That kind is rare overall, so a few of its cells give a large ratio; check the count on hover.
+    - see: A row that is pale everywhere.
+      may_mean: A neighborhood holding the tissue's own mix, not a niche.
+      or: A mixed border zone between compartments.
+    - see: Two or more rows that look alike.
+      may_mean: One compartment split in two; the headline names these near duplicates.
+      or: Real differences in a kind too small to color; check What each holds.
+    cannot_conclude: That a neighborhood is a functional niche; a difference between conditions (no test here).
+    mistakes: Reading a large ratio on a handful of cells; naming a pale neighborhood after its largest kind.
+    next: Merge near duplicates in Name groups, or ask for fewer neighborhoods; Tissue map to see where each is.
   holds:
     question: What mix of cell kinds defines each neighborhood?
     patterns:
@@ -63,6 +78,9 @@ views:
     - see: Large contiguous areas.
       may_mean: Tissue compartments.
       or: Large tiles in sparse areas exaggerate area.
+    - see: Colors mixed everywhere, no patches.
+      may_mean: No separate compartments at this radius.
+      or: The neighborhoods are near duplicates of one mix; read Against the tissue.
     - see: A thin band between two domains.
       may_mean: An interface niche (e.g. invasive margin).
       or: A border-averaging effect.

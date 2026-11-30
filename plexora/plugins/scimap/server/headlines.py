@@ -336,6 +336,13 @@ def svg(tops, values, word, params, n_rows) -> dict:
                 f"({word} {floor:.2g}){where}; that floor is background, not a test.")
     else:
         rest = f". No control probes: ranked by {word} alone, with no cut-off between patterned and not."
+    # BIOLOGIST-14 (WP32): a gene that marks a cell type is patterned wherever that type clusters.
+    within = params.get("groupBy")
+    if within:
+        rest += f" Within each {within}: each type's mean was taken out first."
+        contract["within"] = str(within)
+    else:
+        rest += " Genes that mark a cell type are patterned wherever that type clusters."
     return {"headline": {"strong": f"Strongest spatial pattern: {lead}" if lead else f"Ranked by {word}",
                          "rest": rest},
             "contract": contract}
@@ -665,6 +672,44 @@ def cluster_warnings(groups, n_cells, n_markers, noun="markers") -> list[str]:
         out.append(f"Clustered on {count(n_markers, noun[:-1], noun)}: too few to tell cell types apart.")
     if n_cells is not None and n_cells < FEW_CELLS:
         out.append(f"Only {n_cells:,} cells: too few for stable clusters.")
+    return out
+
+
+def short_names(names, joiner=None) -> str:
+    """"domain_0, 1, 2 and 4" (or with `joiner` "+", "domain_0+1+2+4"): the shared prefix said once
+    (BEGINNER-R5-09)."""
+    names = [str(n) for n in names]
+    if not names:
+        return ""
+    head, _, _ = names[0].rpartition("_")
+    prefix = head + "_" if head and all(n.startswith(head + "_") for n in names) else ""
+    shown = [names[0]] + [n[len(prefix):] for n in names[1:]]
+    if joiner is not None:
+        return joiner.join(shown)
+    return shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + " and " + shown[-1]
+
+
+def near_duplicate_domains(sets) -> list[str]:
+    """Neighborhoods holding nearly the same mix (WP32, BEGINNER-R5-09, BIOLOGIST-13)."""
+    return [f"{short_names(members)} hold nearly the same mix: likely one compartment." for members in sets or ()]
+
+
+#: Pairs of clusters a headline names at most (WP32, BIOLOGIST-R5-06).
+NEAR_PAIRS = 3
+
+
+def near_duplicate_clusters(pairs) -> list[str]:
+    """Clusters that agree but for one feature (WP32, BIOLOGIST-R5-06): "3 and 12 differ only by MTRNR2L11:
+    probably one cell type." Pairs that agree on every feature hold "nearly the same profile"."""
+    out = []
+    for pair in list(pairs or ())[:NEAR_PAIRS]:
+        a, b = pair["groups"]
+        if pair.get("left_out") and not pair.get("same_without"):
+            out.append(f"{a} and {b} differ only by {pair['left_out']}: probably one cell type.")
+        else:
+            out.append(f"{a} and {b} hold nearly the same profile: probably one cell type.")
+    if len(pairs or ()) > NEAR_PAIRS:
+        out.append(f"{count(len(pairs) - NEAR_PAIRS, 'more pair')} alike.")
     return out
 
 

@@ -35,7 +35,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 9  # 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
+SUMMARY_VERSION = 10  # 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:
@@ -2903,7 +2903,62 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
                                               "naming any."}
     if tool == "markers" and body.get("shared_leader") and document:
         said, body = _shared_leader(document, body, said)
+    if tool in ("cluster", "neighborhoods") and body.get("near_duplicates") and document:
+        said, body = _near_duplicates(document, tool, body, said)
     return {**body, "interpretation": said} if said else body
+
+
+def _merge_offer(source, members, noun):
+    """A Name groups step that gives `members` one name, in a new column; `source` is kept (WP32)."""
+    from plexora.plugins.scimap.server import headlines
+
+    words = headlines.short_names(members)
+    joined = headlines.short_names(members, joiner="+")
+    return {"kind": "merge", "text": f"Adds a Name groups step that names {words} as one {noun}, in a new column; "
+                                     f"{source} is kept.",
+            "offer": {"label": f"Merge {words}", "tool": "name_groups",
+                      "params": {"source": source, "names": {str(m): joined for m in members}}}}
+
+
+def _near_duplicates(document, tool, body, said):
+    """WP32: near-duplicate neighborhoods (BIOLOGIST-13, BEGINNER-R5-09) or clusters that agree but for one
+    feature (BIOLOGIST-R5-06). The line "each neighborhood is a compartment" is not said; each set gets a
+    Merge offer, and clusters an offer to leave the feature out and cluster again (WP30's)."""
+    source = body.get("column") or body.get("label")
+    notes = list(body.get("notes") or ())
+    if tool == "neighborhoods":
+        said = {"kind": "hypothesis", "text": "Could mean: fewer compartments than neighborhoods. Merge the near "
+                                              "duplicates, or ask for fewer neighborhoods."}
+        for members in body["near_duplicates"]:
+            if source:
+                notes.append(_merge_offer(source, members, "neighborhood"))
+        return said, {**body, "notes": notes}
+    pairs = body["near_duplicates"][:3]
+    for pair in pairs:
+        if source:
+            notes.append(_merge_offer(source, pair["groups"], "cluster"))
+    genes = sorted({g.strip() for pair in pairs for g in str(pair.get("left_out") or "").split(",") if g.strip()
+                    and not pair.get("same_without")})
+    if genes and source:
+        from plexora.plugins.scimap.server import lexicon
+
+        word = lexicon.words((document.get("working") or {}).get("data_mode")).get("feature") or "marker"
+        notes.append({"kind": "leave_out",
+                      "text": f"Adds a Clustering step that reads every {word} but {', '.join(genes)}.",
+                      "offer": {"label": f"Leave {', '.join(genes)} out and cluster again", "tool": "cluster",
+                                "params": _recluster_params(document, source, genes)}})
+    return said, {**body, "notes": notes}
+
+
+def _recluster_params(document, source, features):
+    """The params of the Clustering step that made `source`, with `features` added to its leave_out (WP30)."""
+    for other in document.get("cells") or []:
+        eff = ((other.get("run") or {}).get("effective") or {})
+        if other.get("tool") == "cluster" and source and eff.get("label") == source:
+            params = {k: v for k, v in (other.get("params") or {}).items() if k not in ("label", "leave_out")}
+            params["leave_out"] = sorted({*((other.get("params") or {}).get("leave_out") or ()), *features})
+            return params
+    return {"leave_out": sorted(features)}
 
 
 def _shared_leader(document, body, said):
@@ -2919,16 +2974,7 @@ def _shared_leader(document, body, said):
         else:
             listed = ", ".join(led[:-1]) + " and " + led[-1] if len(led) > 1 else led[0]
             said = {**said, "text": said["text"].rstrip(".") + f". Not {listed}: {feature} leads them all."}
-    source = body.get("column")
-    params = {}
-    for other in document.get("cells") or []:
-        eff = ((other.get("run") or {}).get("effective") or {})
-        if other.get("tool") == "cluster" and source and eff.get("label") == source:
-            params = {k: v for k, v in (other.get("params") or {}).items() if k not in ("label", "leave_out")}
-            params["leave_out"] = sorted({*((other.get("params") or {}).get("leave_out") or ()), feature})
-            break
-    if not params:
-        params = {"leave_out": [feature]}
+    params = _recluster_params(document, body.get("column"), [feature])
     from plexora.plugins.scimap.server import lexicon
 
     word = lexicon.words((document.get("working") or {}).get("data_mode")).get("feature") or "marker"
@@ -3203,8 +3249,9 @@ def stability(notebook_id, cell_id, compute=False, timeout=900) -> dict | None:
     data. Kept per run; `compute=False` returns what is kept, or None."""
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
-    if cell.get("tool") != "cluster":
-        raise RunError("invalid_input", "Only a Clustering step has a stability check.")
+    if cell.get("tool") not in ("cluster", "neighborhoods"):
+        # COMPUTATIONAL-R5-08 (WP32): Neighborhood detection has the check too.
+        raise RunError("invalid_input", "Only a Clustering or Neighborhood detection step has a stability check.")
     run = _shown_run(cell)
     if not run or run.get("status") != "done":
         raise RunError("precondition_missing", "Run the clustering first.")

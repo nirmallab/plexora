@@ -1018,7 +1018,8 @@ window.ScimapCells = (function () {
             }
             parts.push(h("p.sm-result-note" + (note.kind === "follows" ? ".is-warn" : ""), null, note.text));
         });
-        if (cell.tool === "cluster" && ctx.stability) parts.push(stabilityRow(cell, ctx));
+        // COMPUTATIONAL-R5-08 (WP32): Neighborhood detection has the check too.
+        if ((cell.tool === "cluster" || cell.tool === "neighborhoods") && ctx.stability) parts.push(stabilityRow(cell, ctx));
         // C7: one interpretation line, labelled Hypothesis, and the way to the
         // step's reading help in the sidebar (scimapReading.js).
         const said = window.ScimapReading && ctx.readHelp
@@ -1050,8 +1051,9 @@ window.ScimapCells = (function () {
                     row.append(h("span.sm-stability-err", null, " " + ((e && e.message) || "The check failed.")));
                 });
             } });
-            row.append(go, h("span.sm-stability-hint", null,
-                "Reclusters with other seeds and against shuffled markers, on a sample. About a minute; nothing is written."));
+            row.append(go, h("span.sm-stability-hint", null, cell.tool === "neighborhoods"
+                ? "Regroups the neighborhoods with other seeds and against shuffled neighbor mixes, on a sample. Nothing is written."
+                : "Reclusters with other seeds and against shuffled markers, on a sample. About a minute; nothing is written."));
         };
         ctx.stability(cell.id, false).then(show).catch(() => show(null));
         return row;

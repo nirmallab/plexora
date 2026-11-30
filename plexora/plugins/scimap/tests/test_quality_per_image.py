@@ -245,7 +245,7 @@ def test_qa_data_01_the_stability_check_is_kept_per_run_and_only_for_clustering(
     assert notebooks.stability("nb", "k") is None
     kept["r1:stability:1"] = {"text": "kept"}
     assert notebooks.stability("nb", "k", compute=True) == {"text": "kept"}
-    with pytest.raises(notebooks.RunError, match="Only a Clustering step"):
+    with pytest.raises(notebooks.RunError, match="Only a Clustering or Neighborhood detection step"):
         notebooks.stability("nb", "m")
 
 

@@ -300,6 +300,14 @@ TOOLS = {
                    _f("radius", "Radius", "number", 30, min=1, max=1000, step=1, unit="px",
                       show_if={"graph": "radius"}),
                    _f("markers", "Genes", "markers", None, help="Leave empty to rank every gene."),
+                   # BIOLOGIST-14 (WP32): genes that mark a cell type are patterned wherever that type
+                   # clusters; within each type, each type's mean is taken out first.
+                   _f("within", "Within each cell type", "toggle", False,
+                      help="Ranks what varies in the tissue within the cell types: each type's mean is taken "
+                           "out of its cells first, so a gene patterned only because its cell type is drops."),
+                   _f("labels", "Cell labels", "column", None, role="labels", optional=True,
+                      show_if={"within": True},
+                      help="Automatic uses the labels this notebook's spatial steps read, else the latest."),
                    _f("label", "Result name", "label", None)],
     },
     "regions": {
@@ -1279,6 +1287,16 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                     kwargs["nPcs"] = graph["pcs"]
                 graph["layer"] = kwargs.get("layer") or "X"
         cluster_graph = graph
+        from plexora.plugins.scimap.server import install
+
+        if install.has_function("tl.groupDistinctness"):
+            # BIOLOGIST-R5-06 (WP32): the pairs of clusters that agree but for one feature.
+            distinct = f"{label}_distinctness"
+            after.append({"key": "tl.groupDistinctness", "label": distinct,
+                          "writes": [f"uns:{distinct}", f"uns:{distinct}_params"],
+                          "kwargs": {"groupBy": label, "profile": "expression",
+                                     "layer": kwargs.get("layer"), "leaveOut": 1, "label": distinct,
+                                     "recompute": True}})
     elif tool_id == "umap":
         _two_features("UMAP", len(work.get("markers") or []), work)
         kwargs = {"nNeighbors": int(p.get("neighbors", 15)), "minDist": float(p.get("min_dist", 0.1)),
@@ -1480,6 +1498,17 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                   "radius": float(p.get("radius", 30)), "knn": int(p.get("knn", 10)),
                   "nDomains": int(p.get("n", 6)), "randomState": int(p.get("seed", 0)),
                   "label": label, "imageId": image, **xy}
+        from plexora.plugins.scimap.server import install
+
+        if install.has_function("sp.domainEnrichment"):
+            # BIOLOGIST-13, BEGINNER-R5-09 (WP32): each neighborhood against the tissue-wide mix, and the
+            # neighborhoods that hold nearly the same mix.
+            enriched = f"{label}_enrichment"
+            after.append({"key": "sp.domainEnrichment", "label": enriched,
+                          "writes": [f"uns:{enriched}{part}" for part in ("", "_shares", "_counts", "_pairs",
+                                                                          "_params")],
+                          "kwargs": {"domains": label, "phenotype": source, "label": enriched,
+                                     "recompute": True}})
     elif tool_id == "normalize":
         source_layer = p.get("counts") or ("raw" if "raw" in (work.get("layers") or []) else "X")
         before = [{"key": "pp.normalizeTotal", "label": None, "writes": [f"layers:{NORMALIZED_LAYER}"],
@@ -1547,6 +1576,20 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                   "graphMethod": p.get("graph", "knn"), "knn": int(p.get("knn", 6)),
                   "radius": float(p.get("radius", 30)), "genes": genes, "label": label,
                   "imageId": image, **xy}
+        if p.get("within"):
+            # BIOLOGIST-14 (WP32): within each cell type, on the labels chosen, else the ones this
+            # notebook's spatial steps read, pinned and named in the chip.
+            if _named(call, "groupBy", "") != "groupBy":
+                raise ValueError("Within each cell type needs a newer SCIMAP Pro (sp.spatiallyVariableFeatures "
+                                 "groupBy=).")
+            plain = [c for c in columns_for("labels", roles) if roles.get(c) != "regions"]
+            if not plain:
+                raise ValueError("Within each cell type needs cell labels: run Cell types or Name groups first.")
+            chosen = p.get("labels")
+            if chosen and chosen not in plain:
+                raise ValueError(gone(chosen, "labels"))
+            kwargs["groupBy"] = chosen or spatial_labels(document, plain)
+            inputs["labels"] = kwargs["groupBy"]
     elif tool_id in ("composition", "expression"):
         kwargs = {"groupBy": source, "imageId": image}
         if tool_id == "expression":
@@ -2041,6 +2084,8 @@ def chips(tool_id, eff, work, ran=None) -> list:
         out += ["Geary's C" if k.get("method") == "geary" else "Moran's I",
                 _radius_chip(k, work) if k.get("graphMethod") == "radius" else f"{k.get('knn')} nearest",
                 f"{len(k['genes'])} genes" if k.get("genes") else "Every gene"]
+        if k.get("groupBy"):
+            out.append(f"Within each {k['groupBy']}")
     elif tool_id == "regions":
         used = eff.get("regions") or {}
         cats = list(used.get("categories") or [])
