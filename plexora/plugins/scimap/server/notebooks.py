@@ -189,9 +189,50 @@ def work_of(document, data_id=None) -> dict:
         record.setdefault("x_column", working.X_COLUMN)
         record.setdefault("y_column", working.Y_COLUMN)
     work = {**record, **info}
+    work = _inherit_colors(document, work)
     # The kind of data (imaging, single-cell RNA, spots, bins) and the unit of
     # its coordinates: which matrix a step reads, what a radius is in.
     return {**work, **modes.work_facts(document, work)}
+
+
+def _inherit_colors(document, work) -> dict:
+    """A column written by Name groups keeps the colours of the groups it was
+    named from (PRINCIPLES-11): a named or merged group takes the colour of the
+    first group it was made of, an unnamed group keeps its own. Without this
+    every colour is reassigned by the new names' order. The page's swatches,
+    the views (`customColors`) and the overlay (`palette.inherit`) all read it;
+    the working file is not written."""
+    from plexora.plugins.scimap.server import palette
+
+    columns = work.get("columns") or []
+    by_name = {c.get("name"): c for c in columns if c.get("kind") == "category"}
+    changed = False
+    for cell in document.get("cells") or ():
+        if cell.get("tool") != "name_groups":
+            continue
+        run = _shown_run(cell)
+        kwargs = ((run or {}).get("effective") or {}).get("kwargs") or {}
+        target, source = by_name.get(kwargs.get("toColumn")), by_name.get(kwargs.get("fromColumn"))
+        if not target or not source or not source.get("colors"):
+            continue
+        made_of = {str(new): [str(o) for o in olds] for new, olds in (kwargs.get("rename") or {}).items()}
+        old_colors = source["colors"]
+        derived = {}
+        for category in target.get("categories") or ():
+            olds = [o for o in (made_of.get(category) or [category]) if o in old_colors]
+            if not olds:
+                derived = None
+                break
+            derived[category] = old_colors[olds[0]]
+        if not derived:
+            continue
+        if not changed:
+            columns = [dict(c) for c in columns]
+            by_name.update({c.get("name"): c for c in columns if c.get("kind") == "category"})
+            changed = True
+        by_name[target["name"]].update(colors=derived, colors_from=source["name"])
+        palette.inherit(work.get("path"), target["name"], derived)
+    return {**work, "columns": columns} if changed else work
 
 
 #: The id of the data Prepare made: every cell of every image.

@@ -38,8 +38,29 @@ def _read(path, column):
     return pd.Series(values), stored
 
 
+#: Colours a notebook carries over to a column named from another
+#: (`notebooks._inherit_colors`, PRINCIPLES-11), by (file, column).
+_inherited: dict = {}
+
+
+def inherit(path, column, mapping) -> None:
+    """Remember that `column` of the file at `path` keeps the colours `mapping`."""
+    if not path or not column or not mapping:
+        return
+    with _lock:
+        if len(_inherited) > 256:
+            _inherited.clear()
+        _inherited[(str(path), str(column))] = {str(k): str(v) for k, v in mapping.items()}
+
+
 def colors(path, column) -> dict[str, str]:
-    """`{category: '#rrggbb'}` for one obs column of the working file."""
+    """`{category: '#rrggbb'}` for one obs column of the working file: the
+    colours carried over from the column it was named from when there are
+    any, else Scimap Pro's own rule."""
+    with _lock:
+        carried = _inherited.get((str(path), str(column)))
+    if carried:
+        return dict(carried)
     try:
         stamp = os.stat(path).st_mtime_ns
     except OSError:

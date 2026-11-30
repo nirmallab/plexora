@@ -3309,6 +3309,20 @@ input[type="checkbox"].sm-check {
     padding: 16px 12px;
 }
 
+.sm-figure-empty {
+    color: var(--text-muted);
+    font-size: 12.5px;
+    line-height: 1.5;
+    margin: 0;
+    max-width: 60ch;
+    padding: 24px 14px;
+}
+
+.sm-view-title .sm-view-all {
+    flex: none;
+    font-size: 12px;
+}
+
 .sm-view-img {
     display: block;
     height: auto;

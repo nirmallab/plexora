@@ -47,6 +47,13 @@ def _table(path, n=3000, seed=0):
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    # A run left over from the previous test must finish against its own root
+    # before this one is repointed (the WP11 verifier's "no project 'tonsil'").
+    from plexora.plugins.scimap.server import runner
+
+    deadline = time.time() + 120
+    while runner.active() and time.time() < deadline:
+        time.sleep(0.1)
     use_data_root(monkeypatch, tmp_path)
     table = tmp_path / "tables" / "cells.csv"
     table.parent.mkdir()
@@ -176,12 +183,13 @@ def test_a_csv_project_from_prepare_to_export(client, tmp_path):
     # The figures are Scimap Pro's own: plotly for the page, matplotlib for a paper.
     figs = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/figures"))["figures"]
     names = [f["name"] for f in figs["figures"]]
-    assert names == ["heatmap", "sizes"] and not any(f.get("error") for f in figs["figures"])
+    # One primary view per step (OWNER-04/05); Sizes is a sidebar card away.
+    assert names == ["heatmap"] and not any(f.get("error") for f in figs["figures"])
     heat = figs["figures"][0]["figure"]
     assert heat["data"][0]["type"] == "heatmap" and heat["layout"]["yaxis"]["type"] == "category"
     pdf = client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/figures/heatmap.pdf")
     assert pdf.status_code == 200 and pdf.data[:4] == b"%PDF"
-    png = client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/figures/sizes.png")
+    png = client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/figures/sizes.png?view=sizes")
     assert png.status_code == 200 and png.data[:8] == b"\x89PNG\r\n\x1a\n"
     assert client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/figures/heatmap.exe").status_code == 400
     columns = {c["name"]: c for c in _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}"))["view"]["working"]["columns"]}

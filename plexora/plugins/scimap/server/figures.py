@@ -20,7 +20,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 19
+FIGURE_VERSION = 24
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -77,7 +77,120 @@ def _call(spec, data, **switches):
     if spec["kwargs"].get("_log"):
         data = _logged(sm, data, kw.get("layer"))
         kw["layer"] = LOG_LAYER
+    if spec["kwargs"].get("_gate"):
+        data = _gated(sm, data, kw.get("layer"))
+        kw["layer"] = GATE_LAYER
     return fn(data, show=False, verbose=False, **kw, **switches)
+
+
+#: The layer a gated dot plot reads, made in memory: the gated values (gate at
+#: 0.5, `pp.rescale`) moved so the gate is just below zero. Scimap Pro's dot
+#: plot counts values above zero, so its size is the share of cells at or above
+#: the gate (owner D3). Nothing is written back.
+GATE_LAYER = "plexora_view_above_gate"
+_GATED = {}
+
+
+def _gated(sm, data, layer):
+    import os
+
+    import numpy as np
+
+    def shift(adata):
+        values = adata.layers[layer]
+        values = values.toarray() if hasattr(values, "toarray") else np.asarray(values)
+        # rescale maps x >= gate onto [0.5, 1]: 0.5 itself is at the gate. A
+        # cell below the gate is 0 (Scimap Pro detects a value by != 0), one at
+        # or above it is how far above the gate it is.
+        above = values.astype("float32") - np.nextafter(np.float32(0.5), np.float32(0))
+        adata.layers[GATE_LAYER] = np.maximum(above, np.float32(0))
+
+    if not isinstance(data, (str, Path)):
+        shift(data)
+        return data
+    path = str(data)
+    key = (path, os.stat(path).st_mtime_ns, layer)
+    with _LOGGED_LOCK:
+        if _GATED.get("key") == key:
+            return _GATED["adata"]
+        adata = sm.io.init(path, streamData=False, verbose=False)
+        shift(adata)
+        _GATED.clear()
+        _GATED.update(key=key, adata=adata)
+        return adata
+
+
+_TOP = {}
+
+
+def top_markers(spec, data) -> list:
+    """The top `n` features of each group, for a heatmap or dot plot of more
+    features than it can show (owner D4): Scimap Pro's group means of every
+    feature (`pl.dotplot(returnData=True)`), each feature standardised across
+    the groups, then each group's highest `n` in group order, each feature
+    once. The page and the download pick the same list."""
+    import os
+
+    import numpy as np
+
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    r = spec.get("resolved") or {}
+    top = r.get("top") or {}
+    n = int(top.get("n") or 5)
+    kw = spec["kwargs"]
+    group = r.get("group")
+    stamp = None
+    if isinstance(data, (str, Path)):
+        try:
+            stamp = (str(data), os.stat(data).st_mtime_ns)
+        except OSError:
+            stamp = None
+    key = (stamp, group, r.get("layer"), bool(r.get("log")), n, bool(kw.get("_gate")),
+           tuple(kw.get("subset") or ()))
+    if stamp is not None and key in _TOP:
+        return list(_TOP[key])
+    probe = {"fn": "dotplot", "kwargs": {"markers": list(r.get("markers") or ()), "groupBy": group,
+                                         "layer": r.get("layer"), "log": bool(r.get("log")),
+                                         "imageId": kw.get("imageId"), "subset": kw.get("subset"),
+                                         "_gate": kw.get("_gate"),
+                                         **({"layer": "gated", "log": False} if kw.get("_gate") else {})}}
+    frame = _call(probe, data, returnData=True)
+    means = frame.pivot_table(index="group", columns="marker", values="mean", aggfunc="first")
+    spread = means.std(axis=0).replace(0, np.nan)
+    z = ((means - means.mean(axis=0)) / spread).fillna(0.0)
+    order = [g for g in (r.get("order") or []) if g in z.index] or list(z.index)
+    picked = []
+    for g in order:
+        added = 0
+        for marker in z.loc[g].sort_values(ascending=False, kind="stable").index:
+            if added >= n:
+                break
+            if marker not in picked:
+                picked.append(str(marker))
+                added += 1
+    if stamp is not None:
+        if len(_TOP) > 16:
+            _TOP.clear()
+        _TOP[key] = tuple(picked)
+    return picked
+
+
+def prepare(spec, data) -> dict:
+    """The view spec made concrete for this file: the top features of each
+    group put in place of every feature (D4). Shared by the page's figure and
+    the download, so both draw the same features in the same order."""
+    r = spec.get("resolved") or {}
+    if not r.get("top"):
+        return spec
+    picked = top_markers(spec, data)
+    if not picked or len(picked) >= int(r["top"].get("of") or 0):
+        # The tops of every group are every feature: the plot shows them all and says nothing of a top.
+        return {**spec, "resolved": {**r, "top": None}}
+    kwargs = dict(spec["kwargs"])
+    kwargs["subsetMarkers" if spec["fn"] == "heatmap" else "markers"] = picked
+    return {**spec, "kwargs": kwargs, "resolved": {**r, "markers": picked,
+                                                   "top": {**r["top"], "shown": len(picked)}}}
 
 
 #: The layer a logged view reads, made in memory by Scimap Pro's `pp.log1p`.
@@ -156,19 +269,65 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
         if view.kind == "image":
             entry["image"] = _picture(spec, data if data is not None else path)
         else:
-            made = _call(spec, data if data is not None else path, interactive=True, returnFig=True)
+            source = data if data is not None else path
+            spec = prepare(spec, source)
+            entry["call"] = call_text(spec) if view.kind != "compute" else entry["call"]
+            made = _call(spec, source, interactive=True, returnFig=True)
             figure = made[0] if isinstance(made, tuple) else made
             raw = json.loads(figure.to_json())
             note = _subtitle(raw)
             fig, thinned = restyle(raw, spec, opts)
             if thinned:
                 note = (note + " · " if note else "") + thinned
+            note = _spec_note(spec, note)
             entry.update(note=note, figure=fig)
+            r = spec.get("resolved") or {}
+            if r.get("top"):
+                entry["top"] = dict(r["top"])
+            if spec["kwargs"].get("_gate") and not _sizes_vary(fig):
+                # D3: a gated dot plot is drawn only when its sizes say something.
+                entry.pop("figure", None)
+                entry["unavailable"] = ("Every group has the same share of cells above the gate for every "
+                                        "marker, so the dots would all be one size. The heatmap shows the means.")
             if view.fn == "spatialScatterPlot" and data is None:
                 entry["legend"] = _map_legend(spec, work)
     except Exception as exc:  # noqa: BLE001 -- one figure must not cost the others
         entry["error"] = _first_line(exc)
     return entry
+
+
+def _spec_note(spec, note) -> str:
+    """The plot's note with what the view spec chose: the values it reads (the
+    layer, named on the plot: PRINCIPLES-13) and, for many features, that it
+    shows the top of each group (D4)."""
+    r = spec.get("resolved") or {}
+    parts = []
+    top = r.get("top")
+    if top:
+        noun = ((r.get("words") or {}).get("features") or "features")
+        shown = top.get("shown")
+        parts.append(f"Top {top['n']} of each group: {shown} of {top['of']} {noun}" if shown
+                     else f"Top {top['n']} of each group, of {top['of']} {noun}")
+    if r.get("reads") and spec.get("fn") != "rankFeatures":
+        parts.append("Reads " + r["reads"])
+    if note:
+        parts.append(note)
+    return " · ".join(parts)
+
+
+def _sizes_vary(fig) -> bool:
+    """Whether a dot plot's data dots differ in size (legend dots aside)."""
+    import numpy as np
+
+    sizes = []
+    for trace in fig.get("data") or []:
+        if trace.get("x") == [None] or trace.get("visible") is False:
+            continue
+        given = (trace.get("marker") or {}).get("size")
+        if isinstance(given, (list, dict)):
+            arr = np.asarray(_decode(given), dtype="float64").ravel()
+            sizes.extend(arr[np.isfinite(arr)].tolist())
+    return bool(sizes) and (max(sizes) - min(sizes)) > 1e-6
 
 
 def _map_legend(spec, work):
@@ -229,7 +388,7 @@ def compute_call(tool_id, eff, work) -> dict:
                        "randomState": 0 if seed is None else int(seed),
                        "xCoordinate": c.x, "yCoordinate": c.y, "imageId": c.image,
                        "label": "spatialColocalization"},
-            "unit": "µm" if (work or {}).get("coordinate_unit") == "um" else "px"}
+            "unit": views.unit_of(work)}
 
 
 def compute_text(call) -> str:
@@ -294,8 +453,11 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
         if spec is None:
             raise KeyError(name)
     stem = f"{eff.get('label') or tool_id}_{spec['name']}"
+    source = data if data is not None else path
+    # The same view spec as the page: the same features, in the same order (A8).
+    spec = prepare(spec, source)
     with tempfile.TemporaryDirectory(prefix="scimap-fig-") as folder:
-        _call(spec, data if data is not None else path, outputDir=folder, fileName=f"{stem}.{fmt}", dpi=300)
+        _call(spec, source, outputDir=folder, fileName=f"{stem}.{fmt}", dpi=300)
         files = sorted(Path(folder).rglob(f"*.{fmt}"))
         if not files:
             raise RuntimeError("Scimap Pro wrote no figure.")
@@ -414,6 +576,9 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
     layout.pop("width", None)
     layout["autosize"] = True
     layout["height"] = int(max(240, min(620, height - top + 6)))
+    multiples = spec.get("fn") == "rankFeatures" and len([t for t in data if t.get("type") == "bar"]) > 1
+    if multiples:
+        _small_multiples(data, layout, spec)
 
     kinds = {t.get("type") for t in data}
     cat_x = any(_strings(t.get("x")) for t in data if t.get("type") in ("heatmap", "bar"))
@@ -437,7 +602,7 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
     for note in layout.get("annotations") or []:
         if "scimap" in str(note.get("text", "")).lower():
             note["font"] = {"family": FONT, "size": 9, "color": "#98a2b3"}
-    if "bar" in kinds:
+    if "bar" in kinds and not multiples:
         layout["height"] = min(layout["height"], 380)
     # A heatmap is as tall as its rows need, not a fixed box around them.
     if "heatmap" in kinds and kinds <= {"heatmap", "scatter", "scattergl"} and (cat_x or cat_y):
@@ -461,6 +626,10 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
             given = marker.get("size")
             if isinstance(given, (list, dict)):
                 continue
+            # A dot plot's sizes, its size legend's dots included, are data
+            # (INTERPRETATION-03): a legend-only trace has x [None].
+            if spec.get("fn") == "dotplot" or trace.get("x") == [None]:
+                continue
             if trace.get("type") in ("scattergl", "scatter") and trace.get("mode", "markers") == "markers":
                 trace["marker"] = {**marker, "size": round(size, 2)}
     for trace in data:
@@ -470,12 +639,18 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
                         "tickfont": {"family": FONT, "size": 10, "color": MUTED}})
             if isinstance(bar.get("title"), dict):
                 bar["title"] = {**bar["title"], "font": {"family": FONT, "size": 11, "color": MUTED}}
-        # Gaps only between the cells of a table of categories: on a 2-D
-        # density they draw a grid over the data, and they make plotly draw
-        # every bin as its own rectangle instead of one image.
+        # Gaps only between the cells of a small table of categories, where a
+        # cell is large enough to read as one (OWNER-06): with many columns
+        # the gaps would cover the data. On a 2-D density they draw a grid
+        # over the data, and they make plotly draw every bin as its own
+        # rectangle instead of one image.
         if trace.get("type") == "heatmap" and (cat_x or cat_y):
-            trace["xgap"] = 1
-            trace["ygap"] = 1
+            if _gapped(trace):
+                trace["xgap"] = 1
+                trace["ygap"] = 1
+            else:
+                trace.pop("xgap", None)
+                trace.pop("ygap", None)
         elif trace.get("type") == "heatmap":
             trace.pop("xgap", None)
             trace.pop("ygap", None)
@@ -483,7 +658,192 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
             _blank_empty_bins(trace)
             for name in [k for k in layout if k.startswith(("xaxis", "yaxis"))]:
                 layout[name].update({"showgrid": False, "zeroline": False})
+    if not multiples:
+        _natural_axes(data, layout, spec)
+    if spec.get("fn") == "heatmap":
+        _heatmap_words(data, layout, spec)
+    if spec.get("fn") == "violin" and (spec.get("kwargs") or {}).get("log"):
+        # log1p values on a log axis would be logged twice and lose every zero
+        # (PRINCIPLES-03): the page draws them on a linear axis, as the download does.
+        for name in [k for k in layout if k.startswith("yaxis")]:
+            if layout[name].get("type") == "log":
+                layout[name]["type"] = "linear"
     return {"data": data, "layout": layout}, thinned
+
+
+#: A heatmap draws gaps between its cells only up to this many rows and columns.
+GAP_CELLS = 30
+
+
+def _gapped(trace) -> bool:
+    cols = len(_categories(trace.get("x"))) or _cols(trace)
+    return _rows(trace) <= GAP_CELLS and cols <= GAP_CELLS
+
+
+def _cols(trace) -> int:
+    z = trace.get("z")
+    if isinstance(z, list) and z and isinstance(z[0], list):
+        return len(z[0])
+    if isinstance(z, dict) and z.get("shape"):
+        parts = str(z["shape"]).split(",")
+        return int(parts[1]) if len(parts) > 1 else 0
+    return 0
+
+
+def _natural_key(value):
+    from plexora.plugins.scimap.server.results import natural
+
+    return natural([value])[0]
+
+
+def _natural_axes(data, layout, spec):
+    """One order for the groups on every categorical axis and legend
+    (PRINCIPLES-12, INTERPRETATION-06): natural (0, 1, 2, ..., 10), first at the
+    top or left, as the tissue map's legend and the dot plot list them. A
+    clustered heatmap keeps its tree's order; a ranking keeps its rank; the
+    features keep the view spec's order (the top of each group, group by group)."""
+    from plexora.plugins.scimap.server.results import natural
+
+    fn = spec.get("fn")
+    kw = spec.get("kwargs") or {}
+    if fn in ("rankFeatures", "compareGroups", "spatialScatterPlot", "umap", "pca", "densityPlot2D", "distPlot"):
+        return
+    r = spec.get("resolved") or {}
+    features = [str(m) for m in (r.get("markers") or ())]
+    heat = [t for t in data if t.get("type") == "heatmap"]
+    if heat:
+        for axis, clustered in (("y", kw.get("clusterRows")), ("x", kw.get("clusterColumns"))):
+            if clustered:
+                continue
+            values = [str(v) for v in _categories(heat[0].get(axis))]
+            if not _strings(values):
+                continue
+            if features and set(values) <= set(features):
+                ordered = [m for m in features if m in set(values)]
+            else:
+                ordered = natural(values)
+            name = axis + "axis"
+            ax = layout.setdefault(name, {})
+            ax.update({"categoryorder": "array", "categoryarray": ordered})
+            if axis == "y":
+                ax["autorange"] = "reversed"  # the first group at the top
+        return
+    for axis in ("x", "y"):
+        values = []
+        for t in data:
+            if t.get("type") not in ("violin", "box", "bar"):
+                continue
+            given = _categories(t.get(axis))
+            # A violin with no x of its own stands at its name on the category axis.
+            across = "y" if t.get("orientation") == "h" else "x"
+            if not given and t.get(axis) is None and axis == across and t.get("type") in ("violin", "box") \
+                    and isinstance(t.get("name"), str):
+                given = [t["name"]]
+            for v in given:
+                if isinstance(v, str) and v not in values:
+                    values.append(v)
+        if len(values) < 2:
+            continue
+        name = axis + "axis"
+        ax = layout.setdefault(name, {})
+        if ax.get("tickmode") == "array":
+            continue  # positions set by the figure itself
+        # A category axis: plotly reads "3", "4", ... "Alpha" as numbers by
+        # majority and drops the names (or stacks them) otherwise.
+        ax.update({"type": "category", "categoryorder": "array", "categoryarray": natural(values)})
+    # The legend lists the series in the same order.
+    named = [t for t in data if isinstance(t.get("name"), str) and t.get("showlegend", True) is not False]
+    if len(named) > 1 and fn != "dotplot":
+        for rank, name in enumerate(natural([t["name"] for t in named])):
+            for t in named:
+                if t["name"] == name:
+                    t["legendrank"] = 1000 + rank
+
+
+def _heatmap_words(data, layout, spec):
+    """A heatmap's colour bar, axes and hover in words that say what the colour
+    is (INTERPRETATION-08): a z-score of the group mean, per marker or per group,
+    or the mean itself; the group column by name; the values it reads."""
+    r = spec.get("resolved") or {}
+    words = r.get("words") or {}
+    feature = words.get("feature") or "marker"
+    group = r.get("group") or "Group"
+    standard = r.get("standard")
+    if standard == "marker":
+        bar = f"z-score of the group mean (each {feature})"
+        value = "z-score"
+    elif standard == "group":
+        bar = "z-score of the group mean (each group)"
+        value = "z-score"
+    else:
+        bar = "Mean " + ("log1p " if r.get("log") or "log1p" in str(r.get("reads") or "") else "") \
+            + (words.get("values") or "value")
+        value = "mean"
+    for trace in data:
+        if trace.get("type") != "heatmap":
+            continue
+        cb = trace.get("colorbar")
+        if isinstance(cb, dict):
+            title = cb.get("title")
+            cb["title"] = {**(title if isinstance(title, dict) else {}), "text": bar}
+        hover = trace.get("hovertemplate")
+        if isinstance(hover, str):
+            trace["hovertemplate"] = (hover.replace("Categories:", f"{group}:")
+                                      .replace("Markers:", f"{feature.capitalize()}:")
+                                      .replace("value:", f"{value}:"))
+    for name, text in (("yaxis", group), ("xaxis", (words.get("Features") or "Markers"))):
+        ax = layout.get(name)
+        if isinstance(ax, dict):
+            ax["title"] = {**(ax.get("title") if isinstance(ax.get("title"), dict) else {}), "text": text}
+
+
+def _small_multiples(data, layout, spec):
+    """Scimap Pro's ranking, one menu state per group, laid out as one small
+    panel per group in a grid (OWNER-04): every group's top markers at once,
+    in natural group order, each panel titled with its group."""
+    import math
+
+    from plexora.plugins.scimap.server.results import natural
+
+    bars = [t for t in data if t.get("type") == "bar"]
+    order = natural([str(t.get("name")) for t in bars])
+    bars.sort(key=lambda t: order.index(str(t.get("name"))))
+    data[:] = bars + [t for t in data if t.get("type") != "bar"]
+    n = len(bars)
+    cols = min(3, n)
+    rows = math.ceil(n / cols)
+    per = max(_length(t.get("y")) for t in bars) or 5
+    # Each row: its bars, its x ticks below and the next panel's title above.
+    row_px = per * 17 + 70
+    height = rows * row_px + 24
+    gap_x, gap_y = 0.16, 50.0 / height
+    width = (1 - gap_x * (cols - 1)) / cols
+    tall = (1 - gap_y * (rows - 1)) / rows
+    colors = ((spec.get("resolved") or {}).get("colors")) or {}
+    notes = []
+    for key in [k for k in layout if k.startswith(("xaxis", "yaxis"))]:
+        layout.pop(key)
+    for i, trace in enumerate(bars):
+        row, col = divmod(i, cols)
+        x0 = col * (width + gap_x)
+        y1 = 1 - row * (tall + gap_y)
+        suffix = "" if i == 0 else str(i + 1)
+        # The feature is the tick label already: no second copy written on the bar.
+        trace.update(xaxis="x" + suffix, yaxis="y" + suffix, visible=True, showlegend=False,
+                     textposition="none")
+        if colors.get(str(trace.get("name"))):
+            trace["marker"] = {**(trace.get("marker") or {}), "color": colors[str(trace.get("name"))]}
+        layout["xaxis" + suffix] = {"domain": [x0, x0 + width], "anchor": "y" + suffix, "showgrid": True,
+                                    "zeroline": False, "nticks": 3}
+        layout["yaxis" + suffix] = {"domain": [max(0.0, y1 - tall), y1], "anchor": "x" + suffix,
+                                    "autorange": "reversed", "type": "category"}
+        notes.append({"text": f"<b>{trace.get('name')}</b>", "xref": "paper", "yref": "paper",
+                      "x": x0, "y": y1, "xanchor": "left", "yanchor": "bottom", "yshift": 2,
+                      "showarrow": False, "font": {"family": FONT, "size": 11, "color": INK}})
+    layout["annotations"] = notes
+    layout["showlegend"] = False
+    layout["margin"] = {**(layout.get("margin") or {}), "t": 22}
+    layout["height"] = int(min(2400, height))
 
 
 def _decode(values):

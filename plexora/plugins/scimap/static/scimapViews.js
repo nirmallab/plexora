@@ -520,11 +520,29 @@ window.ScimapViews = (function () {
         return quiet(b, "Customize  ]");
     }
 
-    function caption(reg, title, note) {
+    function caption(reg, title, note, extra) {
         reg.caption.textContent = "";
         if (!title) return;
         reg.caption.append(h("b", null, title));
         if (note) reg.caption.append(h("span", { "data-tooltip": note.length > 60 ? note : null }, note));
+        if (extra) reg.caption.append(extra);
+    }
+
+    // Many features (D4): the plot shows the top of each group and says so;
+    // "Show all" puts every feature back, and the way back is beside it.
+    function topSwitch(s, p, entry) {
+        const view = viewOf(s, p.view);
+        if (!(view.controls || []).includes("all")) return null;
+        if (entry.top) {
+            return h("button.sm-btn-link.sm-view-all", { type: "button",
+                onclick: () => setOpt(s.cell.id, p.id, "all", true) }, "Show all");
+        }
+        if (p.opts.all) {
+            const n = Number(p.opts.top) || (view.defaults && view.defaults.top) || 5;
+            return h("button.sm-btn-link.sm-view-all", { type: "button",
+                onclick: () => setOpt(s.cell.id, p.id, "all", null) }, "Top " + n + " of each group");
+        }
+        return null;
     }
 
     function paintPlot(s, p, reg) {
@@ -588,6 +606,15 @@ window.ScimapViews = (function () {
             done();
             return;
         }
+        if (entry.unavailable) {
+            // A view this data cannot say anything with (a gated dot plot whose
+            // dots would all be one size, D3): the reason, never a blank frame.
+            caption(reg, entry.title, "");
+            host.textContent = "";
+            host.append(h("p.sm-figure-empty", null, entry.unavailable));
+            done();
+            return;
+        }
         if (entry.image) {
             caption(reg, entry.title, "a picture drawn by Scimap Pro");
             host.textContent = "";
@@ -595,7 +622,7 @@ window.ScimapViews = (function () {
             done();
             return;
         }
-        caption(reg, entry.title, entry.note || "");
+        caption(reg, entry.title, entry.note || "", topSwitch(s, p, entry));
         const k = viewKey(s.cell.id, s.run.run_id, p.view, drawOpts(s, p));
         host.textContent = "";
         window.ScimapFigures.mount(host, entry, k).then((div) => {
