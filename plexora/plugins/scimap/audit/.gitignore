@@ -14,3 +14,4 @@
 *.log
 # Per-agent scratch folders of round 1 (the findings are the review/r1/*.yaml files).
 review/r1/*/
+review/r5/*/
