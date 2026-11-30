@@ -367,6 +367,18 @@ def notebook_add_table(notebook_id):
     return _ok(data=out, added=out.get("added"), view=notebooks.view(notebook_id))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/data/image", methods=["POST"])
+@_guarded
+def notebook_link_image(notebook_id):
+    """`{project, image, mask?}`: link a tissue image (and a mask) to a
+    table-only project of the notebook (D6), through the core's sample re-import."""
+    from plexora.plugins.scimap.server import data
+
+    body = _body()
+    data.link_image(notebook_id, body.get("project"), body.get("image"), body.get("mask"))
+    return _ok(linked=body.get("project"), view=notebooks.view(notebook_id))
+
+
 @scimap_bp.route("/api/tables", methods=["POST"])
 @_guarded
 def new_table_notebook():

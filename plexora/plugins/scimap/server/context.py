@@ -45,6 +45,30 @@ def _info(name) -> dict:
         raise ContextError(f"There is no project called {name!r}.", "unknown_project") from exc
 
 
+def has_image(name) -> bool:
+    """Whether the project has a tissue image in Plexora: its own image, or an
+    image layer over a table's blank frame. Read from the record, nothing is
+    opened. An unknown project has none."""
+    try:
+        if _info(name).get("image") is not None:
+            return True
+    except ContextError:
+        return False
+    try:
+        from plexora.server.models.project import Project
+
+        project = Project.find(name)
+        return any(getattr(layer, "kind", None) == "image"
+                   for layer in (getattr(project, "spatial_layers", None) or ()))
+    except Exception:  # noqa: BLE001 -- no record, no image
+        return False
+
+
+def images_missing(projects) -> list:
+    """The projects of a notebook that have no tissue image (table-only), in order (D6)."""
+    return [str(p) for p in projects or () if not has_image(p)]
+
+
 def table_of(name) -> dict:
     """The project's cell table, as the Prepare step needs it, or a refusal
     that says what is missing. Read from Plexora's record (`api.project_info`),

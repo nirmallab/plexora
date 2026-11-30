@@ -125,6 +125,7 @@ window.ScimapApi = (function () {
         projectColumns: (id, name) => request("GET", nb(id) + "/data/projects/" + encodeURIComponent(name)),
         editProject: (id, name, edits) => request("POST", nb(id) + "/data/projects/" + encodeURIComponent(name), { edits }),
         addTable: (id, path, splitBy) => request("POST", nb(id) + "/data/tables", { path, split_by: splitBy || null }),
+        linkImage: (id, project, image, mask) => request("POST", nb(id) + "/data/image", { project, image, mask: mask || null }),
         newTable: (path, splitBy) => request("POST", "/api/tables", { path, split_by: splitBy || null }),
         samples: (id) => request("GET", nb(id) + "/samples"),
         saveSamples: (id, samples) => request("PUT", nb(id) + "/samples", { samples }),

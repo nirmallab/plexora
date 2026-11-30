@@ -484,7 +484,14 @@ def _workflow_into(out, notebook_id, document, work):
     from plexora.plugins.scimap.server import workflow
 
     try:
+        # D6: the projects with no tissue image (table-only), for the route
+        # cards, View in tissue and the "link an image" prompt.
+        out["images_missing"] = ctx.images_missing((document.get("context") or {}).get("projects") or [])
+    except Exception:  # noqa: BLE001 -- never stops the notebook from opening
+        out["images_missing"] = []
+    try:
         bits = guide_bits(out)
+        bits["images_missing"] = out["images_missing"]
         change = workflow.sync(document, work, bits)
         if change:
             def keep(doc):
@@ -2407,6 +2414,20 @@ def hand_drawn(document) -> set:
 
 
 def summary(notebook_id, cell_id, refresh=False) -> dict:
+    """A step's result summary, with the guided post-run check line
+    (`check`, BEGINNER-R2-05) worked out from it."""
+    from plexora.plugins.scimap.server import workflow
+
+    body = _summary(notebook_id, cell_id, refresh)
+    try:
+        tool = (_find(store.load(notebook_id), cell_id) or {}).get("tool")
+        found = workflow.check_line(tool, body)
+    except Exception:  # noqa: BLE001 -- a result never fails for want of its check line
+        found = None
+    return {**body, "check": found} if found else body
+
+
+def _summary(notebook_id, cell_id, refresh=False) -> dict:
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
     run = _shown_run(cell)

@@ -1111,7 +1111,23 @@ window.ScimapWorkspace = (function () {
                 anchor = node;
             });
             this.paintEmpty(nb, anchor);
+            this.paintFinal(anchor);
             this.painted = true;
+        }
+
+        // BEGINNER-13: a finished guided analysis ends on its summary card.
+        paintFinal(anchor) {
+            const Flow = window.ScimapWorkflow;
+            const w = this.view.workflow || {};
+            const key = JSON.stringify(w.final || null);
+            if (this.finalNode && this.finalKey === key) {
+                if (anchor.nextSibling !== this.finalNode) anchor.after(this.finalNode);
+                return;
+            }
+            if (this.finalNode) this.finalNode.remove();
+            this.finalKey = key;
+            this.finalNode = Flow && Flow.finalCard ? Flow.finalCard(this) : null;
+            if (this.finalNode) anchor.after(this.finalNode);
         }
 
         paintIntro(show) {
@@ -1136,7 +1152,9 @@ window.ScimapWorkspace = (function () {
         }
 
         paintEmpty(nb, anchor) {
-            const showEmpty = nb.cells.length === 0 || (nb.cells.length === 1 && nb.cells[0].tool === "prepare" && nb.cells[0].state === "done");
+            // In a guided analysis the Next block under Prepare leads; the start cards would compete with it.
+            const guided = window.ScimapWorkflow && window.ScimapWorkflow.active(this);
+            const showEmpty = !guided && (nb.cells.length === 0 || (nb.cells.length === 1 && nb.cells[0].tool === "prepare" && nb.cells[0].state === "done"));
             if (this.afterNode) {
                 const only = nb.cells.length === 1 && nb.cells[0].tool === "prepare" && nb.cells[0].state !== "done";
                 if (only) anchor.after(this.afterNode);
@@ -1183,7 +1201,9 @@ window.ScimapWorkspace = (function () {
         workflowKey() {
             const wf = this.view.workflow || {};
             if (wf.mode !== "guided") return wf.mode || "";
-            return wf.status + "|" + (wf.stages || []).map((s) => s.id + ":" + s.status).join(",");
+            return wf.status + "|" + (wf.images_missing || []).join("/") + "|" +
+                (wf.stages || []).map((s) => s.id + ":" + s.status + (s.check ? ":" + s.check.text : "") +
+                    (s.choose ? ":" + s.choose.chosen : "")).join(",");
         }
 
         renderCell(cell) {
@@ -1912,6 +1932,11 @@ window.ScimapWorkspace = (function () {
             await this.flush();
             try {
                 const answer = await API.show(this.notebookId, cellId, body || {});
+                // D6: a table-only project asks for its image first.
+                if ((this.view.images_missing || []).includes(answer.project) && window.ScimapWorkflow) {
+                    window.ScimapWorkflow.linkImage(this, answer.project);
+                    return;
+                }
                 this.leaveReturn();
                 // Gate cells opens the viewer's gating panel, its quadrant
                 // shown as the selection over it.
@@ -1947,6 +1972,10 @@ window.ScimapWorkspace = (function () {
         openViewer(options) {
             const context = this.view.notebook.context;
             const project = context.kind === "dataset" ? (this.lastProject || context.projects[0]) : context.projects[0];
+            if ((this.view.images_missing || []).includes(project) && window.ScimapWorkflow) {
+                window.ScimapWorkflow.linkImage(this, project);
+                return;
+            }
             this.leaveReturn();
             this.go(this.viewerHref(project, options && options.tool ? "tool=" + options.tool : ""));
         }

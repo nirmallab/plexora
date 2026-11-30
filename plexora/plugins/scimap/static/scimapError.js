@@ -54,13 +54,14 @@ window.ScimapError = (function () {
         if (kind === "viewer" && ws.openViewer) { ws.openViewer(); return true; }
         if ((kind === "tool" || kind === "step") && target && ws.pickTool) { ws.pickTool(target); return true; }
         if (kind === "stage" && target && window.ScimapWorkflow) { window.ScimapWorkflow.open(ws, target); return true; }
+        if (kind === "link_image" && window.ScimapWorkflow) { window.ScimapWorkflow.linkImage(ws, target); return true; }
         if (kind === "url" && target) { window.open(target, "_blank", "noopener"); return true; }
         return false;
     }
 
     function known(action) {
         return Boolean(action && ["data_settings", "workflow", "licence", "license", "prepare", "setup", "viewer",
-            "tool", "step", "stage", "url"].includes(action.kind));
+            "tool", "step", "stage", "link_image", "url"].includes(action.kind));
     }
 
     /**

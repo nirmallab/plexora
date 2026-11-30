@@ -47,6 +47,113 @@ ACTIVE, COMPLETED, EXITED = "active", "completed", "exited"
 HELPERS = frozenset({"regions", "subset", "prepare"})
 RESOLVED = frozenset({"done", "outdated", "skipped", "blocked"})
 
+#: The Cell types route cards (C3, mock-up M4, OWNER-REQ-01, BEGINNER-R4-11):
+#: for each option of the identity stage, a plain line of what you do, what
+#: follows, and whether it needs the tissue image (D6). Order is the cards'.
+ROUTES = {
+    "viewer": {"order": 0, "title": "Gate in the image viewer", "tag": "Preferred · takes longer", "tone": "slow",
+               "what": "Look at each marker on the tissue and set where stained cells start.",
+               "next": "Next: cell types from your gates", "image": True},
+    "gating": {"order": 1, "title": "Gate on the data", "tag": "Quick", "tone": "ok",
+               "what": "Set each marker's threshold on its histogram, with a suggested cut.",
+               "next": "Next: cell types from your gates", "image": True},
+    "clustering": {"order": 2, "title": "Cluster", "tag": "No gates needed", "tone": "plain",
+                   "what": "Group cells with similar markers, then name the groups.",
+                   "next": "Next: find markers, then name the groups", "image": False},
+}
+#: Why a gating route is locked on a table-only project (D6, QA-DATA-21).
+NEEDS_IMAGE = "Needs an image"
+NEEDS_IMAGE_WHY = "Gating looks at the stained cells, and this project has only a cell table. Link an image, or cluster."
+
+#: A group this small is worth a look before it is named (BEGINNER-R2-05).
+TINY_PCT = 0.1
+#: One group this large leaves little to name.
+DOMINANT_PCT = 90.0
+#: More cells flagged than this and the filter may be removing tissue.
+FLAGGED_PCT = 25.0
+GROUP_NOUN = {"cluster": ("cluster", "clusters"), "celltypes": ("cell type", "cell types"),
+              "name_groups": ("group", "groups"), "neighborhoods": ("neighborhood", "neighborhoods")}
+
+
+def _names(items) -> str:
+    items = [str(i) for i in items]
+    if len(items) <= 1:
+        return "".join(items)
+    shown = items[:3]
+    tail = f" and {len(items) - 3} more" if len(items) > 3 else ""
+    return (", ".join(shown[:-1]) + " and " + shown[-1]) if not tail else ", ".join(shown) + tail
+
+
+def check_line(tool, body) -> dict | None:
+    """The guided post-run check line (BEGINNER-R2-05): `{tone: ok|warn, text}`
+    worked out from a step's result summary, or None when there is nothing
+    to check on this kind of result. Only computed values are used."""
+    body = body or {}
+    if tool in GROUP_NOUN:
+        groups = [g for g in body.get("groups") or [] if isinstance(g, dict)]
+        if not groups:
+            return None
+        one, many = GROUP_NOUN[tool]
+        if len(groups) == 1:
+            return {"tone": "warn", "text": f"Check this first: there is only one {one}, so nothing was split."}
+        tiny = [g["id"] for g in groups if (g.get("pct") or 0) < TINY_PCT]
+        if tiny:
+            each = "each hold" if len(tiny) > 1 else "holds"
+            lead = f"{many} {_names(tiny)} {each}" if len(tiny) > 1 else f"{one} {tiny[0]} {each}"
+            return {"tone": "warn", "text": f"Check this first: {lead} under {TINY_PCT:g}% of cells. "
+                                            "Look at them on the tissue before naming."}
+        big = max(groups, key=lambda g: g.get("pct") or 0)
+        if (big.get("pct") or 0) >= DOMINANT_PCT:
+            return {"tone": "warn", "text": f"Check this first: {one} {big['id']} holds {big['pct']:.0f}% of cells, "
+                                            f"so the other {many} are small."}
+        return {"tone": "ok", "text": f"Looks fine: {len(groups)} {many}, each with at least {TINY_PCT:g}% of cells."}
+    if tool == "quality" and body.get("n_cells"):
+        pct = 100.0 * (body.get("flagged") or 0) / max(int(body["n_cells"]), 1)
+        if pct > FLAGGED_PCT:
+            return {"tone": "warn", "text": f"Check this first: {pct:.1f}% of cells are flagged. "
+                                            "Look at where they sit before leaving them out."}
+        return {"tone": "ok", "text": f"Looks fine: {pct:.1f}% of cells flagged."}
+    return None
+
+
+def _images_missing(document, bits=None) -> list:
+    """The notebook's projects with no tissue image (D6)."""
+    if isinstance(bits, dict) and isinstance(bits.get("images_missing"), list):
+        return bits["images_missing"]
+    from plexora.plugins.scimap.server import context
+
+    try:
+        return context.images_missing((document.get("context") or {}).get("projects") or [])
+    except Exception:  # noqa: BLE001 -- unknown: nothing locked
+        return []
+
+
+def _route(option_id, images_missing) -> dict | None:
+    """A route card's words and lock for one identity option, or None."""
+    base = ROUTES.get(option_id)
+    if not base:
+        return None
+    out = {k: base[k] for k in ("order", "tag", "tone", "what", "next")}
+    out["card_title"] = base["title"]
+    if base["image"] and images_missing:
+        out.update(locked=True, tag=NEEDS_IMAGE, tone="lock", reason=NEEDS_IMAGE_WHY,
+                   projects=list(images_missing))
+    return out
+
+
+def _cached_check(document, cell) -> dict | None:
+    """The check line of a step's shown result, from the cached summary."""
+    from plexora.plugins.scimap.server import notebooks, store
+
+    run = notebooks._shown_run(cell)
+    if not run or not document.get("id"):
+        return None
+    try:
+        cached = store.get_result(document["id"], run["run_id"])
+    except Exception:  # noqa: BLE001
+        return None
+    return check_line(cell.get("tool"), cached) if cached else None
+
 
 def stored(document) -> dict:
     wf = document.get("workflow")
@@ -134,6 +241,7 @@ def stages(document, work, bits, wf=None) -> list:
                 tool_of[(stage["id"], option["id"])] = option["tool"]
                 module_of[(stage["id"], option["id"])] = option.get("module")
     intro_of = _intros(wf["guide"], ctx)
+    missing = _images_missing(document, bits)
     out = []
     for item in resolved["stages"]:
         sid = item["id"]
@@ -143,8 +251,16 @@ def stages(document, work, bits, wf=None) -> list:
                         "tool": tool_of.get((sid, o["id"])),
                         "intro": intro_of(module_of.get((sid, o["id"]))),
                         "recommended": bool((st.get("options") or {}).get(o["id"], {}).get("recommended")),
-                        "done": bool((st.get("options") or {}).get(o["id"], {}).get("done"))}
+                        "done": bool((st.get("options") or {}).get(o["id"], {}).get("done")),
+                        "route": _route(o["id"], missing)}
                        for o in item["choose"]["options"]]
+            if any(o["route"] for o in options):
+                # D6: the viewer route is the suggestion with an image; with
+                # none, Cluster is (the gating routes are locked).
+                pick = "clustering" if missing else "viewer"
+                if any(o["id"] == pick for o in options) and not any(o["done"] for o in options):
+                    for o in options:
+                        o["recommended"] = o["id"] == pick
             chosen = wf["choices"].get(sid)
             if chosen not in {o["id"] for o in options}:
                 chosen = next((o["id"] for o in options if o["done"]), None)
@@ -180,6 +296,10 @@ def stages(document, work, bits, wf=None) -> list:
         else:
             status = None
         stage["status"] = status
+        if status == "done" and mine:
+            found = _cached_check(document, mine[-1])
+            if found:
+                stage["check"] = found
         out.append(stage)
     # Blocked means the data lacks what a stage reads although the stages it
     # requires are resolved; while one of those is still to do, the stage is
@@ -224,8 +344,60 @@ def view(document, work, bits) -> dict:
                current=current["id"] if current else None,
                next={"id": following["id"], "index": following["index"], "title": following["title"]}
                if following else None,
-               complete=current is None)
+               complete=current is None, images_missing=_images_missing(document, bits))
+    if out["complete"] or wf.get("status") == COMPLETED:
+        try:
+            out["final"] = final_summary(document, work, listed)
+        except Exception:  # noqa: BLE001 -- the card is extra; the notebook still opens
+            out["final"] = None
     return out
+
+
+#: The tools whose result says something about the tissue, in the order the
+#: final card reads them (BEGINNER-13).
+FINAL_ORDER = ("celltypes", "name_groups", "cluster", "composition", "interaction", "distance", "neighborhoods",
+               "compare", "quality")
+
+
+def final_summary(document, work, listed) -> dict:
+    """The guided analysis's last card (BEGINNER-13): up to six plain sentences
+    taken from the done steps' own headlines (`computed`), each step's check
+    line when it asks for a look (`check`), the replicate caveat, and the
+    actions. Nothing is worked out here that a step did not compute."""
+    from plexora.plugins.scimap.server import headlines, notebooks, store
+
+    cells = {c["id"]: c for c in document.get("cells") or []}
+    done = [cells[cid] for s in listed if s["status"] == "done" for cid in s.get("cells") or [] if cid in cells]
+    done.sort(key=lambda c: FINAL_ORDER.index(c["tool"]) if c["tool"] in FINAL_ORDER else len(FINAL_ORDER))
+    sentences, seen = [], set()
+    for cell in done:
+        if len(sentences) >= 6 or cell["tool"] in seen:
+            continue
+        run = notebooks._shown_run(cell)
+        cached = (store.get_result(document["id"], run["run_id"])
+                  if run and run.get("run_id") and document.get("id") else None)
+        line = headlines.text((cached or {}).get("headline"))
+        if not line:
+            continue
+        seen.add(cell["tool"])
+        sentences.append({"kind": "computed", "text": line, "cell": cell["id"]})
+        found = check_line(cell["tool"], cached)
+        if found and found["tone"] == "warn" and len(sentences) < 6:
+            said = found["text"].split(": ", 1)[-1]
+            sentences.append({"kind": "check", "text": said[:1].upper() + said[1:], "cell": cell["id"]})
+    n_images = len((work or {}).get("images") or []) or 1
+    if n_images < 3:
+        caveat = (f"From {headlines.count(n_images, 'image')}: these results describe this tissue. "
+                  "Comparing conditions needs at least 3 samples in each group.")
+    else:
+        caveat = (f"From {n_images} images. Each image counts once when groups are compared; "
+                  "cells are not replicates.")
+    compare = next((c for c in document.get("cells") or [] if c.get("tool") == "compare"), None)
+    return {"title": "What this analysis found", "sentences": sentences, "caveat": caveat,
+            "n_images": n_images,
+            "actions": [{"id": "figure", "label": "Make a figure"},
+                        {"id": "export", "label": "Export report"},
+                        {"id": "compare", "label": "Compare groups", "cell": compare["id"] if compare else None}]}
 
 
 #: Which guided steps' intros were read: one person's interface state, kept
@@ -343,6 +515,13 @@ def apply(document, op, work=None, bits=None) -> None:
         wf["skipped"] = skipped
     elif kind == "choose":
         stage, option = str(op.get("stage") or ""), op.get("option")
+        route = ROUTES.get(str(option or ""))
+        if route and route["image"]:
+            missing = _images_missing(document, bits)
+            if missing:
+                raise RunError("precondition_missing", f"{NEEDS_IMAGE}: {NEEDS_IMAGE_WHY}",
+                               {"projects": missing, "option": option},
+                               action={"label": "Link an image", "kind": "link_image", "target": missing[0]})
         choices = dict(wf.get("choices") or {})
         if option:
             choices[stage] = str(option)
