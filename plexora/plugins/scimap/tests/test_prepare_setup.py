@@ -279,10 +279,10 @@ def test_a_spatialdata_store_is_previewed_and_prepared(root, scimap):
     try:
         record = working.prepare(ctx.resolve("project", made["name"]), str(root / "results"))
     except RunError as exc:
-        # Scimap Pro's Starter mode does not read a .zarr store; the setup
+        # SCIMAP Pro's Starter mode does not read a .zarr store; the setup
         # says so before Prepare is pressed (scimapSetup.js problems()).
         if exc.code == "license_required" or "licence" in exc.message:
-            pytest.skip("reading a .zarr table needs a Scimap Pro licence here")
+            pytest.skip("reading a .zarr table needs a SCIMAP Pro licence here")
         raise
     assert record["mode"] == "copy" and record["n_cells"] == 400
 
@@ -340,7 +340,7 @@ def test_two_csv_projects_join_into_one_working_file(root, scimap):
     api.create_table_project(str(_write(root / "in" / "a.csv")))
     api.create_table_project(str(_write(root / "in" / "b.csv", seed=2)))
     dataset = api.create_dataset("pair", ["a", "b"])
-    # CellID and Area are integers: Scimap Pro 0.1.29's concatenate fails on
+    # CellID and Area are integers: SCIMAP Pro 0.1.29's concatenate fails on
     # those unless they arrive as float64 (working.prepare converts them).
     record = working.prepare(ctx.resolve("dataset", dataset["id"]), str(root / "results"))
     assert record["mode"] == "concatenate" and record["n_cells"] == 5000

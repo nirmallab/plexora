@@ -359,7 +359,7 @@ def test_qa_data_09_cancel_during_prepare_stops_it_and_leaves_no_partial_file(cl
         partial.write_bytes(b"half")
         working._partial.path = partial  # noqa: SLF001
         started.set()
-        while True:  # Scimap Pro's streamed write: no stage boundary for minutes
+        while True:  # SCIMAP Pro's streamed write: no stage boundary for minutes
             sum(range(500))
     monkeypatch.setattr(working, "prepare", long_prepare)
     _ok(client.post(f"{API}/{nb}/cells/{prep}/run", json={}))

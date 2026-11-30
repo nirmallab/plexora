@@ -258,7 +258,7 @@ def test_computational_03_chosen_markers_never_partition_the_stored_graph():
     assert layer["kwargs"]["useGraph"] is False
     # The chip says what SCIMAP Pro reports it read, not what the form asked.
     ran = {"reads": [tok("obsp", "connectivities", "G")]}
-    assert "On the PCA & neighbours graph" in tools.chips("cluster", plain, work, ran=ran)
+    assert "On the PCA & neighbors graph" in tools.chips("cluster", plain, work, ran=ran)
     assert "2 of 3 markers" in tools.chips("cluster", chosen, work, ran={"reads": [tok("layers", "log", "L")]})
 
 

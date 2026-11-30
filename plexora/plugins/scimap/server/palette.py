@@ -1,9 +1,9 @@
-"""One colour per category, by Scimap Pro's own rule.
+"""One colour per category, by SCIMAP Pro's own rule.
 
-The figures are Scimap Pro's (figures.py), so a cluster's colour is whatever
+The figures are SCIMAP Pro's (figures.py), so a cluster's colour is whatever
 `scimappro.pl._theme.categoryColors` gives it: `uns['<column>_colors']` when the
 file carries a palette of the right length, else Okabe-Ito, Vega 20 or Zeileis
-28 by count, over the categories in Scimap Pro's order. The overlay in the
+28 by count, over the categories in SCIMAP Pro's order. The overlay in the
 viewer and the page's swatches ask here, so the tissue, the table and the plot
 agree.
 """
@@ -16,7 +16,7 @@ import threading
 _lock = threading.Lock()
 _cache: dict = {}
 
-# Scimap Pro's palettes (pl/_theme.py), for when it cannot be imported.
+# SCIMAP Pro's palettes (pl/_theme.py), for when it cannot be imported.
 OKABE_ITO = ("#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00", "#F0E442", "#000000")
 _VEGA_20 = ("#1f77b4", "#ff7f0e", "#279e68", "#d62728", "#aa40fc", "#8c564b", "#e377c2", "#b5bd61",
             "#17becf", "#aec7e8", "#ffbb78", "#98df8a", "#ff9896", "#c5b0d5", "#c49c94", "#f7b6d2",
@@ -56,7 +56,7 @@ def inherit(path, column, mapping) -> None:
 def colors(path, column) -> dict[str, str]:
     """`{category: '#rrggbb'}` for one obs column of the working file: the
     colours carried over from the column it was named from when there are
-    any, else Scimap Pro's own rule."""
+    any, else SCIMAP Pro's own rule."""
     with _lock:
         carried = _inherited.get((str(path), str(column)))
     if carried:
@@ -79,7 +79,7 @@ def colors(path, column) -> dict[str, str]:
 
 
 def assign(series, stored=None) -> dict[str, str]:
-    """Scimap Pro's colours for the categories of `series` (a pandas Series)."""
+    """SCIMAP Pro's colours for the categories of `series` (a pandas Series)."""
     try:
         from scimappro.pl._theme import categoryColors, categoryOrder
 

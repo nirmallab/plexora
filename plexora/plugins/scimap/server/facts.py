@@ -32,7 +32,7 @@ record, `sm.ai.readerRecord`), else what Plexora knows of the table. A table
 Plexora read from an image's segmentation is in that image's pixels
 (`microns_per_unit` = the pixel size); a Xenium run is in micrometres
 (`readXenium` writes them as they are). The unit is then checked against the
-cells: the median distance from a cell to its nearest neighbour, over every
+cells: the median distance from a cell to its nearest neighbor, over every
 position, must be 3-30 µm (`plausibility`). Out of that band the page asks,
 with a picture; it never refuses.
 """
@@ -197,18 +197,18 @@ def _recorded_unit(working) -> tuple:
 
 # -- is the unit plausible? ---------------------------------------------------------------------------------------
 
-#: The median distance from a cell to its nearest neighbour, in micrometres, that a tissue's cells fall in.
+#: The median distance from a cell to its nearest neighbor, in micrometres, that a tissue's cells fall in.
 SPACING_BAND_UM = (3.0, 30.0)
-#: Cells probed per image for their nearest neighbour; the neighbours are searched among every position.
+#: Cells probed per image for their nearest neighbor; the neighbors are searched among every position.
 SPACING_PROBES = 20_000
 
 
 def spacing(xy, groups=None, *, probes=SPACING_PROBES, seed=0) -> dict | None:
-    """The median nearest-neighbour distance of the positions `xy` (n x 2), in their own units, within each
+    """The median nearest-neighbor distance of the positions `xy` (n x 2), in their own units, within each
     group (`groups`: an image per position; images drawn in one plane share coordinates, so a cell's
-    neighbour is looked for in its own image only).
+    neighbor is looked for in its own image only).
 
-    Every position is in the search tree, so the distance is a cell's true nearest neighbour whatever the
+    Every position is in the search tree, so the distance is a cell's true nearest neighbor whatever the
     number of probes: a distance read on a sample of the cells grows by about 1/sqrt(fraction), which is
     the size of the µm/px factor it must tell apart. Returns `{median, per_image, cells}` or None with
     fewer than 3 finite positions in every image."""
@@ -242,7 +242,7 @@ def spacing(xy, groups=None, *, probes=SPACING_PROBES, seed=0) -> dict | None:
 def plausibility(found_spacing, unit, microns_per_unit=None, *, pixel_size=None, mode=None) -> dict:
     """Whether the recorded unit puts the cells a cell's width apart.
 
-    `found_spacing` is the median nearest-neighbour distance in the coordinates' units (`spacing()["median"]`
+    `found_spacing` is the median nearest-neighbor distance in the coordinates' units (`spacing()["median"]`
     or a number). Returns `{state, unit, spacing, spacing_um, band, readings, why}`:
 
     - `state` `ok` (in the band), `check` (out of it, or no unit: ask once, with a picture), `unknown` (no

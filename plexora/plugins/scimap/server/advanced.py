@@ -1,11 +1,11 @@
-"""Advanced parameters: anything else a Scimap Pro function takes, by name.
+"""Advanced parameters: anything else a SCIMAP Pro function takes, by name.
 
 A step's form sets the arguments that matter most; the Advanced box takes the
 rest as `name = value` lines in Python, one per line, for each function the
 step calls (its analysis, and the `pl.*` functions that draw its figures).
 
-Checked against the function's own signature, from Scimap Pro's catalogue
-(`ai/registry.json`, read without importing Scimap Pro), so a typo is caught
+Checked against the function's own signature, from SCIMAP Pro's catalogue
+(`ai/registry.json`, read without importing SCIMAP Pro), so a typo is caught
 as it is typed and never reaches a run:
 
 * a name the function does not take is refused, with the closest name it
@@ -16,7 +16,7 @@ as it is typed and never reaches a run:
 * a name the notebook supplies itself (the data, the image column, output
   switches) is refused;
 * a value must be a Python literal (`30`, `"text"`, `True`, `None`,
-  `["CD3", "CD8"]`); ranges are left to Scimap Pro, which says what it
+  `["CD3", "CD8"]`); ranges are left to SCIMAP Pro, which says what it
   refuses when the step runs.
 
 The text is saved with the step's version and the parsed values are passed in
@@ -37,7 +37,7 @@ DOCS = "https://pro.scimap.xyz/api/{ns}/{fn}/"
 NOTEBOOK = frozenset(catalog.SUPPLIED) | {"adata", "data", "maxWorkers", "recompute",
                                            "fileName", "saveDir", "dpi"}
 
-#: The form's fields, by the Scimap Pro argument each one sets.
+#: The form's fields, by the SCIMAP Pro argument each one sets.
 FIELD_ARGS = {
     "cluster": {"method": "method", "leidenResolution": "resolution", "k": "k",
                 "subsetMarkers": "markers", "label": "label", "randomState": "seed",

@@ -1,8 +1,8 @@
-"""How Scimap Pro will read the working file: in memory or streamed from disk.
+"""How SCIMAP Pro will read the working file: in memory or streamed from disk.
 
 Prepare ends by asking `scimappro.io.init` this question, and every later
 step opens the file with the same setting, so what the page says is what
-happens. The answer is read from Scimap Pro's own decision
+happens. The answer is read from SCIMAP Pro's own decision
 (`_data.resolveStreaming`) and the file's footprint (`peekFootprint`, metadata
 only) -- the file is not loaded to answer it.
 
@@ -25,7 +25,7 @@ REASONS = {
                    "each step reads only the rows and columns it needs, a block at a time, and "
                    "writes its result straight into the file. Same results; steps that read every "
                    "cell take longer.",
-    "unlicensed": "Streaming from disk is part of a Scimap Pro license, so every step loads the "
+    "unlicensed": "Streaming from disk is part of a SCIMAP Pro license, so every step loads the "
                   "file into memory. A file larger than the memory budget is refused with the "
                   "reason, and Prepare offers a sample.",
     "explicit-memory": "You chose In memory: every step loads the whole file, whatever its size.",
@@ -49,7 +49,7 @@ def _size(n) -> str:
 
 
 def report(path, memory="auto") -> dict:
-    """The facts the Prepare card shows. Runs where Scimap Pro is installed;
+    """The facts the Prepare card shows. Runs where SCIMAP Pro is installed;
     never loads the file."""
     from pathlib import Path
 
@@ -102,7 +102,7 @@ def report(path, memory="auto") -> dict:
         "machine": machine,
         "workers": workers,
         "budget": f"{_size(budget)} (80% of free memory)" if not sm.settings.memoryLimit
-                  else f"{_size(budget)} (Scimap Pro's memory limit)",
+                  else f"{_size(budget)} (SCIMAP Pro's memory limit)",
         "dataset": data_line,
         "cost": f"about {_size(peak)}" if peak else None,
         "faster": faster,

@@ -61,7 +61,7 @@ window.ScimapApi = (function () {
         setBase,
         url,
         // The answer is kept: `ScimapApi.needs` says which features wait for a
-        // newer Scimap Pro, for views that have no status of their own.
+        // newer SCIMAP Pro, for views that have no status of their own.
         status: () => request("GET", "/api/status").then((a) => {
             if (a && a.status) window.ScimapApi.needs = a.status.needs || {};
             return a;

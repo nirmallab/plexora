@@ -631,7 +631,10 @@ window.ScimapViews = (function () {
                 fetchEntry(s, p, true).then((made) => render(s, p, reg, made)).catch((err) => {
                     go.disabled = false;
                     go.textContent = "Compute";
-                    s.ctx.toast(err.message);
+                    // C8: the failure stays beside the button, not in a toast.
+                    const said = window.ScimapError.node(err, { where: "step" });
+                    said.setAttribute("role", "alert");
+                    go.after(said);
                 });
             } }, "Compute");
             host.append(h("div.sm-vcompute", null,
@@ -644,7 +647,7 @@ window.ScimapViews = (function () {
         if (entry.error) {
             caption(reg, entry.title, "");
             host.textContent = "";
-            host.append(h("p.sm-figure-error", null, "Scimap Pro could not draw this view: " + entry.error));
+            host.append(h("p.sm-figure-error", null, "SCIMAP Pro could not draw this view: " + entry.error));
             done();
             return;
         }
@@ -658,7 +661,7 @@ window.ScimapViews = (function () {
             return;
         }
         if (entry.image) {
-            caption(reg, entry.title, "a picture drawn by Scimap Pro");
+            caption(reg, entry.title, "a picture drawn by SCIMAP Pro");
             host.textContent = "";
             host.append(h("img.sm-view-img", { src: entry.image, alt: entry.title }));
             done();

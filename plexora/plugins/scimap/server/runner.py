@@ -1,6 +1,6 @@
-"""One Scimap Pro run at a time, in order, on one thread.
+"""One SCIMAP Pro run at a time, in order, on one thread.
 
-Scimap Pro's kernels are numba `parallel=True` and numba's thread pool is not
+SCIMAP Pro's kernels are numba `parallel=True` and numba's thread pool is not
 re-entrant: two analyses in one process corrupt each other. So every run --
 a Run button, Run all, an agent's call -- is a job in this one FIFO queue, run
 by one long-lived worker thread. The page shows what a step is waiting behind.
@@ -10,11 +10,11 @@ The thread is also what makes runs fast after the first:
 * **Settings once, on this thread.** `scimappro.settings.override` is a
   contextvar, so it is applied inside the worker -- every core the licence
   allows (`maxWorkers`), progress bars and chatter off.
-* **Warm before it is needed.** Scimap Pro's first UMAP spends ~10 s
+* **Warm before it is needed.** SCIMAP Pro's first UMAP spends ~10 s
   compiling numba kernels. `warm()` -- called when a notebook page opens --
-  imports Scimap Pro and runs a tiny clustering and embedding on synthetic
+  imports SCIMAP Pro and runs a tiny clustering and embedding on synthetic
   cells, so that cost is paid while the user is still reading the page.
-* **Matplotlib never draws a window.** `Agg` is selected before Scimap Pro is
+* **Matplotlib never draws a window.** `Agg` is selected before SCIMAP Pro is
   imported; plots are drawn by the page from returned data.
 
 Cancelling a queued job removes it. Cancelling a running one is cooperative:
@@ -58,7 +58,7 @@ class Job:
         self.result = None
         self.cancel_requested = False
         self.done = threading.Event()
-        # What Scimap Pro reports while the job runs (`sample_progress`).
+        # What SCIMAP Pro reports while the job runs (`sample_progress`).
         self.progress = None
         self._samples = collections.deque(maxlen=30)
         self._eta = None
@@ -102,7 +102,7 @@ class interruptible:
     """Work inside may be stopped at any Python line by Cancel, not only at a
     stage boundary: for work whose output is a temporary file thrown away on
     the way out (Prepare writes `<name>.part.h5ad` and renames it only after
-    this block). A long write inside Scimap Pro then stops within a moment
+    this block). A long write inside SCIMAP Pro then stops within a moment
     of Cancel (QA-DATA-09). Never wrap a write into a file someone reads."""
 
     def __init__(self, job):
@@ -131,7 +131,7 @@ class interruptible:
 
 
 def _reader():
-    """Scimap Pro's thread-safe reader of its live tasks, or None (a release
+    """SCIMAP Pro's thread-safe reader of its live tasks, or None (a release
     that tracks progress only while drawing it)."""
     import sys
 
@@ -158,7 +158,7 @@ ETA_SAMPLES = 5
 
 def progress_of(job, tasks, now=None) -> dict:
     """`{stage, step, count, total, unit, fraction, elapsed, eta_seconds, stable}`
-    from Scimap Pro's live tasks: the innermost one with a count, the
+    from SCIMAP Pro's live tasks: the innermost one with a count, the
     outermost one for the step index. ETA only when the total is known, the
     rate has been steady over the last samples and enough is done; it never
     grows (a slower rate holds the last estimate, counting down)."""
@@ -172,7 +172,7 @@ def progress_of(job, tasks, now=None) -> dict:
         step = outer.get("step") if isinstance(outer.get("step"), dict) else None
         if step and step.get("total"):
             out["step"] = {"index": step.get("index"), "total": step.get("total"), "key": step.get("key") or outer.get("key")}
-        # Scimap Pro's entries hold their stages; the innermost counted one says most.
+        # SCIMAP Pro's entries hold their stages; the innermost counted one says most.
         flat = []
         for task in tasks:
             flat.append(task)
@@ -461,7 +461,7 @@ def _plain(exc):
 
 
 def _configure_thread():
-    """Once per worker: a non-interactive matplotlib, before Scimap Pro."""
+    """Once per worker: a non-interactive matplotlib, before SCIMAP Pro."""
     os.environ.setdefault("MPLBACKEND", "Agg")
     try:
         import matplotlib
@@ -473,7 +473,7 @@ def _configure_thread():
 
 class _settings:
     """`scimappro.settings.override(...)` for one job, or nothing before
-    Scimap Pro has been imported by anything (Prepare imports it itself)."""
+    SCIMAP Pro has been imported by anything (Prepare imports it itself)."""
 
     def __enter__(self):
         import sys
@@ -509,14 +509,14 @@ class _settings:
 
 
 def warm():
-    """Pay Scimap Pro's import and numba compilation once, early, in the
-    background. Idempotent; a no-op when Scimap Pro is not installed."""
+    """Pay SCIMAP Pro's import and numba compilation once, early, in the
+    background. Idempotent; a no-op when SCIMAP Pro is not installed."""
     from plexora.plugins.scimap.server import install
 
     if _warmed.is_set() or _warm_queued[0] or not install.probe()["compatible"]:
         return
     _warm_queued[0] = True
-    submit(Job("warm", _warm_work, label="Getting Scimap Pro ready"))
+    submit(Job("warm", _warm_work, label="Getting SCIMAP Pro ready"))
 
 
 def _warm_work(job):

@@ -30,8 +30,8 @@ window.ScimapInspector = (function () {
     const MIN_W = 304;
     const MAX_W = 520;
     const WIDTH = 340;
-    const STATE = { done: "Done", running: "Running", queued: "Queued", failed: "Failed", outdated: "Inputs changed",
-        cancelled: "Cancelled", idle: "Not run" };
+    // C1: the step-state words are scimapKit.js's one table.
+    const stateWord = (cell) => window.ScimapKit.stateWord(cell.state, cell);
 
     // Card names short enough for a card; the tooltip holds the full one.
     const SHORT = { grouped: "By sample column", where: "Where each is", binary: "More or less", similarity: "Similarity",
@@ -158,8 +158,8 @@ window.ScimapInspector = (function () {
                 icon(tool.icon || "grid", "sm"),
                 h("span.sm-insp-step-name", null, tool.name),
                 n ? h("span.sm-insp-step-n", { "data-tooltip": n + (n === 1 ? " plot" : " plots") }, String(n)) : null,
-                h("span.sm-insp-step-state.is-" + (cell.state || "idle"), { "data-tooltip": STATE[cell.state] || STATE.idle,
-                    "aria-label": STATE[cell.state] || STATE.idle }));
+                h("span.sm-insp-step-state.is-" + (cell.state || "idle"), { "data-tooltip": stateWord(cell),
+                    "aria-label": stateWord(cell) }));
             });
             const F = window.ScimapFormat;
             const fmt = (v) => F.count(v || 0);
@@ -400,7 +400,7 @@ window.ScimapInspector = (function () {
             };
             const formats = view.kind === "table" ? [] : ["png", "svg", "pdf"];
             const tiles = formats.map((fmt) => h("button.sm-insp-format", { type: "button",
-                "data-tooltip": fmt.toUpperCase() + ", drawn by Scimap Pro",
+                "data-tooltip": fmt.toUpperCase() + ", drawn by SCIMAP Pro",
                 onclick: () => this.ctx.figureFile(cell, entry(), fmt) }, icon("download", "xs"), h("span", null, fmt.toUpperCase())));
             tiles.push(h("button.sm-insp-format", { type: "button", "data-tooltip": "The plotted numbers",
                 onclick: async () => {
@@ -432,8 +432,8 @@ window.ScimapInspector = (function () {
             }
             this.footHost.append(h("span.sm-spacer"));
             if (view.kind !== "table" && view.kind !== "embedding") {
-                this.footHost.append(h("button.sm-insp-icon", { type: "button", "aria-label": "Copy the Scimap Pro call",
-                    "data-tooltip": "Copy the Scimap Pro call", "data-tooltip-align": "right",
+                this.footHost.append(h("button.sm-insp-icon", { type: "button", "aria-label": "Copy the SCIMAP Pro call",
+                    "data-tooltip": "Copy the SCIMAP Pro call", "data-tooltip-align": "right",
                     onclick: () => { const now = V().current() || cur; this.copyCall(cell, now.p); } }, icon("copy")));
             }
             if (view.kind !== "table") {

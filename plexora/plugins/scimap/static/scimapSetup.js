@@ -57,7 +57,7 @@ window.ScimapSetup = (function () {
         return text ? name.split(text).join("") : name;
     }
     const TABULAR = ["csv", "parquet"];
-    // Read as they are by Scimap Pro's io.init: an AnnData, or a SpatialData store's table.
+    // Read as they are by SCIMAP Pro's io.init: an AnnData, or a SpatialData store's table.
     const ANNDATA = ["anndata", "spatialdata", "xenium"];
 
     function remember(nbId, step) {
@@ -300,7 +300,7 @@ window.ScimapSetup = (function () {
             const zarr = rows.filter((r) => r.has_table && (r.type === "spatialdata" || /\.zarr\/?$/i.test(String(r.src || ""))));
             if (zarr.length && !lic.licensed) {
                 out.push({ step: "review", licence: true, text: (zarr.length === 1 ? zarr[0].project + " is" : zarr.length + " projects are") +
-                    " a .zarr store, which Scimap Pro reads with a license; Starter reads .h5ad, CSV and Parquet." });
+                    " a .zarr store, which SCIMAP Pro reads with a license; Starter reads .h5ad, CSV and Parquet." });
             }
             const runs = rows.filter((r) => r.type === "xenium");
             if (runs.length && d.cap && d.cells > d.cap) {
@@ -344,7 +344,7 @@ window.ScimapSetup = (function () {
         }
 
         /** The markers that go into the file. `channels` are those chosen that
-         *  mark no cell type, as Scimap Pro's own list names them (the server
+         *  mark no cell type, as SCIMAP Pro's own list names them (the server
          *  asks it: working.non_marker_channels), left out unless switched off. */
         markerCounts() {
             const params = (this.prepare && this.prepare.params) || {};
@@ -688,7 +688,7 @@ window.ScimapSetup = (function () {
                 h("div.sm-setup-heading", null,
                     h("h1", null, "Prepare data"),
                     h("p", null, w.exists ? "Change how the data is read, then prepare it again. Steps you ran stay until you rerun them."
-                        : "Turn " + (context.kind === "dataset" ? "your tables" : "your table") + " into the file Scimap Pro analyzes.")),
+                        : "Turn " + (context.kind === "dataset" ? "your tables" : "your table") + " into the file SCIMAP Pro analyzes.")),
                 h("button.sm-icon-btn.sm-setup-x", { type: "button", "aria-label": "Close setup", "data-tooltip": "Close  Esc",
                     onclick: () => this.close() }, icon("x")));
         }
@@ -930,7 +930,7 @@ window.ScimapSetup = (function () {
             const dataset = this.data.context.kind === "dataset" && this.data.rows.length > 1;
             const more = h("button.sm-icon-btn.sm-icon-btn-sm", { type: "button", "aria-label": "More for " + r.project, "aria-haspopup": "menu",
                 onclick: (e) => { e.stopPropagation(); this.ws.menu(e.currentTarget, [
-                    { label: "Open in the viewer", icon: "tv", onSelect: () => { window.location.href = this.ws.viewerHref(r.project); } },
+                    { label: "View in tissue", icon: "tv", onSelect: () => { window.location.href = this.ws.viewerHref(r.project); } },
                     r.has_table ? null : { label: "Import a table into " + r.project + "…", icon: "upload", onSelect: () => this.importInto(r.project) },
                     { sep: true },
                     { label: "Remove from this analysis", icon: "trash", disabled: !dataset, onSelect: () => this.removeMany([r.project]) },
@@ -1209,7 +1209,7 @@ window.ScimapSetup = (function () {
             const names = group.rows.map((r) => r.project);
             const what = group.rows.length > 1 ? group.rows.length + " tables" : first.file;
             if (group.anndata && first.type === "xenium") {
-                this.head(node, "Read from the Xenium run", "Scimap Pro's Xenium reader reads " + first.file + " itself; there is nothing to map.");
+                this.head(node, "Read from the Xenium run", "SCIMAP Pro's Xenium reader reads " + first.file + " itself; there is nothing to map.");
             } else if (group.anndata) {
                 this.head(node, "Check how " + first.file + " is read", (first.type === "spatialdata" ? "A SpatialData table" : "An AnnData file") +
                     " says which columns are features and which are metadata. Only what it cannot say is asked here.");
@@ -1381,7 +1381,7 @@ window.ScimapSetup = (function () {
             const runs = this.data.rows.filter((r) => r.type === "xenium");
             if (cap && this.data.cells > cap && runs.length) {
                 list.append(Kit.row({ icon: "info", className: "is-notice", title: n(this.data.cells) + " cells is over the Starter limit of " + n(cap),
-                    desc: "Scimap Pro reads a Xenium run whole, so a run this size needs a license or a trial.",
+                    desc: "SCIMAP Pro reads a Xenium run whole, so a run this size needs a license or a trial.",
                     control: h("button.sm-btn.sm-btn-sm", { type: "button", onclick: () => this.ws.licenceDialog() }, icon("key", "xs"), h("span", null, "Add license")) }));
             } else if (cap && this.data.cells > cap) {
                 const sw = window.ScimapUi.toggle({ on: this.state.sample, label: "Work on a sample of " + n(cap) + " cells",
@@ -1426,7 +1426,7 @@ window.ScimapSetup = (function () {
             if (this.editing) setTimeout(() => this.paintFoot(), 0);
         }
 
-        // Scimap Pro matches whole names, so which channels it names depends
+        // SCIMAP Pro matches whole names, so which channels it names depends
         // on the text removed from every name: ask again once that is saved.
         async refreshChannels() {
             this.plan = null;
@@ -1437,7 +1437,7 @@ window.ScimapSetup = (function () {
             if (this.main && this.state.step === "preprocess") this.paintStage();
         }
 
-        // Marker names, cleaned as Scimap Pro's reader reads them: one piece
+        // Marker names, cleaned as SCIMAP Pro's reader reads them: one piece
         // of text removed from every name.
         namesRow(common) {
             const cell = this.prepare;
@@ -1502,7 +1502,7 @@ window.ScimapSetup = (function () {
                 const off = window.ScimapUi.toggle({ on: false, label: "Leave out DNA, autofluorescence and background" });
                 off.node.disabled = true;
                 return Kit.row({ icon: "nucleus", title: "DNA, autofluorescence and background",
-                    desc: "Scimap Pro's list of nuclear, blank, autofluorescence and background channels found none here.",
+                    desc: "SCIMAP Pro's list of nuclear, blank, autofluorescence and background channels found none here.",
                     control: h("span.sm-setup-switch.is-off", null, off.node, h("span.sm-setup-switch-text", null, "None")) });
             }
             const sw = window.ScimapUi.toggle({ on: c.dropped, label: "Leave out DNA, autofluorescence and background",
@@ -1514,7 +1514,7 @@ window.ScimapSetup = (function () {
             paint();
             this.countNodes.push(paint);
             return Kit.row({ icon: "nucleus", title: "DNA, autofluorescence and background",
-                desc: "Scimap Pro's list of channels that mark no cell type: nuclear stains, blank and secondary channels, autofluorescence, background. Left out by default; they stay in your table.",
+                desc: "SCIMAP Pro's list of channels that mark no cell type: nuclear stains, blank and secondary channels, autofluorescence, background. Left out by default; they stay in your table.",
                 control: h("label.sm-setup-switch", null, sw.node, state),
                 below: h("div.sm-setup-below.is-row", null, chips, h("span.sm-setup-count", null, count)) });
         }
@@ -1528,7 +1528,7 @@ window.ScimapSetup = (function () {
                 : values.has("logged") ? "These values look logged already, so log1p is off."
                     : values.has("scaled") ? "These values include negative numbers, so they were transformed already; log1p is off."
                         : values.has("raw") ? "These look like raw intensities, so log1p is on."
-                            : "The values do not say; log1p is on, as Scimap Pro's reader does by default.";
+                            : "The values do not say; log1p is on, as SCIMAP Pro's reader does by default.";
             const sw = window.ScimapUi.toggle({ on: choice.on, label: "Log-transform the intensities",
                 onChange: (on) => {
                     ctx.setParams(cell.id, { log: on }, true);
@@ -1565,7 +1565,7 @@ window.ScimapSetup = (function () {
 
         stepReview(node) {
             const d = this.data;
-            this.head(node, "Review and prepare", "Check the summary, then make the working file Scimap Pro analyzes.");
+            this.head(node, "Review and prepare", "Check the summary, then make the working file SCIMAP Pro analyzes.");
             const cell = this.prepare;
             if (cell && cell.state === "failed") node.append(window.ScimapCells.failure(cell, this.ctx()));
             const rows = d.rows || [];
@@ -1745,7 +1745,7 @@ window.ScimapSetup = (function () {
             if (rows.length > 1) stages.push("Joining the projects");
             else stages.push("Writing the working file");
             if (((d.samples || {}).columns || []).length) stages.push("Adding the sample metadata");
-            stages.push("Asking Scimap Pro how to read it");
+            stages.push("Asking SCIMAP Pro how to read it");
             const said = String(job.stage || "");
             let at = stages.findIndex((s) => said && (said === s || said.indexOf(s) === 0 || s.indexOf(said) === 0));
             if (at < 0) at = cell.state === "queued" ? -1 : 0;

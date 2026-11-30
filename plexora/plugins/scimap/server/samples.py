@@ -98,9 +98,9 @@ def matched(table, images) -> dict:
 
 
 def write_into(path, table, image_column=KEY, previous=(), run_id=None) -> list:
-    """Write the columns into a working file with Scimap Pro's
+    """Write the columns into a working file with SCIMAP Pro's
     `tl.addMetadata` (one row per image, joined on `image_column`), replacing
-    the columns it already holds. On a Scimap Pro without it nothing is
+    the columns it already holds. On a SCIMAP Pro without it nothing is
     written (the table stays with the dataset; the page says why). A column
     taken out of the table stays in the file until the data is prepared again."""
     from plexora.plugins.scimap.server import install
@@ -109,12 +109,12 @@ def write_into(path, table, image_column=KEY, previous=(), run_id=None) -> list:
     if not table["columns"]:
         return []
     if not install.supports("metadata"):
-        # Kept with the dataset; written into the data once Scimap Pro can.
+        # Kept with the dataset; written into the data once SCIMAP Pro can.
         return []
     from plexora.plugins.scimap.server import adapter
 
     # Through the notebook's run path, which writes the columns back into the
-    # file however Scimap Pro opened it (in memory or streamed).
+    # file however SCIMAP Pro opened it (in memory or streamed).
     adapter.execute(str(path), "tl.addMetadata", call_kwargs(table, image_column),
                     label="plexora_samples", run_id=run_id,
                     writes=[f"obs:{c}" for c in table["columns"]] + ["uns:plexora_samples_params"])

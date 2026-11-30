@@ -1,6 +1,6 @@
 // Prepare data, as a step of the notebook: the way into the guided setup
 // before it has run (scimapSetup.js holds the setup itself), and afterwards
-// the working AnnData and Scimap Pro's own answer to how it reads it
+// the working AnnData and SCIMAP Pro's own answer to how it reads it
 // (io.init). The samples sheet, the results folder and the add-projects
 // popover are drawn here and used by the setup.
 window.ScimapPrepare = (function () {
@@ -191,7 +191,7 @@ window.ScimapPrepare = (function () {
                 : "") + "The working file, every step's results and their history go here."));
     }
 
-    // -- done: the working file and how Scimap Pro reads it ----------------------
+    // -- done: the working file and how SCIMAP Pro reads it ----------------------
 
     function done(cell, ctx) {
         const w = ctx.work;
@@ -338,8 +338,8 @@ window.ScimapPrepare = (function () {
 
     function readingCard(cell, ctx, r) {
         if (r.error) {
-            return h("div.sm-reading", null, h("div.sm-reading-head", null, h("span.sm-reading-title", null, "How Scimap Pro reads this data")),
-                h("p.sm-reading-text", null, "Scimap Pro could not be asked: " + r.error));
+            return h("div.sm-reading", null, h("div.sm-reading-head", null, h("span.sm-reading-title", null, "How SCIMAP Pro reads this data")),
+                h("p.sm-reading-text", null, "SCIMAP Pro could not be asked: " + r.error));
         }
         const memory = ctx.nb.memory || "auto";
         const select = h("select", { "aria-label": "Memory" },
@@ -363,7 +363,7 @@ window.ScimapPrepare = (function () {
         add("Software", r.software);
         return h("div.sm-reading", null,
             h("div.sm-reading-head", null,
-                h("span.sm-reading-title", null, "How Scimap Pro reads this data"),
+                h("span.sm-reading-title", null, "How SCIMAP Pro reads this data"),
                 h("span.sm-reading-mode", null, icon(r.mode === "stream" ? "layers" : "chip", "xs"), r.title),
                 h("span.sm-spacer"),
                 h("a.sm-adv-docs", { href: r.docs, target: "_blank", rel: "noopener" }, "io.init reference", icon("external", "xs"))),
@@ -371,8 +371,8 @@ window.ScimapPrepare = (function () {
             kv,
             h("div.sm-reading-foot", null, h("span", null, "Every step uses this decision."),
                 h("label.sm-prep-inline", null, "Memory", select),
-                h("span", null, r.licensed_streaming ? "Changing it asks Scimap Pro again; nothing reruns."
-                    : "Streaming from disk is part of a license; changing it asks Scimap Pro again.")));
+                h("span", null, r.licensed_streaming ? "Changing it asks SCIMAP Pro again; nothing reruns."
+                    : "Streaming from disk is part of a license; changing it asks SCIMAP Pro again.")));
     }
 
     function subtitle(ctx) {

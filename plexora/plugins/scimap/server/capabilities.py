@@ -6,22 +6,22 @@ Two owners:
   its result, show it in the viewer. Same functions as the page's buttons
   (server/notebooks.py), so an agent's step is an ordinary step the user sees,
   can rerun and can export.
-* `scimappro` -- every Scimap Pro function by itself (`scimappro.<ns>.<fn>`,
+* `scimappro` -- every SCIMAP Pro function by itself (`scimappro.<ns>.<fn>`,
   tool name `scimappro_<ns>_<snake_fn>`), on a project's own AnnData table,
   plus `scimappro.search/describe/run/drop_result`. Moved here from the
   retired `scimappro_plexora` package with the same names, so MCP profiles
-  and task routing that name them keep working. Built from Scimap Pro's
+  and task routing that name them keep working. Built from SCIMAP Pro's
   `registry.json` without importing it.
 
 Every run, of either owner, goes through the one runner queue: an agent and a
-person never run two Scimap Pro analyses at once.
+person never run two SCIMAP Pro analyses at once.
 """
 
 from __future__ import annotations
 
 from typing import Any, Literal
 
-from plexora.plugins.scimap.server import catalog
+from plexora.plugins.scimap.server import catalog, lexicon
 
 OWNER = "scimappro"
 NOTEBOOK_OWNER = "scimap"
@@ -211,7 +211,7 @@ def meta_specs():
         if data.get("label"):
             params["label"] = data["label"]
         if data["function"] not in catalog.offered():
-            raise _error("invalid_input", f"Scimap Pro offers no function {data['function']!r} here")
+            raise _error("invalid_input", f"SCIMAP Pro offers no function {data['function']!r} here")
         return _handler_for(data["function"])(call, {"project": data["project"], **params})
 
     def drop(call, inp):
@@ -230,7 +230,7 @@ def meta_specs():
     return [
         {**meta, "name": "scimappro.search", "tool_name": "scimappro_search_functions",
          "purpose": "Find the SCIMAP Pro function for a question about the cell table "
-                    "(neighbourhoods, phenotypes, cohort statistics).",
+                    "(neighborhoods, phenotypes, cohort statistics).",
          "permission": "read", "input_model": SearchInput, "handler": search},
         {**meta, "name": "scimappro.describe", "tool_name": "scimappro_describe_function",
          "purpose": "What one SCIMAP Pro function is for, what it needs, its parameters and the "
@@ -349,6 +349,7 @@ def notebook_specs():
         cause = (c.get("stale") or {}).get("reason") or derived.get("cause") or \
             ((c.get("run") or {}).get("error") or {}).get("message")
         out = {"cell_id": c["id"], "tool": c["tool"], "state": c["state"],
+               "state_word": lexicon.state_word(c["state"], c.get("stale")),
                "settings": c.get("chips"), "stale": lineage.stale(c),
                "cause": cause or None, "invalid": c.get("invalid") or None,
                "params": c.get("params") or {}, "pinned": c.get("pinned") or [],
@@ -419,7 +420,7 @@ def notebook_specs():
          "purpose": "Add an analysis step to a notebook (it does not run until scimap.cell.run).",
          "permission": "reversible_write", "persistent": True, "input_model": AddInput, "handler": add},
         {**common, "name": "scimap.cell.run", "tool_name": "scimap_run_step",
-         "purpose": "Run one notebook step with Scimap Pro and return its summary. Writes the result "
+         "purpose": "Run one notebook step with SCIMAP Pro and return its summary. Writes the result "
                     "into the notebook's working file.",
          "permission": "source_file_write", "source_file_write": True, "persistent": True,
          "reversible": False, "execution": "job", "egress": "aggregates", "input_model": RunInput,

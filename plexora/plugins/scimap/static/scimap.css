@@ -713,6 +713,11 @@ input[type="checkbox"].sm-check {
     padding: 2px 8px 12px;
 }
 
+/* A row with a reason and its link is taller than one line: rows never shrink. */
+.sm-tools > * {
+    flex-shrink: 0;
+}
+
 .sm-tools-group {
     color: var(--text-muted);
     font-size: 11px;
@@ -809,11 +814,103 @@ input[type="checkbox"].sm-check {
     width: 14px;
 }
 
+/* UX-19: ink, underlined on hover; never a blue link. */
 .sm-tool-link {
-    color: var(--accent-channel-strong);
+    background: none;
+    border: 0;
+    color: var(--sm-primary);
+    cursor: pointer;
+    font: inherit;
     font-size: 11px;
     font-weight: 600;
+    padding: 0;
     white-space: nowrap;
+}
+
+.sm-tool:hover .sm-tool-link,
+button.sm-tool-link:hover {
+    text-decoration: underline;
+}
+
+/* C2: one line for a reason most of a group shares (UX-11). */
+.sm-tools-need {
+    align-items: baseline;
+    color: var(--text-secondary);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 11px;
+    gap: 4px 8px;
+    padding: 0 8px 6px;
+}
+
+/* C2: the tools this data is not for, folded at the foot. */
+.sm-tools-fold {
+    align-items: center;
+    background: none;
+    border: 0;
+    border-top: 1px solid var(--border-subtle);
+    color: var(--text-muted);
+    cursor: pointer;
+    display: flex;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    gap: 6px;
+    margin-top: 10px;
+    padding: 10px 8px 4px;
+    width: 100%;
+}
+
+.sm-tools-fold:hover {
+    color: var(--sm-ink);
+}
+
+.sm-tools-fold .sm-ic {
+    transition: transform var(--sm-fast) var(--sm-ease);
+}
+
+.sm-tools-fold[aria-expanded="true"] .sm-ic {
+    transform: rotate(90deg);
+}
+
+.sm-tools-fold-body[hidden] {
+    display: none;
+}
+
+.sm-tool.is-not-for {
+    cursor: default;
+    opacity: 0.75;
+}
+
+/* C8: a refusal that stays where it happened. */
+.sm-err.sm-notice {
+    margin: 4px 4px 8px;
+}
+
+.sm-tools .sm-err.sm-notice {
+    font-size: 12px;
+    gap: 8px;
+    grid-template-columns: 20px minmax(0, 1fr);
+    padding: 8px 10px;
+}
+
+.sm-cell > .sm-err.sm-notice {
+    margin: 0 16px 12px;
+}
+
+/* C9: folded settings that differ from their default, on the card face. */
+.sm-face-set {
+    align-items: baseline;
+    color: var(--text-secondary);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 12px;
+    gap: 4px 10px;
+    margin: 0 0 4px;
+}
+
+.sm-auto-note {
+    color: var(--text-muted);
 }
 
 .sm-tag {
@@ -2678,7 +2775,7 @@ input[type="checkbox"].sm-check {
     }
 }
 
-/* -- Scimap Pro's figures ---------------------------------------------------- */
+/* -- SCIMAP Pro's figures ---------------------------------------------------- */
 
 .sm-result-body {
     display: flex;
@@ -2871,7 +2968,7 @@ input[type="checkbox"].sm-check {
 .sm-meta-match.is-warn { color: var(--sm-warn-ink); }
 .sm-meta-empty { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #6b7689; padding-top: 6px; }
 
-/* Prepare: done, and how Scimap Pro reads the data */
+/* Prepare: done, and how SCIMAP Pro reads the data */
 .sm-prep-done { padding: 14px 16px 16px 44px; display: flex; flex-direction: column; gap: 14px; }
 .sm-kv { display: grid; grid-template-columns: 120px minmax(0, 1fr); row-gap: 6px; column-gap: 16px; font-size: 12px; color: #344054; }
 .sm-kv.is-wide { grid-template-columns: 150px minmax(0, 1fr); row-gap: 8px; column-gap: 20px; font-size: 13px; color: var(--sm-ink); }

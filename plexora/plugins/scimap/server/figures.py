@@ -1,12 +1,12 @@
-"""A step's figures, drawn by Scimap Pro itself.
+"""A step's figures, drawn by SCIMAP Pro itself.
 
 Every plot on the page is one of `scimappro.pl`'s: the same function, the same
 ordering, colours and statistics a script gets. For the page it is asked for
 `interactive=True` (a plotly figure, sent as JSON and drawn by plotly.js); for a
 download the same call without it goes through matplotlib, so a PNG, PDF or SVG
-for a paper is the publication figure Scimap Pro makes, not a screenshot.
+for a paper is the publication figure SCIMAP Pro makes, not a screenshot.
 
-Figures are built on the runner thread, never beside a run: Scimap Pro's numba
+Figures are built on the runner thread, never beside a run: SCIMAP Pro's numba
 pool is not re-entrant (runner.py). They are cached per run and display.
 """
 
@@ -44,11 +44,11 @@ def _advanced(eff, spec):
 
 
 def plan(tool_id, eff, work, display=None, cell=None) -> list[dict]:
-    """The figures a step draws through Scimap Pro: `[{name, title, fn, kwargs,
+    """The figures a step draws through SCIMAP Pro: `[{name, title, fn, kwargs,
     view, opts}]`, one per panel the step shows (its kept views, else the
     tool's defaults). `name` is the panel's id. A view the page draws itself
     (a table) has no figure; the UMAP's embedding is drawn by the page but
-    downloads as Scimap Pro's `pl.umap`.
+    downloads as SCIMAP Pro's `pl.umap`.
     """
     c = views.context(tool_id, eff, work, display)
     full = bool(work.get("columns"))
@@ -84,7 +84,7 @@ def _call(spec, data, **switches):
 
 
 #: The layer a gated dot plot reads, made in memory: the gated values (gate at
-#: 0.5, `pp.rescale`) moved so the gate is just below zero. Scimap Pro's dot
+#: 0.5, `pp.rescale`) moved so the gate is just below zero. SCIMAP Pro's dot
 #: plot counts values above zero, so its size is the share of cells at or above
 #: the gate (owner D3). Nothing is written back.
 GATE_LAYER = "plexora_view_above_gate"
@@ -100,7 +100,7 @@ def _gated(sm, data, layer):
         values = adata.layers[layer]
         values = values.toarray() if hasattr(values, "toarray") else np.asarray(values)
         # rescale maps x >= gate onto [0.5, 1]: 0.5 itself is at the gate. A
-        # cell below the gate is 0 (Scimap Pro detects a value by != 0), one at
+        # cell below the gate is 0 (SCIMAP Pro detects a value by != 0), one at
         # or above it is how far above the gate it is.
         above = values.astype("float32") - np.nextafter(np.float32(0.5), np.float32(0))
         adata.layers[GATE_LAYER] = np.maximum(above, np.float32(0))
@@ -125,7 +125,7 @@ _TOP = {}
 
 def top_markers(spec, data) -> list:
     """The top `n` features of each group, for a heatmap or dot plot of more
-    features than it can show (owner D4): Scimap Pro's group means of every
+    features than it can show (owner D4): SCIMAP Pro's group means of every
     feature (`pl.dotplot(returnData=True)`), each feature standardised across
     the groups, then each group's highest `n` in group order, each feature
     once. The page and the download pick the same list."""
@@ -193,7 +193,7 @@ def prepare(spec, data) -> dict:
                                                    "top": {**r["top"], "shown": len(picked)}}}
 
 
-#: The layer a logged view reads, made in memory by Scimap Pro's `pp.log1p`.
+#: The layer a logged view reads, made in memory by SCIMAP Pro's `pp.log1p`.
 LOG_LAYER = "plexora_view_log"
 _LOGGED = {}
 _LOGGED_LOCK = __import__("threading").Lock()
@@ -202,7 +202,7 @@ _LOGGED_LOCK = __import__("threading").Lock()
 def _logged(sm, data, layer):
     """The working file in memory with `pp.log1p` of `layer` added as
     LOG_LAYER: what a plot with no `log` of its own draws when the page asks
-    for logged values. Scimap Pro computes it; nothing is written back. The
+    for logged values. SCIMAP Pro computes it; nothing is written back. The
     last one is kept, keyed by the file's stamp, so switching views is quick."""
     import os
 
@@ -222,7 +222,7 @@ def _logged(sm, data, layer):
 
 
 def _log1p(sm, adata, layer):
-    """log1p of `layer` into LOG_LAYER, by whichever Scimap Pro call this
+    """log1p of `layer` into LOG_LAYER, by whichever SCIMAP Pro call this
     release has: `pp.transform(method="log1p")` (0.1.29 on) or `pp.log1p`."""
     kw = dict(layer=_source_layer(layer), targetLayer=LOG_LAYER, verbose=False, progress=False)
     if hasattr(sm.pp, "transform"):
@@ -364,14 +364,14 @@ def call_text(spec) -> str:
 
 
 def _picture(spec, data) -> str:
-    """A view Scimap Pro draws only with matplotlib, as a PNG data URL."""
+    """A view SCIMAP Pro draws only with matplotlib, as a PNG data URL."""
     import base64
 
     with tempfile.TemporaryDirectory(prefix="scimap-pic-") as folder:
         _call(spec, data, outputDir=folder, fileName="view.png", dpi=120)
         files = sorted(Path(folder).rglob("*.png"))
         if not files:
-            raise RuntimeError("Scimap Pro wrote no picture.")
+            raise RuntimeError("SCIMAP Pro wrote no picture.")
         return "data:image/png;base64," + base64.b64encode(files[0].read_bytes()).decode()
 
 
@@ -468,7 +468,7 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
         _call(spec, source, outputDir=folder, fileName=f"{stem}.{fmt}", dpi=300)
         files = sorted(Path(folder).rglob(f"*.{fmt}"))
         if not files:
-            raise RuntimeError("Scimap Pro wrote no figure.")
+            raise RuntimeError("SCIMAP Pro wrote no figure.")
         return files[0].read_bytes(), files[0].name
 
 
@@ -490,7 +490,7 @@ def _layout_module():
         from scimappro.pl import _layout
 
         return _layout
-    except Exception:  # noqa: BLE001 -- a release without it: Scimap Pro's own sizes
+    except Exception:  # noqa: BLE001 -- a release without it: SCIMAP Pro's own sizes
         return None
 
 
@@ -541,7 +541,7 @@ def _map_figsize(work, image=None):
         return None
     try:
         _xy, (x0, x1, y0, y1) = embedding.positions(work, image)
-    except Exception:  # noqa: BLE001 -- no positions to read: Scimap Pro's own size
+    except Exception:  # noqa: BLE001 -- no positions to read: SCIMAP Pro's own size
         return None
     wide = max(1e-9, x1 - x0)
     lo, hi = MAP_HEIGHT_IN
@@ -636,7 +636,7 @@ def _strings(values):
 
 
 def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
-    """Scimap Pro's figure in the page's type and colours, sized by the page.
+    """SCIMAP Pro's figure in the page's type and colours, sized by the page.
 
     The figure's own title moves out (the page prints it above the plot), its
     in-figure controls go (the page has its own), and category axes are
@@ -697,7 +697,7 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
         layout["dragmode"] = layout.get("dragmode") or "pan"
         for name in [k for k in layout if k.startswith(("xaxis", "yaxis"))]:
             layout[name].update({"showgrid": False, "zeroline": False})
-        # Scimap Pro's own size control is gone, so the points are sized for
+        # SCIMAP Pro's own size control is gone, so the points are sized for
         # how many there are: small enough that a dense embedding shows its
         # structure, not a blot.
         # A dot plot's sizes are its data (the share expressing) and stay;
@@ -882,7 +882,7 @@ def _heatmap_words(data, layout, spec):
 
 
 def _small_multiples(data, layout, spec):
-    """Scimap Pro's ranking, one menu state per group, laid out as one small
+    """SCIMAP Pro's ranking, one menu state per group, laid out as one small
     panel per group in a grid (OWNER-04): every group's top markers at once,
     in natural group order, each panel titled with its group."""
     import math

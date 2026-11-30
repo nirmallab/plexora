@@ -1,10 +1,10 @@
-// Scimap Pro's figures on the page.
+// SCIMAP Pro's figures on the page.
 //
 // The server asks `scimappro.pl` for a plotly figure (server/figures.py) and
 // sends it as JSON; this draws it with plotly.js, loaded once, the first time a
 // figure is needed, from the plotly package the server has installed
 // (/plugins/scimap/vendor/plotly.min.js). Nothing here decides what a plot
-// shows: ordering, colours and statistics are Scimap Pro's.
+// shows: ordering, colours and statistics are SCIMAP Pro's.
 //
 // A drawn figure is kept and moved, not redrawn, when its step re-renders
 // (collapse, a poll, an edit elsewhere): the same plot comes back at the same

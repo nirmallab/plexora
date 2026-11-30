@@ -1,6 +1,6 @@
 """The steps of a first analysis: the regrouped sidebar, Name groups in place
 of the four annotate/merge tools, and the calls Cell types from gates, Check
-quality and Compare groups make. No Scimap Pro is needed here."""
+quality and Compare groups make. No SCIMAP Pro is needed here."""
 
 from __future__ import annotations
 

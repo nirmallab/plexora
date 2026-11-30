@@ -1,4 +1,4 @@
-"""The guide engine on the server, with no Scimap Pro and no notebook on disk: the schema and its validator,
+"""The guide engine on the server, with no SCIMAP Pro and no notebook on disk: the schema and its validator,
 resolving a guide for a kind of data, the predicates over hand-built notebooks, and progress merging.
 
 The guides here are written into a temporary directory (`guide.GUIDES_DIR`), so these tests do not depend on

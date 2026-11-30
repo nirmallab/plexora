@@ -1,7 +1,7 @@
 """Data objects: the prepared data and each subset a Subset step makes, which
 steps can be switched onto, Save data keeps, and a reopened notebook finds.
 
-No Scimap Pro run here: the plan, the bookkeeping and the export."""
+No SCIMAP Pro run here: the plan, the bookkeeping and the export."""
 
 from __future__ import annotations
 

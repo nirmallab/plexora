@@ -39,18 +39,18 @@ STATUS = {
 TITLES = {
     "invalid_input": "That setting cannot be used",
     "precondition_missing": "Something this step needs is missing",
-    "not_available": "Needs a newer Scimap Pro",
+    "not_available": "Needs a newer SCIMAP Pro",
     "unknown_image": "The image names do not match the data",
     "image_unresolved": "Choose which image this is",
     "non_finite_values": "The values hold missing or infinite numbers",
     "validation_blocked": "Prepare found a problem this step cannot work around",
     "not_enough_memory": "Not enough memory",
-    "license_required": "Needs a Scimap Pro licence",
+    "license_required": "Needs a SCIMAP Pro licence",
     "conflict": "Someone else changed it first",
     "busy": "The data is busy",
     "file_unavailable": "The file cannot be opened",
     "workflow_locked": "Not open yet in the guided analysis",
-    "not_installed": "Scimap Pro is not installed",
+    "not_installed": "SCIMAP Pro is not installed",
     "internal_error": "Something went wrong",
     "interrupted": "The run was interrupted",
 }
@@ -147,7 +147,7 @@ def translate(exc: BaseException, *, log=True) -> RunError:
                                    action={"label": "Match the images", "kind": "data_settings",
                                            "target": "images"}))
     if isinstance(exc, AttributeError) and "scimappro" in text:
-        return with_title(RunError("not_available", f"The installed Scimap Pro cannot do this yet "
+        return with_title(RunError("not_available", f"The installed SCIMAP Pro cannot do this yet "
                                                     f"({text}). A newer release adds it.", {}))
     if isinstance(exc, (KeyError, ValueError, TypeError, IndexError)):
         return with_title(RunError("invalid_input", text, {}))

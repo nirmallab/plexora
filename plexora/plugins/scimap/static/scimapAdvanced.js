@@ -1,4 +1,4 @@
-// The Advanced box in a step's Settings: any other parameter a Scimap Pro
+// The Advanced box in a step's Settings: any other parameter a SCIMAP Pro
 // function takes, as `name = value` lines, one box per function the step calls
 // (its analysis, and the pl.* functions that draw its figures).
 //
@@ -70,7 +70,7 @@ window.ScimapAdvanced = (function () {
                 "aria-expanded": String(st.open), onclick: () => { st.open = !st.open; window.ScimapDom.morph(root, paint); } },
             icon(st.open ? "chevD" : "chevR", "xs"), "Advanced");
             root.append(h("div.sm-adv-head", null, pill,
-                h("span.sm-adv-note", null, "Any other parameter Scimap Pro takes, by name." +
+                h("span.sm-adv-note", null, "Any other parameter SCIMAP Pro takes, by name." +
                     (count ? " " + (words[count] || count) + " set." : ""))));
             if (!st.open) return;
             if (!functions.length) {
@@ -137,7 +137,7 @@ window.ScimapAdvanced = (function () {
             messages.append(h("span.sm-adv-help", null, "One ", h("code", null, "name = value"), " per line, in Python: ",
                 h("code", null, "30"), ", ", h("code", null, "\"text\""), ", ", h("code", null, "True"), ", ",
                 h("code", null, "None"), ", ", h("code", null, "[\"CD3\", \"CD8\"]"),
-                ". Checked against " + st.key + " as you type; values outside a parameter's range are reported by Scimap Pro when it runs. Saved with the version, and written into exported scripts."));
+                ". Checked against " + st.key + " as you type; values outside a parameter's range are reported by SCIMAP Pro when it runs. Saved with the version, and written into exported scripts."));
             root.append(messages);
         };
 

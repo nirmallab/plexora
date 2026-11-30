@@ -208,5 +208,32 @@ window.ScimapKit = (function () {
         return { node, input: field };
     }
 
-    return { card, row, tile, badge, tip, pill, checkbox, select, fold, path, shortDir, input };
+    // C1 (UX-03): one word per step state for the step, the plot sidebar, the
+    // guided list and history, with the one action that moves it on. The same
+    // table as server/lexicon.py STATES (a test keeps them equal).
+    const STATES = {
+        done: { word: "Done", action: null },
+        running: { word: "Running", action: "Stop" },
+        queued: { word: "Queued", action: "Stop" },
+        failed: { word: "Failed", action: "Retry" },
+        outdated: { word: "Out of date", action: "Run again" },
+        needs_fixing: { word: "Needs fixing", action: "Fix the input" },
+        cancelled: { word: "Cancelled", action: "Run" },
+        idle: { word: "Not run", action: "Run" },
+    };
+    // C1 (UX-14): every jump from a result to the tissue says this.
+    const VIEW_IN_TISSUE = "View in tissue";
+
+    /** The state key a step shows: an out-of-date step whose input is gone needs fixing. */
+    function stateOf(state, cell) {
+        if (state === "outdated" && cell && cell.stale && cell.stale.derived === "needs_fixing") return "needs_fixing";
+        return STATES[state] ? state : "idle";
+    }
+
+    function stateWord(state, cell) {
+        return STATES[stateOf(state, cell)].word;
+    }
+
+    return { card, row, tile, badge, tip, pill, checkbox, select, fold, path, shortDir, input,
+        STATES, VIEW_IN_TISSUE, stateOf, stateWord };
 })();

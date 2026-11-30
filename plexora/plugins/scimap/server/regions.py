@@ -1,6 +1,6 @@
 """What the notebook needs to know about the regions drawn in Plexora.
 
-The regions themselves reach the working file through Scimap Pro: the Regions
+The regions themselves reach the working file through SCIMAP Pro: the Regions
 from the viewer step calls `hl.syncFromViewer(what="regions")`, which reads them
 out of this Plexora and labels each cell with the region it is in. Nothing here
 labels a cell. This module answers, from the ROI plugin's store, the questions
@@ -289,7 +289,7 @@ def existing(document, work) -> list:
 
     A column an earlier Regions step made (`step`), the viewer's "Map to
     cells" pair (`<prefix>_category`, `<prefix>_name`), QC regions synced by
-    Scimap Pro (`plexora_qc_region`), and categorical columns named for
+    SCIMAP Pro (`plexora_qc_region`), and categorical columns named for
     regions (`roi`, `region*`, `annotation*`)."""
     columns = {c["name"]: c for c in (work or {}).get("columns") or [] if c.get("kind") == "category"}
     found = {}

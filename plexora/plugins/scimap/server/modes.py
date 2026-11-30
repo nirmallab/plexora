@@ -14,7 +14,7 @@ Plexora's part is only the wiring -- which tool carries out which catalogue
 analysis (`ANALYSIS`) and makes which call (`FUNCTIONS`), how a field maps to
 an argument (`FIELD_ARGS`) -- and the wording (`TEXT`, `lexicon`). On a SCIMAP
 Pro without these functions (0.1.28) nothing is hidden, nothing is reordered,
-and the counts tools say they need a newer Scimap Pro.
+and the counts tools say they need a newer SCIMAP Pro.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ FUNCTIONS = {"pp.normalizeTotal": "normalize", "pp.transform": "normalize", "pp.
              "sp.spatialCooccurrence": "interaction", "sp.spatialDistance": "distance",
              "tl.compareGroups": "compare", "sp.filterSpatialOutliers": "quality"}
 #: A tool's field -> (the recipe call it sets, that call's argument), for the defaults a form opens with.
-#: `"@name"` reads the recipe's parameters instead (`maxDistance`: a neighbourhood's reach in the coordinates'
+#: `"@name"` reads the recipe's parameters instead (`maxDistance`: a neighborhood's reach in the coordinates'
 #: own units, from the cells' spacing).
 FIELD_ARGS = {
     "normalize": {"target": ("pp.normalizeTotal", "targetSum")},
@@ -143,7 +143,7 @@ def advice(document, work) -> dict:
     with _lock:
         if key in _cache:
             return _cache[key]
-    # Scimap Pro opens the file to read it. While a step writes it, HDF5
+    # SCIMAP Pro opens the file to read it. While a step writes it, HDF5
     # refuses that step's write if anyone else holds a handle: never read
     # it then; answer from the last reading of this file instead.
     from plexora.plugins.scimap.server import working

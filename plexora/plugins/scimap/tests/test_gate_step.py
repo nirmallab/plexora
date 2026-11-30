@@ -1,10 +1,10 @@
-"""Gate cells: the save is Scimap Pro's calls, and only unsaved changes live
+"""Gate cells: the save is SCIMAP Pro's calls, and only unsaved changes live
 in the step.
 
 Unit tests over the plan (what Save calls, with what), the drafts a save
 clears, and the values the step refuses to save from. The calls themselves
 run against the viewer in test_scimap_flow's notebooks when the installed
-Scimap Pro has hl.syncToViewer.
+SCIMAP Pro has hl.syncToViewer.
 """
 
 from __future__ import annotations

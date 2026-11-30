@@ -33,6 +33,34 @@ WORDS = {
 DEFAULT = "imaging"
 _SLOT = re.compile(r"\{(\w+)\}")
 
+#: C1 (UX-03): one word per step state, the same on the step, the plot
+#: sidebar, the guided list and the agent API, with the one action that moves
+#: it on. `scimapKit.js` holds the same table (a test keeps them equal).
+#: History rows name a past run's status with the same words.
+STATES = {
+    "done": {"word": "Done", "action": None},
+    "running": {"word": "Running", "action": "Stop"},
+    "queued": {"word": "Queued", "action": "Stop"},
+    "failed": {"word": "Failed", "action": "Retry"},
+    "outdated": {"word": "Out of date", "action": "Run again"},
+    "needs_fixing": {"word": "Needs fixing", "action": "Fix the input"},
+    "cancelled": {"word": "Cancelled", "action": "Run"},
+    "idle": {"word": "Not run", "action": "Run"},
+}
+
+#: C1 (UX-14): the one name for a jump from a result to the tissue, and the
+#: one for the header button.
+VIEW_IN_TISSUE = "View in tissue"
+IMAGE_VIEWER = "Image viewer"
+
+
+def state_word(state, stale=None) -> str:
+    """The word for a step's state; an out-of-date step whose input is gone
+    `needs_fixing` (`stale.derived`)."""
+    if state == "outdated" and (stale or {}).get("derived") == "needs_fixing":
+        state = "needs_fixing"
+    return (STATES.get(state) or STATES["idle"])["word"]
+
 
 def words(mode=None) -> dict:
     """Every word for `mode`, lower-case and capitalised (`feature`, `Feature`)."""
@@ -59,4 +87,4 @@ def fill_all(value, mode=None):
     return fill(value, mode)
 
 
-__all__ = ["DEFAULT", "WORDS", "fill", "fill_all", "words"]
+__all__ = ["DEFAULT", "IMAGE_VIEWER", "STATES", "VIEW_IN_TISSUE", "WORDS", "fill", "fill_all", "state_word", "words"]

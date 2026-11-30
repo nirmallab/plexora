@@ -9,7 +9,7 @@ its result in the working file, the result itself:
     elements.h5       every element it wrote, copied as stored: obs columns,
                       obsm, obsp graphs, layers, uns tables and records
     manifest.json     which elements those are, the cells they belong to, and
-                      Scimap Pro's ledger entry for the label -- or, when the
+                      SCIMAP Pro's ledger entry for the label -- or, when the
                       file no longer held what the run wrote, `restorable:
                       false` and why (nothing is copied then)
 
@@ -17,7 +17,7 @@ Versions kept before (`results.parquet` + `uns.h5`) are still put back.
 
 Nothing is copied twice: the working file holds the current version's result,
 and only a replaced one is written out. "Make current" writes a saved version
-back into the working file -- the ledger entry too, so Scimap Pro's own cache
+back into the working file -- the ledger entry too, so SCIMAP Pro's own cache
 sees exactly the result it recorded and reports a rerun of it as identical.
 """
 
@@ -151,7 +151,7 @@ def sections_of(dest) -> list:
 def specs_of(run: dict) -> list:
     """The elements a run's result is: what its ledger named, what the
     bridge saw it write (layers and graphs included, ARCHITECTURE-05), plus
-    the `_params`/`_samples` records Scimap Pro keeps beside a label."""
+    the `_params`/`_samples` records SCIMAP Pro keeps beside a label."""
     label = (run.get("effective") or {}).get("label")
     specs = [s for s in run.get("outputs") or [] if isinstance(s, str) and not s.startswith("~")]
     lin = run.get("lineage") or {}

@@ -1,14 +1,14 @@
-"""Run one Scimap Pro function on a working AnnData file.
+"""Run one SCIMAP Pro function on a working AnnData file.
 
 Ported from the retired `scimappro_plexora._handlers.execute`, which ran a
 function on a project's own table; here the table is the notebook's working
 file in the results folder, and the caller (server/runner.py) has already
-taken the one-run-at-a-time slot and applied Scimap Pro's settings on this
+taken the one-run-at-a-time slot and applied SCIMAP Pro's settings on this
 thread.
 
 What a run does, in order:
 
-1. `scimappro.io.init` opens the file. Scimap Pro's own licence decides how:
+1. `scimappro.io.init` opens the file. SCIMAP Pro's own licence decides how:
    with out-of-core work (`streaming`, every paid plan) nothing is loaded and
    the result goes straight into the file one column at a time; on Starter it
    opens in memory under Starter's gates (100,000 cells, one worker), and what
@@ -66,13 +66,13 @@ def scimappro():
         with contextlib.redirect_stdout(sys.stderr):
             import scimappro as sm
     except ImportError as exc:
-        raise RunError("not_installed", "Scimap Pro is not installed here.") from exc
+        raise RunError("not_installed", "SCIMAP Pro is not installed here.") from exc
     _offer_this_plexora()
     return sm
 
 
 def _offer_this_plexora():
-    """Plexora as Scimap Pro's in-process viewer (`peer="inprocess"`): a step's
+    """Plexora as SCIMAP Pro's in-process viewer (`peer="inprocess"`): a step's
     hl.syncFromViewer / hl.syncToViewer reaches this server's own gate store,
     with its receipts, and open tabs hear the writes. Registered once."""
     try:
@@ -113,7 +113,7 @@ def function_for(sm, key):
     fn = getattr(getattr(sm, namespace, None), name, None)
     if fn is None:
         raise RunError("not_available",
-                       f"This Scimap Pro ({_version()}) has no {key}. A newer release adds it.")
+                       f"This SCIMAP Pro ({_version()}) has no {key}. A newer release adds it.")
     return fn
 
 
@@ -134,7 +134,7 @@ def _older_than(minimum) -> bool:
 
 
 def licence_refusal(exc):
-    """Scimap Pro's `LicenseError` as a refusal with its own sentence. Over the
+    """SCIMAP Pro's `LicenseError` as a refusal with its own sentence. Over the
     Starter cell cap the library says `limit_exceeded`, kept in `reason`."""
     detail = {"provider": "scimappro"}
     if getattr(exc, "entitlement", None):
@@ -173,7 +173,7 @@ def streams():
 
 
 def stream_mode():
-    """`streamData` for a read Plexora makes itself: Scimap Pro's own choice
+    """`streamData` for a read Plexora makes itself: SCIMAP Pro's own choice
     where the licence allows reading from disk, in memory where it does not
     (Starter refuses `streamData="auto"` on a path)."""
     try:
@@ -186,7 +186,7 @@ class _InMemory:
     """An in-memory run's bookkeeping: what the table held before, what the run
     wrote, and writing that -- and only that -- back into the file.
 
-    The sections are Scimap Pro's own diff, the one its MCP server makes
+    The sections are SCIMAP Pro's own diff, the one its MCP server makes
     (`_execution._snapshot`/`_diff`/`writtenSections`), plus the registry's
     declared outputs when the run's ledger moved -- an in-memory diff sees new
     keys but not a key rewritten in place. What `flushSections` cannot write
@@ -248,8 +248,8 @@ class _InMemory:
         # What the step says it rewrites in place (a layer `pp.rescale`
         # rescales where it stands): a diff of keys cannot see it.
         sections = sorted(set(sections) | {s for s in writes if _holds(self.adata, s)})
-        # A neighbor graph in obsp: a Scimap Pro that flushes obsp writes it
-        # back (PCA & neighbours builds the graph Clustering reads). An older
+        # A neighbor graph in obsp: a SCIMAP Pro that flushes obsp writes it
+        # back (PCA & neighbors builds the graph Clustering reads). An older
         # one cannot write it element by element, so it is left out rather
         # than refusing the whole run -- the next step builds it again.
         if "obsp" not in FLUSHABLE:
@@ -294,7 +294,7 @@ def _whole_file_refusal(key, path, why, sections):
 
     state = gateState(LICENSING.current(network=False))
     message = featureMessage(
-        f"Running {key}, which {why}, needs Scimap Pro's out-of-core work to write "
+        f"Running {key}, which {why}, needs SCIMAP Pro's out-of-core work to write "
         f"the result into {Path(path).name}: nothing was written. It",
         state.mode, state.reason)
     return RunError("license_required", message,
@@ -303,7 +303,7 @@ def _whole_file_refusal(key, path, why, sections):
 
 
 #: The notebook's Memory setting, as `io.init`'s `streamData`. Real booleans
-#: only: Scimap Pro reads any other string as "stream".
+#: only: SCIMAP Pro reads any other string as "stream".
 MEMORY = {"auto": "auto", "memory": False, "stream": True}
 
 
@@ -340,19 +340,19 @@ def execute(path, key, kwargs, *, label=None, say=None, run_id=None, memory="aut
         want = False
     if want is True and not streams():
         raise RunError("license_required",
-                       "Streaming from disk is part of a Scimap Pro license. Set Memory to "
+                       "Streaming from disk is part of a SCIMAP Pro license. Set Memory to "
                        "Automatic or In memory in Prepare data, or add a license.",
                        {"provider": "scimappro", "entitlement": "streaming"})
     if (want is not True and key == "tl.cluster" and call.get("layer") == "raw"
             and call.get("subsetMarkers") and _older_than((0, 1, 29))):
-        # Scimap Pro 0.1.28 in memory assigns the whole raw matrix to the
+        # SCIMAP Pro 0.1.28 in memory assigns the whole raw matrix to the
         # chosen markers ("cannot reshape array"); 0.1.29 reads only those
         # markers. Its streamed path is correct, so a licensed run streams.
         if not streams():
             raise RunError("not_available",
-                           f"Scimap Pro {_version()} cannot cluster a subset of markers from the raw "
+                           f"SCIMAP Pro {_version()} cannot cluster a subset of markers from the raw "
                            "layer in memory. Choose every marker, or set Matrix to X, or update to "
-                           "Scimap Pro 0.1.29.")
+                           "SCIMAP Pro 0.1.29.")
         want = True
     say("Opening the working file")
     try:
@@ -483,7 +483,7 @@ def evidence(path, label):
 
 
 def drop_result(path, label):
-    """Remove one result Scimap Pro wrote: its products, its `_params` and
+    """Remove one result SCIMAP Pro wrote: its products, its `_params` and
     `_samples` records and its ledger entry. Returns the elements dropped."""
     scimappro()
     from scimappro._incremental import forget, readLedgers

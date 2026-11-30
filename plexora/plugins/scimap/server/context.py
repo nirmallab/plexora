@@ -12,10 +12,10 @@ from pathlib import Path
 
 #: Table formats the Prepare step can turn into a working AnnData.
 TABULAR = ("csv", "parquet")
-#: Read as they are by Scimap Pro's `io.init`: an AnnData file, or the table
+#: Read as they are by SCIMAP Pro's `io.init`: an AnnData file, or the table
 #: of a SpatialData store (an AnnData group inside the zarr).
 ANNDATA = ("anndata", "spatialdata")
-#: Vendor runs read by Scimap Pro's own reader for the platform, from the run
+#: Vendor runs read by SCIMAP Pro's own reader for the platform, from the run
 #: folder the project was imported from (`api.project_info`'s `bundles`): a
 #: Xenium project's table in Plexora is its cells.parquet (centroids and
 #: summary counts), while the genes are in the run's cell_feature_matrix.
@@ -104,14 +104,14 @@ _features: dict = {}
 
 def run_features(run) -> list:
     """The genes of a Xenium run's cell-feature matrix: its features without
-    the control probes, which Scimap Pro's readXenium sets aside in
+    the control probes, which SCIMAP Pro's readXenium sets aside in
     `obsm["controls"]` by one rule for every vendor (`run_feature_roles`)."""
     return run_feature_roles(run)["genes"]
 
 
 def run_feature_roles(run) -> dict:
     """`{genes, controls}` of a Xenium run's cell-feature matrix, split by
-    Scimap Pro's control rule (name prefix or the 10x feature type); read
+    SCIMAP Pro's control rule (name prefix or the 10x feature type); read
     from the matrix's own index, cached on the file."""
     import gzip
     import os
@@ -147,7 +147,7 @@ def run_feature_roles(run) -> dict:
         from scimappro._controls import controlMask
 
         mask = [bool(m) for m in controlMask(names, kinds)]
-    except ImportError:  # an older Scimap Pro: every feature is a gene, as it read them
+    except ImportError:  # an older SCIMAP Pro: every feature is a gene, as it read them
         mask = [False] * len(names)
     found = {"genes": [n for n, m in zip(names, mask) if not m],
              "controls": [n for n, m in zip(names, mask) if m]}

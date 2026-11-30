@@ -36,8 +36,8 @@ common:
     fix: prepare
   - id: installed
     if: {function: "@call"}
-    reason: Needs a newer Scimap Pro
-    fix: {text: Update Scimap Pro}
+    reason: Needs a newer SCIMAP Pro
+    fix: {text: Update SCIMAP Pro}
     link: null
 
 tools:
@@ -89,7 +89,7 @@ tools:
       - id: subset_installed
         if: {supports: subset}
         reason: null
-        fix: {text: Update Scimap Pro}
+        fix: {text: Update SCIMAP Pro}
         link: null
     uses:
       - {role: flags}
@@ -106,7 +106,7 @@ tools:
       - id: regions_installed
         if: {supports: regions}
         reason: null
-        fix: {text: Update Scimap Pro}
+        fix: {text: Update SCIMAP Pro}
         link: null
     gives:
       - {slot: "obs:ROI", role: regions, external: written from the viewer's ROIs (writes_columns)}
@@ -123,8 +123,8 @@ tools:
     needs:
       - id: gate_installed
         if: {function: [hl.syncToViewer, tl.gateSummary]}
-        reason: Needs a newer Scimap Pro
-        fix: {text: Update Scimap Pro}
+        reason: Needs a newer SCIMAP Pro
+        fix: {text: Update SCIMAP Pro}
         link: null
       - id: markers
         if: {markers: true}
@@ -148,8 +148,8 @@ tools:
     needs:
       - id: gated_layer
         if: {supports: gated_layer}
-        reason: Needs a newer Scimap Pro
-        fix: {text: Update Scimap Pro}
+        reason: Needs a newer SCIMAP Pro
+        fix: {text: Update SCIMAP Pro}
         link: null
       - id: gates
         if: {gates: {min: 1}}
@@ -175,8 +175,8 @@ tools:
     needs:
       - id: advice
         if: {supports: advice}
-        reason: Needs a newer Scimap Pro
-        fix: {text: Update Scimap Pro}
+        reason: Needs a newer SCIMAP Pro
+        fix: {text: Update SCIMAP Pro}
         link: null
     gives:
       - {slot: "layers:log", role: log}
@@ -194,8 +194,8 @@ tools:
     needs:
       - id: advice
         if: {supports: advice}
-        reason: Needs a newer Scimap Pro
-        fix: {text: Update Scimap Pro}
+        reason: Needs a newer SCIMAP Pro
+        fix: {text: Update SCIMAP Pro}
         link: null
       - id: log
         when: {rna: true}
@@ -227,7 +227,7 @@ tools:
       - id: graph
         when: {rna: true}
         if: {obsm: X_pca}
-        reason: Requires PCA & neighbours
+        reason: Requires PCA & neighbors
         fix: pca
     uses:
       - {slot: "obsp:connectivities", when: {rna: true}}
@@ -254,7 +254,7 @@ tools:
       - id: graph
         when: {rna: true}
         if: {obsm: X_pca}
-        reason: Requires PCA & neighbours
+        reason: Requires PCA & neighbors
         fix: pca
     uses:
       - {slot: "obsp:connectivities"}
@@ -434,13 +434,13 @@ tools:
     needs:
       - id: advice
         if: {supports: advice}
-        reason: Needs a newer Scimap Pro
-        fix: {text: Update Scimap Pro}
+        reason: Needs a newer SCIMAP Pro
+        fix: {text: Update SCIMAP Pro}
         link: null
       - id: svg_plot
         if: {supports: svg_plot}
-        reason: Needs a newer Scimap Pro
-        fix: {text: Update Scimap Pro}
+        reason: Needs a newer SCIMAP Pro
+        fix: {text: Update SCIMAP Pro}
         link: null
       - id: log
         when: {rna: true}

@@ -5,7 +5,7 @@ Two kinds of check, one report:
 * **cheap** checks, made on every view from what the notebook already knows
   (the image registry, the working record's columns, the pixel sizes);
 * **deep** checks, made once when Prepare finishes (and on "Check again"),
-  from one chunked pass Scimap Pro makes over the file (`io.checkData`):
+  from one chunked pass SCIMAP Pro makes over the file (`io.checkData`):
   duplicate ids, missing or infinite values, sentinels, negative values, the
   share of cells that land on each image. Their answer is kept in the
   working record (`working["checks"]`), with the file's shape; a file whose
@@ -186,7 +186,7 @@ def check_run(document, work, tool_id) -> None:
 
 
 def deep(document, work, say=None) -> dict:
-    """The deep checks, through Scimap Pro: `{ids, matrices, on_image, at,
+    """The deep checks, through SCIMAP Pro: `{ids, matrices, on_image, at,
     mtime}`, or `{}` when the installed release cannot make them."""
     from plexora.plugins.scimap.server import install, settings
 
@@ -250,7 +250,7 @@ def flagged_cells(checks) -> int:
 
 
 def leave_out(notebook_id, document, made, say=None) -> dict | None:
-    """Prepare's last calls under the default policy, all through Scimap Pro:
+    """Prepare's last calls under the default policy, all through SCIMAP Pro:
     flag each cell (`pp.flagInvalid`, one obs column, no value changed), then
     keep the measured ones as data of their own (`tl.subset`), which new
     steps start on. All cells stays as it is. Returns `{data, left_out}` or

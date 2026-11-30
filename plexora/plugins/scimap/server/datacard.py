@@ -16,7 +16,7 @@ then with a picture, never refused:
 to any of them (a new Prepare, a unit change, an adoption) asks again.
 
 Adoption (`adopt`): the results found in the imported file -- from SCIMAP Pro's own ledger
-(`sm.ai.existing`), the embeddings in obsm, and columns named for clusters, cell types or neighbourhoods --
+(`sm.ai.existing`), the embeddings in obsm, and columns named for clusters, cell types or neighborhoods --
 are recorded in `document["adopted"][data_id][slot]`; `tools.column_roles` then gives an adopted column
 its role before any step's, so the guide and the tools treat them as done. Run details, exports and the
 file's own record say they came "from the imported file".
@@ -49,7 +49,7 @@ NAME_ROLES = ((re.compile(r"^(leiden|louvain|kmeans|phenograph|clusters?)(_|$|\d
               (re.compile(r"(spatial_?domain|niche|neighbou?rhood)", re.I), "neighborhoods"))
 #: obsm keys that are data, not results: the reader's set-aside controls, the positions.
 NOT_ADOPTED_OBSM = ("controls", "spatial", "X_spatial", "spatial_centroid")
-ROLE_WORDS = {"clusters": "clusters", "labels": "cell types", "neighborhoods": "neighbourhoods",
+ROLE_WORDS = {"clusters": "clusters", "labels": "cell types", "neighborhoods": "neighborhoods",
               "flags": "quality flags"}
 UNIT_WORDS = {"um": "micrometres", "px": "pixels"}
 KIND_WORDS = {"counts": "raw counts", "log": "log values", "intensity": "intensities"}

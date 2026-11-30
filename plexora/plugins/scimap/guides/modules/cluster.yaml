@@ -48,11 +48,11 @@ steps:
       - when: {mode: [st-cell, st-spot, st-bin]}
         text:
           why: >-
-            On counts data, Leiden clustering partitions the neighbor graph that PCA & neighbours
+            On counts data, Leiden clustering partitions the neighbor graph that PCA & neighbors
             built from the logged layer Normalize wrote.
           how: >-
             With **Leiden** the {features} chosen here do not change the clusters: the graph
-            decides them. To change what shapes the clusters, change PCA & neighbours.
+            decides them. To change what shapes the clusters, change PCA & neighbors.
     advance: manual
   - id: resolution
     title: How many groups

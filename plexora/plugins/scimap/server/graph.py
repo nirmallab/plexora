@@ -315,6 +315,26 @@ def evaluate(ctx, tool_ids=None) -> dict:
     return out
 
 
+def offer(tool_id, ctx) -> dict:
+    """C2 (UX-10, UX-11): what a sidebar row says beyond `availability`:
+    `not_for` `{reason, instead}` when the data is one the tool is not for
+    (the row folds at the foot of the list), and `fix` for the first need
+    that does not hold: `{tool, need}` when a step unlocks it, `{text, need}`
+    when only something outside the notebook does."""
+    out = {}
+    off = not_for(tool_id, ctx)
+    if off:
+        out["not_for"] = {"reason": off.get("reason") or "", "instead": off.get("instead")}
+    found = blocking(tool_id, ctx, first=True)
+    if found:
+        fix = found[0]["fix"]
+        if isinstance(fix, str):
+            out["fix"] = {"tool": fix, "need": found[0]["id"]}
+        elif isinstance(fix, dict) and fix.get("text"):
+            out["fix"] = {"text": fix["text"], "need": found[0]["id"]}
+    return out
+
+
 def availability(tool_id, ctx) -> dict:
     """The sidebar's `{enabled, reason, link}` for a tool that is installed
     and is not Prepare or Gating: the first need that does not hold."""

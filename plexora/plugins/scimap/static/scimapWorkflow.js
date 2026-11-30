@@ -78,6 +78,7 @@ window.ScimapWorkflow = (function () {
         try {
             await send(ws, [{ op: "choose_mode", mode }]);
         } catch (err) {
+            // Asked from the Guided or Custom dialog: the answer is a dialog too.
             window.ScimapError.dialog(ws, err);
             return false;
         }
@@ -137,13 +138,17 @@ window.ScimapWorkflow = (function () {
         const o = options || {};
         const st = stage(ws, stageId);
         if (!st) return;
+        // C8 (UX-R2-02, UX-R2-04): a locked or blocked step says so on its
+        // row, and the way forward is the step that unlocks it.
         if (st.status === "locked") {
             const cur = pointerStage(ws);
-            ws.toast("Step " + st.index + " opens after " + (cur ? "step " + cur.index + ": " + cur.title : "the steps before it") + ".");
+            notice(ws, st.id, { code: "workflow_locked", title: "Opens after " + (cur ? "step " + cur.index : "the steps before it"),
+                message: "", action: cur ? { label: "Go to step " + cur.index + ": " + cur.title, kind: "stage", target: cur.id } : null });
             return;
         }
         if (st.status === "blocked") {
-            ws.toast(st.reason || "This step cannot run on this data.");
+            notice(ws, st.id, { code: "precondition_missing", title: "Not possible on this data",
+                message: st.reason || "This step cannot run on this data." });
             return;
         }
         const existing = (st.cells || []).map((id) => ws.view.notebook.cells.find((c) => c.id === id)).filter(Boolean);
@@ -186,7 +191,7 @@ window.ScimapWorkflow = (function () {
                                 await send(ws, [{ op: "choose", stage: st.id, option: opt.id }]);
                                 picked = opt;
                             } catch (err) {
-                                ws.toast(err.message);
+                                ws.refusal(err);
                             }
                             close();
                         } },
@@ -214,7 +219,7 @@ window.ScimapWorkflow = (function () {
                 await send(ws, [{ op: "skip", stage: stageId }]);
                 ws.toast("Skipped step " + st.index + ". You can come back to it from the list.");
             } catch (err) {
-                window.ScimapError.dialog(ws, err);
+                notice(ws, stageId, err);
             }
         };
         if (!blocks.length) { go(); return; }
@@ -235,17 +240,18 @@ window.ScimapWorkflow = (function () {
         try {
             await send(ws, [{ op: "unskip", stage: stageId }]);
         } catch (err) {
-            ws.toast(err.message);
+            ws.refusal(err);
         }
     }
 
     // -- the step list ---------------------------------------------------------------
 
     const STATUS = {
-        done: "Done",
-        outdated: "Data changed",
-        running: "Running",
-        failed: "Did not finish",
+        // C1: the step-state words are scimapKit.js's one table.
+        done: window.ScimapKit.STATES.done.word,
+        outdated: window.ScimapKit.STATES.outdated.word,
+        running: window.ScimapKit.STATES.running.word,
+        failed: window.ScimapKit.STATES.failed.word,
         skipped: "Skipped",
         blocked: "Not possible on this data",
         current: "Current step",
@@ -281,7 +287,7 @@ window.ScimapWorkflow = (function () {
                 try {
                     await send(ws, [{ op: "choose", stage: st.id, option: v }]);
                     open(ws, st.id);
-                } catch (err) { ws.toast(err.message); }
+                } catch (err) { ws.refusal(err); }
             } }) });
         field.set(chosen ? chosen.title : "Choose how");
         field.node.classList.add("sm-wf-branch");
@@ -304,6 +310,11 @@ window.ScimapWorkflow = (function () {
         h("span.sm-wf-text", null, h("span.sm-wf-title", null, st.title),
             h("span.sm-wf-status", null, statusLine(ws, st))));
         rowNode.append(main);
+        const said = ws.wfNotices && ws.wfNotices[st.id];
+        if (said) {
+            rowNode.append(ws.noticeNode(said, () => { delete ws.wfNotices[st.id]; ws.paintSidebar(); },
+                [h("button.sm-ui-link", { type: "button", onclick: () => chooseMode(ws, "custom") }, "Switch to Custom analysis")]));
+        }
         if (st.choose && !["locked", "blocked"].includes(st.status)) rowNode.append(h("div.sm-wf-extra", null, branchField(ws, st)));
         if (st.status === "skipped") {
             rowNode.append(h("div.sm-wf-extra", null, h("button.sm-ui-link", { type: "button", onclick: () => unskip(ws, st.id) },
@@ -417,10 +428,21 @@ window.ScimapWorkflow = (function () {
     // -- a refused add ---------------------------------------------------------------
 
     /** `workflow_locked`: the message, with Custom analysis as the way out. */
+    /** A refusal kept on a step's row until dismissed (C8). */
+    function notice(ws, stageId, err) {
+        ws.wfNotices = Object.assign({}, ws.wfNotices, { [stageId]: err });
+        ws.paintSidebar();
+    }
+
+    // UX-R2-04: the guide's refusal leads to the step that unlocks it, on
+    // that step's row; "Switch to Custom analysis" is the quiet second way.
     function refused(ws, err) {
-        window.ScimapError.dialog(ws, Object.assign({}, window.ScimapError.normalize(err), {
-            action: (err && err.action) || { label: "Switch to Custom analysis", kind: "workflow", target: "custom" },
-        }));
+        const cur = pointerStage(ws);
+        const e = Object.assign({}, window.ScimapError.normalize(err), {
+            action: (err && err.action) || (cur ? { label: "Go to step " + cur.index + ": " + cur.title, kind: "stage", target: cur.id } : null),
+        });
+        if (cur) notice(ws, cur.id, e);
+        else ws.refusal(e);
     }
 
     return { guiding, active, chooser, chooseMode, sidebar, folded, rail, open, skip, unskip, stageOf, stepFoot,

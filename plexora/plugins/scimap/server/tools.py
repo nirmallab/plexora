@@ -1,20 +1,20 @@
-"""The notebook's tools: what each one asks, which Scimap Pro call it makes,
+"""The notebook's tools: what each one asks, which SCIMAP Pro call it makes,
 and what it needs before it can run.
 
 One definition per tool serves the sidebar (availability and the reason a tool
-is off), the step's form (its fields), the run (the exact Scimap Pro call) and
+is off), the step's form (its fields), the run (the exact SCIMAP Pro call) and
 the export (the same call, written out). Nothing else in the plugin knows a
-Scimap Pro argument name.
+SCIMAP Pro argument name.
 
 The arguments a tool passes are the ones that make a run reproducible and
 fast, said explicitly rather than left to defaults that may change:
 
 * every random step gets a stored seed (`randomState`), except UMAP: none by
-  default, so it runs fastest; Scimap Pro then warns that the layout changes
+  default, so it runs fastest; SCIMAP Pro then warns that the layout changes
   each run;
-* `useGraph=True` lets UMAP reuse the neighbour graph clustering built;
+* `useGraph=True` lets UMAP reuse the neighbor graph clustering built;
 * `fitSample="auto"` fits on a stratified sample of a large table and projects
-  the rest, which is Scimap Pro's own speed path;
+  the rest, which is SCIMAP Pro's own speed path;
 * `imageId` and the coordinate columns are the working file's, so a spatial
   graph never crosses from one image to another.
 """
@@ -44,7 +44,7 @@ NORMALIZED_LAYER = "normalized"
 
 #: The steps that read expression: on counts data they read the logged layer Normalize writes.
 READS_LOG = frozenset({"cluster", "umap", "markers", "expression", "svg", "pca"})
-#: The steps that read the expression graph PCA & neighbours builds, on counts data.
+#: The steps that read the expression graph PCA & neighbors builds, on counts data.
 READS_GRAPH = frozenset({"cluster", "umap"})
 #: The steps whose defaults are SCIMAP Pro's standard workflow for the data (`sm.ai.recipe`).
 COUNTS_TOOLS = frozenset({"normalize", "pca", "svg"})
@@ -99,24 +99,26 @@ TOOLS = {
     "celltypes": {
         "name": "Cell types from gates", "icon": "tag", "call": "sc.phenotype", "produces": "labels",
         "summary": "Names cell types from your gates and a few simple rules, such as CD3+ is a T cell.",
-        "fields": [_f("rules", "Rules", "rules", []), _f("label", "Result column", "label", None)],
+        "fields": [_f("rules", "Rules", "rules", []), _f("label", "Result name", "label", None)],
     },
     "cluster": {
         "name": "Clustering", "icon": "cluster", "call": "tl.cluster", "produces": "clusters",
         "summary": "Groups cells by their marker expression.",
         "fields": [
-            _f("method", "Method", "segmented", "leiden",
-               choices=[["leiden", "Leiden"], ["kmeans", "k-means"]]),
+            # C9: method choices and the seed sit under More settings.
+            _f("method", "Method", "segmented", "leiden", group="advanced",
+               choices=[["leiden", "Leiden"], ["kmeans", "k-means"]],
+               help="Leiden finds the number of clusters; k-means makes as many as asked."),
             _f("resolution", "Resolution", "slider", 1.0, min=0.1, max=3.0, step=0.1,
                show_if={"method": "leiden"}, help="Higher finds more, smaller clusters."),
             _f("k", "Clusters", "number", 10, min=2, max=60, step=1, show_if={"method": "kmeans"}),
             _f("markers", "Markers", "markers", None),
-            _f("label", "Result column", "label", None),
-            _f("seed", "Seed", "seed", 0),
+            _f("label", "Result name", "label", None),
+            _f("seed", "Seed", "seed", 0, group="advanced"),
             _f("fit", "Fit on", "segmented", "auto", group="advanced",
                choices=[["auto", "A sample of large tables"], ["all", "Every cell"]],
                help="A sample of 200,000 cells, chosen per image, then every cell is assigned."),
-            _f("layer", "Matrix", "layer", None, group="advanced",
+            _f("layer", "Expression values", "layer", None, group="advanced",
                help="Which expression values to read. Automatic uses the log layer Prepare wrote when the file has one; else the raw layer, logged; else X."),
         ],
     },
@@ -132,7 +134,7 @@ TOOLS = {
             _f("color", "Color by", "column", None, role="labels", display=True, optional=True),
             _f("fit", "Fit on", "segmented", "auto", group="advanced",
                choices=[["auto", "A sample of large tables"], ["all", "Every cell"]]),
-            _f("layer", "Matrix", "layer", None, group="advanced",
+            _f("layer", "Expression values", "layer", None, group="advanced",
                help="Which expression values to read. Automatic uses the log layer Prepare wrote when the file has one; else the raw layer, logged; else X."),
         ],
     },
@@ -149,7 +151,7 @@ TOOLS = {
         "name": "Name groups", "icon": "pen", "call": "tl.rename", "produces": "same",
         "summary": "Names each cluster or neighborhood; the same name on several joins them. Writes a new column.",
         "fields": [_f("source", "Groups", "column", None, role="clusters_first"),
-                   _f("names", "Labels", "mapping", {}), _f("label", "Result column", "label", None)],
+                   _f("names", "Labels", "mapping", {}), _f("label", "Result name", "label", None)],
     },
     "composition": {
         "name": "Cell composition", "icon": "bars", "call": None,
@@ -185,9 +187,10 @@ TOOLS = {
                       show_if={"graph": "radius"}),
                    _f("knn", "Nearest", "number", 10, min=1, max=100, step=1,
                       show_if={"graph": "knn"}),
+                   # POWER-USER-13: Permutations first, then Seed, both under More settings.
                    _f("permutations", "Permutations", "number", 1000, min=10, max=10000, step=10,
                       group="advanced", help="Shuffles of the labels that make the chance level."),
-                   _f("seed", "Seed", "seed", 0),
+                   _f("seed", "Seed", "seed", 0, group="advanced"),
                    _f("label", "Result name", "label", None)],
     },
     "neighborhoods": {
@@ -202,8 +205,8 @@ TOOLS = {
                    _f("knn", "Nearest", "number", 10, min=1, max=100, step=1,
                       show_if={"graph": "knn"}),
                    _f("n", "Neighborhoods", "number", 6, min=2, max=40, step=1),
-                   _f("seed", "Seed", "seed", 0),
-                   _f("label", "Result column", "label", None)],
+                   _f("seed", "Seed", "seed", 0, group="advanced"),
+                   _f("label", "Result name", "label", None)],
     },
     "compare": {
         "name": "Compare groups", "icon": "compare", "call": "tl.compareGroups", "produces": "table",
@@ -221,12 +224,12 @@ TOOLS = {
         "summary": "Scales each cell to the same total count, then logs it, into a layer every later step reads.",
         "fields": [_f("target", "Counts per cell", "number", 10000, min=100, max=1000000, step=100,
                       help="Each cell's counts are scaled to add up to this before the log."),
-                   _f("counts", "Counts", "layer", None, group="advanced",
+                   _f("counts", "Raw counts", "layer", None, group="advanced",
                       help="Which matrix holds the raw counts. Automatic uses the raw layer when the file has one; "
                            "else X.")],
     },
     "pca": {
-        "name": "PCA & neighbours", "icon": "layers", "call": "pp.neighbors", "produces": "graph",
+        "name": "PCA & neighbors", "icon": "layers", "call": "pp.neighbors", "produces": "graph",
         "summary": "Reduces the genes to their main axes of variation and links each cell to the cells most like "
                    "it: the graph clustering and UMAP read.",
         "fields": [_f("components", "Components", "number", 30, min=2, max=200, step=1,
@@ -244,7 +247,7 @@ TOOLS = {
         "name": "Spatially variable genes", "icon": "map", "call": "sp.spatiallyVariableFeatures",
         "produces": "table",
         "summary": "Ranks the genes whose expression is patterned in the tissue, each sample on its own.",
-        "fields": [_f("method", "Statistic", "segmented", "moran",
+        "fields": [_f("method", "Statistic", "segmented", "moran", group="advanced",
                       choices=[["moran", "Moran's I"], ["geary", "Geary's C"]]),
                    _f("graph", "Neighbors", "segmented", "knn",
                       choices=[["knn", "Nearest"], ["radius", "Within a radius"]]),
@@ -367,7 +370,7 @@ def _quality_checks(p, work, document, label, image):
     cut-offs (`pp.filterCells`, into `<label>_size` and `<label>_dna`). After
     `filterSpatialOutliers` has written its reasons: each check's failures
     folded into that column (`tl.labelCells(where=)`), only where nothing
-    earlier named a reason. A Scimap Pro without `where` runs the spatial
+    earlier named a reason. A SCIMAP Pro without `where` runs the spatial
     check alone, as before."""
     from plexora.plugins.scimap.server import install
 
@@ -531,7 +534,7 @@ def sample_columns(document) -> list:
     return [c for c in table.get("columns") or [] if any((r or {}).get(c) for r in rows.values())]
 
 
-#: Samples each group needs before Compare groups tests it (Scimap Pro's own
+#: Samples each group needs before Compare groups tests it (SCIMAP Pro's own
 #: `minReplicates`).
 MIN_SAMPLES = 3
 
@@ -673,7 +676,7 @@ def expression_layer(work, chosen=None) -> dict:
     `chosen` is the step's Matrix setting ("raw", "X" or a named layer). Left
     automatic: the `log` layer Prepare's reader writes (log1p of the
     originals, which stay in `raw`) when the file has one; else the raw layer,
-    logged on the fly (Scimap Pro's default); else `X`, logged only if it is
+    logged on the fly (SCIMAP Pro's default); else `X`, logged only if it is
     not already (working._matrix_facts). `raw` is always logged; `X` only when
     it is not logged yet; a named layer is read as it is."""
     available = work.get("layers") or (["raw", "X"] if work.get("raw", True) else ["X"])
@@ -701,7 +704,7 @@ def logged_matrix(work, chosen=None) -> tuple[dict, list]:
 
     The `log` layer when the file has one; X when it is logged already; a
     named layer the person chose, as it is. Otherwise the raw values (or X)
-    are logged into the `log` layer first by Scimap Pro (`pp.transform`), so
+    are logged into the `log` layer first by SCIMAP Pro (`pp.transform`), so
     no step reads raw intensities where it expects logged ones. On counts:
     the layer Normalize writes, or a refusal saying to normalize."""
     available = work.get("layers") or (["raw", "X"] if work.get("raw", True) else ["X"])
@@ -761,8 +764,8 @@ def raw_confirmed(document, work) -> bool:
 
 
 def _graph_neighbors(document):
-    """The neighbour count of the shared graph (`obsp['connectivities']`) the
-    PCA & neighbours step built, or None when no step built one."""
+    """The neighbor count of the shared graph (`obsp['connectivities']`) the
+    PCA & neighbors step built, or None when no step built one."""
     for cell in document.get("cells") or []:
         run = cell.get("run") or {}
         if cell.get("tool") == "pca" and run.get("status") == "done":
@@ -878,18 +881,18 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         if markers is not None:
             kwargs["subsetMarkers"] = markers
         if said:
-            # The graph PCA & neighbours built, read as SCIMAP Pro's workflow reads it.
+            # The graph PCA & neighbors built, read as SCIMAP Pro's workflow reads it.
             kwargs = {**_recipe(said, "tl.cluster"), **kwargs}
         if markers is not None or p.get("layer"):
             # Chosen markers or a chosen matrix: a stored graph would be
             # partitioned instead and the choice ignored (COMPUTATIONAL-03).
-            # SCIMAP Pro builds its own neighbours over the choice and stores none.
+            # SCIMAP Pro builds its own neighbors over the choice and stores none.
             kwargs["useGraph"] = False
             for knob in ("graphKey", "useRep", "leidenNearestNeighbors"):
                 kwargs.pop(knob, None)
         elif kwargs.get("leidenNearestNeighbors") and _graph_neighbors(document) is not None and \
                 int(kwargs["leidenNearestNeighbors"]) != _graph_neighbors(document):
-            # Another neighbour count than the stored graph's: its own graph,
+            # Another neighbor count than the stored graph's: its own graph,
             # never a silent rebuild of the one other steps read (ADVQA-R4-09).
             kwargs["graphKey"] = f"connectivities_{label}"
     elif tool_id == "umap":
@@ -902,7 +905,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             kwargs.update(useRep=None, useGraph=False)
         elif (_graph_neighbors(document) is None and not _rna(work)) or \
                 _graph_neighbors(document) not in (None, kwargs["nNeighbors"]):
-            # The stored graph has another neighbour count (or, on imaging,
+            # The stored graph has another neighbor count (or, on imaging,
             # no step built one): UMAP builds its own under its own key instead
             # of writing the graph Clustering reads (COMPUTATIONAL-R4-01).
             kwargs["graphKey"] = f"connectivities_{label}"
@@ -936,7 +939,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             marker, image = missing[0]
             more = f" (and {len(missing) - 1} more)" if len(missing) > 1 else ""
             raise ValueError(f"{marker} has no gate in {image}{more}. Set it in Gating, or take it out of the rules.")
-        # Scimap Pro reads the gates out of this Plexora (`hl.syncFromViewer`,
+        # SCIMAP Pro reads the gates out of this Plexora (`hl.syncFromViewer`,
         # into uns['gates']), rescales the raw values into their own layer so
         # 0.5 is each gate, then names the cells from the rules. Gates are on
         # the scale Plexora read the table on: log1p when its log switch is on.
@@ -947,7 +950,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         before.append({"key": "pp.rescale", "label": None, "writes": [f"layers:{GATED_LAYER}"],
                        "kwargs": {"log": source_of["logged"], "layer": "raw", "targetLayer": GATED_LAYER,
                                   "imageId": image, "randomState": 0, "recompute": True}})
-        # The layer it reads was just rewritten, which Scimap Pro's ledger
+        # The layer it reads was just rewritten, which SCIMAP Pro's ledger
         # cannot see: recompute, never reuse an earlier answer.
         kwargs = {"phenotype": rules_frame(rules, used), "gate": 0.5, "label": label,
                   "imageId": image, "layer": GATED_LAYER, "recompute": True}
@@ -1135,7 +1138,7 @@ GATED_LAYER = "gated"
 
 def frame(columns, rows) -> dict:
     """A table argument, kept as plain JSON with the run; the adapter hands
-    Scimap Pro a DataFrame and the export writes one."""
+    SCIMAP Pro a DataFrame and the export writes one."""
     return {"__frame__": {"columns": list(columns), "rows": [list(r) for r in rows]}}
 
 
@@ -1161,7 +1164,7 @@ def clean_rules(rules, work) -> list:
 
 
 def rules_frame(rules, markers) -> dict:
-    """The rules as Scimap Pro's gating workflow: parent, cell type, then one
+    """The rules as SCIMAP Pro's gating workflow: parent, cell type, then one
     column per marker holding pos / neg (allpos / allneg for several)."""
     rows = []
     for rule in rules:
@@ -1173,7 +1176,7 @@ def rules_frame(rules, markers) -> dict:
 
 
 def _named(key, *names):
-    """The first of `names` the installed Scimap Pro's `key` takes."""
+    """The first of `names` the installed SCIMAP Pro's `key` takes."""
     from plexora.plugins.scimap.server import advanced
 
     known, _extra = advanced.signature(key)
@@ -1388,7 +1391,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
             out += ["k-means", f"{k.get('k')} clusters"]
         used = len(k.get("subsetMarkers") or []) or n_markers
         # A stored graph was partitioned: the markers were not read (COMPUTATIONAL-03).
-        out.append("On the PCA & neighbours graph" if graph else f"{used} of {n_markers} markers")
+        out.append("On the PCA & neighbors graph" if graph else f"{used} of {n_markers} markers")
         out.append(f"Seed {k.get('randomState', 0)}")
         out.append("Fit on a sample of large tables" if k.get("fitSample") == "auto" else "Fit on every cell")
         made = next((b for b in eff.get("before") or () if b.get("key") in ("pp.transform", "pp.log1p")), None)

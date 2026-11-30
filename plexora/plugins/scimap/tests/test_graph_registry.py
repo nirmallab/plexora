@@ -52,18 +52,18 @@ def _legacy_availability(tool_id, document, work, status) -> dict:
         from plexora.plugins.scimap.server import install
 
         if not install.has_function(call):
-            return off("Needs a newer Scimap Pro")
+            return off("Needs a newer SCIMAP Pro")
     if tool_id in tools.COUNTS_TOOLS:
         from plexora.plugins.scimap.server import install
 
         if not install.supports("advice"):
-            return off("Needs a newer Scimap Pro")
+            return off("Needs a newer SCIMAP Pro")
         if tool_id == "svg" and not install.supports("svg_plot"):
-            return off("Needs a newer Scimap Pro")
+            return off("Needs a newer SCIMAP Pro")
     if tools._rna(work) and tool_id in tools.READS_LOG and tools.LOG_LAYER not in (work.get("layers") or []):
         return off("Requires normalized counts", "normalize")
     if tools._rna(work) and tool_id in tools.READS_GRAPH and "X_pca" not in (work.get("obsm") or []):
-        return off("Requires PCA & neighbours", "pca")
+        return off("Requires PCA & neighbors", "pca")
     if tool_id == "regions":
         from plexora.plugins.scimap.server import install
 
@@ -80,7 +80,7 @@ def _legacy_availability(tool_id, document, work, status) -> dict:
         from plexora.plugins.scimap.server import install
 
         if not (install.has_function("hl.syncToViewer") and install.has_function("tl.gateSummary")):
-            return off("Needs a newer Scimap Pro")
+            return off("Needs a newer SCIMAP Pro")
         if not work.get("markers"):
             return off("Requires markers")
         return {"enabled": True, "reason": "", "link": None}
@@ -88,7 +88,7 @@ def _legacy_availability(tool_id, document, work, status) -> dict:
         from plexora.plugins.scimap.server import gates, install
 
         if not install.supports("gated_layer"):
-            return off("Needs a newer Scimap Pro")
+            return off("Needs a newer SCIMAP Pro")
         if not gates.any_set(document):
             return off("Requires gates: set some in Gating first", "gating")
     roles = tools.column_roles(document, work)
@@ -148,7 +148,7 @@ def _world(monkeypatch, *, functions=True, unsupported=(), blocked="", gates_set
     monkeypatch.setattr(install, "has_function", lambda key: functions)
     monkeypatch.setattr(install, "supports", lambda feature: feature not in unsupported)
     monkeypatch.setattr(install, "why_not",
-                        lambda feature: f"{feature} needs a newer Scimap Pro." if feature in unsupported else "")
+                        lambda feature: f"{feature} needs a newer SCIMAP Pro." if feature in unsupported else "")
     monkeypatch.setattr(validate, "blocked", lambda document, work, tool_id: blocked)
     monkeypatch.setattr(gates, "any_set", lambda document: gates_set)
     monkeypatch.setattr(tools, "too_few_samples", lambda document, columns: short)
@@ -340,7 +340,7 @@ def test_plan_4_3_evaluate_says_not_applicable_blocked_or_available(monkeypatch)
     assert imaging["region_enrichment"] == {"state": "blocked", "reasons": ["Requires regions"],
                                             "fixes": ["regions"], "needs": ["regions"]}
     counts = graph.evaluate(graph.Context({"cells": []}, WORKS["counts"]))
-    assert counts["cluster"]["reasons"] == ["Requires normalized counts", "Requires PCA & neighbours"]
+    assert counts["cluster"]["reasons"] == ["Requires normalized counts", "Requires PCA & neighbors"]
     assert counts["cluster"]["fixes"] == ["normalize", "pca"]
     assert counts["gate"]["state"] == "not_applicable"
 

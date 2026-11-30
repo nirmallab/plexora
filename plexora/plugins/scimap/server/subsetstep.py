@@ -1,6 +1,6 @@
 """The Subset step: the cells that meet a set of conditions, as data of their own.
 
-The run is Scimap Pro's `tl.subset`, which reads the step's data (all cells, or
+The run is SCIMAP Pro's `tl.subset`, which reads the step's data (all cells, or
 another subset) and writes the kept cells to a file of their own in the
 notebook's folder. That file is one of the notebook's data objects
 (`notebooks.data_list`): steps can be switched onto it, and Save data asks
@@ -166,7 +166,7 @@ def count(document, work, where) -> int:
 
 def preview(document, work, where, *, image=None, by=None, sample=20000) -> dict:
     """What the conditions keep, without making anything: `{kept, total,
-    share, steps, per_image, by, histograms, sample}`, from Scimap Pro's
+    share, steps, per_image, by, histograms, sample}`, from SCIMAP Pro's
     preview of `tl.subset` (it reads obs only). With no condition yet,
     everything is kept."""
     from plexora.plugins.scimap.server.adapter import scimappro

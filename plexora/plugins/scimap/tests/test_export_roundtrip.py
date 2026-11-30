@@ -2,7 +2,7 @@
 notebook (proposal A9a; RC-7, POWER-USER-01/02/10/11, BEGINNER-19, QA-STATE-09,
 ADVQA-R4-11).
 
-One notebook is built with the real Scimap Pro over the page's routes: Sample
+One notebook is built with the real SCIMAP Pro over the page's routes: Sample
 details, Prepare, a step of every tool that runs on an imaging table without
 the viewer, two hand labels (one undone) and a step reading a label. The
 exported `.py` is then run in a fresh Python, and every step's output in its
@@ -179,7 +179,7 @@ def test_rc_7_a9a_the_exported_script_reproduces_every_step(client, tmp_path):
     # A hand label is replayed before the first step that reads it, an undone one never.
     assert script.index("value='rest'") < script.index("yAxis='hand'")
     assert "value='oops'" not in script
-    # POWER-USER-01: PCA's neighbours with the run's own arguments, its scale and pca before it.
+    # POWER-USER-01: PCA's neighbors with the run's own arguments, its scale and pca before it.
     assert "sm.pp.neighbors(adata, nNeighbors=15, randomState=0, recompute=True)" in script
     assert "nComps" not in script.split("sm.pp.neighbors(")[1].split(")")[0]
 

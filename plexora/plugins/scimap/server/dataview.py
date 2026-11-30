@@ -1,6 +1,6 @@
 """View data: the AnnData of a notebook's data object, as a structure to browse.
 
-Read-only, through Scimap Pro (`io.describeData` for the structure, which
+Read-only, through SCIMAP Pro (`io.describeData` for the structure, which
 reads no data arrays; `io.readWindow` for a bounded window of one block),
 with a handle per request. While a step writes the file the answer is
 "busy", never a half-written read.
@@ -34,7 +34,7 @@ def _sm():
     from plexora.plugins.scimap.server.adapter import scimappro
 
     if not (install.has_function("io.describeData") and install.has_function("io.readWindow")):
-        raise RunError("not_available", "View data needs Scimap Pro 0.1.31 or newer (io.describeData).")
+        raise RunError("not_available", "View data needs SCIMAP Pro 0.1.31 or newer (io.describeData).")
     return scimappro()
 
 
