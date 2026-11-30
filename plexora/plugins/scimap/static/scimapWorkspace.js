@@ -913,7 +913,8 @@ window.ScimapWorkspace = (function () {
                 h("label.sm-search", null, icon("search"), searchInput),
                 list,
                 h("div.sm-side-foot", null,
-                    h("div.sm-brand", null, window.ScimapIcons.mark(), h("span.sm-brand-name", null, "SCIMAP Pro"))));
+                    h("div.sm-brand", null, h("span.sm-brand-by", null, "Powered by"), window.ScimapIcons.mark(),
+                        h("span.sm-brand-name", null, "SCIMAP Pro"))));
             this.paintToolList(list);
         }
 

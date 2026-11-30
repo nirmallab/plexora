@@ -954,6 +954,14 @@ button.sm-tool-link:hover {
     font-size: 12px;
     font-weight: 500;
     letter-spacing: 0.01em;
+    white-space: nowrap;
+}
+
+/* "Powered by" before the mark, on the same line. */
+.sm-side-foot .sm-brand-by {
+    color: var(--text-muted);
+    font-size: 11px;
+    white-space: nowrap;
 }
 
 .sm-side-foot p {
@@ -4965,6 +4973,16 @@ button.sm-tool-link:hover {
     background: transparent;
 }
 
+/* A heading over a group of options (the Gate step's "Usually separate from CD3"). */
+.sm-ui-pop-group {
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    grid-column: 1 / -1;
+    padding: 6px 8px 2px;
+}
+.sm-ui-pop-group:first-child { padding-top: 2px; }
+
 .sm-ui-pop-empty {
     color: var(--text-muted);
     font-size: 12.5px;
@@ -6087,6 +6105,15 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
 .sm-gate-table tr.is-pick { cursor: pointer; }
 .sm-gate-table tr.is-on td { background: var(--sm-tint-solid); }
 .sm-gate-small { font-size: 12px; margin: 6px 0 0; }
+/* Under the biplot: a pair from the marker graph, and too many cells positive for both. */
+.sm-gate-pair { display: flex; flex-direction: column; gap: 4px; padding: 4px 4px 2px; }
+.sm-gate-pair[hidden] { display: none; }
+.sm-gate-pairline { font-size: 12px; line-height: 1.4; margin: 0; }
+.sm-gate-both { align-items: center; color: var(--sm-warn-ink); display: flex; flex-wrap: wrap; font-size: 12px; gap: 6px; margin: 0; }
+.sm-gate-kind {
+    background: var(--sm-ui-fill); border-radius: 999px; color: var(--text-secondary, #475467); font-size: 11px;
+    font-weight: 600; padding: 1px 7px;
+}
 .sm-gate-foot { padding: 0 14px 10px; }
 .sm-gate-pop {
     animation: sm-gate-pop-in 140ms var(--sm-ease); background: var(--surface-1, #fff); border: 1px solid var(--sm-ui-edge);

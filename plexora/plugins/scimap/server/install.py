@@ -110,6 +110,8 @@ NEEDS = {
     # (`sm.ai.facts`, `sm.ai.roadmap`, `sm.ai.recipe`): what the notebook lists
     # and the defaults of the counts steps.
     "advice": (("ai.recipe", None), "Spatial transcriptomics needs a newer SCIMAP Pro (sm.ai.recipe)."),
+    # The Gate (data) biplot's default partner: markers of cells that never overlap (`sm.ai.gatePairs`).
+    "gate_pairs": (("ai.gatePairs", None), "Suggested gate pairs need a newer SCIMAP Pro (sm.ai.gatePairs)."),
     "svg_plot": (("pl.spatiallyVariableFeatures", None),
                  "Spatially variable genes needs a newer SCIMAP Pro (pl.spatiallyVariableFeatures)."),
 }

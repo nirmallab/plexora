@@ -200,6 +200,10 @@ window.ScimapGate = (function () {
                     log: p.log === undefined ? null : Boolean(p.log),
                     marker: p.marker || null,
                     markerB: p.markerB || null,
+                    // Whether the person chose the second marker. Until they do it follows the X
+                    // marker's partner from the marker graph (setup.pairs). A notebook saved before
+                    // this flag kept its second marker as chosen.
+                    markerBHand: p.markerBHand === undefined ? Boolean(p.markerB) : Boolean(p.markerBHand),
                     drafts: p.drafts && typeof p.drafts === "object" ? JSON.parse(JSON.stringify(p.drafts)) : {},
                     quadrant: p.quadrant || null,
                     // GMM proposals for every marker without a gate, in the
@@ -502,11 +506,9 @@ window.ScimapGate = (function () {
             if (!markers.includes(g.p.marker)) {
                 g.p.marker = markers.find(gated) || markers.find((m) => !NUCLEAR.test(m)) || markers[0] || null;
             }
-            if (!markers.includes(g.p.markerB) || g.p.markerB === g.p.marker) {
-                const other = (m) => m !== g.p.marker && !NUCLEAR.test(m);
-                g.p.markerB = markers.find((m) => other(m) && gated(m)) || markers.find(other) ||
-                    markers.find((m) => m !== g.p.marker) || null;
-            }
+            const second = openingB(g.setup, g.p);
+            g.p.markerB = second.markerB;
+            g.p.markerBHand = second.hand;
         }
         view.stamp = stamp;
         paint(view);
@@ -801,8 +803,9 @@ window.ScimapGate = (function () {
         if (!m || m === g.p.marker) return;
         if (m === g.p.markerB) g.p.markerB = g.p.marker;
         g.p.marker = m;
+        g.p.markerB = followB(g.setup, g.p);
         g.p.quadrant = null;
-        save(g, cell, ctx, ["marker", "markerB", "quadrant"]);
+        save(g, cell, ctx, ["marker", "markerB", "markerBHand", "quadrant"]);
         navigate(view, true);
     }
 
@@ -812,9 +815,61 @@ window.ScimapGate = (function () {
         const xMoved = m === g.p.marker;
         if (xMoved) g.p.marker = g.p.markerB;
         g.p.markerB = m;
+        g.p.markerBHand = true;
         g.p.quadrant = null;
-        save(g, cell, ctx, ["marker", "markerB", "quadrant"]);
+        save(g, cell, ctx, ["marker", "markerB", "markerBHand", "quadrant"]);
         navigate(view, xMoved);
+    }
+
+    /** The marker graph's partners for `m` that are on the panel, best first (SCIMAP Pro's
+     *  `sm.ai.gatePairs`, through setup): `[{a, b, why, source, confidence}]`. None without them. */
+    function partners(g, m) {
+        return partnersIn(g.setup, m);
+    }
+
+    function partnersIn(setup, m) {
+        const markers = (setup && setup.markers) || [];
+        const rows = (setup && setup.pairs && setup.pairs[m]) || [];
+        return rows.filter((r) => r && r.b !== m && markers.includes(r.b));
+    }
+
+    /** The second marker when the step opens: `{markerB, hand}`. One the person chose is kept;
+     *  otherwise X's first partner from the marker graph; with none, a gated marker that is not a
+     *  nuclear stain, then any other marker (the default before the graph's pairs). */
+    function openingB(setup, p) {
+        const markers = setup.markers || [];
+        const invalid = !markers.includes(p.markerB) || p.markerB === p.marker;
+        const hand = invalid ? false : Boolean(p.markerBHand);
+        const partner = partnersIn(setup, p.marker)[0];
+        if (!hand && partner) return { markerB: partner.b, hand };
+        if (!invalid) return { markerB: p.markerB, hand };
+        const gated = (m) => Boolean(setup.stored && setup.stored[m]);
+        const other = (m) => m !== p.marker && !NUCLEAR.test(m);
+        return { markerB: markers.find((m) => other(m) && gated(m)) || markers.find(other) ||
+            markers.find((m) => m !== p.marker) || null, hand: false };
+    }
+
+    /** The second marker after X changed to `p.marker`: X's first partner unless the person chose
+     *  the second marker (or X has no partner on the panel). */
+    function followB(setup, p) {
+        const partner = p.markerBHand ? null : partnersIn(setup, p.marker)[0];
+        return partner ? partner.b : p.markerB;
+    }
+
+    /** The graph's pair for X against Y (either way round), or null. */
+    function pairOf(g, a, b) {
+        if (!a || !b) return null;
+        return partners(g, a).find((r) => r.b === b) || partners(g, b).find((r) => r.b === a) || null;
+    }
+
+    /** The second-marker list: X's partners first, under "Usually separate from X", then the rest. */
+    function yItems(g) {
+        const rest = (g.setup.markers || []).filter((x) => x !== g.p.marker);
+        const first = partners(g, g.p.marker).map((r) => r.b).filter((b) => rest.includes(b));
+        if (!first.length) return rest;
+        const near = "Usually separate from " + g.p.marker;
+        return first.map((v) => ({ value: v, label: v, group: near }))
+            .concat(rest.filter((v) => !first.includes(v)).map((v) => ({ value: v, label: v, group: "Other markers" })));
     }
 
     /** The next marker (by `step`) in list order, skipping `skip`. */
@@ -857,11 +912,38 @@ window.ScimapGate = (function () {
         const overlay = h("div.sm-gate-ov");
         const note = h("p.sm-muted.sm-gate-drawing", null, "Drawing…");
         const wrap = h("div.sm-gate-figwrap.is-drawing", null, host, overlay, note);
-        view.refs[which] = { head, host, overlay, note, wrap };
+        // Under the biplot: what a pair from the marker graph should look like, and a note when too
+        // many cells are positive for both.
+        const pair = which === "two" ? h("div.sm-gate-pair", { "aria-live": "polite" }) : null;
+        view.refs[which] = { head, host, overlay, note, wrap, pair };
         fillHead(view, which);
         drawFigure(view, which);
         // Guided analysis points at a plot by `gate.plot:dist` or `gate.plot:2d`.
-        return h("div.sm-gate-plot", { "data-guide": "gate.plot:" + (which === "two" ? "2d" : which) }, head, wrap);
+        return h("div.sm-gate-plot", { "data-guide": "gate.plot:" + (which === "two" ? "2d" : which) }, head, wrap, pair);
+    }
+
+    /** Above this share of cells positive for both markers of a pair, the biplot says so. */
+    const BOTH_SHARE = 0.05;
+
+    /** The line under the biplot when X and Y are a pair from the marker graph, and the both-positive
+     *  note (Computed) from the quadrant counts `q`. */
+    function fillPair(view, q) {
+        const { g } = view;
+        const ref = view.refs.two;
+        if (!ref || !ref.pair) return;
+        const pair = pairOf(g, g.p.marker, g.p.markerB);
+        ref.pair.textContent = "";
+        ref.pair.hidden = !pair;
+        if (!pair) return;
+        ref.pair.append(h("p.sm-muted.sm-gate-pairline", { title: pair.why + " (" + (pair.source || "marker graph") + ", "
+            + pair.confidence + " confidence)" }, g.p.marker + " vs " + g.p.markerB
+            + ": these mark cells that don't overlap, so positives should sit in two corners."));
+        const share = q && q.cells ? q.pp / q.cells : 0;
+        if (share > BOTH_SHARE) {
+            const pct = Math.round(100 * share);
+            ref.pair.append(h("p.sm-gate-both", null, h("span.sm-gate-kind", null, "Computed"),
+                (pct < 1 ? "<1" : String(pct)) + "% are positive for both: check the gates or segmentation."));
+        }
     }
 
     function fillHead(view, which) {
@@ -888,11 +970,12 @@ window.ScimapGate = (function () {
                 if (UI().isOpen(anchor)) { UI().close(); return; }
                 UI().pickList(anchor, {
                     title: "Against", noun: "markers",
-                    items: (g.setup.markers || []).filter((x) => x !== g.p.marker), value: g.p.markerB,
+                    items: yItems(g), value: g.p.markerB,
                     onChange: (v) => pickY(view, v),
                 });
             },
         });
+        fillPair(view, null);
         head.append(h("span.sm-gate-axis.is-x", null, h("b", null, g.p.marker)), chevrons(view, "x", "marker"),
             h("span.sm-muted", null, "vs"), h("span.sm-gate-axis.is-y", null, yPick.node), chevrons(view, "y", "second marker"),
             h("span.sm-spacer"),
@@ -1441,7 +1524,11 @@ window.ScimapGate = (function () {
         if (view.ident) {
             [g.p.marker, g.p.markerB].filter(Boolean).forEach((m) => { view.counts[m] = count(view, m); });
             boxes(view, "dist", null);
-            if (view.refs.two) boxes(view, "two", g.p.markerB ? quadrants(view, g.p.marker, g.p.markerB) : null);
+            if (view.refs.two) {
+                const q = g.p.markerB ? quadrants(view, g.p.marker, g.p.markerB) : null;
+                boxes(view, "two", q);
+                fillPair(view, q);
+            }
             if (view.refs.table) fillTable(view);
         }
         ["chip_x", "chip_y"].forEach((k) => view.refs[k] && view.refs[k].update());
@@ -1672,5 +1759,7 @@ window.ScimapGate = (function () {
         if (old) old.replaceWith(pill(view.cell, view.ctx));
     }
 
-    return { body, reload, pill, conflicts, draftCount };
+    // `pairs`: the second marker's rules, for the tests (tests/test_gate_pairs.py).
+    return { body, reload, pill, conflicts, draftCount,
+        pairs: { partnersIn, openingB, followB, yItems: (setup, p) => yItems({ setup, p }), pairOf: (setup, a, b) => pairOf({ setup }, a, b) } };
 })();

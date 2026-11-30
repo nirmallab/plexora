@@ -108,6 +108,32 @@ def _stored(adata, images, layer, log, image_column):
     return out, reason
 
 
+def _matches(document) -> dict | None:
+    """The Cell types step's confirmed marker matches (`{channel: marker}`, "" or "not" set aside), or None."""
+    cells = [c for c in (document or {}).get("cells") or [] if c.get("tool") == "celltypes"]
+    matches = (cells[-1].get("params") or {}).get("matches") if cells else None
+    return {str(k): v for k, v in matches.items()} if isinstance(matches, dict) and matches else None
+
+
+def pairs(document, markers) -> dict:
+    """`{channel: [{a, b, why, source, confidence}]}`: the marker graph's partners for the biplot
+    (SCIMAP Pro's `sm.ai.gatePairs`), with the Cell types step's matches when it has them. Empty when
+    the installed SCIMAP Pro has no `gatePairs` or the graph cannot be read: the page keeps its own
+    default then."""
+    from plexora.plugins.scimap.server import install
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    if not markers or not install.supports("gate_pairs"):
+        return {}
+    try:
+        out = scimappro().ai.gatePairs([str(m) for m in markers], matches=_matches(document))
+    except Exception:  # noqa: BLE001 -- a suggestion only; the step works without it
+        return {}
+    wanted = {str(m) for m in markers}
+    return {str(ch): [dict(row) for row in rows if str(row.get("b")) in wanted]
+            for ch, rows in (out.get("pairs") or {}).items() if str(ch) in wanted and rows}
+
+
 def _savable(work, layer) -> tuple[bool, str]:
     """Whether gates on `layer` can be turned back into the viewer's values.
 
@@ -164,8 +190,10 @@ def setup(notebook_id, layer=None, log=None) -> dict:
 
     names = {"raw": "raw", "X": "X"}
     hints = {"raw": "intensities", "X": "the matrix the steps read"}
+    markers = list(work.get("markers") or [])
     return {
-        "markers": list(work.get("markers") or []),
+        "markers": markers,
+        "pairs": pairs(document, markers),
         "layer": layer, "log": log, "scale_label": scale_label(layer, log),
         "layers": [{"name": name, "label": names.get(name, name), "hint": hints.get(name, ""),
                     "savable": _savable(work, name)[0]} for name in layers],
