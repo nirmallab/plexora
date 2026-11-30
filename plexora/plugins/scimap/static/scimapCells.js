@@ -1176,7 +1176,10 @@ window.ScimapCells = (function () {
 
     // Cell types from gates: one row per cell type, read top to bottom.
     function rulesEditor(cell, ctx, values) {
-        if (values.engine === "strict" && !strictWhyNot(ctx)) return strictEditor(cell, ctx, values);
+        // Strict rules: the Cell Type Builder's step (scimapBuilder.js); the table stays as its fallback.
+        if (values.engine === "strict" && !strictWhyNot(ctx)) {
+            return window.ScimapBuilder ? window.ScimapBuilder.step(cell, ctx, values) : strictEditor(cell, ctx, values);
+        }
         const U = window.ScimapUi;
         const markers = ((ctx.work && ctx.work.markers) || []).filter((m) => !NUCLEAR.test(m));
         const gated = new Set(cell.gated || []);

@@ -12,6 +12,8 @@ rules (`engine: "strict"`).
 
 from __future__ import annotations
 
+import re
+
 ROW_KEYS = ("pos", "any", "neg", "may", "ifm")
 FEATURE = "strict_rules"
 
@@ -19,6 +21,30 @@ FEATURE = "strict_rules"
 def strict(p) -> bool:
     """Whether this step runs the strict engine: new steps do, a step saved before them keeps sc.phenotype."""
     return (p or {}).get("engine") == "strict"
+
+
+def auto(p) -> bool:
+    """The Cell Type Builder's Automatic route: SCIMAP Pro's automatic mode as it is, with no workflow."""
+    return (p or {}).get("route") == "auto"
+
+
+# A rule as the Cell Type Builder writes it (`(CD68+ or CD163+), CD3e-; CD45±`, `CD45-?`): pieces between commas,
+# semicolons, brackets, "or" and "and", each a marker and its sign. SCIMAP Pro parses and checks the rule; this
+# only lists the panel's markers it names, for the gates a run needs.
+_PIECES = re.compile(r"[,;()]|\s+(?:or|and)\s+", re.IGNORECASE)
+_SIGNS = ("+/-", "\u00b1", "+", "-", "\u2212")
+
+
+def rule_markers(rule, panel) -> list:
+    """The panel's markers a rule names, each with its sign: `[(marker, sign)]` in the order written."""
+    out = []
+    for piece in _PIECES.split(str(rule or "")):
+        token = piece.strip().rstrip("?").strip()
+        sign = next((x for x in _SIGNS if token.endswith(x)), "")
+        name = token[: len(token) - len(sign)].strip().strip('"').strip()
+        if name in panel and (name, sign) not in out:
+            out.append((name, sign))
+    return out
 
 
 def _markers(values, panel) -> list:
@@ -55,8 +81,14 @@ def clean_rows(rules, work) -> list:
         if parent != "all" and parent not in names:
             raise ValueError(f"{name} sits inside {parent}, which is not defined above it.")
         names.add(name)
-        out.append({"parent": parent, "name": name, "pos": pos, "any": groups, "neg": neg, "may": may,
-                    "ifm": ifm, "kb": not (pos or groups or neg)})
+        # The builder writes a rule as text, which may hold what chip groups cannot (alternatives); it goes to
+        # SCIMAP Pro as written.
+        written = str(rule.get("rule") or "").strip()[:600]
+        row = {"parent": parent, "name": name, "pos": pos, "any": groups, "neg": neg, "may": may,
+               "ifm": ifm, "kb": not (pos or groups or neg or written)}
+        if written:
+            row["rule"] = written
+        out.append(row)
     return out
 
 
@@ -67,12 +99,17 @@ def clean_states(states, work, names) -> list:
     for s in states or []:
         if not isinstance(s, dict) or not str(s.get("name") or "").strip():
             continue
-        pos, neg = _markers(s.get("pos"), panel), _markers(s.get("neg"), panel)
+        written = str(s.get("rule") or "").strip()[:600]
+        named = rule_markers(written, panel) if written else []
+        pos = _markers(s.get("pos"), panel) or [m for m, sign in named if sign == "+"]
+        neg = _markers(s.get("neg"), panel) or [m for m, sign in named if sign in ("-", "\u2212")]
         if not (pos or neg):
             continue
         on = [str(t) for t in s.get("on") or [] if str(t) in names]
-        out.append({"name": str(s["name"]).strip()[:80], "pos": pos, "neg": [m for m in neg if m not in pos],
-                    "on": on})
+        state = {"name": str(s["name"]).strip()[:80], "pos": pos, "neg": [m for m in neg if m not in pos], "on": on}
+        if written:
+            state["rule"] = written
+        out.append(state)
     return out
 
 
@@ -82,32 +119,57 @@ def tree(rows, states=()) -> dict:
     nodes, roots = {}, []
     for i, r in enumerate(rows):
         node = {"name": r["name"], "line": i + 1, "children": []}
-        if not r.get("kb"):
+        if r.get("rule"):
+            node["rule"] = r["rule"]
+        elif not r.get("kb"):
             node["parts"] = {"has": r["pos"], "any_of": r["any"], "lacks": r["neg"], "may": r["may"],
                              "if_measured": r["ifm"]}
         nodes[r["name"]] = node
         (nodes[r["parent"]]["children"] if r["parent"] != "all" else roots).append(node)
     return {"types": roots,
-            "states": [{"name": s["name"], "parts": {"has": s["pos"], "lacks": s["neg"]}, "on": s["on"] or None}
+            "states": [{"name": s["name"], "on": s["on"] or None,
+                        **({"rule": s["rule"]} if s.get("rule") else {"parts": {"has": s["pos"], "lacks": s["neg"]}})}
                        for s in states]}
 
 
-def used(rows, states=()) -> list:
-    """The markers the rows and states name (each needs a gate)."""
+def used(rows, states=(), panel=()) -> list:
+    """The markers the rows and states name (each needs a gate); a written rule's markers on the `panel`."""
     out = set()
+    panel = set(panel or ())
     for r in rows:
         out |= set(r["pos"]) | {m for g in r["any"] for m in g} | set(r["neg"]) | set(r["may"])
+        out |= {m for m, _ in rule_markers(r.get("rule"), panel)}
     for s in states:
         out |= set(s["pos"]) | set(s["neg"])
+        out |= {m for m, _ in rule_markers(s.get("rule"), panel)}
     return sorted(out)
 
 
+def matched(p, work) -> dict:
+    """The person's marker matches (`{channel: marker}`, the Cell Type Builder's Match markers) as
+    `tl.autoPhenotype(markers=)`: `{channel: {"target": marker}}`; a channel set aside is left out."""
+    panel = set(work.get("markers") or [])
+    return {str(ch): {"target": str(v)} for ch, v in ((p or {}).get("matches") or {}).items()
+            if str(ch) in panel and v not in (None, "", "not", "not_a_marker")}
+
+
 def plan_kwargs(p, work, rows, states, label, image, layer) -> dict:
-    """`tl.autoPhenotype`'s arguments for the table."""
-    kwargs = {"workflow": tree(rows, states), "layer": layer, "label": label, "imageId": image,
-              "mode": p.get("mode") or "conservative", "recompute": True}
-    if p.get("tissue"):
-        kwargs["tissue"] = str(p["tissue"])
+    """`tl.autoPhenotype`'s arguments: the table as a workflow, or none on the Automatic route (SCIMAP Pro's
+    automatic mode as it is); the context (the disease when set, else the tissue); the person's matches."""
+    kwargs = {"layer": layer, "label": label, "imageId": image, "mode": p.get("mode") or "conservative",
+              "recompute": True}
+    if not auto(p):
+        kwargs["workflow"] = tree(rows, states)
+    context = p.get("disease") or p.get("tissue")
+    if context:
+        kwargs["tissue"] = str(context)
+    given = matched(p, work)
+    if given:
+        kwargs["markers"] = given
+    if p.get("kb_states") is False:
+        kwargs["states"] = False
+    if p.get("uncertainty"):
+        kwargs["uncertainty"] = True
     return kwargs
 
 
@@ -128,6 +190,57 @@ def suggest(work, *, tissue=None, rules=False) -> list:
     return rows_from_tree(found)
 
 
+_MATCHED_BY = {"id": "exact", "alias": "alias", "normalised": "spelling", "gene": "gene name"}
+
+
+def _match_row(r) -> dict:
+    """One `sm.ai.matchMarkers` row in the builder's shape: `{ch, st, to, by}` matched, `{ch, st, opts:
+    [[name, score]]}` to check, `{ch, st, why}` not a marker or unmatched."""
+    row = {"ch": r["channel"], "st": r["state"]}
+    if r["state"] == "matched":
+        row.update(to=r.get("canonical"), by=_MATCHED_BY.get(r.get("matched_by"), r.get("matched_by") or ""))
+    elif r["state"] == "check":
+        row["opts"] = [[o["canonical"], o.get("score")] for o in r.get("options") or []]
+        if not row["opts"]:
+            row.update(st="unmatched", why=r.get("reason") or "not in the marker graph")
+    else:
+        why = (r.get("reason") or "").removesuffix(" by its name")
+        row["why"] = why[2:] if why.startswith("a ") else why
+    return row
+
+
+def builder_data(work, *, tissue=None, disease=None, matches=None) -> dict:
+    """What the Cell Type Builder reads for one step, all from SCIMAP Pro.
+
+    - `match`: `sm.ai.matchMarkers` on the panel, one row per channel;
+    - `text`: the knowledge base's cell types for this panel and context as workflow text, every type written
+      as its own rule (`hl.markerGraph.workflow(form="text", rules=True)`, channel names), with the person's
+      matches applied (`markers=`): the builder's starting tree and its reference for what a bare name means;
+    - `unresolvable`: `{type name: why}` for the types the panel cannot call;
+    - `unused`: `{channel: why}` for the channels no type or state reads.
+
+    `matches` is the person's `{channel: marker name}`; "not" or "" sets a channel aside. One context goes to
+    SCIMAP Pro: the disease when one is set, else the tissue."""
+    sm = _sm()
+    channels = list(work.get("markers") or [])
+    context = disease or tissue or None
+    rows = [_match_row(r) for r in (sm.ai.matchMarkers(channels).get("rows") or [])]
+    if matches is None:
+        # Before the person has chosen: SCIMAP Pro's closest marker for each channel to check, so the tree
+        # holds the types those would give (the builder hides them until the match is confirmed).
+        matches = {r["ch"]: r["opts"][0][0] for r in rows if r["st"] == "check" and r.get("opts")}
+    given = {str(ch): ("not_a_marker" if v in (None, "", "not") else str(v)) for ch, v in matches.items()
+             if str(ch) in channels}
+    cover = sm.ai.markerCoverage(channels, tissue=context, modality="protein", matches=given or None)
+    text = sm.hl.markerGraph.workflow(channels, tissue=context, modality="protein", form="text", rules=True,
+                                      names="channel", markers=cover.get("markers_given") or None)
+    unresolvable = {u["name"]: (u.get("why") or {}).get("text") or "" for u in
+                    ((cover.get("types") or {}).get("unresolvable") or []) if u.get("name")}
+    unused = {x["channel"]: "; ".join(x.get("gaps") or []) or "no cell type reads it"
+              for x in ((cover.get("markers") or {}).get("insufficient") or [])}
+    return {"match": rows, "text": text, "unresolvable": unresolvable, "unused": unused}
+
+
 def rows_from_tree(found) -> list:
     """Table rows from SCIMAP Pro's workflow tree: a node's chip groups (`parts`), or none for a bare name."""
     rows = []
@@ -135,9 +248,12 @@ def rows_from_tree(found) -> list:
     def walk(nodes, parent):
         for node in nodes or []:
             parts = node.get("parts") or {}
-            rows.append({"parent": parent, "name": node["name"], "pos": list(parts.get("has") or []),
-                         "any": [list(g) for g in parts.get("any_of") or []], "neg": list(parts.get("lacks") or []),
-                         "may": list(parts.get("may") or []), "ifm": list(parts.get("if_measured") or [])})
+            row = {"parent": parent, "name": node["name"], "pos": list(parts.get("has") or []),
+                   "any": [list(g) for g in parts.get("any_of") or []], "neg": list(parts.get("lacks") or []),
+                   "may": list(parts.get("may") or []), "ifm": list(parts.get("if_measured") or [])}
+            if node.get("rule"):
+                row["rule"] = node["rule"]              # as written: alternatives have no chip groups
+            rows.append(row)
             walk(node.get("children"), node["name"])
 
     walk(found.get("types"), "all")
@@ -148,8 +264,11 @@ def states_from_tree(found) -> list:
     out = []
     for s in found.get("states") or []:
         parts = s.get("parts") or {}
-        out.append({"name": s["name"], "pos": list(parts.get("has") or []), "neg": list(parts.get("lacks") or []),
-                    "on": list(s.get("on") or [])})
+        state = {"name": s["name"], "pos": list(parts.get("has") or []), "neg": list(parts.get("lacks") or []),
+                 "on": list(s.get("on") or [])}
+        if s.get("rule"):
+            state["rule"] = s["rule"]
+        out.append(state)
     return out
 
 
@@ -201,6 +320,18 @@ def read(work, source) -> dict:
     document = sm.hl.markerGraph.fromWorkflow(value, list(work.get("markers") or []), modality="protein")
     found = sm.hl.markerGraph.toWorkflow(document, form="tree", names="channel")
     return {"rules": rows_from_tree(found), "states": states_from_tree(found)}
+
+
+def markers(query, limit=12) -> list:
+    """Knowledge-base markers close to what a person types, best first (`sm.ai.matchMarkers` on the text): the
+    builder's marker search. `[[name, other name it matched by or ""]]`."""
+    query = str(query or "").strip()[:60]
+    if not query:
+        return []
+    row = (_sm().ai.matchMarkers([query], limit=limit).get("rows") or [{}])[0]
+    if row.get("state") == "matched" and row.get("canonical"):
+        return [[row["canonical"], "" if row["canonical"].lower() == query.lower() else query]]
+    return [[o["canonical"], ""] for o in row.get("options") or [] if o.get("canonical")]
 
 
 def library() -> list:

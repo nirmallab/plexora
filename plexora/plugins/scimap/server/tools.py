@@ -935,12 +935,15 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         from plexora.plugins.scimap.server import phenostep
 
         strict = phenostep.strict(p) and install.supports(phenostep.FEATURE)
-        if strict:
+        if strict and phenostep.auto(p):
+            # The builder's Automatic route: SCIMAP Pro's automatic mode, no table.
+            rules, states, used = [], [], []
+        elif strict:
             rules = phenostep.clean_rows(p.get("rules"), work)
             states = phenostep.clean_states(p.get("states"), work, {r["name"] for r in rules})
             if not rules:
                 raise ValueError("Add at least one cell type.")
-            used = phenostep.used(rules, states)
+            used = phenostep.used(rules, states, work.get("markers") or ())
         else:
             rules = clean_rules(p.get("rules"), work)
             if not rules:
@@ -1447,6 +1450,9 @@ def chips(tool_id, eff, work, ran=None) -> list:
                 return sum(1 + count(n.get("children")) for n in nodes or ())
             n = count(k["workflow"].get("types"))
             out += [f"{n} cell type" + ("" if n == 1 else "s"), "Gates from Plexora"]
+        elif "phenotype" not in k:
+            # The Cell Type Builder's Automatic route: SCIMAP Pro's automatic mode, no table.
+            out += ["Automatic" + (f" · {k['tissue']}" if k.get("tissue") else ""), "Gates from Plexora"]
         else:
             rows = ((k.get("phenotype") or {}).get("__frame__") or {}).get("rows") or []
             out += [f"{len(rows)} rule" + ("" if len(rows) == 1 else "s"), "Gates from Plexora"]

@@ -1233,6 +1233,31 @@ def celltypes_suggest(notebook_id):
                                                           rules=request.args.get("rules") == "1")))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/tree", methods=["POST"])
+@_guarded
+def celltypes_tree(notebook_id):
+    """POST `{tissue, disease, matches}`: what the Cell Type Builder reads for a step (phenostep.builder_data):
+    the panel's marker matches, the knowledge base's tree for this panel and context with the matches applied,
+    the types the panel cannot call and the channels nothing reads; and the panel itself."""
+    from plexora.plugins.scimap.server import phenostep
+
+    body = _body()
+    work = _phenowork(notebook_id)
+    matches = body.get("matches") if isinstance(body.get("matches"), dict) else None
+    found = _phenocall(lambda: phenostep.builder_data(work, tissue=body.get("tissue") or None,
+                                                      disease=body.get("disease") or None, matches=matches))
+    return _ok(panel=list(work.get("markers") or []), **found)
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/markers", methods=["GET"])
+@_guarded
+def celltypes_markers(notebook_id):
+    """`?q=`: knowledge-base markers close to the text, best first (the builder's marker search)."""
+    from plexora.plugins.scimap.server import phenostep
+
+    return _ok(markers=_phenocall(lambda: phenostep.markers(request.args.get("q") or "")))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/check", methods=["POST"])
 @_guarded
 def celltypes_check(notebook_id):
