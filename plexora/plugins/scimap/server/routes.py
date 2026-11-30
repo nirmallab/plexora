@@ -679,7 +679,8 @@ def embedding_coords(notebook_id):
         dims = tuple(int(v) for v in (request.args.get("dims") or "0,1").split(","))[:2]
     except ValueError:
         raise RunError("invalid_input", "dims is two numbers, as 0,1")
-    return _binary(notebooks.embedding_coords(notebook_id, key, dims if len(dims) == 2 else (0, 1)))
+    return _binary(notebooks.embedding_coords(notebook_id, key, dims if len(dims) == 2 else (0, 1),
+                                              image=request.args.get("image") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/gate/setup", methods=["GET"])
@@ -915,7 +916,8 @@ def embedding_identity(notebook_id):
 @scimap_bp.route("/api/notebooks/<notebook_id>/embedding/color", methods=["GET"])
 @_guarded
 def embedding_color(notebook_id):
-    return _binary(notebooks.embedding_color(notebook_id, request.args.get("column") or ""))
+    return _binary(notebooks.embedding_color(notebook_id, request.args.get("column") or "",
+                                             layer=request.args.get("layer") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/labels", methods=["POST"])

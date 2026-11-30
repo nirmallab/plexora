@@ -747,6 +747,108 @@
     height: clamp(380px, 56vh, 600px);
 }
 
+/* The plot and its legend column (C5): the legend never covers cells. */
+.sm-emb-row {
+    display: flex;
+    gap: 10px;
+    min-width: 0;
+}
+
+.sm-emb-row > .sm-emb-plot {
+    flex: 1;
+    min-width: 0;
+}
+
+.sm-emb-legcol {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    max-width: 250px;
+    min-width: 184px;
+    width: 26%;
+}
+
+.sm-emb-legcol[hidden] {
+    display: none;
+}
+
+.sm-emb-legcol .sm-emb-legend {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    max-height: clamp(380px, 56vh, 600px);
+    max-width: none;
+    min-width: 0;
+    padding: 0;
+    position: static;
+}
+
+/* A number's scale in the column: its name, then low, ramp, high on one line. */
+.sm-emb-legcol .sm-emb-legend.is-scale {
+    align-items: center;
+    display: grid;
+    gap: 6px;
+    grid-template-columns: auto 1fr auto;
+}
+
+.sm-emb-legcol .sm-emb-legend.is-scale .sm-emb-scale-name {
+    grid-column: 1 / -1;
+    max-width: 100%;
+}
+
+.sm-emb-legcol .sm-emb-legend.is-scale .sm-emb-ramp {
+    flex: none;
+    min-width: 40px;
+}
+
+/* "Select cells" (owner D5): one button over the plot; the tools fold under it. */
+.sm-emb-select {
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    align-items: center;
+    background: var(--e-float-bg);
+    border: 1px solid var(--e-edge);
+    border-radius: 8px;
+    box-shadow: var(--e-float-shadow);
+    color: var(--e-ink);
+    cursor: pointer;
+    display: inline-flex;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    gap: 6px;
+    height: 28px;
+    left: 8px;
+    padding: 0 10px;
+    position: absolute;
+    top: 8px;
+    z-index: 3;
+}
+
+.sm-emb-select:hover {
+    background: var(--e-face-2);
+}
+
+.sm-emb-select.is-on {
+    background: var(--e-tint);
+    border-color: var(--e-acc-soft);
+    color: var(--e-acc);
+}
+
+.sm-emb-select ~ .sm-emb-rail {
+    top: 42px;
+}
+
+.sm-emb-rail[hidden] {
+    display: none;
+}
+
+.sm-emb-imagefield[hidden] {
+    display: none;
+}
+
 .sm-emb-panel-wrap {
     flex: none;
     overflow: hidden;

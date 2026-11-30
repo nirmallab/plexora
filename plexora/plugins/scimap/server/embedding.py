@@ -96,8 +96,13 @@ def catalogue(work) -> dict:
     meta = meta.get("columns") or [] if isinstance(meta, dict) else meta
     meta = {m if isinstance(m, str) else str((m or {}).get("name", "")) for m in meta}
     metadata = [c for c in labels if c in meta]
+    positions_entry = None
+    if has_positions(work):
+        positions_entry = {"key": SPATIAL, "label": "Tissue", "images": images_of(work),
+                           "y_down": True, "equal": True, **scale_of(work)}
     return {
         "embeddings": out,
+        "positions": positions_entry,
         "n_cells": int(work.get("n_cells") or 0),
         "image_column": image_column,
         "columns": {
@@ -153,6 +158,77 @@ def coords(path, key, dims=(0, 1)) -> tuple[np.ndarray, list]:
         extent = [0.0, 1.0, 0.0, 1.0]
     xy[~finite] = np.nan
     return xy.reshape(-1), extent
+
+
+# -- positions: the tissue as one more coordinate pair (C5, OWNER-REQ-04) ----
+
+#: The coordinate key the page asks for to draw cells where they are.
+SPATIAL = "spatial"
+
+
+def scale_of(work) -> dict:
+    """`{unit, microns_per_unit}` of the cell positions: the data facts'
+    unit, then the one pixel size every project shares. `microns_per_unit`
+    None when the size of a unit is not known (no scale bar in µm then)."""
+    work = work or {}
+    unit = work.get("coordinate_unit") or work.get("coordinates")
+    per = work.get("microns_per_unit")
+    if not per and unit == "um":
+        per = 1.0
+    if not per:
+        sizes = {float(v) for v in (work.get("pixel_size") or {}).values() if v}
+        per = sizes.pop() if len(sizes) == 1 else None
+    try:
+        per = float(per) if per else None
+    except (TypeError, ValueError):
+        per = None
+    return {"unit": "µm" if unit == "um" else "px", "microns_per_unit": per}
+
+
+def images_of(work) -> list:
+    """The image names of the working file, in natural order ([] with no image column)."""
+    column = work.get("image_column") or "imageid"
+    if not any(c["name"] == column for c in work.get("columns") or []):
+        return []
+    try:
+        names, codes = categorical_codes(work["path"], column)
+    except KeyError:
+        return []
+    present = set(np.unique(codes[codes != MISSING]).tolist())
+    return [n for i, n in enumerate(names) if i in present]
+
+
+def positions(work, image=None) -> tuple[np.ndarray, list]:
+    """Every cell's position, `(float32 [n*2] interleaved x,y, extent)`, rows
+    as in the working file so a selection is the same bitmask as on the
+    UMAP. With `image`, cells of other images are NaN (the page draws and
+    selects none of them) and the extent is that image's."""
+    from plexora.plugins.scimap.server import results
+
+    path = work["path"]
+    x = np.asarray(results.obs_column(path, work.get("x_column") or "X_centroid"), dtype=np.float32)
+    y = np.asarray(results.obs_column(path, work.get("y_column") or "Y_centroid"), dtype=np.float32)
+    xy = np.stack([x, y], axis=1)
+    if image not in (None, ""):
+        column = work.get("image_column") or "imageid"
+        names, codes = categorical_codes(path, column)
+        if str(image) not in names:
+            raise KeyError(image)
+        xy[codes != names.index(str(image))] = np.nan
+    finite = np.isfinite(xy).all(axis=1)
+    if finite.any():
+        lo = xy[finite].min(axis=0)
+        hi = xy[finite].max(axis=0)
+        extent = [float(lo[0]), float(hi[0]), float(lo[1]), float(hi[1])]
+    else:
+        extent = [0.0, 1.0, 0.0, 1.0]
+    xy[~finite] = np.nan
+    return np.ascontiguousarray(xy).reshape(-1), extent
+
+
+def has_positions(work) -> bool:
+    names = {c["name"] for c in work.get("columns") or []}
+    return (work.get("x_column") or "X_centroid") in names and (work.get("y_column") or "Y_centroid") in names
 
 
 # -- identity: working-file row -> (project, mask label) --------------------
@@ -250,9 +326,29 @@ def _number(value):
 # -- colour ---------------------------------------------------------------
 
 
-def color(work, column) -> tuple[dict, np.ndarray]:
+def _result_values(work, key) -> np.ndarray:
+    """A per-cell column of a stored result, `'<result>:<column>'` (a
+    distance to one kind of cell), read by Scimap Pro the way its tissue map
+    reads it: every cell, in row order."""
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    sm = scimappro()
+    frame = sm.pl.spatialScatterPlot(str(work["path"]), colorBy=[key], returnData=True, maxPoints=None,
+                                     xCoordinate=work.get("x_column") or "X_centroid",
+                                     yCoordinate=work.get("y_column") or "Y_centroid",
+                                     show=False, verbose=False)
+    if isinstance(frame, tuple):
+        frame = frame[0]
+    values = np.asarray(frame[key], dtype=np.float32)
+    if values.size != int(work.get("n_cells") or values.size):
+        raise ValueError(f"{key} has no value per cell.")
+    return values
+
+
+def color(work, column, layer=None) -> tuple[dict, np.ndarray]:
     """`(meta, values)`: uint16 codes and categories for a label column, or
-    float32 values and a display range for a number or a marker."""
+    float32 values and a display range for a number or a marker (read from
+    `layer` when one is named), or a stored result's per-cell column."""
     path = work["path"]
     kinds = {c["name"]: c.get("kind") for c in work.get("columns") or []}
     if column in kinds and kinds[column] in ("category", "id"):
@@ -260,7 +356,14 @@ def color(work, column) -> tuple[dict, np.ndarray]:
         if len(cats) >= MISSING:
             raise ValueError(f"{column} has too many groups to color by")
         return _category_meta(path, column, cats, codes), codes
-    values = _numbers(work, column)
+    markers = set(work.get("markers") or [])
+    if column not in kinds and column not in markers and ":" in str(column):
+        values = _result_values(work, column)
+    else:
+        if layer not in (None, "", "X") and (column not in markers
+                                             or layer not in (work.get("layers") or []) + ["raw"]):
+            layer = None
+        values = _numbers(work, column, layer if column in markers else None)
     finite = values[np.isfinite(values)]
     if finite.size:
         lo, hi = np.percentile(finite, [1, 99])
@@ -269,7 +372,7 @@ def color(work, column) -> tuple[dict, np.ndarray]:
     else:
         lo, hi = 0.0, 1.0
     return ({"column": column, "kind": "number", "range": [float(lo), float(hi)],
-             "marker": column in set(work.get("markers") or [])}, values)
+             "marker": column in markers, "layer": layer if column in markers else None}, values)
 
 
 def _category_meta(path, column, cats, codes) -> dict:

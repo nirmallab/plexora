@@ -111,6 +111,9 @@ void main() {
             this.xy = null;
             this.extent = [0, 1, 0, 1];
             this.view = { cx: 0.5, cy: 0.5, zoom: 1 };
+            // +1: data y grows up the screen (an embedding); -1: down, as in
+            // an image (cell positions, C5).
+            this.ySign = 1;
             this.style = { sel: [43, 50, 75, 242], gold: [242, 201, 76, 255], rest: 0.35, selOwn: false, base: 2.2, scale: 1 };
             this.onView = null;
             this.hasSelection = false;
@@ -118,9 +121,11 @@ void main() {
             this.flags = null;
         }
 
-        /** Coordinates (interleaved x,y float32) and their extent. */
-        setPoints(xy, extent) {
+        /** Coordinates (interleaved x,y float32) and their extent. `yDown`:
+         *  y grows down the screen, as in the image the cells came from. */
+        setPoints(xy, extent, yDown) {
             const gl = this.gl;
+            this.ySign = yDown ? -1 : 1;
             this.xy = xy;
             this.n = xy.length >> 1;
             this.extent = extent;
@@ -219,18 +224,18 @@ void main() {
             this.tween = requestAnimationFrame(tick);
         }
 
-        /** CSS pixel (relative to the canvas) -> data. y grows up in data. */
+        /** CSS pixel (relative to the canvas) -> data (y up, or down with `yDown`). */
         toData(px, py) {
             const u = this.unitsPerPixel();
             const w = this.canvas.clientWidth;
             const h = this.canvas.clientHeight;
-            return [this.view.cx + (px - w / 2) * u, this.view.cy - (py - h / 2) * u];
+            return [this.view.cx + (px - w / 2) * u, this.view.cy - (py - h / 2) * u * this.ySign];
         }
 
         toScreen(x, y) {
             const u = this.unitsPerPixel();
             return [(x - this.view.cx) / u + this.canvas.clientWidth / 2,
-                    (this.view.cy - y) / u + this.canvas.clientHeight / 2];
+                    (this.view.cy - y) * this.ySign / u + this.canvas.clientHeight / 2];
         }
 
         zoomAt(px, py, factor) {
@@ -245,7 +250,7 @@ void main() {
         panBy(dxPx, dyPx) {
             const u = this.unitsPerPixel();
             this.view.cx -= dxPx * u;
-            this.view.cy += dyPx * u;
+            this.view.cy += dyPx * u * this.ySign;
             this.redraw();
         }
 
@@ -276,7 +281,7 @@ void main() {
             gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
             const u = this.unitsPerPixel();
             gl.uniform2f(this.loc.u_center, this.view.cx, this.view.cy);
-            gl.uniform2f(this.loc.u_scale, 2 / (u * this.canvas.clientWidth), 2 / (u * this.canvas.clientHeight));
+            gl.uniform2f(this.loc.u_scale, 2 / (u * this.canvas.clientWidth), 2 * this.ySign / (u * this.canvas.clientHeight));
             gl.uniform1f(this.loc.u_size, this.pointSize(dpr));
             const s = this.style;
             gl.uniform4f(this.loc.u_sel, s.sel[0] / 255, s.sel[1] / 255, s.sel[2] / 255, s.sel[3] / 255);
@@ -353,7 +358,7 @@ void main() {
             for (let i = 0, p = 0; i < this.n; i += 1, p += 2) {
                 if (shown && !shown[i]) continue;
                 const x = Math.floor((xy[p] - cx) / u + hw);
-                const y = Math.floor((cy - xy[p + 1]) / u + hh);
+                const y = Math.floor((cy - xy[p + 1]) * this.ySign / u + hh);
                 if (x < 0 || y < 0 || x >= w || y >= h) continue;
                 if (alpha[(y * w + x) * 4 + 3] > 127) out[i] = 1;
             }

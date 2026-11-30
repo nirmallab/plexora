@@ -559,10 +559,29 @@ window.ScimapViews = (function () {
             return;
         }
         if (view.kind === "embedding") {
-            caption(reg, "", "");
-            host.textContent = "";
             host.style.minHeight = "";
-            if (s.hooks.embedding) s.hooks.embedding(host, { leading: null, trailing: [customizeButton(s, p)] });
+            if (s.hooks.embedding && p.view === "embedding") {
+                caption(reg, "", "");
+                host.textContent = "";
+                s.hooks.embedding(host, { leading: null, trailing: [customizeButton(s, p)] });
+                return;
+            }
+            // Every other scatter (tissue maps, PCA) is the same WebGL scatter
+            // over every cell, from the view spec the download draws (C5, A9b).
+            fetchEntry(s, p).then((entry) => {
+                if (token !== reg.token) return;
+                if (!entry || entry.error || !entry.scatter) {
+                    host.textContent = "";
+                    host.append(h("p.sm-figure-error", null, (entry && entry.error) || "This view cannot be drawn."));
+                    return;
+                }
+                caption(reg, entry.title, "");
+                mountScatter(s, p, reg, entry);
+            }).catch((err) => {
+                if (token !== reg.token) return;
+                host.textContent = "";
+                host.append(h("p.sm-figure-error", null, err.message));
+            });
             return;
         }
         if (!host.firstChild) host.append(h("p.sm-figure-wait", null, "Drawing…"));
@@ -575,6 +594,29 @@ window.ScimapViews = (function () {
             host.style.minHeight = "";
             host.append(h("p.sm-figure-error", null, err.message));
         });
+    }
+
+    // One scatter per panel, kept across repaints; a new spec (another image,
+    // colour or point size) is handed to the one already drawn.
+    function mountScatter(s, p, reg, entry) {
+        const host = reg.host;
+        Array.from(host.childNodes).forEach((n) => { if (!(n.classList && n.classList.contains("sm-emb"))) n.remove(); });
+        const view = viewOf(s, p.view);
+        const owns = (k) => (view.controls || []).includes(k);
+        const embed = window.ScimapEmbed.mount(host, s.cell.id + ":" + s.run.run_id + ":" + p.id, {
+            notebookId: s.ctx.nb.id, theme: "light", scatter: entry.scatter,
+            leading: null, trailing: [customizeButton(s, p)],
+            onAnnotate: () => s.ctx.inspect(s.cell.id, p.id, "annotate"),
+            // A colour or point size chosen on the plot is the view's: the
+            // download draws it too.
+            onColor: (column) => { if (owns("color")) setOpt(s.cell.id, p.id, "color", column); },
+            onPoints: (value) => { if (owns("points")) setOpt(s.cell.id, p.id, "points", value); },
+            onViewInTissue: () => s.ctx.viewInViewer && s.ctx.viewInViewer(s.cell.id, {}),
+            onLabeled: () => s.ctx.refreshView && s.ctx.refreshView(),
+            download: (anchor) => download(anchor, s, p),
+        });
+        s.embeds = s.embeds || {};
+        s.embeds[p.id] = embed;
     }
 
     function render(s, p, reg, entry) {
@@ -757,7 +799,8 @@ window.ScimapViews = (function () {
 
     function entryFor(s, p) {
         const view = viewOf(s, p.view);
-        return { name: p.id, view: p.view, opts: p.opts, title: view.name };
+        // The image the page shows, so the download draws the same one (A9b).
+        return { name: p.id, view: p.view, opts: drawOpts(s, p), title: view.name };
     }
 
     function download(anchor, s, p) {
@@ -910,6 +953,12 @@ window.ScimapViews = (function () {
         notify();
     }
 
+    /** The scatter drawn in a panel (the inspector's Color by and Annotate). */
+    function scatterOf(cellId, panelId) {
+        const s = step(cellId);
+        return (s && s.embeds && s.embeds[panelId]) || null;
+    }
+
     function firstPanel(cellId) {
         const s = step(cellId);
         return s && s.panels[0] ? s.panels[0].id : null;
@@ -918,6 +967,6 @@ window.ScimapViews = (function () {
     return {
         grid, step, viewOf, control, effective, valueOf, choiceLabel, multiText, setView, setOpt, reset, add, remove,
         select, setPicking, watch, current, nth, forget, firstPanel, csv, call, download, multiPicker, onePicker,
-        selected: () => selected, WIDE,
+        selected: () => selected, WIDE, scatterOf,
     };
 })();

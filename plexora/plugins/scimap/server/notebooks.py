@@ -1104,9 +1104,15 @@ def clash(document, cell, work, effective) -> dict | None:
 
     label = effective.get("label")
     tool = tools.TOOLS.get(cell["tool"]) or {}
-    if not label or not effective.get("key") or tool.get("produces") not in tools.COLUMN_PRODUCTS:
+    if not label or not effective.get("key"):
         return None
-    names = {c["name"] for c in work.get("columns") or []}
+    # The slot the typed name lands in: an obs column, an obsm entry (UMAP)
+    # or a layer (Normalize). A name equal to one already there is the same
+    # question, Overwrite or Keep both (WP08 left, ADVQA-R4-07).
+    slot = CLASH_SLOTS.get(tool.get("produces"))
+    if slot is None:
+        return None
+    names = _slot_names(work, slot)
     if label not in names:
         return None
     shown = lineage.shown_run(cell) or {}
@@ -1138,8 +1144,20 @@ def clash(document, cell, work, effective) -> dict | None:
         kind = "imported"
     said = {"step": f"from the {source} step", "notebook": f"from the notebook “{source}”",
             "imported": "from the imported file"}[kind]
-    return {"name": label, "kind": kind, "from": said, "source": source,
+    return {"name": label, "kind": kind, "from": said, "source": source, "slot": slot,
             "keep_both": sharing.keep_both_name(label, names)}
+
+
+#: Where each kind of step's typed name is written, for `clash`.
+CLASH_SLOTS = {**{p: "obs" for p in tools.COLUMN_PRODUCTS}, "embedding": "obsm", "layer": "layers"}
+
+
+def _slot_names(work, slot) -> set:
+    if slot == "obs":
+        return {c["name"] for c in work.get("columns") or []}
+    if slot == "obsm":
+        return {str(k) for k in work.get("obsm") or []}
+    return {str(k) for k in work.get("layers") or []} - {"X"}
 
 
 def _writer_step(document, record):
@@ -1156,14 +1174,14 @@ def _writer_step(document, record):
 IMPORTED = "imported"
 
 
-def _keep_imported(notebook_id, path, name) -> dict | None:
-    """Before Overwrite replaces a column that came with the imported file,
-    keep it as version 0, so the choice can be undone (BEGINNER-R4-02). The
-    caller holds `working.writing(path)`."""
+def _keep_imported(notebook_id, path, name, slot="obs") -> dict | None:
+    """Before Overwrite replaces a column (an obsm entry, a layer) that came
+    with the imported file, keep it as version 0, so the choice can be undone
+    (BEGINNER-R4-02). The caller holds `working.writing(path)`."""
     dest = store.notebook_dir(notebook_id) / IMPORTED / working.safe_name(name)
     if versions.is_saved(dest):
         return {"name": name, "dir": str(dest)}
-    saved = versions.save(path, [f"obs:{name}"], name, dest)
+    saved = versions.save(path, [f"{slot}:{name}"], name, dest)
     if saved.get("refused"):
         return None
     return {"name": name, "dir": str(dest), "at": time.time()}
@@ -1493,7 +1511,8 @@ def _effective_now(document, cell_id, tool_id, sample=None, *, confirm=False, on
         raise RunError("invalid_input", str(exc)) from exc
     found = clash(document, cell, work, effective)
     if found and on_clash not in ("overwrite", "keep_both"):
-        raise RunError("invalid_input", f"The column {found['name']} already exists ({found['from']}).",
+        noun = {"obsm": "embedding", "layers": "layer"}.get(found.get("slot"), "column")
+        raise RunError("invalid_input", f"The {noun} {found['name']} already exists ({found['from']}).",
                        {"reason": "clash", "clash": found})
     if found and on_clash == "overwrite":
         effective["overwrite"] = found
@@ -1720,7 +1739,7 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                     # Overwrite of a column that came with the file: kept as
                     # version 0 first, so it can be put back (BEGINNER-R4-02).
                     job.say(f"Keeping the imported {over['name']}")
-                    imported = _keep_imported(notebook_id, work["path"], over["name"])
+                    imported = _keep_imported(notebook_id, work["path"], over["name"], over.get("slot") or "obs")
                     if imported:
                         store.mutate(notebook_id, lambda d: _find(d, cell_id).__setitem__("imported", imported))
                 shown = _shown_run(me) or {}
@@ -3303,16 +3322,29 @@ def embedding_info(notebook_id) -> dict:
             "stamp": work.get("mtime")}
 
 
-def embedding_coords(notebook_id, key, dims=(0, 1)) -> bytes:
+def embedding_coords(notebook_id, key, dims=(0, 1), image=None) -> bytes:
+    """Two coordinates per cell, every cell: an embedding's (`obsm[key]`,
+    two of its dimensions) or, for `key="spatial"`, the cells' positions in
+    the tissue, those of other images left out when `image` is named (C5)."""
     from plexora.plugins.scimap.server import embedding
 
     _, work = _embedding_work(notebook_id)
+    meta = {"key": key}
     try:
         with _reading(work["path"]):
-            xy, extent = embedding.coords(work["path"], key, dims)
+            if key == embedding.SPATIAL:
+                if not embedding.has_positions(work):
+                    raise KeyError(key)
+                xy, extent = embedding.positions(work, image)
+                meta.update(image=image, y_down=True, equal=True, **embedding.scale_of(work))
+            else:
+                xy, extent = embedding.coords(work["path"], key, dims)
+                meta["dims"] = [int(dims[0]), int(dims[1])]
     except KeyError as exc:
+        if key == embedding.SPATIAL and image:
+            raise RunError("invalid_input", f"The working file has no image {image}.") from exc
         raise RunError("invalid_input", f"The working file has no embedding {key}.") from exc
-    return embedding.pack({"key": key, "n": int(xy.size // 2), "extent": extent, "stamp": work.get("mtime")},
+    return embedding.pack({**meta, "n": int(xy.size // 2), "extent": extent, "stamp": work.get("mtime")},
                           [("xy", xy)])
 
 
@@ -3329,13 +3361,13 @@ def embedding_identity(notebook_id) -> bytes:
                           [("codes", codes), ("labels", labels)])
 
 
-def embedding_color(notebook_id, column) -> bytes:
+def embedding_color(notebook_id, column, layer=None) -> bytes:
     from plexora.plugins.scimap.server import embedding
 
     _, work = _embedding_work(notebook_id)
     try:
         with _reading(work["path"]):
-            meta, values = embedding.color(work, column)
+            meta, values = embedding.color(work, column, layer)
     except KeyError as exc:
         raise RunError("invalid_input", f"The working file has no column {column}.") from exc
     except ValueError as exc:
@@ -3376,35 +3408,64 @@ def label_cells(notebook_id, column, label, bitmask: bytes, *, overwrite=False, 
         chosen = embedding.rows_from_bitmask(bitmask, int(work.get("n_cells") or 0))
         if not chosen.any():
             raise embedding.LabelError("Select some cells first.")
-        # A Label cells run (A6): its own run id names it in the bridge, so
-        # "changed by Label cells v2" and history and export all see it.
-        run_id = pseudo.new_run_id()
-        started = time.time()
-        out = embedding.write_label(work["path"], column, label, chosen, overwrite=overwrite,
-                                    undo_path=store.notebook_dir(notebook_id) / "label_undo.npz",
-                                    run_id=run_id)
     except embedding.LabelError as exc:
         raise RunError("invalid_input", str(exc)) from exc
-    # The column's content stamp after this label: Undo puts the column back
-    # only while it still holds this (ADVQA-R4-05).
-    section = f"obs:{column}"
-    after = commit._stamps(work["path"], [section]).get(section)  # noqa: SLF001
-    _record_label(notebook_id, work, column, run_id, started, after,
-                  params={"column": column, "label": out["label"], "overwrite": bool(overwrite),
-                          "cells": int(chosen.sum()), "labelled": out["labelled"]},
-                  chosen=chosen)
+    # A Label cells run (A6): its own run id names it in the bridge, so
+    # "changed by Label cells v2" and history and export all see it.
+    run_id = pseudo.new_run_id()
 
-    def change(doc):
-        cols = list(doc.get("label_columns") or [])
-        if column not in cols:
-            cols.append(column)
-        doc["label_columns"] = cols
-        doc["label_undo"] = {"column": column, "label": out["label"], "labelled": out["labelled"],
-                             "at": time.time(), "stamp": after, "run_id": run_id}
-        _mark_dependents(doc, column, f"Labels in {column} changed.")
-    store.mutate(notebook_id, change)
-    _labels_changed(document, work, column)
-    return {**out, "file": os.path.basename(work["path"]), "run_id": run_id}
+    def write(job):
+        started = time.time()
+        job.say(f"Labelling {int(chosen.sum()):,} cells in {column}")
+        try:
+            out = embedding.write_label(work["path"], column, label, chosen, overwrite=overwrite,
+                                        undo_path=store.notebook_dir(notebook_id) / "label_undo.npz",
+                                        run_id=run_id)
+        except embedding.LabelError as exc:
+            raise RunError("invalid_input", str(exc)) from exc
+        # The column's content stamp after this label: Undo puts the column back
+        # only while it still holds this (ADVQA-R4-05).
+        section = f"obs:{column}"
+        after = commit._stamps(work["path"], [section]).get(section)  # noqa: SLF001
+        _record_label(notebook_id, work, column, run_id, started, after,
+                      params={"column": column, "label": out["label"], "overwrite": bool(overwrite),
+                              "cells": int(chosen.sum()), "labelled": out["labelled"]},
+                      chosen=chosen)
+
+        def change(doc):
+            cols = list(doc.get("label_columns") or [])
+            if column not in cols:
+                cols.append(column)
+            doc["label_columns"] = cols
+            doc["label_undo"] = {"column": column, "label": out["label"], "labelled": out["labelled"],
+                                 "at": time.time(), "stamp": after, "run_id": run_id}
+            _mark_dependents(doc, column, f"Labels in {column} changed.")
+        store.mutate(notebook_id, change)
+        _labels_changed(document, work, column)
+        return {**out, "file": os.path.basename(work["path"]), "run_id": run_id}
+
+    return _label_job(notebook_id, work, write, f"Labelling cells in {column}")
+
+
+#: How long a label request waits for its job on the runner.
+LABEL_WAIT = 300.0
+
+
+def _label_job(notebook_id, work, write, title):
+    """A label write runs on the one runner, like every other write (WP09
+    left): Scimap Pro is called on the runner thread, never beside a step.
+    While a step writes the working file the label is refused at once, as
+    before; otherwise it goes next in line and the request waits for it."""
+    if working.being_written(work["path"]):
+        raise RunError("invalid_input", "A step is writing the working file; label when it finishes.")
+    job = runner.submit(runner.Job("label", write, notebook_id=notebook_id, label=title), front=True)
+    state = runner.wait(job.id, LABEL_WAIT) or {}
+    if state.get("status") == "done":
+        return job.result
+    if state.get("status") in ("queued", "running"):
+        raise RunError("busy", "The label is still waiting for the step ahead of it; it is written when that ends.")
+    error = state.get("error") or {}
+    raise RunError(error.get("code") or "internal_error", error.get("message") or "The label was not written.")
 
 
 def _record_label(notebook_id, work, column, run_id, started, stamp, *, params, chosen=None, undoes=None):
@@ -3455,27 +3516,32 @@ def undo_label(notebook_id) -> dict:
                            "column as it was before and lose that change.",
                            {"reason": "changed_since", "by": other})
     run_id = pseudo.new_run_id()
-    started = time.time()
-    try:
-        out = embedding.undo_label(work["path"], store.notebook_dir(notebook_id) / "label_undo.npz",
-                                   run_id=run_id)
-    except embedding.LabelError as exc:
-        raise RunError("invalid_input", str(exc)) from exc
-    column = out["column"]
-    # The undo is a run too: a new version that puts the column back (A6).
-    section = f"obs:{column}"
-    _record_label(notebook_id, work, column, run_id, started,
-                  commit._stamps(work["path"], [section]).get(section),  # noqa: SLF001
-                  params={"column": column, "undo": True}, undoes=last.get("run_id"))
 
-    def change(doc):
-        if out["removed"]:
-            doc["label_columns"] = [c for c in doc.get("label_columns") or [] if c != column]
-        doc["label_undo"] = None
-        _mark_dependents(doc, column, f"Labels in {column} changed.")
-    store.mutate(notebook_id, change)
-    _labels_changed(document, work, column)
-    return out
+    def write(job):
+        started = time.time()
+        job.say("Undoing the last label")
+        try:
+            out = embedding.undo_label(work["path"], store.notebook_dir(notebook_id) / "label_undo.npz",
+                                       run_id=run_id)
+        except embedding.LabelError as exc:
+            raise RunError("invalid_input", str(exc)) from exc
+        column = out["column"]
+        # The undo is a run too: a new version that puts the column back (A6).
+        section = f"obs:{column}"
+        _record_label(notebook_id, work, column, run_id, started,
+                      commit._stamps(work["path"], [section]).get(section),  # noqa: SLF001
+                      params={"column": column, "undo": True}, undoes=last.get("run_id"))
+
+        def change(doc):
+            if out["removed"]:
+                doc["label_columns"] = [c for c in doc.get("label_columns") or [] if c != column]
+            doc["label_undo"] = None
+            _mark_dependents(doc, column, f"Labels in {column} changed.")
+        store.mutate(notebook_id, change)
+        _labels_changed(document, work, column)
+        return out
+
+    return _label_job(notebook_id, work, write, "Undoing the last label")
 
 
 def _labels_changed(document, work, column):

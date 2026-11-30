@@ -460,7 +460,9 @@ window.ScimapInspector = (function () {
         // -- the UMAP's embedding ------------------------------------------------------------
 
         embeddingSections(cur) {
-            const embed = cur.s.hooks.instance && cur.s.hooks.instance();
+            // The panel's own scatter (a tissue map, a PCA), else the UMAP step's.
+            const embed = (window.ScimapViews.scatterOf && window.ScimapViews.scatterOf(cur.s.cell.id, cur.p.id))
+                || (cur.s.hooks.instance && cur.p.view === "embedding" && cur.s.hooks.instance());
             const data = [];
             const display = [];
             if (embed && window.ScimapPicker) {
@@ -482,8 +484,17 @@ window.ScimapInspector = (function () {
                 this.picker = picker;
                 this.updaters.push(() => picker.setValue(embed.state && embed.state.column));
                 display.push(this.row("Point size", this.slider({ min: 0.3, max: 3, step: 0.1, unit: "×", label: "Point size" },
-                    (embed.settings && embed.settings.pointScale) || 1, (v) => embed.setPointScale(v), true).node));
+                    (embed.pointScale ? embed.pointScale() : embed.settings && embed.settings.pointScale) || 1,
+                    (v) => embed.setPointScale(v), true).node));
             }
+            // The view's own settings beside them: a distance map's kind of
+            // cell, a gene map's gene, the image (Color by and point size are above).
+            const { s, p, view } = cur;
+            (view.controls || []).filter((k) => k !== "color" && k !== "points").forEach((key) => {
+                const c = V().control(s, key);
+                const made = c && this.control(s, p, key, c);
+                if (made) data.push(this.row(c.label, made, c.note));
+            });
             const bus = window.PlexoraCellSelection;
             if (bus) {
                 display.push(this.row("Selection", U().segmented({ label: "How the selection shows", value: bus.mode(),

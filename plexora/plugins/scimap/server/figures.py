@@ -20,7 +20,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 24
+FIGURE_VERSION = 25
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -261,7 +261,12 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
         made = compute_call(tool_id, eff, work)
         entry["compute"] = made
         entry["call"] = compute_text(made) + "\n" + entry["call"]
-    if view.kind in ("table", "embedding"):
+    if view.kind == "embedding":
+        # Drawn by the page's scatter from every cell; this is what it draws
+        # and what the download draws (C5, A9b).
+        entry["scatter"] = spec.get("scatter")
+        return entry
+    if view.kind == "table":
         return entry
     if view.kind == "compute" and data is None:
         return {**entry, "needs_compute": True, "cost": view.cost}
@@ -456,12 +461,91 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
     source = data if data is not None else path
     # The same view spec as the page: the same features, in the same order (A8).
     spec = prepare(spec, source)
+    # Sized from what it shows (A9b, OWNER-01): its item count, its point size.
+    where = source if isinstance(source, (str, Path)) else None
+    spec = {**spec, "kwargs": {**spec["kwargs"], **export_layout(spec, work, opts, path=where)}}
     with tempfile.TemporaryDirectory(prefix="scimap-fig-") as folder:
         _call(spec, source, outputDir=folder, fileName=f"{stem}.{fmt}", dpi=300)
         files = sorted(Path(folder).rglob(f"*.{fmt}"))
         if not files:
             raise RuntimeError("Scimap Pro wrote no figure.")
         return files[0].read_bytes(), files[0].name
+
+
+# -- the download's size, from the view spec (A9b) --------------------------
+
+#: Inches per item of a dot plot's grid in a download: never below Scimap
+#: Pro's floor pitch, so a dot is a dot (OWNER-01: 541 genes in 7.2 inches
+#: were 0.65 pt specks), never above its largest.
+EXPORT_PITCH = (0.16, 0.35)
+#: Inches the dot plot's grid gets across, before the pitch is clamped.
+EXPORT_GRID_IN = 6.0
+#: A tissue map's download width; its height follows the image's shape.
+MAP_WIDTH_IN = 6.0
+MAP_HEIGHT_IN = (2.5, 9.0)
+
+
+def _layout_module():
+    try:
+        from scimappro.pl import _layout
+
+        return _layout
+    except Exception:  # noqa: BLE001 -- a release without it: Scimap Pro's own sizes
+        return None
+
+
+def export_layout(spec, work, opts=None, path=None) -> dict:
+    """The size arguments a download passes, from what the page shows: a dot
+    plot's pitch from its item count and its dot size from the page's point
+    size; a scatter's every cell, its shape (equal aspect for positions) and
+    its marker size times the page's point size. Arguments the step's
+    Advanced lines set are left as they are."""
+    kw = spec.get("kwargs") or {}
+    points = float((opts or {}).get("points") or (spec.get("scatter") or {}).get("points") or 1.0)
+    out = {}
+    fn = spec.get("fn")
+    if fn == "dotplot" and kw.get("figsize") is None and kw.get("pitch") is None:
+        items = len(kw.get("markers") or (work.get("markers") or []))
+        groups = len(((spec.get("resolved") or {}).get("order")) or []) or 1
+        lo, hi = EXPORT_PITCH
+        pitch = min(hi, max(lo, EXPORT_GRID_IN / max(1, items, groups)))
+        out["pitch"] = round(pitch, 4)
+        if kw.get("maxDotSize") is None:
+            out["maxDotSize"] = round(max(1.0, (0.8 * pitch * 72.0) ** 2) * points * points, 3)
+    elif fn in views.SCATTER_FNS:
+        if fn == "spatialScatterPlot":
+            out["maxPoints"] = None  # every cell, as the page draws them
+            if kw.get("figsize") is None:
+                out["figsize"] = _map_figsize({**work, "path": path or work.get("path")},
+                                              (spec.get("scatter") or {}).get("image"))
+        else:
+            out["maxPoints"] = None
+        if kw.get("s") is None and abs(points - 1.0) > 1e-6:
+            layout = _layout_module()
+            n = int(work.get("n_cells") or 1)
+            figsize = out.get("figsize") or kw.get("figsize") or (5.0, 5.0)
+            if layout is not None:
+                base = layout.markerSize(n, layout.panelArea(figsize, 1, 1))
+            else:
+                base = min(4.0, max(0.5, (0.4 * figsize[0] * figsize[1] / max(1, n)) ** 0.5 * 72.0)) ** 2
+            out["s"] = round(base * points * points, 4)
+    return out
+
+
+def _map_figsize(work, image=None):
+    """A tissue map's download size: `MAP_WIDTH_IN` wide, as tall as the
+    image's own shape asks (y down, equal aspect), within `MAP_HEIGHT_IN`."""
+    from plexora.plugins.scimap.server import embedding
+
+    if not work.get("path"):
+        return None
+    try:
+        _xy, (x0, x1, y0, y1) = embedding.positions(work, image)
+    except Exception:  # noqa: BLE001 -- no positions to read: Scimap Pro's own size
+        return None
+    wide = max(1e-9, x1 - x0)
+    lo, hi = MAP_HEIGHT_IN
+    return (MAP_WIDTH_IN, round(min(hi, max(lo, MAP_WIDTH_IN * (y1 - y0) / wide)), 2))
 
 
 # -- the page's look -------------------------------------------------------

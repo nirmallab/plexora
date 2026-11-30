@@ -23,7 +23,9 @@ SECTIONS = ("data", "statistic", "order", "style")
 #: Most panels one step shows side by side.
 MAX_PANELS = 3
 
-#: Points a tissue map sends to the page; Scimap Pro samples the rest out.
+#: Points a plotly scatter would send to the page. Tissue maps, UMAPs and PCA
+#: are drawn by the page's WebGL scatter from every cell instead (C5); this
+#: stays as the cap of the interactive fallback only.
 TISSUE_POINTS = 40_000
 
 #: Above this many features a heatmap or dot plot shows the top few of each
@@ -59,6 +61,12 @@ class View:
     when: Callable | None = None
     #: A few words on what Compute costs, for compute views.
     cost: str = ""
+
+
+#: Scimap Pro's scatter plots: drawn on the page by the one WebGL scatter
+#: (scimapEmbed.js) from every cell, downloaded through these functions with
+#: the same coordinates, colour, image and point size (C5, A9b).
+SCATTER_FNS = ("spatialScatterPlot", "umap", "pca")
 
 
 @dataclass
@@ -327,9 +335,18 @@ def _one(c, o, key="image"):
     return c.images[0] if c.images else None
 
 
+def _chosen_color(c, o, default):
+    """The colour a map was given on the plot (a label column or a marker), else its own."""
+    chosen = _clean(o, "color")
+    return chosen if chosen in c.colorable or chosen in c.markers else default
+
+
 def _scatter(c, o, color):
+    """A tissue map's call: one image, every cell (the export draws them all;
+    the page's scatter reads the same spec), coloured as chosen on the plot."""
     image = _one(c, o)
-    return dict(colorBy=[color], subset=[image] if image else None, maxPoints=TISSUE_POINTS,
+    color = _chosen_color(c, o, color)
+    return dict(colorBy=[color], subset=[image] if image else None,
                 xCoordinate=c.x, yCoordinate=c.y, imageId=c.image, customColors=_custom_colors(c, color))
 
 
@@ -434,9 +451,10 @@ VIOLIN = View("violin", "Violin", "The spread of a {feature} in each group", "vi
 def _tissue(name="Tissue map", hint="Where each group is"):
     return View("tissue", name, hint, "map", "spatialScatterPlot",
                 lambda c, o: _scatter(c, o, c.group),
-                lambda c, o: "Cells in " + (_one(c, o) or "the tissue") + (f", colored by {c.group}" if c.group else ""),
-                controls=("image", "points"), quick=("image",), defaults={"points": 1.0},
-                when=lambda c: bool(c.group) and bool(c.images))
+                lambda c, o: "Cells in " + (_one(c, o) or "the tissue")
+                + (f", colored by {_chosen_color(c, o, c.group)}" if _chosen_color(c, o, c.group) else ""),
+                controls=("color", "image", "points"), quick=("image",), defaults={"points": 1.0},
+                kind="embedding", when=lambda c: bool(c.group) and bool(c.images))
 
 
 def _colored(c, o):
@@ -453,7 +471,7 @@ UMAP_TISSUE = View("tissue", "Tissue map", "The same colors, in the tissue", "ma
                    + (f", colored by {_colored(c, o)}" if _colored(c, o) else ""),
                    controls=("color", "image", "points"), quick=("color", "image"),
                    defaults={"points": 1.0, "color": lambda c: c.group or (c.colorable[0] if c.colorable else None)},
-                   when=lambda c: bool(c.colorable) and bool(c.images))
+                   kind="embedding", when=lambda c: bool(c.colorable) and bool(c.images))
 
 
 SIZES = View("sizes", "Sizes", "How many cells each group holds, by image", "columns", "barplot", _sizes,
@@ -524,8 +542,9 @@ CATALOGUE = {
         # Drawn by the page from every cell (scimapEmbed.js); downloads as
         # Scimap Pro's pl.umap.
         View("embedding", "Embedding", "Every cell on the UMAP", "scatter", "umap",
-             lambda c, o: dict(colorBy=c.color, basis=c.label),
-             lambda c, o: "UMAP" + (f" colored by {c.color}" if c.color else ""), kind="embedding"),
+             lambda c, o: dict(colorBy=_chosen_color(c, o, c.color), basis=c.label),
+             lambda c, o: "UMAP" + (f" colored by {_chosen_color(c, o, c.color)}" if _chosen_color(c, o, c.color) else ""),
+             controls=("points",), defaults={"points": 1.0}, kind="embedding"),
         UMAP_TISSUE,
     ),
     "composition": (
@@ -606,7 +625,8 @@ CATALOGUE = {
              lambda c, o: _scatter(c, o, f"{c.label}:{_clean(o, 'target') or (c.kinds[0] if c.kinds else '')}"),
              lambda c, o: f"Distance ({c.unit}) to the nearest {_clean(o, 'target') or (c.kinds[0] if c.kinds else '')}, "
              f"in {_one(c, o)}",
-             controls=("target", "image", "points"), quick=("target", "image"), defaults={"points": 1.0}),
+             controls=("target", "image", "points"), quick=("target", "image"), defaults={"points": 1.0},
+             kind="embedding"),
     ),
     "interaction": (
         View("matrix", "Matrix", "Every pair against chance", "grid", "spatialCooccurrence", _cooccurrence(),
@@ -690,8 +710,8 @@ CATALOGUE["quality"] = (
     View("tissue", "Tissue map", "Where the flagged cells are", "map", "spatialScatterPlot",
          lambda c, o: _scatter(c, o, c.label),
          lambda c, o: "Flagged cells in " + (_one(c, o) or "the tissue"),
-         controls=("image", "points"), quick=("image",), defaults={"points": 1.0},
-         when=lambda c: bool(c.images)),
+         controls=("color", "image", "points"), quick=("image",), defaults={"points": 1.0},
+         kind="embedding", when=lambda c: bool(c.images)),
     View("histograms", "Marker histograms", "Each marker's spread: look for a clear positive peak",
          "hist", "distPlot", _hist, "Distribution of each marker",
          controls=("markers", "images", "layer", "log"), quick=("markers",),
@@ -707,8 +727,12 @@ CATALOGUE["normalized"] = (
 )
 CATALOGUE["graph"] = (
     View("pca", "Components", "The cells on their first principal components, with the variance each explains",
-         "scatter", "pca", lambda c, o: dict(useRep="X_pca", showVariance=True, maxPoints=TISSUE_POINTS),
-         "Principal components"),
+         "scatter", "pca",
+         lambda c, o: dict(useRep="X_pca", showVariance=True, components=[0, 1],
+                           colorBy=_chosen_color(c, o, None), customColors=_custom_colors(c, _chosen_color(c, o, None))),
+         lambda c, o: "Principal components 1 and 2" + (f", colored by {_chosen_color(c, o, None)}"
+                                                       if _chosen_color(c, o, None) else ""),
+         controls=("color", "points"), defaults={"points": 1.0}, kind="embedding"),
 )
 CATALOGUE["svg"] = (
     TABLE,
@@ -717,7 +741,7 @@ CATALOGUE["svg"] = (
                        "layer": "log"},
          lambda c, o: (_clean(o, "markerA") or "A gene") + " in " + (_one(c, o) or "the tissue"),
          controls=("markerA", "image", "points"), quick=("markerA",), defaults={"points": 1.0},
-         when=lambda c: bool(c.markers)),
+         kind="embedding", when=lambda c: bool(c.markers)),
 )
 
 # A renamed neighborhood column has no phenotype beside it: no "What each
@@ -855,6 +879,8 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
     title = view.title(c, o) if callable(view.title) else (view.title or view.name)
     kwargs = view.kw(c, o) if view.kw else {}
     out = {"name": view.id, "title": title, "fn": view.fn, "kwargs": kwargs, "kind": view.kind}
+    if view.kind == "embedding" and view.fn in SCATTER_FNS:
+        out["scatter"] = scatter_spec(view.fn, kwargs, c, o)
     if "layer" in view.controls or view.fn in ("heatmap", "dotplot", "rankFeatures"):
         # The view spec the page, the download and Figure Builder draw from.
         r = resolve(c, o)
@@ -869,6 +895,33 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
 
         r["words"] = lexicon.words(c.mode)
         out["resolved"] = r
+    return out
+
+
+def scatter_spec(fn, kwargs, c: Ctx, o) -> dict:
+    """What the page's scatter draws, read off the very call the download
+    makes, so the two cannot disagree (C5, A9b): the coordinates (`spatial`
+    or an `obsm` key and two of its dimensions), the colour column and the
+    layer it is read from, the one image, the point size, and for positions
+    y down, equal aspect and the unit."""
+    from plexora.plugins.scimap.server import embedding
+
+    def one(value):
+        if isinstance(value, (list, tuple)):
+            return value[0] if len(value) == 1 else None
+        return value
+
+    out = {"color": one(kwargs.get("colorBy")), "layer": kwargs.get("layer"),
+           "points": float(o.get("points") or 1.0)}
+    if fn == "spatialScatterPlot":
+        out.update(key=embedding.SPATIAL, dims=[0, 1], image=one(kwargs.get("subset")), y_down=True, equal=True,
+                   unit=c.unit, x=kwargs.get("xCoordinate"), y=kwargs.get("yCoordinate"))
+    elif fn == "pca":
+        dims = list(kwargs.get("components") or (0, 1))[:2]
+        out.update(key=kwargs.get("useRep") or "X_pca", dims=[int(d) for d in dims], image=None,
+                   y_down=False, equal=True, axes=[f"PC{int(d) + 1}" for d in dims])
+    else:
+        out.update(key=kwargs.get("basis") or "X_umap", dims=[0, 1], image=None, y_down=False, equal=True)
     return out
 
 
