@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261130_wp18a_acceptance"
+VERSION = "20261130_wp18a_ctb13_merge"
 
 
 def _blueprint():

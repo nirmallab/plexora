@@ -119,6 +119,8 @@ window.ScimapSheet = (function () {
 
         const head = h("header.sm-sheet-head", null, ...(o.head || []));
         const inner = o.body || h("div");
+        // A body kept between opens (the builder's) must not carry the last close's fade (fill: forwards).
+        if (inner.getAnimations) inner.getAnimations().forEach((a) => a.cancel());
         const el = h("section.sm-sheet" + (o.cls ? "." + o.cls.split(/\s+/).join(".") : ""),
             { role: "dialog", "aria-modal": "true", "aria-label": o.label || "Sheet", style: { top: top + "px" } }, head, inner);
         const scrim = h("div.sm-sheet-scrim", { style: { top: top + "px" } });
@@ -219,6 +221,8 @@ window.ScimapSheet = (function () {
             const done = () => {
                 if (s.closed) return;
                 s.closed = true;
+                // Cancelled, not left filled: a node moved into the next sheet would stay faded out.
+                [el, scrim, head, inner].forEach((x) => { if (x.getAnimations) x.getAnimations().forEach((a) => a.cancel()); });
                 el.remove();
                 scrim.remove();
                 if (body) body.inert = false;

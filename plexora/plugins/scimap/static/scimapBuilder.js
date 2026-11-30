@@ -53,7 +53,7 @@ function setData(d) {
   MATCH_ROWS.forEach((r) => { if (r.st === "matched" && r.to) ALIAS[String(r.to).toLowerCase()] = r.ch; });
   Object.assign(ALIAS, d.alias || {});
   const has = (m) => PANEL.find((p) => p.toLowerCase() === m.toLowerCase());
-  STATE_SUGGEST = d.states || STATE_IDEAS.map(([n, ms]) => { const hit = ms.map(has).filter(Boolean); return hit.length ? `${n}: ${hit.slice(0, 2).map((m) => m + "+").join(", ")}` : null; }).filter(Boolean);
+  STATE_SUGGEST = d.states || STATE_IDEAS.map(([n, ms]) => { const hit = [...new Set(ms.map(has).filter(Boolean))]; return hit.length ? `${n}: ${hit.slice(0, 2).map((m) => m + "+").join(", ")}` : null; }).filter(Boolean);
   RELATIONS = d.relations || [];
   KB_MARKERS = d.kbMarkers || KB_MARKERS;
   GATES = d.gates || {};
@@ -224,10 +224,25 @@ function hlRule(text, base, flash) {
 }
 function hlLine(line, mode, base, flash) {
   if (mode === "markers") return hlRule(line, base, flash);
-  if (mode === "name" || mode === "stateOn" || mode === "confirmDelete") return esc(line);
+  if (mode === "name" || mode === "confirmDelete") return esc(line);
+  if (mode === "state") return hlState(line, base, flash);
   const i = line.indexOf(":");
   if (i < 0) return looksLikeRule(line) && mode !== "edit" ? hlRule(line, base, flash) : esc(line);
   return esc(line.slice(0, i)) + '<span class="h-c">:</span>' + hlRule(line.slice(i + 1), base + i + 1, flash);
+}
+/* a state's line: Name, its markers, then "on" and the cell types it sits on. Nothing after "on" yet: a highlighted
+   slot where the caret is, so it is plain where the cell types go. */
+function hlState(line, base, flash) {
+  const st = splitState(line);
+  if (st.colon < 0) return esc(line);
+  const head = esc(line.slice(0, st.colon)) + '<span class="h-c">:</span>';
+  if (st.onAt < 0) return head + hlRule(line.slice(st.colon + 1), base + st.colon + 1, flash);
+  const kw = line.slice(st.ruleEnd, st.onAt), m = kw.match(/^(\s*)(on)(\s*)$/i);
+  const after = line.slice(st.onAt), names = allTypeNames().map(fold);
+  const types = after.split(/(,)/).map((p) => { if (p === ",") return '<span class="h-p">,</span>';
+    const mm = p.match(/^(\s*)(.*?)(\s*)$/); return mm[1] + (mm[2] && names.includes(fold(mm[2])) ? `<span class="h-t">${esc(mm[2])}</span>` : esc(mm[2])) + mm[3]; }).join("");
+  return head + hlRule(line.slice(st.colon + 1, st.ruleEnd), base + st.colon + 1, flash) + esc(m[1]) + '<span class="h-k">on</span>' + esc(m[3]) + types
+    + (after.trim() ? "" : `<span class="h-slot${m[3] ? "" : " gap"}">cell type</span>`);
 }
 /* fit a rule to its box: whole tokens while they fit, then "+N". Never a token cut in half or faded out, since the token
    at the end is as likely as any to be the one that matters (a negative often comes last). Idempotent: it can re-run
@@ -563,7 +578,6 @@ function mountGraph(wrap, types, detail, open) {   // open(n, el): the step's ow
   });
 }
 const EXPAND_ICON = '<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9.5 2H14v4.5M14 2l-5 5M6.5 14H2V9.5M2 14l5-5"/></svg>';
-const CLOSE_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
 const FIT_ICON = '<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg>';
 const PLUS_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9"/></svg>';
 const MINUS_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 8h9"/></svg>';
@@ -786,8 +800,8 @@ function openGraph(types, origin) {
   const n = count(types), where = S.disease || S.tissue;
   const title = window.ScimapSheet.title(TITLE.querySelector("svg").cloneNode(true), "Cell types",
     `Automatic · ${n} cell type${n === 1 ? "" : "s"}${where ? " · " + where : ""}`);
-  const cust = mk("button", "btn", "Customize"), shut = mk("button", "ibtn", CLOSE_ICON);
-  shut.setAttribute("aria-label", "Close"); shut.dataset.tip = "Close  Esc";
+  const cust = mk("button", "btn", "Customize"), shut = mk("button", "btn primary done", "Done");
+  shut.dataset.tip = "Done  Esc";
   const body = mk("div", "gmain"), wrap = mk("div", "sg-wrap sheet"); body.appendChild(wrap);
   const sheet = GSHEET = window.ScimapSheet.open(WS, {
     label: "Cell types", cls: "sm-ctb sm-ctb-sheet sm-ctb-graph", origin,
@@ -805,7 +819,7 @@ function escapeInside() {
   if (TD || popEl) return true;
   const ae = document.activeElement, inField = ae === $("cIn");
   if ($("syn") && !$("syn").hidden) { setSyn(false); return true; }
-  if (S.sel || C.target || C.mode !== "add") { if (!inField) { C.stateEdit = null; C.picked = []; select(null); } return true; }
+  if (S.sel || C.target || C.mode !== "add") { if (!inField) { C.stateEdit = null; select(null); } return true; }
   if (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.value) return true;   // the field's own Escape clears it
   return false;
 }
@@ -1255,8 +1269,8 @@ function moveBeside(u, ref, where) {
 
 /* ---- states ---- */
 function startState(i) {
-  S.sel = null; C.target = null; C.stateEdit = i; C.picked = [];
-  C.draft = i == null ? "" : `${S.model.states[i].name}: ${S.model.states[i].rule}`;
+  S.sel = null; C.target = null; C.stateEdit = i;
+  C.draft = i == null ? "" : stateLine(S.model.states[i]);
   refresh(true); C.mode = "state"; renderComposer(); drawStates(); const t = $("cIn"); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
 }
 /* the states a node carries ("any" states sit on All cells), as small tags */
@@ -1270,7 +1284,7 @@ function drawStates() {
   (box === $("states") ? $("olStates") : $("states"))?.replaceChildren();
   if (box !== $("states") && !S.model.states.length) { box.replaceChildren(); return; }   // the outline adds states from its Add menu
   // a state that was just made pops in once; the rest stay still when the strip is redrawn
-  box.innerHTML = S.model.states.map((s, i) => `<span class="st${C.stateEdit === i && (C.mode === "state" || C.mode === "stateOn") ? " cur" : ""}${S.newState === i ? " born" : ""}" data-i="${i}" title="Edit ${esc(s.name)}"><b>${esc(s.name)}</b>${tokensHTML(s.rule)}<span class="on">on ${esc(s.on.length ? s.on.join(", ") : "any")}</span><button class="stx" data-x="${i}" aria-label="Remove ${esc(s.name)}">${OLI.x}</button></span>`).join("")
+  box.innerHTML = S.model.states.map((s, i) => `<span class="st${C.stateEdit === i && C.mode === "state" ? " cur" : ""}${S.newState === i ? " born" : ""}" data-i="${i}" title="Edit ${esc(s.name)}"><b>${esc(s.name)}</b>${tokensHTML(s.rule)}<span class="on">on ${esc(s.on.length ? s.on.join(", ") : "any")}</span><button class="stx" data-x="${i}" aria-label="Remove ${esc(s.name)}">${OLI.x}</button></span>`).join("")
     + `<button class="st add" id="ctb-addState">${OLI.state}State</button>`;
   S.newState = null;
   $("addState").onclick = () => startState(null);
@@ -1283,10 +1297,42 @@ function drawStates() {
 const STATE_HOME = { PD1: ["CD8 T cell", "CD4 T cell", "T cell"], TIM3: ["CD8 T cell", "T cell"], LAG3: ["CD8 T cell", "T cell"], TIGIT: ["CD8 T cell", "T cell"],
   CTLA4: ["Treg", "CD4 T cell"], GZMB: ["CD8 T cell"], TCF1: ["CD8 T cell", "CD4 T cell"], CD103: ["CD8 T cell"], PDL1: ["Melanocytic cell", "Macrophage", "Dendritic cells"] };
 const allTypeNames = () => { const out = []; walk(S.model.types, (x) => out.push(x.name)); return out; };
-function stateTypeSuggest() {
+function stateTypeSuggest(rule) {
   const names = allTypeNames(), out = [];
-  posCh(C.stateDraft.rule).forEach((ch) => (STATE_HOME[ch] || []).forEach((n) => { if (names.includes(n) && !out.includes(n)) out.push(n); }));
+  posCh(rule).forEach((ch) => (STATE_HOME[ch] || []).forEach((n) => { if (names.includes(n) && !out.includes(n)) out.push(n); }));
   return out;
+}
+/* A state as the composer holds it: `Name: markers on Type, Type`. `colon` and `onAt` (where the cell types start) are
+   -1 when not written yet; `on` is null with no "on" (any cell type). */
+function splitState(v) {
+  const colon = v.indexOf(":");
+  if (colon < 0) return { name: v.trim(), rule: null, on: null, colon, onAt: -1, ruleEnd: v.length };
+  const rest = v.slice(colon + 1), m = rest.match(/\s+on(\s+|$)/i);
+  if (!m) return { name: v.slice(0, colon).trim(), rule: rest.trim() || null, on: null, colon, onAt: -1, ruleEnd: v.length };
+  const ruleEnd = colon + 1 + m.index, onAt = ruleEnd + m[0].length;
+  return { name: v.slice(0, colon).trim(), rule: rest.slice(0, m.index).trim() || null, on: v.slice(onAt), colon, onAt, ruleEnd };
+}
+const stateLine = (x) => `${x.name}: ${x.rule}${x.on.length ? " on " + x.on.join(", ") : ""}`;
+/* the cell types after "on": the workflow's own names, and what names none ("any" is every cell type) */
+function onList(on) {
+  const all = allTypeNames(), names = [], unknown = [];
+  (on || "").split(",").map((x) => x.trim()).filter((x) => x && !/^any( cell types?)?$/i.test(x)).forEach((x) => {
+    const n = all.find((y) => fold(y) === fold(x)); if (n) { if (!names.includes(n)) names.push(n); } else unknown.push(x); });
+  return { names, unknown };
+}
+/* the composer's line set from outside (a suggestion, a cell type picked): caret at the end, the new part glowing */
+function setStateLine(text, from) {
+  const t = $("cIn"); t.value = text; C.draft = text; C.acHi = 0; C.flash = from != null && from < text.length ? [from, text.length] : null;
+  renderComposer(); t.focus(); t.setSelectionRange(text.length, text.length);
+}
+/* a cell type picked for the state being written: into the line, in place of a name half typed */
+function addStateType(n) {
+  const v = $("cIn").value, st = splitState(v);
+  if (st.onAt < 0) { setStateLine(`${v.replace(/\s+$/, "")} on ${n}`, v.replace(/\s+$/, "").length + 4); return; }
+  const parts = st.on.split(","), last = parts.pop().trim(), keep = parts.map((x) => x.trim()).filter(Boolean);
+  if (last && allTypeNames().some((y) => fold(y) === fold(last))) keep.push(last);
+  const head = v.slice(0, st.onAt), before = (head + keep.join(", ")).length + (keep.length ? 2 : 0);
+  setStateLine(head + [...keep, n].join(", "), before);
 }
 function finishState() {
   commit(); const s = { ...C.stateDraft, on: C.picked.slice() };
@@ -1414,19 +1460,22 @@ function renderComposer() {
       q = `Delete ${esc(name)} and ${c} subtype${c > 1 ? "s" : ""}?`; ph = "";
       chips = [{ t: "Delete all", cls: "solid-dang", a: () => doDelete(true) }, { t: "Keep subtypes", a: () => doDelete(false) }, { t: "Cancel", kind: "end", a: () => select(C.target) }];
       break; }
-    case "state":
-      icon = OLI.state; crumb = `States · ${S.model.states.length || "no"} state${S.model.states.length === 1 ? "" : "s"}`;
-      q = "State and its markers?"; ph = "Proliferating: Ki67+";
-      chips = STATE_SUGGEST.filter((s) => !S.model.states.some((x) => s.startsWith(x.name + ":"))).map((x) => ({ t: x, a: () => submit(x) }));
+    case "state": {
+      icon = OLI.state; ph = "Proliferating: Ki67+ on CD8 T cell";
+      const st = splitState(C.draft); C.statePhase = st.onAt >= 0;
+      crumb = st.onAt >= 0 && st.name ? `States › ${esc(st.name)}` : `States · ${S.model.states.length || "no"} state${S.model.states.length === 1 ? "" : "s"}`;
+      if (st.onAt < 0) {
+        q = "State and its markers?";
+        // a suggestion fills the line up to "on", and the slot after it shows where the cell types go
+        chips = STATE_SUGGEST.filter((x) => !S.model.states.some((y) => x.startsWith(y.name + ":"))).map((x) => ({ t: x, a: () => setStateLine(x + " on ", 0) }));
+      } else {
+        q = `${esc(st.name)} on which cell types?`;
+        const listed = onList(st.on).names;
+        chips = stateTypeSuggest(st.rule).filter((x) => !listed.includes(x)).slice(0, 5).map((x) => ({ t: x, a: () => addStateType(x) }));
+        chips.push({ t: "Any cell type", kind: "cmd", a: () => setStateLine(C.draft.slice(0, st.ruleEnd)) });
+        chips.push({ t: "Done", kind: "end", a: () => submit() });
+      }
       chips.push({ t: "Cancel", kind: "end", a: () => select(null) });
-      break;
-    case "stateOn": {
-      icon = OLI.state; crumb = `States › ${esc(C.stateDraft.name)}`;
-      q = `${esc(C.stateDraft.name)} on which cell types?`; ph = "Type a cell type · Enter when done";
-      chips = [{ t: "Any", cls: C.picked.length ? "" : "on", a: () => { C.picked = []; renderComposer(); } },
-        ...C.picked.map((x) => ({ t: x, x: 1, cls: "on", a: () => { C.picked = C.picked.filter((y) => y !== x); renderComposer(); } })),
-        ...stateTypeSuggest().filter((x) => !C.picked.includes(x)).slice(0, 5).map((x) => ({ t: x, a: () => { C.picked.push(x); renderComposer(); } })),
-        { t: "Done", kind: "end", a: finishState }];
       break; }
   }
   // nothing to suggest: what you can do next
@@ -1487,10 +1536,15 @@ function markerPills(part, c) {
   return list.slice(0, 8);
 }
 function autocomplete() {
-  if (C.mode === "stateOn") {   // cell types for a state: any type in the workflow
-    const q = fold($("cIn").value); if (!q) return null;
-    const names = allTypeNames().filter((n) => !C.picked.includes(n) && (fold(n).startsWith(q) || fold(n).split(" ").some((w) => w.startsWith(q)))).slice(0, 6);
-    return { kind: "type", start: 0, items: names.map((n) => ({ insert: n, html: esc(n), ctx: stateTypeSuggest().includes(n) })) };
+  if (C.mode === "state") {   // after "on": the cell types of the workflow
+    const t = $("cIn"), v = t.value, pos = t.selectionStart ?? v.length, st = splitState(v);
+    if (st.onAt >= 0 && pos >= st.onAt) {
+      const comma = v.lastIndexOf(",", pos - 1), from = Math.max(st.onAt, comma + 1), lead = v.slice(from, pos).match(/^\s*/)[0].length;
+      const q = fold(v.slice(from, pos)); if (!q) return null;
+      const listed = onList(st.on).names, home = stateTypeSuggest(st.rule);
+      const names = allTypeNames().filter((n) => !listed.includes(n) && (fold(n).startsWith(q) || fold(n).split(" ").some((w) => w.startsWith(q)))).slice(0, 6);
+      return { kind: "type", start: from + lead, items: names.map((n) => ({ insert: n, html: esc(n), ctx: home.includes(n) })) };
+    }
   }
   const c = acContext(); if (!c) return null;
   if (c.inName) {
@@ -1510,7 +1564,7 @@ function autocomplete() {
 function acAccept(i) {
   const ac = C.ac, x = ac && ac.items[i]; if (!x) return;
   const t = $("cIn"), v = t.value, pos = t.selectionStart ?? v.length;
-  if (ac.kind === "type") { if (!C.picked.includes(x.insert)) C.picked.push(x.insert); C.draft = ""; t.value = ""; renderComposer(); t.focus(); return; }
+  if (ac.kind === "type") { const rest = v.slice(pos).replace(/^[^,]*/, ""); setStateLine(v.slice(0, ac.start) + x.insert + rest, ac.start); return; }
   if (ac.kind === "name") { const rest = v.slice(pos); t.value = x.insert + rest; C.draft = t.value; C.flash = [0, x.insert.length];
     if (!rest.trim() && (C.mode === "add" || C.mode === "next")) { submit(x.insert); return; } }
   else { t.value = v.slice(0, ac.start) + x.insert + v.slice(pos); const caret = ac.start + x.insert.length; t.setSelectionRange(caret, caret); C.flash = [ac.start, caret]; }   // what was just put in glows once
@@ -1521,7 +1575,8 @@ function acAccept(i) {
 function preview() {
   const v = $("cIn").value, p = $("cPrev"); let h = "", err = false;
   renderHL(); C.ac = null;
-  $("cGo").classList.toggle("idle", !v.trim() && C.mode !== "stateOn"); $("cGo").disabled = C.mode === "confirmDelete";
+  $("cGo").classList.toggle("idle", !v.trim()); $("cGo").disabled = C.mode === "confirmDelete";
+  if (C.mode === "state" && (splitState(v).onAt >= 0) !== !!C.statePhase) { renderComposer(); return; }   // to the cell types, or back
   if (C.mode !== "confirmDelete" && !v.includes("\n")) {
     const ac = autocomplete();
     if (ac && ac.items.length) {
@@ -1533,9 +1588,17 @@ function preview() {
     }
   }
   if (C.mode === "confirmDelete") { p.innerHTML = '<span class="msg n">Keep subtypes moves them up a level</span>'; $("cField").classList.remove("err"); return; }
-  if (C.mode === "stateOn" && !v.trim()) { p.innerHTML = `<span class="reading"><b>${esc(C.stateDraft.name)}</b> on ${C.picked.length ? C.picked.map((x) => `<b>${esc(x)}</b>`).join(", ") : "any cell type"}</span>`; $("cField").classList.remove("err"); return; }
+  if (C.mode === "state" && v.trim() && !v.includes("\n")) {
+    const st = splitState(v), pr = st.rule ? checkRule(st.rule).probs.filter((m) => C.tried || m !== "Needs one positive marker") : [];
+    const on = onList(st.on), done = on.unknown.filter((x) => C.tried || !v.trimEnd().endsWith(x));   // a name still being typed is not wrong yet
+    const bad = [...pr, ...done.map((x) => `No cell type called “${x}”`)];
+    p.innerHTML = bad.length ? bad.map((m) => `<span class="msg">${esc(m)}</span>`).join("")
+      : st.rule ? `<span class="reading"><b>${esc(st.name)}</b> ${readRule(st.rule)} · on ${on.names.length ? on.names.map((x) => `<b>${esc(x)}</b>`).join(", ") : "any cell type"}</span>`
+      : '<span class="msg n">Write it as Name: markers on a cell type</span>';
+    $("cField").classList.toggle("err", bad.length > 0); return;
+  }
   if (v.includes("\n")) { const n = parseIndented(v.replace(/\t/g, "    ")); const c = count(n); h = `<span class="msg n">Adds ${c} cell type${c === 1 ? "" : "s"}${C.target ? " under " + esc(find(C.target).n.name) : ""} · ↵ to add, ⇧↵ new line</span>`; }
-  else if (v.trim() && C.mode !== "stateOn") {
+  else if (v.trim()) {
     let name, rule;
     if (C.mode === "markers") rule = v; else if (C.mode === "name") name = v; else { [name, rule] = splitLine(v); if (rule === null && looksLikeRule(name) && C.mode !== "edit") { rule = name; name = null; } }
     if (rule) { const r = checkRule(rule), probs = r.probs.filter((m) => C.tried || m !== "Needs one positive marker");
@@ -1580,14 +1643,11 @@ function submit(text) {
   if (C.mode === "edit") { if (!v.trim()) return; const n = find(C.target).n; const [name, rule] = splitLine(v); if (rule && checkRule(rule).probs.length) { C.tried = true; preview(); nudge(); return; }
     const k = kbFor(name), same = sameAsKB(name, rule);
     commit(); n.name = name; n.rule = rule && (!same || n.rule) ? rule : null; C.draft = `${n.name}: ${effRule(n) || ""}`; refresh(true); toast("Saved"); return; }
-  if (C.mode === "state") { const [name, rule] = splitLine(v); if (!name || !rule) { toast("Write it as Name: markers"); nudge(); return; }
-    if (checkRule(rule).probs.length) { C.tried = true; preview(); nudge(); return; }
-    C.stateDraft = { name, rule }; C.picked = C.stateEdit != null ? S.model.states[C.stateEdit].on.slice() : []; C.mode = "stateOn"; C.draft = ""; renderComposer(); return; }
-  if (C.mode === "stateOn") {
-    if (!v.trim()) { finishState(); return; }
-    const m = allTypeNames().find((n) => fold(n) === fold(v));
-    if (m) { if (!C.picked.includes(m)) C.picked.push(m); C.draft = ""; renderComposer(); } else { toast(`No cell type called “${v.trim()}”`); nudge(); }
-    return; }
+  if (C.mode === "state") {   // `Name: markers on Type, Type`; no "on" is any cell type
+    const st = splitState(v); if (!st.name || !st.rule) { toast("Write it as Name: markers on a cell type"); nudge(); return; }
+    const on = onList(st.on);
+    if (checkRule(st.rule).probs.length || on.unknown.length) { C.tried = true; preview(); nudge(); return; }
+    C.stateDraft = { name: st.name, rule: st.rule }; C.picked = on.names; finishState(); return; }
 }
 function askDelete() { const n = find(C.target).n; if (n.children.length) { C.mode = "confirmDelete"; renderComposer(); } else doDelete(true); }
 function doDelete(all) {
@@ -1625,7 +1685,7 @@ const BUILDER_HTML = `<div id="ctb-builder" role="dialog" aria-modal="true" aria
     <button class="btn ghost" id="ctb-bSet" title="Settings"><svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 4h7M12 4h2M2 12h3M8 12h6"/><circle cx="10.5" cy="4" r="1.5"/><circle cx="6.5" cy="12" r="1.5"/></svg><span class="hide-s">Settings</span></button>
     <button class="ibtn" id="ctb-bSide" title="Markers, text, library"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="M10 3v10"/></svg></button>
     <span class="vsep"></span>
-    <button class="ibtn" id="ctb-bClose" title="Close  Esc"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    <button class="btn primary done" id="ctb-bClose" title="Done  Esc">Done</button>
   </div>
   <div class="main">
     <div class="stage">
@@ -1768,7 +1828,7 @@ function build() {
   $("cGo").onmousedown = (e) => e.preventDefault();   // the caret stays in the field
   $("cGo").onclick = () => { if ($("cGo").classList.contains("idle")) { $("cIn").focus(); return; } submit(); };
   $("cIn").addEventListener("scroll", () => { $("cHl").scrollTop = $("cIn").scrollTop; });
-  $("cX").onclick = () => { C.stateEdit = null; C.picked = []; select(null); };
+  $("cX").onclick = () => { C.stateEdit = null; select(null); };
 
 }
 
