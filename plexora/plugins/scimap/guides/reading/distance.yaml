@@ -66,3 +66,5 @@ views:
     cannot_conclude: A condition effect without a test.
     mistakes: Averaging away a real image-level difference.
     next: Group images by condition; compare when the cohort allows.
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'Cell-cell interaction, to see whether the closest pairs are also neighbors more often than chance.'

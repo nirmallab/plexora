@@ -62,3 +62,5 @@ views:
     cannot_conclude: Significance (cells are the unit); {features} of a condition.
     mistakes: Naming from one {feature}; reading score as effect size.
     next: Heatmap/dot plot; tissue map; Name groups.
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'Check each top {feature} on the tissue before naming the group.'

@@ -24,7 +24,17 @@ stage, `reached` the furthest `p` has been):
     available          index <= reached (or optional, once reached), unresolved
     locked             index > reached
 
-"Resolved" is done, outdated, skipped or blocked. Optional stages never hold
+"Resolved" is done, outdated, skipped or blocked: it moves the pointer.
+Progress counts less (UX-R5-01): done, outdated (done but stale) and
+skipped; never blocked or locked, which are still to do, so the ring never
+falls as work is done. A choose stage (Name the cell types) is done only once
+the person chose a route or one of its steps ran: data that already holds
+gates or clusters is said ("Gates set · 13 of 13 markers"), with its route
+card suggested, and is never Done before a run (UX-R5-02, BEGINNER-R5-03,
+POWER-USER-R5-07). Check quality's leave-out Subset belongs to Check
+quality's stage, so the Next block follows it (UX-R5-12).
+
+Optional stages never hold
 the pointer back and are not needed for completion. Completion is sticky:
 nothing after it locks a tool again. A notebook made before this module, or
 by an agent, is Custom.
@@ -46,6 +56,10 @@ ACTIVE, COMPLETED, EXITED = "active", "completed", "exited"
 #: The top bar's data helpers: always open.
 HELPERS = frozenset({"regions", "subset", "prepare"})
 RESOLVED = frozenset({"done", "outdated", "skipped", "blocked"})
+#: What the progress ring counts (UX-R5-01): the pointer's set without blocked.
+COUNTED = frozenset({"done", "outdated", "skipped"})
+#: A step whose result exists.
+RAN = frozenset({"done", "outdated"})
 
 #: The Cell types route cards (C3, mock-up M4, OWNER-REQ-01, BEGINNER-R4-11):
 #: for each option of the identity stage, a plain line of what you do, what
@@ -237,6 +251,52 @@ def _intros(guide_id, ctx):
     return intro_of
 
 
+def _found(options, ctx, mode=None) -> dict | None:
+    """UX-R5-02: what the data already holds for a choose stage nobody chose
+    yet, as `{option, text, note}` ("Gates set · 13 of 13 markers"), or None.
+    Gates from the viewer first, then any gate, then clusters."""
+    from plexora.plugins.scimap.server import lexicon
+
+    have = (next((o for o in options if o["id"] == "viewer" and o["done"]), None)
+            or next((o for o in options if o["done"]), None))
+    if have is None:
+        return None
+    features = lexicon.words(mode).get("features") or "markers"
+    if have["id"] in ("viewer", "gating"):
+        # Gates set in the viewer are finished there: its card is the one suggested (with an image).
+        viewer = next((o for o in options if o["id"] == "viewer"), None)
+        if viewer is not None and not (viewer.get("route") or {}).get("locked"):
+            have = viewer
+        made = {}
+        try:
+            made = ctx.gate_progress() or {}
+        except Exception:  # noqa: BLE001 -- the count is extra
+            made = {}
+        if made.get("total"):
+            count = f"{made.get('gated', 0)} of {made['total']} {features}"
+        else:
+            try:
+                n = len(ctx.gates() or {})
+            except Exception:  # noqa: BLE001
+                n = 0
+            count = f"{n} {features}" if n else ""
+        return {"option": have["id"], "text": f"Gates set · {count}" if count else "Gates set",
+                "note": f"You already set gates in the viewer: {count}." if count
+                else "You already set gates in the viewer."}
+    return {"option": have["id"], "text": "Clusters in the data", "note": "The data already holds clusters."}
+
+
+def _leave_outs(cells, quality_cells) -> list:
+    """UX-R5-12: the Subset steps that leave Check quality's flagged cells out
+    (they read a Check quality run's flag column): part of its stage."""
+    labels = {((c.get("run") or {}).get("effective") or {}).get("label") for c in quality_cells}
+    labels.discard(None)
+    if not labels:
+        return []
+    return [c for c in cells if c.get("tool") == "subset"
+            and labels & set(((c.get("params") or {}).get("where") or {}))]
+
+
 def stages(document, work, bits, wf=None) -> list:
     """The workflow's stages in order with their derived status (see module doc)."""
     from plexora.plugins.scimap.server import guide
@@ -292,29 +352,53 @@ def stages(document, work, bits, wf=None) -> list:
                 if any(o["id"] == pick for o in options) and not any(o["done"] for o in options):
                     for o in options:
                         o["recommended"] = o["id"] == pick
+            # Never Done before a run (UX-R5-02, BEGINNER-R5-03, POWER-USER-R5-07):
+            # the route is the person's choice, or the one whose step ran. Gates
+            # or clusters the data already holds are said, not taken as a choice.
+            ran = [o["id"] for o in options
+                   if o["tool"] and any(c.get("tool") == o["tool"] and ctx.state_of(c) in RAN for c in cells)]
             chosen = wf["choices"].get(sid)
             if chosen not in {o["id"] for o in options}:
-                chosen = next((o["id"] for o in options if o["done"]), None)
+                chosen = ran[0] if ran else None
+            found = None if chosen else _found(options, ctx, (bits or {}).get("data_type", {}).get("mode")
+                                               or (work or {}).get("data_mode"))
+            if found:
+                # Its card is suggested; with no image the gating cards are locked and Cluster is (D6).
+                shut = any(o["id"] == found["option"] and (o.get("route") or {}).get("locked") for o in options)
+                target = "clustering" if shut else found["option"]
+                for o in options:
+                    o["recommended"] = o["id"] == target
+            choose_done = bool(chosen) and (chosen in ran or any(o["id"] == chosen and o["done"] for o in options))
             tool = next((o["tool"] for o in options if o["id"] == chosen), None)
             stage = {"id": sid, "title": item["title"], "summary": item["summary"], "optional": item["optional"],
                      "requires": item["requires"], "choose": {"prompt": item["choose"]["prompt"],
                                                               "options": options, "chosen": chosen},
                      "tool": tool,
                      "intro": next((o["intro"] for o in options if o["id"] == chosen), None)}
+            if found:
+                stage["found"] = found
         else:
+            choose_done = None
             stage = {"id": sid, "title": item["title"], "summary": item["summary"], "optional": item["optional"],
                      "requires": item["requires"], "choose": None, "tool": tool_of.get(sid),
                      "intro": intro_of(module_of.get(sid))}
         if not _tools_of(stage) and not stage["tool"]:
             continue  # a teaching stage with no step (welcome, export notes): not part of the workflow
         mine = [c for c in cells if c.get("tool") in (_tools_of(stage) or [stage["tool"]])]
+        own = list(mine)
+        if "quality" in (_tools_of(stage) or [stage["tool"]]):
+            mine += _leave_outs(cells, own)
         states = [ctx.state_of(c) for c in mine]
         stage["cells"] = [c["id"] for c in mine]
+        stage["ran"] = any(s in RAN for s in states)
+        done_now = st.get("done") if choose_done is None else choose_done
         if any(s in ("queued", "running") for s in states):
             status = "running"
+            # A rerun keeps the stage's place in the progress (UX-R5-01: it never falls).
+            stage["was_done"] = bool(done_now)
         elif st.get("outdated"):
             status, stage["reason"] = "outdated", st.get("outdated_reason") or ""
-        elif st.get("done"):
+        elif done_now:
             status = "done"
         elif "failed" in states:
             status = "failed"
@@ -327,11 +411,20 @@ def stages(document, work, bits, wf=None) -> list:
         else:
             status = None
         stage["status"] = status
-        if status == "done" and mine:
-            found = _cached_check(document, mine[-1])
+        if status == "done" and own:
+            found = _cached_check(document, own[-1])
             if found:
                 stage["check"] = found
         out.append(stage)
+    # A choose stage nobody chose whose found gates or clusters a later step
+    # already used (a notebook that went Custom and back): that route it is.
+    for stage in out:
+        found = stage.get("found")
+        if stage["status"] is None and found and any(
+                other.get("ran") and stage["id"] in (other.get("requires") or []) for other in out):
+            stage["choose"]["chosen"] = found["option"]
+            stage["tool"] = next((o["tool"] for o in stage["choose"]["options"] if o["id"] == found["option"]), None)
+            stage["status"] = "done"
     # Blocked means the data lacks what a stage reads although the stages it
     # requires are resolved; while one of those is still to do, the stage is
     # simply not open yet (it would otherwise count as resolved and move the
@@ -372,22 +465,31 @@ def view(document, work, bits) -> dict:
     listed = stages(document, work, bits, wf)
     pointer = next((i for i, s in enumerate(listed) if not s["optional"] and s["status"] not in RESOLVED),
                    len(listed))
-    required = [s for s in listed if not s["optional"]]
-    done = sum(1 for s in required if s["status"] in RESOLVED)
+    out.update(progress=progress_of(listed))
     current = listed[pointer] if pointer < len(listed) else None
     following = next((s for s in listed[pointer + 1:] if not s["optional"]), None) if current else None
-    out.update(stages=listed, reached=max(wf.get("reached") or 0, pointer),
-               pointer=pointer, progress={"done": done, "total": len(required)},
+    out.update(stages=listed, reached=max(wf.get("reached") or 0, pointer), pointer=pointer,
                current=current["id"] if current else None,
                next={"id": following["id"], "index": following["index"], "title": following["title"]}
                if following else None,
                complete=current is None, images_missing=_images_missing(document, bits))
     if out["complete"] or wf.get("status") == COMPLETED:
         try:
-            out["final"] = final_summary(document, work, listed)
+            out["final"] = final_summary(document, work, listed, bits)
         except Exception:  # noqa: BLE001 -- the card is extra; the notebook still opens
             out["final"] = None
     return out
+
+
+def progress_of(listed) -> dict:
+    """The ring (UX-R5-01): required stages done, out of date (done but
+    stale) or skipped, and a rerun of a done one; never blocked or locked.
+    `outdated` and `blocked` are said beside it."""
+    required = [s for s in listed if not s["optional"]]
+    done = sum(1 for s in required if s["status"] in COUNTED or (s["status"] == "running" and s.get("was_done")))
+    return {"done": done, "total": len(required),
+            "outdated": sum(1 for s in required if s["status"] == "outdated"),
+            "blocked": sum(1 for s in required if s["status"] == "blocked")}
 
 
 #: The tools whose result says something about the tissue, in the order the
@@ -396,19 +498,37 @@ FINAL_ORDER = ("celltypes", "name_groups", "cluster", "composition", "interactio
                "compare", "quality")
 
 
-def final_summary(document, work, listed) -> dict:
-    """The guided analysis's last card (BEGINNER-13): up to six plain sentences
-    taken from the done steps' own headlines (`computed`), each step's check
-    line when it asks for a look (`check`), the replicate caveat, and the
-    actions. Nothing is worked out here that a step did not compute."""
-    from plexora.plugins.scimap.server import headlines, notebooks, store
+#: Each of the last card's three lists holds at most this many lines.
+FINAL_MAX = 6
+FINAL_HYPOTHESES = 4
 
+
+def _plain(text, lead) -> str:
+    """`text` without its `lead` ("Could mean: "), first letter capitalised."""
+    text = str(text or "").strip()
+    if text.lower().startswith(lead.lower()):
+        text = text[len(lead):].strip()
+    return text[:1].upper() + text[1:]
+
+
+def final_summary(document, work, listed, bits=None) -> dict:
+    """The guided analysis's last card (BEGINNER-13, BIOLOGIST-12): what the
+    steps found, read three ways from each done step's own result and its
+    reading guide -- Computed (the headlines, with each step's check line
+    when it asks for a look), Could mean (the family's hypothesis line) and
+    Look next (the family's next experiment) -- then the replicate caveat
+    and the actions. Compare's action carries why it cannot run, when it
+    cannot (BEGINNER-R5-05). Nothing is worked out here that a step did not
+    compute."""
+    from plexora.plugins.scimap.server import headlines, notebooks, reading, store
+
+    mode = (work or {}).get("data_mode")
     cells = {c["id"]: c for c in document.get("cells") or []}
     done = [cells[cid] for s in listed if s["status"] == "done" for cid in s.get("cells") or [] if cid in cells]
     done.sort(key=lambda c: FINAL_ORDER.index(c["tool"]) if c["tool"] in FINAL_ORDER else len(FINAL_ORDER))
-    sentences, seen = [], set()
+    sentences, hypotheses, look, seen, families = [], [], [], set(), set()
     for cell in done:
-        if len(sentences) >= 6 or cell["tool"] in seen:
+        if len(sentences) >= FINAL_MAX or cell["tool"] in seen:
             continue
         run = notebooks._shown_run(cell)
         cached = (store.get_result(document["id"], run["run_id"])
@@ -419,9 +539,24 @@ def final_summary(document, work, listed) -> dict:
         seen.add(cell["tool"])
         sentences.append({"kind": "computed", "text": line, "cell": cell["id"]})
         found = check_line(cell["tool"], cached)
-        if found and found["tone"] == "warn" and len(sentences) < 6:
+        if found and found["tone"] == "warn" and len(sentences) < FINAL_MAX:
             said = found["text"].split(": ", 1)[-1]
             sentences.append({"kind": "check", "text": said[:1].upper() + said[1:], "cell": cell["id"]})
+        family = reading.family_of(cell["tool"])
+        if family in families:
+            continue  # Cluster, Name groups and Cell types read alike: once
+        families.add(family)
+        try:
+            could = reading.line(cell["tool"], cached, mode)
+        except Exception:  # noqa: BLE001 -- a step without its reading still reports
+            could = None
+        if could and (cached or {}).get("warnings") and cell["tool"] == "cluster":
+            could = {"text": "These clusters may not be distinct cell types: check them before naming any."}
+        if could and len(hypotheses) < FINAL_HYPOTHESES:
+            hypotheses.append({"kind": "hypothesis", "text": _plain(could["text"], "Could mean:"), "cell": cell["id"]})
+        then = reading.look_next(cell["tool"], mode)
+        if then and len(look) < FINAL_HYPOTHESES:
+            look.append({"kind": "next", "text": then, "cell": cell["id"]})
     n_images = len((work or {}).get("images") or []) or 1
     if n_images < 3:
         caveat = (f"From {headlines.count(n_images, 'image')}: these results describe this tissue. "
@@ -430,11 +565,22 @@ def final_summary(document, work, listed) -> dict:
         caveat = (f"From {n_images} images. Each image counts once when groups are compared; "
                   "cells are not replicates.")
     compare = next((c for c in document.get("cells") or [] if c.get("tool") == "compare"), None)
+    action = {"id": "compare", "label": "Compare groups", "cell": compare["id"] if compare else None}
+    if compare is None:
+        # BEGINNER-R5-05: the button says why it cannot run, as the tool list does.
+        av = ((bits or {}).get("availability") or {}).get("compare")
+        if n_images < 3 or (isinstance(av, dict) and not av.get("enabled", True)):
+            action["reason"] = ((av or {}).get("reason") if isinstance(av, dict) else "") or \
+                "Comparing groups needs at least 3 samples in each group."
+            if n_images >= 2:
+                action["instead"] = "You can still look: Cell composition shows the images side by side."
     return {"title": "What this analysis found", "sentences": sentences, "caveat": caveat,
             "n_images": n_images,
+            "sections": [{"id": "computed", "title": "Computed", "items": sentences},
+                         {"id": "could_mean", "title": "Could mean", "items": hypotheses},
+                         {"id": "look_next", "title": "Look next", "items": look}],
             "actions": [{"id": "figure", "label": "Make a figure"},
-                        {"id": "export", "label": "Export report"},
-                        {"id": "compare", "label": "Compare groups", "cell": compare["id"] if compare else None}]}
+                        {"id": "export", "label": "Export report"}, action]}
 
 
 #: Which guided steps' intros were read: one person's interface state, kept

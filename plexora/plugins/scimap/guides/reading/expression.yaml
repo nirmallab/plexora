@@ -89,3 +89,5 @@ views:
     cannot_conclude: Which cells are positive or where they are.
     mistakes: Gating on the pooled histogram of images that stain differently.
     next: Split by image; gate in the viewer.
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'Check the {feature} on the tissue, in the group it marks.'

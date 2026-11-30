@@ -301,6 +301,27 @@ def field_defaults_all(said) -> dict:
     return {tool_id: field_defaults(said, tool_id) for tool_id in FIELD_ARGS}
 
 
+#: Custom analysis's "Start an analysis" cards, per kind of data (UX-11): the
+#: first steps SCIMAP Pro's workflow runs on it, in the data's words.
+START_CARDS = {
+    "imaging": (("quality", "shield", "Check quality",
+                 "Flag artifact regions, misplaced {units} and debris before anything else."),
+                ("celltypes", "tag", "Name cell types", "From your gates and a few rules, such as CD3+ is a T cell."),
+                ("cluster", "cluster", "Cluster {units}", "Group {units} by {feature} expression, then name the groups.")),
+    "st": (("normalize", "violin", "Normalize", "Scale each {unit} to the same total count and log it. "
+                                                "Every later step reads it."),
+           ("cluster", "cluster", "Cluster {units}", "Group {units} by {feature} expression, then name the groups."),
+           ("markers", "list", "Find markers", "The {features} that set each cluster apart: read them before naming it.")),
+}
+
+
+def start_cards(mode=None) -> list:
+    """`[{id, icon, title, text}]`: the Custom start cards for data of `mode`."""
+    kind = "st" if str(mode or "").startswith("st-") else "imaging"
+    return [{"id": tid, "icon": glyph, "title": lexicon.fill(title, mode)[:1].upper() + lexicon.fill(title, mode)[1:],
+             "text": lexicon.fill(text, mode)} for tid, glyph, title, text in START_CARDS[kind]]
+
+
 def next_steps(said) -> dict | None:
     """"Suggested next" on counts data, in the order SCIMAP Pro's workflow runs its steps; None keeps the page's
     own map (imaging, or no workflow read)."""
@@ -354,4 +375,4 @@ def _infos(document) -> list:
 
 
 __all__ = ["ANALYSIS", "COUNTS_ONLY", "FIELD_ARGS", "FUNCTIONS", "TEXT", "advice", "catalog", "field_defaults",
-           "hidden", "next_steps", "recipe_args", "work_facts"]
+           "hidden", "next_steps", "recipe_args", "start_cards", "work_facts"]

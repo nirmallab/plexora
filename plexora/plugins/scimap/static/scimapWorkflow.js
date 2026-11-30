@@ -244,7 +244,11 @@ window.ScimapWorkflow = (function () {
             // The viewer route's count of gated markers, done only when every one is (WP18a).
             o.progress ? h("span.sm-wf-route-progress" + (o.progress.done ? ".is-done" : ""), null, o.progress.text) : null);
         }));
-        const out = h("div.sm-wf-routebox", null, cards);
+        const out = h("div.sm-wf-routebox", null,
+            // UX-R5-02: gates the data already holds are said; their card is the suggested one.
+            st.found ? h("div.sm-wf-route-found", null, icon("check", "xs"),
+                h("span", null, st.found.note)) : null,
+            cards);
         if (missing.length && options.some((o) => o.route.locked)) {
             out.append(h("div.sm-wf-route-note", null, icon("image", "xs"),
                 h("span", null, "Gating needs the tissue image. "),
@@ -376,6 +380,13 @@ window.ScimapWorkflow = (function () {
         }
         if (st.status === "blocked") return st.reason || STATUS.blocked;
         if (st.status === "outdated") return st.reason || STATUS.outdated;
+        // UX-R5-02, BEGINNER-R5-03: a route is chosen, not "Done"; what the data
+        // already holds is said ("Gates set · 13 of 13 markers") until one is.
+        if (st.choose && st.status === "done") {
+            const chosen = st.choose.options.find((o) => o.id === st.choose.chosen);
+            return chosen ? "Chosen: " + chosen.title : STATUS.done;
+        }
+        if (st.found && ["current", "available"].includes(st.status)) return st.found.text;
         const text = STATUS[st.status] || "";
         return st.optional && ["available", "current"].includes(st.status) ? (text ? text + " · optional" : "Optional") : text;
     }
@@ -432,9 +443,12 @@ window.ScimapWorkflow = (function () {
         const p = w.progress || { done: 0, total: 0 };
         const ring = window.ScimapUi.ring(p.done, p.total);
         const optional = stages(ws).filter((s) => s.optional).length;
+        // UX-R5-01: done, out of date and skipped count; blocked and locked are still to do.
+        const said = [p.outdated ? p.outdated + " out of date" : null, p.blocked ? p.blocked + " not possible here" : null,
+            optional ? optional + " optional" : null].filter(Boolean);
         return h("div.sm-wf-progress", null, ring.node,
             h("span", null, h("strong", null, p.done + " of " + p.total), " required steps done",
-                optional ? h("span.sm-wf-optional", null, " · " + optional + " optional") : null),
+                said.length ? h("span.sm-wf-optional", null, " · " + said.join(" · ")) : null),
             w.status === "completed" || w.complete ? h("span.sm-wf-complete", null, "Complete") : null);
     }
 
@@ -500,6 +514,49 @@ window.ScimapWorkflow = (function () {
             later.find((s) => !["done", "skipped", "blocked"].includes(s.status)) || null;
     }
 
+    /** Whether `cell` is the last of its stage's steps on the page: the Next
+     *  block goes there once, under Check quality's leave-out Subset when
+     *  there is one (UX-R5-12: the server counts it in that stage). */
+    function lastOfStage(ws, st, cell) {
+        const ids = st.cells || [];
+        const order = ((ws.view.notebook && ws.view.notebook.cells) || []).map((c) => c.id).filter((id) => ids.includes(id));
+        return !order.length || order[order.length - 1] === cell.id;
+    }
+
+    /** The stage after a finished step, when the guide points on from it; else null. */
+    function nextFrom(ws, cell) {
+        if (!guiding(ws)) return null;
+        const st = stageOf(ws, cell);
+        if (!st || !["done", "outdated", "skipped"].includes(st.status) || !lastOfStage(ws, st, cell)) return null;
+        const next = nextAfter(ws, st);
+        // Once the guide is complete its last card is the end: no Next to an optional step.
+        if (!next || (next.optional && !active(ws))) return null;
+        return { st, next };
+    }
+
+    /** UX-R5-07 (M3): the compact Next under a finished step's headline, so
+     *  it is on screen when the step finishes. The full block stays under
+     *  the result; a stage still to choose scrolls to its route cards. */
+    function nextLine(ws, cell) {
+        const found = nextFrom(ws, cell);
+        if (!found) return null;
+        const { next } = found;
+        const choosing = next.choose && !next.choose.chosen && next.choose.options.some((o) => o.route) &&
+            !["locked", "blocked"].includes(next.status);
+        const go = h("button.sm-ui-link.sm-wf-nextline-go", { type: "button", onclick: (e) => {
+            if (choosing) {
+                const section = e.currentTarget.closest(".sm-cell");
+                const block = section && section.querySelector(".sm-wf-nextblock");
+                if (block && block.scrollIntoView) block.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" });
+                return;
+            }
+            open(ws, next.id, { from: e.currentTarget });
+        } }, choosing ? "Choose how" : "Open", icon("chevR", "xs"));
+        return h("p.sm-wf-nextline", { "data-next": next.id },
+            h("span.sm-wf-nextline-lab", null, "Next"),
+            h("span.sm-wf-nextline-ttl", null, "Step " + next.index + " · " + next.title), go);
+    }
+
     /** Under a guided step: while it is not done, Skip and where the guide
      *  goes next; once it is, the Next block (C3, M3). */
     function stepFoot(ws, cell) {
@@ -508,8 +565,10 @@ window.ScimapWorkflow = (function () {
         if (!st) return null;
         const next = nextAfter(ws, st);
         const resolved = ["done", "outdated", "skipped"].includes(st.status);
-        // Once the guide is complete its last card is the end: no Next to an optional step.
-        if (resolved && next) return next.optional && !active(ws) ? null : nextBlock(ws, st, next, cell);
+        if (resolved && next) {
+            const here = nextFrom(ws, cell);
+            return here ? nextBlock(ws, st, here.next, cell) : null;
+        }
         const canSkip = st.id !== "prepare" && !resolved && st.status !== "running";
         if (!canSkip) return null;
         return h("div.sm-wf-stepfoot", null,
@@ -587,19 +646,36 @@ window.ScimapWorkflow = (function () {
             },
             export: () => ws.exportDialog(),
             compare: (anchor, a) => {
-                if (a.cell) { ws.select(a.cell); ws.focusCell(a.cell, true); } else ws.pickTool("compare");
+                if (a.cell) { ws.select(a.cell); ws.focusCell(a.cell, true); return; }
+                // BEGINNER-R5-05: when Compare cannot run, the click says why (as the tool list does).
+                if (a.reason) { why.hidden = false; return; }
+                ws.pickTool("compare");
             },
         };
+        const compare = (f.actions || []).find((a) => a.id === "compare" && !a.cell && a.reason);
+        const why = h("p.sm-wf-final-why", { id: "sm-wf-final-why", role: "status", hidden: true },
+            icon("info", "xs"), h("span", null, compare ? compare.reason + (compare.instead ? " " + compare.instead : "") : ""));
+        const item = (s) => h("li.is-" + s.kind, null,
+            s.kind === "check" ? h("span.sm-wf-final-pill.is-check", null, "For you to check") : null,
+            h("span", null, s.text));
+        // BIOLOGIST-12: observations, then what they could mean, then what to look at next.
+        const sections = (f.sections || [{ id: "computed", title: "Computed", items: f.sentences || [] }])
+            .filter((s) => s.items && s.items.length);
         return h("section.sm-wf-final", { "aria-label": f.title },
             h("div.sm-wf-final-head", null, h("span.sm-wf-final-mark", { "aria-hidden": "true" }, icon("check", "sm")),
                 h("h2", null, f.title)),
-            f.sentences.length ? h("ul.sm-wf-final-list", null, f.sentences.map((s) => h("li.is-" + s.kind, null,
-                h("span.sm-wf-final-pill.is-" + s.kind, null, s.kind === "check" ? "For you to check" : "Computed"),
-                h("span", null, s.text))))
+            sections.length ? h("div.sm-wf-final-sections", null, sections.map((s) => h("div.sm-wf-final-sec.is-" + s.id, null,
+                h("h3.sm-wf-final-sec-ttl", null, s.title),
+                h("ul.sm-wf-final-list", null, s.items.map(item)))))
                 : h("p.sm-wf-final-empty", null, "No step has a result to report yet."),
             h("p.sm-wf-final-caveat", null, icon("info", "xs"), h("span", null, f.caveat)),
-            h("div.sm-wf-final-actions", null, (f.actions || []).map((a, i) => button(a.label, {
-                kind: i === 0 ? "primary" : "quiet", onclick: (e) => act[a.id] && act[a.id](e.currentTarget, a) }))));
+            h("div.sm-wf-final-actions", null, (f.actions || []).map((a, i) => {
+                const btn = button(a.label, { kind: i === 0 ? "primary" : "quiet",
+                    onclick: (e) => act[a.id] && act[a.id](e.currentTarget, a) });
+                if (a === compare) btn.setAttribute("aria-describedby", "sm-wf-final-why");
+                return btn;
+            })),
+            compare ? why : null);
     }
 
     // -- D6: a table-only project gets its image ----------------------------------------
@@ -678,6 +754,6 @@ window.ScimapWorkflow = (function () {
         else ws.refusal(e);
     }
 
-    return { guiding, active, chooser, chooseMode, sidebar, folded, rail, open, skip, unskip, stageOf, stepFoot,
+    return { guiding, active, chooser, chooseMode, sidebar, folded, rail, open, skip, unskip, stageOf, stepFoot, nextLine,
         about, locked, refused, stage, stages, finalCard, linkImage, routeCards };
 })();

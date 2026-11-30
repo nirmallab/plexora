@@ -63,6 +63,8 @@ def test_beginner_r4_13_reading_is_seeded_from_the_biologist_drafts():
         for fam in families:
             entry = reading.for_view(fam, view, "imaging")
             assert entry, (fam, view)
+            if (fam, view) == ("quality", "tissue"):
+                continue  # UX-R5-16 (WP27): the flag map has its own reading, not the generic tissue-map draft
             first = strip(d["patterns"][0]["looks_like"]) if d.get("patterns") else None
             if first and "marker" not in first and "sampled" not in first:
                 assert entry["patterns"][0]["see"] == first, (fam, view)

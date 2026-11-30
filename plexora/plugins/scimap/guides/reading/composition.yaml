@@ -90,3 +90,5 @@ views:
     cannot_conclude: Anything precise about small populations.
     mistakes: Comparing angles of thin slices.
     next: Stacked share or table.
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'With 3 or more {sample}s in each group, Compare groups tests whether a share differs between conditions.'

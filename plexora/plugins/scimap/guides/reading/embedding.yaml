@@ -36,3 +36,5 @@ views:
     cannot_conclude: Distances or trajectories; island sizes; anything about space.
     mistakes: Reading distance between islands as relatedness; treating a bridge as a lineage.
     next: Color by image and {features}; tissue map of a suspicious island.
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'Color by {sample}: islands that follow one {sample} are batch, not biology.'

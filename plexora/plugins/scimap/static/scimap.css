@@ -9953,6 +9953,64 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 
 .sm-wf-final-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
+/* BIOLOGIST-12: Computed, Could mean, Look next. */
+.sm-wf-final-sections { display: flex; flex-direction: column; gap: 12px; }
+.sm-wf-final-sec { display: flex; flex-direction: column; gap: 6px; }
+.sm-wf-final-sec-ttl {
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    margin: 0;
+    text-transform: uppercase;
+}
+.sm-wf-final-sec.is-could_mean .sm-wf-final-list li,
+.sm-wf-final-sec.is-look_next .sm-wf-final-list li { color: var(--text-secondary, #475467); }
+
+/* BEGINNER-R5-05: why Compare groups cannot run, shown on its click. */
+.sm-wf-final-why {
+    align-items: flex-start;
+    background: var(--sm-ui-fill);
+    border-radius: var(--sm-ui-radius);
+    color: var(--sm-ink);
+    display: flex;
+    font-size: 12px;
+    gap: 6px;
+    margin: 0;
+    padding: 8px 10px;
+}
+.sm-wf-final-why[hidden] { display: none; }
+
+/* UX-R5-07 (M3): the compact Next under a finished step's headline. */
+.sm-wf-nextline {
+    align-items: center;
+    border-top: 1px solid var(--sm-ui-edge);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 12px;
+    gap: 4px 8px;
+    margin: 6px 0 0;
+    padding-top: 6px;
+}
+.sm-wf-nextline-lab {
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+.sm-wf-nextline-ttl { color: var(--sm-ink); font-weight: 500; min-width: 0; }
+.sm-wf-nextline-go { align-items: center; display: inline-flex; font-weight: 600; gap: 2px; }
+
+/* UX-R5-02: the gates the data already holds, above the route cards. */
+.sm-wf-route-found {
+    align-items: center;
+    color: var(--sm-ok-ink);
+    display: flex;
+    font-size: 12px;
+    gap: 4px;
+}
+
 .sm-wf-link { display: flex; flex-direction: column; gap: 12px; }
 .sm-wf-link-field { display: flex; flex-direction: column; gap: 4px; }
 .sm-wf-link-label { color: var(--sm-ink); font-size: 12px; font-weight: 500; }

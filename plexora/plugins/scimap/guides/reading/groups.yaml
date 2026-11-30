@@ -77,3 +77,5 @@ views:
     cannot_conclude: A difference between conditions.
     mistakes: Comparing counts between images of different sizes.
     next: Composition (shares); for a group from one image, check that image's staining.
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'Check each group''s top {features} and where it sits in the tissue before naming it.'

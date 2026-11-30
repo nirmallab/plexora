@@ -39,3 +39,5 @@ views:
     cannot_conclude: That a gene is patterned in the condition sense; differences between samples without a test.
     mistakes: Calling 'adjusted p 0' importance; ignoring Moran's I size.
     next: Tissue map of the gene; check in other samples; within-type analysis.
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'Map the {feature} on the tissue and check whether it follows one {identity}.'

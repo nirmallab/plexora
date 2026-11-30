@@ -89,6 +89,18 @@ def line(tool_id, body, mode=None) -> dict | None:
     return {"kind": "hypothesis", "text": lexicon.fill(template, mode)}
 
 
+def look_next(tool_id, mode=None) -> str | None:
+    """The step's next experiment (BIOLOGIST-12), the family's `look_next`,
+    filled for `mode`: what the guided analysis's last card lists under
+    Look next. None when the family has none."""
+    from plexora.plugins.scimap.server import lexicon
+
+    text = load(family_of(tool_id)).get("look_next")
+    if not isinstance(text, str) or not text.strip():
+        return None
+    return lexicon.fill(" ".join(text.split()), mode)
+
+
 def check(family=None) -> list[str]:
     """Problems in the reading files: an unknown view, a missing question, an
     empty pattern, a view of the catalogue without help. [] when sound."""
@@ -102,6 +114,8 @@ def check(family=None) -> list[str]:
             problems.append(f"{fam}: family is {data.get('family')!r}")
         if not isinstance(data.get("line"), str) or not data["line"].startswith("Could mean"):
             problems.append(f"{fam}: no 'Could mean' line")
+        if not isinstance(data.get("look_next"), str) or not data["look_next"].strip():
+            problems.append(f"{fam}: no look_next")
         for view_id, entry in (data.get("views") or {}).items():
             if view_id not in offered:
                 problems.append(f"{fam}/{view_id}: not a view of this family")
@@ -115,4 +129,5 @@ def check(family=None) -> list[str]:
     return problems
 
 
-__all__ = ["HYPOTHESIS", "OBSERVED", "READING_DIR", "check", "decorate", "families", "for_view", "line", "load"]
+__all__ = ["HYPOTHESIS", "OBSERVED", "READING_DIR", "check", "decorate", "families", "for_view", "line", "load",
+           "look_next"]

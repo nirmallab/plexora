@@ -510,6 +510,8 @@ def view(notebook_id, guide=True, check=False) -> dict:
            # exists in any of them.
            "workflow_roles": {**{k: v for _, r in works.values() for k, v in r.items()}, **roles},
            "catalog": modes.catalog(said), "data_type": data_type, "next": modes.next_steps(said),
+           # UX-11: Custom analysis's start cards for this kind of data.
+           "start": modes.start_cards((data_type or {}).get("mode")),
            "running": runner.active(notebook_id), "warmed": runner.warmed()}
     # Label cells and Sample details runs (A6): history and lineage read them;
     # `drawn_by_hand` names the label columns a test may only describe.

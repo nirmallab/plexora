@@ -44,3 +44,5 @@ views:
     cannot_conclude: Generalisation beyond these samples.
     mistakes: Dropping the outlier without a reason.
     next: Open the outlier in the viewer; rerun without it as a sensitivity check.
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'Confirm a difference in new {sample}s; with few in each group it is a lead, not a finding.'

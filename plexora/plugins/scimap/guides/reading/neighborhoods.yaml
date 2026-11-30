@@ -69,3 +69,5 @@ views:
     cannot_conclude: Area or density statistics.
     mistakes: Reading tile area as cell size.
     next: Draw the band as a region; Cell types by region.
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'Open each neighborhood on the tissue and name the compartment it matches.'

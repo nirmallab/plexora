@@ -18,3 +18,5 @@ views:
     cannot_conclude: Which genes drive the axes (no loadings here).
     mistakes: Reading PCs as cell types.
     next: Clustering; UMAP.
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'If {sample}s sit apart on the PCA, consider batch before clustering.'

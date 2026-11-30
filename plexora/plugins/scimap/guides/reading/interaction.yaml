@@ -69,3 +69,5 @@ views:
     cannot_conclude: Contact or signalling.
     mistakes: Reading the radii without their unit (the plot names it).
     next: Pick the radius that matches the biology (contact ~10 µm, signalling ~30 µm, niche ~100 µm).
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'Stain both kinds in one section, or check a ligand and its receptor in the pair, before calling it signalling.'

@@ -1225,10 +1225,8 @@ window.ScimapWorkspace = (function () {
             const empty = h("div.sm-empty", null,
                 h("div", null, h("h2", null, "Start an analysis"),
                     h("p", null, "Pick a tool on the left. Each one adds a step you can set up and run. Nothing runs until you press Run, and every step keeps its settings so you can rerun or export it.")),
-                h("div.sm-suggest", null,
-                    card("quality", "shield", "Check quality", "Flag artifact regions, misplaced cells and debris before anything else."),
-                    card("celltypes", "tag", "Name cell types", "From your gates and a few rules, such as CD3+ is a T cell."),
-                    card("cluster", "cluster", "Cluster cells", "Group cells by marker expression, then name the groups.")),
+                // UX-11: the cards follow the data kind (modes.start_cards: ST starts on Normalize).
+                h("div.sm-suggest", null, (this.view.start || []).map((s) => card(s.id, s.icon, s.title, s.text))),
                 window.ScimapGuide ? window.ScimapGuide.offerRow(this) : null,
                 w && w.exists ? h("div.sm-after", { style: { padding: 0 } }, icon("check", "sm"),
                     "Data is ready: " + n(w.n_cells) + " cells and " + (w.markers || []).length + " markers in " + w.file + ".") : null);
@@ -1256,7 +1254,8 @@ window.ScimapWorkspace = (function () {
             if (wf.mode !== "guided") return wf.mode || "";
             return wf.status + "|" + (wf.images_missing || []).join("/") + "|" +
                 (wf.stages || []).map((s) => s.id + ":" + s.status + (s.check ? ":" + s.check.text : "") +
-                    (s.choose ? ":" + s.choose.chosen : "")).join(",");
+                    (s.choose ? ":" + s.choose.chosen : "") + (s.found ? ":" + s.found.text : "") +
+                    ":" + (s.cells || []).join(".")).join(",");
         }
 
         renderCell(cell) {
@@ -1307,6 +1306,7 @@ window.ScimapWorkspace = (function () {
                 locked: (tool) => Boolean(Flow && Flow.locked(this, tool)),
                 guidedActive: () => Boolean(Flow && Flow.active(this)),
                 stepFoot: (cell) => (Flow ? Flow.stepFoot(this, cell) : null),
+                nextLine: (cell) => (Flow && Flow.nextLine ? Flow.nextLine(this, cell) : null),
                 aboutStep: (cell) => (Flow ? Flow.about(this, cell) : null),
                 guideButton: (compact) => (window.ScimapGuide ? window.ScimapGuide.footButton(this, compact) : null),
                 index: (id) => this.view.notebook.cells.findIndex((c) => c.id === id) + 1,

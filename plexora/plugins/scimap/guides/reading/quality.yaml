@@ -7,24 +7,25 @@ family: quality
 line: 'Could mean: flags in one patch are a local artefact (a fold, an edge). Flags spread evenly are cells far from their image''s usual size or stain.'
 views:
   tissue:
-    question: Where in the tissue are the cells of each label (or with this value)?
+    # UX-R5-16: the flag map's own reading, not the generic tissue-map text about cell types.
+    question: Where in the tissue are the flagged {units}, and for what reason?
     note:
       observed: Color = flag reason.
-      hypothesis: Flags in a cluster (fold, edge, bubble) mean a local artefact; flags scattered evenly are cells
+      hypothesis: Flags in a cluster (fold, edge, bubble) mean a local artefact; flags scattered evenly are {units}
         far from their image's usual size or stain.
     patterns:
-    - see: A label forms compact patches or bands.
-      may_mean: A tissue compartment (tumour nests, follicles, stroma).
-      or: A staining or segmentation artefact limited to a region (check the image).
-    - see: A label is scattered evenly.
-      may_mean: A dispersed cell type (e.g. macrophages in stroma).
-      or: 'Noise labels: a cluster with no tissue structure is worth checking.'
-    - see: A label lines the tissue edge or a fold.
-      may_mean: Edge or damage artefact.
+    - see: Flagged {units} fill a patch.
+      may_mean: A local artefact (a fold, a bubble, debris or an out-of-focus area); check the image there.
+      or: A real region of crowded, very large or very small {units} (a germinal centre, necrosis).
+    - see: Flagged {units} line the tissue edge.
+      may_mean: Edge {units}, cut through or poorly stained.
       or: A real border compartment (capsule, invasive margin).
-    cannot_conclude: Statistics; this is one image.
-    mistakes: Over-reading color overlap at low zoom.
-    next: Open the viewer on the same cells; run Spatial distance or Cell-cell interaction for the pair you suspect.
+    - see: Flagged {units} are scattered evenly.
+      may_mean: Single {units} far from their image's usual size or stain (doublets, debris, segmentation errors).
+      or: A rare kind of {unit} that is naturally larger, smaller or brighter.
+    cannot_conclude: That each flagged {unit} is wrong; a flag says it is unusual, not that it is an artefact.
+    mistakes: Leaving out a whole patch without looking at the image; it may be real tissue.
+    next: View in tissue, then Leave flagged {units} out or keep them.
   table:
     question: The exact numbers behind the plot.
     patterns:
@@ -59,3 +60,5 @@ views:
     cannot_conclude: That flagged cells are wrong one by one.
     mistakes: Leaving a whole image out without looking at it; it may be the patient that differs.
     next: Tissue map; Subset to unflagged cells before analysis.
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'View the flagged {units} in the tissue, then leave them out or keep them.'

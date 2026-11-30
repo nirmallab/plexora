@@ -993,6 +993,9 @@ window.ScimapCells = (function () {
         const said = window.ScimapReading && ctx.readHelp
             ? window.ScimapReading.line(body.interpretation, () => ctx.readHelp(cell.id)) : null;
         if (said) parts.push(said);
+        // UX-R5-07 (M3): the guided Next, one line under the headline, so it is on screen when the step finishes.
+        const next = ctx.nextLine ? ctx.nextLine(cell) : null;
+        if (next) parts.push(next);
         return parts.length ? h("div.sm-headline", null, parts) : null;
     }
 
