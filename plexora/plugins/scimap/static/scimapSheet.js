@@ -21,7 +21,8 @@
 //
 // While open: focus moves in and Tab stays inside, the notebook body is inert, Escape closes (after any open
 // popover or dialog, which answer it first), and the browser's Back button closes. When it closes, focus returns
-// to the element that opened it.
+// to the element that opened it. Opening a sheet while one is open replaces it in place: no growth, the new
+// contents fade in, and one Back still closes it.
 
 window.ScimapSheet = (function () {
     "use strict";
@@ -100,12 +101,21 @@ window.ScimapSheet = (function () {
     function open(ws, options) {
         const o = options || {};
         const { h } = window.ScimapDom;
-        if (current) current.close({ instant: true });
+        // One sheet in place of another (the Automatic graph into the builder): the new one keeps the old one's
+        // history entry (a history.back() now would land after the pushState below and take the new entry with
+        // it), and only its contents change.
+        const replacing = !!current;
+        let inherited = false;
+        if (current) {
+            inherited = current.pushed;
+            current.pushed = false;
+            current.close({ instant: true });
+        }
         const root = (ws && ws.root) || document.querySelector("#sm_workspace") || document.body;
         const body = root.querySelector(".sm-body");
         const top = headerBottom(root);
         const opener = document.activeElement;
-        const from = RM.matches ? null : clipOf(o.origin, top);
+        const from = RM.matches || replacing ? null : clipOf(o.origin, top);
 
         const head = h("header.sm-sheet-head", null, ...(o.head || []));
         const inner = o.body || h("div");
@@ -117,15 +127,21 @@ window.ScimapSheet = (function () {
 
         const s = { el, head, body: inner, grew: !!from, pushed: false, closing: false, closed: false, close };
         current = s;
-        try {
-            window.history.pushState(Object.assign({}, window.history.state || {}, { smSheet: true }), "");
-            s.pushed = true;
-        } catch (error) { /* no history here (a sandboxed frame): Back simply does not close it */ }
+        if (inherited) s.pushed = true;
+        else {
+            try {
+                window.history.pushState(Object.assign({}, window.history.state || {}, { smSheet: true }), "");
+                s.pushed = true;
+            } catch (error) { /* no history here (a sandboxed frame): Back simply does not close it */ }
+        }
 
         // -- in -------------------------------------------------------------------------------------------------
         if (RM.matches) {
             anim(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 120 });
-            anim(scrim, [{ opacity: 0 }, { opacity: 1 }], { duration: 120 });
+            if (!replacing) anim(scrim, [{ opacity: 0 }, { opacity: 1 }], { duration: 120 });
+        } else if (replacing) {
+            anim(head, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: EASE_OUT });
+            anim(inner, [{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: 60, easing: EASE_OUT, fill: "backwards" });
         } else {
             anim(scrim, [{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: EASE_OUT });
             if (from) {
@@ -138,12 +154,12 @@ window.ScimapSheet = (function () {
                 anim(el, [{ opacity: 0, transform: "translateY(18px)" }, { opacity: 1, transform: "none" }],
                     { duration: 220, easing: "cubic-bezier(0.2, 0, 0, 1)" });
             }
-            // A held animation must never leave the sheet clipped or its contents hidden.
-            setTimeout(() => {
-                if (current !== s || s.closing) return;
-                [el, scrim, head, inner].forEach((x) => x.getAnimations().forEach((a) => { try { a.finish(); } catch (error) { /* infinite */ } }));
-            }, 700);
         }
+        // A held animation must never leave the sheet clipped or its contents hidden.
+        setTimeout(() => {
+            if (current !== s || s.closing) return;
+            [el, scrim, head, inner].forEach((x) => x.getAnimations().forEach((a) => { try { a.finish(); } catch (error) { /* infinite */ } }));
+        }, 700);
 
         // -- focus, Tab, Escape ---------------------------------------------------------------------------------
         const first = o.focus || focusables(inner)[0] || focusables(head).pop();

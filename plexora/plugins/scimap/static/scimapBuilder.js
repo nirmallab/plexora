@@ -510,6 +510,7 @@ function renderStep() {
 /* read-only rendered graph (Automatic) */
 const SG = { W: 164, H: 44, CX: 178, RY: 78, PAD: 12 };
 function mountGraph(wrap, types, detail, open) {   // open(n, el): the step's own tree, where a click opens the sheet
+  const L = CUR, onSheet = wrap.classList.contains("sheet");   // on the sheet: the whole page, no button to get there
   const conv = (n) => ({ n, children: n.children.map(conv) });
   const root = d3.hierarchy({ root: true, children: types.map(conv) });
   d3.tree().nodeSize([SG.CX, SG.RY]).separation((a, b) => (a.parent === b.parent ? 1 : 1.1))(root);
@@ -522,27 +523,22 @@ function mountGraph(wrap, types, detail, open) {   // open(n, el): the step's ow
   ns.forEach((d, i) => { const n = d.data.n, r = n ? effRule(n) : null;
     html += `<div class="node sg${n ? "" : " root"}" data-i="${i}" style="left:${d.x - x0}px;top:${d.y}px" data-tip="${n ? esc(n.name + (r ? ": " + r : "")) : ""}"><div class="nm">${n ? `<span>${esc(n.name)}</span>` : `${OLI.layers}<span>All cells</span>`}</div>
       <div class="rl">${!n ? `<span class="kbrule">${count(types)} cell types</span>` : r ? tokensHTML(r) : `<span class="kbrule">${n.children.length ? "through subtypes" : "no markers"}</span>`}</div></div>`; });
-  wrap.innerHTML = html + `</div><div class="sg-info"></div><div class="sg-zoom"><button class="ibtn" data-z="in" title="Zoom in">${PLUS_ICON}</button><button class="ibtn" data-z="out" title="Zoom out">${MINUS_ICON}</button><i></i><button class="ibtn" data-z="fit" title="Fit">${FIT_ICON}</button>${open ? `<button class="ibtn" data-z="edit" data-tip="Edit">${EXPAND_ICON}</button>` : `<button class="ibtn" data-z="full" title="Full screen">${EXPAND_ICON}</button>`}</div>`;
+  wrap.innerHTML = html + `</div><div class="sg-info"></div><div class="sg-zoom"><button class="ibtn" data-z="in" title="Zoom in">${PLUS_ICON}</button><button class="ibtn" data-z="out" title="Zoom out">${MINUS_ICON}</button><i></i><button class="ibtn" data-z="fit" title="Fit">${FIT_ICON}</button>${open ? `<button class="ibtn" data-z="edit" data-tip="Edit">${EXPAND_ICON}</button>` : onSheet ? "" : `<button class="ibtn" data-z="full" data-tip="Open large">${EXPAND_ICON}</button>`}</div>`;
   const inner = wrap.querySelector(".sg-in"), info = wrap.querySelector(".sg-info");
   const z = d3.zoom().scaleExtent([0.3, 2.5]).filter((e) => !e.target.closest(".sg-zoom") && (!e.button || e.type === "wheel"))
     .on("zoom", (e) => { const t = e.transform; inner.style.transform = `translate(${t.x}px,${t.y}px) scale(${t.k})`; gridTo(wrap, t, 18); });
   const zs = d3.select(wrap).call(z).on("dblclick.zoom", null);
   wrap._fit = (animate) => {
-    const full = wrap.classList.contains("full"), cw = wrap.clientWidth;
+    const full = onSheet, cw = wrap.clientWidth;
     if (!full) wrap.style.height = Math.min(480, Math.max(240, h * Math.min(1, (cw - 2 * SG.PAD) / w) + 2 * SG.PAD)) + "px";
     const ch = wrap.clientHeight, k = Math.min(full ? 1.3 : 1, (cw - 2 * SG.PAD) / w, full ? (ch - 6 * SG.PAD) / h : Infinity);
     const t = d3.zoomIdentity.translate((cw - w * k) / 2, Math.max(SG.PAD, (ch - h * k) / 2)).scale(k);
     (animate ? zs.transition().duration(dur(300)).ease(easeStd) : zs).call(z.transform, t);
   };
-  wrap._full = (on) => {
-    wrap.classList.toggle("full", on); document.body.classList.toggle("sg-locked", on);
-    const b = wrap.querySelector('[data-z="full"]'); b.innerHTML = on ? SHRINK_ICON : EXPAND_ICON; b.dataset.tip = on ? "Exit full screen (Esc)" : "Full screen";
-    if (!on) wrap.style.height = ""; requestAnimationFrame(() => wrap._fit(false));
-  };
   wrap._fit(false); fitRules(wrap);
   wrap.querySelectorAll(".sg-zoom .ibtn").forEach((b) => b.onclick = () => {
     const a = b.dataset.z;
-    if (a === "edit") open(null, wrap); else if (a === "fit") wrap._fit(true); else if (a === "full") wrap._full(!wrap.classList.contains("full"));
+    if (a === "edit") open(null, wrap); else if (a === "fit") wrap._fit(true); else if (a === "full") { use(L); openGraph(types, wrap); }
     else zs.transition().duration(dur(200)).ease(easeStd).call(z.scaleBy, a === "in" ? 1.25 : 0.8); });
   const setInfo = (h) => { if (detail) detail.innerHTML = h; info.innerHTML = h; };
   wrap.querySelectorAll(".node").forEach((el) => el.onclick = () => {
@@ -559,7 +555,7 @@ function mountGraph(wrap, types, detail, open) {   // open(n, el): the step's ow
   });
 }
 const EXPAND_ICON = '<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9.5 2H14v4.5M14 2l-5 5M6.5 14H2V9.5M2 14l5-5"/></svg>';
-const SHRINK_ICON = '<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 6.5H9.5V2M9.5 6.5 15 1M2 9.5h4.5V14M6.5 9.5 1 15"/></svg>';
+const CLOSE_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
 const FIT_ICON = '<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg>';
 const PLUS_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9"/></svg>';
 const MINUS_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 8h9"/></svg>';
@@ -754,6 +750,29 @@ function openBuilder(types, origin, sel) {
   placeThumb($("bView"), true); requestAnimationFrame(() => fit(false));
   if (S.choose) { $("chCust").focus({ preventScroll: true }); return; }
   const t = $("cIn"); t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length);
+}
+/* The Automatic graph on the sheet: the same read-only tree with the whole page to read it, grown out of the
+   step's graph and shrunk back into it. Customize turns it into the builder in place. */
+let GSHEET = null;
+function openGraph(types, origin) {
+  const L = CUR; if (!L || !L.data) return;
+  build();
+  const mk = (tag, cls, html) => { const e = document.createElement(tag); e.className = cls; if (html) e.innerHTML = html; return e; };
+  const n = count(types), where = S.disease || S.tissue;
+  const title = window.ScimapSheet.title(TITLE.querySelector("svg").cloneNode(true), "Cell types",
+    `Automatic · ${n} cell type${n === 1 ? "" : "s"}${where ? " · " + where : ""}`);
+  const cust = mk("button", "btn", "Customize"), shut = mk("button", "ibtn", CLOSE_ICON);
+  shut.setAttribute("aria-label", "Close"); shut.dataset.tip = "Close  Esc";
+  const body = mk("div", "gmain"), wrap = mk("div", "sg-wrap sheet"); body.appendChild(wrap);
+  const sheet = GSHEET = window.ScimapSheet.open(WS, {
+    label: "Cell types", cls: "sm-ctb sm-ctb-sheet sm-ctb-graph", origin,
+    head: [title, mk("span", "sp"), cust, shut], body, focus: shut,
+    closeTo: () => { use(L); return $$("sg"); },
+    onClosed: () => { if (GSHEET === sheet) GSHEET = null; },
+  });
+  mountGraph(wrap, types, null); watchTitles(body);
+  shut.onclick = () => sheet.close();
+  cust.onclick = () => { use(L); openBuilder(fromKB(KB_TREE), null); };
 }
 /* Escape inside the sheet: the first one clears (a drag, a popover, the syntax panel, a selection, a field), the
    next one closes the sheet. True when this one was used here. */
@@ -1611,7 +1630,6 @@ function watchTitles(root) {
 function init() {
   if (inited) return; inited = true;
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitRules());
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll(".sm-ctb .sg-wrap.full").forEach((w) => w._full(false)); });
   addEventListener("resize", () => document.querySelectorAll(".sm-ctb .sg-wrap").forEach((w) => w._fit && w._fit(false)));
   tipEl = document.createElement("div"); tipEl.className = "tip"; tipEl.hidden = true; LAYER().appendChild(tipEl);
   document.addEventListener("pointerover", (e) => {
@@ -1796,8 +1814,6 @@ function step(cell, ctx, values) {
   L.body.className = "sm-ctb sm-ctb-step";
   L.cell = cell; L.ctx = ctx; L.values = values;
   watchTitles(L.body);
-  const hdr = ((ctx.ws && ctx.ws.root) || document).querySelector(".sm-header");
-  if (hdr) L.body.style.setProperty("--nb-top", Math.round(hdr.getBoundingClientRect().bottom) + "px");
   if (!L.data && !L.loading) {
     L.loading = true;
     loadData(L).then(() => {

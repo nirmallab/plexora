@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261130_ctb_builder9"
+VERSION = "20261130_ctb_builder10"
 
 
 def _blueprint():

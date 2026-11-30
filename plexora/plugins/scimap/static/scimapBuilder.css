@@ -163,10 +163,12 @@
 .sm-ctb .sg-wrap.editable .node.sg { cursor: pointer; }
 .sm-ctb .sg-wrap.editable .node.sg:hover { border-color: var(--edge-strong); box-shadow: var(--sh-2); }
 .sm-ctb .sg-zoom { position: absolute; right: 8px; top: 8px; z-index: 2; }
-.sm-ctb .sg-wrap.full { position: fixed; inset: var(--nb-top, 0px) 0 0 0; z-index: 1230; border: 0; border-radius: 0; height: auto !important; animation: ctb-fadeIn var(--t-base) var(--ease-out); }
-.sm-ctb .sg-wrap.full .sg-zoom { top: calc(12px + env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); }
+/* the Automatic graph on the sheet (openGraph): the sheet's whole body */
+.sm-ctb.sm-ctb-sheet > .gmain { flex: 1; min-height: 0; position: relative; }
+.sm-ctb .sg-wrap.sheet { position: absolute; inset: 0; border: 0; border-radius: 0; height: auto !important; }
+.sm-ctb .sg-wrap.sheet .sg-zoom { top: 12px; right: max(12px, env(safe-area-inset-right, 0px)); }
 .sm-ctb .sg-info { display: none; }
-.sm-ctb .sg-wrap.full .sg-info:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; position: absolute; left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+.sm-ctb .sg-wrap.sheet .sg-info:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; position: absolute; left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   max-width: calc(100% - 32px); background: var(--card); border: 1px solid var(--edge); border-radius: 12px; box-shadow: var(--float); padding: 8px 12px; font-size: 12px; color: var(--ink); z-index: 2; cursor: default; animation: ctb-riseIn var(--t-base) var(--ease-out); }
 .sm-ctb .sg-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .sm-ctb .sg-e { position: absolute; left: 0; top: 0; overflow: visible; }
@@ -244,6 +246,8 @@
 .sm-ctb.sm-ctb-sheet > .sm-sheet-head { gap: 4px; padding: 0 12px 0 20px; }
 .sm-ctb.sm-ctb-sheet > .sm-sheet-head .sm-sheet-title { margin-right: 8px; }
 .sm-ctb.sm-ctb-sheet > .main { flex: 1; min-height: 0; }
+.sm-ctb.sm-ctb-sheet > .sm-sheet-head > .sp { flex: 1; }
+.sm-ctb.sm-ctb-graph > .sm-sheet-head { gap: 8px; }
   box-shadow: 0 -12px 40px rgba(15,23,42,.14); }
 .sm-ctb #ctb-bClose { margin-left: 2px; }
 .sm-ctb .bar .vsep { width: 1px; height: 18px; background: var(--edge); margin: 0 6px; flex: none; }
