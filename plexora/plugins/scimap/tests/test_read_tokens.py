@@ -142,10 +142,13 @@ def test_advqa_r4_08_a_rerun_at_another_resolution_offers_switch_or_keep(section
 
 
 def test_architect_r4_03_keep_is_stored_as_accepted_tokens_and_a_later_change_still_counts(sections):
-    sections.update({"obs:groups": {"stamp": "g1"}})
+    # A step with a stored result of its own (a summary step has nothing to
+    # keep, ARCHITECTURE-R5-03).
+    sections.update({"obs:groups": {"stamp": "g1"}, "uns:spatialDistance": {"stamp": "d1"}})
     clus = cell("c_c", "cluster", run("groups", writes=[tok("obs", "groups", "g2")]))
-    comp = cell("c_m", "composition", run("groups", key=None, reads=[tok("obs", "groups", "g1", "c_c")],
-                                          inputs={"source": "groups"}))
+    comp = cell("c_m", "distance", run("spatialDistance", key="sp.spatialDistance",
+                                       reads=[tok("obs", "groups", "g1", "c_c")],
+                                       writes=[tok("uns", "spatialDistance", "d1")], inputs={"source": "groups"}))
     document = {"cells": [clus, comp]}
     sections["obs:groups"] = {"stamp": "g2"}
     assert view_of(document, "c_m")["state"] == "outdated"
@@ -346,14 +349,21 @@ def test_comp_r4_01_a_real_rerun_outdates_its_reader_through_the_tokens(client):
     assert shown["state"] == "outdated" and shown["stale"]["reason"].startswith("Clustering was rerun at ")
     assert next(c for c in store.load(nb)["cells"] if c["id"] == comp)["stale"] is None  # derived, not stored
 
-    # Keep as is: accepted.
-    _ok(client.patch(f"/plugins/scimap/api/notebooks/{nb}", json={"ops": [{"op": "keep", "id": comp}]}))
+    # Keep as is is not offered on a summary step whose input moved: it stores
+    # no result, so there is nothing to keep (ARCHITECTURE-R5-03). Run it again.
+    assert shown["derived"]["keep"] is False
+    refused = client.patch(f"/plugins/scimap/api/notebooks/{nb}", json={"ops": [{"op": "keep", "id": comp}]})
+    assert refused.status_code == 400 and "run the step again" in refused.get_json()["message"]
+    _run(client, nb, comp)
     assert _cells(client, nb)[comp]["state"] == "done"
 
-    # A new name from the producer: Switch / Keep.
+    # A new name from the producer: Switch / Keep. Keep pins the name it read,
+    # whose content did not move, so it is still allowed.
     _ok(client.patch(f"/plugins/scimap/api/notebooks/{nb}",
                      json={"ops": [{"op": "set_params", "id": clus, "params": {"label": "groups_b"}}]}))
     _run(client, nb, clus)
+    assert _cells(client, nb)[comp]["derived"]["switch"]["to"] == "groups_b"
+    _ok(client.patch(f"/plugins/scimap/api/notebooks/{nb}", json={"ops": [{"op": "keep", "id": comp}]}))
     shown = _cells(client, nb)[comp]
     assert shown["state"] == "done"  # kept: pinned to groups
     _ok(client.patch(f"/plugins/scimap/api/notebooks/{nb}",

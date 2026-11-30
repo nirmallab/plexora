@@ -189,7 +189,9 @@ def own_copy(notebook_id):
 @scimap_bp.route("/api/notebooks/<notebook_id>", methods=["GET"])
 @_guarded
 def get_notebook(notebook_id):
-    return _ok(view=notebooks.view(notebook_id))
+    # `?check=1`: the page opened or came back into focus; look for writes
+    # made outside Plexora first (ARCHITECTURE-R5-05).
+    return _ok(view=notebooks.view(notebook_id, check=request.args.get("check") == "1"))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>", methods=["PATCH"])
@@ -250,7 +252,11 @@ def column_summary(notebook_id):
 @scimap_bp.route("/api/notebooks/<notebook_id>/run_all", methods=["POST"])
 @_guarded
 def run_all(notebook_id):
-    return _ok(queued=notebooks.run_all(notebook_id), view=notebooks.view(notebook_id))
+    # `unverified`: "Re-run the notebook", which also runs the results an
+    # older Plexora made (ARCHITECTURE-R5-06).
+    body = request.get_json(silent=True) or {}
+    return _ok(queued=notebooks.run_all(notebook_id, unverified=bool(body.get("unverified"))),
+               view=notebooks.view(notebook_id))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/run", methods=["POST"])

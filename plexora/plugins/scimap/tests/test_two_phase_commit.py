@@ -216,7 +216,8 @@ def test_architect_r4_06_and_architecture_03_another_writers_change_is_never_kep
     _ok(client.post(f"{API}/{nb}/checks"))  # Check again records the outside write (ADVQA-R4-02)
     cells = _cells(client, nb)
     assert cells[clus]["derived"]["state"] == "needs_fixing"
-    assert "changed by a program outside this notebook" in cells[clus]["derived"]["cause"]
+    # Never blamed on a notebook (QA-R5-05).
+    assert "changed by a program outside Plexora" in cells[clus]["derived"]["cause"]
     assert cells[comp]["state"] == "outdated"
 
     # Run again with the same settings: the file no longer holds v1, so it is

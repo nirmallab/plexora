@@ -350,19 +350,101 @@ def _offer_fixes(document, work, status, availability, said=None) -> None:
             said_row["fix"] = {"label": fix["text"], "action": None}
 
 
-def view(notebook_id, guide=True) -> dict:
+def _recheck_legacy(notebook_id, document, work) -> None:
+    """The first open of a notebook made before lineage was recorded: judge
+    its legacy runs once (lineage.recheck_legacy) and save the verdicts with
+    the document (ARCHITECTURE-R5-06, UX-R5-20)."""
+    if not any(lineage.legacy(r) and not r["lineage"].get("checked")
+               for c in document.get("cells") or []
+               for r in ((c.get("run") or {}), (c.get("run") or {}).get("previous") or {})):
+        return
+    works = {}
+
+    def categories_of(cell, column):
+        data_id = data_id_of(document, cell)
+        if data_id not in works:
+            works[data_id] = work if data_id == MAIN else work_of(document, data_id)
+        found = next((c for c in works[data_id].get("columns") or [] if c.get("name") == column), None)
+        return found.get("categories") if found and found.get("kind") == "category" else None
+
+    def stored_of(run_id):
+        return store.get_result(notebook_id, run_id) if run_id else None
+
+    try:
+        lineage.recheck_legacy(document, stored_of, categories_of if work.get("exists") else None)
+    except Exception:  # noqa: BLE001 -- a notebook always opens
+        import logging
+
+        logging.getLogger(__name__).exception("legacy recheck of %s", notebook_id)
+        return
+    verdicts = {r["run_id"]: r["lineage"] for c in document.get("cells") or []
+                for r in ((c.get("run") or {}), (c.get("run") or {}).get("previous") or {})
+                if lineage.legacy(r) and r.get("run_id")}
+
+    def keep(doc):
+        for c in doc.get("cells") or []:
+            for r in ((c.get("run") or {}), (c.get("run") or {}).get("previous") or {}):
+                if r.get("run_id") in verdicts and lineage.legacy(r):
+                    r["lineage"] = dict(verdicts[r["run_id"]])
+    try:
+        saved = store.mutate(notebook_id, keep)
+        document["revision"] = saved["revision"]
+    except Exception:  # noqa: BLE001 -- judged again on the next open
+        pass
+
+
+def _check_outside(notebook_id, document, work) -> list:
+    """Writes to the working file from outside Plexora (a script, the SCIMAP
+    Pro agent), on opening the notebook and when its page comes back into
+    focus: one stat of the file against the bridge's last commit; only when
+    it moved outside a commit is the file observed and re-stamped. Readers
+    with read tokens then say "changed outside Plexora" from the stamps;
+    those without are marked with the same words (ARCHITECTURE-R5-05,
+    QA-R5-05). Returns the sections seen changed."""
+    if not work.get("exists") or not work.get("path"):
+        return []
+    files = sorted({(lineage.shown_run(c) or {}).get("lineage", {}).get("file") or ""
+                    for c in document.get("cells") or []} - {""})
+    found = commit.outside(work["path"], files[0] if len(files) == 1 else None)
+    columns = sorted(s.partition(":")[2] for s in found if s.startswith("obs:"))
+    if not columns:
+        return found
+
+    def mark(doc):
+        for column in columns:
+            lineage.mark_readers(doc, column, f"{column} was changed outside Plexora.", data_id=MAIN,
+                                 untracked=True)
+    try:
+        saved = store.mutate(notebook_id, mark)
+        document.update(cells=saved["cells"], revision=saved["revision"])
+    except Exception:  # noqa: BLE001 -- the tokens still show it
+        pass
+    return found
+
+
+def view(notebook_id, guide=True, check=False) -> dict:
     """Everything the page draws: the document with each step's derived state,
     the working file, the tools' availability and the licence.
 
     While a guide is active it carries `guide` (that guide's evaluated state,
     from the same availability, roles and step states the page draws); with
     none active the only cost is one read of the stored progress. `guide`
-    False leaves it out (the guide routes compute it themselves)."""
+    False leaves it out (the guide routes compute it themselves). `check`
+    (the page opening, or coming back into focus) looks for writes made to
+    the working file outside Plexora first (`_check_outside`)."""
     from plexora.plugins.scimap.server import data as _data
 
     document = _data.sync(store.load(notebook_id))
     document = _reconcile(document)
     work = work_of(document)
+    _recheck_legacy(notebook_id, document, work)
+    if check:
+        try:
+            _check_outside(notebook_id, document, work)
+        except Exception:  # noqa: BLE001 -- the page always opens
+            import logging
+
+            logging.getLogger(__name__).exception("outside-write check of %s", notebook_id)
     status = install.probe()
     main_roles = tools.column_roles(document, work)
     # New steps start on `data_current`: what they can do, and the roles of
@@ -647,6 +729,8 @@ def _cell_view(cell, document, work, roles):
                 out["stale"] = why
             if derived is not None:
                 out["derived"] = _derived_view(derived, cell, why)
+                if out["state"] == "outdated" and not lineage.keepable(cell, document):
+                    out["derived"]["keep"] = False  # nothing stored to keep (ARCHITECTURE-R5-03)
             if cell["tool"] == "regions" and cell.get("regions_pending"):
                 # The viewer's regions changed: said at once, rerun when idle.
                 out["pending"] = cell["regions_pending"]
@@ -744,11 +828,45 @@ def _cell_view(cell, document, work, roles):
     return out
 
 
-def _shown_state(cell, document, work) -> tuple:
+def _upstream(cell, document, seen) -> dict | None:
+    """Outdating that follows data objects (POWER-USER-R5-08): a Subset whose
+    condition reads a column made by a step that is now out of date is out
+    of date too, and so is every step on a subset whose Subset step is out
+    of date. Asked only while the step still reads Done."""
+    if cell["id"] in seen or len(seen) > 32:
+        return None
+    seen = seen | {cell["id"]}
+    shown = lineage.shown_run(cell) or {}
+    if cell["tool"] == "subset":
+        data_id = cell.get("data_id") or MAIN
+        for field, column in sorted(((shown.get("effective") or {}).get("inputs") or {}).items()):
+            if not str(field).startswith("where:"):
+                continue
+            maker, _run = lineage.producer(document, column, data_id)
+            if maker is None or maker["id"] in seen:
+                continue
+            state, _why, _derived = _shown_state(maker, document, {}, seen)
+            if state == "outdated":
+                return {"reason": f"{tools.TOOLS.get(maker['tool'], {}).get('name', 'A step')} is out of date, "
+                                  f"and this subset keeps cells by its {column}.", "input": column}
+    data_id = cell.get("data_id") or MAIN
+    if data_id != MAIN:
+        made_by = (data_object(document, data_id) or {}).get("cell_id")
+        maker = next((c for c in document.get("cells") or [] if c["id"] == made_by), None)
+        if maker is not None and maker["id"] not in seen:
+            state, _why, _derived = _shown_state(maker, document, {}, seen)
+            if state == "outdated":
+                name = (data_object(document, data_id) or {}).get("name") or "Subset"
+                return {"reason": f"The subset {name} is out of date: its cells may change."}
+    return None
+
+
+def _shown_state(cell, document, work, _seen=frozenset()) -> tuple:
     """`(state, stale, derived)` of the result a step shows: its stored mark,
-    a data facet or the gates it read, else its read tokens. The one answer
-    the page, the reuse check (`_reuse`) and a failed or cancelled attempt
-    share. `("idle", None, None)` when nothing is on show."""
+    a data facet or the gates it read, else its read tokens, else a data
+    object it works on that is out of date. The one answer the page, the
+    reuse check (`_reuse`) and a failed or cancelled attempt share.
+    `("idle", None, None)` when nothing is on show."""
     shown = lineage.shown_run(cell)
     if shown is None:
         return "idle", None, None
@@ -766,7 +884,8 @@ def _shown_state(cell, document, work) -> tuple:
         return {"reason": changed} if changed else None
 
     derived = lineage.derive(cell, document, work)
-    state, why = lineage.done_state(cell, facet_changed, gates_changed, lambda: lineage.stale_of(derived))
+    state, why = lineage.done_state(cell, facet_changed, gates_changed, lambda: lineage.stale_of(derived),
+                                    lambda: _upstream(cell, document, _seen))
     return state, why, derived
 
 
@@ -833,7 +952,12 @@ def _derived_view(derived, cell, why) -> dict:
     stored mark (a delete, Prepare again) wins over a token that still
     matches."""
     out = dict(derived)
+    if out.get("state") == "not_verified" and cell.get("tool") == "prepare":
+        # Prepare makes the data, not a result to check: no chip on it.
+        out = {"state": "done", "cause": None}
     if out.get("state") == "not_verified":
+        # The page shows "Made by an older Plexora · run again to check"
+        # beside the state, never plain Done (ARCHITECTURE-R5-06).
         out["verified"] = False
     if out.get("state") in ("done", "not_verified") and why:
         out.update(state="outdated", cause=why.get("reason"))
@@ -1049,7 +1173,9 @@ def _apply(document, op):
         cell = _find(document, op["id"])
         if runner.find(document["id"], cell["id"]):
             raise RunError("invalid_input", "Stop the step before deleting it.")
-        label = ((cell.get("run") or {}).get("effective") or {}).get("label")
+        # A summary step's stored label was the column it read: deleting it
+        # outdates and drops nothing (ARCHITECTURE-R5-08).
+        label = lineage.label_of(cell.get("run"))
         index = next(i for i, c in enumerate(document["cells"]) if c["id"] == cell["id"])
         document["cells"] = [c for c in document["cells"] if c["id"] != cell["id"]]
         # C8: a deleted step is kept with the notebook, so its Undo lasts
@@ -1120,6 +1246,12 @@ def _apply(document, op):
         kept = _find(document, op["id"])
         if (lineage.stale(kept) or {}).get("kind") == "imported":
             raise RunError("invalid_input", "This result came with the exported notebook. Run the step to make it here.")
+        if not lineage.keepable(kept, document):
+            # A summary step stores no result: there is nothing to keep once
+            # its inputs moved (ARCHITECTURE-R5-03).
+            raise RunError("invalid_input", lineage.REDRAW_REFUSED)
+        if (lineage.derive(kept, document, {}) or {}).get("legacy"):
+            raise RunError("invalid_input", lineage.OVERWRITTEN + " Run it again.")
         # The stamps it was read against now are accepted (proposal A2).
         lineage.keep(kept)
         if kept.get("tool") == "celltypes":
@@ -1826,20 +1958,31 @@ def sync_regions(notebook_id) -> dict:
             if c.get("tool") == "regions" and c.get("regions_pending")}
 
 
-def run_all(notebook_id) -> list:
+def _unverified(cell, document) -> bool:
+    """A step showing a result an older Plexora made, which nothing could
+    check (derived `not_verified`): "Re-run the notebook" runs it again."""
+    return cell.get("tool") != "prepare" and lineage.is_done(cell) and \
+        (lineage.derive(cell, document, {}) or {}).get("state") == "not_verified"
+
+
+def run_all(notebook_id, unverified=False) -> list:
     """Queue every step that needs a run, in order. The whole chain is
     queued while the working file is reserved for this notebook, so a Run all
     (or a single run) from another notebook on the same file queues behind
-    it, never between its steps (BEGINNER-R4-03)."""
+    it, never between its steps (BEGINNER-R4-03). `unverified`: "Re-run the
+    notebook", which also runs every result an older Plexora made
+    (ARCHITECTURE-R5-06)."""
     from plexora.plugins.scimap.server import sharing
 
     document = store.load(notebook_id)
+    again = {c["id"] for c in document["cells"] if unverified and _unverified(c, document)}
     # C8 (WP06 left): what is refused whatever runs before it is refused now,
     # every one of them, and nothing is queued: a Compare groups never
     # confirmed would otherwise fail only when its turn came.
     refused = []
     for cell in document["cells"]:
-        if _cell_view(cell, document, {}, {})["state"] not in ("idle", "failed", "outdated", "cancelled"):
+        if _cell_view(cell, document, {}, {})["state"] not in ("idle", "failed", "outdated", "cancelled") \
+                and cell["id"] not in again:
             continue
         if cell["tool"] == "compare" and not tools.ran_on(cell) \
                 and not {**(cell.get("params") or {})}.get("confirmed"):
@@ -1857,7 +2000,7 @@ def run_all(notebook_id) -> list:
     with sharing.chain(path, notebook_id, document.get("title") or "another notebook") as jobs:
         for cell in document["cells"]:
             state = _cell_view(cell, document, {}, {})["state"]
-            if state in ("idle", "failed", "outdated", "cancelled"):
+            if state in ("idle", "failed", "outdated", "cancelled") or cell["id"] in again:
                 try:
                     queued.append(run_cell(notebook_id, cell["id"]))
                     jobs.append(queued[-1]["job_id"])
@@ -2513,6 +2656,7 @@ def _summary(notebook_id, cell_id, refresh=False) -> dict:
         cached = store.get_result(notebook_id, run["run_id"])
         if cached is not None and cached.get("v") == SUMMARY_VERSION and cached.get("stamps", "") == stamps:
             return cached
+    _redraw_ok(document, cell)
     work = work_for(document, cell_id)
     if cell["tool"] == "prepare":
         body = {"working": _public_work({k: v for k, v in work.items() if k != "columns"}),
@@ -2573,6 +2717,16 @@ def _in_file(document, cell, run):
     why = lineage.not_in_file(run, document)
     if why:
         raise RunError("precondition_missing", why, {"reason": "not_in_file"})
+
+
+def _redraw_ok(document, cell):
+    """Refuse a new drawing of a summary step whose inputs moved since it ran
+    (Cell composition after a recluster): it would show the new result under
+    this run's name. What was drawn before is still served from the cache
+    (ARCHITECTURE-R5-03)."""
+    why = lineage.redraw_refused(cell, document)
+    if why:
+        raise RunError("precondition_missing", why, {"reason": "inputs_changed"})
 
 
 def _set_key(run, cell, display):
@@ -2662,7 +2816,8 @@ def figures_for(notebook_id, cell_id, timeout=180) -> dict:
         body = {"run_id": run["run_id"], "display": display, "catalogue": catalogue, "figures": out}
         store.put_result(notebook_id, key, body)
         return _with_reading(body, cell, work)
-    return _with_reading(_on_runner("figures", lambda job: _build_figures(notebook_id, cell_id),
+    _redraw_ok(store.load(notebook_id), cell)
+    return _with_reading(_on_runner("figures",lambda job: _build_figures(notebook_id, cell_id),
                                     notebook_id, cell_id, timeout), cell, work)
 
 
@@ -2692,7 +2847,8 @@ def view_for(notebook_id, cell_id, view, opts=None, compute=False, timeout=180) 
     cached = store.get_result(notebook_id, _view_key(run, view, opts, display))
     if cached is not None:
         return cached
-    return _on_runner("view", lambda job: _drawn(notebook_id, cell, run, work, effective, display,
+    _redraw_ok(store.load(notebook_id), cell)
+    return _on_runner("view",lambda job: _drawn(notebook_id, cell, run, work, effective, display,
                                                  view, opts, compute=compute),
                       notebook_id, cell_id, timeout)
 
@@ -2704,6 +2860,7 @@ def figure_file(notebook_id, cell_id, name, fmt, view=None, opts=None, timeout=1
 
     cell, run, work, effective, display = _figure_inputs(notebook_id, cell_id)
     opts = _views.clean_opts(opts)
+    _redraw_ok(store.load(notebook_id), cell)
 
     def draw(job):
         try:

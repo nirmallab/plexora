@@ -75,12 +75,15 @@ window.ScimapApi = (function () {
         // Owner D1: copy or share data another notebook already works on.
         chooseData: (id, data) => request("POST", nb(id) + "/data_choice", { data }),
         ownCopy: (id) => request("POST", nb(id) + "/own_copy", {}),
-        view: (id) => request("GET", nb(id)),
+        // `check`: the page opened or came back into focus; the server looks
+        // for writes made to the working file outside Plexora first.
+        view: (id, check) => request("GET", nb(id) + (check ? "?check=1" : "")),
         patch: (id, ops, revision) => request("PATCH", nb(id), { ops, revision }),
         remove: (id) => request("DELETE", nb(id)),
         duplicate: (id) => request("POST", nb(id) + "/duplicate", {}),
         plan: (id, folder) => request("GET", nb(id) + "/plan" + (folder ? "?folder=" + encodeURIComponent(folder) : "")),
-        runAll: (id) => request("POST", nb(id) + "/run_all", {}),
+        // `unverified`: "Re-run the notebook" also runs what an older Plexora made.
+        runAll: (id, unverified) => request("POST", nb(id) + "/run_all", unverified ? { unverified: true } : {}),
         run: (id, cid, body) => request("POST", cell(id, cid) + "/run", body || {}),
         cancel: (id, cid) => request("POST", cell(id, cid) + "/cancel", {}),
         result: (id, cid, refresh) => request("GET", cell(id, cid) + "/result" + (refresh ? "?refresh=1" : "")),

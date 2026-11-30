@@ -1300,7 +1300,10 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             markers = _markers(p.get("markers"), work)
             if markers is not None:
                 kwargs["markers"] = markers
-        label = source
+        # A summary makes nothing: its label is None, so producer() and
+        # dependents() never name it as the maker of the column it reads
+        # (ARCHITECTURE-R5-08, QA-STATE-10).
+        label = None
     # None is meaningful for fitSample ("every cell"), layer (X) and useRep
     # ("embed the matrix itself"), and nowhere else.
     kwargs = {k: v for k, v in kwargs.items() if v is not None or k in ("fitSample", "layer", "useRep")}

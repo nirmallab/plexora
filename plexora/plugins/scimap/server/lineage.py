@@ -92,11 +92,30 @@ def mark_done(cells, reason) -> list:
 # -- reads and writes --------------------------------------------------------------
 
 
+def summary_step(run) -> bool:
+    """Whether a run is a summary drawn from its inputs at every view (Cell
+    composition, Marker expression: no call of its own, so no result in the
+    file): it makes nothing, and its stored label was the column it read."""
+    effective = (run or {}).get("effective") or {}
+    return effective.get("key") is None and bool(effective.get("inputs"))
+
+
+def label_of(run):
+    """The name a run's result is stored under, or None. A summary step's
+    label was the column it read: never a product of it (ARCHITECTURE-R5-08,
+    QA-STATE-10), so producer() and dependents() do not name it."""
+    effective = (run or {}).get("effective") or {}
+    label = effective.get("label")
+    if label and summary_step(run) and label in set((effective.get("inputs") or {}).values()):
+        return None
+    return label
+
+
 def columns_made(run) -> set:
     """The columns a run's result is: its label, and for Regions from the
     viewer each column it writes (`ROI`, `ROI_name`, `ROI_qc`)."""
     effective = (run or {}).get("effective") or {}
-    made = {effective.get("label")} - {None}
+    made = {label_of(run)} - {None}
     if (run or {}).get("tool") == "regions" or effective.get("regions"):
         made |= {str(s).partition(":")[2] for s in (run or {}).get("outputs") or [] if str(s).startswith("obs:")}
         made |= {str(s).partition(":")[2] for s in effective.get("writes_columns") or []}
@@ -162,7 +181,7 @@ def after_run(document, cell, run, previous, name) -> None:
         mark_readers(document, columns_made(run), "The regions changed in the viewer.", skip=cell["id"],
                      untracked=True)
     else:
-        label = (run.get("effective") or {}).get("label")
+        label = label_of(run)
         same = run.get("result_of") and run.get("result_of") == previous.get("result_of", previous.get("run_id"))
         if label and previous.get("status") == "done" and not same:
             stamp = time.strftime("%H:%M", time.localtime(run["finished_at"]))
@@ -182,8 +201,8 @@ def after_make_current(document, cell, run, previous, name) -> None:
     puts back the version's own stamps, so a reader of that version is Done
     again, ARCHITECTURE-R5-04); a reader without tokens is marked."""
     clear(cell)
-    label = (run.get("effective") or {}).get("label")
-    old_label = (previous.get("effective") or {}).get("label")
+    label = label_of(run)
+    old_label = label_of(previous)
     mark_readers(document, {label, old_label}, f"{name} v{run['version']} was made current.",
                  skip=cell["id"], input=label, untracked=True)
 
@@ -234,7 +253,7 @@ def producer(document, label, data_id=None):
         # The result on show: a failed or cancelled rerun leaves it in the
         # file, so it still produces its column (ARCHITECTURE-R5-02).
         run = shown_run(cell) or {}
-        if run.get("status") == "done" and (run.get("effective") or {}).get("label") == label:
+        if label and run.get("status") == "done" and label_of(run) == label:
             if data_id is None or (cell.get("data_id") or MAIN) == data_id:
                 return cell, run
             found.append((cell, run))
@@ -558,11 +577,15 @@ def record(document, cell, effective, work, calls, file=None) -> dict:
 
 
 def _present(work) -> dict:
-    """What the data object holds now, per kind it lists (no obsp, no X)."""
+    """What the data object holds now, per kind it lists (no X; obsp only
+    when the listing names it)."""
     work = work or {}
-    return {"obs": {c.get("name") for c in work.get("columns") or []},
-            "layers": set(work.get("layers") or []), "obsm": set(work.get("obsm") or []),
-            "uns": set(work.get("uns") or [])}
+    out = {"obs": {c.get("name") for c in work.get("columns") or []},
+           "layers": set(work.get("layers") or []), "obsm": set(work.get("obsm") or []),
+           "uns": set(work.get("uns") or [])}
+    if "obsp" in work:
+        out["obsp"] = set(work.get("obsp") or [])
+    return out
 
 
 def _gone(token, present, sections) -> bool:
@@ -571,7 +594,24 @@ def _gone(token, present, sections) -> bool:
         if token["slot"] == "layers" and not held:
             return False  # an older listing names no layers: unknown, not gone
         return token["name"] not in held
-    return sections is not None and _sec(token) not in sections and token.get("stamp")
+    # The bridge drops a section a commit found gone, and an observed one
+    # keeps its record with no stamp.
+    return bool(sections is not None and token.get("stamp") and not (sections.get(_sec(token)) or {}).get("stamp"))
+
+
+#: The kinds of output that are a step's result as much as its column: an
+#: embedding, a graph, a layer. One that is gone is "no longer in the data"
+#: (QA-R5-06: another notebook's Prepare left PCA & neighbors and UMAP Done).
+_HELD = ("obs", "obsm", "obsp", "layers")
+
+
+def _gone_results(run, present, sections) -> list:
+    """The run's write tokens that are its result (its label columns, every
+    embedding, graph and layer it wrote) and are no longer in the data."""
+    lin = (run or {}).get("lineage") or {}
+    made = columns_made(run)
+    return [t for t in lin.get("writes") or []
+            if t["slot"] in _HELD and (t["slot"] != "obs" or t["name"] in made) and _gone(t, present, sections)]
 
 
 def _name_of(cell):
@@ -594,9 +634,13 @@ def _writes_of(cell) -> dict:
         if run is not None and lin.get("recorded") else {}
 
 
-def _cause(document, lin, token, current, data_id):
+def _cause(document, lin, token, current, data_id, record=None):
     """Why a read token no longer matches, in the words the stored marks used."""
     sec = _sec(token)
+    if (record or {}).get("writer") == "external":
+        # Seen by observe(): a script or another program wrote the file, never
+        # a notebook (ARCHITECTURE-R5-05, QA-R5-05).
+        return f"{token['name']} was changed outside Plexora."
     owner = _by_id(document, token.get("producer"))
     candidates = ([owner] if owner else []) + [c for c in document.get("cells") or []
                                                if c is not owner and (c.get("data_id") or MAIN) == data_id]
@@ -624,6 +668,13 @@ def derive(cell, document, work, sections_of=None) -> dict | None:
     if not isinstance(lin, dict):
         return None
     if not lin.get("recorded"):
+        if lin.get("overwritten"):
+            # Found on the notebook's first open (recheck_legacy): another
+            # step wrote over this result before Plexora tracked writes, or
+            # the stored result names groups its column does not hold
+            # (ARCHITECTURE-R5-06, UX-R5-20). Only a run puts it right.
+            return {"state": "needs_fixing", "cause": OVERWRITTEN, "fix": (cell or {}).get("id"),
+                    "keep": False, "legacy": True}
         return {"state": "not_verified", "cause": "Made before Plexora recorded what each step read."}
     if not lin.get("file"):
         return None
@@ -638,10 +689,9 @@ def derive(cell, document, work, sections_of=None) -> dict | None:
     stuck = interrupted(cell, lin, {k: v for k, v in pending.items() if k != run.get("run_id")})
     if stuck:
         return stuck
-    for token in lin.get("writes") or []:
-        if token["slot"] == "obs" and token["name"] in made and _gone(token, present, sections):
-            return {"state": "needs_fixing", "cause": f"Its result {token['name']} is no longer in the data.",
-                    "fix": cell.get("id")}
+    for token in _gone_results(run, present, sections):
+        return {"state": "needs_fixing", "cause": f"Its result {token['name']} is no longer in the data.",
+                "fix": cell.get("id")}
     from plexora.plugins.scimap.server import commit
 
     writing_now = any(r.get("cell") == (cell or {}).get("id") and commit.alive(r) for r in pending.values())
@@ -664,7 +714,7 @@ def derive(cell, document, work, sections_of=None) -> dict | None:
         if token["slot"] != "obs" or owner is None or accepted.get("pin:" + token_key(lin, token)):
             continue
         now = _writes_of(owner)
-        label = ((shown_run(owner) or {}).get("effective") or {}).get("label")
+        label = label_of(shown_run(owner))
         if label in ((cell or {}).get("params") or {}).values():
             continue  # switched already: it runs on the new name next time
         if now and f"obs:{token['name']}" not in now and label and label != token["name"] \
@@ -679,7 +729,11 @@ def derive(cell, document, work, sections_of=None) -> dict | None:
         if accepted.get(token_key(lin, token)) == current:
             continue
         out = {"state": "outdated", "input": token["name"],
-               "cause": _cause(document, lin, token, current, data_id)}
+               "cause": _cause(document, lin, token, current, data_id, sections.get(_sec(token)))}
+        if summary_step(run) and not lin.get("writes"):
+            # A summary is drawn from its inputs at every view: Keep would
+            # keep a headline no new view agrees with (ARCHITECTURE-R5-03).
+            out["keep"] = False
         other = _other_notebook(sections.get(_sec(token)), document)
         if other:
             # Another notebook on this shared file changed it: the action is
@@ -709,7 +763,7 @@ def own_results(run) -> list:
     lin = (run or {}).get("lineage") or {}
     if not (lin.get("recorded") and lin.get("file")):
         return []
-    label = ((run.get("effective") or {}).get("label")) or ""
+    label = label_of(run) or ""
     made = columns_made(run)
     out = []
     for token in lin.get("writes") or []:
@@ -717,7 +771,7 @@ def own_results(run) -> list:
             continue
         name = str(token.get("name") or "")
         if (token["slot"] == "obs" and name in made) or (
-                label and token["slot"] in ("layers", "obsm", "uns")
+                label and token["slot"] in ("layers", "obsm", "obsp", "uns")
                 and (name == label or name.startswith(label + "_"))):
             out.append(token)
     return out
@@ -739,7 +793,7 @@ def describe_writer(record, document=None) -> str:
         other = _other_notebook(record, document)
         return f"the notebook \u201c{other}\u201d" if other else "another notebook"
     if record.get("writer") in (None, "external"):
-        return "a program outside this notebook"
+        return "a program outside Plexora"
     return str(record["writer"])
 
 
@@ -765,7 +819,16 @@ def moved(run, document=None, sections_of=None) -> list:
 
 def not_in_file(run, document=None, sections_of=None) -> str | None:
     """Why a run's result is no longer the one in the file, or None. Views,
-    figures and exports say this and never recompute (ADVQA-R4-03)."""
+    figures and exports say this and never recompute (ADVQA-R4-03). An
+    embedding, graph or layer the run wrote counts like its column
+    (QA-R5-06)."""
+    lin = (run or {}).get("lineage") or {}
+    if lin.get("recorded") and lin.get("file"):
+        sections = (sections_of or workspace_sections)(lin["file"])
+        gone = _gone_results(run, {}, sections) if sections else []
+        if gone:
+            return (f"This result is no longer in the file: {gone[0]['name']} is no longer in the data. "
+                    "Run the step again.")
     found = moved(run, document, sections_of)
     if not found:
         return None
@@ -833,6 +896,41 @@ def keep(cell, sections_of=None) -> None:
     cell["accepted"] = accepted
 
 
+#: Said when a summary step (no result of its own) is asked for a view its
+#: inputs have moved under (ARCHITECTURE-R5-03).
+REDRAW_REFUSED = "This view would show the new clusters: run the step again."
+
+
+def keepable(cell, document, sections_of=None) -> bool:
+    """Whether Keep as is can keep anything. A summary step stores no result:
+    every view is drawn from its inputs, so once they moved there is nothing
+    to keep (ARCHITECTURE-R5-03). A producer's new name can still be pinned
+    while the inputs it read are unchanged."""
+    run = shown_run(cell) or {}
+    if not summary_step(run) or ((run.get("lineage") or {}).get("writes")):
+        return True
+    if (run.get("lineage") or {}).get("recorded") and \
+            inputs_identity(run, document, sections_of, now=True) is None:
+        return True  # the stamps cannot be read now: nothing to say otherwise
+    return same_inputs(run, document, sections_of)
+
+
+def redraw_refused(cell, document, sections_of=None) -> str | None:
+    """Why a new view, figure or summary of a summary step may not be drawn:
+    its inputs no longer hold what the run read, so the drawing would show
+    another result under this one's name. None when it may be drawn (a step
+    with its own result, or a legacy run that recorded no reads)."""
+    run = shown_run(cell) or {}
+    lin = run.get("lineage") or {}
+    if not summary_step(run) or lin.get("writes") or not (lin.get("recorded") and lin.get("file")):
+        return None
+    then = inputs_identity(run, document, sections_of)
+    now = inputs_identity(run, document, sections_of, now=True)
+    if then is None or now is None:
+        return None  # what it read, or what the file holds, cannot be told
+    return None if then == now else REDRAW_REFUSED
+
+
 def switch(cell, field, to) -> None:
     """Switch: the step now reads `to` in its `field`. Its result stays on
     show, out of date until it is run again."""
@@ -855,6 +953,88 @@ def _v1_to_v2(document) -> None:
 
 #: `{from_version: step}`: each step brings a document up one schema version.
 MIGRATIONS = {1: _v1_to_v2}
+
+
+#: The cause on a legacy result another step wrote over (ARCHITECTURE-R5-06).
+OVERWRITTEN = "Another step overwrote this result before Plexora tracked it."
+
+
+def legacy(run) -> bool:
+    """A finished run made before lineage was recorded."""
+    lin = (run or {}).get("lineage")
+    return (run or {}).get("status") == "done" and isinstance(lin, dict) and not lin.get("recorded")
+
+
+def _claimed(run) -> set:
+    """The result sections a run claims as its own: its label column, and the
+    embedding, layer, graph and uns records named after its label. A legacy
+    run says so in `outputs`; a tracked one in its write tokens."""
+    label = label_of(run)
+    if not label:
+        return set()
+    lin = (run or {}).get("lineage") or {}
+    if lin.get("recorded"):
+        return {_sec(t) for t in own_results(run)}
+    named = lambda sec: sec.partition(":")[2] == label or sec.partition(":")[2].startswith(label + "_")  # noqa: E731
+    outputs = [str(o) for o in (run or {}).get("outputs") or []]
+    if not outputs and (run.get("effective") or {}).get("key"):
+        outputs = [f"obs:{label}", f"uns:{label}"]
+    return {o for o in outputs if o == f"obs:{label}"
+            or (o.partition(":")[0] in ("uns", "obsm", "obsp", "layers") and named(o))}
+
+
+def _stored_groups(body) -> list | None:
+    """The group names a stored summary drew: its `categories`."""
+    if not isinstance(body, dict):
+        return None
+    groups = body.get("categories")
+    return [str(g) for g in groups] if isinstance(groups, list) else None
+
+
+def recheck_legacy(document, stored_of=None, categories_of=None) -> list:
+    """On a notebook's first open after the rebuild, judge each legacy run
+    once, by what can be checked cheaply (ARCHITECTURE-R5-06, UX-R5-20):
+
+    - another step on the same data wrote one of its result sections after
+      it (finished_at order): INTERPRETATION-23's two Spatial distance steps
+      that both wrote `uns['spatialDistance']`;
+    - its stored summary names groups its declared source column does not
+      hold (`stored_of(run_id)` the cached summary, `categories_of(cell,
+      column)` the column's categories now, None when unknown).
+
+    Either tags `lineage.overwritten` (derive: Needs fixing). Every legacy
+    run is tagged `checked`, so this runs once. Returns the run ids tagged
+    overwritten; the caller saves the document."""
+    cells = document.get("cells") or []
+    done = [(cell, run) for cell in cells
+            for run in ((cell.get("run") or {}), (cell.get("run") or {}).get("previous") or {})
+            if run.get("status") == "done"]
+    hit = []
+    for cell, run in done:
+        lin = run.get("lineage")
+        if not legacy(run) or lin.get("checked"):
+            continue
+        mine = _claimed(run)
+        data_id = cell.get("data_id") or MAIN
+        at = float(run.get("finished_at") or 0)
+        found = None
+        for other, theirs in done:
+            if other is cell or (other.get("data_id") or MAIN) != data_id:
+                continue
+            if float(theirs.get("finished_at") or 0) > at and mine & _claimed(theirs):
+                found = {"name": sorted(mine & _claimed(theirs))[0].partition(":")[2], "by": other["id"]}
+                break
+        source = ((run.get("effective") or {}).get("inputs") or {}).get("source")
+        if found is None and source and stored_of and categories_of:
+            stored = _stored_groups(stored_of(run.get("run_id")))
+            held = categories_of(cell, source)
+            if stored and held is not None and set(stored) - {str(c) for c in held}:
+                found = {"name": source, "mixed": sorted(set(stored) - {str(c) for c in held})[:5]}
+        lin["checked"] = True
+        if found:
+            lin["overwritten"] = found
+            hit.append(run.get("run_id"))
+    return hit
 
 
 def migrate(document) -> dict:

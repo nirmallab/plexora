@@ -1227,6 +1227,26 @@ button.sm-tool-link:hover {
     white-space: nowrap;
 }
 
+/* ARCHITECTURE-R5-06: a result an older Plexora made, never plain Done. */
+.sm-legacy-row {
+    display: flex;
+    margin: 12px 16px 0;
+}
+
+.sm-legacy-chip {
+    align-items: center;
+    background: var(--surface-2);
+    border: 1px solid var(--border-subtle);
+    border-radius: 999px;
+    color: var(--text-muted);
+    display: inline-flex;
+    font-size: 12px;
+    gap: 6px;
+    line-height: 18px;
+    max-width: 100%;
+    padding: 1px 10px;
+}
+
 /* QA-R5-07: which version is on show after a failed or cancelled attempt. */
 .sm-cell-showing {
     color: var(--text-muted);

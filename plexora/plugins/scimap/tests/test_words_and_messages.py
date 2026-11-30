@@ -182,7 +182,7 @@ def test_principles_21_run_all_refuses_every_unconfirmed_compare_at_enqueue(monk
     assert submitted == [] and not runner.active(made["id"])
     # The page marks each refused step and lists them under the title.
     workspace = _js("scimapWorkspace.js")
-    run_all = workspace[workspace.index("async runAll()"):workspace.index("async cancel(")]
+    run_all = workspace[workspace.index("async runAll("):workspace.index("async cancel(")]
     assert "this.local(q.cell_id).notice = q.error" in run_all and "toast(" not in run_all
 
 

@@ -165,7 +165,9 @@ window.ScimapCells = (function () {
             cog.classList.add("sm-cog");
             parts.push(cog);
         }
-        let pill = statePill(cell.state, opts);
+        // The step's own stale mark goes with the head's options, so a result
+        // that needs fixing says so in the head (ARCHITECTURE-R5-06).
+        let pill = statePill(cell.state, Object.assign({ stale: cell.stale }, opts));
         // A result that came with an imported .scimap file (QA-STATE-09).
         if (cell.state === "outdated" && cell.stale && cell.stale.kind === "imported") pill = statePill("outdated", { imported: true });
         const changed = dataChanged(cell, ctx);
@@ -1370,8 +1372,11 @@ window.ScimapCells = (function () {
                 button("Keep as is", { onclick: () => ctx.op({ op: "keep", id: cell.id }) }),
                 button("Make own copy", { kind: "warn", onclick: () => ctx.ownCopy() }));
         }
+        // No Keep where nothing is stored to keep: a summary step whose input
+        // moved (ARCHITECTURE-R5-03), or an old result another step wrote over.
+        const keep = !(cell.derived && cell.derived.keep === false);
         return h("div.sm-stale", { role: "status" }, icon("warning"), text,
-            button("Keep as is", { onclick: () => ctx.op({ op: "keep", id: cell.id }) }),
+            keep ? button("Keep as is", { onclick: () => ctx.op({ op: "keep", id: cell.id }) }) : null,
             button("Run again", { kind: "warn", icon: "refresh", onclick: () => ctx.run(cell.id) }));
     }
 
@@ -1517,6 +1522,14 @@ window.ScimapCells = (function () {
         if (cell.state === "outdated" && cell.stale) {
             const banner = staleBanner(cell, ctx);
             if (banner) section.append(banner);
+        }
+        // A result an older Plexora made, which nothing could check: never
+        // plain Done (ARCHITECTURE-R5-06). Under the head, so the head keeps
+        // its settings; the title bar offers Re-run the notebook.
+        if (cell.state === "done" && cell.derived && cell.derived.verified === false) {
+            section.append(h("div.sm-legacy-row", null, h("span.sm-legacy-chip",
+                { "data-tooltip": "Made before Plexora recorded what each step read, so it cannot tell whether this result is current." },
+                icon("history", "xs"), "Made by an older Plexora · run again to check")));
         }
         if (cell.tool === "regions") {
             const pending = window.ScimapRegions.pendingBanner(cell, ctx);

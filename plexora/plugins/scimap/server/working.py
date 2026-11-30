@@ -905,6 +905,8 @@ def _describe(path, stamp, image_column=IMAGE_COLUMN) -> dict:
         images = sorted(image_counts)
         info = {"exists": True, "n_cells": int(backed.n_obs), "markers": markers,
                 "images": images, "image_counts": image_counts, "columns": columns, "obsm": [str(k) for k in backed.obsm.keys()],
+                # The graphs too: a step whose graph is gone needs fixing (QA-R5-06).
+                "obsp": [str(k) for k in backed.obsp.keys()],
                 "uns": [str(k) for k in backed.uns.keys()], "mtime": stamp,
                 "size": os.path.getsize(path), **_matrix_facts(backed)}
     finally:

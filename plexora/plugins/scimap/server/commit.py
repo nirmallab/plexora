@@ -68,6 +68,71 @@ def observe(path) -> list:
         return []
 
 
+#: `{path: (size, mtime_ns)}` of each working file as last checked by `outside`.
+_SEEN: dict = {}
+
+
+def _workspace_mtime(ws_id, path):
+    """mtime_ns of the bridge's `workspace.json` for the file: from its id
+    when the notebook knows it (no file opened), else found from the file."""
+    bridge = _bridge()
+    if bridge is None:
+        return None, None
+    ws = None
+    if ws_id:
+        with contextlib.suppress(Exception):
+            ws = bridge.open_workspace(ws_id)
+    if ws is None:
+        ws = workspace(path, create=False)
+    if ws is None:
+        return None, None
+    try:
+        return ws, ws.path.stat().st_mtime_ns
+    except OSError:
+        return ws, None
+
+
+def outside(path, ws_id=None) -> list:
+    """Writes to the working file made outside a commit (a script, the SCIMAP
+    Pro agent, h5py): one stat of the file, compared with the bridge's last
+    commit (every commit and observe rewrites `workspace.json` after the
+    file). Only when the file moved after it is the file observed, which
+    re-stamps what changed as "external". Returns the sections observed
+    changed (ARCHITECTURE-R5-05, QA-R5-05). Never while a step writes it."""
+    from plexora.plugins.scimap.server import working
+
+    try:
+        st = os.stat(path)
+    except OSError:
+        return []
+    now = (st.st_size, st.st_mtime_ns)
+    key = str(path)
+    if _SEEN.get(key) == now:
+        return []
+    ws, committed_at = _workspace_mtime(ws_id, path)
+    if ws is None:
+        _SEEN[key] = now
+        return []
+    if committed_at is not None and st.st_mtime_ns <= committed_at:
+        _SEEN[key] = now
+        return []
+    if any(alive(r) for r in records(ws).values()):
+        return []  # a step is writing it: its commit records the change
+    lock = working.read_lock(path, wait=0.5)
+    if lock is None:
+        return []
+    try:
+        found = ws.observe() or []
+    except Exception:  # noqa: BLE001 -- the next focus looks again
+        found = []
+    finally:
+        lock.release()
+    with contextlib.suppress(OSError):
+        st = os.stat(path)
+        _SEEN[key] = (st.st_size, st.st_mtime_ns)
+    return [s for s in found if s != "file"] or found
+
+
 def execution_id(run_id) -> str | None:
     """The bridge execution id of a run's writes (adapter.execute uses the same)."""
     return f"ex_scimap_{run_id}" if run_id else None

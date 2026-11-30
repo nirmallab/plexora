@@ -57,7 +57,12 @@ window.ScimapWorkspace = (function () {
             this.destroyed = false;
             this.onKey = (e) => this.key(e);
             this.onFloat = () => this.closeOwnFloating();
-            this.onVisibility = () => this.schedulePoll();
+            this.onVisibility = () => {
+                this.schedulePoll();
+                // Back in focus: the working file may have been written by a
+                // script meanwhile (ARCHITECTURE-R5-05).
+                if (!document.hidden) this.checkOutside();
+            };
             this.onHide = () => this.flush();
         }
 
@@ -134,7 +139,8 @@ window.ScimapWorkspace = (function () {
         async openNotebook() {
             const Load = window.ScimapLoad;
             try {
-                await this.loadView();
+                // Opening: look for writes made outside Plexora (ARCHITECTURE-R5-05).
+                await this.loadView(true);
             } catch (err) {
                 if (Load) Load.stop();
                 this.renderError(err);
@@ -183,10 +189,22 @@ window.ScimapWorkspace = (function () {
             return Boolean(open) || (!w.exists && prepare.state !== "done");
         }
 
-        async loadView() {
-            const answer = await API.view(this.notebookId);
+        async loadView(check) {
+            const answer = await API.view(this.notebookId, check);
             this.view = answer.view;
             return this.view;
+        }
+
+        /** A view that first looks for writes made outside Plexora (one stat
+         *  on the server; the file is read only when it moved). */
+        async checkOutside() {
+            if (this.destroyed || !this.view || this.checkingOutside) return;
+            this.checkingOutside = true;
+            try {
+                const answer = await API.view(this.notebookId, true);
+                if (!this.destroyed) this.apply(answer.view);
+            } catch (err) { /* the next focus looks again */ }
+            this.checkingOutside = false;
         }
 
         destroy() {
@@ -1086,7 +1104,14 @@ window.ScimapWorkspace = (function () {
                 " · results in ", h("span.sm-mono", null, tildePath(folder)));
             this.titleActions.innerHTML = "";
             const runnable = nb.cells.some((c) => ["idle", "failed", "outdated", "cancelled"].includes(c.state));
-            if (runnable && nb.cells.length > 1) {
+            // Results an older Plexora made: one action runs them all again
+            // (ARCHITECTURE-R5-06). It replaces Run all, which it includes.
+            const unverified = nb.cells.some((c) => c.state === "done" && c.derived && c.derived.verified === false);
+            if (unverified) {
+                this.titleActions.append(button("Re-run the notebook", { kind: "quiet", icon: "playAll",
+                    title: "Runs every step again, including those made by an older Plexora",
+                    onclick: () => this.runAll(true) }));
+            } else if (runnable && nb.cells.length > 1) {
                 this.titleActions.append(button("Run all", { kind: "quiet", icon: "playAll", onclick: () => this.runAll() }));
             }
             if (nb.cells.length > 1) {
@@ -1798,10 +1823,10 @@ window.ScimapWorkspace = (function () {
             }
         }
 
-        async runAll() {
+        async runAll(unverified) {
             await this.flush();
             try {
-                const answer = await API.runAll(this.notebookId);
+                const answer = await API.runAll(this.notebookId, unverified);
                 // C8 (PRINCIPLES-21): every refused step says so on itself,
                 // and the list of them stays under the title.
                 const refused = (answer.queued || []).filter((q) => q.error && q.cell_id);

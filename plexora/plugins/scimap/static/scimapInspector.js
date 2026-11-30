@@ -170,7 +170,8 @@ window.ScimapInspector = (function () {
                 icon(tool.icon || "grid", "sm"),
                 h("span.sm-insp-step-name", null, tool.name),
                 n ? h("span.sm-insp-step-n", { "data-tooltip": n + (n === 1 ? " plot" : " plots") }, String(n)) : null,
-                h("span.sm-insp-step-state.is-" + (cell.state || "idle"), { "data-tooltip": stateWord(cell),
+                h("span.sm-insp-step-state.is-" + (window.ScimapKit.stateOf(cell.state, cell) === "needs_fixing"
+                    ? "failed" : (cell.state || "idle")), { "data-tooltip": stateWord(cell),
                     "aria-label": stateWord(cell) }));
             });
             const F = window.ScimapFormat;
