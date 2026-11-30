@@ -145,3 +145,15 @@ its P0/P1 findings will be added here when it lands.
 | WP34 | plexora | **Export, bundle and the draw queue.** The exported script builds each Cell types run's gates from `run.effective.gate_thresholds` (export.py:126-132, 311-318), falling back to the file, with a comment, only for runs made before WP09. The .scimap bundle carries Label cells runs, and import reads results/columns.csv back (WP12 left). Draw jobs are de-duplicated by cache key and dropped when the requester has gone; cached figures never wait on the runner (fold ARCHITECTURE-R5-07). Tests: export after a gate change writes the run's thresholds; bundle round trip with a lasso label; two identical draws behind a long step make one job. ARCHITECTURE-R5-09; rechecks ARCHITECTURE-13, POWER-USER-R2-01, QA-STATE-09, QA-DATA-09. | WP21 |
 
 **WP19 now depends on WP34**, the last of these (build WP21-WP34 first).
+
+## Carry-overs: owner decisions D11-D14 on the round-5 items (2026-11-30, answered by the owner)
+- **D11 palette (PR-5.3, INTERPRETATION-R5-06): darken + one colour.** New row WP35 below.
+- **D12 pixel size (PR-6.5): ask only when unknown.** WP29 also: a distance, interaction or neighborhood step asks for the pixel size only when an image has none; images in different units are converted per image, or the step is refused until fixed. PR-6.5's strict xfail in `tests/test_acceptance.py` is rewritten to this rule and must pass.
+- **D13 an opened .h5ad with an image column (QA-R5-11): keep in place.** Not built. The Prepare card says plainly "Results are written into this file" when the working file is the user's own (WP28 also, one line, no new choice).
+- **D14 Compare below 3 per group (UX-R5-19): describe only.** WP33 also: build mock-up M2's "Add anyway": shares side by side per image, labelled "Describe only: fewer than 3 images per group, so no test", with no test, no p and no fold; the headline is Computed description only.
+- Settled by earlier decisions, not built: BIOLOGIST-06 keeps the name (D8); COMPUTATIONAL-R2-02 no integration (WP17); UX-R5-06 the right sidebar stays open (D2). POWER-USER-R5-05: WP24 also drops the untested "much faster" wording from the UMAP seed note (D10 kept).
+
+## WP35 (D11)
+| WP | Repo | Scope | Depends |
+|---|---|---|---|
+| WP35 | both | **Readable, consistent colours.** SCIMAP Pro `pl._theme`: darken the categorical shades below 3:1 on white (Okabe-Ito yellow #F0E442, orange #E69F00, sky blue #56B4E9, the Vega-20 pastels) keeping each hue, so every shade is at least 3:1 on white and on the dark figure background (test computes the ratios). Plexora: one colour per category across every plot of a notebook (heatmap labels, bars, composition, tissue map, UMAP, legends, the viewer overlay and the HTML export), from one map stored per label column and passed to every `pl.*` call and the WebGL scatter; a new category gets the next free colour, never a reused one (INTERPRETATION-R5-06). PR-5.3's strict xfail becomes a passing test. CDP check: the same cluster has the same colour on heatmap, bars, tissue map and UMAP, at 1440 px, light and dark. | WP34 |
