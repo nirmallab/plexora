@@ -1,0 +1,20 @@
+# How to read this: the graph views (proposal C7, WP16).
+# Seeded from audit/review/r1/biologist.yaml reading_drafts. `see`, `question`, `cannot_conclude`,
+# `mistakes` and `next` describe the plot (Observed); `may_mean`, `or` and `note.hypothesis` are
+# readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
+# the other braces are the lexicon's words for the data's mode.
+family: graph
+line: 'Could mean: {sample}s that sit apart on the first components differ by batch or by biology. Color by {sample} to tell.'
+views:
+  pca:
+    question: How much structure do the first principal components hold?
+    patterns:
+    - see: Clear separated groups on PC1/PC2.
+      may_mean: Major lineages.
+      or: Depth or batch; color by total counts or image.
+    - see: PC1 explains a very large share.
+      may_mean: One dominant biological axis.
+      or: A technical factor (depth, autofluorescence).
+    cannot_conclude: Which genes drive the axes (no loadings here).
+    mistakes: Reading PCs as cell types.
+    next: Clustering; UMAP.

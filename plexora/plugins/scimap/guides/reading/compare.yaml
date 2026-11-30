@@ -1,0 +1,46 @@
+# How to read this: the compare views (proposal C7, WP16).
+# Seeded from audit/review/r1/biologist.yaml reading_drafts. `see`, `question`, `cannot_conclude`,
+# `mistakes` and `next` describe the plot (Observed); `may_mean`, `or` and `note.hypothesis` are
+# readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
+# the other braces are the lexicon's words for the data's mode.
+family: compare
+line: 'Could mean: a difference between groups comes from the condition. With few {sample}s per group it may be chance.'
+views:
+  table:
+    question: The exact numbers behind the plot.
+    patterns:
+    - see: Many rows with tiny adjusted p.
+      may_mean: Large differences.
+      or: 'Cells were the unit: with thousands of cells nearly everything passes; sort by effect instead.'
+    cannot_conclude: Importance from p alone.
+    mistakes: Sorting by p and calling the top rows findings.
+    next: Sort by effect size; check the top rows on the tissue.
+  forest:
+    question: How much does each cell type's share differ between the groups, and how certain is that?
+    patterns:
+    - see: Interval far from zero.
+      may_mean: A consistent shift in that type between conditions.
+      or: A compositional knock-on of another type's change; or a batch difference.
+    - see: Intervals all cross zero.
+      may_mean: No detectable difference with these samples.
+      or: 'The study is too small to detect one: absence of evidence.'
+    - see: Large difference, wide interval.
+      may_mean: A possible effect worth more samples.
+      or: One sample drives it (check Samples view).
+    cannot_conclude: Cause; that a significant difference matters biologically; anything for patients with only
+      one image each counted as images.
+    mistakes: Calling p < 0.05 'important'; ignoring direction (which group is the baseline); treating images of
+      one patient as replicates.
+    next: Samples view; leave-one-out; plan cohort size; validate in an independent cohort.
+  samples:
+    question: Which samples are behind one cell type's difference?
+    patterns:
+    - see: Groups separate cleanly.
+      may_mean: A consistent effect.
+      or: Groups also differ in batch or tissue region.
+    - see: One outlier sample.
+      may_mean: A heterogeneous patient.
+      or: A technical problem in that image (check QC).
+    cannot_conclude: Generalisation beyond these samples.
+    mistakes: Dropping the outlier without a reason.
+    next: Open the outlier in the viewer; rerun without it as a sensitivity check.

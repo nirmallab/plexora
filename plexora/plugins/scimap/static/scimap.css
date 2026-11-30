@@ -9735,3 +9735,160 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 @media (prefers-reduced-motion: reduce) {
     .sm-wf-route { transition: none; }
 }
+
+/* -- WP16: How to read this (C7), the chosen step in the sidebar (C6) ------- */
+
+/* Observed = what the plot shows; Hypothesis = a reading of it. */
+.sm-read-pill {
+    border-radius: 999px;
+    flex: none;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 16px;
+    padding: 0 7px;
+}
+
+.sm-read-pill.is-observed { background: var(--sm-ui-fill); color: var(--text-secondary, #475467); }
+.sm-read-pill.is-hypothesis { background: var(--sm-run-fill); color: var(--sm-run-ink); }
+
+.sm-read {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 2px 0 6px;
+}
+
+.sm-read-q {
+    color: var(--sm-ink);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
+    margin: 0;
+}
+
+.sm-read-label {
+    color: var(--text-muted);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.sm-read-said {
+    align-items: flex-start;
+    color: var(--sm-ink);
+    display: flex;
+    font-size: 12px;
+    gap: 6px;
+    line-height: 1.45;
+}
+
+.sm-read-said .sm-read-pill { margin-top: 1px; }
+
+.sm-read-note,
+.sm-read-pattern {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.sm-read-patterns {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    list-style: none;
+    margin: -4px 0 0;
+    padding: 0;
+}
+
+.sm-read-pattern {
+    border-left: 2px solid var(--sm-ui-edge);
+    padding: 2px 0 2px 9px;
+}
+
+.sm-read-or {
+    color: var(--text-secondary, #475467);
+    display: flex;
+    font-size: 12px;
+    gap: 6px;
+    line-height: 1.45;
+}
+
+.sm-read-or .sm-read-label { flex: none; line-height: 18px; }
+
+.sm-read-fact { display: flex; flex-direction: column; gap: 2px; }
+
+.sm-read-fact p {
+    color: var(--text-secondary, #475467);
+    font-size: 12px;
+    line-height: 1.45;
+    margin: 0;
+}
+
+/* The step's one interpretation line, under its headline. */
+.sm-headline p.sm-read-line {
+    color: var(--text-secondary, #475467);
+    font-size: 12px;
+    line-height: 1.55;
+    margin-top: 2px;
+}
+
+.sm-read-line .sm-read-pill {
+    display: inline-block;
+    margin-right: 6px;
+    vertical-align: 1px;
+}
+
+.sm-read-open {
+    align-items: center;
+    display: inline-flex;
+    font-size: 12px;
+    gap: 4px;
+    margin-left: 8px;
+    vertical-align: bottom;
+    white-space: nowrap;
+}
+
+/* A chosen step with no plot yet: it is still named, and says what it does. */
+.sm-insp-stepcard {
+    border-bottom: 1px solid var(--sm-ui-edge);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 0 6px;
+    padding: 14px var(--sm-ui-gutter) 14px;
+}
+
+.sm-insp-stepcard p {
+    color: var(--text-secondary, #475467);
+    font-size: 12px;
+    line-height: 1.45;
+    margin: 0;
+}
+
+.sm-insp-stepcard p.sm-insp-stepcard-note { color: var(--text-muted); }
+
+.sm-insp-stepcard-state {
+    align-items: center;
+    color: var(--sm-ink);
+    display: flex;
+    font-size: 12px;
+    font-weight: 600;
+    gap: 7px;
+}
+
+.sm-insp-back {
+    align-items: center;
+    align-self: flex-start;
+    display: inline-flex;
+    font-size: 12px;
+    gap: 4px;
+}
+
+/* Under 1180 px: the reading help folds open under the step's line (PR-7). */
+.sm-read-inline {
+    border: 1px solid var(--sm-ui-edge);
+    border-radius: var(--sm-ui-radius);
+    margin: 6px 0 2px;
+    padding: 10px 12px;
+}

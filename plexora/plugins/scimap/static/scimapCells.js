@@ -860,6 +860,11 @@ window.ScimapCells = (function () {
         if (body.unit && body.unit.text) {
             parts.push(h("p.sm-unit" + (body.unit.hand ? ".is-hand" : ""), null, body.unit.text));
         }
+        // C7: one interpretation line, labelled Hypothesis, and the way to the
+        // step's reading help in the sidebar (scimapReading.js).
+        const said = window.ScimapReading && ctx.readHelp
+            ? window.ScimapReading.line(body.interpretation, () => ctx.readHelp(cell.id)) : null;
+        if (said) parts.push(said);
         return parts.length ? h("div.sm-headline", null, parts) : null;
     }
 

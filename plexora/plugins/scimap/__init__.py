@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261129_wp15_guided"
+VERSION = "20261129_wp16_sidebar"
 
 
 def _blueprint():
@@ -85,6 +85,8 @@ PLUGIN = Plugin(
         "scimapImagePick.js",
         "scimapProgress.js",
         "scimapViews.js",
+        # How to read this (C7), drawn in the plot sidebar.
+        "scimapReading.js",
         "scimapInspector.js",
         "scimapGate.js",
         "scimapRegions.js",

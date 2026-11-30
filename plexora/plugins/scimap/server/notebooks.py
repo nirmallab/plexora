@@ -2415,16 +2415,25 @@ def hand_drawn(document) -> set:
 
 def summary(notebook_id, cell_id, refresh=False) -> dict:
     """A step's result summary, with the guided post-run check line
-    (`check`, BEGINNER-R2-05) worked out from it."""
-    from plexora.plugins.scimap.server import workflow
+    (`check`, BEGINNER-R2-05) worked out from it, and its one
+    interpretation line (`interpretation`, C7), always a hypothesis."""
+    from plexora.plugins.scimap.server import reading, workflow
 
     body = _summary(notebook_id, cell_id, refresh)
+    document = tool = None
     try:
-        tool = (_find(store.load(notebook_id), cell_id) or {}).get("tool")
+        document = store.load(notebook_id)
+        tool = (_find(document, cell_id) or {}).get("tool")
         found = workflow.check_line(tool, body)
     except Exception:  # noqa: BLE001 -- a result never fails for want of its check line
         found = None
-    return {**body, "check": found} if found else body
+    if found:
+        body = {**body, "check": found}
+    try:
+        said = reading.line(tool, body, work_for(document, cell_id).get("data_mode")) if document else None
+    except Exception:  # noqa: BLE001 -- nor for want of its reading line
+        said = None
+    return {**body, "interpretation": said} if said else body
 
 
 def _summary(notebook_id, cell_id, refresh=False) -> dict:
@@ -2572,7 +2581,7 @@ def figures_for(notebook_id, cell_id, timeout=180) -> dict:
     key = _set_key(run, cell, display)
     cached = store.get_result(notebook_id, key)
     if cached is not None:
-        return cached
+        return _with_reading(cached, cell, work)
     # A new set of panels whose views were each drawn before (a panel taken
     # out, the order changed, a view switched back) is put together from the
     # run's stored figures, with no file read and never behind a running
@@ -2588,9 +2597,22 @@ def figures_for(notebook_id, cell_id, timeout=180) -> dict:
     if out is not None:
         body = {"run_id": run["run_id"], "display": display, "catalogue": catalogue, "figures": out}
         store.put_result(notebook_id, key, body)
+        return _with_reading(body, cell, work)
+    return _with_reading(_on_runner("figures", lambda job: _build_figures(notebook_id, cell_id),
+                                    notebook_id, cell_id, timeout), cell, work)
+
+
+def _with_reading(body, cell, work) -> dict:
+    """The figures body with each view's How to read this (C7). Added on the
+    way out, so the cached body and its key are unchanged."""
+    from plexora.plugins.scimap.server import reading
+
+    if not isinstance(body, dict):
         return body
-    return _on_runner("figures", lambda job: _build_figures(notebook_id, cell_id),
-                      notebook_id, cell_id, timeout)
+    try:
+        return {**body, "catalogue": reading.decorate(body.get("catalogue"), cell["tool"], work.get("data_mode"))}
+    except Exception:  # noqa: BLE001 -- the plots never fail for want of their reading help
+        return body
 
 
 def view_for(notebook_id, cell_id, view, opts=None, compute=False, timeout=180) -> dict:

@@ -1,0 +1,68 @@
+# How to read this: the distance views (proposal C7, WP16).
+# Seeded from audit/review/r1/biologist.yaml reading_drafts. `see`, `question`, `cannot_conclude`,
+# `mistakes` and `next` describe the plot (Observed); `may_mean`, `or` and `note.hypothesis` are
+# readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
+# the other braces are the lexicon's words for the data's mode.
+family: distance
+line: 'Could mean: a kind that sits closer than chance is drawn to the other, or both share one compartment.'
+views:
+  tissue:
+    question: Where in the tissue are the cells of each label (or with this value)?
+    note:
+      observed: Color = distance to the nearest cell of the chosen kind.
+      hypothesis: A gradient from a structure suggests exclusion or attraction to be tested.
+    patterns:
+    - see: A label forms compact patches or bands.
+      may_mean: A tissue compartment (tumour nests, follicles, stroma).
+      or: A staining or segmentation artefact limited to a region (check the image).
+    - see: A label is scattered evenly.
+      may_mean: A dispersed cell type (e.g. macrophages in stroma).
+      or: 'Noise labels: a cluster with no tissue structure is worth checking.'
+    - see: A label lines the tissue edge or a fold.
+      may_mean: Edge or damage artefact.
+      or: A real border compartment (capsule, invasive margin).
+    cannot_conclude: Statistics; this is one image.
+    mistakes: Over-reading color overlap at low zoom.
+    next: Open the viewer on the same cells; run Spatial distance or Cell-cell interaction for the pair you suspect.
+  matrix:
+    question: How far, typically, is each kind of cell from the nearest cell of each other kind?
+    patterns:
+    - see: Short distance from kind A to kind B.
+      may_mean: 'A and B share a compartment (e.g. T cells within tumour nests: infiltration).'
+      or: B is simply common; everything is close to a common kind.
+    - see: A whole column is far.
+      may_mean: That kind is confined to one region (e.g. B cells in follicles).
+      or: 'That kind is rare (few cells: long nearest distances).'
+    - see: A to B differs from B to A.
+      may_mean: 'Expected: the nearest B to an A is not the nearest A to a B; a rare kind next to a common kind
+        is close one way only.'
+      or: Nothing biological by itself.
+    cannot_conclude: Attraction or avoidance (no chance comparison); distances in µm unless the unit says so; a
+      condition effect.
+    mistakes: Reading distances as microns; ignoring that the diagonal is distance to the nearest other cell of
+      the same kind.
+    next: Distribution for the pair; Cell-cell interaction; tissue map colored by distance.
+  distribution:
+    question: What is the spread of distances behind a median?
+    patterns:
+    - see: Two modes.
+      may_mean: 'Two sub-populations: some A cells infiltrate, others are kept away.'
+      or: Two images or regions mixed.
+    - see: Long tail.
+      may_mean: A few cells far from B (e.g. T cells in distant stroma).
+      or: Edge cells or isolated debris.
+    cannot_conclude: Significance; per-cell distances are not independent.
+    mistakes: Testing per-cell distances as if each cell were a sample.
+    next: Split by image; tissue map.
+  byimage:
+    question: Does each image show the same distance pattern?
+    patterns:
+    - see: Pattern consistent across images.
+      may_mean: A robust architecture feature.
+      or: Images share the same tissue type, not necessarily the same biology.
+    - see: One image differs.
+      may_mean: A different region or patient phenotype (e.g. excluded vs inflamed).
+      or: Different pixel size or a segmentation difference.
+    cannot_conclude: A condition effect without a test.
+    mistakes: Averaging away a real image-level difference.
+    next: Group images by condition; compare when the cohort allows.

@@ -1,0 +1,23 @@
+# How to read this: the normalized views (proposal C7, WP16).
+# Seeded from audit/review/r1/biologist.yaml reading_drafts. `see`, `question`, `cannot_conclude`,
+# `mistakes` and `next` describe the plot (Observed); `may_mean`, `or` and `note.hypothesis` are
+# readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
+# the other braces are the lexicon's words for the data's mode.
+family: normalized
+line: 'Could mean: curves that match across {sample}s show the normalization worked. A shifted {sample} needs a look.'
+views:
+  histograms:
+    question: How is each {feature} (or gene) distributed over cells?
+    patterns:
+    - see: Two peaks.
+      may_mean: Negative and positive populations; a gate goes in the valley.
+      or: Two images with different staining.
+    - see: One peak with a long tail.
+      may_mean: A small positive population.
+      or: Bright artefacts (debris, edges).
+    - see: (normalized ST) a spike at zero and few non-zero cells.
+      may_mean: A gene expressed in a rare type.
+      or: A lowly detected or control feature.
+    cannot_conclude: Which cells are positive or where they are.
+    mistakes: Gating on the pooled histogram of images that stain differently.
+    next: Split by image; gate in the viewer.

@@ -230,16 +230,15 @@ window.ScimapWorkspace = (function () {
                 const meta = context.kind === "dataset"
                     ? context.projects.length + " projects" + (w.exists ? " · " + n(w.n_cells) + " cells" : "")
                     : (w.exists ? n(w.n_cells) + " cells · " + (w.images || []).length + ((w.images || []).length === 1 ? " image" : " images") : "Not prepared yet");
-                const toSetup = o.notebook && !w.exists && !this.setupOpen && context.kind !== "dataset";
-                const chip = h("button.sm-chip-btn" + (context.kind === "dataset" || toSetup ? "" : ".is-static"), {
-                    type: "button", "aria-haspopup": context.kind === "dataset" ? "menu" : null,
-                    title: context.kind === "dataset" ? "Projects in this dataset" : toSetup ? "Set up the data" : context.name,
-                    onclick: context.kind === "dataset" ? (e) => this.projectPicker(e.currentTarget) : toSetup ? () => this.openSetup() : null,
+                // C10 (BEGINNER-05): always a switcher (projectPicker).
+                const chip = h("button.sm-chip-btn.sm-proj-chip", {
+                    type: "button", "aria-haspopup": "menu", "aria-label": context.name + ": switch project or dataset",
+                    onclick: (e) => this.projectPicker(e.currentTarget),
                 }, icon(context.kind === "dataset" ? "layers" : "image"),
                 h("span.sm-chip-name", null, context.name),
                 h("span.sm-kind.sm-kind-" + context.kind, null, context.kind === "dataset" ? "Dataset" : "Project"),
                 h("span.sm-chip-meta", null, meta),
-                context.kind === "dataset" ? icon("chevD", "sm") : null);
+                icon("chevD", "sm"));
                 parts.push(chip);
             } else {
                 parts.push(h("span", { style: { fontSize: "13px", color: "var(--text-muted)" } }, "No project open"));
@@ -288,16 +287,15 @@ window.ScimapWorkspace = (function () {
         notebookHeader(o) {
             const context = this.view.notebook.context;
             const w = this.view.working || {};
-            const toSetup = !w.exists && !this.setupOpen && context.kind !== "dataset";
-            const chip = h("button.sm-chip-btn" + (context.kind === "dataset" || toSetup ? "" : ".is-static"), {
-                type: "button", "aria-haspopup": context.kind === "dataset" ? "menu" : null,
-                title: context.kind === "dataset" ? "Projects in this dataset" : toSetup ? "Set up the data" : null,
-                onclick: context.kind === "dataset" ? (e) => this.projectPicker(e.currentTarget) : toSetup ? () => this.openSetup() : null,
+            // C10 (BEGINNER-05): always a switcher (projectPicker).
+            const chip = h("button.sm-chip-btn.sm-proj-chip", {
+                type: "button", "aria-haspopup": "menu", "aria-label": context.name + ": switch project or dataset",
+                onclick: (e) => this.projectPicker(e.currentTarget),
             }, icon(context.kind === "dataset" ? "layers" : "image"),
             h("span.sm-chip-name", { "data-tooltip": context.name.length > 24 ? context.name : null }, context.name),
             h("span.sm-kind.sm-kind-" + context.kind, null, context.kind === "dataset" ? "Dataset" : "Project"),
             this.statsNode(),
-            context.kind === "dataset" ? icon("chevD", "sm") : null);
+            icon("chevD", "sm"));
             this.savedNode = h("span.sm-saved", { role: "status", "aria-live": "polite" });
             this.paintSaved();
             const left = h("div.sm-head-side", null, chip, this.savedNode);
@@ -806,8 +804,37 @@ window.ScimapWorkspace = (function () {
             this.openInspector(section);
         }
 
+        // How to read this (C7): the step's first plot in the sidebar, on its
+        // reading help, beside the plot and never over it (PR-7).
+        readHelp(cellId) {
+            const views = window.ScimapViews;
+            const first = views.selected() && views.selected().cellId === cellId ? views.selected().panelId : views.firstPanel(cellId);
+            if (this.selectedId !== cellId) this.select(cellId);
+            // Under 1180 px the sidebar would open over the steps: the help
+            // folds open under the step's line instead (PR-7).
+            if (window.innerWidth < 1180 && first && window.ScimapReading) {
+                const s = views.step(cellId);
+                const panel = s && s.panels.find((p) => p.id === first);
+                const help = panel && views.viewOf(s, panel.view).how_to_read;
+                const node = this.cellNodes.get(cellId);
+                const line = node && node.querySelector(".sm-read-line");
+                if (help && line) {
+                    const open = line.nextElementSibling && line.nextElementSibling.classList.contains("sm-read-inline");
+                    if (open) line.nextElementSibling.remove();
+                    else line.after(h("div.sm-read-inline", null, window.ScimapReading.panel(help)));
+                    return;
+                }
+            }
+            if (first) {
+                views.select(cellId, first);
+                this.lastInspected = null;
+                this.openInspector("read");
+            } else {
+                this.openInspector();
+            }
+        }
+
         paintInspectorButton() {
-            if (!this.inspectorButton) return;
             if (!this.inspectorButton) return;
             this.inspectorButton.classList.toggle("is-on", Boolean(this.inspectorOpen));
             this.inspectorButton.setAttribute("aria-pressed", String(Boolean(this.inspectorOpen)));
@@ -1287,6 +1314,7 @@ window.ScimapWorkspace = (function () {
                 figureFile: (cell, entry, fmt) => this.figureFile(cell, entry, fmt),
                 drawView: (id, view, opts, compute) => API.drawView(this.notebookId, id, view, opts, compute).then((a) => a.figure),
                 inspect: (id, panelId, section) => this.inspect(id, panelId, section),
+                readHelp: (id) => this.readHelp(id),
                 closeInspector: () => this.closeInspector(),
                 reflow: () => this.reflow(),
                 selectedId: () => this.selectedId,
@@ -1980,16 +2008,30 @@ window.ScimapWorkspace = (function () {
             this.go(this.viewerHref(project, options && options.tool ? "tool=" + options.tool : ""));
         }
 
+        // C10 (BEGINNER-05): the project chip is a switcher. A dataset lists its
+        // projects; every notebook can open another project or dataset, or
+        // make a dataset, as the landing card does.
         async projectPicker(anchor) {
             const context = this.view.notebook.context;
-            const items = [{ label: "Open a project in the viewer", heading: true }];
-            context.projects.forEach((p) => items.push({ label: p, icon: "image", onSelect: () => {
-                this.lastProject = p;
-                this.leaveReturn();
-                this.go(this.viewerHref(p, ""));
-            } }));
-            items.push({ sep: true });
-            items.push({ label: "Manage dataset", icon: "layers", onSelect: () => this.manageDataset() });
+            const w = this.view.working || {};
+            const items = [];
+            if (!w.exists && !this.setupOpen && context.kind !== "dataset") {
+                items.push({ label: "Set up the data", icon: "sliders", onSelect: () => this.openSetup() });
+                items.push({ sep: true });
+            }
+            if (context.kind === "dataset") {
+                items.push({ label: "Open a project in the viewer", heading: true });
+                context.projects.forEach((p) => items.push({ label: p, icon: "image", onSelect: () => {
+                    this.lastProject = p;
+                    this.leaveReturn();
+                    this.go(this.viewerHref(p, ""));
+                } }));
+                items.push({ label: "Manage dataset", icon: "layers", onSelect: () => this.manageDataset() });
+                items.push({ sep: true });
+            }
+            items.push({ label: "Switch to", heading: true });
+            items.push({ label: "Open project…", icon: "image", onSelect: () => this.pickPlace(anchor, "project") });
+            items.push({ label: "Open dataset…", icon: "layers", onSelect: () => this.pickPlace(anchor, "dataset") });
             items.push({ label: "Create dataset", icon: "plus", onSelect: () => this.createDataset() });
             this.menu(anchor, items);
         }

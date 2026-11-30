@@ -1,0 +1,118 @@
+"""How to read this: reading help for each view, and one interpretation line per step (proposal C7).
+
+The words live in `guides/reading/<family>.yaml`, one file per view family
+(`views.FAMILY`), seeded from the biologist review's drafts. Each view has a
+question, patterns ("you see" -> "may mean" / "or"), what it cannot
+conclude, common mistakes and what to look at next. What a plot shows is
+labelled Observed; a reading of it is labelled Hypothesis. The page shows it
+in the plot sidebar, beside the plot and never over it (PR-7,
+BEGINNER-R4-13).
+
+`line()` is the one interpretation line on a step's result: the family's
+`line`, filled with the result's own count of groups where it names one. It
+is always a hypothesis. Words such as `{feature}` are the lexicon's, filled
+for the data's mode.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+import yaml
+
+READING_DIR = Path(__file__).resolve().parent.parent / "guides" / "reading"
+
+#: Which fields describe the plot and which read it.
+OBSERVED = ("question", "see", "cannot_conclude", "mistakes", "next")
+HYPOTHESIS = ("may_mean", "or")
+
+
+@lru_cache(maxsize=None)
+def load(family) -> dict:
+    """The family's reading file, or {} when there is none."""
+    if not family or "/" in str(family) or "\\" in str(family):
+        return {}
+    path = READING_DIR / f"{family}.yaml"
+    if not path.is_file():
+        return {}
+    data = yaml.safe_load(path.read_text()) or {}
+    return data if isinstance(data, dict) else {}
+
+
+def families() -> list[str]:
+    return sorted(p.stem for p in READING_DIR.glob("*.yaml")) if READING_DIR.is_dir() else []
+
+
+def family_of(tool_id) -> str | None:
+    from plexora.plugins.scimap.server import views
+
+    return views.FAMILY.get(tool_id)
+
+
+def for_view(family, view_id, mode=None) -> dict | None:
+    """One view's reading help with the words filled for `mode`, or None."""
+    from plexora.plugins.scimap.server import lexicon
+
+    entry = (load(family).get("views") or {}).get(view_id)
+    if not isinstance(entry, dict):
+        return None
+    return lexicon.fill_all(entry, mode)
+
+
+def decorate(catalogue, tool_id, mode=None):
+    """`catalogue` (views.catalogue) with each view's `how_to_read` and the
+    catalogue's `family`. A new dict: the cached body is never changed."""
+    if not isinstance(catalogue, dict):
+        return catalogue
+    family = family_of(tool_id)
+    views = []
+    for view in catalogue.get("views") or []:
+        found = for_view(family, view.get("id"), mode)
+        views.append({**view, "how_to_read": found} if found else dict(view))
+    return {**catalogue, "views": views, "family": family}
+
+
+def line(tool_id, body, mode=None) -> dict | None:
+    """The step's one interpretation line, `{kind: "hypothesis", text}`, or
+    None. A line that names the number of groups needs the result's groups."""
+    from plexora.plugins.scimap.server import lexicon
+
+    template = load(family_of(tool_id)).get("line")
+    if not isinstance(template, str) or not template.strip():
+        return None
+    if "{n}" in template:
+        groups = [g for g in (body or {}).get("groups") or [] if isinstance(g, dict)]
+        if len(groups) < 2:
+            return None
+        template = template.replace("{n}", str(len(groups)))
+    return {"kind": "hypothesis", "text": lexicon.fill(template, mode)}
+
+
+def check(family=None) -> list[str]:
+    """Problems in the reading files: an unknown view, a missing question, an
+    empty pattern, a view of the catalogue without help. [] when sound."""
+    from plexora.plugins.scimap.server import views
+
+    problems = []
+    for fam in [family] if family else families():
+        data = load(fam)
+        offered = {v.id for v in views.CATALOGUE.get(fam, ())}
+        if data.get("family") != fam:
+            problems.append(f"{fam}: family is {data.get('family')!r}")
+        if not isinstance(data.get("line"), str) or not data["line"].startswith("Could mean"):
+            problems.append(f"{fam}: no 'Could mean' line")
+        for view_id, entry in (data.get("views") or {}).items():
+            if view_id not in offered:
+                problems.append(f"{fam}/{view_id}: not a view of this family")
+            if not (entry or {}).get("question"):
+                problems.append(f"{fam}/{view_id}: no question")
+            for i, p in enumerate((entry or {}).get("patterns") or []):
+                if not (p.get("see") and p.get("may_mean")):
+                    problems.append(f"{fam}/{view_id}: pattern {i} lacks see or may_mean")
+        for view_id in offered - set(data.get("views") or {}):
+            problems.append(f"{fam}/{view_id}: no reading help")
+    return problems
+
+
+__all__ = ["HYPOTHESIS", "OBSERVED", "READING_DIR", "check", "decorate", "families", "for_view", "line", "load"]

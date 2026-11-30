@@ -1,0 +1,64 @@
+# How to read this: the markers views (proposal C7, WP16).
+# Seeded from audit/review/r1/biologist.yaml reading_drafts. `see`, `question`, `cannot_conclude`,
+# `mistakes` and `next` describe the plot (Observed); `may_mean`, `or` and `note.hypothesis` are
+# readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
+# the other braces are the lexicon's words for the data's mode.
+family: markers
+line: 'Could mean: a group''s top {features} name its {identity}. A top {feature} shared by two groups does not.'
+views:
+  heatmap:
+    question: Which {features} are higher in which group?
+    patterns:
+    - see: Each group lights a different block of {features}.
+      may_mean: The groups are distinct cell types defined by those {features}.
+      or: Colors are scaled per {feature}, so a small absolute difference can look like a block.
+    - see: Two groups have nearly the same row.
+      may_mean: They are the same cell type split by clustering.
+      or: They differ in a {feature} not shown, or in location rather than expression.
+    - see: A group lights {features} of two lineages (e.g. CD3 and PanCK).
+      may_mean: Segmentation merged neighboring cells or signal spilled over from a neighbor.
+      or: A genuine rare double-positive state; check on the tissue.
+    - see: A {feature} column is bright in one group and dark elsewhere, but its raw means are close.
+      may_mean: Z-scoring exaggerates it; the {feature} barely differs.
+      or: A real but small shift worth a violin.
+    cannot_conclude: 'Group means only: not how many cells express a {feature}, not whether the difference holds
+      across images.'
+    mistakes: Reading color as absolute level; naming a group from one bright cell of the heatmap; ignoring that
+      each column is rescaled.
+    next: Switch to Dot plot (share expressing) or Violin (spread); view the group on the tissue.
+  dotplot:
+    question: How strongly and in what share of cells is each {feature} expressed in each group?
+    patterns:
+    - see: Large dark dot.
+      may_mean: 'Most cells of the group express the {feature} strongly: a defining {feature}.'
+      or: On imaging, intensities are never zero, so 'share expressing' depends on the threshold used.
+    - see: Small dark dot.
+      may_mean: A sub-population of the group expresses it strongly (a state, e.g. Ki67+ cycling cells).
+      or: A few mis-assigned or doublet cells.
+    cannot_conclude: Whether the subset is spatially organised or consistent across samples.
+    mistakes: Comparing dot sizes across imaging {features} with different backgrounds.
+    next: Violin for the {feature}; gate the {feature} and check positivity within the group on the tissue.
+  table:
+    question: The exact numbers behind the plot.
+    patterns:
+    - see: Many rows with tiny adjusted p.
+      may_mean: Large differences.
+      or: 'Cells were the unit: with thousands of cells nearly everything passes; sort by effect instead.'
+    cannot_conclude: Importance from p alone.
+    mistakes: Sorting by p and calling the top rows findings.
+    next: Sort by effect size; check the top rows on the tissue.
+  ranked:
+    question: Which {features} set this group apart from the rest?
+    patterns:
+    - see: Several lineage {features} at the top.
+      may_mean: A clear cell type.
+      or: Contamination from neighbors if two lineages appear.
+    - see: One {feature} towers over all others.
+      may_mean: A group defined by a single gene or channel.
+      or: An artefact or a technical feature (control probe, bright debris).
+    - see: No clear {features}.
+      may_mean: A low-quality or mixed group.
+      or: A state that differs by many small changes.
+    cannot_conclude: Significance (cells are the unit); {features} of a condition.
+    mistakes: Naming from one {feature}; reading score as effect size.
+    next: Heatmap/dot plot; tissue map; Name groups.
