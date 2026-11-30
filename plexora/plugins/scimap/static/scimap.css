@@ -2877,7 +2877,7 @@ input[type="checkbox"].sm-check {
 .sm-kv.is-wide { grid-template-columns: 150px minmax(0, 1fr); row-gap: 8px; column-gap: 20px; font-size: 13px; color: var(--sm-ink); }
 .sm-kv.is-small { grid-template-columns: 150px minmax(0, 1fr); column-gap: 20px; padding: 8px 14px 14px 14px; }
 .sm-kv-k { color: #6b7689; }
-.sm-kv-code { font-family: var(--sm-mono); font-size: 11px; color: var(--sm-ink); line-height: 17px; overflow-wrap: anywhere; }
+.sm-kv-code { font-family: var(--sm-mono); font-size: 11px; color: var(--sm-ink); line-height: 17px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .sm-reading { border: 1px solid #e4e7ee; border-radius: 10px; overflow: hidden; }
 .sm-reading-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--sm-rule); }
 .sm-reading-title { font-size: 13px; font-weight: 600; color: var(--sm-ink); }

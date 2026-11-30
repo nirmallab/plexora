@@ -705,6 +705,9 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     # The reader's own record, kept in the file by SCIMAP Pro (one unit for a
     # join of runs that agree): the unit, what each matrix holds, the controls.
     record.update(_reader_facts(tmp))
+    # The values' type as stored: the exported script casts to it right after
+    # reading, or float64 in memory clusters differently (POWER-USER-02).
+    record["dtype"] = stored_dtype(tmp)
     record["spacing"] = _joined_spacing(calls)
     for call in calls:
         call.pop("spacing", None)
@@ -726,6 +729,21 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     _partial.path = None
     sharing.fresh_identity(path)
     return {**record, **describe(path, refresh=True)}
+
+
+def stored_dtype(path) -> str | None:
+    """The type the file stores `X` in (`float32`), or None when it cannot
+    be read."""
+    try:
+        import h5py
+
+        with h5py.File(str(path), "r") as f:
+            node = f["X"]
+            if isinstance(node, h5py.Group):  # sparse: X/data
+                node = node["data"]
+            return str(node.dtype)
+    except Exception:  # noqa: BLE001 -- not an h5ad, or no X
+        return None
 
 
 def _add_metadata(path, metadata, image_column, say):

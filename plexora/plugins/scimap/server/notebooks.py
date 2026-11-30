@@ -55,15 +55,26 @@ def create(kind, ref, title=None, workflow_mode=None, data=None) -> dict:
     id; "same" shares it; "ask" leaves the question for the page
     (`data_choice`, answered by op `choose_data`). None keeps the old rule
     (share), for callers that predate the question."""
-    from pathlib import Path
-
-    from plexora.plugins.scimap.server import sharing, workflow
+    from plexora.plugins.scimap.server import workflow
 
     context = ctx.resolve(kind, ref)
     folder = ctx.default_results_dir(context)
     document = {"title": title or _default_title(context), "context": context,
                 "results_dir": folder, "working": None, "cells": [],
                 "workflow": {**workflow.new_notebook(), "mode": workflow_mode}}
+    attach_working(document, data)
+    document["cells"].append(_new_cell("prepare"))
+    return store.create(document)
+
+
+def attach_working(document, data=None) -> None:
+    """The working file a new (or imported) notebook starts on: the context's
+    own when it exists, asked, copied or shared as `data` says (owner D1)."""
+    from pathlib import Path
+
+    from plexora.plugins.scimap.server import sharing
+
+    context, folder = document["context"], document["results_dir"]
     path, _mode = working.target(context, folder)
     users = []
     if path and Path(path).is_file():
@@ -78,8 +89,6 @@ def create(kind, ref, title=None, workflow_mode=None, data=None) -> dict:
             document["working"] = sharing.copy_working(document)
         elif users:
             document["working"]["shared"] = True
-    document["cells"].append(_new_cell("prepare"))
-    return store.create(document)
 
 
 def choose_data(notebook_id, choice) -> dict:
@@ -172,7 +181,8 @@ def work_of(document, data_id=None) -> dict:
     record = dict(document.get("working") or {})
     if data_id and data_id != MAIN:
         obj = data_object(document, data_id)
-        if obj is None or not record.get("path"):
+        if obj is None or not record.get("path") or not obj.get("path"):
+            # No file yet (an imported notebook's subset before its step runs).
             return {"exists": False, "missing": True, "data_id": data_id}
         from pathlib import Path
 
@@ -895,6 +905,8 @@ def _apply(document, op):
         _find(document, op["id"]).pop("interrupted", None)
     elif kind == "keep":
         kept = _find(document, op["id"])
+        if (lineage.stale(kept) or {}).get("kind") == "imported":
+            raise RunError("invalid_input", "This result came with the exported notebook. Run the step to make it here.")
         # The stamps it was read against now are accepted (proposal A2).
         lineage.keep(kept)
         if kept.get("tool") == "celltypes":
@@ -2211,6 +2223,13 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
     run = _shown_run(cell)
     if run is None:
         raise RunError("invalid_input", "This step has no result yet.")
+    if run.get("imported"):
+        # A run of the exported notebook: its numbers as exported, never
+        # recomputed here (QA-STATE-09).
+        cached = store.get_result(notebook_id, run["run_id"])
+        if cached is None:
+            raise RunError("precondition_missing", IMPORTED_NO_RESULT)
+        return {**cached, "imported": True}
     _in_file(document, cell, run)
     stamps = lineage.writes_digest(run)
     if not refresh:
@@ -2244,12 +2263,18 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
 # -- figures (Scimap Pro's own plots) ----------------------------------------
 
 
+#: An imported step whose result the .scimap file did not carry.
+IMPORTED_NO_RESULT = "From the exported notebook, exported without its result. Run the step to compute it here."
+
+
 def _figure_inputs(notebook_id, cell_id):
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
     run = _shown_run(cell)
     if run is None or cell["tool"] == "prepare":
         raise RunError("invalid_input", "This step has no figures.")
+    if run.get("imported"):
+        raise RunError("precondition_missing", "From the exported notebook: run the step here to draw its plots.")
     work = work_for(document, cell_id)
     if not work.get("exists"):
         raise RunError("precondition_missing", "The working file is missing.")
@@ -2328,6 +2353,11 @@ def _drawn(notebook_id, cell, run, work, effective, display, view, opts, compute
 
 def figures_for(notebook_id, cell_id, timeout=180) -> dict:
     """One step's figures, from the cache or drawn next on the runner."""
+    shown = _shown_run(_find(store.load(notebook_id), cell_id) or {})
+    if shown and shown.get("imported"):
+        # An imported result: its headline and tables show, its plots need a
+        # run here (QA-STATE-09).
+        return {"run_id": shown["run_id"], "display": {}, "catalogue": [], "figures": [], "imported": True}
     cell, run, work, effective, display = _figure_inputs(notebook_id, cell_id)
     key = _set_key(run, cell, display)
     cached = store.get_result(notebook_id, key)
@@ -2783,15 +2813,26 @@ def _describe_change(run, parent, work) -> str:
 
 
 def _call_text(effective) -> str:
+    """The run's calls, one per line: the ones before the step's own (PCA's
+    scale and pca before neighbors), the step's, and the ones after, as the
+    exported script makes them (POWER-USER-10)."""
     key = effective.get("key")
     if not key:
         return ""
     def short(v):
+        if isinstance(v, dict) and "__frame__" in v:
+            return "<table>"
         if isinstance(v, list) and len(v) > 4:
             return f"[{len(v)} markers]" if all(isinstance(x, str) for x in v) else f"[{len(v)} items]"
         return repr(v)
-    args = ", ".join(f"{k}={short(v)}" for k, v in (effective.get("kwargs") or {}).items())
-    return f"sm.{key}(adata, {args})"
+
+    def line(call_key, kwargs):
+        args = ", ".join(f"{k}={short(v)}" for k, v in (kwargs or {}).items() if k != "peer")
+        return f"sm.{call_key}(adata, {args})"
+
+    calls = [*(effective.get("before") or []), {"key": key, "kwargs": effective.get("kwargs")},
+             *(effective.get("after") or [])]
+    return "\n".join(line(c["key"], c.get("kwargs")) for c in calls if c.get("key"))
 
 
 def history(notebook_id, cell_id) -> dict:
@@ -3170,10 +3211,9 @@ def save_samples(notebook_id, table) -> dict:
     run_id = pseudo.new_run_id()
     started = time.time()
     written: dict = {}
+    # The call `samples.write_into` makes, as the export replays it (A9a).
     effective = {"key": "tl.addMetadata", "label": None, "inputs": {},
-                 "kwargs": {"metadata": {"columns": list(saved["columns"]), "rows": saved.get("rows") or {}},
-                            "on": work.get("image_column") or "imageid", "columns": list(saved["columns"]),
-                            "overwrite": True}}
+                 "kwargs": samples.call_kwargs(saved, work.get("image_column") or "imageid")}
 
     def bookkeeping():
         # A Sample details run in each notebook, and its marks (A6).

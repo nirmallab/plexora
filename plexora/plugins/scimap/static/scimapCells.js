@@ -56,6 +56,7 @@ window.ScimapCells = (function () {
         const [text, kind, dot] = map[state] || map.idle;
         let label = text;
         if (state === "idle" && cell && cell.draftText) label = cell.draftText;
+        if (state === "outdated" && cell && cell.imported) label = "Imported";
         return h("span.sm-state.sm-state-" + kind + (dot ? "" : ".is-plain"), null,
             dot ? h("span.sm-dot") : null, label === "Draft" ? icon("file", "xs") : null, label);
     }
@@ -167,6 +168,8 @@ window.ScimapCells = (function () {
             parts.push(cog);
         }
         let pill = statePill(cell.state, opts);
+        // A result that came with an imported .scimap file (QA-STATE-09).
+        if (cell.state === "outdated" && cell.stale && cell.stale.kind === "imported") pill = statePill("outdated", { imported: true });
         const changed = dataChanged(cell, ctx);
         if (changed) pill = changed;
         // Gate cells: what is not saved yet, not whether it "ran".
@@ -1237,6 +1240,11 @@ window.ScimapCells = (function () {
         }
         // Another notebook on this shared file changed it: a rerun would change
         // theirs back, so the action is this notebook's own copy (BEGINNER-R4-03).
+        // From an imported .scimap file: only a run here makes it this data's.
+        if (cell.stale.kind === "imported") {
+            return h("div.sm-stale", { role: "status" }, icon("warning"), text,
+                button("Run", { kind: "warn", icon: "play", onclick: () => ctx.run(cell.id) }));
+        }
         if (cell.derived && cell.derived.elsewhere) {
             return h("div.sm-stale", { role: "status" }, icon("warning"), text,
                 button("Keep as is", { onclick: () => ctx.op({ op: "keep", id: cell.id }) }),
