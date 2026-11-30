@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261129_ctb_main"
+VERSION = "20261129_ctb_sheet"
 
 
 def _blueprint():
@@ -97,6 +97,8 @@ PLUGIN = Plugin(
         # View data, a virtualised table over the AnnData's blocks.
         "scimapChecks.js",
         "scimapTable.js",
+        # The sheet over the notebook (View data, the Cell Type Builder).
+        "scimapSheet.js",
         "scimapData.js",
         "scimapColumns.js",
         "scimapSetup.js",

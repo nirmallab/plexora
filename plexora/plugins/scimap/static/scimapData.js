@@ -132,45 +132,27 @@ window.ScimapData = (function () {
 
         const state = { dataId: o.dataId || ws.view.notebook.data_current || "main", block: "obs", s: null, error: null,
             fallback: false, search: "", sort: null, table: null, seq: 0 };
-        const root = ws.root || document.querySelector("#sm_workspace .sm-workspace") || document.body;
-        const headerNode = root.querySelector(".sm-header, header");
-        const top = headerNode ? Math.round(headerNode.getBoundingClientRect().bottom) : 56;
-
-        const title = h("div.sm-dv-title", null, h("span.sm-dv-title-icon", null, icon("database", "sm")),
-            h("div", null, h("h1", null, "View data"), h("p", null, "The AnnData the steps read and write. Read-only.")));
+        // On the notebook's sheet (scimapSheet.js): under the header, over both sidebars; it rises in and falls out.
+        const title = window.ScimapSheet.title(icon("database", "sm"), "View data", "The AnnData the steps read and write. Read-only.");
         const switcher = h("button.sm-dv-switch", { type: "button", "aria-haspopup": "listbox", "aria-label": "Data to view",
             onclick: () => pickData() });
-        const shut = h("button.sm-icon-btn.sm-dv-x", { type: "button", "aria-label": "Close View data", "data-tooltip": "Close  Esc",
+        const shut = h("button.sm-icon-btn.sm-sheet-x", { type: "button", "aria-label": "Close View data", "data-tooltip": "Close  Esc",
             onclick: () => close() }, icon("x"));
         const map = h("aside.sm-dv-map", { "aria-label": "The parts of the AnnData" });
         const pane = h("main.sm-dv-pane");
-        const sheet = h("section.sm-dv", { role: "dialog", "aria-modal": "true", "aria-label": "View data", style: { top: top + "px" } },
-            h("header.sm-dv-head", null, title, h("span.sm-spacer"), h("span.sm-dv-switch-k", null, "Data"), switcher, shut),
-            h("div.sm-dv-body", null, map, pane));
-        const scrim = h("div.sm-dv-scrim", { style: { top: top + "px" }, onclick: () => close() });
-        root.append(scrim, sheet);
-        requestAnimationFrame(() => { sheet.classList.add("is-in"); scrim.classList.add("is-in"); });
-
-        const onKey = (e) => {
-            if (e.key !== "Escape") return;
-            if (document.querySelector(".sm-ui-pop, .sm-dialog")) return;
-            e.preventDefault();
-            e.stopPropagation();
-            close();
-        };
-        document.addEventListener("keydown", onKey, true);
+        const sheet = window.ScimapSheet.open(ws, {
+            label: "View data", cls: "sm-dv",
+            head: [title, h("span.sm-spacer"), h("span.sm-dv-switch-k", null, "Data"), switcher, shut],
+            body: h("div.sm-dv-body", null, map, pane),
+            focus: shut,
+            onClose: () => {
+                current = null;
+                if (state.table) state.table.destroy();
+            },
+        });
 
         function close() {
-            if (!current) return;
-            current = null;
-            document.removeEventListener("keydown", onKey, true);
-            if (state.table) state.table.destroy();
-            if (window.ScimapUi) window.ScimapUi.close();
-            sheet.classList.remove("is-in");
-            scrim.classList.remove("is-in");
-            sheet.classList.add("is-leaving");
-            const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-            setTimeout(() => { sheet.remove(); scrim.remove(); }, reduced ? 0 : 200);
+            if (current) sheet.close();
         }
 
         function entryOf(id) {
