@@ -237,10 +237,19 @@ window.ScimapCells = (function () {
         // On a current result only: flags that are out of date would build a stale subset.
         if (!offers.length || cell.state !== "done") return null;
         return offers.map((offer) => {
-            const text = h("span.sm-banner-text", null, "Leave the flagged cells out of the steps that follow.");
-            // D: the reasons to leave out, all ticked; an unticked reason's
-            // cells stay (its value joins "keep" in the condition).
+            if (offer.applied) {
+                // UX-R5-04: done, in the past tense, with the data the next steps use.
+                return h("div.sm-followups.is-applied", null, icon("filter"),
+                    h("span.sm-banner-text", null, offer.text),
+                    h("span.sm-data-chip.is-subset.is-static", { "data-tooltip": "The data the next steps use" },
+                        icon("filter", "xs"), h("span", null, offer.name + " · " + n(offer.kept) + " cells")));
+            }
+            const text = h("span.sm-banner-text", null, "Leave the flagged cells out of the steps that follow?");
+            // D: the reasons to leave out; an unticked reason's cells stay (its
+            // value joins "keep" in the condition). BIOLOGIST-R5-04: isolated
+            // and crowded start unticked ("kept, flagged").
             const kept = new Set();
+            const byDefault = new Set(offer.kept_by_default || []);
             const whereOf = () => {
                 if (!offer.column) return offer.count;
                 return { [offer.column]: ["keep"].concat(Array.from(kept)) };
@@ -251,6 +260,7 @@ window.ScimapCells = (function () {
                 if (id && offer.run) ctx.run(id);
             } });
             const chips = h("div.sm-followup-reasons", { role: "group", "aria-label": "Reasons to leave out" });
+            const types = h("div.sm-followup-types", { hidden: true });
             const recount = () => {
                 if (!offer.count || !window.ScimapSubset) return;
                 window.ScimapSubset.count(ctx, cell.id, whereOf()).then((a) => {
@@ -260,33 +270,77 @@ window.ScimapCells = (function () {
                         text.textContent = "No cells were flagged.";
                         act.remove();
                         chips.remove();
+                        types.remove();
                         return;
                     }
                     act.disabled = !left;
-                    text.textContent = left
-                        ? n(left) + " of " + n(a.of) + " cells left out; " + n(a.count) + " stay. Nothing is deleted."
-                        : "Nothing left out: tick a reason.";
+                    text.textContent = left ? leaveOutWords(left, a.of) : "Nothing left out: tick a reason.";
                 }).catch(() => null);
+                retype();
+            };
+            // "Flagged by cell type": SCIMAP Pro's count per type for the
+            // ticked reasons, read again when a reason is ticked or unticked.
+            let asked = 0;
+            const retype = () => {
+                if (!offer.column || !ctx.flaggedByType) return;
+                const mine = ++asked;
+                ctx.flaggedByType(cell.id, Array.from(kept)).then((report) => {
+                    if (mine !== asked) return;
+                    types.textContent = "";
+                    types.hidden = !(report && report.rows && report.rows.length);
+                    if (types.hidden) return;
+                    types.append(flaggedByTypeList(report));
+                }).catch(() => { types.hidden = true; });
             };
             if (offer.column) {
                 ctx.result(cell.id, (cell.run || {}).run_id).then((body) => {
                     const reasons = (body && body.reasons) || [];
-                    if (reasons.length < 2) return;
-                    chips.append(h("span.sm-followup-label", null, "Leave out"));
-                    reasons.forEach((r) => {
-                        const box = h("input", { type: "checkbox", checked: true, onchange: () => {
-                            if (box.checked) kept.delete(r.value); else kept.add(r.value);
-                            recount();
-                        } });
-                        chips.append(h("label.sm-followup-reason", null, box, h("span", null, r.label), h("span.sm-followup-n", null, n(r.n))));
-                    });
-                    const typed = body.by_type && body.by_type.text;
-                    if (typed) chips.append(h("span.sm-followup-type", null, typed));
-                }).catch(() => null);
+                    reasons.forEach((r) => { if (byDefault.has(r.value)) kept.add(r.value); });
+                    if (reasons.length >= 2 || kept.size) {
+                        chips.append(h("span.sm-followup-label", null, "Leave out"));
+                        reasons.forEach((r) => {
+                            const off = byDefault.has(r.value);
+                            const note = h("span.sm-followup-kept", null, "kept, flagged");
+                            note.hidden = !off;
+                            const box = h("input", { type: "checkbox", checked: !off, onchange: () => {
+                                if (box.checked) kept.delete(r.value); else kept.add(r.value);
+                                note.hidden = box.checked || !byDefault.has(r.value);
+                                recount();
+                            } });
+                            chips.append(h("label.sm-followup-reason" + (off ? ".is-kept" : ""), null, box,
+                                h("span", null, r.label), h("span.sm-followup-n", null, n(r.n)), note));
+                        });
+                    }
+                    recount();
+                }).catch(() => recount());
+            } else {
+                recount();
             }
-            recount();
-            return h("div.sm-followups", null, icon(offer.tool === "subset" ? "filter" : "plus"), text, act, chips);
+            return h("div.sm-followups", null, icon(offer.tool === "subset" ? "filter" : "plus"), text, act, chips, types);
         });
+    }
+
+    /** UX-R5-04: the leave-out bar is a proposal until it is applied
+     *  (notebooks.leave_out_words says the same on the server). */
+    function leaveOutWords(left, of) {
+        return "Leave out " + n(left) + " flagged cells? " + n(of - left) + " would stay. Nothing is deleted.";
+    }
+
+    /** BIOLOGIST-R5-04: the share of each cell type the leave-out removes, as
+     *  bars, with the warning when one type loses far more than the rest. */
+    function flaggedByTypeList(report) {
+        const rows = report.rows || [];
+        const top = Math.max(1, ...rows.map((r) => r.pct || 0));
+        const list = h("div.sm-flag-types-rows", { role: "list" }, rows.map((r) => h("div.sm-flag-type", { role: "listitem" },
+            h("span.sm-flag-type-name", { title: r.type }, r.type),
+            h("span.sm-flag-type-bar", { "aria-hidden": "true" },
+                h("span", { style: "width:" + Math.max(0, Math.min(100, 100 * (r.pct || 0) / top)).toFixed(1) + "%" })),
+            h("span.sm-flag-type-pct", null, (r.pct || 0) + "%"))));
+        return h("div.sm-flag-types", null,
+            h("div.sm-flag-types-head", null, h("span", null, "Flagged by cell type"),
+                h("span.sm-flag-types-of", null, report.column + " · " + (report.overall || 0) + "% of all cells")),
+            list,
+            report.warn ? h("p.sm-flag-types-warn", { role: "note" }, report.warn) : null);
     }
 
     /** When, where and with what a run ran: behind the (i) in the head, not
@@ -665,14 +719,42 @@ window.ScimapCells = (function () {
     }
 
     /** BEGINNER-03: a step on wider data than the latest filter says so, with
-     *  the way onto the filtered data. */
+     *  the way onto the filtered data. A step with a result on show says it
+     *  in its unit line instead (QA-R5-12, `scopeInUnit`). */
     function scopeNote(cell, ctx) {
         const note = cell.scope_note;
-        if (!note) return null;
+        if (!note || shownResult(cell)) return null;
         return h("div.sm-scope-note", { role: "note" }, h("span.sm-dot"),
-            h("span.sm-banner-text", null, note.text),
-            button("Use " + (note.name || "the filtered data"), { class: "sm-btn-sm",
-                onclick: () => ctx.op({ op: "set_data", id: cell.id, data_id: note.data_id }) }));
+            h("span.sm-banner-text", null, note.text), scopeSwitch(cell, ctx, note));
+    }
+
+    /** The one click onto the filtered data: switch to it, or (QA-R5-12, no
+     *  leave-out yet) add Check quality's leave-out, run it, and move this
+     *  step onto what it makes. */
+    function scopeSwitch(cell, ctx, note) {
+        return button("Use " + (note.name || "the filtered data"), { class: "sm-btn-sm", onclick: async () => {
+            if (note.data_id) {
+                ctx.op({ op: "set_data", id: cell.id, data_id: note.data_id });
+                return;
+            }
+            const made = note.leave_out;
+            if (!made) return;
+            const answer = await ctx.op({ op: "add_cell", tool: made.tool, params: made.params,
+                                          after: made.after, switch: [cell.id] });
+            const id = answer && answer.created && answer.created[0];
+            if (id) ctx.run(id);
+        } });
+    }
+
+    /** The scope note as the unit line says it: "includes 7,352 flagged cells". */
+    function scopeWords(note) {
+        const text = String((note && note.text) || "").replace(/\.$/, "");
+        return text ? text.charAt(0).toLowerCase() + text.slice(1) : "";
+    }
+
+    /** A step whose result is on show (its unit line carries the scope note). */
+    function shownResult(cell) {
+        return !!(cell.run && cell.run.status === "done" && ["done", "outdated", "not_verified"].includes(cell.state));
     }
 
     /** QA-STATE-03: a run Plexora was closed during, and what was put back. */
@@ -752,7 +834,7 @@ window.ScimapCells = (function () {
             table.textContent = "";
             return [box];
         }
-        ctx.column(source).then((summary) => {
+        ctx.column(source, cell.id).then((summary) => {
             table.textContent = "";
             table.append(nameTable(cell, ctx, summary, local, source));
         }).catch((err) => { table.textContent = err.message; });
@@ -893,8 +975,13 @@ window.ScimapCells = (function () {
         if (body.headline) {
             parts.push(h("p", null, h("strong", null, body.headline.strong), body.headline.rest || ""));
         }
-        if (body.unit && body.unit.text) {
-            parts.push(h("p.sm-unit" + (body.unit.hand ? ".is-hand" : ""), null, body.unit.text));
+        const scope = cell.scope_note && shownResult(cell) ? cell.scope_note : null;
+        if ((body.unit && body.unit.text) || scope) {
+            // QA-R5-12, BEGINNER-03: the cells it puts back are said with the unit, one click from the filtered data.
+            const unit = (body.unit && body.unit.text) || "";
+            parts.push(h("p.sm-unit" + (body.unit && body.unit.hand ? ".is-hand" : "") + (scope ? ".has-scope" : ""), null,
+                unit, scope ? h("span.sm-unit-scope", null, (unit ? " · " : "") + scopeWords(scope)) : null,
+                scope ? scopeSwitch(cell, ctx, scope) : null));
         }
         // D: what a result says beside its headline (clusters that follow images).
         (body.notes || []).forEach((note) => {
@@ -981,7 +1068,7 @@ window.ScimapCells = (function () {
             instance: () => embed,
             embedding: (host, extras) => {
                 embed = window.ScimapEmbed.mount(host, cell.id + ":" + run.run_id, {
-                    notebookId: ctx.nb.id, theme: "light", key: (run.effective || {}).label || "X_umap", color,
+                    notebookId: ctx.nb.id, cell: cell.id, theme: "light", key: (run.effective || {}).label || "X_umap", color,
                     leading: extras.leading, trailing: extras.trailing,
                     onAnnotate: () => {
                         const panel = window.ScimapViews.firstPanel(cell.id);
@@ -1582,5 +1669,5 @@ window.ScimapCells = (function () {
         return section;
     }
 
-    return { render, shownRun, NEXT, statePill, canDelete, openSettings, failure, rulesEditor };
+    return { render, shownRun, NEXT, statePill, canDelete, openSettings, failure, rulesEditor, leaveOutWords, scopeWords };
 })();

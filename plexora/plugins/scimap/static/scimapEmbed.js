@@ -207,9 +207,20 @@ window.ScimapEmbed = (function () {
     }
 
     class Data {
-        constructor(base, notebookId) {
+        /** `cell`: the step whose data is read (BEGINNER-R5-01: a step run on
+         *  a subset draws from the subset's file), else the notebook's All cells. */
+        constructor(base, notebookId, cell) {
             this.base = base.replace(/\/$/, "");
             this.nb = "/api/notebooks/" + encodeURIComponent(notebookId);
+            this.cell = cell || null;
+            this.on = cell ? "cell=" + encodeURIComponent(cell) : "";
+            this.key = this.nb + (cell ? "@" + cell : "");
+        }
+
+        /** `path` with the step named, after any query it already has. */
+        at(path) {
+            if (!this.on) return this.nb + path;
+            return this.nb + path + (path.includes("?") ? "&" : "?") + this.on;
         }
 
         async json(path, init) {
@@ -242,25 +253,27 @@ window.ScimapEmbed = (function () {
         }
 
         post(path, body) {
+            const sent = Object.assign({}, body || {});
+            if (this.cell && sent.cell === undefined) sent.cell = this.cell;
             return this.json(this.nb + path, { method: "POST", headers: { "Content-Type": "application/json" },
-                                               body: JSON.stringify(body || {}) });
+                                               body: JSON.stringify(sent) });
         }
 
-        info() { return this.json(this.nb + "/embedding").then((a) => a.embedding); }
+        info() { return this.json(this.at("/embedding")).then((a) => a.embedding); }
         /** Two coordinates per cell: an embedding's two dimensions, or the
          *  cells' positions (`spatial`), one image's when `image` is named. */
         coords(key, stamp, where) {
             const w = where || {};
             const q = "key=" + encodeURIComponent(key) + (w.dims ? "&dims=" + w.dims.join(",") : "")
                 + (w.image ? "&image=" + encodeURIComponent(w.image) : "");
-            return this.cached(this.nb + "|xy|" + q, stamp, () => this.bin(this.nb + "/embedding/coords?" + q));
+            return this.cached(this.key + "|xy|" + q, stamp, () => this.bin(this.at("/embedding/coords?" + q)));
         }
         identity(stamp) {
-            return this.cached(this.nb + "|id", stamp, () => this.bin(this.nb + "/embedding/identity"));
+            return this.cached(this.key + "|id", stamp, () => this.bin(this.at("/embedding/identity")));
         }
         color(column, stamp, layer) {
             const q = "column=" + encodeURIComponent(column) + (layer ? "&layer=" + encodeURIComponent(layer) : "");
-            return this.cached(this.nb + "|c|" + q, stamp, () => this.bin(this.nb + "/embedding/color?" + q));
+            return this.cached(this.key + "|c|" + q, stamp, () => this.bin(this.at("/embedding/color?" + q)));
         }
         label(body) { return this.post("/labels", body).then((a) => a.labels); }
         undo() { return this.post("/labels/undo").then((a) => a.labels); }
@@ -303,7 +316,7 @@ window.ScimapEmbed = (function () {
     class Embed {
         constructor(options) {
             this.o = Object.assign({ theme: "light", base: defaultBase() }, options || {});
-            this.data = new Data(this.o.base, this.o.notebookId);
+            this.data = new Data(this.o.base, this.o.notebookId, this.o.cell);
             this.glass = this.o.theme === "glass";
             this.settings = readSettings();
             // A view's scatter spec (C5): which coordinates (an embedding, or
@@ -1675,7 +1688,7 @@ window.ScimapEmbed = (function () {
 
         /** What the viewer's window needs to open this same view. */
         handoff() {
-            return { notebook_id: this.o.notebookId, key: this.state.key, color: this.state.column };
+            return { notebook_id: this.o.notebookId, cell: this.o.cell || null, key: this.state.key, color: this.state.column };
         }
 
         repaintAnnotate() {

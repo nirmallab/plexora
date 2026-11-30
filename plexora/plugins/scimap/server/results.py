@@ -837,9 +837,9 @@ def _image_check(path, eff) -> dict:
     return out
 
 
-def _flagged_by_type(path, label, types, work) -> dict | None:
-    """Flagged share per cell type (COMPUTATIONAL-R2-01): a check that removes
-    one type more than the rest changes composition before any analysis."""
+def flags_by_type(path, label, types):
+    """SCIMAP Pro's count of each flag value (`keep` and every reason) per cell
+    type, as `{type: {value: n}}`, or None when it cannot be read."""
     if not types or types == label:
         return None
     try:
@@ -848,11 +848,34 @@ def _flagged_by_type(path, label, types, work) -> dict | None:
         return None
     table.columns = [str(c) for c in table.columns]
     table.index = [str(i) for i in table.index]
-    kept = table["keep"] if "keep" in table.columns else 0
+    return {name: {col: int(table.loc[name, col]) for col in table.columns} for name in table.index}
+
+
+def _flagged_by_type(path, label, types, work, keep=()) -> dict | None:
+    """Flagged share per cell type (COMPUTATIONAL-R2-01): a check that removes
+    one type more than the rest changes composition before any analysis.
+    `keep`: reasons whose cells stay (BIOLOGIST-R5-04)."""
+    counts = flags_by_type(path, label, types)
+    return by_type_report(counts, types, keep) if counts is not None else None
+
+
+def by_type_report(counts, types, keep=()) -> dict | None:
+    """The per-type report from SCIMAP Pro's counts (`flags_by_type`): the share
+    each type would lose when the cells flagged for a reason not in `keep`
+    are left out. `text` (the headline's sentence) and `warn` (the leave-out
+    panel's: "Leaving these out removes 16.3% of T cell and 6.4% of
+    Epithelial") speak only when one type loses at least twice the average."""
+    import pandas as pd
+
+    if not counts:
+        return None
+    table = pd.DataFrame.from_dict(counts, orient="index").fillna(0)
+    kept_cols = [c for c in table.columns if c == "keep" or c in set(keep or ())]
+    kept = table[kept_cols].sum(axis=1) if kept_cols else 0
     n = table.sum(axis=1)
     flagged = n - kept
     total, all_flagged = float(n.sum()), float(flagged.sum())
-    if not total or not all_flagged:
+    if not total or (not all_flagged and not keep):
         return None
     overall = 100.0 * all_flagged / total
     rows = []
@@ -860,11 +883,16 @@ def _flagged_by_type(path, label, types, work) -> dict | None:
         pct = 100.0 * float(flagged[name]) / float(n[name]) if n[name] else 0.0
         rows.append({"type": name, "n": int(n[name]), "flagged": int(flagged[name]), "pct": _num(pct, 1)})
     worst = max(rows, key=lambda r: (r["pct"] or 0) if r["n"] >= 20 else -1)
-    line = ""
+    line = warn = ""
     if worst["n"] >= 20 and (worst["pct"] or 0) >= 2 * overall and (worst["pct"] or 0) - overall >= 1:
         line = (f"Leaving the flagged cells out would remove {worst['pct']:g}% of {worst['type']}, against "
                 f"{overall:.1f}% of all cells: the share of {worst['type']} would drop.")
-    return {"column": types, "overall": _num(overall, 1), "rows": rows, "text": line}
+        others = [r for r in rows if r["n"] >= 20 and r is not worst]
+        least = min(others, key=lambda r: r["pct"] or 0) if others else None
+        warn = f"Leaving these out removes {worst['pct']:g}% of {worst['type']}" + (
+            f" and {least['pct'] or 0:g}% of {least['type']}." if least else ".")
+    return {"column": types, "overall": _num(overall, 1), "rows": rows, "text": line, "warn": warn,
+            "kept": sorted(set(keep or ()))}
 
 
 def quality_summary(path, label, work, eff=None):

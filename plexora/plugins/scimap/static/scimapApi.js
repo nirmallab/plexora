@@ -89,13 +89,16 @@ window.ScimapApi = (function () {
         result: (id, cid, refresh) => request("GET", cell(id, cid) + "/result" + (refresh ? "?refresh=1" : "")),
         colors: (id, cid, column) => request("GET", cell(id, cid) + "/colors?column=" + encodeURIComponent(column)),
         stability: (id, cid, compute) => request(compute ? "POST" : "GET", cell(id, cid) + "/stability", compute ? {} : undefined),
+        flaggedByType: (id, cid, keep) => request("GET", cell(id, cid) + "/flagged_by_type?keep="
+            + encodeURIComponent((keep || []).join(","))),
         figures: (id, cid) => request("GET", cell(id, cid) + "/figures"),
         figureUrl: (id, cid, name, fmt, view, opts) => url(cell(id, cid) + "/figures/" + encodeURIComponent(name) + "." + fmt +
             (view ? "?view=" + encodeURIComponent(view) + "&opts=" + encodeURIComponent(JSON.stringify(opts || {})) : "")),
         drawView: (id, cid, view, opts, compute) => request("POST", cell(id, cid) + "/draw", { view, opts: opts || {}, compute: Boolean(compute) }),
         lasso: (id, cid, polygon, color) => request("POST", cell(id, cid) + "/lasso", { polygon, color }),
         show: (id, cid, body) => request("POST", cell(id, cid) + "/view", body || {}),
-        column: (id, name) => request("GET", nb(id) + "/column?name=" + encodeURIComponent(name)),
+        column: (id, name, cell) => request("GET", nb(id) + "/column?name=" + encodeURIComponent(name)
+            + (cell ? "&cell=" + encodeURIComponent(cell) : "")),
         estimate: (id) => request("GET", nb(id) + "/export/estimate"),
         exportUrl: (id, format, include) => url(nb(id) + "/export?format=" + encodeURIComponent(format) +
             "&include=" + encodeURIComponent(include || "workflow")),

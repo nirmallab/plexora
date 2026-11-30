@@ -246,7 +246,8 @@ def prepare_plan(notebook_id):
 @scimap_bp.route("/api/notebooks/<notebook_id>/column", methods=["GET"])
 @_guarded
 def column_summary(notebook_id):
-    return _ok(summary=notebooks.column_summary(notebook_id, request.args.get("name") or ""))
+    return _ok(summary=notebooks.column_summary(notebook_id, request.args.get("name") or "",
+                                                       cell_id=request.args.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/run_all", methods=["POST"])
@@ -289,6 +290,15 @@ def cell_result(notebook_id, cell_id):
 def cell_stability(notebook_id, cell_id):
     """A clustering's stability check: GET what is kept, POST to run it."""
     return _ok(stability=notebooks.stability(notebook_id, cell_id, compute=request.method == "POST"))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/flagged_by_type", methods=["GET"])
+@_guarded
+def cell_flagged_by_type(notebook_id, cell_id):
+    """Check quality's share flagged per cell type; `keep` (comma-separated) names the reasons that stay."""
+    keep = request.args.get("keep")
+    return _ok(by_type=notebooks.flagged_by_type(notebook_id, cell_id,
+                                                 None if keep is None else [k for k in keep.split(",") if k]))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/history", methods=["GET"])
@@ -694,7 +704,7 @@ def _binary(payload: bytes):
 @scimap_bp.route("/api/notebooks/<notebook_id>/embedding", methods=["GET"])
 @_guarded
 def embedding_info(notebook_id):
-    return _ok(embedding=notebooks.embedding_info(notebook_id))
+    return _ok(embedding=notebooks.embedding_info(notebook_id, request.args.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/embedding/coords", methods=["GET"])
@@ -706,7 +716,8 @@ def embedding_coords(notebook_id):
     except ValueError:
         raise RunError("invalid_input", "dims is two numbers, as 0,1")
     return _binary(notebooks.embedding_coords(notebook_id, key, dims if len(dims) == 2 else (0, 1),
-                                              image=request.args.get("image") or None))
+                                              image=request.args.get("image") or None,
+                                              cell_id=request.args.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/gate/setup", methods=["GET"])
@@ -936,14 +947,15 @@ def gate_values(notebook_id):
 @scimap_bp.route("/api/notebooks/<notebook_id>/embedding/identity", methods=["GET"])
 @_guarded
 def embedding_identity(notebook_id):
-    return _binary(notebooks.embedding_identity(notebook_id))
+    return _binary(notebooks.embedding_identity(notebook_id, request.args.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/embedding/color", methods=["GET"])
 @_guarded
 def embedding_color(notebook_id):
     return _binary(notebooks.embedding_color(notebook_id, request.args.get("column") or "",
-                                             layer=request.args.get("layer") or None))
+                                             layer=request.args.get("layer") or None,
+                                             cell_id=request.args.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/labels", methods=["POST"])
@@ -960,7 +972,8 @@ def label_cells(notebook_id):
     if len(bitmask) > 64 * 1024 * 1024:
         raise RunError("invalid_input", "The selection is too large.")
     return _ok(labels=notebooks.label_cells(notebook_id, body.get("column"), body.get("label"), bitmask,
-                                            overwrite=bool(body.get("overwrite")), new=bool(body.get("new"))))
+                                            overwrite=bool(body.get("overwrite")), new=bool(body.get("new")),
+                                            cell_id=body.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/labels/undo", methods=["POST"])
@@ -982,13 +995,14 @@ def save_selection(notebook_id):
         raise RunError("invalid_input", "The selection could not be read.")
     if len(bitmask) > 64 * 1024 * 1024:
         raise RunError("invalid_input", "The selection is too large.")
-    return _ok(saved=notebooks.save_selection(notebook_id, body.get("name"), bitmask))
+    return _ok(saved=notebooks.save_selection(notebook_id, body.get("name"), bitmask, cell_id=body.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/overlay", methods=["POST"])
 @_guarded
 def overlay_column(notebook_id):
-    return _ok(**notebooks.overlay_column(notebook_id, str(_body().get("column") or "")))
+    body = _body()
+    return _ok(**notebooks.overlay_column(notebook_id, str(body.get("column") or ""), cell_id=body.get("cell") or None))
 
 
 @scimap_bp.route("/api/embedding", methods=["GET"])

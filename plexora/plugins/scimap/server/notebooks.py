@@ -630,6 +630,12 @@ def _data_view(document) -> list:
         path = entry.get("path")
         exists = bool(path) and os.path.exists(path)
         shown = {**entry, "exists": exists, "missing": bool(path) and not exists}
+        if exists:
+            # What the page keys a subset's reads on (its column tables), as `working.mtime` for All cells.
+            try:
+                shown["mtime"] = os.path.getmtime(path)
+            except OSError:
+                pass
         if exists and entry.get("kind") != "main" and shown.get("n_images") is None:
             # A data object from before images were counted: read once,
             # cached on the file's modification time.
@@ -975,14 +981,59 @@ def _followups(cell, document) -> list:
     if not label:
         return []
     where = {label: ["keep"]}
-    for other in document.get("cells") or []:
-        if other.get("tool") == "subset" and label in ((other.get("params") or {}).get("where") or {}):
-            return []  # offered once: the step is there (whichever reasons it kept)
+    subset = _leave_out_step(document, label)
+    if subset is not None:
+        # Offered once: the step is there (whichever reasons it kept). Once it
+        # has run, the bar says what was done, in the past tense (UX-R5-04).
+        applied = _left_out(document, subset)
+        return [applied] if applied else []
     # `column`: the page lists the result's `reasons` to choose from; a reason
     # left unticked is kept, so its value joins "keep" in the condition.
+    # `kept_by_default`: reasons that start unticked (BIOLOGIST-R5-04: an
+    # isolated or crowded cell is often a real one, an infiltrating lymphocyte).
     return [{"label": "Leave flagged cells out", "tool": "subset",
              "params": {"where": where, "name": "Passed quality"}, "count": where,
-             "column": label, "run": True}]
+             "column": label, "run": True, "kept_by_default": list(KEPT_FLAGS)}]
+
+
+#: Check quality's reasons the leave-out keeps unless ticked ("kept, flagged"):
+#: a lone or a crowded cell is as often biology as an error (BIOLOGIST-R5-04).
+KEPT_FLAGS = ("isolated", "crowded")
+
+
+def _leave_out_step(document, label):
+    """The Subset step that reads Check quality's flag column `label`, or None."""
+    for other in document.get("cells") or []:
+        if other.get("tool") == "subset" and label in ((other.get("params") or {}).get("where") or {}):
+            return other
+    return None
+
+
+def _left_out(document, subset) -> dict | None:
+    """What a finished leave-out did: `{applied, data_id, name, left_out, kept, subset}`, or None."""
+    if (subset.get("run") or {}).get("status") != "done":
+        return None
+    made = ((subset["run"].get("effective") or {}).get("data") or {})
+    entries = {d["id"]: d for d in data_list(document)}
+    narrow = entries.get(made.get("id") or f"d_{subset['id']}")
+    if narrow is None:
+        return None
+    wide = entries.get(narrow.get("source") or made.get("source") or MAIN) or {}
+    n_wide, n_narrow = wide.get("n_cells"), narrow.get("n_cells")
+    if n_wide is None or n_narrow is None:
+        return None
+    left = max(int(n_wide) - int(n_narrow), 0)
+    return {"applied": True, "subset": subset["id"], "data_id": narrow["id"], "name": narrow.get("name"),
+            "left_out": left, "kept": int(n_narrow), "of": int(n_wide),
+            "text": leave_out_words(left, int(n_wide), applied=True, name=narrow.get("name"))}
+
+
+def leave_out_words(left, of, applied=False, name=None) -> str:
+    """The leave-out bar (UX-R5-04): a proposal until it is applied, then what was done."""
+    stay = of - left
+    if applied:
+        return f"{left:,} flagged cells left out; {stay:,} stay in {name or 'the filtered data'}."
+    return f"Leave out {left:,} flagged cells? {stay:,} would stay. Nothing is deleted."
 
 
 def _gates_changed(cell, document) -> str:
@@ -1161,6 +1212,11 @@ def _apply(document, op):
             cell["data_id"] = wanted
         if tool_id not in ("prepare", "regions", "subset"):
             _follow_producer(document, cell, cell["params"])
+        if tool_id == "subset" and op.get("switch"):
+            # QA-R5-12: the steps that asked for the filtered data move onto
+            # this subset once it is made (`_register_subset`).
+            known = {c["id"] for c in document["cells"]}
+            cell["switch_after"] = [str(s) for s in op["switch"] if str(s) in known][:50]
         after = op.get("after")
         index = len(document["cells"])
         if after:
@@ -1431,7 +1487,45 @@ def scope_note(document, cell) -> dict | None:
         return {"text": f"Includes {int(wide) - int(narrow):,} cells you left out in step {i + 1:02d}.",
                 "data_id": narrower["id"], "name": narrower.get("name"), "subset": other["id"],
                 "left_out": int(wide) - int(narrow)}
+    return _flagged_note(document, cell, mine, index)
+
+
+def _flagged_note(document, cell, mine, index) -> dict | None:
+    """QA-R5-12: a step after Check quality, on the data it flagged, while no
+    leave-out exists yet, says it "includes 7,352 flagged cells"; the page's
+    one click adds the leave-out and moves this step onto it (`switch_after`)."""
+    if cell.get("tool") == "quality":
+        return None
+    cells = document.get("cells") or []
+    for i in range(index - 1, -1, -1):
+        other = cells[i]
+        run = other.get("run") or {}
+        if other.get("tool") != "quality" or run.get("status") != "done":
+            continue
+        if (other.get("data_id") or MAIN) != mine:
+            return None
+        label = (run.get("effective") or {}).get("label")
+        if not label or _leave_out_step(document, label) is not None:
+            return None
+        flagged = _flagged_count(document, run)
+        if not flagged:
+            return None
+        return {"text": f"Includes {flagged:,} flagged cells.", "data_id": None, "name": "Passed quality",
+                "quality": other["id"], "flagged": flagged,
+                "leave_out": {"tool": "subset", "after": other["id"],
+                              "params": {"where": {label: ["keep", *KEPT_FLAGS]}, "name": "Passed quality"}}}
     return None
+
+
+def _flagged_count(document, run) -> int:
+    """How many cells a Check quality run flagged, from its kept summary."""
+    if not document.get("id") or not run.get("run_id"):
+        return 0
+    try:
+        body = store.get_result(document["id"], run["run_id"]) or {}
+    except Exception:  # noqa: BLE001 -- no summary kept: nothing said
+        return 0
+    return int(body.get("flagged") or 0)
 
 
 def _mark_dependents(document, label, reason):
@@ -2370,6 +2464,11 @@ def _register_subset(document, cell, run, previous):
     document["data"] = [entry if d.get("id") == made["id"] else d for d in entries] if old else [*entries, entry]
     if old is None:
         document["data_current"] = made["id"]
+        waiting = set(cell.pop("switch_after", None) or [])
+        moved = [c for c in document["cells"] if c["id"] in waiting and c["id"] != cell["id"]]
+        for other in moved:
+            other["data_id"] = made["id"]
+        lineage.mark_done(moved, f"Now on {entry['name']}; this result was made on other data.")
     elif previous.get("status") == "done":
         lineage.mark_done([c for c in document["cells"] if c.get("data_id") == made["id"]],
                           f"The subset {entry['name']} was rebuilt.")
@@ -2643,8 +2742,9 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
     document = tool = None
     try:
         document = store.load(notebook_id)
-        tool = (_find(document, cell_id) or {}).get("tool")
-        found = workflow.check_line(tool, body)
+        shown = _find(document, cell_id) or {}
+        tool = shown.get("tool")
+        found = workflow.check_line(tool, body, document, shown)
     except Exception:  # noqa: BLE001 -- a result never fails for want of its check line
         found = None
     if found:
@@ -2958,17 +3058,53 @@ def stability(notebook_id, cell_id, compute=False, timeout=900) -> dict | None:
     return _on_runner("stability", check, notebook_id, cell_id, timeout)
 
 
-def column_summary(notebook_id, name) -> dict:
+def column_summary(notebook_id, name, cell_id=None) -> dict:
     """Sizes and highest markers of each group of one label column, for the
-    annotation and merge tables."""
+    annotation and merge tables. `cell_id`: read on the data that step works
+    on (BEGINNER-R5-01, BEGINNER-02: Name groups on a subset), else All cells."""
     document = store.load(notebook_id)
-    work = work_of(document)
+    if cell_id:
+        _find(document, cell_id)
+    work = work_for(document, cell_id) if cell_id else work_of(document)
     if not work.get("exists"):
         raise RunError("precondition_missing", "Prepare the data first.")
     if name not in {c["name"] for c in work.get("columns") or []}:
         raise RunError("invalid_input", f"The working file has no column {name!r}.")
     with _reading(work["path"]):
         return results.clean(results.labels_summary(work["path"], name, work))
+
+
+FLAGS_BY_TYPE_KEY = "{run_id}:flags_by_type:{types}:{stamp}"
+
+
+def flagged_by_type(notebook_id, cell_id, keep=None) -> dict | None:
+    """Check quality's "Flagged by cell type" (BIOLOGIST-R5-04, BIOLOGIST-R2-01):
+    the share of each cell type the leave-out would remove when the reasons
+    in `keep` stay (default `KEPT_FLAGS`), read on the step's data by SCIMAP
+    Pro (`results.flags_by_type`, kept per run, types column and file) and
+    worded by `results.by_type_report`. None when the data holds no labels."""
+    document = store.load(notebook_id)
+    cell = _find(document, cell_id)
+    run = _shown_run(cell) or {}
+    if cell.get("tool") != "quality" or run.get("status") != "done":
+        raise RunError("invalid_input", "Only a finished Check quality step reports flags by cell type.")
+    label = (run.get("effective") or {}).get("label")
+    work = work_for(document, cell_id)
+    if not label or not work.get("exists"):
+        return None
+    types = _types_column(document, work, exclude=label)
+    if not types:
+        return None
+    key = FLAGS_BY_TYPE_KEY.format(run_id=run.get("run_id"), types=types, stamp=work.get("mtime"))
+    counts = store.get_result(notebook_id, key)
+    if counts is None:
+        with _reading(work["path"]):
+            counts = results.flags_by_type(work["path"], label, types)
+        if counts is None:
+            return None
+        store.put_result(notebook_id, key, counts)
+    keep = list(KEPT_FLAGS) if keep is None else [str(k) for k in keep]
+    return results.clean(results.by_type_report(counts, types, keep))
 
 
 def _types_column(document, work, exclude=None):
@@ -3819,21 +3955,29 @@ def _images_before(document) -> list:
 # -- the embedding: every cell, its identity in the viewer, labels ----------
 
 
-def _embedding_work(notebook_id):
+def _embedding_work(notebook_id, cell_id=None):
+    """The notebook and the data object to read: the step's own (`cell_id`,
+    BEGINNER-R5-01: a step run on a subset draws from the subset's file), else
+    the notebook's All cells."""
     document = store.load(notebook_id)
-    work = work_of(document)
+    if cell_id:
+        _find(document, cell_id)
+        work = work_for(document, cell_id)
+    else:
+        work = work_of(document)
     if not work.get("exists"):
         raise RunError("invalid_input", "Prepare the data first.")
     return document, work
 
 
-def embedding_info(notebook_id) -> dict:
+def embedding_info(notebook_id, cell_id=None) -> dict:
     """What the embedding view offers: the embeddings, the colour-by columns,
     the projects (in the order identity codes index), and which columns were
-    made by labelling (only those can be labelled into)."""
+    made by labelling (only those can be labelled into). `cell_id`: those of
+    the data the step ran on."""
     from plexora.plugins.scimap.server import embedding
 
-    document, work = _embedding_work(notebook_id)
+    document, work = _embedding_work(notebook_id, cell_id)
     with _reading(work["path"]):
         out = embedding.catalogue(work)
     context = document["context"]
@@ -3846,13 +3990,13 @@ def embedding_info(notebook_id) -> dict:
             "stamp": work.get("mtime")}
 
 
-def embedding_coords(notebook_id, key, dims=(0, 1), image=None) -> bytes:
+def embedding_coords(notebook_id, key, dims=(0, 1), image=None, cell_id=None) -> bytes:
     """Two coordinates per cell, every cell: an embedding's (`obsm[key]`,
     two of its dimensions) or, for `key="spatial"`, the cells' positions in
     the tissue, those of other images left out when `image` is named (C5)."""
     from plexora.plugins.scimap.server import embedding
 
-    _, work = _embedding_work(notebook_id)
+    _, work = _embedding_work(notebook_id, cell_id)
     meta = {"key": key}
     try:
         with _reading(work["path"]):
@@ -3872,10 +4016,10 @@ def embedding_coords(notebook_id, key, dims=(0, 1), image=None) -> bytes:
                           [("xy", xy)])
 
 
-def embedding_identity(notebook_id) -> bytes:
+def embedding_identity(notebook_id, cell_id=None) -> bytes:
     from plexora.plugins.scimap.server import embedding
 
-    document, work = _embedding_work(notebook_id)
+    document, work = _embedding_work(notebook_id, cell_id)
     projects = list(document["context"].get("projects") or [])
     with _reading(work["path"]):
         names, codes, labels = embedding.identity(work, projects, store.notebook_dir(notebook_id) / "cache")
@@ -3885,10 +4029,10 @@ def embedding_identity(notebook_id) -> bytes:
                           [("codes", codes), ("labels", labels)])
 
 
-def embedding_color(notebook_id, column, layer=None) -> bytes:
+def embedding_color(notebook_id, column, layer=None, cell_id=None) -> bytes:
     from plexora.plugins.scimap.server import embedding
 
-    _, work = _embedding_work(notebook_id)
+    _, work = _embedding_work(notebook_id, cell_id)
     try:
         with _reading(work["path"]):
             meta, values = embedding.color(work, column, layer)
@@ -3918,12 +4062,13 @@ def gate_values(notebook_id, marker, layer=None) -> bytes:
     return embedding.pack(meta, [("values", values)])
 
 
-def label_cells(notebook_id, column, label, bitmask: bytes, *, overwrite=False, new=False) -> dict:
-    """Label the chosen cells (a bitmask over the working file's rows) in
-    `column`, in place, then tell everyone that reads it."""
+def label_cells(notebook_id, column, label, bitmask: bytes, *, overwrite=False, new=False, cell_id=None) -> dict:
+    """Label the chosen cells (a bitmask over the rows of the data `cell_id`
+    ran on, else the working file's) in `column`, in place, then tell
+    everyone that reads it."""
     from plexora.plugins.scimap.server import embedding
 
-    document, work = _embedding_work(notebook_id)
+    document, work = _embedding_work(notebook_id, cell_id)
     labelled = list(document.get("label_columns") or [])
     try:
         column = embedding.check_column(column, work, labelled)
@@ -3962,7 +4107,7 @@ def label_cells(notebook_id, column, label, bitmask: bytes, *, overwrite=False, 
                 cols.append(column)
             doc["label_columns"] = cols
             doc["label_undo"] = {"column": column, "label": out["label"], "labelled": out["labelled"],
-                                 "at": time.time(), "stamp": after, "run_id": run_id}
+                                 "at": time.time(), "stamp": after, "run_id": run_id, "cell_id": cell_id}
             _mark_dependents(doc, column, f"Labels in {column} changed.")
         store.mutate(notebook_id, change)
         _labels_changed(document, work, column)
@@ -4021,7 +4166,12 @@ def _record_label(notebook_id, work, column, run_id, started, stamp, *, params, 
 def undo_label(notebook_id) -> dict:
     from plexora.plugins.scimap.server import embedding
 
-    document, work = _embedding_work(notebook_id)
+    # The last label is undone in the data it was written to (a step's subset).
+    document = store.load(notebook_id)
+    on = (document.get("label_undo") or {}).get("cell_id")
+    if on and not any(c["id"] == on for c in document.get("cells") or []):
+        on = None
+    document, work = _embedding_work(notebook_id, on)
     last = document.get("label_undo") or {}
     if last.get("stamp") and last.get("column"):
         section = f"obs:{last['column']}"
@@ -4109,7 +4259,7 @@ def embedding_for_project(project) -> list:
     return out
 
 
-def save_selection(notebook_id, name, bitmask: bytes) -> list:
+def save_selection(notebook_id, name, bitmask: bytes, cell_id=None) -> list:
     """Keep the chosen cells (a bitmask over the working file's rows) as a
     saved selection named `name` on each image that has some -- Plexora's own
     selections (core `set_selection`), which later steps, the viewer and an
@@ -4128,7 +4278,7 @@ def save_selection(notebook_id, name, bitmask: bytes) -> list:
         raise RunError("invalid_input", "Name the selection first.")
     if len(name) > 64:
         raise RunError("invalid_input", "Keep the name to 64 characters.")
-    document, work = _embedding_work(notebook_id)
+    document, work = _embedding_work(notebook_id, cell_id)
     projects = list(document["context"].get("projects") or [])
     with _reading(work["path"]):
         names, codes, labels = embedding.identity(work, projects, store.notebook_dir(notebook_id) / "cache")
@@ -4166,10 +4316,11 @@ def save_selection(notebook_id, name, bitmask: bytes) -> list:
     return saved
 
 
-def overlay_column(notebook_id, column) -> dict:
-    """Colour the viewer by `column` of this notebook's working file (the
-    floating embedding's Color by, for a column Cell Explorer does not have)."""
-    document, work = _embedding_work(notebook_id)
+def overlay_column(notebook_id, column, cell_id=None) -> dict:
+    """Colour the viewer by `column` of this notebook's working file, or of
+    the data `cell_id` ran on (the floating embedding's Color by, for a
+    column Cell Explorer does not have)."""
+    document, work = _embedding_work(notebook_id, cell_id)
     if not any(c["name"] == column and c.get("kind") == "category" for c in work.get("columns") or []):
         raise RunError("invalid_input", f"{column} is not a label column.")
     context = document["context"]

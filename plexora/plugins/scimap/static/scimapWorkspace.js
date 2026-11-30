@@ -1326,6 +1326,7 @@ window.ScimapWorkspace = (function () {
                 result: (id, runId) => this.result(id, runId),
                 colors: (id, column) => API.colors(this.notebookId, id, column).then((a) => a.colors),
                 stability: (id, compute) => API.stability(this.notebookId, id, compute).then((a) => a.stability),
+                flaggedByType: (id, keep) => API.flaggedByType(this.notebookId, id, keep).then((a) => a.by_type),
                 figures: (id, runId) => this.figures(id, runId),
                 recolor: (id, column) => this.recolor(id, column),
                 // The embedding's Color by: kept with the step (View in tissue
@@ -1353,7 +1354,7 @@ window.ScimapWorkspace = (function () {
                 working: () => (this.view && this.view.working) || {},
                 closeFloating: () => this.closeFloating(),
                 lasso: (id, polygon, color) => API.lasso(this.notebookId, id, polygon, color).then((a) => a.selection),
-                column: (name) => this.columnSummary(name),
+                column: (name, cellId) => this.columnSummary(name, cellId),
                 plan: (folder) => API.plan(this.notebookId, folder).then((a) => a.plan),
                 viewInViewer: (id, body) => this.viewInViewer(id, body),
                 viewColumn: (column, focus) => this.viewColumn(column, focus),
@@ -1557,11 +1558,16 @@ window.ScimapWorkspace = (function () {
             }
         }
 
-        async columnSummary(name) {
-            const stamp = (this.view.working || {}).mtime;
+        /** One label column's groups, read on the data the step works on
+         *  (BEGINNER-R5-01: Name groups on a subset reads the subset's file). */
+        async columnSummary(name, cellId) {
+            const cell = cellId && this.view.notebook.cells.find((c) => c.id === cellId);
+            const dataId = (cell && cell.data_id) || "main";
+            const entry = (this.view.data || []).find((d) => d.id === dataId) || {};
+            const stamp = (this.view.working || {}).mtime + "|" + dataId + "|" + (entry.mtime || entry.made_at || "");
             const key = name + ":" + stamp;
             if (!this.columns.has(key)) {
-                this.columns.set(key, API.column(this.notebookId, name).then((a) => a.summary));
+                this.columns.set(key, API.column(this.notebookId, name, cell ? cellId : null).then((a) => a.summary));
                 this.columns.get(key).catch(() => this.columns.delete(key));
             }
             return this.columns.get(key);

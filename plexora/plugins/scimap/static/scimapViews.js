@@ -617,7 +617,7 @@ window.ScimapViews = (function () {
         const view = viewOf(s, p.view);
         const owns = (k) => (view.controls || []).includes(k);
         const embed = window.ScimapEmbed.mount(host, s.cell.id + ":" + s.run.run_id + ":" + p.id, {
-            notebookId: s.ctx.nb.id, theme: "light", scatter: entry.scatter,
+            notebookId: s.ctx.nb.id, cell: s.cell.id, theme: "light", scatter: entry.scatter,
             leading: null, trailing: [customizeButton(s, p)],
             onAnnotate: () => s.ctx.inspect(s.cell.id, p.id, "annotate"),
             // A colour or point size chosen on the plot is the view's: the

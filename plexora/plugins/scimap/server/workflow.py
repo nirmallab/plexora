@@ -84,10 +84,11 @@ def _names(items) -> str:
     return (", ".join(shown[:-1]) + " and " + shown[-1]) if not tail else ", ".join(shown) + tail
 
 
-def check_line(tool, body) -> dict | None:
+def check_line(tool, body, document=None, cell=None) -> dict | None:
     """The guided post-run check line (BEGINNER-R2-05): `{tone: ok|warn, text}`
     worked out from a step's result summary, or None when there is nothing
-    to check on this kind of result. Only computed values are used."""
+    to check on this kind of result. Only computed values are used. With
+    the `document`, Check quality's line says which cells the next step uses."""
     body = body or {}
     if tool in GROUP_NOUN:
         groups = [g for g in body.get("groups") or [] if isinstance(g, dict)]
@@ -109,11 +110,30 @@ def check_line(tool, body) -> dict | None:
         return {"tone": "ok", "text": f"Looks fine: {len(groups)} {many}, each with at least {TINY_PCT:g}% of cells."}
     if tool == "quality" and body.get("n_cells"):
         pct = 100.0 * (body.get("flagged") or 0) / max(int(body["n_cells"]), 1)
+        uses = next_uses(document, cell) if document is not None else ""
         if pct > FLAGGED_PCT:
             return {"tone": "warn", "text": f"Check this first: {pct:.1f}% of cells are flagged. "
-                                            "Look at where they sit before leaving them out."}
-        return {"tone": "ok", "text": f"Looks fine: {pct:.1f}% of cells flagged."}
+                                            "Look at where they sit before leaving them out." + uses}
+        return {"tone": "ok", "text": f"Looks fine: {pct:.1f}% of cells flagged." + uses}
     return None
+
+
+def next_uses(document, quality=None) -> str:
+    """UX-R5-04: which cells the next step starts on, after a Check quality
+    (`quality`, its step): " Next step uses all 35,000 cells, flagged ones
+    included." or " Next step uses the 30,881 cells in Passed quality."."""
+    from plexora.plugins.scimap.server import notebooks
+
+    current = document.get("data_current") or notebooks.MAIN
+    entry = notebooks.data_object(document, current) or notebooks.data_object(document, notebooks.MAIN) or {}
+    n = entry.get("n_cells")
+    if not n:
+        return ""
+    flagged_in = quality is not None and (quality.get("data_id") or notebooks.MAIN) == entry.get("id")
+    tail = ", flagged ones included." if flagged_in else "."
+    if entry.get("id") == notebooks.MAIN:
+        return f" Next step uses all {int(n):,} cells{tail}"
+    return f" Next step uses the {int(n):,} cells in {entry.get('name') or 'the filtered data'}{tail}"
 
 
 def _images_missing(document, bits=None) -> list:
@@ -152,7 +172,7 @@ def _cached_check(document, cell) -> dict | None:
         cached = store.get_result(document["id"], run["run_id"])
     except Exception:  # noqa: BLE001
         return None
-    return check_line(cell.get("tool"), cached) if cached else None
+    return check_line(cell.get("tool"), cached, document, cell) if cached else None
 
 
 def stored(document) -> dict:

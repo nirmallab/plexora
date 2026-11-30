@@ -7432,6 +7432,91 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     color: var(--sm-warn-ink);
     flex-basis: 100%;
 }
+/* BIOLOGIST-R5-04: a reason that starts unticked says its cells stay. */
+.sm-followup-reason.is-kept > span:first-of-type {
+    color: var(--text-muted);
+}
+.sm-followup-kept {
+    color: var(--text-muted);
+    font-style: italic;
+}
+/* "Flagged by cell type": one bar per type, under the reasons. */
+.sm-followup-types {
+    flex-basis: 100%;
+    padding-left: 26px;
+}
+.sm-followup-types[hidden] {
+    display: none;
+}
+.sm-flag-types {
+    display: flex;
+    flex-direction: column;
+    font-size: 12px;
+    gap: 4px;
+    max-width: 460px;
+}
+.sm-flag-types-head {
+    align-items: baseline;
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+}
+.sm-flag-types-of {
+    color: var(--text-muted);
+}
+.sm-flag-types-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.sm-flag-type {
+    align-items: center;
+    display: grid;
+    gap: 8px;
+    grid-template-columns: minmax(0, 120px) 1fr 44px;
+}
+.sm-flag-type-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sm-flag-type-bar {
+    background: var(--sm-rule);
+    border-radius: 2px;
+    height: 6px;
+    overflow: hidden;
+}
+.sm-flag-type-bar > span {
+    background: var(--sm-icon-ink);
+    display: block;
+    height: 100%;
+}
+.sm-flag-type-pct {
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+.sm-flag-types-warn {
+    color: var(--sm-warn-ink);
+    margin: 2px 0 0;
+}
+/* UX-R5-04: the leave-out, once applied, with the data the next steps use. */
+.sm-data-chip.is-static {
+    cursor: default;
+}
+.sm-data-chip.is-static:hover {
+    background: var(--sm-tint);
+}
+/* QA-R5-12: the cells a step puts back, said in its unit line. */
+.sm-headline p.sm-unit.has-scope {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+}
+.sm-unit-scope {
+    color: var(--sm-warn-ink);
+}
 
 .sm-data-chip {
     align-items: center;
