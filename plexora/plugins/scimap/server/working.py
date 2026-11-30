@@ -3,7 +3,7 @@
 Prepare makes it, once, in the results folder the user chose (the table's own
 folder by default):
 
-* a **CSV or Parquet** project is read with Scimap Pro's own reader,
+* a **CSV or Parquet** project is read with SCIMAP Pro's own reader,
   `io.readIntensityTable`, given the project's column roles -- so the cell
   ids, coordinates and markers are the ones Plexora already knows -- and
   written as `<results>/<project>.h5ad`;
@@ -237,7 +237,7 @@ def _already_logged(values) -> bool:
 
 
 def non_marker_channels(names, strip=None) -> list:
-    """The channels that mark no cell type, as Scimap Pro names them:
+    """The channels that mark no cell type, as SCIMAP Pro names them:
     `scimappro._channels.suspectChannels` (the list its reader warns with) --
     nuclear stains, A488-style blank and secondary channels,
     autofluorescence, background and isotype controls. Prepare leaves them
@@ -248,7 +248,7 @@ def non_marker_channels(names, strip=None) -> list:
     Ki67) are not included: which copy to keep is the scientist's call."""
     try:
         from scimappro._channels import suspectChannels
-    except ImportError:  # an older Scimap Pro: nothing is suggested
+    except ImportError:  # an older SCIMAP Pro: nothing is suggested
         return []
     names = [str(n) for n in names or ()]
     cut = [n.replace(strip, "") if strip else n for n in names]
@@ -304,7 +304,7 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         src = info["src"]
         cleanup = None
         if info["type"] == "parquet":
-            # Scimap Pro's reader reads CSV; a Parquet table goes through a
+            # SCIMAP Pro's reader reads CSV; a Parquet table goes through a
             # temporary CSV, which the provenance names.
             import polars as pl
 
@@ -331,7 +331,7 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         spaced = _table_spacing(info)
         markers = [m for m in (options.get("markers") or []) if m in info["markers"]] or info["markers"]
         if options.get("drop_dna"):
-            # Scimap Pro's own list of channels that are no marker is left out
+            # SCIMAP Pro's own list of channels that are no marker is left out
             # of the markers; they stay in the table as metadata columns.
             out = set(non_marker_channels(markers, options.get("strip")))
             markers = [m for m in markers if m not in out] or markers
@@ -360,7 +360,7 @@ def _read_project(sm, info, sample=None, say=None, options=None):
     adata = sm.io.init(ctx.anndata_path(info), streamData=False, verbose=False)
     if getattr(adata, "is_lazy", False):
         # A zarr table (an AnnData store, a SpatialData table) opens on disk
-        # whatever streamData says; Scimap Pro's own compute() loads it.
+        # whatever streamData says; SCIMAP Pro's own compute() loads it.
         adata = adata.compute()
     roles = info["roles"]
     adata = _keep_subset(sm, adata, info)
@@ -383,7 +383,7 @@ def _read_project(sm, info, sample=None, say=None, options=None):
 
 
 def _read_xenium(sm, info, sample=None, say=None):
-    """A Xenium project, read from its run by Scimap Pro's readXenium: the
+    """A Xenium project, read from its run by SCIMAP Pro's readXenium: the
     genes from cell_feature_matrix, positions (µm) and areas from
     cells.parquet. Plexora's own cell id (the mask label the viewer draws) is
     carried beside Xenium's, so a step's result lands on the right cells."""
@@ -595,7 +595,7 @@ def discard_partial() -> bool:
 
 
 def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=None, settle=None) -> dict:
-    """Make the working file. Runs on the runner thread (it imports Scimap Pro
+    """Make the working file. Runs on the runner thread (it imports SCIMAP Pro
     and its reader is numba-backed). Returns the working record.
 
     `settle` is called just before the finished temporary file replaces the
@@ -659,7 +659,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     except LicenseError as exc:
         raise licence_refusal(exc) from exc
     dropped = []
-    # Scimap Pro reads a path by its ending: the temporary file ends in .h5ad.
+    # SCIMAP Pro reads a path by its ending: the temporary file ends in .h5ad.
     tmp = Path(path).with_name(Path(path).stem + ".part.h5ad")
     tmp.unlink(missing_ok=True)
     _partial.path = tmp
@@ -682,7 +682,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
             if c != cell_col and c in a.obs.columns:
                 a.obs[cell_col] = a.obs[c]
             a.obs[IMAGE_COLUMN] = a.obs[IMAGE_COLUMN].astype(str).astype("category")
-            # Scimap Pro 0.1.29's concatenate turns an integer obs column into
+            # SCIMAP Pro 0.1.29's concatenate turns an integer obs column into
             # float64 (booleans too) so a missing value fits, but passes the type where it
             # wants a dtype and fails (_store/_views.py ConcatTable.obsValues).
             # The same conversion, made here, until a release carries the fix
@@ -691,7 +691,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
                 if a.obs[column].dtype.kind in "iub":
                     a.obs[column] = a.obs[column].astype("float64")
             parts.append(a)
-        # Scimap Pro joins and writes the file in one go (on disk, sparse
+        # SCIMAP Pro joins and writes the file in one go (on disk, sparse
         # where the matrix is), keyed by project so cell names stay unique.
         say("Joining the projects")
         sm.tl.concatenate(parts, join="inner", imageId=IMAGE_COLUMN,
@@ -747,7 +747,7 @@ def stored_dtype(path) -> str | None:
 
 
 def _add_metadata(path, metadata, image_column, say):
-    """The sample metadata, written by Scimap Pro; when the installed release
+    """The sample metadata, written by SCIMAP Pro; when the installed release
     cannot, the data is still prepared and the record says why."""
     from plexora.plugins.scimap.server import install, samples
 
@@ -768,7 +768,7 @@ RECORD_KEYS = (RECORD_KEY, "plexora")
 def write_record(path, record):
     """`uns["plexora_analysis"]`: what made this file, one JSON string (h5ad
     cannot hold a list of records; it reads the same in Jupyter), written by
-    Scimap Pro's store."""
+    SCIMAP Pro's store."""
     from scimappro._store import openTable
 
     table = openTable(str(path), path="", writable=True)

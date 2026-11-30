@@ -63,7 +63,7 @@ class View:
     cost: str = ""
 
 
-#: Scimap Pro's scatter plots: drawn on the page by the one WebGL scatter
+#: SCIMAP Pro's scatter plots: drawn on the page by the one WebGL scatter
 #: (scimapEmbed.js) from every cell, downloaded through these functions with
 #: the same coordinates, colour, image and point size (C5, A9b).
 SCATTER_FNS = ("spatialScatterPlot", "umap", "pca")
@@ -220,7 +220,7 @@ def resolve(c: Ctx, o) -> dict:
 
     `markers` is the list drawn; with more than `MANY_FEATURES` and none chosen,
     `top` asks for the top `n` of each group instead (figures picks them from
-    Scimap Pro's group means, the same for the page and the download)."""
+    SCIMAP Pro's group means, the same for the page and the download)."""
     from plexora.plugins.scimap.server.results import natural
 
     layer, log = default_reading(c)
@@ -245,7 +245,7 @@ def resolve(c: Ctx, o) -> dict:
 
 def _custom_colors(c: Ctx, column) -> dict | None:
     """A column's colours when they are carried over from the column it was
-    named from (PRINCIPLES-11); else None, and Scimap Pro's own rule applies."""
+    named from (PRINCIPLES-11); else None, and SCIMAP Pro's own rule applies."""
     return dict(c.colors[column]) if column in c.inherited and c.colors.get(column) else None
 
 
@@ -353,12 +353,12 @@ def _scatter(c, o, color):
 def _heatmap(c, o):
     standard = o.get("standard") or "column"
     r = resolve(c, o)
-    # Scimap Pro's heatmap has no `log`: figures._call draws it on a log1p
+    # SCIMAP Pro's heatmap has no `log`: figures._call draws it on a log1p
     # copy of the layer, made in memory (`_log`).
     from plexora.plugins.scimap.server import install
 
     # The choice is stored as "column" (Marker) or "row" (Group); which
-    # `standardScale` gives that depends on the Scimap Pro release.
+    # `standardScale` gives that depends on the SCIMAP Pro release.
     axis = {"column": "marker", "row": "group"}.get(standard)
     return dict(groupBy=c.group, standardScale=install.heatmap_scale(axis),
                 subsetGroups=_clean(o, "groups"), subsetMarkers=r["markers"],
@@ -369,7 +369,7 @@ def _heatmap(c, o):
 
 
 #: The in-memory layer a gated dot plot reads: the gated values with the gate
-#: moved to zero, so Scimap Pro's "above zero" is "above the gate" (D3).
+#: moved to zero, so SCIMAP Pro's "above zero" is "above the gate" (D3).
 GATED = "gated"
 
 
@@ -540,7 +540,7 @@ CATALOGUE = {
     ),
     "embedding": (
         # Drawn by the page from every cell (scimapEmbed.js); downloads as
-        # Scimap Pro's pl.umap.
+        # SCIMAP Pro's pl.umap.
         View("embedding", "Embedding", "Every cell on the UMAP", "scatter", "umap",
              lambda c, o: dict(colorBy=_chosen_color(c, o, c.color), basis=c.label),
              lambda c, o: "UMAP" + (f" colored by {_chosen_color(c, o, c.color)}" if _chosen_color(c, o, c.color) else ""),
@@ -680,7 +680,7 @@ def _hist(c, o):
 
 
 CATALOGUE["markers"] = (
-    # Every group at once, a small panel each (OWNER-04, PR-3): Scimap Pro's
+    # Every group at once, a small panel each (OWNER-04, PR-3): SCIMAP Pro's
     # page figure is one group per menu state, and figures.restyle lays those
     # out side by side. The Group setting narrows it to one group.
     View("ranked", "Top markers", "The markers that set each group apart", "hbars", "rankFeatures",

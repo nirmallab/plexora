@@ -7,7 +7,7 @@
 // warnings stand open, notes fold away. Before the data is prepared there is
 // no report yet, so the setup hands over the problems it can see itself
 // (`fromProblems`), drawn the same way. Every fix that changes a setting goes
-// through `apply`: the steps it would mark "Data changed" are listed first
+// through `apply`: the steps it would mark "Out of date" are listed first
 // (`/settings/preview`), nothing is deleted and nothing reruns.
 //
 // Public:
@@ -223,7 +223,7 @@ window.ScimapChecks = (function () {
         const node = h("button.sm-btn.sm-btn-sm.sm-btn-primary", { type: "button", "aria-haspopup": "listbox",
             onclick: async () => {
                 let images;
-                try { images = (await api.settings(ws)).settings.images; } catch (err) { ws.toast(err.message); return; }
+                try { images = (await api.settings(ws)).settings.images; } catch (err) { ws.refusal(err); return; }
                 const info = (images.projects || {})[project] || {};
                 const entries = (images.entries || []).filter((e) => (info.values || []).includes(e.value));
                 window.ScimapUi.pickList(node, { title: "The image " + project + " shows", noun: "values",
@@ -259,7 +259,7 @@ window.ScimapChecks = (function () {
             ws.toast("Checked the data again.");
             if (o.onChanged) o.onChanged();
         } catch (err) {
-            if (window.ScimapError) window.ScimapError.dialog(ws, err); else ws.toast(err.message);
+            ws.refusal(err);
         } finally {
             if (btn.isConnected) { btn.disabled = false; label.textContent = was; btn.classList.remove("is-busy"); }
         }
@@ -269,7 +269,7 @@ window.ScimapChecks = (function () {
 
     /**
      * Apply `changes` (`{coords | images | policy}`). When steps would be
-     * marked "Data changed", they are listed and the person confirms.
+     * marked "Out of date", they are listed and the person confirms.
      *   options {done: toast text, onDone(view), quiet: no confirm when nothing is affected}
      */
     async function apply(ws, changes, options) {
@@ -279,7 +279,7 @@ window.ScimapChecks = (function () {
         try {
             affected = (await api.preview(ws, changes)).affected || [];
         } catch (err) {
-            if (window.ScimapError) window.ScimapError.dialog(ws, err); else ws.toast(err.message);
+            ws.refusal(err);
             return null;
         }
         if (affected.length) {
@@ -293,13 +293,13 @@ window.ScimapChecks = (function () {
             if (o.onDone) o.onDone(answer.view);
             return answer.view;
         } catch (err) {
-            if (window.ScimapError) window.ScimapError.dialog(ws, err); else ws.toast(err.message);
+            ws.refusal(err);
             return null;
         }
     }
 
     function affectedLine(affected) {
-        return affected.length === 1 ? "1 step says Data changed." : affected.length + " steps say Data changed.";
+        return affected.length === 1 ? "1 step says Out of date." : affected.length + " steps say Out of date.";
     }
 
     function affectedList(affected) {
@@ -323,7 +323,7 @@ window.ScimapChecks = (function () {
             let settled = false;
             const finish = (v, close) => { if (!settled) { settled = true; resolve(v); } if (close) close(); };
             ws.dialog((close) => [
-                h("div.sm-dialog-head", null, h("div", null, h("h1", null, affected.length === 1 ? "1 step will say Data changed" : affected.length + " steps will say Data changed"),
+                h("div.sm-dialog-head", null, h("div", null, h("h1", null, affected.length === 1 ? "1 step will say Out of date" : affected.length + " steps will say Out of date"),
                     h("p", null, "Their results stay as they are until you run them again. Nothing is deleted."))),
                 h("div.sm-dialog-body", null, affectedList(affected)),
                 h("div.sm-dialog-foot", null, button("Cancel", { onclick: () => finish(false, close) }),
@@ -522,11 +522,11 @@ window.ScimapSettings = (function () {
             const affected = state.preview || [];
             applyBtn.disabled = !changed();
             if (!affected.length) {
-                note.append(icon("check", "xs"), h("span", null, "No step reads this yet; nothing will say Data changed."));
+                note.append(icon("check", "xs"), h("span", null, "No step reads this yet; nothing will say Out of date."));
                 return;
             }
             const names = affected.map((a) => a.name || a.tool);
-            note.append(icon("info", "xs"), h("span", null, (affected.length === 1 ? "1 step will say " : affected.length + " steps will say ") + "Data changed: ",
+            note.append(icon("info", "xs"), h("span", null, (affected.length === 1 ? "1 step will say " : affected.length + " steps will say ") + "Out of date: ",
                 h("strong", null, names.slice(0, 3).join(", ") + (names.length > 3 ? " and " + (names.length - 3) + " more" : ""))));
             note.setAttribute("data-tooltip", affected.map((a) => (a.name || a.tool) + " " + C().facetWords(a.facet)).join("\n"));
         }
@@ -542,7 +542,7 @@ window.ScimapSettings = (function () {
                 const affected = state.preview || [];
                 const queued = state.changes.coords && state.changes.coords.obsm;
                 ws.toast(queued ? "Copying the positions from obsm; the notebook updates when it finishes."
-                    : "Data settings saved." + (affected.length ? " " + (affected.length === 1 ? "1 step says" : affected.length + " steps say") + " Data changed." : ""));
+                    : "Data settings saved." + (affected.length ? " " + (affected.length === 1 ? "1 step says" : affected.length + " steps say") + " Out of date." : ""));
                 close();
             } catch (err) {
                 label.textContent = "Apply";

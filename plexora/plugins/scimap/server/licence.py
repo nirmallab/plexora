@@ -1,16 +1,16 @@
-"""Scimap Pro's own licence, read and changed without importing Scimap Pro.
+"""SCIMAP Pro's own licence, read and changed without importing SCIMAP Pro.
 
-This is not Plexora's licence. Scimap Pro is a separate product with its own
+This is not Plexora's licence. SCIMAP Pro is a separate product with its own
 seat, and Plexora's `Plugin.entitlement` cannot name another product's
-licence -- so the plugin is Free in Plexora and Scimap Pro's own gates apply
+licence -- so the plugin is Free in Plexora and SCIMAP Pro's own gates apply
 to every run, exactly as they would in a Jupyter notebook: Starter runs up to
 100,000 cells on one worker with watermarked plots, a seat lifts that.
 
 Both products keep their certificate in the same BioCognia store, and
 `biocognia.Licensing` reads it for any product given that product's manifest.
-So the state is read with Scimap Pro's `_license/manifest.json` (located with
+So the state is read with SCIMAP Pro's `_license/manifest.json` (located with
 `find_spec`, never imported), in well under 100 ms, and an activation here is
-seen by Scimap Pro the next time it checks -- `refresh_library()` makes that
+seen by SCIMAP Pro the next time it checks -- `refresh_library()` makes that
 immediate when it is already loaded.
 
 Credentials pass through these functions and are never stored by this plugin,
@@ -27,7 +27,7 @@ import threading
 
 from plexora.plugins.scimap.server import install
 
-#: Where Scimap Pro is bought and where its licensing is explained. Scimap Pro's
+#: Where SCIMAP Pro is bought and where its licensing is explained. SCIMAP Pro's
 #: own constants (`scimappro._license._errors`), restated because reading them
 #: needs the import this module exists to avoid. A test pins them together.
 PURCHASE_URL = "https://pro.scimap.xyz/pricing"
@@ -55,7 +55,7 @@ class LicenceError(ValueError):
 
 @functools.lru_cache(maxsize=1)
 def _licensing():
-    """`biocognia.Licensing` for Scimap Pro, or None when it is not installed."""
+    """`biocognia.Licensing` for SCIMAP Pro, or None when it is not installed."""
     root = install.package_dir()
     if root is None:
         return None
@@ -89,7 +89,7 @@ def _tier(current) -> str:
 
 
 def state() -> dict:
-    """What the page shows about Scimap Pro's licence. Never raises, never
+    """What the page shows about SCIMAP Pro's licence. Never raises, never
     touches the network, never includes the certificate or a key."""
     lic = _licensing()
     base = {"purchase_url": PURCHASE_URL, "docs_url": DOCS_URL, "trial_url": TRIAL_URL}
@@ -135,13 +135,13 @@ def allows(feature: str) -> bool:
 def _required():
     lic = _licensing()
     if lic is None:
-        raise LicenceError("Scimap Pro is not installed here, so there is no licence to add.",
+        raise LicenceError("SCIMAP Pro is not installed here, so there is no licence to add.",
                            "not_installed")
     return lic
 
 
 def refresh_library():
-    """Make an already-imported Scimap Pro see a licence changed here, with no
+    """Make an already-imported SCIMAP Pro see a licence changed here, with no
     restart. Not importing it is fine: it reads the store when it loads."""
     module = sys.modules.get("scimappro._license")
     if module is None:
@@ -184,7 +184,7 @@ def install_file(text: str) -> dict:
         raise LicenceError("Choose the .bioc licence file.", "invalid_input")
     found = _CERTIFICATE.search(text)
     if found is None:
-        raise LicenceError("That file does not contain a Scimap Pro licence.", "invalid_input")
+        raise LicenceError("That file does not contain a SCIMAP Pro licence.", "invalid_input")
     lic = _required()
     return _wrap(lambda: lic.install_certificate(found.group(0), source="install"))
 

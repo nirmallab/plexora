@@ -1,4 +1,4 @@
-"""Is Scimap Pro here, and new enough? Answered without importing it.
+"""Is SCIMAP Pro here, and new enough? Answered without importing it.
 
 `find_spec` locates the package through the import system's finder, which does
 not execute it, and `importlib.metadata` reads its version from the
@@ -16,7 +16,7 @@ import os
 import sys
 from pathlib import Path
 
-#: The oldest Scimap Pro whose API this plugin is written against.
+#: The oldest SCIMAP Pro whose API this plugin is written against.
 MIN_VERSION = (0, 1, 28)
 
 
@@ -66,7 +66,7 @@ def probe() -> dict:
     if found["installed"] and found["compatible"]:
         found["hint"] = ""
     elif desktop():
-        found["hint"] = ("Scimap Pro is part of the desktop app. Reinstall Plexora from "
+        found["hint"] = ("SCIMAP Pro is part of the desktop app. Reinstall Plexora from "
                          "plexoraapp.com to restore it.")
     else:
         found["hint"] = f'pip install "scimappro>={minimum}"'
@@ -74,44 +74,44 @@ def probe() -> dict:
 
 
 def has_function(key: str) -> bool:
-    """Whether the installed Scimap Pro offers `ns.fn`, from its catalogue."""
+    """Whether the installed SCIMAP Pro offers `ns.fn`, from its catalogue."""
     from plexora.plugins.scimap.server import catalog
 
     return key in (catalog.load().get("functions") or {})
 
 
 def has_param(key: str, name: str) -> bool:
-    """Whether the installed Scimap Pro's `ns.fn` takes the argument `name`."""
+    """Whether the installed SCIMAP Pro's `ns.fn` takes the argument `name`."""
     from plexora.plugins.scimap.server import catalog
 
     record = (catalog.load().get("functions") or {}).get(key) or {}
     return any((p.get("name") or "").lstrip("*") == name for p in record.get("params") or [])
 
 
-#: What a notebook feature needs from Scimap Pro, and the words it says when
+#: What a notebook feature needs from SCIMAP Pro, and the words it says when
 #: the installed release does not have it.
 NEEDS = {
-    "metadata": (("tl.addMetadata", "overwrite"), "Sample metadata needs a newer Scimap Pro (tl.addMetadata)."),
-    "gated_layer": (("pp.rescale", "targetLayer"), "Cell types from gates needs a newer Scimap Pro (pp.rescale with targetLayer)."),
+    "metadata": (("tl.addMetadata", "overwrite"), "Sample metadata needs a newer SCIMAP Pro (tl.addMetadata)."),
+    "gated_layer": (("pp.rescale", "targetLayer"), "Cell types from gates needs a newer SCIMAP Pro (pp.rescale with targetLayer)."),
     # Strict rules: Any of, May also have, only where measured, states and suggested types
     # (tl.autoPhenotype(workflow=)). Without it the step runs sc.phenotype on Has and Lacks.
     "strict_rules": (("tl.autoPhenotype", "workflow"),
-                     "Strict cell-type rules need Scimap Pro 0.1.35 or newer (tl.autoPhenotype with workflow)."),
-    "labels": (("tl.labelCells", None), "Naming chosen cells needs a newer Scimap Pro (tl.labelCells)."),
+                     "Strict cell-type rules need SCIMAP Pro 0.1.35 or newer (tl.autoPhenotype with workflow)."),
+    "labels": (("tl.labelCells", None), "Naming chosen cells needs a newer SCIMAP Pro (tl.labelCells)."),
     "regions": (("hl.syncFromViewer", "regionOptions"),
-                "Regions from the viewer needs Scimap Pro 0.1.31 or newer (hl.syncFromViewer with regionOptions)."),
-    "subset": (("tl.subset", None), "Subset needs Scimap Pro 0.1.31 or newer (tl.subset)."),
+                "Regions from the viewer needs SCIMAP Pro 0.1.31 or newer (hl.syncFromViewer with regionOptions)."),
+    "subset": (("tl.subset", None), "Subset needs SCIMAP Pro 0.1.31 or newer (tl.subset)."),
     # Check quality folds Plexora's image QC and the size and nuclear-stain
     # cut-offs into its one column of reasons (`tl.labelCells(where=)`).
     "quality_checks": (("tl.labelCells", "where"),
-                       "Image QC and the size and nuclear-stain checks need a newer Scimap Pro "
+                       "Image QC and the size and nuclear-stain checks need a newer SCIMAP Pro "
                        "(tl.labelCells with where)."),
     # What the data is, which analyses fit it and the standard workflow for it
     # (`sm.ai.facts`, `sm.ai.roadmap`, `sm.ai.recipe`): what the notebook lists
     # and the defaults of the counts steps.
-    "advice": (("ai.recipe", None), "Spatial transcriptomics needs a newer Scimap Pro (sm.ai.recipe)."),
+    "advice": (("ai.recipe", None), "Spatial transcriptomics needs a newer SCIMAP Pro (sm.ai.recipe)."),
     "svg_plot": (("pl.spatiallyVariableFeatures", None),
-                 "Spatially variable genes needs a newer Scimap Pro (pl.spatiallyVariableFeatures)."),
+                 "Spatially variable genes needs a newer SCIMAP Pro (pl.spatiallyVariableFeatures)."),
 }
 
 
@@ -135,7 +135,7 @@ def why_not(feature: str) -> str:
 @functools.lru_cache(maxsize=1)
 def _marker_scale() -> str:
     """The `pl.heatmap` `standardScale` value that z-scores each marker across
-    the groups. Scimap Pro up to 0.1.29 swapped `'row'` and `'column'`, so the
+    the groups. SCIMAP Pro up to 0.1.29 swapped `'row'` and `'column'`, so the
     installed release is asked once, on two groups and two markers."""
     try:
         import anndata

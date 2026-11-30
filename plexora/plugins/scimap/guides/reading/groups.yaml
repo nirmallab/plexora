@@ -1,0 +1,79 @@
+# How to read this: the groups views (proposal C7, WP16).
+# Seeded from audit/review/r1/biologist.yaml reading_drafts. `see`, `question`, `cannot_conclude`,
+# `mistakes` and `next` describe the plot (Observed); `may_mean`, `or` and `note.hypothesis` are
+# readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
+# the other braces are the lexicon's words for the data's mode.
+family: groups
+line: 'Could mean: each of the {n} groups is a different {identity}. Two groups with the same {features} may be one {identity} split in two.'
+views:
+  heatmap:
+    question: Which {features} are higher in which group?
+    patterns:
+    - see: Each group lights a different block of {features}.
+      may_mean: The groups are distinct cell types defined by those {features}.
+      or: Colors are scaled per {feature}, so a small absolute difference can look like a block.
+    - see: Two groups have nearly the same row.
+      may_mean: They are the same cell type split by clustering.
+      or: They differ in a {feature} not shown, or in location rather than expression.
+    - see: A group lights {features} of two lineages (e.g. CD3 and PanCK).
+      may_mean: Segmentation merged neighboring cells or signal spilled over from a neighbor.
+      or: A genuine rare double-positive state; check on the tissue.
+    - see: A {feature} column is bright in one group and dark elsewhere, but its raw means are close.
+      may_mean: Z-scoring exaggerates it; the {feature} barely differs.
+      or: A real but small shift worth a violin.
+    cannot_conclude: 'Group means only: not how many cells express a {feature}, not whether the difference holds
+      across images.'
+    mistakes: Reading color as absolute level; naming a group from one bright cell of the heatmap; ignoring that
+      each column is rescaled.
+    next: Switch to Dot plot (share expressing) or Violin (spread); view the group on the tissue.
+  dotplot:
+    question: How strongly and in what share of cells is each {feature} expressed in each group?
+    patterns:
+    - see: Large dark dot.
+      may_mean: 'Most cells of the group express the {feature} strongly: a defining {feature}.'
+      or: On imaging, intensities are never zero, so 'share expressing' depends on the threshold used.
+    - see: Small dark dot.
+      may_mean: A sub-population of the group expresses it strongly (a state, e.g. Ki67+ cycling cells).
+      or: A few mis-assigned or doublet cells.
+    cannot_conclude: Whether the subset is spatially organised or consistent across samples.
+    mistakes: Comparing dot sizes across imaging {features} with different backgrounds.
+    next: Violin for the {feature}; gate the {feature} and check positivity within the group on the tissue.
+  violin:
+    question: How is one {feature} spread within each group?
+    patterns:
+    - see: Two humps within one group.
+      may_mean: Two sub-populations (e.g. PD-1+ and PD-1- CD8 T cells).
+      or: Two images with different staining or background.
+    - see: Groups overlap almost entirely.
+      may_mean: The {feature} does not separate these groups.
+      or: The difference is real but small; whether it matters biologically is a separate question.
+    cannot_conclude: Significance or a condition effect; it pools every cell of every image.
+    mistakes: Treating the tail of a violin as a population; ignoring image-to-image batch.
+    next: Split by image; gate the {feature}; subset and recluster if two humps.
+  tissue:
+    question: Where in the tissue are the cells of each label (or with this value)?
+    patterns:
+    - see: A label forms compact patches or bands.
+      may_mean: A tissue compartment (tumour nests, follicles, stroma).
+      or: A staining or segmentation artefact limited to a region (check the image).
+    - see: A label is scattered evenly.
+      may_mean: A dispersed cell type (e.g. macrophages in stroma).
+      or: 'Noise labels: a cluster with no tissue structure is worth checking.'
+    - see: A label lines the tissue edge or a fold.
+      may_mean: Edge or damage artefact.
+      or: A real border compartment (capsule, invasive margin).
+    cannot_conclude: Statistics; this is one image.
+    mistakes: Over-reading color overlap at low zoom.
+    next: Open the viewer on the same cells; run Spatial distance or Cell-cell interaction for the pair you suspect.
+  sizes:
+    question: How many cells does each group hold, per image?
+    patterns:
+    - see: One group tiny (tens of cells).
+      may_mean: Debris, doublets or an artefact cluster.
+      or: A genuinely rare population (check {features} and tissue).
+    - see: A group comes almost only from one image.
+      may_mean: Batch or staining difference in that image.
+      or: Biology specific to that sample (a tumour region only it contains).
+    cannot_conclude: A difference between conditions.
+    mistakes: Comparing counts between images of different sizes.
+    next: Composition (shares); for a group from one image, check that image's staining.

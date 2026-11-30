@@ -1,0 +1,80 @@
+# How to read this: the composition views (proposal C7, WP16).
+# Seeded from audit/review/r1/biologist.yaml reading_drafts. `see`, `question`, `cannot_conclude`,
+# `mistakes` and `next` describe the plot (Observed); `may_mean`, `or` and `note.hypothesis` are
+# readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
+# the other braces are the lexicon's words for the data's mode.
+family: composition
+line: 'Could mean: a kind whose share differs between {sample}s differs in the tissue, or only in where each {sample} was cut.'
+views:
+  table:
+    question: The exact numbers behind the plot.
+    patterns:
+    - see: Many rows with tiny adjusted p.
+      may_mean: Large differences.
+      or: 'Cells were the unit: with thousands of cells nearly everything passes; sort by effect instead.'
+    cannot_conclude: Importance from p alone.
+    mistakes: Sorting by p and calling the top rows findings.
+    next: Sort by effect size; check the top rows on the tissue.
+  stacked:
+    question: What share of each image is each cell type?
+    patterns:
+    - see: One type's share is much higher in some images.
+      may_mean: Expansion of that type in those samples (e.g. immune-rich tumours).
+      or: Another type fell (shares sum to 100%), or the images cover different tissue regions.
+    - see: A large Unknown or unassigned share.
+      may_mean: Gates too strict or a cell type missing from the rules.
+      or: Poor-quality cells (check QC).
+    cannot_conclude: A condition effect without Compare and >= 3 samples per group; absolute abundance.
+    mistakes: Reading a share drop as fewer cells; comparing images that sample different regions.
+    next: Counts view; Compare groups; density per area when available.
+  counts:
+    question: How many cells of each type are in each image?
+    patterns:
+    - see: One image has far more cells of every type.
+      may_mean: It is a larger section.
+      or: Segmentation over-split cells in that image.
+    cannot_conclude: Density (no area) or a condition effect.
+    mistakes: Comparing raw counts between sections of different size.
+    next: Shares; density when available.
+  where:
+    question: Which images does each cell type come from?
+    patterns:
+    - see: A type comes mostly from one image.
+      may_mean: Sample-specific biology.
+      or: Batch or gate difference in that image.
+    cannot_conclude: That the type is a {feature} of that sample's condition.
+    mistakes: Forgetting images differ in total cell number.
+    next: Check gates and staining of that image; Compare groups.
+  grouped:
+    question: Do the images of one condition look alike and differ from the other condition?
+    patterns:
+    - see: Images within a group look alike, groups differ.
+      may_mean: A condition-associated composition.
+      or: Groups were processed in different batches.
+    - see: One image differs from the rest of its group.
+      may_mean: A heterogeneous patient or a different tissue region.
+      or: A technical outlier (check QC).
+    cannot_conclude: Significance; causation by the condition.
+    mistakes: Treating several images of one patient as independent.
+    next: Compare groups with patient as 'Count each'.
+  similarity:
+    question: Which images have similar cell-type make-up?
+    patterns:
+    - see: Images cluster by condition.
+      may_mean: Composition tracks the condition.
+      or: Composition tracks batch or patient.
+    - see: All correlations near 1.
+      may_mean: Compositions are dominated by the same abundant types.
+      or: The correlation is driven by one big type; rare types are invisible.
+    cannot_conclude: Which types drive the similarity.
+    mistakes: Reading high correlation as 'same biology'.
+    next: Grouped view; Compare groups.
+  pies:
+    question: The make-up of each image at a glance.
+    patterns:
+    - see: Slices of different size between pies.
+      may_mean: Composition differences.
+      or: Small slices are hard to compare; use bars.
+    cannot_conclude: Anything precise about small populations.
+    mistakes: Comparing angles of thin slices.
+    next: Stacked share or table.

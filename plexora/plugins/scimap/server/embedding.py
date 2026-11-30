@@ -114,7 +114,7 @@ def catalogue(work) -> dict:
     }
 
 
-#: obsm entries that are not embeddings: positions, gate calls, neighbour
+#: obsm entries that are not embeddings: positions, gate calls, neighbor
 #: counts, graphs.
 NOT_EMBEDDING = re.compile(r"spatial|gate|calls|count|connectiv|distance|neighbo", re.I)
 
@@ -328,7 +328,7 @@ def _number(value):
 
 def _result_values(work, key) -> np.ndarray:
     """A per-cell column of a stored result, `'<result>:<column>'` (a
-    distance to one kind of cell), read by Scimap Pro the way its tissue map
+    distance to one kind of cell), read by SCIMAP Pro the way its tissue map
     reads it: every cell, in row order."""
     from plexora.plugins.scimap.server.adapter import scimappro
 
@@ -610,7 +610,7 @@ def _label_with_scimappro(path, column, value, cells, overwrite, run_id=None):
 
 
 def write_label(path, column, label, chosen, *, overwrite, undo_path, run_id=None) -> dict:
-    """Label the `chosen` rows (a bool mask) of `column` with Scimap Pro's
+    """Label the `chosen` rows (a bool mask) of `column` with SCIMAP Pro's
     `tl.labelCells`. Returns `{column, label, labelled, kept, counts}`; the
     column before is kept at `undo_path` for one Undo."""
     label = str(label or "").strip()
@@ -653,6 +653,6 @@ def undo_label(path, undo_path, run_id=None) -> dict:
                 if cells.any():
                     _label_with_scimappro(path, column, category, cells, True, run_id)
     os.remove(undo_path)
-    # A column the label made stays, emptied: Scimap Pro writes columns, it
+    # A column the label made stays, emptied: SCIMAP Pro writes columns, it
     # does not delete them.
     return {"column": column, "removed": False, "emptied": not bool(saved["existed"])}

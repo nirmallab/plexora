@@ -92,7 +92,7 @@ window.ScimapHistory = (function () {
                     const prev = versions.find((x) => x.version === v.version - 1);
                     if (v.parent && prev && v.parent !== prev.version) change.append(" ", h("span.sm-muted", null, "from v" + v.parent));
                     if (v.current) change.append(" ", h("span.sm-badge", null, "Current"));
-                    const status = { done: "Done", failed: "Failed", cancelled: "Cancelled", running: "Running" }[v.status] || v.status;
+                    const status = (window.ScimapKit.STATES[v.status] || {}).word || v.status;
                     const reused = v.how.indexOf("Reused") === 0;
                     const row = h("div.sm-history-row" + (v.version === st.selected ? ".is-selected" : ""),
                         { role: "listitem", "aria-current": String(!!v.current), tabindex: "0",
@@ -142,7 +142,7 @@ window.ScimapHistory = (function () {
                     try {
                         await ctx.makeCurrent(cell.id, v.version);
                         ctx.toast(tool.name + " v" + v.version + " is current.");
-                    } catch (err) { ctx.toast(err.message); }
+                    } catch (err) { ctx.refusal(err, { cell: cell.id }); }
                 } }));
         }
         actions.push(button("Branch from here", { onclick: async () => {
@@ -188,7 +188,7 @@ window.ScimapHistory = (function () {
         return h("div.sm-history-detail", null,
             h("div.sm-history-detail-head", null,
                 h("span.sm-history-detail-v", null, "v" + v.version),
-                h("span.sm-adv-note", null, when(v.started_at) + " · ran on this computer" + (v.software ? " · Scimap Pro " + v.software : "")),
+                h("span.sm-adv-note", null, when(v.started_at) + " · ran on this computer" + (v.software ? " · SCIMAP Pro " + v.software : "")),
                 h("span.sm-spacer"), ...actions),
             grid);
     }

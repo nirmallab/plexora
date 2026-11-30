@@ -1,9 +1,9 @@
 """The views of a step's result: the catalogue, the settings kept with the
 notebook, and that switching or narrowing a view never runs the step again.
 
-The first tests read only server/views.py and server/figures.py (no Scimap Pro
+The first tests read only server/views.py and server/figures.py (no SCIMAP Pro
 import); the flow at the end drives the routes the page uses with the real
-Scimap Pro, skipped where it is not installed.
+SCIMAP Pro, skipped where it is not installed.
 """
 
 from __future__ import annotations
@@ -118,7 +118,7 @@ def test_heatmaps_and_distributions_read_a_chosen_layer_and_log_it_when_asked():
     c = _ctx("cluster", "kmeans")
     heat = views.spec("cluster", views.find("cluster", "heatmap", c), c, {"layer": "raw", "log": True})
     assert heat["kwargs"]["layer"] == "raw" and heat["kwargs"]["_log"] is True
-    # Scimap Pro's heatmap has no log: the copyable call says how it was drawn.
+    # SCIMAP Pro's heatmap has no log: the copyable call says how it was drawn.
     assert figures.call_text(heat).endswith("# on log1p of the layer's values, made in memory")
     assert "_log" not in figures.call_text(heat)
     # A layer the file does not have falls back to the default.
@@ -202,7 +202,7 @@ def test_a_large_spread_is_drawn_from_a_fixed_sample_of_its_values():
     assert again[0]["y"] == data[0]["y"]  # the same sample every time
 
 
-# -- over the routes, with the real Scimap Pro ---------------------------------------
+# -- over the routes, with the real SCIMAP Pro ---------------------------------------
 
 
 @pytest.fixture

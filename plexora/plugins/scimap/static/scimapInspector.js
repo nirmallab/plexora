@@ -14,9 +14,14 @@
 // setting updates its controls in place, so nothing flickers and a thumb
 // slides instead of jumping.
 //
-// Closed by default; it opens from Customize, the header button or "]". Under
-// 1180 px wide it opens over the steps as a sheet (scimapWorkspace.js lays it
-// out). Its edge drags to resize it.
+// Open by default (owner D2) from 1180 px wide, and it follows the step the
+// user chose: that step's plot, or for a step with no plot yet, what the step
+// does and the way back to the views of the last step that has some
+// (BEGINNER-R4-14). A view card replaces the plot it controls; it never adds
+// one. How to read this (C7) is a section here, beside the plot, never over
+// it (PR-7, BEGINNER-R4-13). Customize, the header button or "]" open it
+// again once closed. Under 1180 px wide it opens over the steps as a sheet
+// (scimapWorkspace.js lays it out). Its edge drags to resize it.
 window.ScimapInspector = (function () {
     "use strict";
 
@@ -30,8 +35,8 @@ window.ScimapInspector = (function () {
     const MIN_W = 304;
     const MAX_W = 520;
     const WIDTH = 340;
-    const STATE = { done: "Done", running: "Running", queued: "Queued", failed: "Failed", outdated: "Inputs changed",
-        cancelled: "Cancelled", idle: "Not run" };
+    // C1: the step-state words are scimapKit.js's one table.
+    const stateWord = (cell) => window.ScimapKit.stateWord(cell.state, cell);
 
     // Card names short enough for a card; the tooltip holds the full one.
     const SHORT = { grouped: "By sample column", where: "Where each is", binary: "More or less", similarity: "Similarity",
@@ -143,6 +148,13 @@ window.ScimapInspector = (function () {
         // No plot chosen: the notebook itself -- its steps to go to, the data
         // they read, Run all and Export.
         paintEmpty() {
+            // The chosen step has plots now (it has just run): show them (C6).
+            const chosenNow = this.ctx.selectedId ? this.ctx.selectedId() : null;
+            const first = chosenNow ? V().firstPanel(chosenNow) : null;
+            if (first) {
+                V().select(chosenNow, first);
+                return;
+            }
             this.detachAnnotate();
             const keep = this.body && this.body.classList.contains("is-notebook") ? this.body.scrollTop : 0;
             this.root.textContent = "";
@@ -158,8 +170,8 @@ window.ScimapInspector = (function () {
                 icon(tool.icon || "grid", "sm"),
                 h("span.sm-insp-step-name", null, tool.name),
                 n ? h("span.sm-insp-step-n", { "data-tooltip": n + (n === 1 ? " plot" : " plots") }, String(n)) : null,
-                h("span.sm-insp-step-state.is-" + (cell.state || "idle"), { "data-tooltip": STATE[cell.state] || STATE.idle,
-                    "aria-label": STATE[cell.state] || STATE.idle }));
+                h("span.sm-insp-step-state.is-" + (cell.state || "idle"), { "data-tooltip": stateWord(cell),
+                    "aria-label": stateWord(cell) }));
             });
             const F = window.ScimapFormat;
             const fmt = (v) => F.count(v || 0);
@@ -176,20 +188,48 @@ window.ScimapInspector = (function () {
                     sub: steps.length + (steps.length === 1 ? " step" : " steps") }) : null,
                 this.nbAcc.section("data", "Data", { content: data, sub: work.exists ? fmt(work.n_cells || 0) + " cells" : "" }),
             ];
-            this.body = h("div.sm-insp-body.is-notebook", null,
-                h("div.sm-insp-hint", null, icon("sliders", "sm"), h("span", null, "Select a plot to customize it")),
-                sections);
+            // The step the user chose, when it has no plot yet: the sidebar
+            // still names it and says what it does (BEGINNER-R4-14).
+            const chosenId = this.ctx.selectedId ? this.ctx.selectedId() : null;
+            const chosen = chosenId ? nb.cells.find((c) => c.id === chosenId) : null;
+            const top = chosen ? this.stepCard(chosen, nb)
+                : h("div.sm-insp-hint", null, icon("sliders", "sm"), h("span", null, "Select a plot to customize it"));
+            this.body = h("div.sm-insp-body.is-notebook", null, top, sections);
             // Save data is the top bar's (one place only); the Guide lives here.
             const foot = h("div.sm-insp-foot", null,
                 nb.cells.length ? h("button.sm-insp-reset", { type: "button", "data-tooltip": "Run every step in order",
                     onclick: () => this.ctx.runAll() }, icon("playAll", "sm"), h("span", null, "Run all")) : null,
                 h("span.sm-spacer"),
                 this.ctx.guideButton ? this.ctx.guideButton(false) : null);
-            this.root.append(this.grip, h("div.sm-insp-head", null,
-                h("div.sm-insp-titles", null, h("span.sm-insp-eyebrow", null, "Notebook"), h("strong", null, nb.title || "Notebook")),
+            const chosenTool = chosen ? (this.ctx.tools[chosen.tool] || { name: chosen.tool }) : null;
+            const titles = chosen
+                ? [h("span.sm-insp-eyebrow", null, "Step " + String(this.ctx.index(chosen.id)).padStart(2, "0")),
+                    h("strong", null, chosenTool.name)]
+                : [h("span.sm-insp-eyebrow", null, "Notebook"), h("strong", null, nb.title || "Notebook")];
+            this.root.append(this.grip, h("div.sm-insp-head", null, h("div.sm-insp-titles", null, titles),
                 this.closeButton()), this.body, foot);
             this.nbAcc.settle();
             this.body.scrollTop = keep;
+        }
+
+        // A chosen step with no plot: its state, what it does, and the way
+        // back to the views of the nearest step above it that has some.
+        stepCard(cell, nb) {
+            const tool = this.ctx.tools[cell.tool] || { name: cell.tool };
+            const at = nb.cells.findIndex((c) => c.id === cell.id);
+            const back = nb.cells.slice(0, Math.max(at, 0)).reverse()
+                .find((c) => V().step(c.id) && (V().step(c.id).panels || []).length);
+            const backTool = back ? (this.ctx.tools[back.tool] || { name: back.tool }) : null;
+            const running = cell.state === "running" || cell.state === "queued";
+            return h("div.sm-insp-stepcard", null,
+                h("div.sm-insp-stepcard-state", null,
+                    h("span.sm-insp-step-state.is-" + (cell.state || "idle"), { "aria-hidden": "true" }),
+                    h("span", null, stateWord(cell))),
+                tool.summary ? h("p", null, tool.summary) : null,
+                h("p.sm-insp-stepcard-note", null, cell.tool === "prepare" ? "Prepare has no plots."
+                    : running ? "Its views show here when it finishes." : "Its views show here once it has run."),
+                back ? h("button.sm-btn-link.sm-insp-back", { type: "button", onclick: () => this.ctx.goStep(back.id) },
+                    icon("chevL", "xs"), h("span", null, "Views of " + backTool.name)) : null);
         }
 
         closeButton() {
@@ -296,10 +336,19 @@ window.ScimapInspector = (function () {
             const text = (now, keys) => (now ? keys.map((k) => this.valueText(now.s, now.p, k, V().control(now.s, k)))
                 .filter(Boolean).join(" · ") : "");
             return [
+                this.readSection(cur),
                 this.section("data", "Data", data, (now) => text(now, dataKeys)),
                 this.section("display", "Display", display, (now) => text(now, displayKeys)),
                 this.exportSection(cur),
             ];
+        }
+
+        // How to read this (C7): the chosen view's reading help, in the
+        // sidebar beside the plot (PR-7, BEGINNER-R4-13).
+        readSection(cur) {
+            const help = cur.view && cur.view.how_to_read;
+            if (!help || !window.ScimapReading) return null;
+            return this.section("read", "How to read this", [window.ScimapReading.panel(help)]);
         }
 
         valueText(s, p, key, c) {
@@ -400,7 +449,7 @@ window.ScimapInspector = (function () {
             };
             const formats = view.kind === "table" ? [] : ["png", "svg", "pdf"];
             const tiles = formats.map((fmt) => h("button.sm-insp-format", { type: "button",
-                "data-tooltip": fmt.toUpperCase() + ", drawn by Scimap Pro",
+                "data-tooltip": fmt.toUpperCase() + ", drawn by SCIMAP Pro",
                 onclick: () => this.ctx.figureFile(cell, entry(), fmt) }, icon("download", "xs"), h("span", null, fmt.toUpperCase())));
             tiles.push(h("button.sm-insp-format", { type: "button", "data-tooltip": "The plotted numbers",
                 onclick: async () => {
@@ -432,8 +481,8 @@ window.ScimapInspector = (function () {
             }
             this.footHost.append(h("span.sm-spacer"));
             if (view.kind !== "table" && view.kind !== "embedding") {
-                this.footHost.append(h("button.sm-insp-icon", { type: "button", "aria-label": "Copy the Scimap Pro call",
-                    "data-tooltip": "Copy the Scimap Pro call", "data-tooltip-align": "right",
+                this.footHost.append(h("button.sm-insp-icon", { type: "button", "aria-label": "Copy the SCIMAP Pro call",
+                    "data-tooltip": "Copy the SCIMAP Pro call", "data-tooltip-align": "right",
                     onclick: () => { const now = V().current() || cur; this.copyCall(cell, now.p); } }, icon("copy")));
             }
             if (view.kind !== "table") {
@@ -508,7 +557,8 @@ window.ScimapInspector = (function () {
                 this.attached = embed;
                 annotate = this.section("annotate", "Annotate", [this.annotateHost], this.countText(embed));
             }
-            return [this.section("data", "Data", data), this.section("display", "Display", display), annotate, this.exportSection(cur)];
+            return [this.readSection(cur), this.section("data", "Data", data), this.section("display", "Display", display),
+                annotate, this.exportSection(cur)];
         }
 
         countText(embed) {

@@ -230,16 +230,15 @@ window.ScimapWorkspace = (function () {
                 const meta = context.kind === "dataset"
                     ? context.projects.length + " projects" + (w.exists ? " · " + n(w.n_cells) + " cells" : "")
                     : (w.exists ? n(w.n_cells) + " cells · " + (w.images || []).length + ((w.images || []).length === 1 ? " image" : " images") : "Not prepared yet");
-                const toSetup = o.notebook && !w.exists && !this.setupOpen && context.kind !== "dataset";
-                const chip = h("button.sm-chip-btn" + (context.kind === "dataset" || toSetup ? "" : ".is-static"), {
-                    type: "button", "aria-haspopup": context.kind === "dataset" ? "menu" : null,
-                    title: context.kind === "dataset" ? "Projects in this dataset" : toSetup ? "Set up the data" : context.name,
-                    onclick: context.kind === "dataset" ? (e) => this.projectPicker(e.currentTarget) : toSetup ? () => this.openSetup() : null,
+                // C10 (BEGINNER-05): always a switcher (projectPicker).
+                const chip = h("button.sm-chip-btn.sm-proj-chip", {
+                    type: "button", "aria-haspopup": "menu", "aria-label": context.name + ": switch project or dataset",
+                    onclick: (e) => this.projectPicker(e.currentTarget),
                 }, icon(context.kind === "dataset" ? "layers" : "image"),
                 h("span.sm-chip-name", null, context.name),
                 h("span.sm-kind.sm-kind-" + context.kind, null, context.kind === "dataset" ? "Dataset" : "Project"),
                 h("span.sm-chip-meta", null, meta),
-                context.kind === "dataset" ? icon("chevD", "sm") : null);
+                icon("chevD", "sm"));
                 parts.push(chip);
             } else {
                 parts.push(h("span", { style: { fontSize: "13px", color: "var(--text-muted)" } }, "No project open"));
@@ -288,16 +287,15 @@ window.ScimapWorkspace = (function () {
         notebookHeader(o) {
             const context = this.view.notebook.context;
             const w = this.view.working || {};
-            const toSetup = !w.exists && !this.setupOpen && context.kind !== "dataset";
-            const chip = h("button.sm-chip-btn" + (context.kind === "dataset" || toSetup ? "" : ".is-static"), {
-                type: "button", "aria-haspopup": context.kind === "dataset" ? "menu" : null,
-                title: context.kind === "dataset" ? "Projects in this dataset" : toSetup ? "Set up the data" : null,
-                onclick: context.kind === "dataset" ? (e) => this.projectPicker(e.currentTarget) : toSetup ? () => this.openSetup() : null,
+            // C10 (BEGINNER-05): always a switcher (projectPicker).
+            const chip = h("button.sm-chip-btn.sm-proj-chip", {
+                type: "button", "aria-haspopup": "menu", "aria-label": context.name + ": switch project or dataset",
+                onclick: (e) => this.projectPicker(e.currentTarget),
             }, icon(context.kind === "dataset" ? "layers" : "image"),
             h("span.sm-chip-name", { "data-tooltip": context.name.length > 24 ? context.name : null }, context.name),
             h("span.sm-kind.sm-kind-" + context.kind, null, context.kind === "dataset" ? "Dataset" : "Project"),
             this.statsNode(),
-            context.kind === "dataset" ? icon("chevD", "sm") : null);
+            icon("chevD", "sm"));
             this.savedNode = h("span.sm-saved", { role: "status", "aria-live": "polite" });
             this.paintSaved();
             const left = h("div.sm-head-side", null, chip, this.savedNode);
@@ -469,7 +467,7 @@ window.ScimapWorkspace = (function () {
             const card = h("div.sm-card", null,
                 h("div.sm-card-icon", null, icon("lock")),
                 h("h1", null, notice.why || "Currently available only in the Plexora desktop app."),
-                h("p.sm-lede", null, "SCIMAP runs Scimap Pro on your computer, next to your data. Open this project in the desktop app to start a notebook."),
+                h("p.sm-lede", null, "SCIMAP runs SCIMAP Pro on your computer, next to your data. Open this project in the desktop app to start a notebook."),
                 actions);
             this.root.append(this.header("none"), h("div.sm-state-page", null, card));
             if (window.PlexoraWebHandoff && typeof window.PlexoraWebHandoff.render === "function") {
@@ -497,18 +495,18 @@ window.ScimapWorkspace = (function () {
             const desktop = this.status.desktop;
             const card = h("div.sm-card", null,
                 h("div.sm-card-icon", null, icon("warning")),
-                h("h1", null, install.installed ? "This Scimap Pro is too old for SCIMAP" : "Scimap Pro is not installed in this copy of Plexora"),
-                h("p.sm-lede", null, "SCIMAP runs its analyses with Scimap Pro. The desktop app includes it; reinstalling the app puts it back. Your notebooks and results are kept and open again once it is installed."),
+                h("h1", null, install.installed ? "This SCIMAP Pro is too old for SCIMAP" : "SCIMAP Pro is not installed in this copy of Plexora"),
+                h("p.sm-lede", null, "SCIMAP runs its analyses with SCIMAP Pro. The desktop app includes it; reinstalling the app puts it back. Your notebooks and results are kept and open again once it is installed."),
                 h("div.sm-card-actions", null,
                     desktop ? h("a.sm-btn.sm-btn-primary", { href: "https://plexoraapp.com/download", target: "_blank", rel: "noopener" }, "Get the desktop app") : null,
                     button("Check again", { icon: "refresh", onclick: () => window.location.reload() })),
                 desktop ? null : h("div.sm-card-rule"),
                 desktop ? null : h("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } },
                     h("strong", { style: { fontSize: "13px", color: "var(--sm-ink)" } }, "Running Plexora from Python?"),
-                    h("p", { style: { color: "var(--text-secondary)" } }, "Install Scimap Pro into the same environment, then restart Plexora."),
+                    h("p", { style: { color: "var(--text-secondary)" } }, "Install SCIMAP Pro into the same environment, then restart Plexora."),
                     h("div.sm-details", null, install.hint),
                     install.installed ? h("p.sm-muted", { style: { fontSize: "12px" } },
-                        "Found Scimap Pro " + install.version + "; it is older than " + install.minimum + ". The same command updates it.") : null));
+                        "Found SCIMAP Pro " + install.version + "; it is older than " + install.minimum + ". The same command updates it.") : null));
             this.root.append(this.header("none"), h("div.sm-state-page", null, card));
         }
 
@@ -592,13 +590,13 @@ window.ScimapWorkspace = (function () {
                 h("div", { style: { display: "flex", alignItems: "center", gap: "12px" } }, window.ScimapIcons.mark(),
                     h("h1", null, "SCIMAP Pro")),
                 h("p", null, "Single-cell and spatial analysis of multiplexed imaging data."),
-                h("p.sm-lede", null, lic.tier === "expired" ? "Your Scimap Pro license has ended. A valid Scimap Pro license is required to use this plugin."
-                    : lic.tier === "invalid" ? "The Scimap Pro license on this computer could not be verified. A valid Scimap Pro license is required to use this plugin."
-                        : "A valid Scimap Pro license is required to use this plugin."),
+                h("p.sm-lede", null, lic.tier === "expired" ? "Your SCIMAP Pro license has ended. A valid SCIMAP Pro license is required to use this plugin."
+                    : lic.tier === "invalid" ? "The SCIMAP Pro license on this computer could not be verified. A valid SCIMAP Pro license is required to use this plugin."
+                        : "A valid SCIMAP Pro license is required to use this plugin."),
                 h("div.sm-card-actions", null,
                     button("Add license", { kind: "primary", icon: "key", onclick: () => this.licenceDialog() }),
                     h("a.sm-btn", { href: lic.purchase_url, target: "_blank", rel: "noopener" }, icon("external"), h("span", null, "Purchase license"))),
-                h("p.sm-muted", { style: { fontSize: "12px" } }, "Already licensed in Scimap Pro on this computer? Plexora finds that license on its own."),
+                h("p.sm-muted", { style: { fontSize: "12px" } }, "Already licensed in SCIMAP Pro on this computer? Plexora finds that license on its own."),
                 h("div.sm-card-rule"),
                 h("div", { style: { display: "flex", alignItems: "center", gap: "12px" } },
                     h("div", { style: { flex: "1", display: "flex", flexDirection: "column", gap: "2px" } },
@@ -806,8 +804,37 @@ window.ScimapWorkspace = (function () {
             this.openInspector(section);
         }
 
+        // How to read this (C7): the step's first plot in the sidebar, on its
+        // reading help, beside the plot and never over it (PR-7).
+        readHelp(cellId) {
+            const views = window.ScimapViews;
+            const first = views.selected() && views.selected().cellId === cellId ? views.selected().panelId : views.firstPanel(cellId);
+            if (this.selectedId !== cellId) this.select(cellId);
+            // Under 1180 px the sidebar would open over the steps: the help
+            // folds open under the step's line instead (PR-7).
+            if (window.innerWidth < 1180 && first && window.ScimapReading) {
+                const s = views.step(cellId);
+                const panel = s && s.panels.find((p) => p.id === first);
+                const help = panel && views.viewOf(s, panel.view).how_to_read;
+                const node = this.cellNodes.get(cellId);
+                const line = node && node.querySelector(".sm-read-line");
+                if (help && line) {
+                    const open = line.nextElementSibling && line.nextElementSibling.classList.contains("sm-read-inline");
+                    if (open) line.nextElementSibling.remove();
+                    else line.after(h("div.sm-read-inline", null, window.ScimapReading.panel(help)));
+                    return;
+                }
+            }
+            if (first) {
+                views.select(cellId, first);
+                this.lastInspected = null;
+                this.openInspector("read");
+            } else {
+                this.openInspector();
+            }
+        }
+
         paintInspectorButton() {
-            if (!this.inspectorButton) return;
             if (!this.inspectorButton) return;
             this.inspectorButton.classList.toggle("is-on", Boolean(this.inspectorOpen));
             this.inspectorButton.setAttribute("aria-pressed", String(Boolean(this.inspectorOpen)));
@@ -890,35 +917,108 @@ window.ScimapWorkspace = (function () {
             this.paintToolList(list);
         }
 
+        // C2 (UX-10, UX-11, UX-19): a blocked row says why and names the step
+        // that unlocks it ("Add Normalize", not a bare link); a reason shared
+        // by three or more rows of a group is said once above them; tools
+        // this data is not for fold at the foot. A refusal stays on its row.
         paintToolList(list) {
             list.innerHTML = "";
             const q = this.search.trim().toLowerCase();
             const avail = this.view.availability;
+            const matches = (t) => !q || t.name.toLowerCase().includes(q) || (t.summary || "").toLowerCase().includes(q);
+            const folded = [];
+            const listed = new Set();
             this.catalog.forEach((cat) => {
                 // Regions and Subset are the top bar's data tools, not listed here too.
-                const tools = cat.tools.filter((t) => !HELPER_TOOLS.has(t.id))
-                    .filter((t) => !q || t.name.toLowerCase().includes(q) || (t.summary || "").toLowerCase().includes(q));
+                const all = cat.tools.filter((t) => !HELPER_TOOLS.has(t.id)).filter(matches);
+                all.forEach((t) => listed.add(t.id));
+                all.filter((t) => (avail[t.id] || {}).not_for).forEach((t) => folded.push(t));
+                const tools = all.filter((t) => !(avail[t.id] || {}).not_for);
                 if (!tools.length) return;
                 list.append(h("div.sm-tools-group", null, cat.title));
+                // One line for a reason most of the group shares.
+                const shared = {};
+                tools.forEach((t) => {
+                    const a = avail[t.id] || {};
+                    if (!a.enabled && a.reason) shared[a.reason] = (shared[a.reason] || 0) + 1;
+                });
+                const common = Object.keys(shared).find((r) => shared[r] >= 3);
+                if (common) {
+                    const first = tools.find((t) => (avail[t.id] || {}).reason === common);
+                    const fix = (avail[first.id] || {}).fix;
+                    list.append(h("div.sm-tools-need", { role: "note" }, h("span", null, common),
+                        fix && fix.action ? h("button.sm-tool-link", { type: "button", onclick: () => this.applyFix(fix) }, fix.label) : null));
+                }
                 tools.forEach((t) => {
                     const a = avail[t.id] || {};
                     const tail = [];
                     if (t.id === "prepare" && a.done) tail.push(h("span.sm-tool-tail.is-done", { title: "Done" }, icon("check", "sm")));
                     if (t.id === "prepare" && a.start) tail.push(h("span.sm-tag", null, "Start here"));
                     if (t.viewer) tail.push(h("span.sm-tool-tail", null, "Viewer", icon("external", "xs")));
-                    if (!a.enabled && a.link && this.tools[a.link] && avail[a.link] && avail[a.link].enabled) {
-                        tail.push(h("span.sm-tool-link", null, "Add it"));
-                    }
+                    const own = !a.enabled && a.reason !== common;
                     list.append(h("button.sm-tool" + (t.id === "prepare" && a.start ? ".is-start" : ""), {
                         type: "button", "aria-disabled": String(!a.enabled), title: t.summary, "data-guide": "tool:" + t.id,
-                        onclick: () => this.pickTool(t.id),
+                        "data-tool": t.id, onclick: () => this.pickTool(t.id),
                     }, icon(t.icon),
                     h("span.sm-tool-text", null, h("span.sm-tool-name", null, t.name),
-                        !a.enabled && a.reason ? h("span.sm-tool-reason", null, a.reason) : null),
+                        own && a.reason ? h("span.sm-tool-reason", null, a.reason) : null,
+                        own && a.fix && a.fix.action ? h("span.sm-tool-link", null, a.fix.label) : null),
                     tail));
+                    const notice = this.rowNotices && this.rowNotices[t.id];
+                    if (notice) list.append(this.noticeNode(notice, () => { delete this.rowNotices[t.id]; this.paintToolList(list); }));
                 });
             });
+            // Tools SCIMAP Pro left out for this data are not hidden: they fold here, with the reason.
+            Object.keys(avail).forEach((id) => {
+                const a = avail[id] || {};
+                const t = this.tools[id];
+                if (a.hidden && a.not_for && t && !listed.has(id) && !HELPER_TOOLS.has(id) && !t.viewer && matches(t)) folded.push(t);
+            });
+            if (folded.length) {
+                const open = Boolean(this.foldOpen);
+                const body = h("div.sm-tools-fold-body", { hidden: !open }, folded.map((t) => {
+                    const off = (avail[t.id] || {}).not_for || {};
+                    // Still usable when the server allows it (PCA on imaging); only the reason sits first.
+                    const usable = (avail[t.id] || {}).enabled;
+                    const instead = !usable && off.instead && this.tools[off.instead] && (avail[off.instead] || {}).enabled ? off.instead : null;
+                    return h((usable ? "button" : "div") + ".sm-tool.is-not-for", Object.assign({ "data-tool": t.id },
+                        usable ? { type: "button", onclick: () => this.pickTool(t.id) } : {}), icon(t.icon),
+                        h("span.sm-tool-text", null, h("span.sm-tool-name", null, t.name),
+                            h("span.sm-tool-reason", null, off.reason)),
+                        instead ? h("button.sm-tool-link", { type: "button", onclick: () => this.pickTool(instead) },
+                            "Use " + this.tools[instead].name) : null);
+                }));
+                const toggle = h("button.sm-tools-fold", { type: "button", "aria-expanded": String(open),
+                    onclick: () => {
+                        this.foldOpen = !this.foldOpen;
+                        body.hidden = !this.foldOpen;
+                        toggle.setAttribute("aria-expanded", String(this.foldOpen));
+                    } }, icon("chevR", "xs"), h("span", null, "Not for this data"), h("span.sm-more-count", null, String(folded.length)));
+                list.append(toggle, body);
+            }
             if (!list.children.length) list.append(h("div.sm-tools-group", null, "No tool matches “" + this.search + "”"));
+        }
+
+        /** A blocked row's way forward (server notebooks._offer_fixes). */
+        applyFix(fix) {
+            if (!fix || !fix.action) return;
+            if (fix.action === "samples") { this.openSetup("samples"); return; }
+            if (fix.action === "go" && fix.cell) {
+                this.select(fix.cell);
+                this.focusCell(fix.cell, true);
+                return;
+            }
+            if (fix.action === "add" && fix.tool) this.addTool(fix.tool, {});
+        }
+
+        /** C8: a refusal that stays where it happened until dismissed or fixed (role alert). */
+        noticeNode(err, dismiss, more) {
+            const E = window.ScimapError;
+            const node = E.node(err, { ws: this, where: "step", onAct: dismiss,
+                extra: (more || []).concat([button("Dismiss", { class: "sm-btn-sm", onclick: (e) => { e.stopPropagation(); dismiss(); } })]) });
+            node.setAttribute("role", "alert");
+            node.classList.add("sm-notice");
+            return node;
         }
 
         toggleSidebar() {
@@ -943,10 +1043,14 @@ window.ScimapWorkspace = (function () {
                 return;
             }
             if (!a.enabled) {
-                if (a.link && this.view.availability[a.link] && this.view.availability[a.link].enabled) {
-                    this.addTool(a.link, {});
-                } else if (a.reason) {
-                    this.toast(a.reason);
+                // The named way forward; never a second Prepare (UX-10). With
+                // none, the reason stays on the row (C8), not in a toast.
+                if (a.fix && a.fix.action) {
+                    this.applyFix(a.fix);
+                } else if (a.reason || (a.not_for && a.not_for.reason)) {
+                    this.rowNotices = Object.assign({}, this.rowNotices, { [toolId]: { code: "precondition_missing",
+                        title: this.tools[toolId] ? this.tools[toolId].name + " cannot run yet" : "", message: a.reason || a.not_for.reason } });
+                    this.paintSidebar();
                 }
                 return;
             }
@@ -990,6 +1094,9 @@ window.ScimapWorkspace = (function () {
                     onclick: () => this.op({ op: "set_collapsed", collapsed: !allCollapsed }) }));
             }
             if (!column.contains(this.titleRow)) column.prepend(this.titleRow);
+            // C8: a refusal with no step to sit on stays under the title until dismissed.
+            if (this.pageNoticeNode) this.pageNoticeNode.remove();
+            this.pageNoticeNode = this.pageNotice ? this.noticeNode(this.pageNotice, () => { this.pageNotice = null; this.paintColumn(); }) : null;
 
             // A note above a lone Prepare step, as the design draws it.
             const prepare = nb.cells.find((c) => c.tool === "prepare");
@@ -1006,6 +1113,10 @@ window.ScimapWorkspace = (function () {
                 }
             }
             let anchor = this.introNode && column.contains(this.introNode) ? this.introNode : this.titleRow;
+            if (this.pageNoticeNode) {
+                anchor.after(this.pageNoticeNode);
+                anchor = this.pageNoticeNode;
+            }
             nb.cells.forEach((cell) => {
                 const signature = this.signature(cell);
                 let node = this.cellNodes.get(cell.id);
@@ -1027,7 +1138,23 @@ window.ScimapWorkspace = (function () {
                 anchor = node;
             });
             this.paintEmpty(nb, anchor);
+            this.paintFinal(anchor);
             this.painted = true;
+        }
+
+        // BEGINNER-13: a finished guided analysis ends on its summary card.
+        paintFinal(anchor) {
+            const Flow = window.ScimapWorkflow;
+            const w = this.view.workflow || {};
+            const key = JSON.stringify(w.final || null);
+            if (this.finalNode && this.finalKey === key) {
+                if (anchor.nextSibling !== this.finalNode) anchor.after(this.finalNode);
+                return;
+            }
+            if (this.finalNode) this.finalNode.remove();
+            this.finalKey = key;
+            this.finalNode = Flow && Flow.finalCard ? Flow.finalCard(this) : null;
+            if (this.finalNode) anchor.after(this.finalNode);
         }
 
         paintIntro(show) {
@@ -1041,8 +1168,8 @@ window.ScimapWorkspace = (function () {
             if (!this.introNode) {
                 this.introNode = h("div.sm-note", null, icon("info"), h("p", null,
                     context.kind === "dataset"
-                        ? "Scimap Pro works on one AnnData file. The first step reads each project's table and joins them on their shared markers, once. The other tools unlock when it finishes."
-                        : "Scimap Pro works on an AnnData file. The first step makes one from this project's cell table, once. The other tools unlock when it finishes."));
+                        ? "SCIMAP Pro works on one AnnData file. The first step reads each project's table and joins them on their shared markers, once. The other tools unlock when it finishes."
+                        : "SCIMAP Pro works on an AnnData file. The first step makes one from this project's cell table, once. The other tools unlock when it finishes."));
                 this.afterNode = h("div.sm-after", null, icon("chevR", "sm"),
                     "After this step: Clustering, UMAP, the summaries and the spatial tools.");
             }
@@ -1052,7 +1179,9 @@ window.ScimapWorkspace = (function () {
         }
 
         paintEmpty(nb, anchor) {
-            const showEmpty = nb.cells.length === 0 || (nb.cells.length === 1 && nb.cells[0].tool === "prepare" && nb.cells[0].state === "done");
+            // In a guided analysis the Next block under Prepare leads; the start cards would compete with it.
+            const guided = window.ScimapWorkflow && window.ScimapWorkflow.active(this);
+            const showEmpty = !guided && (nb.cells.length === 0 || (nb.cells.length === 1 && nb.cells[0].tool === "prepare" && nb.cells[0].state === "done"));
             if (this.afterNode) {
                 const only = nb.cells.length === 1 && nb.cells[0].tool === "prepare" && nb.cells[0].state !== "done";
                 if (only) anchor.after(this.afterNode);
@@ -1099,7 +1228,9 @@ window.ScimapWorkspace = (function () {
         workflowKey() {
             const wf = this.view.workflow || {};
             if (wf.mode !== "guided") return wf.mode || "";
-            return wf.status + "|" + (wf.stages || []).map((s) => s.id + ":" + s.status).join(",");
+            return wf.status + "|" + (wf.images_missing || []).join("/") + "|" +
+                (wf.stages || []).map((s) => s.id + ":" + s.status + (s.check ? ":" + s.check.text : "") +
+                    (s.choose ? ":" + s.choose.chosen : "")).join(",");
         }
 
         renderCell(cell) {
@@ -1183,6 +1314,7 @@ window.ScimapWorkspace = (function () {
                 figureFile: (cell, entry, fmt) => this.figureFile(cell, entry, fmt),
                 drawView: (id, view, opts, compute) => API.drawView(this.notebookId, id, view, opts, compute).then((a) => a.figure),
                 inspect: (id, panelId, section) => this.inspect(id, panelId, section),
+                readHelp: (id) => this.readHelp(id),
                 closeInspector: () => this.closeInspector(),
                 reflow: () => this.reflow(),
                 selectedId: () => this.selectedId,
@@ -1200,6 +1332,7 @@ window.ScimapWorkspace = (function () {
                 viewColumn: (column, focus) => this.viewColumn(column, focus),
                 menu: (anchor, items) => this.menu(anchor, items),
                 toast: (text) => this.toast(text),
+                refusal: (err, where) => this.refusal(err, where),
                 colorOf: (column) => this.colorOf(column),
                 defaultLabel: (cell) => this.defaultLabel(cell),
                 chooseMarkers: (anchor, all, chosen, done, onClose) => this.chooseMarkers(anchor, all, chosen, done, onClose),
@@ -1251,7 +1384,7 @@ window.ScimapWorkspace = (function () {
                         this.apply(answer.view);
                         this.rerender(id);
                     } catch (err) {
-                        this.toast(err.message);
+                        this.refusal(err, { cell: id });
                     }
                 },
                 ticker: (id, fn) => {
@@ -1272,7 +1405,7 @@ window.ScimapWorkspace = (function () {
             this.tickers.delete(id);
         }
 
-        // A category's colour as Scimap Pro's figures draw it (server palette.py).
+        // A category's colour as SCIMAP Pro's figures draw it (server palette.py).
         colorOf(column) {
             const info = ((this.view.working || {}).columns || []).find((c) => c.name === column);
             const colors = (info && info.colors) || {};
@@ -1362,9 +1495,9 @@ window.ScimapWorkspace = (function () {
             this.rerender(cellId);
         }
 
-        // A figure for a paper: Scimap Pro draws it again through matplotlib.
+        // A figure for a paper: SCIMAP Pro draws it again through matplotlib.
         figureMenu(anchor, cell, entry) {
-            const items = [{ label: entry.title + ", drawn by Scimap Pro", heading: true },
+            const items = [{ label: entry.title + ", drawn by SCIMAP Pro", heading: true },
                 { label: "PNG, 300 dpi", icon: "download", onSelect: () => this.figureFile(cell, entry, "png") },
                 { label: "PDF", icon: "download", onSelect: () => this.figureFile(cell, entry, "pdf") },
                 { label: "SVG", icon: "download", onSelect: () => this.figureFile(cell, entry, "svg") },
@@ -1393,7 +1526,7 @@ window.ScimapWorkspace = (function () {
                 const { blob, name } = await this.figureBlob(cell, entry, fmt);
                 window.ScimapPlots.download(name, blob);
             } catch (err) {
-                this.toast(err.message);
+                this.refusal(err, { cell: cell.id });
             }
         }
 
@@ -1481,25 +1614,42 @@ window.ScimapWorkspace = (function () {
             } catch (err) {
                 // A refusal is not a failed save: the notebook is as it was.
                 this.setSaving(err && err.status && err.status < 500 ? "saved" : "failed");
-                this.refusal(err);
+                const cellId = op.id && this.view.notebook.cells.some((c) => c.id === op.id) ? op.id : null;
+                this.refusal(err, cellId ? { cell: cellId } : op.op === "add_cell" && op.tool ? { tool: op.tool } : null);
                 return null;
             }
         }
 
         /** A refusal, shown by what it is: a locked guided step, one with a
          *  way forward (a dialog with its button), or a plain sentence. */
-        refusal(err) {
+        //
+        // C8 (UX-R2-02, PRINCIPLES-21): a refusal stays where it happened,
+        // with role alert, until dismissed or fixed: on the step (`where.cell`),
+        // on the tool row that was clicked (`where.tool`), else under the
+        // notebook's title. Toasts only confirm; modals only ask before
+        // something destructive.
+        refusal(err, where) {
             if (err && err.code === "workflow_locked" && window.ScimapWorkflow) {
                 window.ScimapWorkflow.refused(this, err);
                 // A tab that drew an older state: draw the server's.
                 this.loadView().then(() => this.apply(this.view)).catch(() => null);
                 return;
             }
-            if (err && window.ScimapError && window.ScimapError.known(err.action)) {
-                window.ScimapError.dialog(this, err);
+            const shown = err instanceof Error || (err && (err.message || err.code)) ? err : { message: String(err) };
+            const w = where || {};
+            if (w.cell && this.view.notebook.cells.some((c) => c.id === w.cell)) {
+                this.local(w.cell).notice = shown;
+                this.signatures.delete(w.cell);
+                this.paintColumn();
                 return;
             }
-            this.toast((err && err.message) || String(err));
+            if (w.tool && !this.collapsed && !(window.ScimapWorkflow && window.ScimapWorkflow.active(this))) {
+                this.rowNotices = Object.assign({}, this.rowNotices, { [w.tool]: shown });
+                this.paintSidebar();
+                return;
+            }
+            this.pageNotice = shown;
+            this.paintColumn();
         }
 
         // Fold or unfold at once, before the server answers, keeping the step's
@@ -1552,7 +1702,7 @@ window.ScimapWorkspace = (function () {
                     sent.forEach((params, id) => this.pending.set(id, Object.assign({}, params, this.pending.get(id) || {})));
                 }
                 this.setSaving(refused ? "saved" : "failed");
-                this.toast(err.message);
+                this.refusal(err);
             }
         }
 
@@ -1616,6 +1766,7 @@ window.ScimapWorkspace = (function () {
             }
             const local = this.local(cellId);
             local.editing = false;
+            local.notice = null;
             try {
                 const answer = await API.run(this.notebookId, cellId, Object.assign({ revision: this.revision() }, body || {}));
                 this.apply(answer.view);
@@ -1641,7 +1792,7 @@ window.ScimapWorkspace = (function () {
                         return;
                     }
                 }
-                this.refusal(err);
+                this.refusal(err, { cell: cellId });
             }
         }
 
@@ -1649,11 +1800,26 @@ window.ScimapWorkspace = (function () {
             await this.flush();
             try {
                 const answer = await API.runAll(this.notebookId);
+                // C8 (PRINCIPLES-21): every refused step says so on itself,
+                // and the list of them stays under the title.
+                const refused = (answer.queued || []).filter((q) => q.error && q.cell_id);
+                refused.forEach((q) => {
+                    this.local(q.cell_id).notice = q.error;
+                    this.signatures.delete(q.cell_id);
+                });
+                if (refused.length) {
+                    const names = refused.map((q) => {
+                        const c = answer.view.notebook.cells.find((x) => x.id === q.cell_id);
+                        return c ? "step " + (answer.view.notebook.cells.indexOf(c) + 1) + " (" + this.tools[c.tool].name + ")" : "a step";
+                    });
+                    this.pageNotice = { code: "precondition_missing", title: "Run all stopped",
+                        message: (refused.length === 1 ? "Needs attention: " : refused.length + " steps need attention: ") + names.join(", ") + "." };
+                } else {
+                    this.pageNotice = null;
+                }
                 this.apply(answer.view);
-                const refused = (answer.queued || []).find((q) => q.error);
-                if (refused) this.toast(refused.error.message);
             } catch (err) {
-                this.toast(err.message);
+                this.refusal(err);
             }
         }
 
@@ -1662,7 +1828,7 @@ window.ScimapWorkspace = (function () {
                 const answer = await API.cancel(this.notebookId, cellId);
                 this.apply(answer.view);
             } catch (err) {
-                this.toast(err.message);
+                this.refusal(err, { cell: cellId });
             }
         }
 
@@ -1794,6 +1960,11 @@ window.ScimapWorkspace = (function () {
             await this.flush();
             try {
                 const answer = await API.show(this.notebookId, cellId, body || {});
+                // D6: a table-only project asks for its image first.
+                if ((this.view.images_missing || []).includes(answer.project) && window.ScimapWorkflow) {
+                    window.ScimapWorkflow.linkImage(this, answer.project);
+                    return;
+                }
                 this.leaveReturn();
                 // Gate cells opens the viewer's gating panel, its quadrant
                 // shown as the selection over it.
@@ -1801,7 +1972,7 @@ window.ScimapWorkspace = (function () {
                     : answer.annotation ? "tool=cell_explorer" : "";
                 this.go(this.viewerHref(answer.project, query));
             } catch (err) {
-                this.toast(err.message);
+                this.refusal(err);
             }
         }
 
@@ -1829,20 +2000,38 @@ window.ScimapWorkspace = (function () {
         openViewer(options) {
             const context = this.view.notebook.context;
             const project = context.kind === "dataset" ? (this.lastProject || context.projects[0]) : context.projects[0];
+            if ((this.view.images_missing || []).includes(project) && window.ScimapWorkflow) {
+                window.ScimapWorkflow.linkImage(this, project);
+                return;
+            }
             this.leaveReturn();
             this.go(this.viewerHref(project, options && options.tool ? "tool=" + options.tool : ""));
         }
 
+        // C10 (BEGINNER-05): the project chip is a switcher. A dataset lists its
+        // projects; every notebook can open another project or dataset, or
+        // make a dataset, as the landing card does.
         async projectPicker(anchor) {
             const context = this.view.notebook.context;
-            const items = [{ label: "Open a project in the viewer", heading: true }];
-            context.projects.forEach((p) => items.push({ label: p, icon: "image", onSelect: () => {
-                this.lastProject = p;
-                this.leaveReturn();
-                this.go(this.viewerHref(p, ""));
-            } }));
-            items.push({ sep: true });
-            items.push({ label: "Manage dataset", icon: "layers", onSelect: () => this.manageDataset() });
+            const w = this.view.working || {};
+            const items = [];
+            if (!w.exists && !this.setupOpen && context.kind !== "dataset") {
+                items.push({ label: "Set up the data", icon: "sliders", onSelect: () => this.openSetup() });
+                items.push({ sep: true });
+            }
+            if (context.kind === "dataset") {
+                items.push({ label: "Open a project in the viewer", heading: true });
+                context.projects.forEach((p) => items.push({ label: p, icon: "image", onSelect: () => {
+                    this.lastProject = p;
+                    this.leaveReturn();
+                    this.go(this.viewerHref(p, ""));
+                } }));
+                items.push({ label: "Manage dataset", icon: "layers", onSelect: () => this.manageDataset() });
+                items.push({ sep: true });
+            }
+            items.push({ label: "Switch to", heading: true });
+            items.push({ label: "Open project…", icon: "image", onSelect: () => this.pickPlace(anchor, "project") });
+            items.push({ label: "Open dataset…", icon: "layers", onSelect: () => this.pickPlace(anchor, "dataset") });
             items.push({ label: "Create dataset", icon: "plus", onSelect: () => this.createDataset() });
             this.menu(anchor, items);
         }
@@ -1982,6 +2171,9 @@ window.ScimapWorkspace = (function () {
             const scrim = h("div.sm-scrim" + (dismissable ? "" : ".is-firm"));
             const box = h("div.sm-dialog", { role: o.alert ? "alertdialog" : "dialog", "aria-modal": "true",
                 style: o.width ? { width: o.width + "px" } : null });
+            // C8 (UX-R2-01): focus goes back to what opened the dialog, Tab
+            // stays inside it, and its heading names it.
+            const opener = document.activeElement;
             let closed = false;
             const close = () => {
                 if (closed) return;
@@ -1989,18 +2181,38 @@ window.ScimapWorkspace = (function () {
                 scrim.remove();
                 document.removeEventListener("keydown", onKey, true);
                 if (o.onClose) o.onClose();
+                if (opener && opener.isConnected && typeof opener.focus === "function") opener.focus();
             };
+            const focusable = () => Array.from(box.querySelectorAll(
+                'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+                .filter((n) => !n.closest("[hidden]"));
             const onKey = (e) => {
-                if (e.key !== "Escape" || !box.isConnected) return;
-                // Only the topmost dialog answers Escape.
+                if (!box.isConnected) return;
+                // Only the topmost dialog answers.
                 const all = this.root.querySelectorAll(".sm-dialog");
                 if (all[all.length - 1] !== box) return;
+                if (e.key === "Tab") {
+                    const items = focusable();
+                    if (!items.length) { e.preventDefault(); return; }
+                    const first = items[0];
+                    const last = items[items.length - 1];
+                    const inside = box.contains(document.activeElement);
+                    if (e.shiftKey && (document.activeElement === first || !inside)) { e.preventDefault(); last.focus(); }
+                    else if (!e.shiftKey && (document.activeElement === last || !inside)) { e.preventDefault(); first.focus(); }
+                    return;
+                }
+                if (e.key !== "Escape") return;
                 e.stopPropagation();
                 if (dismissable) close();
             };
             document.addEventListener("keydown", onKey, true);
             scrim.addEventListener("pointerdown", (e) => { if (e.target === scrim && dismissable) close(); });
             box.append(...content(close));
+            const heading = box.querySelector("h1, h2, .sm-err-title");
+            if (heading) {
+                heading.id = heading.id || "sm-dialog-" + Math.random().toString(36).slice(2, 9);
+                box.setAttribute("aria-labelledby", heading.id);
+            }
             scrim.append(box);
             this.root.append(scrim);
             const focus = box.querySelector("[data-autofocus]") || box.querySelector("button, input");
@@ -2008,32 +2220,33 @@ window.ScimapWorkspace = (function () {
             return close;
         }
 
-        // Notebook-style delete: at once, no question, and undoable (Z, or the
-        // toast's Undo) for as long as the page is open. The result stays in
-        // the working file, so an undone step comes back with its result.
+        // Notebook-style delete: at once, no question, and undoable. C8: the
+        // server keeps the deleted step with the notebook, so Undo (Z, the
+        // toast, or the notebook menu's "Restore a deleted step") lasts past
+        // a reload. The result stays in the working file, so an undone step
+        // comes back with its result.
         async deleteStep(cellId) {
             const cells = this.view.notebook.cells;
             const index = cells.findIndex((c) => c.id === cellId);
             const cell = cells[index];
             if (!cell || !Cells().canDelete(cell, this.ctx())) return;
-            const kept = JSON.parse(JSON.stringify(cell));
             const answer = await this.op({ op: "remove_cell", id: cellId });
             if (!answer) return;
-            this.undoStack = (this.undoStack || []).concat([{ cell: kept, index }]).slice(-20);
             if (this.selectedId === cellId) {
                 const next = this.view.notebook.cells[Math.min(index, this.view.notebook.cells.length - 1)];
                 this.select(next ? next.id : null);
             }
-            this.toast(this.tools[cell.tool].name + " deleted.", { label: "Undo", run: () => this.undoDelete() });
+            this.toast(this.tools[cell.tool].name + " deleted.", { label: "Undo", run: () => this.undoDelete(cellId) });
         }
 
-        async undoDelete() {
-            const last = (this.undoStack || []).pop();
+        async undoDelete(cellId) {
+            const kept = this.view.notebook.deleted || [];
+            const last = cellId ? kept.find((d) => d.id === cellId) : kept[kept.length - 1];
             if (!last) return;
-            const answer = await this.op({ op: "restore_cell", cell: last.cell, index: last.index });
+            const answer = await this.op({ op: "restore_deleted", id: last.id });
             if (answer) {
-                this.select(last.cell.id);
-                this.toast(this.tools[last.cell.tool].name + " restored.");
+                this.select(last.id);
+                this.toast(last.name + " restored.");
             }
         }
 
@@ -2093,10 +2306,14 @@ window.ScimapWorkspace = (function () {
                     { label: "Import a .scimap file…", icon: "upload", onSelect: () => this.importFile() },
                     { label: "Export…", icon: "download", onSelect: () => this.exportDialog() },
                     { label: "Change results folder…", icon: "folder", onSelect: () => this.browseFolder(null, nb.results_dir) },
+                    // C8: the lasting Undo of a delete.
+                    ...((nb.deleted || []).length ? [{ sep: true }, { label: "Restore a deleted step", heading: true }]
+                        .concat((nb.deleted || []).slice(-5).reverse().map((d) => ({ label: d.name, icon: "undo",
+                            onSelect: () => this.undoDelete(d.id) }))) : []),
                     { sep: true },
                     { label: "Delete notebook", icon: "trash", danger: true, onSelect: () => this.confirmDeleteNotebook() });
                 this.menu(anchor, items, { scroll: true });
-            }).catch((err) => this.toast(err.message));
+            }).catch((err) => this.refusal(err));
         }
 
         /** Owner D1 (mock-up M7): a new notebook on data another notebook
@@ -2148,7 +2365,7 @@ window.ScimapWorkspace = (function () {
                 this.apply(answer.view);
                 this.toast("This notebook now works on its own copy of the data.");
             } catch (err) {
-                this.toast(err.message);
+                this.refusal(err);
             }
         }
 
@@ -2175,7 +2392,7 @@ window.ScimapWorkspace = (function () {
                     const made = await API.importFile(input.files[0], ctx.kind, ctx.id);
                     this.goNotebook(made.notebook_id);
                 } catch (err) {
-                    this.toast(err.message);
+                    this.refusal(err);
                 }
             });
             input.click();
@@ -2212,7 +2429,7 @@ window.ScimapWorkspace = (function () {
                     where);
             });
             const formats = [[null, "Not now", "", "Only the data."],
-                ["ipynb", "Jupyter notebook", ".ipynb", "Rerun it in Jupyter with Scimap Pro."],
+                ["ipynb", "Jupyter notebook", ".ipynb", "Rerun it in Jupyter with SCIMAP Pro."],
                 ["py", "Python script", ".py", "Run it anywhere, a cluster included."],
                 ["html", "Report", ".html", "Plots' numbers, tables and settings to read."],
                 ["scimap", "Plexora notebook", ".scimap", "Reopen it in Plexora, here or elsewhere."]];
@@ -2320,7 +2537,7 @@ window.ScimapWorkspace = (function () {
             let include = "workflow";
             let sizes = null;
             API.estimate(nb.id).then((a) => { sizes = a.sizes; paintChoices(); }).catch(() => null);
-            const formats = [["ipynb", "Jupyter notebook", ".ipynb", "Rerun it in Jupyter with Scimap Pro."],
+            const formats = [["ipynb", "Jupyter notebook", ".ipynb", "Rerun it in Jupyter with SCIMAP Pro."],
                 ["py", "Python script", ".py", "Run it anywhere, a cluster included."],
                 ["html", "Report", ".html", "Plots' numbers, tables and settings to read. Not a workflow."],
                 ["scimap", "Plexora notebook", ".scimap", "Reopen it in Plexora, here or on another computer."]];
@@ -2358,7 +2575,7 @@ window.ScimapWorkspace = (function () {
                 h("div.sm-dialog-body", null, grid, choices,
                     h("div.sm-two", null,
                         h("div", null, h("strong", null, "Always included"),
-                            h("span", null, "Settings and seeds, annotation mappings, and the Scimap Pro version each step ran with.")),
+                            h("span", null, "Settings and seeds, annotation mappings, and the SCIMAP Pro version each step ran with.")),
                         h("div", null, h("strong", null, "Never included"),
                             h("span", null, "Images and masks, license keys, server addresses and passwords, paths on this computer.")))),
                 h("div.sm-dialog-foot", null,
@@ -2385,7 +2602,7 @@ window.ScimapWorkspace = (function () {
                 close();
                 this.status.licence = state;
                 store(STARTER_KEY, null);
-                this.toast(state.licensed ? "Scimap Pro is licensed on this computer." : "License added.");
+                this.toast(state.licensed ? "SCIMAP Pro is licensed on this computer." : "License added.");
                 this.openNotebook();
             };
             const file = h("input", { type: "file", accept: ".bioc,.txt", hidden: true });
@@ -2415,7 +2632,7 @@ window.ScimapWorkspace = (function () {
                     } }));
                 return [
                     h("div.sm-dialog-head", null,
-                        h("div", null, h("h1", null, "Add a Scimap Pro license"),
+                        h("div", null, h("h1", null, "Add a SCIMAP Pro license"),
                             h("p", null, "Any one of these works. SCIMAP unlocks as soon as the license checks out; no restart.")),
                         iconButton("x", "Close", close)),
                     h("div.sm-dialog-body", null, connectBox,
@@ -2432,7 +2649,7 @@ window.ScimapWorkspace = (function () {
                             button("Choose file…", { onclick: () => file.click() }), file),
                         message),
                     h("div.sm-dialog-foot", null, icon("lock", "sm"),
-                        h("span.sm-foot-note", null, "Scimap Pro keeps the license on this computer. It never goes into notebooks, exports or logs."),
+                        h("span.sm-foot-note", null, "SCIMAP Pro keeps the license on this computer. It never goes into notebooks, exports or logs."),
                         h("a.sm-btn-link", { href: lic.purchase_url, target: "_blank", rel: "noopener" }, "Purchase license ↗")),
                 ];
             }, { width: 520 });
@@ -2486,7 +2703,7 @@ window.ScimapWorkspace = (function () {
                 try {
                     ({ blob, name } = await this.figureBlob(cell, picked, "png"));
                 } catch (err) {
-                    this.toast(err.message);
+                    this.refusal(err, { cell: cell.id });
                     return;
                 }
                 const response = await fetch(root + "/api/figures/" + encodeURIComponent(figureId) + "/assets?filename=" + encodeURIComponent(name),
@@ -2566,7 +2783,7 @@ window.ScimapWorkspace = (function () {
                 }
                 return;
             }
-            if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "z" || e.key === "Z") && (this.undoStack || []).length) {
+            if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "z" || e.key === "Z") && (this.view.notebook.deleted || []).length) {
                 e.preventDefault();
                 this.undoDelete();
                 return;

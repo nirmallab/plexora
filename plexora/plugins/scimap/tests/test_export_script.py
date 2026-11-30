@@ -1,5 +1,5 @@
 """The exported script and the History call, from stored runs alone (A9a). No
-Scimap Pro run here; `test_export_roundtrip` runs the script for real."""
+SCIMAP Pro run here; `test_export_roundtrip` runs the script for real."""
 
 from __future__ import annotations
 

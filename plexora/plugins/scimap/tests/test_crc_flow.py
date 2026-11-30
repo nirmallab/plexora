@@ -1,5 +1,5 @@
 """The case the notebook foundations were written for, end to end, with the
-real Scimap Pro, over the routes the page uses.
+real SCIMAP Pro, over the routes the page uses.
 
 An imaging AnnData used in place: its image column is `section_id`, whose
 one value (`s04_cycif_LSP35766A`) is not the project's name
@@ -24,7 +24,7 @@ from tests.helpers import ALL_CONFIRMED, anndata_spec, image_spec, project, use_
 
 sm = pytest.importorskip("scimappro")
 if not (hasattr(sm.pp, "flagInvalid") and hasattr(sm.io, "checkData")):  # pragma: no cover
-    pytest.skip("needs Scimap Pro 0.1.31 (pp.flagInvalid, io.checkData)", allow_module_level=True)
+    pytest.skip("needs SCIMAP Pro 0.1.31 (pp.flagInvalid, io.checkData)", allow_module_level=True)
 
 ad = pytest.importorskip("anndata")
 
@@ -126,7 +126,7 @@ def test_the_crc_file_prepares_with_one_image_and_its_unmeasured_cells_left_out(
     assert float(back.X[UNMEASURED[0], 1]) == -1.0
     assert set(back.obs["prepare_check"].astype(str)) == {"keep", "unmeasured"}
 
-    # PCA & neighbours, then clustering, on the measured cells: no infinity.
+    # PCA & neighbors, then clustering, on the measured cells: no infinity.
     pca = _add(client, nb, "pca")
     _, step = _run(client, nb, pca)
     assert step["data_id"] == "d_valid"

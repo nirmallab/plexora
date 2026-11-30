@@ -1,6 +1,6 @@
 """The Subset step: the cells that meet a set of conditions, as data of their own.
 
-The run is Scimap Pro's `tl.subset`, which reads the step's data (all cells, or
+The run is SCIMAP Pro's `tl.subset`, which reads the step's data (all cells, or
 another subset) and writes the kept cells to a file of their own in the
 notebook's folder. That file is one of the notebook's data objects
 (`notebooks.data_list`): steps can be switched onto it, and Save data asks
@@ -126,6 +126,19 @@ def with_leave_out(document, work, where) -> dict:
     return {**where, column: ["keep"]}
 
 
+def carried_layers(work):
+    """What `tl.subset` carries besides X: every layer of the data and `.raw`
+    (BEGINNER-R4-10). `layers=True` alone carries the named layers but not
+    `.raw`, and Cell types from gates, the gated rescale and the log-layer
+    steps read `.raw`, so on quality-filtered cells they would refuse. `True`
+    when the data's matrices are not known."""
+    listed = (work or {}).get("layers")
+    if not isinstance(listed, list) or not listed:
+        return True
+    named = [str(name) for name in listed if name not in (None, "X")]
+    return named or None
+
+
 def plan(document, work, p, cell_id) -> dict:
     from plexora.plugins.scimap.server import install
 
@@ -140,7 +153,8 @@ def plan(document, work, p, cell_id) -> dict:
     where = with_leave_out(document, work, where)
     name = str(p.get("name") or "").strip()[:60] or "Subset"
     path = target(document, cell_id, name)
-    kwargs = {"where": where, "label": _slug(name), "outputDir": path, "layers": True}
+    kwargs = {"where": where, "label": _slug(name), "outputDir": path,
+              "layers": carried_layers(work)}
     return {"key": "tl.subset", "kwargs": kwargs, "label": None, "before": [],
             # The columns it reads: a rewrite of any of them (regions updated,
             # cell types rerun) marks it outdated by the usual rule.
@@ -166,7 +180,7 @@ def count(document, work, where) -> int:
 
 def preview(document, work, where, *, image=None, by=None, sample=20000) -> dict:
     """What the conditions keep, without making anything: `{kept, total,
-    share, steps, per_image, by, histograms, sample}`, from Scimap Pro's
+    share, steps, per_image, by, histograms, sample}`, from SCIMAP Pro's
     preview of `tl.subset` (it reads obs only). With no condition yet,
     everything is kept."""
     from plexora.plugins.scimap.server.adapter import scimappro

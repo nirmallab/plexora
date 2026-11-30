@@ -132,7 +132,7 @@ def test_principles_11_named_groups_keep_the_colours_of_the_groups_they_came_fro
 
     source = {"0": "#0072B2", "1": "#E69F00", "2": "#009E73", "3": "#CC79A7"}
     named = {"name": "kmeans_named", "kind": "category", "n": 3, "categories": ["2", "B cells", "CD4 T cells"],
-             # Scimap Pro's rule by sorted name: a reshuffle.
+             # SCIMAP Pro's rule by sorted name: a reshuffle.
              "colors": {"2": "#0072B2", "B cells": "#E69F00", "CD4 T cells": "#009E73"}}
     work = {"path": str(tmp_path / "w.h5ad"), "columns": [
         {"name": "kmeans", "kind": "category", "n": 4, "categories": ["0", "1", "2", "3"], "colors": source},
@@ -147,12 +147,12 @@ def test_principles_11_named_groups_keep_the_colours_of_the_groups_they_came_fro
     assert named["colors"]["2"] == "#0072B2"  # the record passed in is not changed
     # The overlay and the embedding (palette.colors) agree with the page.
     assert palette.colors(work["path"], "kmeans_named") == got["colors"]
-    # And the views pass them to Scimap Pro's plots.
+    # And the views pass them to SCIMAP Pro's plots.
     full = dict(_work(["CD3"]), columns=out["columns"], images=["a"])
     c = views.context("name_groups", {"label": "kmeans_named", "inputs": {"source": "kmeans"}}, full)
     assert _spec("name_groups", "violin", c)["kwargs"]["customColors"] == got["colors"]
     assert _spec("name_groups", "tissue", c)["kwargs"]["customColors"] == got["colors"]
-    # A column nobody named keeps Scimap Pro's own rule.
+    # A column nobody named keeps SCIMAP Pro's own rule.
     k = views.context("cluster", {"label": "kmeans"}, full)
     assert _spec("cluster", "violin", k)["kwargs"]["customColors"] is None
 
@@ -206,7 +206,7 @@ def test_principles_12_interpretation_06_categories_and_legends_in_natural_order
     assert fig["layout"]["xaxis"]["categoryarray"] == ["0", "1", "2", "3", "10", "11", "Alpha"]
     # A category axis, so a named group is not dropped among numeric-looking ones.
     assert fig["layout"]["xaxis"]["type"] == "category"
-    # Scimap Pro's violins stand at their names (no x of their own): the same rule.
+    # SCIMAP Pro's violins stand at their names (no x of their own): the same rule.
     named = [{"type": "violin", "x": None, "y": [1.0, 2.0], "name": n} for n in ("10", "2", "Beta")]
     fig, _ = figures.restyle({"data": named, "layout": {"xaxis": {}}}, {"fn": "violin", "kwargs": {}})
     assert fig["layout"]["xaxis"]["categoryarray"] == ["2", "10", "Beta"]

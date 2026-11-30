@@ -2,7 +2,7 @@
 // and what happens where two overlap.
 //
 // The regions are the viewer's (one record, the ROI store); this step only
-// chooses. Its run is Scimap Pro's hl.syncFromViewer, one call per project.
+// chooses. Its run is SCIMAP Pro's hl.syncFromViewer, one call per project.
 // When the regions change in the viewer, the server notes it at once and the
 // step follows when the notebook is idle (notebooks.sync_regions): the
 // pending banner says what changed until it has.

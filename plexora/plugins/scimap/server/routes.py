@@ -4,13 +4,13 @@ Thin on purpose: parse, call `notebooks` (or `licence`, `export`), translate
 the outcome. Status codes mean what they mean in Figure Builder:
 
     400  the request is wrong; retrying it unchanged fails the same way
-    402  Scimap Pro's licence refuses the run (Starter's cell cap, a Pro feature)
+    402  SCIMAP Pro's licence refuses the run (Starter's cell cap, a Pro feature)
     404  no such notebook or step
     409  someone else wrote first (stale revision), or the step is busy
-    503  Scimap Pro is not installed here
+    503  SCIMAP Pro is not installed here
 
 On the website (`PLEXORA_BACKEND=browser`) the page renders the desktop-app
-notice and every API route answers 409 with it: nothing imports Scimap Pro or
+notice and every API route answers 409 with it: nothing imports SCIMAP Pro or
 starts a worker in a browser tab.
 """
 
@@ -111,7 +111,7 @@ def status_payload() -> dict:
             "desktop": install.desktop(), "website": _on_the_website(),
             "palette": list(palette.OKABE_ITO), "warmed": runner.warmed(),
             "version": VERSION,
-            # What a feature waits for from Scimap Pro: "" when it can run.
+            # What a feature waits for from SCIMAP Pro: "" when it can run.
             "needs": {feature: install.why_not(feature) for feature in install.NEEDS}}
 
 
@@ -365,6 +365,18 @@ def notebook_add_table(notebook_id):
     body = _body()
     out = data.add_table(notebook_id, body.get("path"), body.get("split_by"))
     return _ok(data=out, added=out.get("added"), view=notebooks.view(notebook_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/data/image", methods=["POST"])
+@_guarded
+def notebook_link_image(notebook_id):
+    """`{project, image, mask?}`: link a tissue image (and a mask) to a
+    table-only project of the notebook (D6), through the core's sample re-import."""
+    from plexora.plugins.scimap.server import data
+
+    body = _body()
+    data.link_image(notebook_id, body.get("project"), body.get("image"), body.get("mask"))
+    return _ok(linked=body.get("project"), view=notebooks.view(notebook_id))
 
 
 @scimap_bp.route("/api/tables", methods=["POST"])
@@ -622,7 +634,7 @@ def cell_figure_file(notebook_id, cell_id, name, fmt):
 
 @scimap_bp.route("/vendor/plotly.min.js", methods=["GET"])
 def plotly_js():
-    """plotly.js from the installed plotly package, the same build Scimap Pro's
+    """plotly.js from the installed plotly package, the same build SCIMAP Pro's
     figures were made for, so nothing is fetched from a CDN."""
     import importlib.util
     from pathlib import Path
@@ -886,7 +898,7 @@ def gate_draw(notebook_id):
 @scimap_bp.route("/api/notebooks/<notebook_id>/gate/gmm", methods=["GET"])
 @_guarded
 def gate_gmm(notebook_id):
-    """Gates Scimap Pro's mixture proposes for `markers` (comma separated), on
+    """Gates SCIMAP Pro's mixture proposes for `markers` (comma separated), on
     the step's values; shown to accept, never saved here."""
     from plexora.plugins.scimap.server import gatestep
 
@@ -1058,7 +1070,7 @@ def clear_overlay():
     return _ok()
 
 
-# -- Scimap Pro's licence -------------------------------------------------
+# -- SCIMAP Pro's licence -------------------------------------------------
 
 
 def _local_or_token():

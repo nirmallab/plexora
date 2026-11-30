@@ -21,8 +21,8 @@ import threading
 import time
 
 from plexora.plugins.scimap.server import (
-    commit, context as ctx, figures, install, licence, lineage, modes, overlay, pseudo, results, runner, store, tools,
-    versions, working)
+    commit, context as ctx, figures, install, lexicon, licence, lineage, modes, overlay, pseudo, results, runner, store,
+    tools, versions, working)
 from plexora.plugins.scimap.server.adapter import RunError
 
 
@@ -286,6 +286,69 @@ def work_for(document, cell_or_id) -> dict:
     return work_of(document, data_id_of(document, cell_or_id))
 
 
+def _offer_fixes(document, work, status, availability, said=None) -> None:
+    """C2 (UX-10, UX-11): each blocked row's way forward, named, and the rows
+    this data is not for. Adds to `availability` in place:
+
+    - `fix`: `{label, action, tool?, cell?}`. `action` is `add` (a step that
+      unlocks it, the first in the chain that can be added now), `go` (that
+      step is already in the notebook: go to it, never add a second Prepare)
+      or `samples` (Prepare's sample details). Only a step to add or go to is
+      offered; something outside the notebook is said as `text`.
+    - `not_for`: `{reason, instead}`: the tool does not fit this data (the
+      graph's rule, or SCIMAP Pro's roadmap for a hidden tool)."""
+    from plexora.plugins.scimap.server import graph
+
+    if not status.get("installed") or not status.get("compatible"):
+        return
+    gctx = graph.Context(document, work, status)
+    cells = document.get("cells") or []
+
+    def name(tool_id):
+        worded = (modes.TEXT.get(tool_id) or {}).get("name") or tools.TOOLS[tool_id]["name"]
+        return lexicon.fill(worded, ((said or {}).get("facts") or {}).get("mode"))
+
+    for tool_id, said_row in availability.items():
+        if tool_id in ("prepare", "gating"):
+            continue
+        try:
+            offered = graph.offer(tool_id, gctx)
+        except KeyError:
+            continue
+        if said_row.get("hidden") or offered.get("not_for"):
+            off = offered.get("not_for") or {}
+            said_row["not_for"] = {"reason": off.get("reason") or "Does not fit this data",
+                                   "instead": off.get("instead")}
+        if said_row.get("enabled") or said_row.get("hidden"):
+            continue
+        fix = offered.get("fix") or {}
+        target, need = fix.get("tool"), fix.get("need")
+        # Follow the chain to the first step that can be added now
+        # (Clustering -> PCA -> Normalize on counts).
+        seen = set()
+        while target and target not in seen and target != "prepare" \
+                and not any(c.get("tool") == target for c in cells) \
+                and not (availability.get(target) or {}).get("enabled"):
+            seen.add(target)
+            target = ((graph.offer(target, gctx).get("fix") or {}).get("tool")) if target in graph.load()["tools"] else None
+        if target == "prepare":
+            prepare = next((c for c in cells if c.get("tool") == "prepare"), None)
+            if prepare is None:
+                said_row["fix"] = {"label": "Add Prepare data", "action": "add", "tool": "prepare"}
+            elif need == "samples":
+                said_row["fix"] = {"label": "Add sample details", "action": "samples", "cell": prepare["id"]}
+            else:
+                said_row["fix"] = {"label": "Go to Prepare data", "action": "go", "cell": prepare["id"]}
+        elif target and target in tools.TOOLS:
+            have = next((c for c in cells if c.get("tool") == target), None)
+            if have is not None:
+                said_row["fix"] = {"label": "Go to " + name(target), "action": "go", "tool": target, "cell": have["id"]}
+            elif (availability.get(target) or {}).get("enabled"):
+                said_row["fix"] = {"label": "Add " + name(target), "action": "add", "tool": target}
+        elif fix.get("text"):
+            said_row["fix"] = {"label": fix["text"], "action": None}
+
+
 def view(notebook_id, guide=True) -> dict:
     """Everything the page draws: the document with each step's derived state,
     the working file, the tools' availability and the licence.
@@ -317,6 +380,7 @@ def view(notebook_id, guide=True) -> dict:
     leave_out = modes.hidden(said)
     availability = {tid: ({"enabled": False, "reason": "", "link": None, "hidden": True} if tid in leave_out
                           else tools.availability(tid, document, start, status)) for tid in tools.TOOLS}
+    _offer_fixes(document, start, status, availability, said)
     counts = {}
     for run in store.runs(notebook_id):
         counts[run["cell_id"]] = counts.get(run["cell_id"], 0) + 1
@@ -341,7 +405,11 @@ def view(notebook_id, guide=True) -> dict:
         cell["version"] = current
         cell["versions"] = n
         cell["next_version"] = max(n, current or 0) + 1
-    out = {"notebook": {**document, "cells": cells}, "working": _public_work(work),
+    # C8: the deleted steps Undo can bring back, newest last (their records stay in the document).
+    deleted = [{"id": d["cell"]["id"], "tool": d["cell"]["tool"], "name": tools.TOOLS[d["cell"]["tool"]]["name"],
+                "at": d.get("at"), "dropped": d.get("dropped", False)}
+               for d in document.get("deleted") or [] if d.get("cell", {}).get("tool") in tools.TOOLS]
+    out = {"notebook": {**document, "cells": cells, "deleted": deleted}, "working": _public_work(work),
            "data": _data_view(document),
            "availability": availability, "roles": roles,
            # Every data object's roles: a guided stage is done when its result
@@ -418,7 +486,14 @@ def _workflow_into(out, notebook_id, document, work):
     from plexora.plugins.scimap.server import workflow
 
     try:
+        # D6: the projects with no tissue image (table-only), for the route
+        # cards, View in tissue and the "link an image" prompt.
+        out["images_missing"] = ctx.images_missing((document.get("context") or {}).get("projects") or [])
+    except Exception:  # noqa: BLE001 -- never stops the notebook from opening
+        out["images_missing"] = []
+    try:
         bits = guide_bits(out)
+        bits["images_missing"] = out["images_missing"]
         change = workflow.sync(document, work, bits)
         if change:
             def keep(doc):
@@ -641,7 +716,71 @@ def _cell_view(cell, document, work, roles):
     followups = _followups(cell, document)
     if followups:
         out["followups"] = followups
+    if work.get("exists") and out.get("state") in ("idle", "outdated", "failed", "cancelled"):
+        auto = auto_values(cell["tool"], cell.get("params") or {}, work)
+        if auto:
+            out["auto"] = auto
+        cost = run_cost(cell["tool"], cell.get("params") or {}, work)
+        if cost:
+            out["cost"] = cost
     return out
+
+
+def auto_values(tool_id, params, work) -> dict:
+    """C9: what each field left automatic resolves to on this data, and where
+    that comes from, said beside the field (`Automatic: log, from Prepare`)."""
+    out = {}
+    for f in tools.TOOLS[tool_id].get("fields") or ():
+        if f["kind"] != "layer" or params.get(f["name"]):
+            continue
+        layers = work.get("layers") or []
+        if f["name"] == "counts":
+            out[f["name"]] = "Automatic: raw, the counts the reader kept" if "raw" in layers else "Automatic: X"
+            continue
+        try:
+            chosen = tools.expression_layer(work)
+        except ValueError as exc:
+            out[f["name"]] = str(exc)
+            continue
+        layer = chosen.get("layer")
+        if layer == tools.LOG_LAYER:
+            out[f["name"]] = "Automatic: log, written by " + ("Normalize" if tools._rna(work) else "Prepare")
+        elif layer == "raw":
+            out[f["name"]] = "Automatic: raw, logged for this step (no log layer)"
+        else:
+            out[f["name"]] = "Automatic: X" + (", logged for this step" if chosen.get("log") else "")
+    return out
+
+
+#: The calls whose run time grows with a repeat count, and the field that sets it.
+_REPEATS = {"distance": ("sp.spatialDistance", "shuffles", 0),
+            "interaction": ("sp.spatialCooccurrence", "permutations", 1000)}
+#: Below this many seconds a run is not announced.
+COST_NOTICE_S = 20
+
+
+def run_cost(tool_id, params, work) -> dict | None:
+    """WP10 left: SCIMAP Pro's rough estimate of a run that repeats its work
+    (label shuffles, permutations), said before the run when it is long:
+    `{seconds, basis, text}`. None when short, or when SCIMAP Pro cannot say."""
+    if tool_id not in _REPEATS:
+        return None
+    key, field, default = _REPEATS[tool_id]
+    count = params.get(field, default)
+    try:
+        count = int(count or 0)
+        from scimappro.ai import _registry
+        from scimappro.ai._mcp import _costs
+
+        seconds, basis, _ = _costs.estimate(_registry.get(key), int(work.get("n_cells") or 0),
+                                            len(work.get("markers") or ()) or 1,
+                                            {"nPerms": count, "permutation": count}, 1)
+    except Exception:  # noqa: BLE001 -- no estimate is said rather than a wrong one
+        return None
+    if seconds < COST_NOTICE_S:
+        return None
+    took = f"About {round(seconds)} s" if seconds < 90 else f"About {round(seconds / 60)} min"
+    return {"seconds": round(float(seconds), 1), "basis": basis, "text": took + " (rough estimate)"}
 
 
 def _derived_view(derived, cell, why) -> dict:
@@ -777,6 +916,9 @@ def reconcile_all() -> int:
 # -- edits ----------------------------------------------------------------
 
 
+#: Deleted steps kept with the notebook for Undo (C8).
+DELETED_KEPT = 20
+
 #: Ops that change only how the page shows a step: never refused as stale.
 _LAYOUT_OPS = frozenset({"set_collapsed", "dismiss_interrupted"})
 #: Ops that change what a step's next run does: they move its `edited_rev`.
@@ -856,11 +998,27 @@ def _apply(document, op):
         if runner.find(document["id"], cell["id"]):
             raise RunError("invalid_input", "Stop the step before deleting it.")
         label = ((cell.get("run") or {}).get("effective") or {}).get("label")
+        index = next(i for i, c in enumerate(document["cells"]) if c["id"] == cell["id"])
         document["cells"] = [c for c in document["cells"] if c["id"] != cell["id"]]
+        # C8: a deleted step is kept with the notebook, so its Undo lasts
+        # past a reload (the last DELETED_KEPT of them).
+        kept = {k: v for k, v in cell.items() if k not in ("state", "job", "chips", "choices", "stale_view")}
+        document["deleted"] = ([d for d in document.get("deleted") or [] if d["cell"]["id"] != cell["id"]]
+                               + [{"cell": kept, "index": index, "at": time.time(),
+                                   "dropped": bool(label and op.get("drop_column"))}])[-DELETED_KEPT:]
         if label:
             _mark_dependents(document, label, f"{tools.TOOLS[cell['tool']]['name']} was deleted.")
             if op.get("drop_column"):
                 _drop_column(document, cell, label)
+    elif kind == "restore_deleted":
+        # C8: the lasting Undo -- the step kept at its delete (the latest, or
+        # `id`) comes back where it was.
+        kept = document.get("deleted") or []
+        found = next((d for d in reversed(kept) if not op.get("id") or d["cell"]["id"] == op["id"]), None)
+        if found is None:
+            raise RunError("invalid_input", "There is no deleted step to restore.")
+        _apply(document, {"op": "restore_cell", "cell": found["cell"], "index": found["index"]})
+        op["_restored"] = found["cell"]["id"]
     elif kind == "restore_cell":
         # Undo of a delete: the step comes back as it was, run and all. Its
         # result is still in the working file (a quick delete never drops it).
@@ -873,6 +1031,7 @@ def _apply(document, op):
         cell["job_id"] = None
         at = max(0, min(int(op.get("index", len(document["cells"]))), len(document["cells"])))
         document["cells"].insert(at, cell)
+        document["deleted"] = [d for d in document.get("deleted") or [] if d["cell"]["id"] != cell["id"]]
         name = tools.TOOLS[cell["tool"]]["name"]
         lineage.unmark(document["cells"], f"{name} was deleted.")
     elif kind == "move_cell":
@@ -1310,8 +1469,8 @@ def _run_cell(notebook_id, cell_id, *, sample, initiated_by, auto, on_clash, con
     _check_revision(document, cell, revision)
     status = install.probe()
     if not status["compatible"]:
-        raise RunError("not_installed", "Scimap Pro is not installed here." if not status["installed"]
-                       else f"Scimap Pro {status['version']} is older than this notebook needs.")
+        raise RunError("not_installed", "SCIMAP Pro is not installed here." if not status["installed"]
+                       else f"SCIMAP Pro {status['version']} is older than this notebook needs.")
     tool_id = cell["tool"]
     if on_clash == "keep_both":
         return _keep_both(notebook_id, cell, sample=sample, keep_as=keep_as)
@@ -1521,7 +1680,7 @@ def _effective_now(document, cell_id, tool_id, sample=None, *, confirm=False, on
     cap = licence.max_cells()
     if cap and work.get("n_cells", 0) > cap and effective.get("key"):
         raise RunError("license_required",
-                       f"Scimap Pro Starter analyzes up to {cap:,} cells; this table has "
+                       f"SCIMAP Pro Starter analyzes up to {cap:,} cells; this table has "
                        f"{work['n_cells']:,}. Add a license, or prepare a sample of the cells.",
                        {"reason": "limit_exceeded", "max_cells": cap, "n_cells": work["n_cells"]})
     return effective
@@ -1623,6 +1782,24 @@ def run_all(notebook_id) -> list:
     from plexora.plugins.scimap.server import sharing
 
     document = store.load(notebook_id)
+    # C8 (WP06 left): what is refused whatever runs before it is refused now,
+    # every one of them, and nothing is queued: a Compare groups never
+    # confirmed would otherwise fail only when its turn came.
+    refused = []
+    for cell in document["cells"]:
+        if _cell_view(cell, document, {}, {})["state"] not in ("idle", "failed", "outdated", "cancelled"):
+            continue
+        if cell["tool"] == "compare" and not tools.ran_on(cell) \
+                and not {**(cell.get("params") or {})}.get("confirmed"):
+            try:
+                prefill = compare_confirm(document, cell, work_for(document, cell))
+            except Exception:  # noqa: BLE001 -- the refusal stands without a pre-fill
+                prefill = None
+            refused.append({"cell_id": cell["id"], "error": RunError(
+                "invalid_input", prefill["text"] if prefill else "Confirm what to compare first.",
+                {"reason": "confirm", "confirm": prefill}, title="Confirm the comparison first").to_dict()})
+    if refused:
+        return refused
     queued = []
     path = (document.get("working") or {}).get("path") or ""
     with sharing.chain(path, notebook_id, document.get("title") or "another notebook") as jobs:
@@ -1700,16 +1877,16 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                     # A notebook's own copy stays its own when prepared again.
                     if (document.get("working") or {}).get(key):
                         made[key] = document["working"][key]
-                # Prepare always ends by asking Scimap Pro how it will read the
+                # Prepare always ends by asking SCIMAP Pro how it will read the
                 # file; every later step opens it with the same setting.
-                job.say("Asking Scimap Pro how to read it")
+                job.say("Asking SCIMAP Pro how to read it")
                 from plexora.plugins.scimap.server import memory as _memory
 
                 try:
                     made["reading"] = _memory.report(made["path"], document.get("memory") or "auto")
                 except Exception as exc:  # noqa: BLE001 -- the card says it could not ask
                     made["reading"] = {"error": str(exc).splitlines()[0][:300] if str(exc) else type(exc).__name__}
-                # Prepare's deep checks, one pass through Scimap Pro.
+                # Prepare's deep checks, one pass through SCIMAP Pro.
                 from plexora.plugins.scimap.server import validate
 
                 try:
@@ -1885,7 +2062,7 @@ def _declared(cell, effective) -> list:
 
 
 def _progress_step(key, index, total):
-    """Scimap Pro's step label for its progress (`settings.progressStep`):
+    """SCIMAP Pro's step label for its progress (`settings.progressStep`):
     "step 2 of 3" while a run makes several calls. Nothing on a release
     without it."""
     import contextlib
@@ -2239,6 +2416,29 @@ def hand_drawn(document) -> set:
 
 
 def summary(notebook_id, cell_id, refresh=False) -> dict:
+    """A step's result summary, with the guided post-run check line
+    (`check`, BEGINNER-R2-05) worked out from it, and its one
+    interpretation line (`interpretation`, C7), always a hypothesis."""
+    from plexora.plugins.scimap.server import reading, workflow
+
+    body = _summary(notebook_id, cell_id, refresh)
+    document = tool = None
+    try:
+        document = store.load(notebook_id)
+        tool = (_find(document, cell_id) or {}).get("tool")
+        found = workflow.check_line(tool, body)
+    except Exception:  # noqa: BLE001 -- a result never fails for want of its check line
+        found = None
+    if found:
+        body = {**body, "check": found}
+    try:
+        said = reading.line(tool, body, work_for(document, cell_id).get("data_mode")) if document else None
+    except Exception:  # noqa: BLE001 -- nor for want of its reading line
+        said = None
+    return {**body, "interpretation": said} if said else body
+
+
+def _summary(notebook_id, cell_id, refresh=False) -> dict:
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
     run = _shown_run(cell)
@@ -2281,7 +2481,7 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
     return body
 
 
-# -- figures (Scimap Pro's own plots) ----------------------------------------
+# -- figures (SCIMAP Pro's own plots) ----------------------------------------
 
 
 #: An imported step whose result the .scimap file did not carry.
@@ -2383,7 +2583,7 @@ def figures_for(notebook_id, cell_id, timeout=180) -> dict:
     key = _set_key(run, cell, display)
     cached = store.get_result(notebook_id, key)
     if cached is not None:
-        return cached
+        return _with_reading(cached, cell, work)
     # A new set of panels whose views were each drawn before (a panel taken
     # out, the order changed, a view switched back) is put together from the
     # run's stored figures, with no file read and never behind a running
@@ -2399,9 +2599,22 @@ def figures_for(notebook_id, cell_id, timeout=180) -> dict:
     if out is not None:
         body = {"run_id": run["run_id"], "display": display, "catalogue": catalogue, "figures": out}
         store.put_result(notebook_id, key, body)
+        return _with_reading(body, cell, work)
+    return _with_reading(_on_runner("figures", lambda job: _build_figures(notebook_id, cell_id),
+                                    notebook_id, cell_id, timeout), cell, work)
+
+
+def _with_reading(body, cell, work) -> dict:
+    """The figures body with each view's How to read this (C7). Added on the
+    way out, so the cached body and its key are unchanged."""
+    from plexora.plugins.scimap.server import reading
+
+    if not isinstance(body, dict):
         return body
-    return _on_runner("figures", lambda job: _build_figures(notebook_id, cell_id),
-                      notebook_id, cell_id, timeout)
+    try:
+        return {**body, "catalogue": reading.decorate(body.get("catalogue"), cell["tool"], work.get("data_mode"))}
+    except Exception:  # noqa: BLE001 -- the plots never fail for want of their reading help
+        return body
 
 
 def view_for(notebook_id, cell_id, view, opts=None, compute=False, timeout=180) -> dict:
@@ -2423,7 +2636,7 @@ def view_for(notebook_id, cell_id, view, opts=None, compute=False, timeout=180) 
 
 
 def figure_file(notebook_id, cell_id, name, fmt, view=None, opts=None, timeout=180) -> tuple[bytes, str]:
-    """One figure for a paper: matplotlib through Scimap Pro, as PNG/PDF/SVG.
+    """One figure for a paper: matplotlib through SCIMAP Pro, as PNG/PDF/SVG.
     `view` and `opts` draw the view as the page shows it now."""
     from plexora.plugins.scimap.server import views as _views
 
@@ -3166,7 +3379,7 @@ def _sample_metadata(document) -> dict | None:
 
 
 def reading(notebook_id, memory_choice=None) -> dict:
-    """Ask Scimap Pro again how it reads the working file (after the Memory
+    """Ask SCIMAP Pro again how it reads the working file (after the Memory
     setting changed). Nothing reruns."""
     from plexora.plugins.scimap.server import memory as _memory
 
@@ -3455,7 +3668,7 @@ LABEL_WAIT = 300.0
 
 def _label_job(notebook_id, work, write, title):
     """A label write runs on the one runner, like every other write (WP09
-    left): Scimap Pro is called on the runner thread, never beside a step.
+    left): SCIMAP Pro is called on the runner thread, never beside a step.
     While a step writes the working file the label is refused at once, as
     before; otherwise it goes next in line and the request waits for it."""
     if working.being_written(work["path"]):

@@ -1,8 +1,8 @@
-"""A notebook from start to finish with the real Scimap Pro: a CSV project is
+"""A notebook from start to finish with the real SCIMAP Pro: a CSV project is
 prepared, clustered, annotated, mapped, measured in space and exported -- over
 the HTTP routes the page uses, so the page's contract is what is tested.
 
-Skipped where Scimap Pro is not installed (the repo's .venv); the conda env
+Skipped where SCIMAP Pro is not installed (the repo's .venv); the conda env
 the server runs in has it. Synthetic data with planted structure: four kinds
 of cell, each bright in its own markers, so a k-means with k=4 must recover
 them and the numbers each step reports can be checked, not just their shape.
@@ -151,9 +151,9 @@ def test_a_csv_project_from_prepare_to_export(client, tmp_path):
     view, prepare = _run(client, nb, cells[0]["id"])
     work = view["working"]
     assert work["exists"] and work["n_cells"] == 3000 and work["markers"] == MARKERS
-    # Prepare ends with Scimap Pro's own answer to how it reads the file.
+    # Prepare ends with SCIMAP Pro's own answer to how it reads the file.
     assert work["reading"]["mode"] in ("memory", "stream") and work["reading"]["dataset"].startswith("3,000 cells")
-    # Sample metadata is written by Scimap Pro's tl.addMetadata; a release
+    # Sample metadata is written by SCIMAP Pro's tl.addMetadata; a release
     # without it prepares the data anyway and says why the column is missing.
     from plexora.plugins.scimap.server import install
 
@@ -180,7 +180,7 @@ def test_a_csv_project_from_prepare_to_export(client, tmp_path):
     tops = {tuple(sorted(t[:2])) for t in body["top_markers"]}
     assert ("CD20",) in {tuple(t[:1]) for t in body["top_markers"]} or any("CD20" in t for t in tops)
 
-    # The figures are Scimap Pro's own: plotly for the page, matplotlib for a paper.
+    # The figures are SCIMAP Pro's own: plotly for the page, matplotlib for a paper.
     figs = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/figures"))["figures"]
     names = [f["name"] for f in figs["figures"]]
     # One primary view per step (OWNER-04/05); Sizes is a sidebar card away.

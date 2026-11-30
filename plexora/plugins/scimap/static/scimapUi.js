@@ -597,7 +597,7 @@ window.ScimapUi = (function () {
      * A combobox: type anything, or pick one of `suggest()`'s values. The list
      * opens as one types (or on the chevron, or Alt+Down) and filters as one
      * types; Down/Up move in it, Enter takes the highlighted value. With the
-     * list closed, Down/Up and Enter hand over to the neighbouring field
+     * list closed, Down/Up and Enter hand over to the neighboring field
      * (`onNav(+1 | -1)`), so a column of these is filled from the keyboard.
      */
     function combo(options) {

@@ -713,6 +713,11 @@ input[type="checkbox"].sm-check {
     padding: 2px 8px 12px;
 }
 
+/* A row with a reason and its link is taller than one line: rows never shrink. */
+.sm-tools > * {
+    flex-shrink: 0;
+}
+
 .sm-tools-group {
     color: var(--text-muted);
     font-size: 11px;
@@ -809,11 +814,103 @@ input[type="checkbox"].sm-check {
     width: 14px;
 }
 
+/* UX-19: ink, underlined on hover; never a blue link. */
 .sm-tool-link {
-    color: var(--accent-channel-strong);
+    background: none;
+    border: 0;
+    color: var(--sm-primary);
+    cursor: pointer;
+    font: inherit;
     font-size: 11px;
     font-weight: 600;
+    padding: 0;
     white-space: nowrap;
+}
+
+.sm-tool:hover .sm-tool-link,
+button.sm-tool-link:hover {
+    text-decoration: underline;
+}
+
+/* C2: one line for a reason most of a group shares (UX-11). */
+.sm-tools-need {
+    align-items: baseline;
+    color: var(--text-secondary);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 11px;
+    gap: 4px 8px;
+    padding: 0 8px 6px;
+}
+
+/* C2: the tools this data is not for, folded at the foot. */
+.sm-tools-fold {
+    align-items: center;
+    background: none;
+    border: 0;
+    border-top: 1px solid var(--border-subtle);
+    color: var(--text-muted);
+    cursor: pointer;
+    display: flex;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    gap: 6px;
+    margin-top: 10px;
+    padding: 10px 8px 4px;
+    width: 100%;
+}
+
+.sm-tools-fold:hover {
+    color: var(--sm-ink);
+}
+
+.sm-tools-fold .sm-ic {
+    transition: transform var(--sm-fast) var(--sm-ease);
+}
+
+.sm-tools-fold[aria-expanded="true"] .sm-ic {
+    transform: rotate(90deg);
+}
+
+.sm-tools-fold-body[hidden] {
+    display: none;
+}
+
+.sm-tool.is-not-for {
+    cursor: default;
+    opacity: 0.75;
+}
+
+/* C8: a refusal that stays where it happened. */
+.sm-err.sm-notice {
+    margin: 4px 4px 8px;
+}
+
+.sm-tools .sm-err.sm-notice {
+    font-size: 12px;
+    gap: 8px;
+    grid-template-columns: 20px minmax(0, 1fr);
+    padding: 8px 10px;
+}
+
+.sm-cell > .sm-err.sm-notice {
+    margin: 0 16px 12px;
+}
+
+/* C9: folded settings that differ from their default, on the card face. */
+.sm-face-set {
+    align-items: baseline;
+    color: var(--text-secondary);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 12px;
+    gap: 4px 10px;
+    margin: 0 0 4px;
+}
+
+.sm-auto-note {
+    color: var(--text-muted);
 }
 
 .sm-tag {
@@ -2678,7 +2775,7 @@ input[type="checkbox"].sm-check {
     }
 }
 
-/* -- Scimap Pro's figures ---------------------------------------------------- */
+/* -- SCIMAP Pro's figures ---------------------------------------------------- */
 
 .sm-result-body {
     display: flex;
@@ -2871,7 +2968,7 @@ input[type="checkbox"].sm-check {
 .sm-meta-match.is-warn { color: var(--sm-warn-ink); }
 .sm-meta-empty { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #6b7689; padding-top: 6px; }
 
-/* Prepare: done, and how Scimap Pro reads the data */
+/* Prepare: done, and how SCIMAP Pro reads the data */
 .sm-prep-done { padding: 14px 16px 16px 44px; display: flex; flex-direction: column; gap: 14px; }
 .sm-kv { display: grid; grid-template-columns: 120px minmax(0, 1fr); row-gap: 6px; column-gap: 16px; font-size: 12px; color: #344054; }
 .sm-kv.is-wide { grid-template-columns: 150px minmax(0, 1fr); row-gap: 8px; column-gap: 20px; font-size: 13px; color: var(--sm-ink); }
@@ -9543,4 +9640,395 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 
 .sm-scope-note .sm-banner-text {
     flex: 1;
+}
+
+/* -- C3 guided: the Next block (M3), route cards (M4, D6), the last card (BEGINNER-13) -- */
+.sm-wf-stepfoot.is-next {
+    display: block;
+    padding: 12px 16px 14px;
+}
+
+.sm-wf-later {
+    color: var(--text-muted);
+    font-size: 11px;
+}
+
+.sm-wf-nextblock {
+    align-items: center;
+    background: var(--surface-1);
+    border: 1px solid var(--sm-ui-edge-strong);
+    border-radius: var(--sm-ui-radius);
+    display: grid;
+    gap: 6px 12px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 12px;
+}
+
+.sm-wf-nextblock-lab {
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    grid-column: 1 / -1;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.sm-wf-nextblock-ttl {
+    color: var(--sm-ink);
+    font-size: 14px;
+    font-weight: 600;
+    min-width: 0;
+}
+
+.sm-wf-nextblock-why {
+    color: var(--text-secondary, #475467);
+    font-size: 12px;
+    grid-column: 1;
+}
+
+.sm-wf-check {
+    align-items: flex-start;
+    border-radius: 6px;
+    display: flex;
+    font-size: 12px;
+    gap: 6px;
+    grid-column: 1 / -1;
+    line-height: 1.4;
+    padding: 6px 8px;
+}
+
+.sm-wf-check[hidden] { display: none; }
+.sm-wf-check .sm-ic { flex: none; margin-top: 2px; }
+.sm-wf-check.is-ok { background: var(--sm-ok-fill); color: var(--sm-ok-ink); }
+.sm-wf-check.is-warn { background: var(--sm-warn-fill); border: 1px solid var(--sm-warn-edge); color: var(--sm-warn-ink); }
+
+.sm-wf-about {
+    font-size: 12px;
+    grid-column: 1 / -1;
+}
+
+.sm-wf-about > summary {
+    color: var(--sm-ink);
+    cursor: pointer;
+    font-weight: 500;
+    width: max-content;
+}
+
+.sm-wf-about dl {
+    display: grid;
+    gap: 4px 12px;
+    grid-template-columns: max-content minmax(0, 1fr);
+    margin: 8px 0 0;
+}
+
+.sm-wf-about dt { color: var(--text-muted); }
+.sm-wf-about dd { color: var(--text-secondary, #475467); margin: 0; }
+
+.sm-wf-routebox {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    grid-column: 1 / -1;
+}
+
+.sm-wf-routes {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 760px) {
+    .sm-wf-routes { grid-template-columns: minmax(0, 1fr); }
+}
+
+.sm-wf-route {
+    background: var(--surface-1);
+    border: 1px solid var(--sm-ui-edge);
+    border-radius: var(--sm-ui-radius);
+    color: inherit;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    font: inherit;
+    gap: 6px;
+    min-width: 0;
+    padding: 12px;
+    text-align: left;
+    transition: border-color var(--sm-fast) var(--sm-ease), box-shadow var(--sm-fast) var(--sm-ease);
+}
+
+.sm-wf-route:hover:not(.is-locked) { border-color: var(--sm-ui-edge-strong); }
+.sm-wf-route:focus-visible { box-shadow: var(--sm-ui-ring); outline: none; }
+.sm-wf-route.is-suggested { border-color: var(--sm-ink); box-shadow: 0 0 0 1px var(--sm-ink); }
+.sm-wf-route.is-locked { cursor: not-allowed; opacity: 0.65; }
+
+.sm-wf-route-tag {
+    align-items: center;
+    align-self: flex-start;
+    border-radius: 999px;
+    display: inline-flex;
+    font-size: 10px;
+    font-weight: 700;
+    gap: 4px;
+    padding: 1px 7px;
+}
+
+.sm-wf-route-tag.is-ok { background: var(--sm-ok-fill); color: var(--sm-ok-ink); }
+.sm-wf-route-tag.is-slow { background: var(--sm-warn-fill); color: var(--sm-warn-ink); }
+.sm-wf-route-tag.is-plain,
+.sm-wf-route-tag.is-lock { background: var(--sm-ui-fill); color: var(--text-secondary, #475467); }
+
+.sm-wf-route-title { color: var(--sm-ink); font-size: 13px; font-weight: 600; }
+.sm-wf-route-what { color: var(--text-secondary, #475467); font-size: 12px; line-height: 1.4; }
+
+.sm-wf-route-next {
+    border-top: 1px solid var(--sm-rule);
+    color: var(--text-muted);
+    font-size: 11px;
+    margin-top: auto;
+    padding-top: 6px;
+}
+
+.sm-wf-route-note,
+.sm-wf-route-hint {
+    align-items: center;
+    color: var(--text-muted);
+    display: flex;
+    font-size: 11px;
+    gap: 4px;
+}
+
+.sm-wf-final {
+    background: var(--surface-1);
+    border: 1px solid var(--sm-ui-edge-strong);
+    border-radius: var(--sm-ui-radius);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 16px 0 24px;
+    padding: 16px 18px;
+}
+
+.sm-wf-final-head { align-items: center; display: flex; gap: 8px; }
+.sm-wf-final-head h2 { color: var(--sm-ink); font-size: 15px; margin: 0; }
+
+.sm-wf-final-mark {
+    align-items: center;
+    background: var(--sm-ok-fill);
+    border-radius: 999px;
+    color: var(--sm-ok-ink);
+    display: inline-flex;
+    height: 22px;
+    justify-content: center;
+    width: 22px;
+}
+
+.sm-wf-final-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.sm-wf-final-list li {
+    align-items: baseline;
+    color: var(--sm-ink);
+    display: flex;
+    font-size: 13px;
+    gap: 8px;
+    line-height: 1.45;
+}
+
+.sm-wf-final-pill {
+    border-radius: 999px;
+    flex: none;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 7px;
+}
+
+.sm-wf-final-pill.is-computed { background: var(--sm-ui-fill); color: var(--text-secondary, #475467); }
+.sm-wf-final-pill.is-check { background: var(--sm-warn-fill); color: var(--sm-warn-ink); }
+.sm-wf-final-empty { color: var(--text-muted); font-size: 12px; margin: 0; }
+
+.sm-wf-final-caveat {
+    align-items: flex-start;
+    color: var(--text-secondary, #475467);
+    display: flex;
+    font-size: 12px;
+    gap: 6px;
+    margin: 0;
+}
+
+.sm-wf-final-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.sm-wf-link { display: flex; flex-direction: column; gap: 12px; }
+.sm-wf-link-field { display: flex; flex-direction: column; gap: 4px; }
+.sm-wf-link-label { color: var(--sm-ink); font-size: 12px; font-weight: 500; }
+.sm-wf-link-row { display: flex; gap: 8px; }
+.sm-wf-link-row .sm-input { flex: 1; min-width: 0; }
+.sm-wf-link-said { color: var(--sm-fail-ink); font-size: 12px; }
+.sm-wf-link-said[hidden] { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+    .sm-wf-route { transition: none; }
+}
+
+/* -- WP16: How to read this (C7), the chosen step in the sidebar (C6) ------- */
+
+/* Observed = what the plot shows; Hypothesis = a reading of it. */
+.sm-read-pill {
+    border-radius: 999px;
+    flex: none;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 16px;
+    padding: 0 7px;
+}
+
+.sm-read-pill.is-observed { background: var(--sm-ui-fill); color: var(--text-secondary, #475467); }
+.sm-read-pill.is-hypothesis { background: var(--sm-run-fill); color: var(--sm-run-ink); }
+
+.sm-read {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 2px 0 6px;
+}
+
+.sm-read-q {
+    color: var(--sm-ink);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
+    margin: 0;
+}
+
+.sm-read-label {
+    color: var(--text-muted);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.sm-read-said {
+    align-items: flex-start;
+    color: var(--sm-ink);
+    display: flex;
+    font-size: 12px;
+    gap: 6px;
+    line-height: 1.45;
+}
+
+.sm-read-said .sm-read-pill { margin-top: 1px; }
+
+.sm-read-note,
+.sm-read-pattern {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.sm-read-patterns {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    list-style: none;
+    margin: -4px 0 0;
+    padding: 0;
+}
+
+.sm-read-pattern {
+    border-left: 2px solid var(--sm-ui-edge);
+    padding: 2px 0 2px 9px;
+}
+
+.sm-read-or {
+    color: var(--text-secondary, #475467);
+    display: flex;
+    font-size: 12px;
+    gap: 6px;
+    line-height: 1.45;
+}
+
+.sm-read-or .sm-read-label { flex: none; line-height: 18px; }
+
+.sm-read-fact { display: flex; flex-direction: column; gap: 2px; }
+
+.sm-read-fact p {
+    color: var(--text-secondary, #475467);
+    font-size: 12px;
+    line-height: 1.45;
+    margin: 0;
+}
+
+/* The step's one interpretation line, under its headline. */
+.sm-headline p.sm-read-line {
+    color: var(--text-secondary, #475467);
+    font-size: 12px;
+    line-height: 1.55;
+    margin-top: 2px;
+}
+
+.sm-read-line .sm-read-pill {
+    display: inline-block;
+    margin-right: 6px;
+    vertical-align: 1px;
+}
+
+.sm-read-open {
+    align-items: center;
+    display: inline-flex;
+    font-size: 12px;
+    gap: 4px;
+    margin-left: 8px;
+    vertical-align: bottom;
+    white-space: nowrap;
+}
+
+/* A chosen step with no plot yet: it is still named, and says what it does. */
+.sm-insp-stepcard {
+    border-bottom: 1px solid var(--sm-ui-edge);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 0 6px;
+    padding: 14px var(--sm-ui-gutter) 14px;
+}
+
+.sm-insp-stepcard p {
+    color: var(--text-secondary, #475467);
+    font-size: 12px;
+    line-height: 1.45;
+    margin: 0;
+}
+
+.sm-insp-stepcard p.sm-insp-stepcard-note { color: var(--text-muted); }
+
+.sm-insp-stepcard-state {
+    align-items: center;
+    color: var(--sm-ink);
+    display: flex;
+    font-size: 12px;
+    font-weight: 600;
+    gap: 7px;
+}
+
+.sm-insp-back {
+    align-items: center;
+    align-self: flex-start;
+    display: inline-flex;
+    font-size: 12px;
+    gap: 4px;
+}
+
+/* Under 1180 px: the reading help folds open under the step's line (PR-7). */
+.sm-read-inline {
+    border: 1px solid var(--sm-ui-edge);
+    border-radius: var(--sm-ui-radius);
+    margin: 6px 0 2px;
+    padding: 10px 12px;
 }

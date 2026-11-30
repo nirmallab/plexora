@@ -27,7 +27,7 @@ def test_biologist_05_interpretation_13_beginner_20_cells_are_never_called_repli
     assert line["text"] == "1 sample, 247,636 cells, each counted separately – describes this sample."
     assert "replicate" not in line["text"] and line["describes"]
     pairs = headlines.unit_line({"unit": "edge", "nReplicates": 448_686}, {**WORK, "data_mode": "imaging"})
-    assert pairs["text"].startswith("1 image, 448,686 neighbour pairs – describes this image")
+    assert pairs["text"].startswith("1 image, 448,686 neighbor pairs – describes this image")
     assert "replicate" not in pairs["text"]
     # A step that is not a test describes the images it read.
     many = headlines.unit_line(None, {"images": ["a", "b", "c"], "n_cells": 9000, "data_mode": "imaging"})
@@ -110,7 +110,7 @@ def test_computational_02_r4_05_interaction_leads_by_ratio_reads_no_p_and_skips_
     said = headlines.text(made["headline"])
     # C-D is the largest ratio but rests on 2 contacts: never the lead.
     assert said.startswith("A next to B: 2.5x chance; least: A next to C, 0.5x.")
-    assert "1 of 3 pairs rest on fewer than 3 expected or observed neighbours and are not read." in said
+    assert "1 of 3 pairs rest on fewer than 3 expected or observed neighbors and are not read." in said
     assert " p " not in said and "significan" not in said
     assert made["contract"]["p_read"] is False and made["contract"]["count_floor"] == 3.0
 
@@ -315,7 +315,7 @@ def test_computational_01_r4_04_interaction_draws_the_median_stored_log_ratio(co
     pair = next(p for p in body["pairs"] if {p["from"], p["to"]} == {"B", "T"})
     assert pair["log_ratio"] == pytest.approx(float(np.median(tb)))
     assert "observed" in body["matrices"][work["images"][0]]
-    assert "neighbour pairs – describes these images" in body["unit"]["text"]
+    assert "neighbor pairs – describes these images" in body["unit"]["text"]
 
 
 def test_beginner_09_computational_14_distance_headline_reads_scimappros_shuffle(cohort):

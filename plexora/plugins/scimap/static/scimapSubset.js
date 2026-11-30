@@ -7,7 +7,7 @@
 // what they keep, live: the count and share, how many each condition took
 // away, the cells kept per image and per group of a "By" column, and where
 // the kept cells are on one image (kept in ink, left out in red). All of it
-// is Scimap Pro's own preview of the run (`tl.subset(preview=...)`, which
+// is SCIMAP Pro's own preview of the run (`tl.subset(preview=...)`, which
 // reads obs only), asked again a moment after the conditions change.
 //
 // The run makes a data object the notebook's steps can be switched onto (the
@@ -253,7 +253,7 @@ window.ScimapSubset = (function () {
             const slot = h("div.sm-sub-hist", { "data-hist": row.column });
             if (!hist || !hist.edges || !hist.total) {
                 slot.classList.add("is-empty");
-                slot.append(h("span", null, waiting ? "The distribution shows once Scimap Pro can preview." : "The distribution appears with the preview."));
+                slot.append(h("span", null, waiting ? "The distribution shows once SCIMAP Pro can preview." : "The distribution appears with the preview."));
                 return slot;
             }
             const total = hist.total;
@@ -290,8 +290,8 @@ window.ScimapSubset = (function () {
             if (waiting) {
                 right.append(h("div.sm-sub-card.is-waiting", null,
                     h("div.sm-sub-wait-art", { "aria-hidden": "true" }, h("span"), h("span"), h("span")),
-                    C().refusal({ code: "not_available", title: "The live preview needs a newer Scimap Pro", message: waiting }, { ws: window.__scimap, where: "step" }),
-                    h("p.sm-sub-wait-note", null, "The conditions are kept with the step, so nothing is lost: they run once Scimap Pro is updated.")));
+                    C().refusal({ code: "not_available", title: "The live preview needs a newer SCIMAP Pro", message: waiting }, { ws: window.__scimap, where: "step" }),
+                    h("p.sm-sub-wait-note", null, "The conditions are kept with the step, so nothing is lost: they run once SCIMAP Pro is updated.")));
                 return;
             }
             if (local.error) {

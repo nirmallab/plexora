@@ -2,21 +2,21 @@
 // gating on the tissue, over ONE set of gates.
 //
 // The viewer's gate store is the only record (server/gatestep.py reads it
-// through Scimap Pro's hl.syncFromViewer, on the step's own values: a layer
+// through SCIMAP Pro's hl.syncFromViewer, on the step's own values: a layer
 // and, if asked, log). This step holds unsaved changes only -- `drafts`, a
-// step setting like any other -- and its run is the save: Scimap Pro's
+// step setting like any other -- and its run is the save: SCIMAP Pro's
 // hl.syncToViewer writes them through the viewer's own store (undo, locks,
 // history), then hl.syncFromViewer refreshes the gates table in the data and
 // tl.gateSummary counts the positive cells.
 //
-// The plots are Scimap Pro's distPlot and densityPlot2D, drawn once per
+// The plots are SCIMAP Pro's distPlot and densityPlot2D, drawn once per
 // marker and scale. The gates on them are this page's: an overlay of lines,
 // handles, shading and counts placed with plotly's own axis conversion, so a
 // line moves without the plot being redrawn. Both plots read one gate state:
 // moving the X marker's gate on either moves it on both, and the strip of
 // inputs under them. The counts follow the line from each cell's value
 // (server/embedding.py) and image (the embedding identity); Save counts again
-// in Scimap Pro.
+// in SCIMAP Pro.
 //
 // A gate moved in the viewer reaches this step within one poll of the
 // notebook (`reload`): taken on silently where nothing is unsaved, asked
@@ -105,7 +105,7 @@ window.ScimapGate = (function () {
         return shared.values.get(key);
     }
 
-    // -- gates a mixture proposes (Scimap Pro's tl.gmmGate) ------------------------
+    // -- gates a mixture proposes (SCIMAP Pro's tl.gmmGate) ------------------------
 
     function gmmKey(g, stamp) {
         return [nbId(), g.p.layer || "", g.p.log ? 1 : 0, stamp || ""].join("|");
@@ -121,7 +121,7 @@ window.ScimapGate = (function () {
         return shared.gmm.get(key);
     }
 
-    /** Ask Scimap Pro for these markers' proposals (once each). */
+    /** Ask SCIMAP Pro for these markers' proposals (once each). */
     async function fetchGmm(view, markers) {
         const { g } = view;
         const key = gmmKey(g, view.stamp);
@@ -644,7 +644,7 @@ window.ScimapGate = (function () {
         saveBtn.disabled = true;      // until update() has counted the drafts
         saveAll.hidden = true;
         parts.push(h("span.sm-gate-acts", null, undo, redo, reset), saveAll, saveBtn,
-            button("View in viewer", { icon: "external", class: "sm-gate-view sm-gate-squeeze", aria: "View in viewer", title: "View in viewer", onclick: (e) => viewInViewer(view, e.currentTarget) }));
+            button("View in tissue", { icon: "external", class: "sm-gate-view sm-gate-squeeze", aria: "View in tissue", title: "View in tissue", onclick: (e) => viewInViewer(view, e.currentTarget) }));
         return h("div.sm-gate-bar", null, parts);
     }
 
@@ -934,7 +934,7 @@ window.ScimapGate = (function () {
         return opts;
     }
 
-    /** The server's figure for `opts` (Scimap Pro's plot), one request per figure. */
+    /** The server's figure for `opts` (SCIMAP Pro's plot), one request per figure. */
     function figureFor(view, which, opts) {
         const key = ["gate", nbId(), which, JSON.stringify(opts), view.stamp].join("|");
         if (!shared.figures.has(key)) {
@@ -1287,7 +1287,7 @@ window.ScimapGate = (function () {
         const box = (cls, title, value, total, pick) => {
             out.append(h((pick ? "button" : "div") + ".sm-gate-box" + cls + (pick && g.p.quadrant === pick ? ".is-on" : ""), pick ? {
                 type: "button", "aria-pressed": g.p.quadrant === pick ? "true" : "false",
-                "data-tooltip": "These cells go to the viewer with View in viewer",
+                "data-tooltip": "These cells go to the viewer with View in tissue",
                 onclick: () => {
                     g.p.quadrant = g.p.quadrant === pick ? null : pick;
                     save(g, cell, ctx, ["quadrant"]);

@@ -1,6 +1,6 @@
 """The numbers a step's plots are drawn from, read from the working file.
 
-Scimap Pro writes results into the working AnnData; this module reads back
+SCIMAP Pro writes results into the working AnnData; this module reads back
 only what a plot needs -- one obs column, one obsm key, one uns table, and the
 expression matrix in row chunks for group means -- with h5py, never loading
 the whole file. Each summary is computed once per run and cached in the
@@ -9,7 +9,7 @@ notebook (store.put_result), so reopening a notebook draws at once.
 Two things are kept honest here rather than in the page:
 
 * **absent stays absent.** A distance to a cell type an image does not have
-  is NaN in Scimap Pro's table and `null` here, drawn as a dash, never 0;
+  is NaN in SCIMAP Pro's table and `null` here, drawn as a dash, never 0;
 * **the unit is stated.** Every summary carries its experimental unit and the
   number of replicates, so "12 clusters across 184,112 cells" is never read as
   a cohort claim from one image.
@@ -86,8 +86,8 @@ def _var_names(f):
 
 
 def scimappro_data(fn, path, **kwargs):
-    """The table one of Scimap Pro's `pl` functions draws (`returnData=True`):
-    every number a summary shows comes from Scimap Pro, not from Plexora."""
+    """The table one of SCIMAP Pro's `pl` functions draws (`returnData=True`):
+    every number a summary shows comes from SCIMAP Pro, not from Plexora."""
     from plexora.plugins.scimap.server.adapter import scimappro
 
     sm = scimappro()
@@ -239,7 +239,7 @@ def composition(path, column, work):
                          method="percent")
     pct.columns = [str(c) for c in pct.columns]
     pct.index = [str(i) for i in pct.index]
-    # Scimap Pro's shares are fractions of each image.
+    # SCIMAP Pro's shares are fractions of each image.
     pct = pct.reindex(index=rows, columns=cats).fillna(0.0) * 100.0
     pooled = table.sum(axis=0)
     return {"column": column, "categories": cats, "images": rows,
@@ -541,12 +541,12 @@ def compare_summary(path, label, work):
 
 #: Most rows a ranked-gene table sends; the rest stay in the working file.
 SVG_ROWS = 2000
-#: The adjusted p below which Scimap Pro's plot marks a gene as patterned (its own default).
+#: The adjusted p below which SCIMAP Pro's plot marks a gene as patterned (its own default).
 SVG_P = 0.05
 
 
 def svg_summary(path, label, work):
-    """Spatially variable genes: Scimap Pro's ranked table (`pl.spatiallyVariableFeatures`, `returnData`), most
+    """Spatially variable genes: SCIMAP Pro's ranked table (`pl.spatiallyVariableFeatures`, `returnData`), most
     organised first in each sample, with what it marks as patterned (adjusted p below `pVal`)."""
     from plexora.plugins.scimap.server import headlines
 
@@ -582,7 +582,7 @@ REGION_ROWS = 500
 
 
 def region_table(path, label, effect, noun, rest, p=0.05, headline=None):
-    """A region analysis' table (`uns[label]`, Scimap Pro's own columns), the
+    """A region analysis' table (`uns[label]`, SCIMAP Pro's own columns), the
     largest effects first. `headline(records, params)` writes the headline
     (`headlines.region_*`); without it, how many pass an adjusted p below `p`."""
     frame = _uns_frame(path, label)
@@ -627,13 +627,13 @@ def region_table(path, label, effect, noun, rest, p=0.05, headline=None):
 
 
 def pca_summary(eff, work):
-    """PCA & neighbours: what was run, as it was called."""
+    """PCA & neighbors: what was run, as it was called."""
     pca = next((s.get("kwargs") or {} for s in eff.get("before") or () if s.get("key") == "pp.pca"), {})
     genes = "the most variable genes" if pca.get("useHighlyVariable") else "every gene"
     k = (eff.get("kwargs") or {}).get("nNeighbors")
     return {"headline": {"strong": f"{pca.get('nComps')} principal components of {genes}",
                          "rest": f", from the layer {pca.get('layer') or 'X'}, and a graph of each cell's {k} "
-                                 "nearest neighbours in them. Clustering and UMAP read the graph."}}
+                                 "nearest neighbors in them. Clustering and UMAP read the graph."}}
 
 
 def normalize_summary(eff, work):
@@ -698,7 +698,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     elif tool_id == "pca":
         body = pca_summary(eff, work)
     elif tool_id == "umap":
-        # The points are in Scimap Pro's figure (figures.py); the summary
+        # The points are in SCIMAP Pro's figure (figures.py); the summary
         # carries only what the page prints.
         with _open(path) as f:
             n = int(f["obsm"][label].shape[0])

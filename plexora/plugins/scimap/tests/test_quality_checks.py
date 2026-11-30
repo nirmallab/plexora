@@ -2,7 +2,7 @@
 nuclear-stain cut-offs, folded into the one column of reasons
 `sp.filterSpatialOutliers` writes (`tl.labelCells(where=)`).
 
-The plan is tested without Scimap Pro; the run end to end only where the
+The plan is tested without SCIMAP Pro; the run end to end only where the
 installed release has `tl.labelCells(where=)`."""
 
 from __future__ import annotations
@@ -79,7 +79,7 @@ def test_an_older_scimap_pro_runs_the_spatial_check_alone_and_says_why(monkeypat
     monkeypatch.setattr(install, "supports", lambda f: False if f == "quality_checks" else real(f))
     eff = tools.effective("quality", {}, WORK, DOC, "q")
     assert [b["key"] for b in eff["before"]] == ["sp.spatialQcMetrics"] and "after" not in eff
-    assert "newer Scimap Pro" in results._quality_checks_note(eff)
+    assert "newer SCIMAP Pro" in results._quality_checks_note(eff)
 
 
 def test_a_check_column_is_a_flag_not_a_cell_label():
@@ -138,7 +138,7 @@ def test_the_summary_names_the_checks_and_says_size_is_by_definition():
 @pytest.mark.skipif(not (pytest.importorskip("scimappro") and
                          "where" in __import__("inspect").signature(
                              __import__("scimappro").tl.labelCells).parameters),
-                    reason="the installed Scimap Pro has no tl.labelCells(where=)")
+                    reason="the installed SCIMAP Pro has no tl.labelCells(where=)")
 def test_the_folds_land_in_the_reasons_column(tmp_path):
     import anndata
     import scimappro as sm

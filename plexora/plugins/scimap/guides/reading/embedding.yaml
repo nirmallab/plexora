@@ -1,0 +1,38 @@
+# How to read this: the embedding views (proposal C7, WP16).
+# Seeded from audit/review/r1/biologist.yaml reading_drafts. `see`, `question`, `cannot_conclude`,
+# `mistakes` and `next` describe the plot (Observed); `may_mean`, `or` and `note.hypothesis` are
+# readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
+# the other braces are the lexicon's words for the data's mode.
+family: embedding
+line: 'Could mean: separate islands are different {identity}s. The distance between islands means little.'
+views:
+  tissue:
+    question: Where in the tissue are the cells of each label (or with this value)?
+    patterns:
+    - see: A label forms compact patches or bands.
+      may_mean: A tissue compartment (tumour nests, follicles, stroma).
+      or: A staining or segmentation artefact limited to a region (check the image).
+    - see: A label is scattered evenly.
+      may_mean: A dispersed cell type (e.g. macrophages in stroma).
+      or: 'Noise labels: a cluster with no tissue structure is worth checking.'
+    - see: A label lines the tissue edge or a fold.
+      may_mean: Edge or damage artefact.
+      or: A real border compartment (capsule, invasive margin).
+    cannot_conclude: Statistics; this is one image.
+    mistakes: Over-reading color overlap at low zoom.
+    next: Open the viewer on the same cells; run Spatial distance or Cell-cell interaction for the pair you suspect.
+  embedding:
+    question: Do cells with the same label sit together on the map of expression similarity?
+    patterns:
+    - see: Each label is one island.
+      may_mean: Labels capture distinct expression states.
+      or: UMAP exaggerates separation; islands can be close in reality.
+    - see: One label splits into several islands.
+      may_mean: Sub-types inside the label.
+      or: 'Batch: color by image to check.'
+    - see: A bridge between two labels.
+      may_mean: A transitional state (differentiation, activation).
+      or: Doublets or segmentation merges.
+    cannot_conclude: Distances or trajectories; island sizes; anything about space.
+    mistakes: Reading distance between islands as relatedness; treating a bridge as a lineage.
+    next: Color by image and {features}; tissue map of a suspicious island.

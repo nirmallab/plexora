@@ -1,6 +1,6 @@
 """What the notebook needs to know about the gates set in Plexora's gating.
 
-The gates themselves reach the working file through Scimap Pro: Cell types
+The gates themselves reach the working file through SCIMAP Pro: Cell types
 from gates calls `hl.syncFromViewer(what="gates")`, which reads them out of
 this Plexora and writes `uns["gates"]` for `pp.rescale`. Nothing here reads
 or converts cell values. This module only answers, from the gating plugin's

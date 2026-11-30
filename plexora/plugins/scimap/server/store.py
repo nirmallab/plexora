@@ -12,7 +12,7 @@ that names a stale one is refused with `ConflictError`, so two tabs cannot
 silently overwrite each other.
 
 The results themselves are NOT here. They live in the working AnnData in the
-results folder, where Scimap Pro wrote them, and an exported script reads them
+results folder, where SCIMAP Pro wrote them, and an exported script reads them
 from there. This file is the notebook's memory of what was asked and what came
 back.
 

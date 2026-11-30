@@ -95,3 +95,9 @@ Source for that page: the session scratchpad `checkpoint/notebook-checkpoint.htm
 - WP14, WP16, WP17: the Cell Type Builder branch owns the Cell types step client (strictEditor/rulesEditor in
   scimapCells.js), scimapData.js, new scimapSheet.js/scimapBuilder.js, .sm-ctb-*/.sm-sheet CSS, phenostep.py and the
   /celltypes/tree and /celltypes/match routes. Touch them only for the shared word map (C1); say so in the report.
+- WP17: SCIMAP Pro fails on small data. Cell-cell interaction on synth (64 cells) raised "No objects to concatenate"
+  (radius and knn), and Neighborhoods raised "Length of values (0) does not match length of index (64)" (WP06/WP16
+  live). Reproduce, fix in SCIMAP Pro (scimappro-nbreview, version note) or refuse with a plain reason before the run.
+- WP18: the builder branch (feature/cell-type-builder) merges back first, bringing main's 3 custom-workflows commits;
+  validate that merged state. OWNER-03's per-step illustration and "Don't show intros" switch, scroll-following sidebar
+  (BEGINNER-R4-14) and per-step Notes card are not built (WP15/WP16 left): list them in the final report as not done.

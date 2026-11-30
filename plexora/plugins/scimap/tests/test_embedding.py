@@ -3,7 +3,7 @@ window use: every cell's coordinates and identity as binary, a colour column,
 labels written into the working file and undone, and the refusals that keep a
 label from overwriting a step's result.
 
-With the real Scimap Pro (a UMAP has to exist); skipped without it.
+With the real SCIMAP Pro (a UMAP has to exist); skipped without it.
 """
 
 from __future__ import annotations
@@ -122,7 +122,7 @@ def test_the_stamp_names_the_notebooks_gates(client, notebook):  # noqa: F811
 
 
 def _labels_or_skip(client, url, rows):
-    """Labelling is Scimap Pro's tl.labelCells: on a release without it the
+    """Labelling is SCIMAP Pro's tl.labelCells: on a release without it the
     notebook refuses, saying so, and the rest of the test has nothing to test."""
     from plexora.plugins.scimap.server import install
 
@@ -130,7 +130,7 @@ def _labels_or_skip(client, url, rows):
         answer = client.post(url + "/labels", json={"column": "manual", "label": "T cell", "new": True,
                                                     "cells": bitmask(rows)})
         assert answer.status_code == 400 and "tl.labelCells" in answer.get_json()["message"]
-        pytest.skip("this Scimap Pro has no tl.labelCells")
+        pytest.skip("this SCIMAP Pro has no tl.labelCells")
 
 
 def test_labels_go_into_the_working_file_and_undo(client, notebook):  # noqa: F811

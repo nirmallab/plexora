@@ -156,7 +156,7 @@ def _call_lines(cell, run, work, document=None):
 
 def _file_dtype(work) -> str:
     """The working file's stored type, for a Prepare recorded before the
-    record kept it; float32 (what Scimap Pro writes) when it cannot be read."""
+    record kept it; float32 (what SCIMAP Pro writes) when it cannot be read."""
     from plexora.plugins.scimap.server import working
 
     found = working.stored_dtype(work["path"]) if work.get("exists") and work.get("path") else None
@@ -380,10 +380,10 @@ def _program(document, work):
         unit = run.get("experimental_unit") or {}
         note = f"## {index:02d} {name}"
         if unit.get("unit"):
-            # Cells and neighbour pairs are never called replicates (BIOLOGIST-05).
+            # Cells and neighbor pairs are never called replicates (BIOLOGIST-05).
             n = unit.get("nReplicates")
             what = {"cell": "cells, each counted separately: describes, does not test",
-                    "edge": "neighbour pairs, not independent: describes, does not test"}.get(
+                    "edge": "neighbor pairs, not independent: describes, does not test"}.get(
                 str(unit["unit"]), f"{unit['unit']}, each counted once")
             note += f"\n\nUnit: {n} {what}."
         lines = _call_lines(cell, run, work, document)
@@ -497,7 +497,7 @@ def report(document, work) -> str:
                 # The interaction matrix is observed over expected (log2), as on
                 # the page; the row-scaled score is not (COMPUTATIONAL-01).
                 grid = (matrix.get("log_ratio") or matrix.get("score")) if isinstance(matrix, dict) else matrix
-                what = "log2 neighbours vs chance, " if isinstance(matrix, dict) and matrix.get("log_ratio") else ""
+                what = "log2 neighbors vs chance, " if isinstance(matrix, dict) and matrix.get("log_ratio") else ""
                 parts.append(f"<p class='meta'>{html.escape(image)}: {what}from row to column</p>")
                 parts.append(_table_html([""] + body["categories"],
                                          [[c] + [None if v is None else f"{v:.2f}" for v in row]

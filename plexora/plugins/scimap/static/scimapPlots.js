@@ -1,10 +1,10 @@
 // What the page still does with numbers itself: a category's colour where
-// Scimap Pro's figure is not the thing drawing it (a table's swatch), and the
-// CSV and file downloads. Every plot is Scimap Pro's (scimapFigures.js).
+// SCIMAP Pro's figure is not the thing drawing it (a table's swatch), and the
+// CSV and file downloads. Every plot is SCIMAP Pro's (scimapFigures.js).
 window.ScimapPlots = (function () {
     "use strict";
 
-    // Scimap Pro's palettes (pl/_theme.py): Okabe-Ito, then Vega 20. Used only
+    // SCIMAP Pro's palettes (pl/_theme.py): Okabe-Ito, then Vega 20. Used only
     // when a column arrives without its colours; the server sends those.
     let palette = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00", "#F0E442", "#000000"];
 

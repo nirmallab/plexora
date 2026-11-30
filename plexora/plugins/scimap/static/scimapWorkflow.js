@@ -10,7 +10,11 @@
 //     progress ring, each step's status, a picker on the stage that branches,
 //     and "Switch to Custom analysis" at its foot. Once the analysis is
 //     complete the list folds above the usual tool list.
-//   * Each guided step ends on "Next: Step 5: Name the clusters" and Skip.
+//   * A finished guided step ends on the Next block (C3, mock-up M3): the
+//     next step, why, and a check line computed from the result. Nothing
+//     opens by itself; clicking grows the next step from the button. A Cell
+//     types stage shows its route cards there (M4, D6).
+//   * The last card sums up what the steps computed (BEGINNER-13).
 //   * A tool that opens later answers `workflow_locked`; the refusal says at
 //     which step and offers Custom analysis.
 //
@@ -78,6 +82,7 @@ window.ScimapWorkflow = (function () {
         try {
             await send(ws, [{ op: "choose_mode", mode }]);
         } catch (err) {
+            // Asked from the Guided or Custom dialog: the answer is a dialog too.
             window.ScimapError.dialog(ws, err);
             return false;
         }
@@ -137,19 +142,25 @@ window.ScimapWorkflow = (function () {
         const o = options || {};
         const st = stage(ws, stageId);
         if (!st) return;
+        // C8 (UX-R2-02, UX-R2-04): a locked or blocked step says so on its
+        // row, and the way forward is the step that unlocks it.
         if (st.status === "locked") {
             const cur = pointerStage(ws);
-            ws.toast("Step " + st.index + " opens after " + (cur ? "step " + cur.index + ": " + cur.title : "the steps before it") + ".");
+            notice(ws, st.id, { code: "workflow_locked", title: "Opens after " + (cur ? "step " + cur.index : "the steps before it"),
+                message: "", action: cur ? { label: "Go to step " + cur.index + ": " + cur.title, kind: "stage", target: cur.id } : null });
             return;
         }
         if (st.status === "blocked") {
-            ws.toast(st.reason || "This step cannot run on this data.");
+            notice(ws, st.id, { code: "precondition_missing", title: "Not possible on this data",
+                message: st.reason || "This step cannot run on this data." });
             return;
         }
         const existing = (st.cells || []).map((id) => ws.view.notebook.cells.find((c) => c.id === id)).filter(Boolean);
-        // The intro the first time a step is opened here, then never again by itself.
-        const go = await window.ScimapIntro.maybe(ws, st, { cta: existing.length ? "Go to the step" : "Start this step" });
-        if (!go) return;
+        // OWNER-02/03: nothing opens over the page. The Next block announced
+        // the step and holds "What it does"; the step menu's About this step
+        // shows it again.
+        window.ScimapIntro.markSeen(ws, st.id);
+        const from = o.from && o.from.getBoundingClientRect ? o.from.getBoundingClientRect() : null;
         if (existing.length) {
             const cell = existing[existing.length - 1];
             if (cell.collapsed) await ws.op({ op: "set_collapsed", id: cell.id, collapsed: false });
@@ -159,18 +170,114 @@ window.ScimapWorkflow = (function () {
             return;
         }
         if (st.choose && !st.choose.chosen) {
-            const option = await chooseOption(ws, st);
+            let option = o.option ? st.choose.options.find((x) => x.id === o.option) : null;
+            if (option) {
+                try {
+                    await send(ws, [{ op: "choose", stage: st.id, option: option.id }]);
+                } catch (err) {
+                    notice(ws, st.id, err);
+                    return;
+                }
+            } else {
+                option = await chooseOption(ws, st);
+            }
             if (!option) return;
             const fresh = stage(ws, st.id);
             const tool = (fresh && fresh.tool) || option.tool;
-            if (tool) ws.pickTool(tool);
+            if (tool) addFrom(ws, tool, from);
             return;
         }
-        if (st.tool) ws.pickTool(st.tool);
+        if (st.tool) addFrom(ws, st.tool, from);
+    }
+
+    /** Add the step of `tool`; it grows from `from` (the clicked button's box). */
+    async function addFrom(ws, tool, from) {
+        const a = (ws.view.availability || {})[tool] || {};
+        if (!from || !a.enabled || ["gating", "gate", "prepare"].includes(tool)) {
+            ws.pickTool(tool);
+            return;
+        }
+        const id = await ws.addTool(tool, {});
+        if (id) grow(ws, id, from);
+    }
+
+    function reduced() {
+        return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    }
+
+    /** OWNER-03 (M3, frame 2): the new step grows out of the box that was clicked. */
+    function grow(ws, id, from) {
+        if (!from || reduced()) return;
+        const node = ws.cellNodes && ws.cellNodes.get(id);
+        if (!node || !node.isConnected) return;
+        const to = node.getBoundingClientRect();
+        if (!to.width || !to.height) return;
+        node.style.transformOrigin = "0 0";
+        node.style.transform = "translate(" + Math.round(from.left - to.left) + "px, " + Math.round(from.top - to.top) + "px) scale(" +
+            Math.max(0.05, from.width / to.width).toFixed(3) + ", " + Math.max(0.02, from.height / to.height).toFixed(3) + ")";
+        node.style.opacity = "0.35";
+        void node.offsetWidth;
+        node.style.transition = "transform 300ms cubic-bezier(0.2, 0, 0, 1), opacity 220ms ease-out";
+        node.style.transform = "";
+        node.style.opacity = "";
+        setTimeout(() => { node.style.transition = ""; node.style.transformOrigin = ""; }, 380);
+    }
+
+    /** C3 (M4, OWNER-REQ-01, D6, BEGINNER-R4-11): the Cell types routes as
+     *  cards, each with what you do, its cost and what follows. On a
+     *  table-only project the gating routes are locked, with the reason and
+     *  "Link an image and mask". `onPick(option, card)`. */
+    function routeCards(ws, st, onPick) {
+        const options = st.choose.options.filter((o) => o.route).slice().sort((a, b) => a.route.order - b.route.order);
+        const missing = wf(ws).images_missing || [];
+        const cards = h("div.sm-wf-routes", { role: "list" }, options.map((o) => {
+            const r = o.route;
+            return h("button.sm-wf-route" + (o.recommended && !r.locked ? ".is-suggested" : "") + (r.locked ? ".is-locked" : "") +
+                (o.done ? ".is-done" : ""), {
+                type: "button", role: "listitem", "data-route": o.id, "aria-disabled": r.locked ? "true" : null,
+                title: r.locked ? r.reason : null,
+                onclick: (e) => { if (!r.locked) onPick(o, e.currentTarget); } },
+            h("span.sm-wf-route-tag.is-" + r.tone, null, r.locked ? icon("lock", "xs") : null, r.tag),
+            h("span.sm-wf-route-title", null, r.card_title),
+            h("span.sm-wf-route-what", null, r.what),
+            h("span.sm-wf-route-next", null, r.next));
+        }));
+        const out = h("div.sm-wf-routebox", null, cards);
+        if (missing.length && options.some((o) => o.route.locked)) {
+            out.append(h("div.sm-wf-route-note", null, icon("image", "xs"),
+                h("span", null, "Gating needs the tissue image. "),
+                h("button.sm-ui-link", { type: "button", onclick: () => linkImage(ws, missing[0]) }, "Link an image and mask")));
+        }
+        const suggested = options.find((o) => o.recommended && !o.route.locked);
+        if (suggested) out.append(h("div.sm-wf-route-hint", null, "Not sure? Use " + suggested.route.card_title + "."));
+        return out;
     }
 
     /** The branch of a choose stage, picked from cards. Resolves the option, or null. */
     function chooseOption(ws, st) {
+        if (st.choose.options.some((o) => o.route)) {
+            return new Promise((resolve) => {
+                let picked = null;
+                ws.dialog((close) => [
+                    h("div.sm-dialog-head", null, h("div", null,
+                        h("span.sm-intro-kicker", null, "Step " + st.index),
+                        h("h1", null, st.title),
+                        h("p", null, st.choose.prompt || "Choose how to do this step.")),
+                    iconButton("x", "Close", close)),
+                    h("div.sm-dialog-body", null, routeCards(ws, st, async (opt) => {
+                        try {
+                            await send(ws, [{ op: "choose", stage: st.id, option: opt.id }]);
+                            picked = opt;
+                        } catch (err) {
+                            ws.refusal(err);
+                        }
+                        close();
+                    })),
+                    h("div.sm-dialog-foot", null, h("span.sm-foot-note", null, "You can change this later from the step list."),
+                        button("Cancel", { onclick: close })),
+                ], { width: 720, onClose: () => resolve(picked) });
+            });
+        }
         return new Promise((resolve) => {
             let picked = null;
             ws.dialog((close) => [
@@ -186,7 +293,7 @@ window.ScimapWorkflow = (function () {
                                 await send(ws, [{ op: "choose", stage: st.id, option: opt.id }]);
                                 picked = opt;
                             } catch (err) {
-                                ws.toast(err.message);
+                                ws.refusal(err);
                             }
                             close();
                         } },
@@ -214,7 +321,7 @@ window.ScimapWorkflow = (function () {
                 await send(ws, [{ op: "skip", stage: stageId }]);
                 ws.toast("Skipped step " + st.index + ". You can come back to it from the list.");
             } catch (err) {
-                window.ScimapError.dialog(ws, err);
+                notice(ws, stageId, err);
             }
         };
         if (!blocks.length) { go(); return; }
@@ -235,17 +342,18 @@ window.ScimapWorkflow = (function () {
         try {
             await send(ws, [{ op: "unskip", stage: stageId }]);
         } catch (err) {
-            ws.toast(err.message);
+            ws.refusal(err);
         }
     }
 
     // -- the step list ---------------------------------------------------------------
 
     const STATUS = {
-        done: "Done",
-        outdated: "Data changed",
-        running: "Running",
-        failed: "Did not finish",
+        // C1: the step-state words are scimapKit.js's one table.
+        done: window.ScimapKit.STATES.done.word,
+        outdated: window.ScimapKit.STATES.outdated.word,
+        running: window.ScimapKit.STATES.running.word,
+        failed: window.ScimapKit.STATES.failed.word,
         skipped: "Skipped",
         blocked: "Not possible on this data",
         current: "Current step",
@@ -281,7 +389,7 @@ window.ScimapWorkflow = (function () {
                 try {
                     await send(ws, [{ op: "choose", stage: st.id, option: v }]);
                     open(ws, st.id);
-                } catch (err) { ws.toast(err.message); }
+                } catch (err) { ws.refusal(err); }
             } }) });
         field.set(chosen ? chosen.title : "Choose how");
         field.node.classList.add("sm-wf-branch");
@@ -304,6 +412,11 @@ window.ScimapWorkflow = (function () {
         h("span.sm-wf-text", null, h("span.sm-wf-title", null, st.title),
             h("span.sm-wf-status", null, statusLine(ws, st))));
         rowNode.append(main);
+        const said = ws.wfNotices && ws.wfNotices[st.id];
+        if (said) {
+            rowNode.append(ws.noticeNode(said, () => { delete ws.wfNotices[st.id]; ws.paintSidebar(); },
+                [h("button.sm-ui-link", { type: "button", onclick: () => chooseMode(ws, "custom") }, "Switch to Custom analysis")]));
+        }
         if (st.choose && !["locked", "blocked"].includes(st.status)) rowNode.append(h("div.sm-wf-extra", null, branchField(ws, st)));
         if (st.status === "skipped") {
             rowNode.append(h("div.sm-wf-extra", null, h("button.sm-ui-link", { type: "button", onclick: () => unskip(ws, st.id) },
@@ -385,26 +498,155 @@ window.ScimapWorkflow = (function () {
             later.find((s) => !["done", "skipped", "blocked"].includes(s.status)) || null;
     }
 
-    /** "Next: Step 5: Name the clusters" and Skip, under a guided step. */
+    /** Under a guided step: while it is not done, Skip and where the guide
+     *  goes next; once it is, the Next block (C3, M3). */
     function stepFoot(ws, cell) {
         if (!guiding(ws)) return null;
         const st = stageOf(ws, cell);
         if (!st) return null;
         const next = nextAfter(ws, st);
         const resolved = ["done", "outdated", "skipped"].includes(st.status);
+        // Once the guide is complete its last card is the end: no Next to an optional step.
+        if (resolved && next) return next.optional && !active(ws) ? null : nextBlock(ws, st, next, cell);
         const canSkip = st.id !== "prepare" && !resolved && st.status !== "running";
-        if (!next && !canSkip) return null;
-        const nextLocked = next && next.status === "locked" && !resolved;
-        const go = next ? h("button.sm-wf-next", { type: "button", disabled: nextLocked || null,
-            "data-tooltip": nextLocked ? "Opens when this step is done, or skipped" : null,
-            onclick: () => open(ws, next.id) },
-        h("span.sm-wf-next-label", null, "Next:"),
-        h("span", null, "Step " + next.index + ": " + next.title), icon("arrowR", "sm")) : null;
+        if (!canSkip) return null;
         return h("div.sm-wf-stepfoot", null,
             h("span.sm-wf-here", null, icon("compass", "xs"), "Step " + st.index + " of " + stages(ws).length),
+            next ? h("span.sm-wf-later", null, "Next: " + next.title + " · after this step") : null,
             h("span.sm-spacer"),
-            canSkip ? button("Skip this step", { kind: "quiet", onclick: () => skip(ws, st.id) }) : null,
-            go);
+            button("Skip this step", { kind: "quiet", onclick: () => skip(ws, st.id) }));
+    }
+
+    /** The post-run check line (BEGINNER-R2-05), worded by the server (workflow.check_line). */
+    function checkNode(found) {
+        const node = h("div.sm-wf-check", { role: "status", hidden: true });
+        const paint = (c) => {
+            node.innerHTML = "";
+            node.hidden = !c;
+            if (!c) return;
+            node.className = "sm-wf-check is-" + (c.tone === "warn" ? "warn" : "ok");
+            node.append(icon(c.tone === "warn" ? "warning" : "check", "xs"), h("span", null, c.text));
+        };
+        paint(found);
+        return { node, paint };
+    }
+
+    /** M3 (OWNER-02/03): what comes next, why, and anything to check first,
+     *  under a finished step's result. Nothing opens until it is clicked;
+     *  the step then grows from the button. A Cell types stage still to
+     *  choose shows its route cards here instead of a button (M4). */
+    function nextBlock(ws, st, next, cell) {
+        const check = checkNode(st.check);
+        if (!st.check && cell && ws.result && window.ScimapCells && window.ScimapCells.shownRun) {
+            // The check line comes with the step's result summary.
+            const run = window.ScimapCells.shownRun(cell);
+            if (run) Promise.resolve(ws.result(cell.id, run.run_id)).then((r) => { if (r && r.check) check.paint(r.check); }).catch(() => {});
+        }
+        const choosing = next.choose && !next.choose.chosen && next.choose.options.some((o) => o.route) &&
+            !["locked", "blocked"].includes(next.status);
+        const go = choosing ? null : button(next.status === "blocked" ? "Why not" : "Open next step", {
+            kind: "primary", onclick: (e) => open(ws, next.id, { from: e.currentTarget }) });
+        const intro = next.intro || {};
+        const about = [["What it does", intro.what || next.summary], ["Why it matters", intro.why], ["What to do", intro.how]]
+            .filter(([, text]) => text);
+        const block = h("div.sm-wf-nextblock", { "data-next": next.id },
+            h("span.sm-wf-nextblock-lab", null, "Next · step " + next.index + " of " + stages(ws).length),
+            h("span.sm-wf-nextblock-ttl", null, next.title),
+            go,
+            h("span.sm-wf-nextblock-why", null, next.status === "blocked" ? (next.reason || "") : (next.summary || "")),
+            check.node,
+            about.length ? h("details.sm-wf-about", null, h("summary", null, "What it does"),
+                h("dl", null, about.map(([k, text]) => [h("dt", null, k), h("dd", null, text)]))) : null,
+            choosing ? routeCards(ws, next, (opt, card) => open(ws, next.id, { option: opt.id, from: card })) : null);
+        return h("div.sm-wf-stepfoot.is-next", null, block);
+    }
+
+    // -- the end of the guide ----------------------------------------------------------
+
+    /** BEGINNER-13: the guided analysis's last card, under the last step:
+     *  what the steps computed, what to check, the replicate caveat, and
+     *  Make a figure / Export report / Compare groups. */
+    function finalCard(ws) {
+        const w = wf(ws);
+        const f = w.final;
+        if (w.mode !== "guided" || !f) return null;
+        const cells = (ws.view.notebook && ws.view.notebook.cells) || [];
+        const cellOf = (id) => cells.find((c) => c.id === id) || null;
+        const act = {
+            figure: async (anchor) => {
+                const pick = cellOf((f.sentences.find((s) => s.kind === "computed") || {}).cell);
+                if (!pick) return;
+                const run = window.ScimapCells.shownRun(pick);
+                try {
+                    const figs = run ? await ws.figures(pick.id, run.run_id) : [];
+                    if (figs && figs.length) ws.figureMenu(anchor, pick, figs[0]);
+                    else ws.focusCell(pick.id, true);
+                } catch (err) { ws.refusal(err); }
+            },
+            export: () => ws.exportDialog(),
+            compare: (anchor, a) => {
+                if (a.cell) { ws.select(a.cell); ws.focusCell(a.cell, true); } else ws.pickTool("compare");
+            },
+        };
+        return h("section.sm-wf-final", { "aria-label": f.title },
+            h("div.sm-wf-final-head", null, h("span.sm-wf-final-mark", { "aria-hidden": "true" }, icon("check", "sm")),
+                h("h2", null, f.title)),
+            f.sentences.length ? h("ul.sm-wf-final-list", null, f.sentences.map((s) => h("li.is-" + s.kind, null,
+                h("span.sm-wf-final-pill.is-" + s.kind, null, s.kind === "check" ? "For you to check" : "Computed"),
+                h("span", null, s.text))))
+                : h("p.sm-wf-final-empty", null, "No step has a result to report yet."),
+            h("p.sm-wf-final-caveat", null, icon("info", "xs"), h("span", null, f.caveat)),
+            h("div.sm-wf-final-actions", null, (f.actions || []).map((a, i) => button(a.label, {
+                kind: i === 0 ? "primary" : "quiet", onclick: (e) => act[a.id] && act[a.id](e.currentTarget, a) }))));
+    }
+
+    // -- D6: a table-only project gets its image ----------------------------------------
+
+    /** Ask for the tissue image (Browse) and an optional segmentation mask,
+     *  then link them to `project` through the core's sample re-import. */
+    function linkImage(ws, project) {
+        const projects = (ws.view.notebook && ws.view.notebook.context && ws.view.notebook.context.projects) || [];
+        const target = project || (wf(ws).images_missing || ws.view.images_missing || projects)[0];
+        const field = (label, hint, accept) => {
+            const input = h("input.sm-input", { type: "text", spellcheck: "false", placeholder: hint, "aria-label": label });
+            const browse = button("Browse…", { kind: "quiet", onclick: async () => {
+                const picker = window.PlexoraPathPicker || window.PlexoraFileExplorer;
+                if (!picker || typeof picker.pick !== "function") return;
+                const chosen = await picker.pick({ mode: "file", title: label, accept });
+                const path = chosen ? (typeof chosen === "string" ? chosen : chosen.path || chosen[0]) : null;
+                if (path) input.value = path;
+            } });
+            return { input, node: h("label.sm-wf-link-field", null, h("span.sm-wf-link-label", null, label),
+                h("span.sm-wf-link-row", null, input, browse)) };
+        };
+        const image = field("Image", "/path/to/image.ome.tif", [".tif", ".tiff", ".ome.tif", ".ome.tiff", ".zarr", ".svs", ".ndpi"]);
+        const mask = field("Segmentation mask (optional)", "/path/to/mask.tif", [".tif", ".tiff", ".zarr"]);
+        const said = h("div.sm-wf-link-said", { role: "alert", hidden: true });
+        ws.dialog((close) => {
+            const go = button("Link to " + target, { kind: "primary", onclick: async (e) => {
+                const btn = e.currentTarget;
+                btn.disabled = true;
+                said.hidden = true;
+                try {
+                    const answer = await API().linkImage(ws.notebookId, target, image.input.value, mask.input.value);
+                    if (answer && answer.view) ws.apply(answer.view);
+                    close();
+                    ws.toast("Image linked to " + target + ".");
+                } catch (err) {
+                    said.hidden = false;
+                    said.textContent = (window.ScimapError.normalize(err).message || window.ScimapError.normalize(err).title || "The image could not be linked.");
+                    btn.disabled = false;
+                }
+            } });
+            return [
+                h("div.sm-dialog-head", null, h("div", null, h("h1", null, "Link an image"),
+                    h("p", null, target + " has a cell table and no image. Gating and View in tissue need the image.")),
+                iconButton("x", "Close", close)),
+                h("div.sm-dialog-body.sm-wf-link", null, image.node, mask.node, said),
+                h("div.sm-dialog-foot", null, h("span.sm-foot-note", null, "The image's cells must line up with the table's."),
+                    button("Cancel", { onclick: close }), go),
+            ];
+        }, { width: 560 });
     }
 
     /** "About this step" in a step's menu: the intro again. */
@@ -417,12 +659,23 @@ window.ScimapWorkflow = (function () {
     // -- a refused add ---------------------------------------------------------------
 
     /** `workflow_locked`: the message, with Custom analysis as the way out. */
+    /** A refusal kept on a step's row until dismissed (C8). */
+    function notice(ws, stageId, err) {
+        ws.wfNotices = Object.assign({}, ws.wfNotices, { [stageId]: err });
+        ws.paintSidebar();
+    }
+
+    // UX-R2-04: the guide's refusal leads to the step that unlocks it, on
+    // that step's row; "Switch to Custom analysis" is the quiet second way.
     function refused(ws, err) {
-        window.ScimapError.dialog(ws, Object.assign({}, window.ScimapError.normalize(err), {
-            action: (err && err.action) || { label: "Switch to Custom analysis", kind: "workflow", target: "custom" },
-        }));
+        const cur = pointerStage(ws);
+        const e = Object.assign({}, window.ScimapError.normalize(err), {
+            action: (err && err.action) || (cur ? { label: "Go to step " + cur.index + ": " + cur.title, kind: "stage", target: cur.id } : null),
+        });
+        if (cur) notice(ws, cur.id, e);
+        else ws.refusal(e);
     }
 
     return { guiding, active, chooser, chooseMode, sidebar, folded, rail, open, skip, unskip, stageOf, stepFoot,
-        about, locked, refused, stage, stages };
+        about, locked, refused, stage, stages, finalCard, linkImage, routeCards };
 })();

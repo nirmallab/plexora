@@ -2,7 +2,7 @@
 how a change in the viewer reaches it.
 
 Unit tests over the plan and the bookkeeping, with the ROI store stubbed; the
-labelling itself is Scimap Pro's (its own tests cover hl.addExternalROI)."""
+labelling itself is SCIMAP Pro's (its own tests cover hl.addExternalROI)."""
 
 from __future__ import annotations
 

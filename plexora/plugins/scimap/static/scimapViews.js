@@ -393,6 +393,9 @@ window.ScimapViews = (function () {
         s.grid = h("div.sm-figures.sm-views");
         s.row = h("div.sm-views-row", null, s.grid);
         paintGrid(cell.id);
+        // Nothing chosen yet: the sidebar may be waiting on this step's plots
+        // (a step chosen before it ran, C6).
+        if (!selected) notify();
         return s.row;
     }
 
@@ -488,6 +491,16 @@ window.ScimapViews = (function () {
     function tools(s, p, reg) {
         const view = viewOf(s, p.view);
         const out = [customizeButton(s, p), quiet(iconButton("full", "Fullscreen", () => fullscreen(reg)), "Fullscreen")];
+        // How to read this (C7): opens in the sidebar, beside the plot (PR-7).
+        if (view.how_to_read) {
+            const read = iconButton("book", "How to read this", (e) => {
+                e.stopPropagation();
+                select(s.cell.id, p.id);
+                s.ctx.inspect(s.cell.id, p.id, "read");
+            });
+            read.classList.add("sm-view-read");
+            out.unshift(quiet(read, "How to read this"));
+        }
         const more = iconButton("dots", "More for this view", (e) => {
             const anchor = e.currentTarget;
             const items = [];
@@ -631,7 +644,10 @@ window.ScimapViews = (function () {
                 fetchEntry(s, p, true).then((made) => render(s, p, reg, made)).catch((err) => {
                     go.disabled = false;
                     go.textContent = "Compute";
-                    s.ctx.toast(err.message);
+                    // C8: the failure stays beside the button, not in a toast.
+                    const said = window.ScimapError.node(err, { where: "step" });
+                    said.setAttribute("role", "alert");
+                    go.after(said);
                 });
             } }, "Compute");
             host.append(h("div.sm-vcompute", null,
@@ -644,7 +660,7 @@ window.ScimapViews = (function () {
         if (entry.error) {
             caption(reg, entry.title, "");
             host.textContent = "";
-            host.append(h("p.sm-figure-error", null, "Scimap Pro could not draw this view: " + entry.error));
+            host.append(h("p.sm-figure-error", null, "SCIMAP Pro could not draw this view: " + entry.error));
             done();
             return;
         }
@@ -658,7 +674,7 @@ window.ScimapViews = (function () {
             return;
         }
         if (entry.image) {
-            caption(reg, entry.title, "a picture drawn by Scimap Pro");
+            caption(reg, entry.title, "a picture drawn by SCIMAP Pro");
             host.textContent = "";
             host.append(h("img.sm-view-img", { src: entry.image, alt: entry.title }));
             done();

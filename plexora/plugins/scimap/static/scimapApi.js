@@ -61,7 +61,7 @@ window.ScimapApi = (function () {
         setBase,
         url,
         // The answer is kept: `ScimapApi.needs` says which features wait for a
-        // newer Scimap Pro, for views that have no status of their own.
+        // newer SCIMAP Pro, for views that have no status of their own.
         status: () => request("GET", "/api/status").then((a) => {
             if (a && a.status) window.ScimapApi.needs = a.status.needs || {};
             return a;
@@ -125,6 +125,7 @@ window.ScimapApi = (function () {
         projectColumns: (id, name) => request("GET", nb(id) + "/data/projects/" + encodeURIComponent(name)),
         editProject: (id, name, edits) => request("POST", nb(id) + "/data/projects/" + encodeURIComponent(name), { edits }),
         addTable: (id, path, splitBy) => request("POST", nb(id) + "/data/tables", { path, split_by: splitBy || null }),
+        linkImage: (id, project, image, mask) => request("POST", nb(id) + "/data/image", { project, image, mask: mask || null }),
         newTable: (path, splitBy) => request("POST", "/api/tables", { path, split_by: splitBy || null }),
         samples: (id) => request("GET", nb(id) + "/samples"),
         saveSamples: (id, samples) => request("PUT", nb(id) + "/samples", { samples }),

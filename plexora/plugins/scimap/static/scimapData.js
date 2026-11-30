@@ -9,8 +9,8 @@
 // as a numeric window; a graph as its stored pairs; uns as a tree that opens
 // a level at a time. Nothing here filters rows or edits a value.
 //
-// Read through the server (server/dataview.py, Scimap Pro's io.describeData
-// and io.readWindow). Until a Scimap Pro that has them is installed, the
+// Read through the server (server/dataview.py, SCIMAP Pro's io.describeData
+// and io.readWindow). Until a SCIMAP Pro that has them is installed, the
 // map is drawn from what the notebook already knows of the prepared file and
 // the table says what it waits for.
 //
@@ -30,7 +30,7 @@ window.ScimapData = (function () {
         raw: ["raw", "The values as they were read, kept beside X."],
         layers: ["layer", "Another version of the values, the same shape as X."],
         obsm: ["obsm", "Several numbers per cell, such as positions or an embedding (UMAP, PCA)."],
-        obsp: ["obsp", "A cell-by-cell graph, such as the neighbours of each cell; stored as pairs."],
+        obsp: ["obsp", "A cell-by-cell graph, such as the neighbors of each cell; stored as pairs."],
         varm: ["varm", "Several numbers per marker, such as the loadings of a PCA."],
         uns: ["uns", "Everything else: settings, colours and the records of each step."],
     };
@@ -90,7 +90,7 @@ window.ScimapData = (function () {
         };
     }
 
-    /** What the notebook knows of the file already, for a Scimap Pro without io.describeData. */
+    /** What the notebook knows of the file already, for a SCIMAP Pro without io.describeData. */
     function fromWorking(working, entry) {
         const w = working || {};
         const n = entry && entry.n_cells !== undefined && entry.n_cells !== null ? entry.n_cells : w.n_cells;
@@ -333,7 +333,7 @@ window.ScimapData = (function () {
                 pane.append(h("div.sm-dv-wait", null, window.ScimapChecks.refusal(err, { ws, where: "step",
                     retry: known.code === "not_available" ? null : () => load() }),
                 known.code === "not_available" ? h("p.sm-dv-wait-note", null, "The map on the left is drawn from what the notebook knows of the prepared file. " +
-                    "The values open here once Scimap Pro is updated.") : null));
+                    "The values open here once SCIMAP Pro is updated.") : null));
                 if (kind === "obs" && s.obs.columns.length) pane.append(columnList(s.obs.columns));
                 if ((kind === "var" || kind === "X" || kind === "layers" || kind === "raw") && s.markers.length) pane.append(nameList(s.markers));
                 return;
@@ -457,7 +457,7 @@ window.ScimapData = (function () {
             const host = h("div.sm-dv-table");
             const nbId = ws.view.notebook.id;
             const table = window.ScimapTable.create({
-                columns: [{ name: "row", label: "Cell" }, { name: "col", label: "Neighbour" }, { name: "value", label: "Value" }],
+                columns: [{ name: "row", label: "Cell" }, { name: "col", label: "Neighbor" }, { name: "value", label: "Value" }],
                 rows: 1, indexLabel: "#", numeric: true,
                 fetch: async (r0, r1) => {
                     const a = await call("POST", "/api/notebooks/" + encodeURIComponent(nbId) + "/dataview/table",

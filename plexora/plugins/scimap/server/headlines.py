@@ -9,7 +9,7 @@ for every tool:
 * **p as a gate.** A p-value is read only when the test that ran can reach
   `ALPHA` (SCIMAP Pro records `minP` / `canReachAlpha`). When it cannot, the
   result describes, and a large p is never read as "the same". Where cells,
-  neighbour pairs or edges are the observations, p is not read at all;
+  neighbor pairs or edges are the observations, p is not read at all;
 * **the unit in words.** "1 image, 247,636 cells – describes this image";
   "6 patients (3 A, 3 B), each counted once". Cells are never "replicates";
 * **thresholds from the data.** The interaction and region count floor
@@ -36,7 +36,7 @@ COUNT_FLOOR = 3.0
 HAND_NOTE = "Groups drawn by hand on this data – describes, does not test."
 #: The interaction null in words, and what it cannot tell apart (D8, R4-06).
 INTERACTION_NULL = ("Chance is the labels shuffled over the whole image, positions kept; tissue compartments "
-                    "produce this too, and being neighbours does not show signalling.")
+                    "produce this too, and being neighbors does not show signalling.")
 DISTANCE_NULL = "Chance is the labels shuffled within each image, positions kept."
 
 
@@ -111,7 +111,7 @@ def unit_line(record, work, *, n_cells=None, tested=False, groups=None, per_grou
     `record` is the run's `experimental_unit` (`{unit, nReplicates}`). A step
     that tests across replicates (`tested`) names them, and per group when
     `groups`/`per_group` are known; every other step describes the images it
-    read, and cells or neighbour pairs are never called replicates
+    read, and cells or neighbor pairs are never called replicates
     (BIOLOGIST-05, INTERPRETATION-13, BEGINNER-20).
     """
     record = record or {}
@@ -127,8 +127,8 @@ def unit_line(record, work, *, n_cells=None, tested=False, groups=None, per_grou
     out = {"unit": name or sample, "n": n if n is not None else (n_images if not name else None),
            "n_images": n_images, "describes": True, "hand": bool(hand)}
     if name == "edge":
-        pairs = f", {n:,} neighbour pairs" if isinstance(n, int) else ""
-        out.update(unit="neighbour pair", pairs=True,
+        pairs = f", {n:,} neighbor pairs" if isinstance(n, int) else ""
+        out.update(unit="neighbor pair", pairs=True,
                    text=f"{images}{pairs} – describes {scope}; pairs are not independent samples")
     elif tested and name and name != "cell" and isinstance(n, int):
         one, many = _replicate_word(name, sample)
@@ -342,7 +342,7 @@ def interaction(pairs, *, n_images, symmetric, hand=False) -> dict:
     rest += "."
     if floored:
         rest += (f" {floored} of {len(pairs)} pairs rest on fewer than {COUNT_FLOOR:.0f} expected or observed "
-                 "neighbours and are not read.")
+                 "neighbors and are not read.")
     rest += " " + INTERACTION_NULL
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
 

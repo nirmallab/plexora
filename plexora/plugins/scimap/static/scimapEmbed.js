@@ -406,7 +406,7 @@ window.ScimapEmbed = (function () {
                 const help = this.iconButton("help", "How to select", (e) => this.showHelp(e.currentTarget));
                 const openViewer = this.o.onOpenInViewer ? h("button.sm-emb-btn", { type: "button",
                     "data-tip": "This embedding in a window over the tissue; a selection there shows on the image",
-                    onclick: () => this.o.onOpenInViewer(this.handoff()) }, icon("external", 14), "Open in viewer") : null;
+                    onclick: () => this.o.onOpenInViewer(this.handoff()) }, icon("external", 14), "View in tissue") : null;
                 this.downloadButton = this.iconButton("download", "Download the figure", (e) => this.o.download && this.o.download(e.currentTarget), ".is-box");
                 this.keyField = h("span.sm-emb-keyfield", { hidden: true }, this.keySelect);
                 // The image a tissue map shows, picked on the plot (one image for every map).
