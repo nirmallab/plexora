@@ -140,6 +140,8 @@ window.ScimapCells = (function () {
                 title: "History", onclick: (e) => { e.stopPropagation(); local.history = !local.history; if (local.history && cell.collapsed) ctx.op({ op: "set_collapsed", id: cell.id, collapsed: false }); ctx.rerender(cell.id, true); } },
             "v" + current, icon(local.history ? "chevD" : "history", "xs")));
         }
+        // "Showing v2 (v3 was cancelled)": never cut off like the settings beside it.
+        if (opts.showing) parts.push(h("span.sm-cell-showing", null, opts.showing));
         // The settings in short; where the head has no room it gives way, and
         // the title still says it on hover.
         parts.push(h("span.sm-cell-sub", { "data-tooltip": opts.sub && opts.sub.length > 30 ? opts.sub : null }, opts.sub || ""));
@@ -1457,6 +1459,8 @@ window.ScimapCells = (function () {
         else if (run && cell.chips && cell.chips.length) {
             sub = cell.chips.join(" · ") + (cell.tool === "umap" && run.effective && run.effective.kwargs && run.effective.kwargs.useGraph ? " · reuses the neighbor graph" : "");
         }
+        // QA-R5-07: after a failed or cancelled attempt the head names the result on show.
+        if (cell.showing && run && !configure && cell.state !== "queued") opts.showing = cell.showing;
         opts.sub = sub;
         const top = head(cell, ctx, opts);
         // The whole head folds and unfolds the step; its own controls keep theirs.

@@ -167,23 +167,25 @@ def after_run(document, cell, run, previous, name) -> None:
         if label and previous.get("status") == "done" and not same:
             stamp = time.strftime("%H:%M", time.localtime(run["finished_at"]))
             # Only readers on this step's data object (ARCHITECTURE-R2-01);
-            # those with read tokens derive it from the content stamps. A
-            # reused version is put back outside the bridge (versions.restore),
-            # so its stamps lag until the next bridge write: it marks them all.
-            reused = (run.get("cache") or {}).get("kind") == "reused"
+            # those with read tokens derive it from the content stamps, a
+            # reuse included: a kept version goes back through the bridge with
+            # the stamps it wrote (WP07), so a reader whose input is back to
+            # what it read is Done again (ARCHITECTURE-R5-04).
             mark_readers(document, columns_made(run) | {label}, f"{name} was rerun at {stamp}.", skip=cell["id"],
                          data_id=None if cell["tool"] == "regions" else cell.get("data_id") or MAIN,
-                         untracked=not reused)
+                         untracked=True)
 
 
 def after_make_current(document, cell, run, previous, name) -> None:
     """A kept version became current: what read its column (or the column it
-    replaced) is out of date."""
+    replaced) is out of date -- by its tokens when it has them (the restore
+    puts back the version's own stamps, so a reader of that version is Done
+    again, ARCHITECTURE-R5-04); a reader without tokens is marked."""
     clear(cell)
     label = (run.get("effective") or {}).get("label")
     old_label = (previous.get("effective") or {}).get("label")
     mark_readers(document, {label, old_label}, f"{name} v{run['version']} was made current.",
-                 skip=cell["id"], input=label)
+                 skip=cell["id"], input=label, untracked=True)
 
 
 def dependents(document) -> dict:
@@ -229,7 +231,9 @@ def producer(document, label, data_id=None):
     (ARCHITECTURE-R2-01: names are not unique across data objects)."""
     found = []
     for cell in document["cells"]:
-        run = cell.get("run") or {}
+        # The result on show: a failed or cancelled rerun leaves it in the
+        # file, so it still produces its column (ARCHITECTURE-R5-02).
+        run = shown_run(cell) or {}
         if run.get("status") == "done" and (run.get("effective") or {}).get("label") == label:
             if data_id is None or (cell.get("data_id") or MAIN) == data_id:
                 return cell, run
@@ -272,10 +276,62 @@ def identity(document, effective, *, prepared, facets, data_id=None) -> str:
     return hashlib.sha1(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def same_identity(runs, record) -> list:
-    """The kept runs with `record`'s identity (itself aside), oldest first."""
-    return [r for r in runs if r.get("status") == "done" and r.get("identity") == record["identity"]
-            and r["run_id"] != record["run_id"]]
+def same_identity(runs, record, document=None, sections_of=None) -> list:
+    """The kept runs with `record`'s identity (itself aside), oldest first.
+
+    With `document`, a run counts only when what it read is still what is
+    in the file (`same_inputs`): the call alone is not the answer when the
+    graph, a layer or an input column it read changed since (QA-R5-01,
+    ARCHITECTURE-R5-01)."""
+    found = [r for r in runs if r.get("status") == "done" and r.get("identity") == record["identity"]
+             and r["run_id"] != record["run_id"]]
+    if document is None:
+        return found
+    return [r for r in found if same_inputs(r, document, sections_of)]
+
+
+def _result_of(cell) -> str | None:
+    run = shown_run(cell) or {}
+    return run.get("result_of") or run.get("run_id")
+
+
+def read_values(run, document, sections_of=None, now=False) -> dict | None:
+    """`{section: value}` of every read token a run recorded (obs columns,
+    obsm, obsp, layers, uns, X): the content stamp it read (`now=False`) or
+    the section's stamp in the file now; a token with no stamp counts by its
+    producer's result. None when the run recorded no reads to check, or the
+    stamps cannot be read."""
+    lin = (run or {}).get("lineage") or {}
+    if not (lin.get("recorded") and lin.get("file")):
+        return None
+    sections = (sections_of or workspace_sections)(lin["file"]) if now else {}
+    if sections is None:
+        return None
+    out = {}
+    for token in lin.get("reads") or []:
+        sec = _sec(token)
+        if token.get("stamp"):
+            out[sec] = (sections.get(sec) or {}).get("stamp") if now else token["stamp"]
+        elif token.get("producer"):
+            out[sec] = _result_of(_by_id(document, token["producer"])) if now else token.get("result_of")
+    return out
+
+
+def inputs_identity(run, document, sections_of=None, now=False) -> str | None:
+    """The hash of a run's read tokens (`read_values`): two runs with one
+    call read the same results exactly when these match."""
+    values = read_values(run, document, sections_of, now=now)
+    if values is None:
+        return None
+    return hashlib.sha1(json.dumps(values, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def same_inputs(run, document, sections_of=None) -> bool:
+    """Whether everything a kept run read is still what the file holds
+    (its tokens' stamps, or their producers' results). A run that recorded
+    no reads cannot say, and is never reused."""
+    then = inputs_identity(run, document, sections_of)
+    return then is not None and then == inputs_identity(run, document, sections_of, now=True)
 
 
 def holds(cell, match) -> bool:
@@ -442,7 +498,7 @@ def _producer_of(document, sec, data_id, skip):
     for cell in document.get("cells") or []:
         if cell["id"] == skip or (cell.get("data_id") or MAIN) != data_id:
             continue
-        lin = ((cell.get("run") or {}).get("lineage") or {}) if is_done(cell) else {}
+        lin = (shown_run(cell) or {}).get("lineage") or {}
         if any(_sec(t) == sec for t in lin.get("writes") or []):
             return cell
     kind, name = _split(sec)
@@ -532,9 +588,10 @@ def _by_id(document, cell_id):
 
 
 def _writes_of(cell) -> dict:
-    lin = ((cell or {}).get("run") or {}).get("lineage") or {}
+    run = shown_run(cell)
+    lin = (run or {}).get("lineage") or {}
     return {_sec(t): t.get("stamp") for t in lin.get("writes") or []} \
-        if is_done(cell) and lin.get("recorded") else {}
+        if run is not None and lin.get("recorded") else {}
 
 
 def _cause(document, lin, token, current, data_id):
@@ -545,7 +602,7 @@ def _cause(document, lin, token, current, data_id):
                                                if c is not owner and (c.get("data_id") or MAIN) == data_id]
     for cell in candidates:
         if _writes_of(cell).get(sec) == current:
-            run = cell["run"]
+            run = shown_run(cell)
             if run.get("auto"):
                 return "The regions changed in the viewer."
             at = time.strftime("%H:%M", time.localtime(run.get("finished_at") or time.time()))
@@ -607,7 +664,7 @@ def derive(cell, document, work, sections_of=None) -> dict | None:
         if token["slot"] != "obs" or owner is None or accepted.get("pin:" + token_key(lin, token)):
             continue
         now = _writes_of(owner)
-        label = ((owner.get("run") or {}).get("effective") or {}).get("label")
+        label = ((shown_run(owner) or {}).get("effective") or {}).get("label")
         if label in ((cell or {}).get("params") or {}).values():
             continue  # switched already: it runs on the new name next time
         if now and f"obs:{token['name']}" not in now and label and label != token["name"] \

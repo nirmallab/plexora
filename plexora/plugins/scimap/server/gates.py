@@ -19,23 +19,83 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 
 
 def _projects(document) -> list:
     return [str(p) for p in ((document.get("context") or {}).get("projects") or [])]
 
 
-def _rows_of(project):
-    """`(rows, logged, revision)` for one project, read from the store only."""
+#: The last reading of each project's gates (`_gates_of`), answered while a step writes its table.
+_seen: dict = {}
+_seen_lock = threading.Lock()
+
+
+def _table_of(project) -> str | None:
+    """The project's cell table on disk, from its record alone (nothing is opened)."""
+    try:
+        from plexora.api import records
+
+        info = records.project_info(project) or {}
+    except Exception:  # noqa: BLE001 -- no record, no file to guard
+        return None
+    table = info.get("table") or info.get("src")
+    return str(table) if table else None
+
+
+def _gates_of(project) -> dict:
+    """`{active, markers, logged, revision}` of one project's gates.
+
+    The gates are in the gating store, but `model.active_gates` reads the
+    marker ranges from the project's table, which the core loads by opening
+    the file. When that table is the notebook's working file (an AnnData used
+    in place), a step may be writing it, and an h5py handle the page's poll
+    holds then makes the step's own write fail with "Another program has the
+    data file open" (QA-STATE-05; the guided route's Prepare failed so). So the
+    read takes the file's lock like every other poll read, and while a step
+    writes the file the last reading answers; with none yet it raises, and the
+    callers treat the project as unreadable for this one poll."""
     from plexora import api
     from plexora.plugins.gating.server import model
+    from plexora.plugins.scimap.server import working
 
-    ds = api.project_data(project)
-    # Only gates narrowed from the marker's full range: a row the panel seeded
-    # by visiting a marker is not a gate (`model.active_gates`).
-    rows = [{"channel": marker} for marker in model.active_gates(ds)]
-    logged = bool(getattr(ds.project, "log_transformed", False))
-    return rows, logged, model.revision(ds)
+    path = _table_of(project)
+    held = working.read_lock(path) if path else None
+    if path and held is None:
+        with _seen_lock:
+            seen = _seen.get((project, path))
+        if seen is None:
+            raise BlockingIOError(f"{project}'s table is being written")
+        return seen
+    try:
+        ds = api.project_data(project)
+        # Only gates narrowed from the marker's full range: a row the panel seeded
+        # by visiting a marker is not a gate (`model.active_gates`).
+        found = {"active": dict(model.active_gates(ds)),
+                 "logged": bool(getattr(getattr(ds, "project", None), "log_transformed", False))}
+        # Each caller needs only some of these: one that cannot be read fails
+        # only the callers that ask for it (`_rows_of`, `marker_status`).
+        for key, read in (("markers", lambda: list(ds.table.markers)), ("revision", lambda: model.revision(ds))):
+            try:
+                found[key] = read()
+            except Exception as exc:  # noqa: BLE001
+                found[key + "_error"] = exc
+    finally:
+        if held is not None:
+            held.release()
+    with _seen_lock:
+        if len(_seen) > 64:
+            _seen.clear()
+        _seen[(project, path)] = found
+    return found
+
+
+def _rows_of(project):
+    """`(rows, logged, revision)` for one project, read from the store only."""
+    found = _gates_of(project)
+    if "revision_error" in found:
+        raise found["revision_error"]
+    return [{"channel": marker} for marker in found["active"]], found["logged"], found["revision"]
 
 
 #: How a gate was set (gating's provenance `method`), in the words the Cell types step shows.
@@ -50,9 +110,6 @@ def marker_status(document) -> dict:
     """Each marker's gates across the notebook's projects: `{marker: {gated: [project], missing: [project],
     low, by, status}}` -- the threshold, how it was set and its review status from the first project that has
     one. A marker with a gate in no project has `gated: []`. Only the store is read (BEGINNER-22)."""
-    from plexora import api
-    from plexora.plugins.gating.server import model
-
     try:
         from plexora.plugins.gating.server import provenance
     except Exception:                                   # a gating plugin without provenance
@@ -60,9 +117,10 @@ def marker_status(document) -> dict:
     out = {}
     for project in _projects(document):
         try:
-            ds = api.project_data(project)
-            active = model.active_gates(ds)
-            markers = list(ds.table.markers)
+            found = _gates_of(project)
+            if "markers_error" in found:
+                raise found["markers_error"]
+            active, markers = found["active"], found["markers"]
         except Exception:
             continue
         try:
@@ -218,14 +276,11 @@ def thresholds(document, markers=None) -> dict:
     """`{project: {marker: [low, high]}}`: the stored gates as they are now
     (store only), kept with a Cell types run so it says which thresholds
     named its cells, after the gates have moved on (proposal A6)."""
-    from plexora import api
-    from plexora.plugins.gating.server import model
-
     wanted = set(markers) if markers is not None else None
     out = {}
     for project in _projects(document):
         try:
-            active = model.active_gates(api.project_data(project))
+            active = _gates_of(project)["active"]
         except Exception:  # noqa: BLE001 -- a project that cannot be read has none
             continue
         out[project] = {str(m): [float(lo), float(hi)] for m, (lo, hi) in active.items()

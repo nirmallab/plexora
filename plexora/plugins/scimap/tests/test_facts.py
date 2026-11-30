@@ -93,6 +93,64 @@ def test_qa_state_05_a_file_a_step_writes_is_never_opened_by_the_poll(tmp_path, 
     assert opened == [path]
 
 
+def test_qa_state_05_the_gates_poll_never_opens_a_table_a_step_writes(tmp_path, monkeypatch):
+    """The gates the page polls (`marker_status`, `_rows_of`) come from the gating store, but the marker ranges
+    are read from the project's table, which the core opens. With an AnnData used in place that table is the
+    working file, and the poll's handle made Prepare's own write fail ("Another program has the data file
+    open"; the guided route's Prepare failed so in a full suite run). While a step writes the file the last
+    reading answers; with none yet the project is skipped for that poll. Nothing opens the file."""
+    import threading
+    import types
+
+    from plexora import api
+    from plexora.api import records
+    from plexora.plugins.gating.server import model
+    from plexora.plugins.scimap.server import gates, working
+
+    path = str(tmp_path / "cells.h5ad")
+    (tmp_path / "cells.h5ad").write_bytes(b"")
+    opened = []
+    monkeypatch.setattr(gates, "_seen", {})
+    monkeypatch.setattr(records, "project_info", lambda name: {"table": path})
+    monkeypatch.setattr(api, "project_data", lambda name: types.SimpleNamespace(
+        name=name, table=types.SimpleNamespace(markers=["CD3", "CD8"]),
+        project=types.SimpleNamespace(log_transformed=False)))
+    monkeypatch.setattr(model, "active_gates", lambda ds: opened.append(ds.name) or {"CD3": (1.0, 9.0)})
+    monkeypatch.setattr(model, "revision", lambda ds: "r1")
+    document = {"context": {"projects": ["p1"]}}
+    held, release = threading.Event(), threading.Event()
+
+    def step():
+        with working.writing(path):
+            held.set()
+            release.wait(10)
+
+    writer = threading.Thread(target=step)
+    writer.start()
+    try:
+        held.wait(10)
+        assert gates.marker_status(document) == {}        # no reading yet: skipped, not opened
+        assert opened == []
+    finally:
+        release.set()
+        writer.join(10)
+    assert gates.marker_status(document)["CD3"]["gated"] == ["p1"]
+    assert opened == ["p1"]
+    held.clear()
+    release.clear()
+    writer = threading.Thread(target=step)
+    writer.start()
+    try:
+        held.wait(10)
+        assert gates.marker_status(document)["CD3"]["gated"] == ["p1"]   # the last reading
+        assert gates._rows_of("p1")[0] == [{"channel": "CD3"}]
+        assert gates.thresholds(document) == {"p1": {"CD3": [1.0, 9.0]}}
+        assert opened == ["p1"]
+    finally:
+        release.set()
+        writer.join(10)
+
+
 def test_beginner_r4_05_a_poll_waits_for_a_read_and_never_for_a_write(tmp_path):
     """Right after Prepare the runner reads the file for its summary; a data card change made then was answered
     with no facts at all (the card's unit came back empty). A read is waited for; a write never is."""

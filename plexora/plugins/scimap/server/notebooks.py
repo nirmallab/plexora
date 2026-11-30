@@ -398,14 +398,25 @@ def view(notebook_id, guide=True) -> dict:
     for cell in cells:
         # The chip in the head (v3) and the Run button's "Run as v4".
         n = counts.get(cell["id"], 0)
-        current = (cell.get("run") or {}).get("version")
-        if current is None and cell.get("run") and n:
+        # The chip names the version on show: after a failed or cancelled
+        # attempt that is the last good one (QA-R5-07).
+        shown = lineage.shown_run(cell) or cell.get("run") or {}
+        current = shown.get("version")
+        attempt = cell.get("attempt") or {}
+        if (current is None or (attempt and attempt.get("version") is None)) and cell.get("run") and n:
             known = _versions(notebook_id, cell["id"])
-            current = _version_of(known, cell["run"].get("run_id"))
+            if current is None:
+                current = _version_of(known, shown.get("run_id"))
+            if attempt and attempt.get("version") is None:
+                attempt["version"] = _version_of(known, cell["run"].get("run_id"))
             n = max([r["version"] for r in known] or [n])
         cell["version"] = current
         cell["versions"] = n
-        cell["next_version"] = max(n, current or 0) + 1
+        cell["next_version"] = max(n, current or 0, attempt.get("version") or 0) + 1
+        if attempt and current and attempt.get("version") and attempt["version"] != current:
+            # "Showing v2 (v3 was cancelled)": the head says which result is on show.
+            happened = "was cancelled" if attempt.get("status") == "cancelled" else "failed"
+            cell["showing"] = f"Showing v{current} (v{attempt['version']} {happened})"
     # C8: the deleted steps Undo can bring back, newest last (their records stay in the document).
     deleted = [{"id": d["cell"]["id"], "tool": d["cell"]["tool"], "name": tools.TOOLS[d["cell"]["tool"]]["name"],
                 "at": d.get("at"), "dropped": d.get("dropped", False)}
@@ -631,21 +642,7 @@ def _cell_view(cell, document, work, roles):
         run = cell.get("run") or {}
         status = run.get("status")
         if status == "done":
-            def facet_changed():
-                from plexora.plugins.scimap.server import facets
-
-                facet = facets.changed(cell, facets.current(document, work)) if work.get("exists") else None
-                return facets.stale_of(facet) if facet else None
-
-            def gates_changed():
-                changed = _gates_changed(cell, document) if cell["tool"] == "celltypes" else ""
-                return {"reason": changed} if changed else None
-
-            def tokens_changed():
-                return lineage.stale_of(derived)
-
-            derived = lineage.derive(cell, document, work)
-            out["state"], why = lineage.done_state(cell, facet_changed, gates_changed, tokens_changed)
+            out["state"], why, derived = _shown_state(cell, document, work)
             if why is not None:
                 out["stale"] = why
             if derived is not None:
@@ -656,16 +653,27 @@ def _cell_view(cell, document, work, roles):
         elif status in ("failed", "cancelled"):
             out["state"] = status
             # The result a failed rerun kept on show is judged like any other
-            # (ARCHITECTURE-R2-02, QA-STATE-01).
-            derived = lineage.derive(cell, document, work)
+            # (ARCHITECTURE-R2-02, QA-STATE-01): its staleness is the shown
+            # run's, whatever the last attempt did (QA-R5-07). A cancelled
+            # attempt changed nothing, so the step reads as its shown result
+            # (Done or Out of date); a failure keeps its error on show.
+            shown_state, why, derived = _shown_state(cell, document, work)
+            if shown_state != "idle":
+                if status == "cancelled":
+                    out["state"] = shown_state
+                if why is not None:
+                    out["stale"] = why
+                out["attempt"] = {"version": run.get("version"), "status": status}
             if derived is not None:
-                out["derived"] = _derived_view(derived, cell, lineage.stale(cell))
+                out["derived"] = _derived_view(derived, cell, why)
         else:
             out["state"] = "idle"
     tool = tools.TOOLS.get(cell["tool"], {})
-    if (cell.get("run") or {}).get("effective"):
-        out["chips"] = tools.chips(cell["tool"], cell["run"]["effective"], work,
-                                   ran=(cell["run"].get("lineage") or None))
+    # The settings in the head are the shown result's, not a failed or
+    # cancelled attempt's (QA-R5-07).
+    shown = lineage.shown_run(cell) or cell.get("run") or {}
+    if shown.get("effective"):
+        out["chips"] = tools.chips(cell["tool"], shown["effective"], work, ran=(shown.get("lineage") or None))
     # The choices of each label field, so the form can offer them.
     # Never the step's own output (PRINCIPLES-02: Neighborhoods offered itself).
     mine = tools.own_outputs(cell)
@@ -734,6 +742,32 @@ def _cell_view(cell, document, work, roles):
         if cost:
             out["cost"] = cost
     return out
+
+
+def _shown_state(cell, document, work) -> tuple:
+    """`(state, stale, derived)` of the result a step shows: its stored mark,
+    a data facet or the gates it read, else its read tokens. The one answer
+    the page, the reuse check (`_reuse`) and a failed or cancelled attempt
+    share. `("idle", None, None)` when nothing is on show."""
+    shown = lineage.shown_run(cell)
+    if shown is None:
+        return "idle", None, None
+    # Judged as the shown run, whatever the last attempt was (QA-R5-07).
+    as_shown = {**cell, "run": shown}
+
+    def facet_changed():
+        from plexora.plugins.scimap.server import facets
+
+        facet = facets.changed(as_shown, facets.current(document, work)) if work.get("exists") else None
+        return facets.stale_of(facet) if facet else None
+
+    def gates_changed():
+        changed = _gates_changed(as_shown, document) if cell["tool"] == "celltypes" else ""
+        return {"reason": changed} if changed else None
+
+    derived = lineage.derive(cell, document, work)
+    state, why = lineage.done_state(cell, facet_changed, gates_changed, lambda: lineage.stale_of(derived))
+    return state, why, derived
 
 
 def auto_values(tool_id, params, work) -> dict:
@@ -2124,8 +2158,12 @@ def _finish(notebook_id, cell_id, run):
                 cell["regions_pending"] = None
             lineage.after_run(document, cell, run, previous, tools.TOOLS[cell["tool"]]["name"])
         else:
-            # A failed or cancelled run keeps the previous result on show.
-            kept = dict(previous) if previous.get("status") == "done" else {}
+            # A failed or cancelled run keeps the last good result on show,
+            # however many attempts failed since (ARCHITECTURE-R5-02). The
+            # attempt is `run`; the result on show is its one `previous`, never
+            # a chain: the slot holds the shown run itself.
+            kept = lineage.shown_run(cell) or {}
+            kept = {k: v for k, v in kept.items() if k != "previous"}
             cell["run"] = {**run, "previous": kept} if kept else run
     store.mutate(notebook_id, change)
 
@@ -3062,12 +3100,25 @@ def _keep_current(notebook_id, cell, path, job=None):
 def _reuse(notebook_id, cell, record, job):
     """The outcome of a kept version with this run's identity, put back into
     the working file -- or None when there is none and the step must run."""
-    known = lineage.same_identity(_versions(notebook_id, cell["id"]), record)
-    if not known:
+    if not lineage.same_identity(_versions(notebook_id, cell["id"]), record):
         return None
     current = cell.get("run") or {}
     document = store.load(notebook_id)
     work = work_for(document, cell)
+    if work.get("path"):
+        # Writes that bypassed the bridge (a script, the viewer) count before
+        # anything is judged the same (QA-R5-01).
+        with _reading(work["path"]):
+            commit.observe(work["path"])
+    # Run on a step that is Out of date always computes (QA-R5-01,
+    # ARCHITECTURE-R5-01): the state the page shows and the reuse key agree.
+    if _shown_state(_find(document, cell["id"]) or cell, document, work)[0] in ("outdated", "needs_fixing"):
+        return None
+    # The same call is the same answer only on the same inputs: every read
+    # token's content stamp (or producer) still what the kept run read.
+    known = lineage.same_identity(_versions(notebook_id, cell["id"]), record, document)
+    if not known:
+        return None
     match = next((r for r in known if r["run_id"] == current.get("run_id")), None)
     # "The working file already holds it" only when its content stamps say so
     # (ARCHITECTURE-03): a result another writer changed is put back or computed.
@@ -3154,7 +3205,7 @@ def history(notebook_id, cell_id) -> dict:
         status = run.get("status")
         cache = run.get("cache") or {}
         if status == "done" and cache.get("kind") == "reused":
-            how = f"Reused v{cache.get('from')}'s result"
+            how = f"Reused v{cache.get('from')} (same inputs)"
         elif status == "done":
             how = f"Computed in {_seconds(run.get('seconds'))}"
         elif status == "cancelled":

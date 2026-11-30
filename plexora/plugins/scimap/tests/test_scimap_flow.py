@@ -260,7 +260,7 @@ def test_a_csv_project_from_prepare_to_export(client, tmp_path):
                      json={"ops": [{"op": "set_params", "id": cluster, "params": {"seed": 0}}]}))
     _run(client, nb, cluster)
     history = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/history"))["history"]
-    assert history["versions"][-1]["how"] == "Reused v1's result"
+    assert history["versions"][-1]["how"] == "Reused v1 (same inputs)"
     compared = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/compare?a=2&b=3"))["compare"]
     assert compared["agreement"]["cells"] == 3000 and 0 <= compared["agreement"]["ari"] <= 1
     assert compared["calls"] == [{"name": "randomState", "left": "3", "right": "0"}]

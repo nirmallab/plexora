@@ -205,10 +205,12 @@ def test_architect_r4_02_a_rerun_leaves_tracked_readers_to_their_tokens():
     lineage.after_run(document, clus, clus["run"], previous, "Clustering")
     assert tracked["stale"] is None
     assert legacy["stale"]["reason"].startswith("Clustering was rerun at ")
-    # A reused older version is restored outside the bridge: its stamps lag, so it marks every reader.
+    # A reused older version goes back through the bridge with its own stamps
+    # (WP07): the tokens say it, so a reader is not marked (ARCHITECTURE-R5-04).
     legacy["stale"] = None
     lineage.after_run(document, clus, {**clus["run"], "cache": {"kind": "reused", "from": 1}}, previous, "Clustering")
-    assert tracked["stale"]["reason"].startswith("Clustering was rerun at ")
+    assert tracked["stale"] is None
+    assert legacy["stale"]["reason"].startswith("Clustering was rerun at ")
 
 
 # -- keys and identity -------------------------------------------------------------------

@@ -1227,6 +1227,14 @@ button.sm-tool-link:hover {
     white-space: nowrap;
 }
 
+/* QA-R5-07: which version is on show after a failed or cancelled attempt. */
+.sm-cell-showing {
+    color: var(--text-muted);
+    flex: none;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
 .sm-cell-sub {
     color: var(--text-muted);
     flex: 1;
