@@ -114,19 +114,39 @@ NEEDS = {
     "gate_pairs": (("ai.gatePairs", None), "Suggested gate pairs need a newer SCIMAP Pro (sm.ai.gatePairs)."),
     "svg_plot": (("pl.spatiallyVariableFeatures", None),
                  "Spatially variable genes needs a newer SCIMAP Pro (pl.spatiallyVariableFeatures)."),
+    # The Cell Type Builder's helpers (QA-R5-10): an older SCIMAP Pro answers this, not an AttributeError.
+    "workflow": (("hl.markerGraph.workflow", None), "Needs SCIMAP Pro 0.1.35 or newer (hl.markerGraph.workflow)."),
+    "workflows": (("hl.markerGraph.workflows", None),
+                  "Needs SCIMAP Pro 0.1.35 or newer (hl.markerGraph.workflows)."),
+    "check_workflow": (("hl.markerGraph.checkWorkflow", None),
+                       "Needs SCIMAP Pro 0.1.35 or newer (hl.markerGraph.checkWorkflow)."),
+    "workflow_tissue": (("hl.markerGraph.fromWorkflow", "tissue"),
+                        "Needs SCIMAP Pro 0.1.35 or newer (hl.markerGraph.fromWorkflow with tissue)."),
+    "match_markers": (("ai.matchMarkers", None), "Needs SCIMAP Pro 0.1.35 or newer (sm.ai.matchMarkers)."),
 }
+
+#: Not registry functions: answered from the package itself (`scimappro.ai`, `scimappro.hl.markerGraph`).
+_MODULES = {"ai.": "scimappro.ai", "hl.markerGraph.": "scimappro.hl.markerGraph"}
+
+
+def _module_supports(module, attr, name) -> bool:
+    import importlib
+    import inspect
+
+    try:
+        fn = getattr(importlib.import_module(module), attr, None)
+        if not callable(fn):
+            return False
+        return name is None or name in inspect.signature(fn).parameters
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def supports(feature: str) -> bool:
     (key, name), _why = NEEDS[feature]
-    if key.startswith("ai."):
-        # Not registry functions: `scimappro.ai` describes the package.
-        try:
-            import scimappro.ai as _ai
-
-            return callable(getattr(_ai, key.split(".", 1)[1], None))
-        except Exception:  # noqa: BLE001
-            return False
+    for prefix, module in _MODULES.items():
+        if key.startswith(prefix):
+            return _module_supports(module, key[len(prefix):], name)
     return has_function(key) and (name is None or has_param(key, name))
 
 

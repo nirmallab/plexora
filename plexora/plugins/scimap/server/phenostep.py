@@ -35,81 +35,269 @@ _PIECES = re.compile(r"[,;()]|\s+(?:or|and)\s+", re.IGNORECASE)
 _SIGNS = ("+/-", "\u00b1", "+", "-", "\u2212")
 
 
-def rule_markers(rule, panel) -> list:
-    """The panel's markers a rule names, each with its sign: `[(marker, sign)]` in the order written."""
+def _written(rule) -> list:
+    """Every marker a written rule names, each with its sign and whether it is marked `?` (only where
+    measured): `[(name, sign, optional)]` in the order written."""
     out = []
     for piece in _PIECES.split(str(rule or "")):
-        token = piece.strip().rstrip("?").strip()
+        token = piece.strip()
+        optional = token.endswith("?")
+        token = token.rstrip("?").strip()
         sign = next((x for x in _SIGNS if token.endswith(x)), "")
         name = token[: len(token) - len(sign)].strip().strip('"').strip()
+        if name and (name, sign, optional) not in out:
+            out.append((name, sign, optional))
+    return out
+
+
+def rule_markers(rule, panel, names=None) -> list:
+    """The panel's markers a rule names, each with its sign: `[(marker, sign)]` in the order written. With
+    `names` (a `Names`), a name written otherwise than on the panel ("Ki-67") is read as its channel."""
+    out = []
+    for name, sign, _optional in _written(rule):
+        if name not in panel and names is not None:
+            name = names.resolve(name)[0]
         if name in panel and (name, sign) not in out:
             out.append((name, sign))
     return out
 
 
-def _markers(values, panel) -> list:
+# -- marker names as written, read as the panel's channels (QA-R5-02) -------------------------------------------
+
+
+def _fold(text) -> str:
+    """A marker name as the panel lookup compares it: case-folded, nothing but letters and digits."""
+    return re.sub(r"[^0-9a-z]", "", str(text).casefold())
+
+
+class Names:
+    """Marker names as a person wrote them, read as this panel's channels. Never drops a name: a name is the
+    channel spelled so, else the one channel it folds to (case, dashes, spaces: "cd3", "PD-1"), else the one
+    channel SCIMAP Pro's marker graph gives the same marker (`sm.ai.matchMarkers`: aliases and gene names,
+    "Ki-67" -> KI67, "CD3E" -> CD3; the person's own matches count). A name that reads as no channel, or as
+    two, is a problem with the closest channels as suggestions; the caller refuses the rule.
+
+    `read` keeps `{written: channel}` for every name read otherwise than written, for the step to say so."""
+
+    def __init__(self, work, matches=None):
+        self.panel = [str(m) for m in (work or {}).get("markers") or []]
+        self.matches = {str(k): v for k, v in (matches or {}).items()}
+        self.read = {}
+        self._ids = None
+        self._seen = {}
+
+    def _match(self, names) -> dict:
+        """`{name: (marker id or None, [option ids])}` from SCIMAP Pro's marker graph; empty without it."""
+        if not names:
+            return {}
+        try:
+            from plexora.plugins.scimap.server.adapter import scimappro
+
+            rows = scimappro().ai.matchMarkers(list(names)).get("rows") or []
+        except Exception:  # noqa: BLE001 - an older SCIMAP Pro: no alias reading, names must fold to a channel
+            return {}
+        return {str(r.get("channel")): (r.get("id") if r.get("state") == "matched" else None,
+                                        [o.get("id") for o in r.get("options") or [] if o.get("id")])
+                for r in rows}
+
+    def _panel_ids(self) -> dict:
+        """`{channel: marker id}`: SCIMAP Pro's match of each channel, the person's own match first; a channel
+        set aside has none."""
+        if self._ids is None:
+            ids = {ch: found[0] for ch, found in self._match(self.panel).items() if found[0]}
+            chosen = {ch: str(v) for ch, v in self.matches.items() if ch in self.panel}
+            given = self._match(sorted({v for v in chosen.values() if v not in ("", "not", "not_a_marker", "None")}))
+            for ch, v in chosen.items():
+                if v in ("", "not", "not_a_marker", "None"):
+                    ids.pop(ch, None)
+                elif (given.get(v) or (None,))[0]:
+                    ids[ch] = given[v][0]
+            self._ids = ids
+        return self._ids
+
+    def resolve(self, name) -> tuple:
+        """`(channel, None)`, or `(None, problem)` saying why the name reads as no single channel."""
+        name = str(name).strip()
+        if name in self._seen:
+            return self._seen[name]
+        found = self._resolve(name)
+        self._seen[name] = found
+        if found[0] and found[0] != name:
+            self.read[name] = found[0]
+        return found
+
+    def _resolve(self, name) -> tuple:
+        if name in self.panel:
+            return name, None
+        key = _fold(name)
+        folded = [ch for ch in self.panel if key and _fold(ch) == key]
+        if len(folded) == 1:
+            return folded[0], None
+        if len(folded) > 1:
+            return None, f"{name} could be {_either(folded)}; write one of them."
+        ids = self._panel_ids()
+        written, options = self._match([name]).get(name, (None, []))
+        same = [ch for ch in self.panel if written and ids.get(ch) == written]
+        if len(same) == 1:
+            return same[0], None
+        if len(same) > 1:
+            return None, f"{name} could be {_either(same)}; write one of them."
+        import difflib
+
+        close = [ch for ch in self.panel if ids.get(ch) in options]
+        bare = {_fold(ch): ch for ch in self.panel}
+        close += [bare[k] for k in difflib.get_close_matches(key, list(bare), n=3, cutoff=0.6)]
+        close = list(dict.fromkeys(close))[:3]
+        said = f"{name} is not on this panel"
+        return None, said + (f" (closest: {', '.join(close)})." if close else ".")
+
+
+def _either(channels) -> str:
+    return ", ".join(channels[:-1]) + " or " + channels[-1] if len(channels) > 1 else channels[0]
+
+
+def _markers(values, names, problems, optional=()) -> list:
+    """The panel's channels for written names, in order, once each. A name that reads as no single channel is
+    a problem (the rule is refused), unless it is marked "only where measured" (`optional`) and is simply not
+    on the panel: then it is left out, as the mark says."""
     out = []
     for m in values or []:
-        m = str(m)
-        if m in panel and m not in out:
-            out.append(m)
+        m = str(m).strip()
+        if not m:
+            continue
+        channel, problem = names.resolve(m)
+        if problem:
+            if not (m in optional and problem.startswith(f"{m} is not on this panel")):
+                problems.append(problem)
+            continue
+        if channel not in out:
+            out.append(channel)
     return out
 
 
-def clean_rows(rules, work) -> list:
+def _refuse(problems):
+    """One refusal naming every rule that reads a marker the panel does not give, and why."""
+    if problems:
+        lines = [f"{who}: {' '.join(dict.fromkeys(said))}" for who, said in problems]
+        raise ValueError("Every marker a rule names must be on the panel. " + " ".join(lines))
+
+
+def clean_rows(rules, work, *, names=None, problems=None) -> list:
     """`[{parent, name, pos, any, neg, may, ifm, kb}]`: named rows, markers on the panel, each parent above.
-    A row with no marker is a knowledge-base row (`kb`)."""
-    panel = set(work.get("markers") or [])
-    out, names = [], set()
-    for rule in rules or []:
+    A row with no marker is a knowledge-base row (`kb`).
+
+    Every marker a row names is read as a panel channel (`Names`) and kept; a row naming a marker that reads as
+    no single channel is refused with the reason and the closest channels (QA-R5-02): a ValueError, or, with
+    `problems` (a list), `{row, severity, message}` appended per row and the row left out."""
+    names = names or Names(work)
+    out, seen, refused = [], set(), []
+    for index, rule in enumerate(rules or []):
         if not isinstance(rule, dict):
             continue
         name = str(rule.get("name") or "").strip()[:80]
         if not name:
             continue
-        pos = _markers(rule.get("pos"), panel)
+        said = []
+        optional = {str(m) for m in rule.get("ifm") or []}
+        pos = _markers(rule.get("pos"), names, said, optional)
         groups = []
         for g in rule.get("any") or []:
-            g = _markers(g if isinstance(g, list) else [g], panel)
+            g = _markers(g if isinstance(g, list) else [g], names, said, optional)
             if g and g not in groups:
                 groups.append(g)
-        neg = [m for m in _markers(rule.get("neg"), panel) if m not in pos]
-        may = [m for m in _markers(rule.get("may"), panel) if m not in pos and m not in neg]
+        neg = [m for m in _markers(rule.get("neg"), names, said, optional) if m not in pos]
+        may = [m for m in _markers(rule.get("may"), names, said) if m not in pos and m not in neg]
         named = set(pos) | {m for g in groups for m in g} | set(neg)
-        ifm = [m for m in _markers(rule.get("ifm"), panel) if m in named]
-        parent = str(rule.get("parent") or "all").strip() or "all"
-        if parent != "all" and parent not in names:
-            raise ValueError(f"{name} sits inside {parent}, which is not defined above it.")
-        names.add(name)
+        ifm = [m for m in _markers(rule.get("ifm"), names, []) if m in named]
         # The builder writes a rule as text, which may hold what chip groups cannot (alternatives); it goes to
-        # SCIMAP Pro as written.
+        # SCIMAP Pro as written, which reads each name itself. Its names are checked against the panel here
+        # too, so the gates it needs are known and no name is lost.
         written = str(rule.get("rule") or "").strip()[:600]
+        for m, _sign, maybe in _written(written):
+            problem = names.resolve(m)[1]
+            if problem and not (maybe and problem.startswith(f"{m} is not on this panel")):
+                said.append(problem)
+        parent = str(rule.get("parent") or "all").strip() or "all"
+        if parent != "all" and parent not in seen:
+            raise ValueError(f"{name} sits inside {parent}, which is not defined above it.")
+        seen.add(name)
+        if said:
+            refused.append((name, said))
+            if problems is not None:
+                problems.append({"row": index, "severity": "error", "message": f"{name}: {' '.join(said)}"})
+            continue
         row = {"parent": parent, "name": name, "pos": pos, "any": groups, "neg": neg, "may": may,
                "ifm": ifm, "kb": not (pos or groups or neg or written)}
         if written:
             row["rule"] = written
         out.append(row)
+    if problems is None:
+        _refuse(refused)
     return out
 
 
-def clean_states(states, work, names) -> list:
-    """`[{name, pos, neg, on}]`: states with a marker; `on` the types they sit on (empty: any type)."""
-    panel = set(work.get("markers") or [])
-    out = []
-    for s in states or []:
+def clean_states(states, work, names, *, read=None, problems=None) -> list:
+    """`[{name, pos, neg, on}]`: states with a marker; `on` the types they sit on (empty: any type). `read` is
+    the `Names` the rows were read with; a state naming a marker the panel does not give is refused as a row
+    is (QA-R5-02)."""
+    read = read or Names(work)
+    panel = set(read.panel)
+    out, refused = [], []
+    for index, s in enumerate(states or []):
         if not isinstance(s, dict) or not str(s.get("name") or "").strip():
             continue
+        title = str(s["name"]).strip()[:80]
+        said = []
         written = str(s.get("rule") or "").strip()[:600]
-        named = rule_markers(written, panel) if written else []
-        pos = _markers(s.get("pos"), panel) or [m for m, sign in named if sign == "+"]
-        neg = _markers(s.get("neg"), panel) or [m for m, sign in named if sign in ("-", "\u2212")]
+        for m, _sign, maybe in _written(written):
+            problem = read.resolve(m)[1]
+            if problem and not (maybe and problem.startswith(f"{m} is not on this panel")):
+                said.append(problem)
+        named = rule_markers(written, panel, read) if written else []
+        pos = _markers(s.get("pos"), read, said) or [m for m, sign in named if sign == "+"]
+        neg = _markers(s.get("neg"), read, said) or [m for m, sign in named if sign in ("-", "\u2212")]
+        if said:
+            refused.append((title, said))
+            if problems is not None:
+                problems.append({"row": None, "state": index, "severity": "error",
+                                 "message": f"{title}: {' '.join(dict.fromkeys(said))}"})
+            continue
         if not (pos or neg):
             continue
         on = [str(t) for t in s.get("on") or [] if str(t) in names]
-        state = {"name": str(s["name"]).strip()[:80], "pos": pos, "neg": [m for m in neg if m not in pos], "on": on}
+        state = {"name": title, "pos": pos, "neg": [m for m in neg if m not in pos], "on": on}
         if written:
             state["rule"] = written
         out.append(state)
+    if problems is None:
+        _refuse(refused)
+    return out
+
+
+def read_as(names) -> list:
+    """The names read otherwise than written, for the step's settings line: `["Ki-67 as KI67", ...]`."""
+    return [f"{k} as {v}" for k, v in (names.read if names is not None else {}).items()]
+
+
+def gate_problems(rows, states, work, missing) -> list:
+    """`{row, severity: "warning", message}` for each row naming a marker with no gate (BEGINNER-R5-04):
+    `missing` is `gates.missing`'s `[(marker, image)]`."""
+    gone = {}
+    for marker, image in missing or ():
+        gone.setdefault(marker, []).append(image)
+    if not gone:
+        return []
+    panel = list((work or {}).get("markers") or [])
+    out = []
+    for index, r in enumerate(rows):
+        lacking = [m for m in used([r], (), panel) if m in gone]
+        if lacking:
+            where = sorted({img for m in lacking for img in gone[m]})
+            out.append({"row": index, "severity": "warning",
+                        "message": f"{r['name']}: no gate yet for {', '.join(lacking)}"
+                                   + (f" in {', '.join(where[:3])}" + (" and more" if len(where) > 3 else "")
+                                      if where and where != [None] else "")
+                                   + ". Set it in Gating."})
     return out
 
 
@@ -143,16 +331,17 @@ def context_of(p):
     return p.get("disease") or p.get("tissue") or None
 
 
-def used(rows, states=(), panel=()) -> list:
-    """The markers the rows and states name (each needs a gate); a written rule's markers on the `panel`."""
+def used(rows, states=(), panel=(), names=None) -> list:
+    """The markers the rows and states name (each needs a gate); a written rule's markers on the `panel`, each
+    name read as its channel with `names` (a `Names`)."""
     out = set()
     panel = set(panel or ())
     for r in rows:
         out |= set(r["pos"]) | {m for g in r["any"] for m in g} | set(r["neg"]) | set(r["may"])
-        out |= {m for m, _ in rule_markers(r.get("rule"), panel)}
+        out |= {m for m, _ in rule_markers(r.get("rule"), panel, names)}
     for s in states:
         out |= set(s["pos"]) | set(s["neg"])
-        out |= {m for m, _ in rule_markers(s.get("rule"), panel)}
+        out |= {m for m, _ in rule_markers(s.get("rule"), panel, names)}
     return sorted(out)
 
 
@@ -298,13 +487,33 @@ def states_from_tree(found) -> list:
     return out
 
 
-def check(work, p) -> dict:
+def _read(work, p):
+    """The table's rows and states with every marker name read as a channel; refused (ValueError) when a rule
+    names a marker the panel does not give (QA-R5-02). `(rows, states, names)`."""
+    names = Names(work, (p or {}).get("matches"))
+    rows = clean_rows((p or {}).get("rules"), work, names=names)
+    states = clean_states((p or {}).get("states"), work, {r["name"] for r in rows}, read=names)
+    return rows, states, names
+
+
+def check(work, p, missing=None) -> dict:
     """`sm.hl.markerGraph.checkWorkflow` on the table: `{ok, problems: [{row, severity, message}], mode,
-    types: [{row, callable}]}`; `row` is the table's row (0-based), None for the table as a whole."""
-    rows = clean_rows(p.get("rules"), work)
-    states = clean_states(p.get("states"), work, {r["name"] for r in rows})
+    types: [{row, callable}], read_as}`; `row` is the table's row (0-based), None for the table as a whole.
+
+    A rule naming a marker the panel does not give is an error on its row with the closest channels, and
+    SCIMAP Pro is not asked (QA-R5-02); `read_as` lists the names read otherwise than written. `missing`
+    (`gates.missing`'s `[(marker, image)]`) adds a warning on each row reading a marker with no gate
+    (BEGINNER-R5-04)."""
+    names = Names(work, (p or {}).get("matches"))
+    problems = []
+    rows = clean_rows(p.get("rules"), work, names=names, problems=problems)
+    states = clean_states(p.get("states"), work, {r["name"] for r in rows}, read=names, problems=problems)
+    if problems:
+        return {"ok": False, "problems": problems, "mode": None, "types": [], "read_as": read_as(names)}
     if not rows:
-        return {"ok": False, "problems": [], "mode": None, "types": []}
+        return {"ok": False, "problems": [], "mode": None, "types": [], "read_as": read_as(names)}
+    gated = gate_problems(rows, states, work, missing(used(rows, states, work.get("markers") or (), names))) \
+        if missing is not None else []
     out = _sm().hl.markerGraph.checkWorkflow(tree(rows, states, kb=p.get("kb") is not False),
                                              list(work.get("markers") or []), tissue=context_of(p), modality="protein")
     index = {r["name"]: i for i, r in enumerate(rows)}
@@ -318,15 +527,15 @@ def check(work, p) -> dict:
 
     return {"ok": bool(out.get("ok")), "mode": out.get("mode"),
             "problems": [{"row": row_of(x), "severity": x["severity"], "message": x["message"]}
-                         for x in out.get("problems") or []],
+                         for x in out.get("problems") or []] + gated,
             "types": [{"row": (t.get("line") or 0) - 1, "callable": bool(t.get("callable"))}
-                      for t in out.get("types") or [] if t.get("line")]}
+                      for t in out.get("types") or [] if t.get("line")],
+            "read_as": read_as(names)}
 
 
 def text(work, p) -> str:
     """The table as the workflow text SCIMAP Pro runs (`toWorkflow(fromWorkflow(...), form="text")`)."""
-    rows = clean_rows(p.get("rules"), work)
-    states = clean_states(p.get("states"), work, {r["name"] for r in rows})
+    rows, states, _names = _read(work, p)
     sm = _sm()
     document = sm.hl.markerGraph.fromWorkflow(tree(rows, states, kb=p.get("kb") is not False),
                                               list(work.get("markers") or []), tissue=context_of(p), modality="protein")
@@ -345,7 +554,11 @@ def read(work, source) -> dict:
         value = pd.read_csv(io.StringIO(source))           # an sc.phenotype table
     document = sm.hl.markerGraph.fromWorkflow(value, list(work.get("markers") or []), modality="protein")
     found = sm.hl.markerGraph.toWorkflow(document, form="tree", names="channel")
-    return {"rules": rows_from_tree(found), "states": states_from_tree(found)}
+    rules, states = rows_from_tree(found), states_from_tree(found)
+    # SCIMAP Pro reads a name it knows although the panel lacks it (CD2 on a panel without CD2): such a rule is
+    # refused here as at Run, never loaded to lose that marker later (QA-R5-02).
+    _read(work, {"rules": rules, "states": states})
+    return {"rules": rules, "states": states}
 
 
 def markers(query, limit=12) -> list:
@@ -383,8 +596,7 @@ def library() -> list:
 
 
 def save(work, p, name, overwrite=False) -> str:
-    rows = clean_rows(p.get("rules"), work)
-    states = clean_states(p.get("states"), work, {r["name"] for r in rows})
+    rows, states, _names = _read(work, p)
     if not rows:
         raise ValueError("Add at least one cell type before saving.")
     return _sm().hl.markerGraph.saveWorkflow(tree(rows, states), name, overwrite=overwrite)

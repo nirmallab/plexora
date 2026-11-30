@@ -46,9 +46,11 @@ def test_rules_become_scimap_pros_gating_workflow():
         {"parent": "T cells", "name": "CD4 T", "pos": ["CD4"], "neg": ["CD8"]},
         {"name": "Double", "pos": ["CD4", "CD8"]},
         {"name": "", "pos": ["CD20"]},              # no name: dropped
-        {"name": "Ghost", "pos": ["NOPE"]},         # no marker in the panel: dropped
     ], WORK)
     assert [r["name"] for r in rules] == ["T cells", "CD4 T", "Double"]
+    # A marker off the panel refuses its rule; it is never run on fewer markers (QA-R5-02).
+    with pytest.raises(ValueError, match="Ghost: NOPE is not on this panel"):
+        tools.clean_rules([{"name": "T cells", "pos": ["CD3"]}, {"name": "Ghost", "pos": ["NOPE"]}], WORK)
     table = tools.rules_frame(rules, ["CD3", "CD4", "CD8"])["__frame__"]
     assert table["columns"] == ["parent", "celltype", "CD3", "CD4", "CD8"]
     assert table["rows"] == [["all", "T cells", "pos", "", ""],

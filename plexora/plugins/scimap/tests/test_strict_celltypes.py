@@ -24,11 +24,14 @@ def test_a_new_step_uses_strict_rules_and_an_old_one_keeps_its_engine():
 
 
 def test_rows_keep_their_chip_groups_and_a_row_without_markers_is_the_knowledge_bases():
-    rows = phenostep.clean_rows(ROWS + [{"name": "Ghost", "pos": ["NOPE"]}], WORK)
+    rows = phenostep.clean_rows(ROWS, WORK)
     by = {r["name"]: r for r in rows}
     assert by["Macrophage"] == {"parent": "Immune", "name": "Macrophage", "pos": [], "any": [["CD68", "CD163"]],
                                 "neg": ["CD3"], "may": ["CD4"], "ifm": ["CD3"], "kb": False}
-    assert by["Dendritic cells"]["kb"] and by["Ghost"]["kb"]          # an off-panel marker leaves a bare name
+    assert by["Dendritic cells"]["kb"]
+    # An off-panel marker no longer leaves a bare name: the rule is refused (QA-R5-02, test_wp23_*).
+    with pytest.raises(ValueError, match="Ghost: NOPE is not on this panel"):
+        phenostep.clean_rows(ROWS + [{"name": "Ghost", "pos": ["NOPE"]}], WORK)
     with pytest.raises(ValueError, match="not defined above"):
         phenostep.clean_rows([{"name": "T", "parent": "Immune", "pos": ["CD3"]}], WORK)
 

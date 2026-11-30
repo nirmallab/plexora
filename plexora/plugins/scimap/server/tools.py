@@ -1022,6 +1022,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     quality = None
     gates_revision = None
     gate_thresholds = None
+    read_as = None
     call = tool.get("call")
     if tool_id == "cluster":
         kwargs = {"method": p["method"], "randomState": int(p.get("seed", 0)), "label": label,
@@ -1100,13 +1101,16 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             # The builder's Automatic route: SCIMAP Pro's automatic mode, no table.
             rules, states, used = [], [], []
         elif strict:
-            rules = phenostep.clean_rows(p.get("rules"), work)
-            states = phenostep.clean_states(p.get("states"), work, {r["name"] for r in rules})
+            # Every marker a rule names is read as a channel or the rule is refused (QA-R5-02).
+            rules, states, names = phenostep._read(work, p)
             if not rules:
                 raise ValueError("Add at least one cell type.")
-            used = phenostep.used(rules, states, work.get("markers") or ())
+            used = phenostep.used(rules, states, work.get("markers") or (), names)
+            read_as = phenostep.read_as(names)
         else:
-            rules = clean_rules(p.get("rules"), work)
+            names = phenostep.Names(work, p.get("matches"))
+            rules = clean_rules(p.get("rules"), work, names=names)
+            read_as = phenostep.read_as(names)
             if not rules:
                 raise ValueError("Add at least one rule: a cell type and the markers it is positive for.")
             used = sorted({m for r in rules for m in r["pos"] + r["neg"]})
@@ -1321,6 +1325,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             **({"checks": quality} if quality is not None else {}),
             **({"gates": gates_revision} if gates_revision else {}),
             **({"gate_thresholds": gate_thresholds} if gate_thresholds is not None else {}),
+            # Marker names a rule wrote otherwise than the panel ("Ki-67 as KI67"), said on the step (QA-R5-02).
+            **({"read_as": read_as} if read_as else {}),
             "extra": extra.get(call) or {} if call else {},
             "advanced": {k: v for k, v in extra.items() if k != call},
             # The colour a UMAP is drawn in is settled when it runs, so a label
@@ -1341,24 +1347,35 @@ def frame(columns, rows) -> dict:
     return {"__frame__": {"columns": list(columns), "rows": [list(r) for r in rows]}}
 
 
-def clean_rules(rules, work) -> list:
+def clean_rules(rules, work, names=None) -> list:
     """`[{parent, name, pos, neg}]`: named rows whose markers are in the panel,
-    each parent defined above it (or `all`)."""
-    markers = set(work.get("markers") or [])
-    out, names = [], set()
+    each parent defined above it (or `all`). Every marker a rule names is read
+    as a panel channel ("Ki-67" as KI67, phenostep.Names), and a rule naming a
+    marker the panel does not give is refused, never run on fewer markers than
+    written (QA-R5-02)."""
+    from plexora.plugins.scimap.server import phenostep
+
+    names = names or phenostep.Names(work)
+    out, seen, refused = [], set(), []
     for rule in rules or []:
         if not isinstance(rule, dict):
             continue
         name = str(rule.get("name") or "").strip()[:80]
-        pos = [str(m) for m in rule.get("pos") or [] if str(m) in markers]
-        neg = [str(m) for m in rule.get("neg") or [] if str(m) in markers and str(m) not in pos]
+        said = []
+        pos = phenostep._markers(rule.get("pos"), names, said)
+        neg = [m for m in phenostep._markers(rule.get("neg"), names, said) if m not in pos]
+        if said and name:
+            refused.append((name, said))
+            seen.add(name)
+            continue
         if not name or not (pos or neg):
             continue
         parent = str(rule.get("parent") or "all").strip() or "all"
-        if parent != "all" and parent not in names:
+        if parent != "all" and parent not in seen:
             raise ValueError(f"{name} sits inside {parent}, which is not defined above it.")
-        names.add(name)
+        seen.add(name)
         out.append({"parent": parent, "name": name, "pos": pos, "neg": neg})
+    phenostep._refuse(refused)
     return out
 
 
@@ -1640,6 +1657,10 @@ def chips(tool_id, eff, work, ran=None) -> list:
         else:
             rows = ((k.get("phenotype") or {}).get("__frame__") or {}).get("rows") or []
             out += [f"{len(rows)} rule" + ("" if len(rows) == 1 else "s"), "Gates from Plexora"]
+        if eff.get("read_as"):
+            # A unique match applied to a name written otherwise than the panel (QA-R5-02).
+            read = eff["read_as"]
+            out.append("Read " + ", ".join(read[:3]) + (f" and {len(read) - 3} more" if len(read) > 3 else ""))
     elif tool_id == "compare":
         out += [f"By {k.get('groupBy')}", f"Share of {k.get('values')}", f"Each {k.get('replicateBy')} once"]
     elif tool_id == "normalize":

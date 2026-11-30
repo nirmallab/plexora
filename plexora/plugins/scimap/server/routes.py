@@ -1241,9 +1241,15 @@ def _phenowork(notebook_id):
     return notebooks._embedding_work(notebook_id)[1]
 
 
-def _phenocall(fn):
+def _phenocall(fn, *needs):
     """SCIMAP Pro refusing what it was given (a rule, a file, a name) is about the input, never a missing
-    release: `not_available` would title it "Needs a newer SCIMAP Pro"."""
+    release: `not_available` would title it "Needs a newer SCIMAP Pro". A release that lacks a helper the
+    route calls (`needs`, install.NEEDS keys) is said so before the call, never an AttributeError (QA-R5-10)."""
+    from plexora.plugins.scimap.server import install
+
+    for need in needs:
+        if not install.supports(need):
+            raise RunError("not_available", install.why_not(need))
     try:
         return fn()
     except FileExistsError as exc:
@@ -1260,7 +1266,7 @@ def celltypes_suggest(notebook_id):
 
     work = _phenowork(notebook_id)
     return _ok(rules=_phenocall(lambda: phenostep.suggest(work, tissue=request.args.get("tissue") or None,
-                                                          rules=request.args.get("rules") == "1")))
+                                                          rules=request.args.get("rules") == "1"), "workflow"))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/tree", methods=["POST"])
@@ -1280,7 +1286,8 @@ def celltypes_tree(notebook_id):
     if body.get("fresh") and not tissue and not disease:
         tissue, disease = sample.get("tissue"), sample.get("disease")
     matches = body.get("matches") if isinstance(body.get("matches"), dict) else None
-    found = _phenocall(lambda: phenostep.builder_data(work, tissue=tissue, disease=disease, matches=matches))
+    found = _phenocall(lambda: phenostep.builder_data(work, tissue=tissue, disease=disease, matches=matches),
+                       "workflow", "match_markers")
     return _ok(panel=list(work.get("markers") or []), sample=sample, gates=gates.marker_status(document), **found)
 
 
@@ -1290,19 +1297,27 @@ def celltypes_markers(notebook_id):
     """`?q=`: knowledge-base markers close to the text, best first (the builder's marker search)."""
     from plexora.plugins.scimap.server import phenostep
 
-    return _ok(markers=_phenocall(lambda: phenostep.markers(request.args.get("q") or "")))
+    return _ok(markers=_phenocall(lambda: phenostep.markers(request.args.get("q") or ""), "match_markers"))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/check", methods=["POST"])
 @_guarded
 def celltypes_check(notebook_id):
-    """The table checked by SCIMAP Pro before it runs: every problem on its row."""
-    from plexora.plugins.scimap.server import phenostep
+    """The table checked by SCIMAP Pro before it runs: every problem on its row, a marker name the panel does
+    not give (QA-R5-02) and a marker with no gate yet (BEGINNER-R5-04) among them."""
+    from plexora.plugins.scimap.server import gates, notebooks, phenostep
 
     body = _body()
     params = body.get("params") if isinstance(body.get("params"), dict) else {}
-    work = _phenowork(notebook_id)
-    return _ok(**_phenocall(lambda: phenostep.check(work, params)))
+    document, work = notebooks._embedding_work(notebook_id)
+
+    def missing(used):
+        try:
+            return gates.missing(gates.sources(document, work), used)
+        except ValueError:
+            return []                       # gates on mixed scales: Run says so
+
+    return _ok(**_phenocall(lambda: phenostep.check(work, params, missing=missing), "check_workflow"))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/text", methods=["POST"])
@@ -1314,7 +1329,7 @@ def celltypes_text(notebook_id):
     body = _body()
     params = body.get("params") if isinstance(body.get("params"), dict) else {}
     work = _phenowork(notebook_id)
-    return _ok(text=_phenocall(lambda: phenostep.text(work, params)))
+    return _ok(text=_phenocall(lambda: phenostep.text(work, params), "workflow_tissue"))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/read", methods=["POST"])
@@ -1326,7 +1341,7 @@ def celltypes_read(notebook_id):
     body = _body()
     work = _phenowork(notebook_id)
     if body.get("name"):
-        return _ok(**_phenocall(lambda: phenostep.load(work, str(body["name"]))))
+        return _ok(**_phenocall(lambda: phenostep.load(work, str(body["name"])), "workflows"))
     return _ok(**_phenocall(lambda: phenostep.read(work, str(body.get("text") or ""))))
 
 
@@ -1337,10 +1352,10 @@ def celltypes_library(notebook_id):
     from plexora.plugins.scimap.server import phenostep
 
     if request.method == "GET":
-        return _ok(saved=_phenocall(phenostep.library))
+        return _ok(saved=_phenocall(phenostep.library, "workflows"))
     body = _body()
     params = body.get("params") if isinstance(body.get("params"), dict) else {}
     work = _phenowork(notebook_id)
     path = _phenocall(lambda: phenostep.save(work, params, str(body.get("name") or ""),
-                                             overwrite=bool(body.get("overwrite"))))
-    return _ok(path=path, saved=_phenocall(phenostep.library))
+                                             overwrite=bool(body.get("overwrite"))), "workflows")
+    return _ok(path=path, saved=_phenocall(phenostep.library, "workflows"))
