@@ -305,7 +305,7 @@ def _pair_name(a, b):
     return f"{a} next to {b}"
 
 
-def interaction(pairs, *, n_images, symmetric, hand=False) -> dict:
+def interaction(pairs, *, n_images, symmetric, hand=False, across=None) -> dict:
     """Cell-cell interaction: the most enriched and most avoided pairs by
     observed over expected, pairs under the count floor left unread, the
     null said plainly, and with several images the per-image agreement
@@ -321,9 +321,17 @@ def interaction(pairs, *, n_images, symmetric, hand=False) -> dict:
     down = min((p for p in readable if p["log_ratio"] < 0), key=lambda p: p["log_ratio"], default=None)
     contract = {"effect": "log2 observed/expected", "p_read": False, "describes": True, "count_floor": COUNT_FLOOR,
                 "floored": floored, "n_pairs": len(pairs), "symmetric": bool(symmetric), "n_images": n_images,
-                "across_images": {"n": n_images, "min_p": 2.0 / 2 ** n_images if n_images else None,
-                                  "can_reach_alpha": bool(n_images and 2.0 / 2 ** n_images <= ALPHA)},
+                "across_images": ({"n": across["n"], "unit": across["unit"], "min_p": across["min_p"],
+                                   "can_reach_alpha": across["can_reach_alpha"], "tested": True,
+                                   "test": across.get("test")} if across else
+                                  {"n": n_images, "min_p": 2.0 / 2 ** n_images if n_images else None,
+                                   "can_reach_alpha": bool(n_images and 2.0 / 2 ** n_images <= ALPHA),
+                                   "tested": False}),
                 "null": INTERACTION_NULL, "drawn_by_hand": bool(hand)}
+    if across and across.get("n_tested"):
+        # p is read only across replicates, never over pairs within an image.
+        contract["p_read"] = bool(across.get("can_reach_alpha"))
+        contract["describes"] = not contract["p_read"]
     if up is None and down is None:
         strong = "No pair stands out from chance"
         rest = ""
@@ -340,11 +348,35 @@ def interaction(pairs, *, n_images, symmetric, hand=False) -> dict:
         rest += (f". {'More' if lead is up else 'Fewer'} than chance in {agree} of {lead['n_images']} "
                  f"{plural(lead['n_images'], 'image')} that have both")
     rest += "."
+    rest += _across_line(readable, across)
     if floored:
         rest += (f" {floored} of {len(pairs)} pairs rest on fewer than {COUNT_FLOOR:.0f} expected or observed "
                  "neighbors and are not read.")
     rest += " " + INTERACTION_NULL
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
+
+
+def _across_line(readable, across) -> str:
+    """The cross-image test in words, p read only as a gate: the pairs that
+    differ from chance across the replicates, or why the test cannot say."""
+    if not across or not across.get("n_tested"):
+        return ""
+    n, unit = int(across.get("n") or 0), str(across.get("unit") or "image")
+    units = f"{n} {plural(n, unit)}"
+    if not across.get("can_reach_alpha"):
+        floor = across.get("min_p")
+        return (f" Across {units} the test cannot reach p < {ALPHA:g}"
+                + (f" (smallest possible p {floor:.2g})" if floor is not None else "")
+                + ": this describes the images, and does not show the pairs are like chance.")
+    hits = sorted((p for p in readable if p.get("p_adjusted") is not None and p["p_adjusted"] < ALPHA),
+                  key=lambda p: -abs(p["log_ratio"]))
+    if not hits:
+        return (f" Across {units}, no pair differs from chance at an adjusted p below {ALPHA:g}; "
+                "that does not show they are like chance.")
+    named = ", ".join(f"{_pair_name(p['from'], p['to'])} ({times(p['log_ratio'])})" for p in hits[:3])
+    more = f" and {len(hits) - 3} more" if len(hits) > 3 else ""
+    return (f" Across {units}, {len(hits)} {plural(len(hits), 'pair')} differ from chance at an adjusted p below "
+            f"{ALPHA:g}: {named}{more}.")
 
 
 def distance(pairs, *, unit, null, hand=False) -> dict:
@@ -385,7 +417,7 @@ def _floored(row) -> bool:
     return (e is not None and e < COUNT_FLOOR) or (o is not None and o < COUNT_FLOOR)
 
 
-def region_enrichment(rows, roi, *, hand=False) -> dict:
+def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None) -> dict:
     """Cell types by region: most over- and under-represented by observed
     over expected; p ranks pairs within an image, so it is not read
     (BIOLOGIST-04, QA-DATA-20). Pairs under the count floor are not read."""
@@ -409,6 +441,13 @@ def region_enrichment(rows, roi, *, hand=False) -> dict:
         strong, rest = f"Most under-represented: {name(down)}, {times(down['log2Ratio'])} expected", "."
     if floored:
         rest += f" {floored} of {len(rows)} pairs rest on fewer than {COUNT_FLOOR:.0f} cells and are not read."
+    small = [str(x) for x in (too_small if too_small is not None else [])]
+    if small:
+        # QA-DATA-20: a region dropped for size is named, never silently gone.
+        under = f" fewer than {int(min_cells)} cells" if min_cells else " too few cells"
+        rest += (f" Left out for{under}: {', '.join(small[:5])}"
+                 + (f" and {len(small) - 5} more" if len(small) > 5 else "") + ".")
+        contract["too_small"] = small
     rest += (" Cells are the observations, each image on its own: p ranks pairs within an image and does not "
              "generalise beyond it.")
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}

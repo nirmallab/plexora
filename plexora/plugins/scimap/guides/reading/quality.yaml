@@ -4,14 +4,14 @@
 # readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
 # the other braces are the lexicon's words for the data's mode.
 family: quality
-line: 'Could mean: flags in one patch are a local artefact (a fold, an edge). Flags spread evenly are the tails of size or stain.'
+line: 'Could mean: flags in one patch are a local artefact (a fold, an edge). Flags spread evenly are cells far from their image''s usual size or stain.'
 views:
   tissue:
     question: Where in the tissue are the cells of each label (or with this value)?
     note:
       observed: Color = flag reason.
-      hypothesis: Flags in a cluster (fold, edge, bubble) mean a local artefact; flags scattered evenly are the
-        fixed-share size/stain tails.
+      hypothesis: Flags in a cluster (fold, edge, bubble) mean a local artefact; flags scattered evenly are cells
+        far from their image's usual size or stain.
     patterns:
     - see: A label forms compact patches or bands.
       may_mean: A tissue compartment (tumour nests, follicles, stroma).
@@ -53,8 +53,9 @@ views:
     question: What share of each image was flagged, and why?
     patterns:
     - see: One image far above the others.
-      may_mean: A section with damage, folds or poor focus.
-      or: A different tissue type with naturally crowded cells.
+      may_mean: A section with damage, folds, poor focus or a weak stain (an image flagged as a whole is an
+        "odd image").
+      or: A different tissue type with naturally crowded, larger or smaller cells.
     cannot_conclude: That flagged cells are wrong one by one.
-    mistakes: Forgetting size/stain flag a fixed share in every image.
+    mistakes: Leaving a whole image out without looking at it; it may be the patient that differs.
     next: Tissue map; Subset to unflagged cells before analysis.

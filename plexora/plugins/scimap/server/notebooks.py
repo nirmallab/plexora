@@ -34,7 +34,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 5  # 5: A7 headlines, contract and unit in words
+SUMMARY_VERSION = 6  # 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:
@@ -806,11 +806,13 @@ def _followups(cell, document) -> list:
         return []
     where = {label: ["keep"]}
     for other in document.get("cells") or []:
-        if other.get("tool") == "subset" and ((other.get("params") or {}).get("where") or {}) == where:
-            return []  # offered once: the step is there
+        if other.get("tool") == "subset" and label in ((other.get("params") or {}).get("where") or {}):
+            return []  # offered once: the step is there (whichever reasons it kept)
+    # `column`: the page lists the result's `reasons` to choose from; a reason
+    # left unticked is kept, so its value joins "keep" in the condition.
     return [{"label": "Leave flagged cells out", "tool": "subset",
              "params": {"where": where, "name": "Passed quality"}, "count": where,
-             "run": True}]
+             "column": label, "run": True}]
 
 
 def _gates_changed(cell, document) -> str:
@@ -2466,6 +2468,8 @@ def _summary(notebook_id, cell_id, refresh=False) -> dict:
         effective["experimental_unit"] = run.get("experimental_unit")
         if cell["tool"] == "umap":
             effective["display"] = {"color": _umap_color(cell, document, work)}
+        if cell["tool"] == "quality":
+            effective["types_column"] = _types_column(document, work, exclude=effective.get("label"))
         try:
             body = results.summarize(cell["tool"], effective, work["path"], work, hand=hand_drawn(document))
         except KeyError as exc:
@@ -2669,6 +2673,40 @@ def _on_runner(kind, work_fn, notebook_id, cell_id, timeout):
     return job.result
 
 
+#: The cache key of a clustering's stability check, per run.
+STABILITY_KEY = "{run_id}:stability:1"
+
+
+def stability(notebook_id, cell_id, compute=False, timeout=900) -> dict | None:
+    """A clustering's stability check, on demand (QA-DATA-01, COMPUTATIONAL-R4-15):
+    reseeded runs against the stored clusters and the separation against
+    shuffled markers, on a sample read into memory. Nothing is written to the
+    data. Kept per run; `compute=False` returns what is kept, or None."""
+    document = store.load(notebook_id)
+    cell = _find(document, cell_id)
+    if cell.get("tool") != "cluster":
+        raise RunError("invalid_input", "Only a Clustering step has a stability check.")
+    run = _shown_run(cell)
+    if not run or run.get("status") != "done":
+        raise RunError("precondition_missing", "Run the clustering first.")
+    key = STABILITY_KEY.format(run_id=run["run_id"])
+    cached = store.get_result(notebook_id, key)
+    if cached is not None or not compute:
+        return cached
+    work = work_for(document, cell_id)
+    if not work.get("exists"):
+        raise RunError("precondition_missing", "The working file is missing.")
+    effective = dict(run.get("effective") or {})
+
+    def check(job):
+        with _reading(work["path"]):
+            body = results.stability_check(work["path"], effective, work)
+        store.put_result(notebook_id, key, body)
+        return body
+
+    return _on_runner("stability", check, notebook_id, cell_id, timeout)
+
+
 def column_summary(notebook_id, name) -> dict:
     """Sizes and highest markers of each group of one label column, for the
     annotation and merge tables."""
@@ -2680,6 +2718,13 @@ def column_summary(notebook_id, name) -> dict:
         raise RunError("invalid_input", f"The working file has no column {name!r}.")
     with _reading(work["path"]):
         return results.clean(results.labels_summary(work["path"], name, work))
+
+
+def _types_column(document, work, exclude=None):
+    """The latest cell-type labels of the data (cell types, names, clusters), or None."""
+    roles = tools.column_roles(document, work)
+    choices = [c for c, r in roles.items() if r in ("labels", "clusters") and c != exclude]
+    return tools._latest(choices, document) if choices else None  # noqa: SLF001
 
 
 def _umap_color(cell, document, work):

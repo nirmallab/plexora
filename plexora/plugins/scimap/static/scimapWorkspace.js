@@ -1299,6 +1299,7 @@ window.ScimapWorkspace = (function () {
                 addTool: (tool, params, after) => this.addTool(tool, params, after),
                 result: (id, runId) => this.result(id, runId),
                 colors: (id, column) => API.colors(this.notebookId, id, column).then((a) => a.colors),
+                stability: (id, compute) => API.stability(this.notebookId, id, compute).then((a) => a.stability),
                 figures: (id, runId) => this.figures(id, runId),
                 recolor: (id, column) => this.recolor(id, column),
                 // The embedding's Color by: kept with the step (View in tissue

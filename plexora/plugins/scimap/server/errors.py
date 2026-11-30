@@ -59,6 +59,10 @@ _NON_FINITE = re.compile(
     r"contains? infinity|input contains (nan|infinity)|infinity or a value too large|"
     r"non-?finite|cannot convert float nan|array must not contain infs or nans|"
     r"nan values|infs? or nans?", re.I)
+#: SCIMAP Pro's refusal when no cell has a neighbor in reach (small data, or
+#: a radius below the cells' spacing), in the notebook's words (WP17).
+_NO_NEIGHBORS = re.compile(r"No two labelled cells are neighbou?rs within a radius of ([\d.]+)|"
+                           r"No cell has a labelled neighbou?r within a radius of ([\d.]+)")
 _UNKNOWN_IMAGE = re.compile(r"names image\(s\)|not in obs\[|unknown image|no image named", re.I)
 _LOCKED = re.compile(r"resource temporarily unavailable|unable to lock file|file is already open|"
                      r"errno = 35|errno = 11", re.I)
@@ -149,6 +153,13 @@ def translate(exc: BaseException, *, log=True) -> RunError:
     if isinstance(exc, AttributeError) and "scimappro" in text:
         return with_title(RunError("not_available", f"The installed SCIMAP Pro cannot do this yet "
                                                     f"({text}). A newer release adds it.", {}))
+    found = _NO_NEIGHBORS.search(text)
+    if found:
+        radius = found.group(1) or found.group(2)
+        return with_title(RunError(
+            "invalid_input",
+            f"No two cells are within {radius} of each other, so there are no neighbors to count. "
+            "Use a larger radius, or Nearest cells.", {"reason": "no_neighbors", "radius": float(radius)}))
     if isinstance(exc, (KeyError, ValueError, TypeError, IndexError)):
         return with_title(RunError("invalid_input", text, {}))
 

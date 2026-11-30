@@ -125,7 +125,7 @@ def test_computational_r4_03_interaction_across_images_counts_the_images_that_ag
     made = headlines.interaction([_pair("A", "B", 0.8, n=3, above=2)], n_images=3, symmetric=True)
     assert "More than chance in 2 of 3 images that have both" in made["headline"]["rest"]
     # A signed-rank test over 3 images cannot reach 0.05 (floor 2/2^3).
-    assert made["contract"]["across_images"] == {"n": 3, "min_p": 0.25, "can_reach_alpha": False}
+    assert made["contract"]["across_images"] == {"n": 3, "min_p": 0.25, "can_reach_alpha": False, "tested": False}
 
 
 def test_beginner_09_distance_reads_against_the_shuffle_or_says_why_rare_types_look_far():

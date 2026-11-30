@@ -28,7 +28,17 @@ def supported(monkeypatch):
     monkeypatch.setattr(gates, "qc_images", lambda document, work, skipped=None: ({"b": "b"}, "rev1"))
 
 
-def test_the_checks_run_before_and_fold_into_the_reasons_after(supported):
+@pytest.fixture
+def tails(monkeypatch):
+    """A SCIMAP Pro whose pp.filterCells has no per-image bounds (`sampleBy`):
+    the pooled percentile tails, as before WP17 (test_quality_per_image.py has
+    the per-image MAD checks)."""
+    real = install.has_param
+    monkeypatch.setattr(install, "has_param",
+                        lambda key, name: False if (key, name) == ("pp.filterCells", "sampleBy") else real(key, name))
+
+
+def test_the_checks_run_before_and_fold_into_the_reasons_after(supported, tails):
     eff = tools.effective("quality", {"strict": "strict"}, WORK, DOC, "q")
     label = eff["label"]
     assert eff["key"] == "sp.filterSpatialOutliers"
@@ -54,7 +64,7 @@ def test_the_checks_run_before_and_fold_into_the_reasons_after(supported):
     assert "Image QC of 1 image" in chips and "Extreme 2% of size and DNA1" in chips
 
 
-def test_a_chosen_stain_and_switched_off_checks(supported):
+def test_a_chosen_stain_and_switched_off_checks(supported, tails):
     eff = tools.effective("quality", {"nuclear": "DNA2", "image_qc": False}, WORK, DOC, "q")
     assert [b["key"] for b in eff["before"]] == ["pp.filterCells", "pp.filterCells", "sp.spatialQcMetrics"]
     assert eff["before"][1]["kwargs"]["markers"] == {"DNA2": {"minPercentile": 1.0}}
@@ -62,7 +72,7 @@ def test_a_chosen_stain_and_switched_off_checks(supported):
     assert [b["key"] for b in eff["before"]] == ["sp.spatialQcMetrics"] and "after" not in eff
 
 
-def test_no_area_no_stain_and_counts_data_have_nothing_to_cut(supported):
+def test_no_area_no_stain_and_counts_data_have_nothing_to_cut(supported, tails):
     bare = {**WORK, "markers": ["CD3", "CD8"], "columns": []}
     eff = tools.effective("quality", {"image_qc": False}, bare, DOC, "q")
     assert [b["key"] for b in eff["before"]] == ["sp.spatialQcMetrics"]
@@ -139,7 +149,7 @@ def test_the_summary_names_the_checks_and_says_size_is_by_definition():
                          "where" in __import__("inspect").signature(
                              __import__("scimappro").tl.labelCells).parameters),
                     reason="the installed SCIMAP Pro has no tl.labelCells(where=)")
-def test_the_folds_land_in_the_reasons_column(tmp_path):
+def test_the_folds_land_in_the_reasons_column(tmp_path, tails):
     import anndata
     import scimappro as sm
 

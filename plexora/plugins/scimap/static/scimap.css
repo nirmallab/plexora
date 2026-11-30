@@ -7297,6 +7297,68 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     flex: 1;
 }
 
+/* D: a result's notes (clusters that follow images) and the stability check. */
+.sm-headline p.sm-result-note {
+    color: var(--text-muted);
+    font-size: 12px;
+}
+.sm-headline p.sm-result-note.is-warn,
+.sm-headline p.sm-stability.is-warn {
+    color: var(--sm-warn-ink);
+}
+.sm-headline p.sm-stability {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 12px;
+    gap: 8px;
+    margin-top: 4px;
+}
+.sm-stability-hint {
+    color: var(--text-muted);
+}
+.sm-stability-err {
+    color: var(--sm-fail-ink);
+}
+
+/* D: which reasons "Leave flagged out" leaves out, on a row of their own. */
+.sm-followups {
+    flex-wrap: wrap;
+}
+.sm-followup-reasons {
+    align-items: center;
+    display: flex;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    font-size: 12px;
+    gap: 6px 12px;
+    padding-left: 26px;
+}
+.sm-followup-reasons:empty {
+    display: none;
+}
+.sm-followup-label {
+    color: var(--text-muted);
+}
+.sm-followup-reason {
+    align-items: center;
+    cursor: pointer;
+    display: inline-flex;
+    gap: 4px;
+}
+.sm-followup-reason input {
+    accent-color: var(--sm-ink);
+    margin: 0;
+}
+.sm-followup-n {
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+.sm-followup-type {
+    color: var(--sm-warn-ink);
+    flex-basis: 100%;
+}
+
 .sm-data-chip {
     align-items: center;
     background: transparent;

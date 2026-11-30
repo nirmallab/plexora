@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261129_wp16_sidebar"
+VERSION = "20261129_wp17_quality"
 
 
 def _blueprint():

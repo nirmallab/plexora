@@ -278,6 +278,13 @@ def cell_result(notebook_id, cell_id):
                                         refresh=request.args.get("refresh") == "1"))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/stability", methods=["GET", "POST"])
+@_guarded
+def cell_stability(notebook_id, cell_id):
+    """A clustering's stability check: GET what is kept, POST to run it."""
+    return _ok(stability=notebooks.stability(notebook_id, cell_id, compute=request.method == "POST"))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/history", methods=["GET"])
 @_guarded
 def cell_history(notebook_id, cell_id):

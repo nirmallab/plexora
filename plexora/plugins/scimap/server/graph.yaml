@@ -69,7 +69,7 @@ tools:
       - {when: {rna: true}, reason: Gates are thresholds on marker intensities, instead: cluster}
 
   quality:
-    calls: [sp.filterSpatialOutliers, sp.spatialQcMetrics, pp.filterCells, tl.labelCells, hl.syncFromViewer]
+    calls: [sp.filterSpatialOutliers, sp.spatialQcMetrics, pp.qcMetrics, pp.filterCells, tl.labelCells, hl.syncFromViewer]
     needs: []
     gives:
       - {slot: "obs:{label}", role: flags}
@@ -360,7 +360,7 @@ tools:
     not_for: []
 
   interaction:
-    calls: [sp.spatialCooccurrence]
+    calls: [sp.spatialCooccurrence, tl.summarizeSamples]
     needs:
       - id: labels
         if: {role: labels}
@@ -372,6 +372,7 @@ tools:
     waives:
       "coords:X_centroid": the positions are passed from the working record
       "coords:Y_centroid": the positions are passed from the working record
+      "obs:imageid": the replicate column of the test across images is passed by name
     next:
       - {tool: neighborhoods, why: Find the recurring mixes of cell types.}
     alternatives:

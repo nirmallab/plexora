@@ -191,6 +191,10 @@ TOOLS = {
                    _f("permutations", "Permutations", "number", 1000, min=10, max=10000, step=10,
                       group="advanced", help="Shuffles of the labels that make the chance level."),
                    _f("seed", "Seed", "seed", 0, group="advanced"),
+                   _f("replicate", "Count each", "column", None, role="replicates", optional=True,
+                      group="advanced",
+                      help="With 3 images or more, each pair is tested across them, once per this unit: "
+                           "a patient when several images come from one patient."),
                    _f("label", "Result name", "label", None)],
     },
     "neighborhoods": {
@@ -301,13 +305,15 @@ TOOLS = {
                       help="How far around each cell its neighbors are counted."),
                    _f("strict", "Strictness", "segmented", "standard",
                       choices=[["lenient", "Lenient"], ["standard", "Standard"], ["strict", "Strict"]],
-                      help="How far from the image's usual crowding a cell must be to be flagged, and how "
-                           "much of the size and nuclear-stain extremes is flagged."),
+                      help="How far from its image's usual crowding, size and nuclear stain a cell must be to "
+                           "be flagged."),
                    _f("image_qc", "Plexora image QC", "toggle", True,
                       help="Flag the cells Plexora's image QC excluded: artifact regions, blur, lost tissue. "
                            "Images with no QC in the viewer are skipped."),
                    _f("cells", "Size and nuclear stain", "toggle", True,
-                      help="Flag the smallest and largest cells and those with the faintest nuclear stain."),
+                      help="Flag cells far from their own image's usual size, nuclear stain or, on spatial "
+                           "RNA, transcript count and control-probe share; and any image whose cells as a whole "
+                           "differ from the others."),
                    _f("edge", "Flag edge cells", "toggle", False, group="advanced",
                       help="Also flag cells on the outer edge of the tissue."),
                    _f("nuclear", "Nuclear stain", "column", None, role="nuclear", optional=True,
@@ -327,12 +333,23 @@ ROLE_WORDS = {"clusters": "clusters", "neighborhoods": "neighborhoods", "labels"
 #: Strictness, as `filterSpatialOutliers`' `nDeviations`.
 STRICTNESS = {"lenient": 7.0, "standard": 5.0, "strict": 3.0}
 #: Strictness, as the percent of cells at each extreme of size and nuclear
-#: stain that `pp.filterCells` flags.
+#: stain that `pp.filterCells` flags. Only on a SCIMAP Pro without per-image
+#: bounds (`sampleBy`); otherwise the bounds are MADs (STRICTNESS) per image.
 TAILS = {"lenient": 0.5, "standard": 1.0, "strict": 2.0}
+#: Strictness of the whole-image check: how many MADs of the image medians an
+#: image's median may lie from theirs (COMPUTATIONAL-R4-13).
+IMAGE_MADS = {"lenient": 5.0, "standard": 3.5, "strict": 2.5}
+#: Images with fewer cells are judged together and left out of the image check.
+MIN_IMAGE_CELLS = 300
+#: Images (or replicates) a cross-image interaction test needs.
+ACROSS_MIN = 3
 #: Check quality's reasons besides `filterSpatialOutliers`' own, in the order
 #: they are folded into its column (Plexora's image QC wins over a position
-#: reason; size and stain only name cells nothing else flagged).
-QUALITY_REASONS = {"image": "image QC", "size": "size", "dna": "faint nucleus"}
+#: reason; the others only name cells nothing earlier flagged).
+QUALITY_REASONS = {"image": "image QC", "images": "odd image", "size": "size", "dna": "faint nucleus",
+                   "transcripts": "transcript count", "controls": "control probes"}
+#: The obs columns `pp.qcMetrics` writes that the spatial RNA checks read.
+TRANSCRIPTS, CONTROL_SHARE = "total_counts", "pct_counts_control"
 _AREA = re.compile(r"^(area|cell_?area)$", re.I)
 _NUCLEAR = re.compile(r"^(dna|dapi|hoechst)", re.I)
 
@@ -405,22 +422,90 @@ def _quality_checks(p, work, document, label, image):
             fold({column: False, image: sorted(source)}, QUALITY_REASONS["image"])
         checks["image"] = sorted(source)
     if p.get("cells", True):
-        area = area_column(work)
-        dna = nuclear_marker(p.get("nuclear"), work)
-        if area:
-            before.append({"key": "pp.filterCells", "label": f"{label}_size",
-                           "writes": [f"obs:{label}_size"],
-                           "kwargs": {"ranges": {area: {"minPercentile": tail, "maxPercentile": 100 - tail}},
-                                      "label": f"{label}_size", "recompute": True}})
-            fold({f"{label}_size": "fail", label: "keep"}, QUALITY_REASONS["size"])
-        if dna:
-            before.append({"key": "pp.filterCells", "label": f"{label}_dna",
-                           "writes": [f"obs:{label}_dna"],
-                           "kwargs": {"markers": {dna: {"minPercentile": tail}},
-                                      "label": f"{label}_dna", "recompute": True}})
-            fold({f"{label}_dna": "fail", label: "keep"}, QUALITY_REASONS["dna"])
-        checks.update(size=area, dna=dna, tail=tail)
+        _cell_checks(p, work, label, image, before, fold, checks, tail)
     return before, after, checks
+
+
+def _cell_checks(p, work, label, image, before, fold, checks, tail):
+    """Size, nuclear stain and, on spatial RNA, transcript count and control
+    share, each judged per image by MADs from that image's median, plus one
+    whole-image check (COMPUTATIONAL-R2-01, COMPUTATIONAL-R4-13). A SCIMAP Pro
+    without per-image bounds keeps the pooled percentile tails."""
+    from plexora.plugins.scimap.server import install
+
+    area = area_column(work)
+    dna = nuclear_marker(p.get("nuclear"), work)
+    per_image = install.has_param("pp.filterCells", "sampleBy")
+    if not per_image:
+        _tail_checks(area, dna, label, before, fold, tail)
+        checks.update(size=area, dna=dna, tail=tail)
+        return
+    k = STRICTNESS.get(p.get("strict"), 5.0)
+    rna = _rna(work)
+    controls = rna and any(c.get("name") == "control_counts" for c in (work or {}).get("columns") or [])
+    if rna:
+        layer = "raw" if "raw" in (work.get("layers") or []) else None
+        before.append({"key": "pp.qcMetrics", "label": None,
+                       "writes": [f"obs:{TRANSCRIPTS}", "obs:n_genes_by_counts"]
+                       + ([f"obs:{CONTROL_SHARE}"] if controls else []) + [f"uns:{label}_metrics"],
+                       "kwargs": {"layer": layer, "imageId": image, "label": f"{label}_metrics",
+                                  "recompute": True}})
+    common = {"sampleBy": image, "minGroupCells": MIN_IMAGE_CELLS, "recompute": True}
+
+    def bound(key, ranges=None, markers=None):
+        column = f"{label}_{key}"
+        kwargs = {**common, "label": column}
+        if ranges:
+            kwargs["ranges"] = ranges
+        if markers:
+            kwargs["markers"] = markers
+        before.append({"key": "pp.filterCells", "label": column,
+                       "writes": [f"obs:{column}", f"uns:{column}", f"uns:{column}_groups"],
+                       "kwargs": kwargs})
+        return column
+
+    both = {"minMads": k, "maxMads": k}
+    # The whole-image check first: a cell of a failed image is named by that.
+    n_images = len((work or {}).get("images") or [])
+    whole, image_ranges, image_markers = IMAGE_MADS.get(p.get("strict"), 3.5), {}, {}
+    if area:
+        image_ranges[area] = {"minGroupMads": whole, "maxGroupMads": whole}
+    if dna:
+        image_markers[dna] = {"minGroupMads": whole}
+    if rna:
+        image_ranges[TRANSCRIPTS] = {"minGroupMads": whole}
+    if n_images >= 3 and (image_ranges or image_markers):
+        column = bound("images", image_ranges or None, image_markers or None)
+        fold({column: "fail", label: "keep"}, QUALITY_REASONS["images"])
+        checks["images"] = column
+    if area:
+        fold({bound("size", ranges={area: both}): "fail", label: "keep"}, QUALITY_REASONS["size"])
+    if dna:
+        fold({bound("dna", markers={dna: {"minMads": k}}): "fail", label: "keep"}, QUALITY_REASONS["dna"])
+    if rna:
+        fold({bound("transcripts", ranges={TRANSCRIPTS: both}): "fail", label: "keep"},
+             QUALITY_REASONS["transcripts"])
+        if controls:
+            fold({bound("controls", ranges={CONTROL_SHARE: {"maxMads": k}}): "fail", label: "keep"},
+                 QUALITY_REASONS["controls"])
+    checks.update(size=area, dna=dna, mads=k, image_mads=whole if "images" in checks else None,
+                  per_image=True, transcripts=bool(rna), controls=bool(controls), n_images=n_images)
+
+
+def _tail_checks(area, dna, label, before, fold, tail):
+    """The pooled percentile tails of a SCIMAP Pro without `sampleBy`."""
+    if area:
+        before.append({"key": "pp.filterCells", "label": f"{label}_size",
+                       "writes": [f"obs:{label}_size"],
+                       "kwargs": {"ranges": {area: {"minPercentile": tail, "maxPercentile": 100 - tail}},
+                                  "label": f"{label}_size", "recompute": True}})
+        fold({f"{label}_size": "fail", label: "keep"}, QUALITY_REASONS["size"])
+    if dna:
+        before.append({"key": "pp.filterCells", "label": f"{label}_dna",
+                       "writes": [f"obs:{label}_dna"],
+                       "kwargs": {"markers": {dna: {"minPercentile": tail}},
+                                  "label": f"{label}_dna", "recompute": True}})
+        fold({f"{label}_dna": "fail", label: "keep"}, QUALITY_REASONS["dna"])
 
 
 def migrate(document) -> dict:
@@ -1032,6 +1117,20 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                   "radius": float(p.get("radius", 30)), "knn": int(p.get("knn", 10)),
                   _named(call, "nPerms", "permutation"): int(p.get("permutations", 1000)),
                   "randomState": int(p.get("seed", 0)), "label": label, "imageId": image, **xy}
+        # A7 / WP17: across images, each pair's per-image log ratio against 0
+        # (`tl.summarizeSamples`, the signed-rank test), with the replicate
+        # pinned (a patient groups its images). Three images or more.
+        replicate = _replicate(p, roles, work, image)
+        if len((work or {}).get("images") or []) >= ACROSS_MIN:
+            from plexora.plugins.scimap.server import install
+
+            if install.has_function("tl.summarizeSamples"):
+                across = f"{label}_across"
+                after.append({"key": "tl.summarizeSamples", "label": across,
+                              "writes": [f"uns:{across}", f"uns:{across}_samples", f"uns:{across}_params"],
+                              "kwargs": {"values": label, "nullValue": 0.0, "replicateBy": replicate,
+                                         "label": across, "recompute": True}})
+                inputs["replicate"] = replicate
     elif tool_id == "neighborhoods":
         kwargs = {"method": "count", "phenotype": source, "graphMethod": p.get("graph", "radius"),
                   "radius": float(p.get("radius", 30)), "knn": int(p.get("knn", 10)),
@@ -1465,8 +1564,14 @@ def chips(tool_id, eff, work, ran=None) -> list:
             out.append(f"Image QC of {n} image" + ("" if n == 1 else "s"))
         for skip in checks.get("image_skipped") or []:
             out.append(f"Image QC of {skip['project']} not applied: {skip['why']}")
-        measured = [w for w in ("size" if checks.get("size") else None, checks.get("dna")) if w]
-        if measured:
+        measured = [w for w in ("size" if checks.get("size") else None, checks.get("dna"),
+                                "transcripts" if checks.get("transcripts") else None,
+                                "control share" if checks.get("controls") else None) if w]
+        if measured and checks.get("per_image"):
+            out.append(f"{checks.get('mads', 5.0):g} MADs per image: " + ", ".join(measured))
+            if checks.get("image_mads"):
+                out.append(f"Whole images: {checks['image_mads']:g} MADs")
+        elif measured:
             out.append(f"Extreme {checks.get('tail', 1.0):g}% of " + " and ".join(measured))
     for name, value in (eff.get("extra") or {}).items():
         out.append(f"{name} = {value!r}")

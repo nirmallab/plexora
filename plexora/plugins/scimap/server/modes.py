@@ -95,14 +95,14 @@ TEXT = {
                            "wrong (isolated specks, crowded pile-ups), and {units} of odd size or with a faint "
                            "nuclear stain. Nothing is deleted.",
                 "fields": {"radius": {"help": "How far around each {unit} its neighbors are counted."},
-                           "strict": {"help": "How far from the {sample}'s usual crowding a {unit} must be to be "
-                                              "flagged, and how much of the size and nuclear-stain extremes is "
-                                              "flagged."},
+                           "strict": {"help": "How far from its {sample}'s usual crowding, size and nuclear stain "
+                                              "a {unit} must be to be flagged."},
                            "image_qc": {"help": "Flag the {units} Plexora's image QC excluded: artifact regions, "
                                                 "blur, lost tissue. {Sample}s with no QC in the viewer are "
                                                 "skipped."},
-                           "cells": {"help": "Flag the smallest and largest {units} and those with the faintest "
-                                             "nuclear stain."},
+                           "cells": {"help": "Flag {units} far from their own {sample}'s usual size, nuclear stain "
+                                             "or, on spatial RNA, transcript count and control-probe share; and "
+                                             "any {sample} whose {units} as a whole differ from the others."},
                            "edge": {"label": "Flag edge {units}",
                                     "help": "Also flag {units} on the outer edge of the tissue."}}},
     "normalize": {"summary": "Scales each {unit} to the same total count, then logs it, into a layer every later "

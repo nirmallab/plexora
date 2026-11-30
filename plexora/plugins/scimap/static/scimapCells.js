@@ -234,24 +234,54 @@ window.ScimapCells = (function () {
         if (!offers.length || cell.state !== "done") return null;
         return offers.map((offer) => {
             const text = h("span.sm-banner-text", null, "Leave the flagged cells out of the steps that follow.");
+            // D: the reasons to leave out, all ticked; an unticked reason's
+            // cells stay (its value joins "keep" in the condition).
+            const kept = new Set();
+            const whereOf = () => {
+                if (!offer.column) return offer.count;
+                return { [offer.column]: ["keep"].concat(Array.from(kept)) };
+            };
             const act = button(offer.label, { class: "sm-btn-sm", onclick: async () => {
-                const id = await ctx.addTool(offer.tool, offer.params, cell.id);
+                const params = Object.assign({}, offer.params, { where: whereOf() });
+                const id = await ctx.addTool(offer.tool, params, cell.id);
                 if (id && offer.run) ctx.run(id);
             } });
-            if (offer.count && window.ScimapSubset) {
-                window.ScimapSubset.count(ctx, cell.id, offer.count).then((a) => {
+            const chips = h("div.sm-followup-reasons", { role: "group", "aria-label": "Reasons to leave out" });
+            const recount = () => {
+                if (!offer.count || !window.ScimapSubset) return;
+                window.ScimapSubset.count(ctx, cell.id, whereOf()).then((a) => {
                     const left = a.of - a.count;
-                    if (!left) {
+                    if (!left && !kept.size) {
                         // A subset of every cell would only copy the data.
                         text.textContent = "No cells were flagged.";
                         act.remove();
+                        chips.remove();
                         return;
                     }
-                    text.textContent = n(left) + " of " + n(a.of) + " cells flagged. Leave them out of the steps that follow; "
-                        + n(a.count) + " stay. Nothing is deleted.";
+                    act.disabled = !left;
+                    text.textContent = left
+                        ? n(left) + " of " + n(a.of) + " cells left out; " + n(a.count) + " stay. Nothing is deleted."
+                        : "Nothing left out: tick a reason.";
+                }).catch(() => null);
+            };
+            if (offer.column) {
+                ctx.result(cell.id, (cell.run || {}).run_id).then((body) => {
+                    const reasons = (body && body.reasons) || [];
+                    if (reasons.length < 2) return;
+                    chips.append(h("span.sm-followup-label", null, "Leave out"));
+                    reasons.forEach((r) => {
+                        const box = h("input", { type: "checkbox", checked: true, onchange: () => {
+                            if (box.checked) kept.delete(r.value); else kept.add(r.value);
+                            recount();
+                        } });
+                        chips.append(h("label.sm-followup-reason", null, box, h("span", null, r.label), h("span.sm-followup-n", null, n(r.n))));
+                    });
+                    const typed = body.by_type && body.by_type.text;
+                    if (typed) chips.append(h("span.sm-followup-type", null, typed));
                 }).catch(() => null);
             }
-            return h("div.sm-followups", null, icon(offer.tool === "subset" ? "filter" : "plus"), text, act);
+            recount();
+            return h("div.sm-followups", null, icon(offer.tool === "subset" ? "filter" : "plus"), text, act, chips);
         });
     }
 
@@ -860,12 +890,44 @@ window.ScimapCells = (function () {
         if (body.unit && body.unit.text) {
             parts.push(h("p.sm-unit" + (body.unit.hand ? ".is-hand" : ""), null, body.unit.text));
         }
+        // D: what a result says beside its headline (clusters that follow images).
+        (body.notes || []).forEach((note) => {
+            if (note && note.text) parts.push(h("p.sm-result-note" + (note.kind === "follows" ? ".is-warn" : ""), null, note.text));
+        });
+        if (cell.tool === "cluster" && ctx.stability) parts.push(stabilityRow(cell, ctx));
         // C7: one interpretation line, labelled Hypothesis, and the way to the
         // step's reading help in the sidebar (scimapReading.js).
         const said = window.ScimapReading && ctx.readHelp
             ? window.ScimapReading.line(body.interpretation, () => ctx.readHelp(cell.id)) : null;
         if (said) parts.push(said);
         return parts.length ? h("div.sm-headline", null, parts) : null;
+    }
+
+    /** A clustering's stability check, on demand (QA-DATA-01): reseeds and
+     *  shuffled markers on a sample, nothing written. The line once it ran. */
+    function stabilityRow(cell, ctx) {
+        const row = h("p.sm-stability");
+        const show = (found) => {
+            row.innerHTML = "";
+            if (found && found.text) {
+                row.classList.toggle("is-warn", found.verdict === "continuum" || found.verdict === "unstable");
+                row.append(h("span", null, found.text));
+                return;
+            }
+            const go = button("Check stability", { class: "sm-btn-sm", icon: "shield", onclick: () => {
+                go.disabled = true;
+                go.textContent = "Checking…";
+                ctx.stability(cell.id, true).then(show).catch((e) => {
+                    go.disabled = false;
+                    go.textContent = "Check stability";
+                    row.append(h("span.sm-stability-err", null, " " + ((e && e.message) || "The check failed.")));
+                });
+            } });
+            row.append(go, h("span.sm-stability-hint", null,
+                "Reclusters with other seeds and against shuffled markers, on a sample. About a minute; nothing is written."));
+        };
+        ctx.stability(cell.id, false).then(show).catch(() => show(null));
+        return row;
     }
 
     // -- results: the views of the step's result -------------------------------

@@ -122,7 +122,7 @@ def test_check_quality_offers_to_leave_the_flagged_cells_out():
     offer = notebooks._followups(quality, doc)
     assert offer == [{"label": "Leave flagged cells out", "tool": "subset",
                       "params": {"where": {"spatialOutlier": ["keep"]}, "name": "Passed quality"},
-                      "count": {"spatialOutlier": ["keep"]}, "run": True}]
+                      "count": {"spatialOutlier": ["keep"]}, "column": "spatialOutlier", "run": True}]
     doc["cells"].append({"id": "s", "tool": "subset", "params": {"where": {"spatialOutlier": ["keep"]}}})
     assert notebooks._followups(quality, doc) == [], "offered once"
 
