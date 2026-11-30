@@ -482,36 +482,66 @@ def _across_line(readable, across) -> str:
             f"{ALPHA:g}: {named}{more}.")
 
 
-def distance(pairs, *, unit, null, hand=False) -> dict:
+def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None) -> dict:
     """Spatial distance. With the label-shuffle null: each pair against the
     distance expected by chance (BEGINNER-09, COMPUTATIONAL-14). Without it:
     the closest and farthest medians, and that rare types look far partly
-    because there are few of them."""
+    because there are few of them.
+
+    `kinds` (`{kind: {cells, large}}`, `results._kind_sizes`): the headline
+    names pairs only between kinds above the size floor, with their counts,
+    and says when the most extreme pair involves a smaller kind
+    (INTERPRETATION-R5-01, as Cell-cell interaction since WP25)."""
+    floor = {**KIND_FLOOR, **(floor or {})}
+    kinds = kinds or {}
+
+    def large(p):
+        return all((kinds.get(k) or {}).get("large", True) for k in (p["from"], p["to"]))
+
+    def kind(k):
+        cells = (kinds.get(k) or {}).get("cells")
+        return f"{k} ({count(int(cells), 'cell')})" if isinstance(cells, (int, float)) else str(k)
+
     contract = {"effect": "log2 observed/expected distance" if null else "distance", "unit": unit,
                 "null": DISTANCE_NULL if null else None, "p_read": False, "describes": True,
                 "drawn_by_hand": bool(hand)}
     hand_note = ""  # the unit line carries the hand-drawn note
-    if null:
-        rated = [p for p in pairs if p.get("log_ratio") is not None]
-        if not rated:
-            return {"headline": {"strong": "No pair measured", "rest": "." + hand_note}, "contract": contract}
-        near = min(rated, key=lambda p: p["log_ratio"])
-        far = max(rated, key=lambda p: p["log_ratio"])
-        strong = (f"{near['from']} to the nearest {near['to']}: {times(near['log_ratio'])} the distance expected "
-                  "by chance")
-        rest = (f"; farthest against chance: {far['from']} to {far['to']}, {times(far['log_ratio'])}. "
-                + DISTANCE_NULL + hand_note)
-        return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
-    measured = [p for p in pairs if p.get("distance") is not None]
-    rated = [p for p in measured if p["from"] != p["to"]] or measured
-    if not rated:
+    key = "log_ratio" if null else "distance"
+    measured = [p for p in pairs if p.get(key) is not None]
+    small = sorted({k for p in measured if not large(p) for k in (p["from"], p["to"])
+                    if not (kinds.get(k) or {}).get("large", True)})
+    contract["kind_floor"] = {**floor, "below": small}
+    if not measured:
         return {"headline": {"strong": "No pair measured", "rest": "." + hand_note}, "contract": contract}
-    near = min(rated, key=lambda p: p["distance"])
-    far = max(rated, key=lambda p: p["distance"])
-    strong = f"Closest: {near['from']} to the nearest {near['to']}, {near['distance']:,.3g} {unit}"
-    rest = (f"; farthest: {far['from']} to {far['to']}, {far['distance']:,.3g} {unit} (medians). No shuffled "
-            "baseline: rare types look far partly because there are few of them. Add shuffles in the step's "
-            "settings to compare with chance." + hand_note)
+    under = f" The most extreme pairs involve kinds under {int(floor['cells'])} cells; see the matrix."
+    if null:
+        pool = [p for p in measured if large(p)]
+        if not pool:
+            strong = f"No pair of kinds with at least {int(floor['cells'])} cells to read"
+            return {"headline": {"strong": strong, "rest": "." + under + " " + DISTANCE_NULL},
+                    "contract": contract}
+        near = min(pool, key=lambda p: p["log_ratio"])
+        far = max(pool, key=lambda p: p["log_ratio"])
+        strong = (f"{kind(near['from'])} to the nearest {near['to']}: {times(near['log_ratio'])} the distance "
+                  "expected by chance")
+        rest = f"; farthest against chance: {kind(far['from'])} to {far['to']}, {times(far['log_ratio'])}."
+        extreme = max(measured, key=lambda p: abs(p["log_ratio"]))
+        if not large(extreme):
+            rest += under
+        rest += " " + DISTANCE_NULL + hand_note
+        return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
+    rated = [p for p in measured if p["from"] != p["to"]] or measured
+    pool = [p for p in rated if large(p)]
+    left_out = bool(pool) and bool(small)
+    pool = pool or rated
+    near = min(pool, key=lambda p: p["distance"])
+    far = max(pool, key=lambda p: p["distance"])
+    strong = f"Closest: {kind(near['from'])} to the nearest {near['to']}, {near['distance']:,.3g} {unit}"
+    rest = (f"; farthest: {kind(far['from'])} to {far['to']}, {far['distance']:,.3g} {unit} (medians).")
+    if left_out:
+        rest += f" Kinds under {int(floor['cells'])} cells are left out of this line; see the matrix."
+    rest += (" No shuffled baseline: rare types look far partly because there are few of them. Add shuffles in "
+             "the step's settings to compare with chance." + hand_note)
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
 
 
@@ -522,7 +552,7 @@ def _floored(row) -> bool:
     return e is not None and e < COUNT_FLOOR
 
 
-def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None) -> dict:
+def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None, pooled=None) -> dict:
     """Cell types by region: most over- and under-represented by observed
     over expected; p ranks pairs within an image, so it is not read
     (BIOLOGIST-04, QA-DATA-20). Pairs under the count floor are not read."""
@@ -555,6 +585,13 @@ def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None) 
         contract["too_small"] = small
     rest += (" Cells are the observations, each image on its own: p ranks pairs within an image and does not "
              "generalise beyond it.")
+    if pooled:
+        # BIOLOGIST-R5-12: a category holding several named regions is pooled; say so and how to split it.
+        cat, names = next(iter(pooled.items()))
+        listed = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+        rest += (f" {cat} holds {len(names)} named regions ({listed}), pooled here: compare by category or by "
+                 "region name? Set Compare by to Region name to compare them one by one.")
+        contract["pooled_names"] = {k: list(v) for k, v in pooled.items()}
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
 
 
@@ -564,12 +601,18 @@ def region_expression(rows, target, reference, params, *, hand=False) -> dict:
     params = params or {}
     ranked = sorted((r for r in rows if _finite(r.get("logFC")) is not None), key=lambda r: -abs(r["logFC"]))
     g = gate(params, hand=hand)
-    contract = {"effect": "log2 fold change", "reference": reference, **g}
+    # SCIMAP Pro's logFC is a difference of natural logs (log1p CPM of summed counts, or the mean of a log1p
+    # intensity layer, WP31): read as a multiple with e, not 2.
+    mean = str(params.get("aggregate") or "") == "mean"
+    contract = {"effect": "difference of mean log intensity" if mean else "log fold change (natural log)",
+                "reference": reference, "paired": bool(params.get("paired")), **g}
     if not ranked:
         return {"headline": {"strong": "No marker measured", "rest": "."}, "contract": contract}
     lead = ranked[0]
     within = f" in {lead['cellType']}" if lead.get("cellType") not in (None, "", "nan") else ""
-    strong = f"{lead.get('feature')}{within}: {times(lead['logFC'])} in {target} vs {reference}"
+    what = " mean intensity" if mean else ""
+    strong = (f"{lead.get('feature')}{within}: {times(float(lead['logFC']) / math.log(2))}{what} in {target} "
+              f"vs {reference}")
     rest = "."
     if g["note"]:
         rest += " " + g["note"]

@@ -50,17 +50,28 @@ def family_of(tool_id) -> str | None:
     return views.FAMILY.get(tool_id)
 
 
-def for_view(family, view_id, mode=None) -> dict | None:
-    """One view's reading help with the words filled for `mode`, or None."""
+#: Units an entry may hold its own words for (`px:`): what it says on pixel coordinates replaces the
+#: same fields (BIOLOGIST-R5-03: no µm sentence on px data).
+UNITS = ("px", "µm")
+
+
+def for_view(family, view_id, mode=None, unit=None) -> dict | None:
+    """One view's reading help with the words filled for `mode`, or None. On
+    data whose coordinates are in `unit` ("px" or "µm"), the entry's own
+    words for that unit replace the general ones."""
     from plexora.plugins.scimap.server import lexicon
 
     entry = (load(family).get("views") or {}).get(view_id)
     if not isinstance(entry, dict):
         return None
+    own = entry.get(unit) if unit in UNITS else None
+    entry = {k: v for k, v in entry.items() if k not in UNITS}
+    if isinstance(own, dict):
+        entry.update(own)
     return lexicon.fill_all(entry, mode)
 
 
-def decorate(catalogue, tool_id, mode=None):
+def decorate(catalogue, tool_id, mode=None, unit=None):
     """`catalogue` (views.catalogue) with each view's `how_to_read` and the
     catalogue's `family`. A new dict: the cached body is never changed."""
     if not isinstance(catalogue, dict):
@@ -68,7 +79,7 @@ def decorate(catalogue, tool_id, mode=None):
     family = family_of(tool_id)
     views = []
     for view in catalogue.get("views") or []:
-        found = for_view(family, view.get("id"), mode)
+        found = for_view(family, view.get("id"), mode, unit)
         views.append({**view, "how_to_read": found} if found else dict(view))
     return {**catalogue, "views": views, "family": family}
 

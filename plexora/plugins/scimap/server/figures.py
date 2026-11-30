@@ -21,7 +21,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 27  # 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 29  # 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -473,6 +473,10 @@ def _pooling_note(view, c, spec, opts, note, title) -> str:
         word = INTERACTION_AGGREGATE if value == "logRatio" else "mean"
         what = "log ratios" if value == "logRatio" else "scores"
         how = f"the {word} of the {n} images' {what}, each image counted once"
+    elif view.fn == "spatialDistance" and (spec.get("kwargs") or {}).get("value") == "chance":
+        how = f"the median of the {n} images' log2 ratios, each image counted once"
+    elif view.fn == "volcano":
+        how = f"the median of the {n} images' log2 ratios, each image computed on its own"
     else:
         how = f"the cells of {n} images pooled"
     return (note + " · " if note else "") + how[:1].upper() + how[1:]
@@ -888,7 +892,11 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
     layout["height"] = int(max(240, min(620, height - top + 6)))
     if spec.get("fn") == "rankFeatures":
         _rank_bars(data, spec)
-    multiples = spec.get("fn") == "rankFeatures" and len([t for t in data if t.get("type") == "bar"]) > 1
+    # Cell types by region's bars (pl.volcano kind="bars", one menu state per region) are laid out the same way
+    # (BIOLOGIST-R5-12): every region at once.
+    region_bars = spec.get("fn") == "volcano" and (spec.get("kwargs") or {}).get("kind") == "bars"
+    multiples = (spec.get("fn") == "rankFeatures" or region_bars) \
+        and len([t for t in data if t.get("type") == "bar"]) > 1
     if multiples:
         _small_multiples(data, layout, spec)
     elif spec.get("fn") == "rankFeatures":
@@ -1129,6 +1137,9 @@ def _small_multiples(data, layout, spec):
     from plexora.plugins.scimap.server.results import natural
 
     bars = [t for t in data if t.get("type") == "bar"]
+    effect = spec.get("fn") != "rankFeatures"  # a signed effect (region bars): 0 drawn, SCIMAP Pro's axis title
+    given = ((layout.get("xaxis") or {}).get("title") or {})
+    given = given.get("text") if isinstance(given, dict) else given
     order = natural([str(t.get("name")) for t in bars])
     bars.sort(key=lambda t: order.index(str(t.get("name"))))
     data[:] = bars + [t for t in data if t.get("type") != "bar"]
@@ -1144,7 +1155,7 @@ def _small_multiples(data, layout, spec):
     tall = (1 - gap_y * (rows - 1)) / rows
     colors = ((spec.get("resolved") or {}).get("colors")) or {}
     by = (spec.get("kwargs") or {}).get("sortBy") or "score"
-    title = _rank_title(spec)
+    title = (str(given or "") if effect else _rank_title(spec))
     notes = []
     for key in [k for k in layout if k.startswith(("xaxis", "yaxis"))]:
         layout.pop(key)
@@ -1159,7 +1170,7 @@ def _small_multiples(data, layout, spec):
         if colors.get(str(trace.get("name"))):
             trace["marker"] = {**(trace.get("marker") or {}), "color": colors[str(trace.get("name"))]}
         layout["xaxis" + suffix] = {"domain": [x0, x0 + width], "anchor": "y" + suffix, "showgrid": True,
-                                    "zeroline": False, "nticks": 3}
+                                    "zeroline": effect, "zerolinecolor": INK, "nticks": 3}
         if by == "auroc":
             # AUROC from no difference (0.5) to complete separation (1): every panel on one scale.
             layout["xaxis" + suffix]["range"] = [0.5, 1.0]

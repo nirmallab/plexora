@@ -98,6 +98,8 @@ class Ctx:
     inherited: frozenset = frozenset()
     #: The features no view offers or ranks: nuclear stains, control probes still analysed (WP29, WP30).
     hidden: list = field(default_factory=list)
+    #: A Spatial distance run with label shuffles: its matrix against chance can be drawn (WP31).
+    shuffled: bool = False
 
     @property
     def imaging(self) -> bool:
@@ -161,6 +163,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
             inherited=frozenset(name for name, info in columns.items() if info.get("colors_from")))
     shown = set(c.markers)
     c.hidden = [str(m) for m in work.get("markers") or [] if m not in shown]
+    c.shuffled = bool((eff.get("kwargs") or {}).get("nPerms")) if tool_id == "distance" else False
     c.group = label if FAMILY.get(tool_id) in ("groups", "neighborhoods", "nbh_labels") else source
     if tool_id == "umap":
         c.group = c.color
@@ -540,6 +543,11 @@ def _composition(method):
                              horizontal=o.get("horizontal") == "h" or None, color=_custom_colors(c, c.source))
 
 
+#: A distance has no midpoint: the page's sequential map, on the page and in the download alike
+#: (INTERPRETATION-R5-05). Against chance is signed and diverges at 0 (SCIMAP Pro's default).
+DISTANCE_CMAP = "viridis"
+
+
 def _distance(kind):
     def kw(c, o):
         images = [_one(c, o)] if kind == "one" else _clean(o, "images")
@@ -551,8 +559,14 @@ def _distance(kind):
         if kind == "distribution":
             out["facetBy"] = _clean(o, "split")
             out.pop("unit")
+        elif kind == "chance":
+            # INTERPRETATION-R5-07: the ratio the headline quotes, log2 observed / expected.
+            out.update(value="chance", log=None, unit=None)
+            out["clusterRows"] = out["clusterColumns"] = _cluster(o, "name")
         else:
             out["clusterRows"] = out["clusterColumns"] = _cluster(o, "name")
+            # BEGINNER-R5-10: the colour bar names its unit.
+            out.update(cmap=DISTANCE_CMAP, distanceUnit=c.unit)
         return out
     return kw
 
@@ -560,6 +574,9 @@ def _distance(kind):
 def _distance_title(c, o):
     stat = "Mean" if (o.get("averaged") or "sample") == "cell" else "Median"
     return f"{stat} distance to the nearest cell of each kind ({c.unit})"
+
+
+CHANCE_TITLE = "Distance against chance (log2 observed / expected; below 0 closer)"
 
 
 def _cooccurrence(**fixed):
@@ -665,6 +682,13 @@ CATALOGUE = {
              quick=("markers",), defaults={"markers": lambda c: c.markers[:6], **READING}),
     ),
     "distance": (
+        # INTERPRETATION-R5-07, BEGINNER-R5-10: with shuffles the step opens on the ratio its headline quotes;
+        # the distance itself is the second view.
+        View("chance", "Against chance", "Every pair against the shuffled labels", "grid", "spatialDistance",
+             _distance("chance"), lambda c, o: CHANCE_TITLE, controls=("images", "from", "to", "order"),
+             quick=("images",), axes=PAIR, when=lambda c: c.shuffled,
+             actions=({"label": "Distribution for this pair", "view": "distribution", "set": {"from": "y", "to": "x"}},
+                      {"label": "Only from {y}, to every kind", "set": {"from": "y", "to": None}})),
         View("matrix", "Matrix", "Every pair at once", "grid", "spatialDistance", _distance("matrix"),
              _distance_title, controls=("images", "from", "to", "averaged", "scale", "order"),
              quick=("images",), axes=PAIR,
@@ -811,6 +835,16 @@ CATALOGUE["svg"] = (
          kind="embedding", when=lambda c: bool(c.markers)),
 )
 
+# BIOLOGIST-R5-12: Cell types by region opens on each region's log2 observed / expected bars, the median over
+# images, grey under the count floor; p ranks within an image and is not drawn (SCIMAP Pro pl.volcano(kind="bars")).
+REGION_BARS_TITLE = "Cell types in each region against the whole image (log2 observed / expected)"
+CATALOGUE["regions"] = (
+    View("bars", "Bars", "Each region's cell types against the whole image", "hbars", "volcano",
+         lambda c, o: dict(label=c.label, kind="bars", groupBy="roi", names="feature"),
+         lambda c, o: REGION_BARS_TITLE),
+    TABLE,
+)
+
 # A renamed neighborhood column has no phenotype beside it: no "What each
 # holds", and Sizes (its default) first.
 CATALOGUE["nbh_labels"] = tuple(sorted((v for v in CATALOGUE["neighborhoods"] if v.id != "holds"),
@@ -821,7 +855,7 @@ FAMILY = {
     "umap": "embedding", "composition": "composition", "expression": "expression",
     "distance": "distance", "interaction": "interaction", "neighborhoods": "neighborhoods",
     "markers": "markers", "compare": "compare", "quality": "quality",
-    "normalize": "normalized", "pca": "graph", "svg": "svg",
+    "normalize": "normalized", "pca": "graph", "svg": "svg", "region_enrichment": "regions",
 }
 
 #: What a step opens on: its primary view, one panel that answers the step's
@@ -832,7 +866,7 @@ DEFAULTS = {
     "embedding": ("embedding",),
     "composition": ("stacked",),
     "expression": ("heatmap",),
-    "distance": ("matrix",),
+    "distance": ("chance", "matrix"),
     "interaction": ("matrix",),
     "neighborhoods": ("holds",),
     "nbh_labels": ("sizes",),
@@ -842,6 +876,7 @@ DEFAULTS = {
     "normalized": ("histograms",),
     "graph": ("pca",),
     "svg": ("table",),
+    "regions": ("bars",),
 }
 
 

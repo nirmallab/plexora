@@ -35,7 +35,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 8  # 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
+SUMMARY_VERSION = 9  # 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:
@@ -2843,9 +2843,27 @@ def _shown_run(cell):
 
 def hand_drawn(document) -> set:
     """The label columns drawn by hand in this notebook (Label cells runs
-    with `drawn_by_hand`): a test grouped by one describes (BEGINNER-R4-12)."""
-    return {p["key"] for p in pseudo.public(document)
-            if p["tool"] == "label_cells" and p["drawn_by_hand"] and p.get("key")}
+    with `drawn_by_hand`): a test grouped by one describes (BEGINNER-R4-12).
+    The regions a Regions from the viewer step brought in are drawn by eye
+    too, so every region tool carries the hand-drawn note (BIOLOGIST-R5-12)."""
+    drawn = {p["key"] for p in pseudo.public(document)
+             if p["tool"] == "label_cells" and p["drawn_by_hand"] and p.get("key")}
+    return drawn | viewer_regions(document)
+
+
+def viewer_regions(document) -> set:
+    """The obs columns a done Regions from the viewer step wrote (`ROI`,
+    `ROI_name`): regions drawn by eye in the viewer."""
+    out = set()
+    for cell in document.get("cells") or []:
+        run = cell.get("run") or {}
+        if cell.get("tool") != "regions" or run.get("status") != "done":
+            continue
+        for spec in run.get("outputs") or []:
+            kind, _, name = str(spec).partition(":")
+            if kind == "obs" and name:
+                out.add(name)
+    return out
 
 
 def summary(notebook_id, cell_id, refresh=False) -> dict:
@@ -3106,12 +3124,13 @@ def figures_for(notebook_id, cell_id, timeout=180) -> dict:
 def _with_reading(body, cell, work) -> dict:
     """The figures body with each view's How to read this (C7). Added on the
     way out, so the cached body and its key are unchanged."""
-    from plexora.plugins.scimap.server import reading
+    from plexora.plugins.scimap.server import reading, views as _views
 
     if not isinstance(body, dict):
         return body
     try:
-        return {**body, "catalogue": reading.decorate(body.get("catalogue"), cell["tool"], work.get("data_mode"))}
+        return {**body, "catalogue": reading.decorate(body.get("catalogue"), cell["tool"], work.get("data_mode"),
+                                                       _views.unit_of(work))}
     except Exception:  # noqa: BLE001 -- the plots never fail for want of their reading help
         return body
 

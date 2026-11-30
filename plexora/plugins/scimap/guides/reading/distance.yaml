@@ -24,6 +24,27 @@ views:
     cannot_conclude: Statistics; this is one image.
     mistakes: Over-reading color overlap at low zoom.
     next: Open the viewer on the same cells; run Spatial distance or Cell-cell interaction for the pair you suspect.
+  chance:
+    question: Is each kind of cell closer to, or farther from, each other kind than the shuffled labels put it?
+    note:
+      observed: Color = log2 of the observed distance over the distance with the labels shuffled within each
+        image; blue (below 0) is closer than chance, red (above 0) farther. The median over images.
+      hypothesis: A pair well below 0 in every image is worth a look in the tissue and in Cell-cell interaction.
+    patterns:
+    - see: A pair well below 0 (blue).
+      may_mean: The two kinds sit together more than their numbers alone would put them (shared niche, contact).
+      or: Both kinds live in one compartment (a follicle, a tumour nest); the shuffle keeps positions, so a shared
+        compartment reads as closer than chance.
+    - see: A pair well above 0 (red).
+      may_mean: The kinds are kept apart (exclusion, separate compartments).
+      or: One of the kinds is confined to a region the other avoids for reasons of tissue structure.
+    - see: The diagonal is blue.
+      may_mean: Each kind clusters with its own kind (patches, nests).
+      or: The labelling followed position (neighboring cells share signal).
+    cannot_conclude: Attraction or avoidance beyond shared compartments (the shuffle keeps positions, not
+      compartments); a condition effect.
+    mistakes: Reading a rare kind's ratio as firm (few cells move the median); reading the colour as a distance.
+    next: Matrix for the distances themselves; Distribution for the pair; Cell-cell interaction.
   matrix:
     question: How far, typically, is each kind of cell from the nearest cell of each other kind?
     patterns:
@@ -37,10 +58,14 @@ views:
       may_mean: 'Expected: the nearest B to an A is not the nearest A to a B; a rare kind next to a common kind
         is close one way only.'
       or: Nothing biological by itself.
-    cannot_conclude: Attraction or avoidance (no chance comparison); distances in µm unless the unit says so; a
-      condition effect.
-    mistakes: Reading distances as microns; ignoring that the diagonal is distance to the nearest other cell of
-      the same kind.
+    cannot_conclude: Attraction or avoidance beyond shared compartments (the shuffle keeps positions, not
+      compartments), which Against chance shows; a condition effect.
+    mistakes: Reading a far column as avoidance when the kind is only rare; ignoring that the diagonal is distance
+      to the nearest other cell of the same kind.
+    # BIOLOGIST-R5-03: on pixel coordinates the unit is said, and microns are not read into it.
+    px:
+      mistakes: Reading pixel distances as microns; reading a far column as avoidance when the kind is only rare;
+        ignoring that the diagonal is distance to the nearest other cell of the same kind.
     next: Distribution for the pair; Cell-cell interaction; tissue map colored by distance.
   distribution:
     question: What is the spread of distances behind a median?

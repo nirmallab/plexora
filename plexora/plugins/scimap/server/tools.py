@@ -59,7 +59,7 @@ COLUMN_PRODUCTS = frozenset({"labels", "clusters", "neighborhoods", "same", "fla
 #: The column fields a step reads, as its run records them: `{field: (where, key)}`.
 #: Resolved at the first run and pinned into the step's settings (proposal A5).
 PINNED_FIELDS = {"source": ("inputs", "source"), "by": ("inputs", "by"), "roi": ("inputs", "roi"),
-                 "replicate": ("kwargs", "replicateBy")}
+                 "replicate": ("kwargs", "replicateBy"), "labels": ("inputs", "labels")}
 
 
 def _rna(work) -> bool:
@@ -201,6 +201,13 @@ TOOLS = {
                    _f("shuffles", "Shuffles", "number", 0, min=0, max=200, step=10, group="advanced",
                       help="Shuffles of the labels within each image that give the distance expected by "
                            "chance. 0 measures only; each shuffle costs one more measurement."),
+                   # INTERPRETATION-R5-01: the headline's kinds, as Cell-cell interaction's.
+                   _f("min_cells", "Headline kinds of at least", "number", 50, min=0, max=100000, step=10,
+                      unit="cells", group="advanced",
+                      help="The headline names pairs of kinds at least this large in a typical image. "
+                           "Smaller kinds stay in the matrix."),
+                   _f("min_share", "Headline kinds' share at least", "number", 0.5, min=0, max=100, step=0.1,
+                      unit="% of an image", group="advanced"),
                    _f("label", "Result name", "label", None)],
     },
     "interaction": {
@@ -311,6 +318,11 @@ TOOLS = {
         "name": "Cell types by region", "icon": "pie", "call": "sp.roiEnrichment", "produces": "table",
         "summary": "Which cell types are over- or under-represented in each region, image by image.",
         "fields": [_f("roi", "Regions", "column", None, role="regions"),
+                   # BIOLOGIST-R5-12: a Regions category can hold several named regions.
+                   _f("by_name", "Compare by", "segmented", "category",
+                      choices=[["category", "Category"], ["name", "Region name"]],
+                      help="A category of regions (Imported) can hold several named regions (Zone A, Zone B): "
+                           "Category pools them, Region name compares each."),
                    _f("source", "Cell labels", "column", None, role="labels"),
                    _f("min_cells", "Fewest cells", "number", 10, min=1, max=1000, step=1, group="advanced",
                       help="A region with fewer cells than this is left out."),
@@ -321,11 +333,19 @@ TOOLS = {
         "produces": "table",
         "summary": "Which markers differ between two regions, each sample counted once.",
         "fields": [_f("roi", "Regions", "column", None, role="regions"),
+                   _f("by_name", "Compare by", "segmented", "category",
+                      choices=[["category", "Category"], ["name", "Region name"]],
+                      help="A category of regions (Imported) can hold several named regions (Zone A, Zone B): "
+                           "Category pools them, Region name compares each."),
                    _f("target", "Region", "text", None, help="The region to test, as the Regions column names it."),
                    _f("reference", "Against", "text", None, help="The region to compare it with."),
                    _f("by_type", "Within each cell type", "toggle", True,
-                      help="Compare the regions within each cell type of the latest cell labels, which is "
-                           "usually the question worth asking. Off pools every cell of a region."),
+                      help="Compare the regions within each cell type, which is usually the question worth "
+                           "asking. Off pools every cell of a region."),
+                   # DEFENDER-R2-01: which labels, named and pinned, never the latest in silence.
+                   _f("labels", "Cell labels", "column", None, role="labels", optional=True,
+                      show_if={"by_type": True},
+                      help="Automatic uses the labels this notebook's spatial steps read, else the latest."),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       help="The unit of replication: a patient when several images come from one patient."),
                    _f("label", "Result name", "label", None)],
@@ -1382,6 +1402,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         if roi is None:
             raise ValueError(f"{tool['name']} needs regions first: run Regions from the viewer.")
         inputs["roi"] = roi
+        # BIOLOGIST-R5-12: compare the named regions of a category one by one.
+        if p.get("by_name") == "name" and f"{roi}_name" in found:
+            roi = f"{roi}_name"
         if tool_id == "region_enrichment":
             kwargs = {"roi": roi, "feature": source, "imageId": image, "perImage": True,
                       "exclude": ["Outside", "No regions"], "minCells": int(p.get("min_cells", 10)),
@@ -1394,14 +1417,31 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             if target == reference:
                 raise ValueError("Compare a region with a different one.")
             replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
-            matrix, made = matrix_for(work, takes_log=False)
-            before += made
             kwargs = {"roiColumn": roi, "target": target, "reference": reference,
-                      "replicateBy": replicate, "label": label, **matrix}
+                      "replicateBy": replicate, "label": label}
+            # COMPUTATIONAL-07: a pseudobulk sums counts (spatial RNA); imaging compares the mean log
+            # intensity of each region. Paired by image: each image's target against its own reference.
+            if _named(call, "aggregate", "") == "aggregate":
+                if _rna(work):
+                    kwargs.update(layer=counts_layer(work), aggregate="sum")
+                else:
+                    matrix, made = matrix_for(work, takes_log=False)
+                    before += made
+                    kwargs.update(matrix, aggregate="mean")
+            else:
+                matrix, made = matrix_for(work, takes_log=False)
+                before += made
+                kwargs.update(matrix)
+            if _named(call, "pairBy", "") == "pairBy":
+                kwargs["pairBy"] = image
             plain = [c for c in columns_for("labels", roles) if roles.get(c) != "regions"]
             if p.get("by_type", True) and plain:
-                # Collapsed per region and cell type: the test runs within each type.
-                kwargs["cellType"] = _latest(plain, document)
+                # Collapsed per region and cell type: the test runs within each type, on the labels
+                # chosen, else the ones this notebook's spatial steps read (DEFENDER-R2-01).
+                chosen = p.get("labels")
+                if chosen and chosen not in plain:
+                    raise ValueError(gone(chosen, "labels"))
+                kwargs["cellType"] = chosen or spatial_labels(document, plain)
                 inputs["labels"] = kwargs["cellType"]
     elif tool_id == "distance":
         kwargs = {"phenotype": source, "summary": p.get("statistic", "median"), "label": label,
@@ -1553,7 +1593,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                         # INTERPRETATION-R5-01: which kinds the headline may name.
                         {"headline_floor": {"cells": float(p.get("min_cells", 50)),
                                             "share": float(p.get("min_share", 0.5))}}
-                        if tool_id == "interaction" else {})}
+                        if tool_id in ("interaction", "distance") else {})}
 
 
 #: The layer Cell types from gates rescales: a copy of the raw values, so the
@@ -1639,6 +1679,32 @@ def default_choice(role, choices, roles, document, exclude=()):
             if own:
                 return _latest(own, document)
     return _latest(choices, document)
+
+
+#: Steps that read cell labels with positions: the labels a region comparison defaults to.
+SPATIAL_READERS = ("distance", "interaction", "neighborhoods", "region_enrichment")
+
+
+def spatial_labels(document, choices):
+    """The labels this notebook's spatial steps read (the latest such run's),
+    else the latest made (DEFENDER-R2-01)."""
+    read = [((c.get("run") or {}).get("effective") or {}).get("inputs", {}).get("source")
+            for c in document.get("cells") or []
+            if c.get("tool") in SPATIAL_READERS and (c.get("run") or {}).get("status") == "done"]
+    read = [r for r in read if r in choices]
+    return read[-1] if read else _latest(choices, document)
+
+
+def counts_layer(work):
+    """The matrix holding raw counts, for a pseudobulk sum: the raw layer, else
+    X when it is not logged (COMPUTATIONAL-07). Never the log layer."""
+    kinds = dict((work or {}).get("matrix") or {})
+    layers = (work or {}).get("layers") or (["raw", "X"] if (work or {}).get("raw", True) else ["X"])
+    if kinds.get("raw") == "counts" or ("raw" in layers and kinds.get("raw") in (None, "counts")):
+        return "raw"
+    if kinds.get("X") == "counts" or (not kinds.get("X") and not (work or {}).get("x_logged")):
+        return None
+    raise ValueError("Expression between regions sums raw counts, and this data holds none (only logged values).")
 
 
 def _latest(choices, document):
@@ -1991,6 +2057,12 @@ def chips(tool_id, eff, work, ran=None) -> list:
         out += [f"Regions {k.get('roi')}", f"Of {k.get('feature')}", "Per image"]
     elif tool_id == "region_expression":
         out += [f"{k.get('target')} against {k.get('reference') or 'the rest'}", f"Each {k.get('replicateBy')} once"]
+        if k.get("pairBy"):
+            out.append(f"Paired by {k['pairBy']}")
+        if k.get("aggregate"):
+            out.append("Summed counts" if k["aggregate"] == "sum" else "Mean intensity")
+        if k.get("cellType"):
+            out.append(f"By cell type: {k['cellType']}")
     elif tool_id == "quality":
         word = {7.0: "Lenient", 5.0: "Standard", 3.0: "Strict"}.get(float(k.get("nDeviations", 5.0)), "Custom")
         out += [word, "Edge cells flagged" if k.get("dropEdge") else "Edge cells kept"]

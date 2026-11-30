@@ -483,7 +483,10 @@ def _uns_dict(path, key):
     return value if isinstance(value, dict) else {}
 
 
-def distance(path, label, source, work):
+def distance(path, label, source, work, floor=None):
+    """Spatial distance per image and per pair; with shuffles, each pair
+    against chance. `floor`: the headline's kind size floor, as Cell-cell
+    interaction's (INTERPRETATION-R5-01)."""
     frame = _uns_frame(path, f"{label}_samples")
     frame = frame.drop(columns=[c for c in frame.columns if "::" not in str(c)], errors="ignore")
     pairs = [str(c).split("::", 1) for c in frame.columns]
@@ -515,8 +518,13 @@ def distance(path, label, source, work):
     null = _distance_null(path, label)
     from plexora.plugins.scimap.server import headlines
 
-    made = headlines.distance(null or pooled, unit=unit, null=bool(null), hand=_hand(work))
-    return {**made, "categories": cats, "images": images, "matrices": per,
+    floor = {**headlines.KIND_FLOOR, **(floor or {})}
+    kinds = _kind_sizes(path, str(params.get("phenotype") or source or ""),
+                        str(params.get("imageId") or (work or {}).get("image_column") or "imageid"),
+                        images, floor)
+    made = headlines.distance(null or pooled, unit=unit, null=bool(null), hand=_hand(work), kinds=kinds,
+                              floor=floor)
+    return {**made, "categories": cats, "images": images, "matrices": per, "kinds": kinds, "kind_floor": floor,
             "statistic": params.get("summary", "median"), "distance_unit": "px", "pixel_size": one,
             "unit_scale": scale, "null": null,
             "experimental_unit": {"unit": params.get("unitOfReplication"),
@@ -1086,21 +1094,48 @@ def svg_summary(path, label, work):
                                   {"key": "rank", "label": "Rank", "num": True},
                                   {"key": "stat", "label": word, "num": True},
                                   {"key": "z", "label": "z-score", "num": True},
-                                  {"key": "padj", "label": "Adjusted p", "num": True}],
+                                  {"key": "padj", "label": "Adjusted " + RANKS_ONLY, "num": True}],
                       "rows": rows}}
 
 
 #: Rows a region analysis shows; the CSV of the table has them all.
 REGION_ROWS = 500
+#: How a p computed with cells as the observations is headed in a table (COMPUTATIONAL-R5-07): it orders the
+#: rows and is not a finding.
+RANKS_ONLY = "p (cells as observations; ranks only)"
 
 
-def region_table(path, label, effect, noun, rest, p=0.05, headline=None):
+def pooled_names(path, roi) -> dict:
+    """`{category: [names]}` for the categories of a Regions column that hold
+    several named regions (`<roi>_name` beside it): pooled when compared by
+    category (BIOLOGIST-R5-12)."""
+    if not roi or str(roi).endswith("_name"):
+        return {}
+    try:
+        cats = np.asarray(obs_column(path, roi)).astype(str)
+        names = np.asarray(obs_column(path, f"{roi}_name")).astype(str)
+    except (KeyError, OSError):
+        return {}
+    out = {}
+    for cat, name in set(zip(cats.tolist(), names.tolist())):
+        if name in ("", "nan", "None") or cat in ("Outside", "No regions", "nan", ""):
+            continue
+        out.setdefault(cat, set()).add(name)
+    return {cat: natural(sorted(v)) for cat, v in sorted(out.items()) if len(v) > 1}
+
+
+def region_table(path, label, effect, noun, rest, p=0.05, headline=None, ranks_only=False):
     """A region analysis' table (`uns[label]`, SCIMAP Pro's own columns), the
     largest effects first. `headline(records, params)` writes the headline
     (`headlines.region_*`); without it, how many pass an adjusted p below `p`."""
     frame = _uns_frame(path, label)
     if not hasattr(frame, "columns"):
         return {"headline": {"strong": "No table", "rest": " was written."}}
+    import pandas as pd
+
+    # SCIMAP Pro indexes a pseudobulk table by gene: keep the names as `feature`, the headline reads them.
+    if not isinstance(frame.index, pd.RangeIndex) and "feature" not in frame.columns:
+        frame = frame.rename_axis("feature").reset_index()
     frame = frame.reset_index(drop=True)
     import pandas as pd
 
@@ -1113,7 +1148,9 @@ def region_table(path, label, effect, noun, rest, p=0.05, headline=None):
     if effect in frame.columns:
         frame = frame.iloc[(-frame[effect].abs()).argsort(kind="stable")]
     hits = int((frame[padj] < p).sum()) if padj else None
-    columns = [{"key": str(c), "label": str(c), "num": bool(str(frame[c].dtype)[0] in "fiu")} for c in frame.columns]
+    names = {"pval": RANKS_ONLY, "pval_adj": "Adjusted " + RANKS_ONLY} if ranks_only else {}
+    columns = [{"key": str(c), "label": names.get(str(c), str(c)), "num": bool(str(frame[c].dtype)[0] in "fiu")}
+               for c in frame.columns]
     import numpy as np
 
     def cell(v):
@@ -1234,7 +1271,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     elif tool_id == "expression":
         body = labels_summary(path, source, work, markers=kwargs.get("markers"))
     elif tool_id == "distance":
-        body = distance(path, label, source, work)
+        body = distance(path, label, source, work, floor=(eff.get("display") or {}).get("headline_floor"))
     elif tool_id == "interaction":
         body = interaction(path, label, source, work, floor=(eff.get("display") or {}).get("headline_floor"))
     elif tool_id == "neighborhoods":
@@ -1246,12 +1283,15 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
                             f"in {roi}, each image on its own",
                             headline=lambda rows, params: headlines.region_enrichment(
                                 rows, roi, hand=drawn, too_small=(params or {}).get("tooSmall"),
-                                min_cells=(params or {}).get("minCells")))
+                                min_cells=(params or {}).get("minCells"),
+                                pooled=pooled_names(path, roi)),
+                            ranks_only=True)
     elif tool_id == "region_expression":
         target, reference = kwargs.get("target"), kwargs.get("reference")
         body = region_table(path, label, "logFC", "markers differ",
                             f"between {target} and {reference}, each "
-                            f"{kwargs.get('replicateBy') or 'image'} counted once",
+                            f"{kwargs.get('replicateBy') or 'image'} counted once"
+                            + (f", paired by {kwargs['pairBy']}" if kwargs.get("pairBy") else ""),
                             headline=lambda rows, params: headlines.region_expression(rows, target, reference,
                                                                                     params, hand=drawn))
     else:
