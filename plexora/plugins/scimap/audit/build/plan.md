@@ -124,8 +124,9 @@ Source for that page: the session scratchpad `checkpoint/notebook-checkpoint.htm
 Findings: `../review/r5/consolidated.md` (29 new P0/P1 and 43 open rechecks; the full records in `../review/r5/*.yaml`,
 grep -n "id: X"). P0 packages first. Every finding id a row names gets a test whose name cites it; folded P2/P3 are
 named in the row. Owner-decision items listed in consolidated.md (QA-R5-11, BIOLOGIST-06, COMPUTATIONAL-R2-02, UX-R5-19,
-UX-R5-06, POWER-USER-R5-05, plus the pending PR-5.3 and PR-6.5) are not built. `biologist.yaml` was still being written:
-its P0/P1 findings will be added here when it lands.
+UX-R5-06, POWER-USER-R5-05, plus the pending PR-5.3 and PR-6.5) are not built. `biologist.yaml` landed later: its items
+are under "Carry-overs: biologist round 5" and WP36 at the end, and its owner items under "Pending owner decisions
+(biologist round 5)".
 
 | WP | Repo | Scope | Depends |
 |---|---|---|---|
@@ -144,7 +145,7 @@ its P0/P1 findings will be added here when it lands.
 | WP33 | both | **Compare and composition.** SCIMAP Pro `tl.compareGroups`: flag rows where the reference arm's median share is under one cell per replicate (an effect against the pseudocount, compareGroups.py:405-408) and give no fold or interval for them. Plexora headline: "absent in ctrl (0 of 4 images), 4.7% in trt", one effect scale per sentence. Compare offers `what="result"` for a per-image interaction or distance result between conditions, replicate gate kept (BIOLOGIST-08). Composition: grouping and by-sample columns default to the confirmed condition/sample columns, never a QC column (spatialOutlier_*) or an unconfirmed "batch". Compare's refusal says what can still be done ("Show composition per image by condition", "Change the grouping") and names a one-group column plainly (fold BEGINNER-R5-06, POWER-USER-R5-06, QA-R5-17). Tests: c07_compare_zero (no 189x); compare on an interaction result; composition defaults on the Tonsil cohort. COMPUTATIONAL-R5-02; rechecks BIOLOGIST-08, PRINCIPLES-08, PRINCIPLES-24. | WP25 |
 | WP34 | plexora | **Export, bundle and the draw queue.** The exported script builds each Cell types run's gates from `run.effective.gate_thresholds` (export.py:126-132, 311-318), falling back to the file, with a comment, only for runs made before WP09. The .scimap bundle carries Label cells runs, and import reads results/columns.csv back (WP12 left). Draw jobs are de-duplicated by cache key and dropped when the requester has gone; cached figures never wait on the runner (fold ARCHITECTURE-R5-07). Tests: export after a gate change writes the run's thresholds; bundle round trip with a lasso label; two identical draws behind a long step make one job. ARCHITECTURE-R5-09; rechecks ARCHITECTURE-13, POWER-USER-R2-01, QA-STATE-09, QA-DATA-09. | WP21 |
 
-**WP19 now depends on WP35**, the last of these (build WP21-WP35 first).
+**WP19 now depends on WP36**, the last of these (build WP21-WP36 first).
 
 ## Carry-overs: owner decisions D11-D14 on the round-5 items (2026-11-30, answered by the owner)
 - **D11 palette (PR-5.3, INTERPRETATION-R5-06): darken + one colour.** New row WP35 below.
@@ -153,7 +154,86 @@ its P0/P1 findings will be added here when it lands.
 - **D14 Compare below 3 per group (UX-R5-19): describe only.** WP33 also: build mock-up M2's "Add anyway": shares side by side per image, labelled "Describe only: fewer than 3 images per group, so no test", with no test, no p and no fold; the headline is Computed description only.
 - Settled by earlier decisions, not built: BIOLOGIST-06 keeps the name (D8); COMPUTATIONAL-R2-02 no integration (WP17); UX-R5-06 the right sidebar stays open (D2). POWER-USER-R5-05: WP24 also drops the untested "much faster" wording from the UMAP seed note (D10 kept).
 
+### Pending owner decisions (biologist round 5)
+Not approved; do not build. The cell-type engine (SCIMAP Pro `tl.autoPhenotype` rules, spill resolution, "likely"
+fills, tissue pruning, FOXP3/Treg calling) belongs to the custom-workflows session, whose automatic output stays
+unchanged without the owner's say. The notebook side (showing what the labels rest on) is WP36.
+- **BIOLOGIST-R5-01 spill/neighbour rungs in labels that feed spatial steps.** Recommendation: keep today's default;
+  WP36 discloses the share and offers to leave those cells out; at most a named second run "for spatial analysis:
+  expression only", after the custom-workflows bench shows its identity cost.
+- **BIOLOGIST-R5-02 no Treg (FOXP3 read as unmeasured).** Recommendation: fix the FOXP3 gate first (FOXP3+ in 28% of
+  epithelial cells puts it in the background); change the engine only if a correct gate still drops Treg, with the
+  acceptance case FOXP3+CD4+CD3+ → Treg.
+- **BIOLOGIST-R5-08 direct match before "likely".** Recommendation: approve (SMA-only → Smooth muscle cell; SMA+CD20+ →
+  B cell or conflict; CD68-only → Macrophage), after the lsp11385 bench shows no loss.
+- **BIOLOGIST-R5-09 tissue pruning and "likely" types with no own marker.** Recommendation: approve (Tissue = Tonsil
+  removes Myoepithelial; with no tissue such cells stay "double positive"/Unknown); the notebook prefills the tissue
+  from the project name only after the engine honours it.
+- **BIOLOGIST-R5-10 fold types under ~10 cells into Unknown.** Recommendation: no (a label change); WP36 names them in a
+  "Rare calls" line.
+
 ## WP35 (D11)
 | WP | Repo | Scope | Depends |
 |---|---|---|---|
 | WP35 | both | **Readable, consistent colours.** SCIMAP Pro `pl._theme`: darken the categorical shades below 3:1 on white (Okabe-Ito yellow #F0E442, orange #E69F00, sky blue #56B4E9, the Vega-20 pastels) keeping each hue, so every shade is at least 3:1 on white and on the dark figure background (test computes the ratios). Plexora: one colour per category across every plot of a notebook (heatmap labels, bars, composition, tissue map, UMAP, legends, the viewer overlay and the HTML export), from one map stored per label column and passed to every `pl.*` call and the WebGL scatter; a new category gets the next free colour, never a reused one (INTERPRETATION-R5-06). PR-5.3's strict xfail becomes a passing test. CDP check: the same cluster has the same colour on heatmap, bars, tissue map and UMAP, at 1440 px, light and dark. | WP34 |
+
+## Carry-overs: biologist round 5 (2026-11-30)
+Findings: `../review/r5/biologist.yaml`, collected in `../review/r5/consolidated.md` under "Biologist (added after)".
+WP21-WP24 were already being built and get nothing here. The cell-type engine is not touched (see "Pending owner
+decisions (biologist round 5)"); no carry-over changes a label. Each named id gets a test whose name cites it.
+- **WP26 also:** Check quality's leave-out ticks Isolated and Crowded off by default ("kept, flagged"; every reason is
+  `checked: true` today, scimapCells.js:273); image QC, faint nucleus, size, edge and the ST transcript/control reasons
+  stay ticked. When a label column exists, a "Flagged by cell type" bar list sits under the panel (WP17's per-type report
+  if present, else a SCIMAP Pro count, not one computed in Plexora), with a warning when a type would lose more than
+  twice the average share ("Leaving these out removes 16% of T cells and 6% of Epithelial"). Tests: defaults; per-type
+  warning on a synthetic table where isolated cells are mostly one type. BIOLOGIST-R5-04; recheck BIOLOGIST-R2-01.
+- **WP29 also:** the Nuclear stain field in Check quality lists the stain columns Prepare kept in obs (DNA1) and picks one
+  by itself; "No channel is named like a nuclear stain" appears only when there is none (fold BIOLOGIST-R5-13). Test:
+  tonsil-shaped file with obs.DNA1 → faint-nucleus check on and named in the headline. Recheck PRINCIPLES-07.
+- **WP30 also:** (1) when one feature is the top marker of more than 3 groups, the Find markers headline says so
+  ("MTRNR2L11 leads 5 groups: a technical feature or one population split; see Clustering") and the hypothesis line
+  "a group's top genes name its cell type" is not shown for those groups; an offer "Leave this gene out and cluster
+  again" adds a new Clustering step on a data object without it (SCIMAP Pro `pp.dropFeatures`; offered, never a
+  default). (2) Gated dot plot (D3): the size legend uses the plot's own size scale, x labels are rotated, the Layer field
+  reads "gated (0.5 = gate)" when the gated variant is drawn (fold BIOLOGIST-R5-05; the renderer is SCIMAP Pro
+  `pl/dotplot.py`, so the fix may be there, with a version note). (3) A per-image table view "% of each cell type above
+  each gate" beside the gated dot plot. Tests: c05-style table where one 1-count gene tops 5 groups → warning; legend
+  sizes equal plot sizes for 25/50/100%; table per image. BIOLOGIST-R5-06 (Find markers part); rechecks INTERPRETATION-03,
+  BIOLOGIST-09 (per-image table).
+- **WP31 also:** (1) the distance reading guide's CANNOT CONCLUDE row reads "attraction or avoidance beyond shared
+  compartments (the shuffle keeps positions, not compartments)", and the µm sentence goes on px data (fold
+  BIOLOGIST-R5-03). (2) Expression between regions runs on imaging with regions: find the rule that marks it "Not for
+  this data" there; SCIMAP Pro compares mean intensity per region per image, paired by image (a mode of
+  `sp.roiPseudobulkDE` or a sibling; search the registry first). (3) "Within each cell type" gets a Cell labels field
+  (role labels), default the labels this notebook's spatial steps read, else the latest, pinned and named in the chip;
+  no more silent `_latest(plain, document)` (tools.py:1197-1200). (4) Cell types by region draws log2 observed/expected
+  bars per region by default with a reading guide (count floor, region chosen by eye, cells not independent) and a
+  hypothesis line; the hand-drawn note (HAND_NOTE, notebooks.py:2430-2433, Label cells only today) goes on every region
+  tool, and the result contract's `drawn_by_hand` is true for viewer regions; when a Regions category holds several
+  named regions, ask "Compare by category or by region name?" (fold BIOLOGIST-R5-12). Tests: imaging region expression
+  available and paired; the labels field pinned; region step bars, guide and hand note. Rechecks BIOLOGIST-17,
+  DEFENDER-R2-01; BIOLOGIST-12 (region step part).
+- **WP32 also:** the between-domain distinctness measure SCIMAP Pro gains here also takes cluster mean profiles; after a
+  Clustering run, pairs whose profiles agree once their single top feature is left out (e.g. r > 0.97) are named in the
+  headline ("3 and 12 differ only by MTRNR2L11: probably one cell type") with "Merge" (a new label column through a
+  recorded rename step; the clustering column is kept) and "Leave this gene out" (WP30's offer). Runs after WP24's
+  over-splitting warning and adds to it. Test: synthetic split by one 1-count gene → pair named. BIOLOGIST-R5-06
+  (Clustering part).
+- **WP33 also:** (1) Cell composition offers "Cells per mm²" per image from the tissue area through SCIMAP Pro (search
+  the registry, e.g. `tl.populationArea`), on µm data or px with a pixel size (D12 asks only when none); its headline and
+  reading say what the area is. (2) The Cell labels picker offers the state columns the Cell types step writes
+  (`<label>_state`, e.g. "M2-like macrophage", "Proliferating (cycling) cell"), shown as states within each type per
+  image. (3) On a dataset with sample metadata, bars are labelled "P01 · reactive", ordered by condition, the title says
+  "image", never "batch", and the headline adds "No test: 2 reactive vs 1 hyperplasia images (describes only)" (fold
+  BIOLOGIST-R5-11; matches D14). Tests: density on a µm synthetic image; state column listed and drawn; cohort labels and
+  order. Rechecks BIOLOGIST-10, BIOLOGIST-09 (state part).
+- **WP36 (new row below):** the Cell types "Check these" list and the spill/neighbour disclosure on every spatial step.
+- Already covered, nothing added: BIOLOGIST-R5-07 (WP25's headline size floor), BEGINNER-09 (WP31), BIOLOGIST-13 and
+  BIOLOGIST-14 (WP32), BIOLOGIST-08 (WP33), BIOLOGIST-12 end card (WP27).
+- Not planned here: greying tree nodes whose marker was dropped (R5-02 proposal) and a separate colour for "(likely)"
+  types (R5-09 proposal) touch the Cell types tree and legends owned by the custom-workflows session; leave to it.
+
+## WP36 (biologist round 5)
+| WP | Repo | Scope | Depends |
+|---|---|---|---|
+| WP36 | both | **Show what the cell labels rest on (P0; labels unchanged).** (1) Cell types step: under the headline a plain "Check these" list from the run's report (`sm.hl.markerGraph.report(data, label)`, `uns["<label>_report"]`), each line Computed with its number, nothing shown when the report is clean: markers read as unmeasured and the types that removes ("Treg can't be called: FOXP3 was read as unmeasured"); cells that carried two incompatible identities; cells named although a parent marker is negative; "likely" types none of whose own markers is on the panel, with counts (makes R5-08/R5-09 visible without changing them); the share decided by spill or neighbours; markers positive in more than 25% of cells of every lineage ("gate probably too low"), from `tl.gateSummary` if it gives shares per type, else listed as left. The hypothesis line is the gated-labels one, not clustering's "each group is a different cell type"; types under 10 cells are named in a "Rare calls" line and "1 cells" is fixed (fold BIOLOGIST-R5-10, no folding into Unknown); the celltypes reading guide explains "(likely)", "Immune" and "Unknown". (2) Every step that reads a label column and positions (Cell-cell interaction, Spatial distance, Neighborhoods, Cell types by region, SVG within type): when that column's run resolved cells by spill or neighbour rules, a Computed caveat on the headline ("37% of these labels were decided partly by neighbours (spill 22,302, neighbours 619): contacts between cells of one kind are under-counted"); the interaction guide gets the row "Blue on the diagonal → or: the labelling step split touching cells of one kind". An offer "Leave neighbour-decided cells out" runs the step on a data object without those cells (the Passed quality mechanism, `tl.subset`; nothing relabelled); the headline then gives both cell counts, and the chip and the export record it. (3) The counts come from SCIMAP Pro: the report when it carries outcome counts, else a read-only public reader beside `hl.markerGraph.report` (registry, CHANGELOG, version note), never inside `tl/_autopheno` (custom-workflows owns it). Do not touch phenostep's rules, the engine, the tree editors (strictEditor/rulesEditor) or the /celltypes routes. Tests: a report with FOXP3 unmeasured → the Check these line; a clean report → no list; the spill share on the interaction, distance and neighborhoods headlines; leave-out run on the subset with every remaining label identical; export records the leave-out. BIOLOGIST-R5-01, BIOLOGIST-R5-02 (notebook parts). | WP23, WP31, WP32 |

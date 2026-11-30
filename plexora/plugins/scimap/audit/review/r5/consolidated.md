@@ -1,7 +1,7 @@
 # Round 5 re-review: consolidated P0/P1 (2026-11-30)
 
-Inputs: `r5/{beginner,qa,ux,power-user,computational,interpretation,architecture}.yaml`. `biologist.yaml` was still being
-written (no verdict yet) and is not included; its findings will be added when it lands.
+Inputs: `r5/{beginner,qa,ux,power-user,computational,interpretation,architecture}.yaml`. `biologist.yaml` landed later;
+its items are at the end, under "Biologist (added after)".
 
 Collected: every new P0/P1, and every recheck of an earlier P0/P1 with status not_fixed, partly or regressed (none
 regressed). P2/P3 appear only as folds where they share code with a collected item. Severity of a recheck is the
@@ -124,3 +124,58 @@ ARCHITECTURE-07, ARCHITECTURE-R2-01, QA-DATA-21.
 - Computational (13 of 27): exact rank tests with ties and stated min p, no bootstrap at n = 3, nested patients in Compare, no cell-level p in headlines, per-image MAD QC, seeds recorded, chosen-marker clustering no longer partitions the whole graph.
 - Interpretation (14 of 25): interaction colours enrichment over chance with counts, unit lines, effect-first headlines, Xenium in µm, controls set aside on a fresh Prepare, honest dot sizes, the sidebar replaces the plot.
 - Architecture (15 of 27): content stamps are the truth, derived staleness, two-phase writes with startup recovery (a kill -9 was put back), atomic enqueue, two tabs caught by revision, no silent file sharing, fast cohort pages.
+
+## Biologist (added after)
+
+Input: `r5/biologist.yaml` (tonsil_LSP1, Tonsil cohort, Xenium; instance 8865). Same collection rule as above. WP21-WP24
+were already being built when it landed, so nothing is added to them: new work goes to WP25-WP35 as carry-overs or to
+the new WP36 (plan.md, "Carry-overs: biologist round 5"). The cell-type engine (SCIMAP Pro `tl.autoPhenotype` rules,
+spill resolution, "likely" fills, tissue pruning, FOXP3/Treg calling) belongs to the custom-workflows session, whose
+rule is that the automatic output stays unchanged without the owner's say: rule changes there are owner decisions below,
+and the notebook only shows what the labels rest on.
+
+### New findings (2 P0, 4 P1)
+
+| Id | Sev | Merged with | Status | Problem | WP |
+|---|---|---|---|---|---|
+| BIOLOGIST-R5-01 | P0 | – | new (numbers observed, mechanism inferred) | 37% of cells labelled by the spill/neighbour rungs; spatial steps then report T-cell self-avoidance (CD8 T log2 -1.05 vs -0.26 by gates) as biology, with no note | WP36 (disclosure + leave-out); rung default: owner decision |
+| BIOLOGIST-R5-02 | P0 | BIOLOGIST-R5-10 (P3) | new | `uns.celltypes_report` warnings (FOXP3 read as unmeasured, 40,698 conflicted, 11.4% named with a negative parent) never reach the page; a clean FOXP3+CD4+ cluster gets no Treg | WP36 ("Check these" list); Treg call: owner decision |
+| BIOLOGIST-R5-04 | P1 | recheck BIOLOGIST-R2-01 | new (scimapCells.js:273 `checked: true` for every reason) | Leave flagged cells out ticks Isolated and Crowded by default: drops 16% of T cells vs 6% of Epithelial, no per-type view | WP26 also |
+| BIOLOGIST-R5-06 | P1 | – | new | Xenium: 5 of 22 clusters are one tumour population split by a 1-count gene (MTRNR2L11); Find markers names it as 5 groups' identity | WP30 also (one gene tops many groups), WP32 also (near-duplicate clusters) |
+| BIOLOGIST-R5-08 | P1 | – | new | SMA-only cells become "Fibroblast (likely)"; "Smooth muscle cell" collects SMA+ leukocytes; CD68-only/CD163-only become "Macrophage (likely)" | owner decision (engine rule); made visible by WP36's list |
+| BIOLOGIST-R5-09 | P1 | – | new | Tonsil gets 3.5% "Myoepithelial cell (likely)" from PANCK+SMA+; setting Tissue = Tonsil changes nothing | owner decision (engine rule); made visible by WP36's list |
+
+### Rechecks still open (originals P0/P1)
+
+| Id | Sev | Merged with | Status (biologist) | Problem left | WP |
+|---|---|---|---|---|---|
+| BEGINNER-09 | P1 | BIOLOGIST-R5-03 (P2) | partly | Drawn matrix is raw distance; drawer says "no chance comparison" | WP31 (already: against-chance default view, reading matches headline); WP31 also folds R5-03 |
+| BIOLOGIST-13 | P1 | – | not_fixed | Neighborhoods raw shares; domain_0/1 r=0.99 and 3/5 r=0.98 read as distinct | WP32 (already) |
+| BIOLOGIST-10 | P1 | – | not_fixed | No cells per mm² in Cell composition | WP33 also |
+| BIOLOGIST-R2-01 | P1 | BIOLOGIST-R5-04 | partly | Leave-out per reason, but all ticked; no flagged-by-type view | WP26 also |
+| BIOLOGIST-14 | P1 | – | partly | SVG has no within-cell-type option; table shows z/adjusted p | WP32 (within type, already), WP31 (table headers, already) |
+| BIOLOGIST-09 | P1 | – | partly | `celltypes_state` computed but no step reads it; no per-image "% of type X positive for Y" | WP33 also (state columns), WP30 also (per-image table) |
+| BIOLOGIST-12 | P1 | BIOLOGIST-R5-12 (P2) | partly | No observations → hypotheses → next experiments; Cell types by region has no hypothesis line | WP27 (already: end card); WP31 also folds R5-12 |
+| BIOLOGIST-08 | P1 | – | not_fixed | Compare fixed to proportion | WP33 (already: `what="result"`) |
+| BIOLOGIST-17 | P1 | – | not_fixed | "Expression between regions - Not for this data" on imaging with regions | WP31 also |
+| INTERPRETATION-03 | P1 | BIOLOGIST-R5-05 (P2) | not_fixed | Dot plot size legend does not match the dots; x labels overprint | WP30 also |
+| DEFENDER-R2-01 | P1 | – | not_fixed (tools.py:1197-1200 `cellType = _latest(plain, document)`) | Expression between regions "within each cell type" uses the latest labels with no field | WP31 also |
+| PRINCIPLES-07 | P1 | BIOLOGIST-R5-13 (P2) | partly | Faint-nucleus check skipped with "no nuclear stain" although Prepare kept DNA1 as a stain | WP29 also |
+
+Fixed by the biologist's recheck: COMPUTATIONAL-01, BIOLOGIST-06 (name kept, D8), INTERPRETATION-23, COMPUTATIONAL-R2-01,
+BIOLOGIST-02, BEGINNER-06, BIOLOGIST-15, BIOLOGIST-05, BIOLOGIST-03, BIOLOGIST-04, QA-DATA-20, UX-16, INTERPRETATION-07,
+COMPUTATIONAL-09, PRINCIPLES-24 (other reviewers still list some of these as partly; their rows above stand).
+
+P2/P3 folded: BIOLOGIST-R5-03, -12 (WP31); BIOLOGIST-R5-05 (WP30); BIOLOGIST-R5-10 (WP36, headline wording only);
+BIOLOGIST-R5-11 (WP33); BIOLOGIST-R5-13 (WP29). BIOLOGIST-R5-07 (headline led by a 25-cell cluster) is already covered
+by WP25's size floor (50 cells and 0.5% per image); nothing added.
+
+### Owner decisions (biologist round 5, pending; do not build)
+
+| Item | Question | Recommendation |
+|---|---|---|
+| BIOLOGIST-R5-01 | Should labels that feed spatial steps use the spill/neighbour rungs (today's default) | Keep the default; WP36 discloses the share and offers to leave those cells out. If the owner wants more, add a named second run "for spatial analysis: expression only" after the custom-workflows bench shows its identity cost, not a changed default. |
+| BIOLOGIST-R5-02 | FOXP3 read as unmeasured, so no Treg despite a clean FOXP3+CD4+ cluster | Check the FOXP3 gate first (FOXP3+ in 28% of epithelial cells says it sits in the background); change the engine only if a correct gate still drops Treg, with an acceptance case FOXP3+CD4+CD3+ → Treg. |
+| BIOLOGIST-R5-08 | A cell whose positive set equals a node's defining markers gets that node before any "likely" fill | Approve, with the acceptance cases SMA-only → Smooth muscle cell and SMA+CD20+ → B cell or conflict, after the lsp11385 bench shows no loss. |
+| BIOLOGIST-R5-09 | Tissue context prunes types absent from the tissue; with no tissue, no "likely" type whose own markers are all absent | Approve both (tissue = Tonsil must remove Myoepithelial; unprunable cells stay "double positive"/Unknown); prefilling the tissue from the project name can follow in the notebook once the engine honours it. |
+| BIOLOGIST-R5-10 (P3) | Fold types under ~10 cells into Unknown | No (a label change); WP36 names them in a "Rare calls" line instead. |
