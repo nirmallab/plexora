@@ -5834,9 +5834,7 @@ button.sm-tool-link:hover {
     min-width: 0;
 }
 
-.sm-rule-cell .sm-ui-field {
-    width: 100%;
-}
+.sm-rule-cell .sm-ui-field,
 
 .sm-rule-tools {
     align-items: center;
@@ -5857,13 +5855,34 @@ button.sm-tool-link:hover {
     gap: 8px;
 }
 
+/* Strict rules: four chip groups per cell type (Has, Any of, Lacks, May also have). */
+
+.sm-rules-status {
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    margin: 0;
+}
+
 @container sm-rules (max-width: 640px) {
-    .sm-rule-row {
+    .sm-rule-row,
+    .sm-rule-row.is-strict,
+    .sm-rule-row.is-state {
         grid-template-columns: 1fr 1fr;
     }
 
     .sm-rule-row.is-head {
         display: none;
+    }
+
+    /* Stacked, the header is gone: each field names its column. */
+    .sm-rule-row.is-strict .sm-rule-cell[data-label]::before,
+    .sm-rule-row.is-state .sm-rule-cell[data-label]::before {
+        color: var(--text-secondary);
+        content: attr(data-label);
+        display: block;
+        font-size: 11px;
+        font-weight: 600;
+        margin: 0 0 3px 2px;
     }
 }
 
@@ -9195,31 +9214,31 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     .sm-sub-sharebar > span, .sm-sub-bar-track > .is-kept { transition: none; }
 }
 
-/* -- View data: the sheet ------------------------------------------------------------- */
+/* -- the sheet (scimapSheet.js): View data and the Cell Type Builder ------------------- */
+/* Under the notebook's header, over both sidebars. Its motion is WAAPI in the script: it grows out of what was
+   clicked or rises in, and shrinks back or falls out; reduced motion crossfades. */
 
-.sm-dv-scrim {
-    background: rgba(15, 23, 42, 0.18); bottom: 0; left: 0; opacity: 0; position: fixed; right: 0;
-    transition: opacity 180ms var(--sm-ease); z-index: 1240;
-}
-.sm-dv-scrim.is-in { opacity: 1; }
-.sm-dv {
+.sm-sheet-scrim { background: rgba(15, 23, 42, 0.18); bottom: 0; left: 0; position: fixed; right: 0; z-index: 1240; }
+.sm-sheet {
     background: var(--surface-0); border-top: 1px solid var(--border-subtle); bottom: 0; box-shadow: 0 -12px 40px rgba(15, 23, 42, 0.14);
-    color: var(--text-primary); display: flex; flex-direction: column; left: 0; opacity: 0; position: fixed; right: 0;
-    transform: translateY(18px); transition: opacity 200ms var(--sm-ease), transform 220ms var(--sm-ease); z-index: 1250;
+    color: var(--text-primary); display: flex; flex-direction: column; left: 0; position: fixed; right: 0; z-index: 1250;
 }
-.sm-dv.is-in { opacity: 1; transform: none; }
-.sm-dv.is-leaving { opacity: 0; transform: translateY(12px); }
-.sm-dv-head {
+.sm-sheet-head {
     align-items: center; background: var(--surface-1); border-bottom: 1px solid var(--border-subtle); display: flex; flex: none;
     gap: 12px; min-height: 60px; padding: 0 16px 0 20px;
 }
-.sm-dv-title { align-items: center; display: flex; gap: 12px; min-width: 0; }
-.sm-dv-title-icon {
+.sm-sheet-title { align-items: center; display: flex; gap: 12px; min-width: 0; }
+.sm-sheet-title-icon {
     align-items: center; background: var(--surface-2); border-radius: 9px; color: var(--sm-icon-ink); display: inline-flex;
     flex: none; height: 34px; justify-content: center; width: 34px;
 }
-.sm-dv-title h1 { color: var(--sm-ink); font-size: 15px; font-weight: 650; margin: 0; }
-.sm-dv-title p { color: var(--text-muted); font-size: 12px; margin: 1px 0 0; }
+.sm-sheet-title h1 { color: var(--sm-ink); font-size: 15px; font-weight: 650; margin: 0; white-space: nowrap; }
+.sm-sheet-title p { color: var(--text-muted); font-size: 12px; margin: 1px 0 0; white-space: nowrap; }
+.sm-sheet-title p:empty { display: none; }
+.sm-sheet-x { margin-left: 4px; }
+
+/* -- View data ------------------------------------------------------------------------ */
+
 .sm-dv-switch-k { color: var(--text-muted); font-size: 12px; font-weight: 600; }
 .sm-dv-switch {
     align-items: center; background: var(--surface-1); border: 1px solid var(--sm-field-edge); border-radius: 8px; color: var(--sm-ink);
@@ -9230,7 +9249,6 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 .sm-dv-switch-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-dv-switch-n { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sm-dv-switch-chev { color: var(--text-muted); display: inline-flex; }
-.sm-dv-x { margin-left: 4px; }
 .sm-dv-body { display: grid; flex: 1; grid-template-columns: minmax(340px, 400px) minmax(0, 1fr); min-height: 0; }
 .sm-dv-map {
     background: var(--surface-1); border-right: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 14px;
@@ -9370,7 +9388,7 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     .sm-dv-map { border-bottom: 1px solid var(--border-subtle); border-right: 0; max-height: 46vh; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .sm-dv, .sm-dv-scrim, .sm-dv-tree-chev { transition: none; }
+    .sm-dv-tree-chev { transition: none; }
 }
 
 /* -- the virtualised table (scimapTable.js) ------------------------------------------- */

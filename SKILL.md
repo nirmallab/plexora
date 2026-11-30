@@ -9112,6 +9112,36 @@ spans projects and needs the width.
   read-only through SCIMAP Pro's `io.describeData` (no data arrays) and
   `io.readWindow` (at most `MAX_ROWS` x `MAX_COLS`); while a step writes the
   file the answer is "busy", never a half-written read.
+- **The shared sheet** (`static/scimapSheet.js`, `window.ScimapSheet`) is
+  the one panel under the notebook header, used by View data and the Cell
+  Type Builder; it grows out of the clicked element. While open the body is
+  inert, Tab stays inside and Escape closes it. Back closes it through a
+  capture-phase `popstate` listener on window, because the router answers
+  every popstate by remounting the notebook. A sheet opened over another
+  inherits its history entry, so one Back still closes it, and
+  `close({leaving: true})` keeps the entry for navigation.
+- **A strict Cell types step is drawn by the Cell Type Builder**
+  (`static/scimapBuilder.js`/`.css`, `window.ScimapBuilder`, every rule
+  scoped under `.sm-ctb`): `scimapCells.js` `rulesEditor` calls
+  `ScimapBuilder.step` when `engine === "strict"`; the old rule table
+  (`strictEditor`) is gone. It holds Match markers, the Automatic/Custom
+  routes, the builder and the Automatic graph opened large on the sheet, and
+  a side panel of each marker's gate status whose "Gate" hands off to the
+  viewer's gating through sessionStorage `plexora:gating-handoff`. Server:
+  `phenostep.py` (`builder_data`, with `kbMarkers`; `markers`, the typed
+  text matched as a substring over `hl.markerGraph.draw`'s nodes, then
+  `ai.matchMarkers`; `tree(rows, states, kb)`; `LABELS`; `context_of`;
+  `plan_kwargs` passes the labels and kb), `gates.py` (`marker_status`,
+  `sample_context` -- the tissue and disease gating was given, which a new
+  step starts from). Routes `POST /api/notebooks/<id>/celltypes/tree`
+  (`{tissue, disease, matches, fresh}`, answering `sample` and `gates` with
+  the tree) and `GET .../celltypes/markers?q=`. `_phenocall` maps
+  `ValueError`/`KeyError` to `invalid_input` and `FileExistsError` to
+  `conflict`, because SCIMAP Pro refusing a rule, file or name is about the
+  input, not a missing release. A strict step's Advanced box is
+  `tl.autoPhenotype` (`advanced.analysis`/`functions(tool, params)`; `GET
+  /api/tools/<tool>/functions?engine=`), because the `sc.phenotype` lines it
+  offered never reached the run.
 - **A read Plexora makes itself never opens the working file while a step
   holds `working._file_lock`**, because HDF5 then refuses the step's write
   (seen as Prepare failing on a file the poll was reading). `describe` and
@@ -9137,7 +9167,7 @@ spans projects and needs the width.
   made it refuse to save. Older files are still read (`RECORD_KEYS`).
 - Tests: `plexora/plugins/scimap/tests/test_region_step.py`,
   `test_data_objects.py`, `test_notebook_foundations.py`, `test_workflow.py`,
-  `test_regions_flow.py` and `test_crc_flow.py` (the last two need SCIMAP
+  `test_cell_type_builder.py`, `test_sheet.py`, `test_regions_flow.py` and `test_crc_flow.py` (the last two need SCIMAP
   Pro 0.1.31 installed -- `tl.subset`/`regionOptions`, `pp.flagInvalid`/
   `io.checkData` -- and skip without it, so a green scimap run on an older
   release has not exercised them),

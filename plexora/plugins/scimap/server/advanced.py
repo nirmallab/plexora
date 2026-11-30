@@ -47,7 +47,8 @@ FIELD_ARGS = {
              "useGraph": None},
     "name_groups": {"rename": "names", "fromColumn": "source", "toColumn": "label"},
     "markers": {"groupBy": "source", "method": "method", "label": "label", "layer": None},
-    "celltypes": {"phenotype": "rules", "gate": None, "label": "label", "layer": None},
+    "celltypes": {"phenotype": "rules", "gate": None, "label": "label", "layer": None,
+                  "workflow": "rules", "imageId": None, "mode": None, "tissue": None},
     "compare": {"groupBy": "by", "what": None, "values": "source", "replicateBy": "replicate",
                 "reference": "reference", "label": "label"},
     "quality": {"metrics": None, "nDeviations": "strict", "dropEdge": "edge", "removeCells": None,
@@ -70,14 +71,29 @@ def docs_url(key) -> str:
     return DOCS.format(ns=ns, fn=fn)
 
 
-def functions(tool_id) -> list:
-    """`[{key, role, docs}]`: the functions a step calls, analysis first."""
-    from plexora.plugins.scimap.server import tools, views
+def analysis(tool_id, params=None):
+    """The function a step's run calls: the tool's own, except a Cell types step on strict rules, which runs
+    `tl.autoPhenotype` (tools.effective)."""
+    from plexora.plugins.scimap.server import tools
 
-    tool = tools.TOOLS.get(tool_id) or {}
+    if tool_id == "celltypes" and (params or {}).get("engine") == "strict":
+        return "tl.autoPhenotype"
+    return (tools.TOOLS.get(tool_id) or {}).get("call")
+
+
+def _analyses(tool_id) -> set:
+    """Every function a step's run may call (the form's fields set their arguments)."""
+    return {analysis(tool_id), analysis(tool_id, {"engine": "strict"})} - {None}
+
+
+def functions(tool_id, params=None) -> list:
+    """`[{key, role, docs}]`: the functions a step calls, analysis first."""
+    from plexora.plugins.scimap.server import views
+
     out = []
-    if tool.get("call"):
-        out.append({"key": tool["call"], "role": "Runs the analysis", "docs": docs_url(tool["call"])})
+    call = analysis(tool_id, params)
+    if call:
+        out.append({"key": call, "role": "Runs the analysis", "docs": docs_url(call)})
     # Every plotting function a view of this step can call, so a line for
     # pl.violin applies when the plot is switched to its violins.
     seen = {}
@@ -138,7 +154,7 @@ def check(tool_id, key, text, form=None) -> dict:
     rows, errors = parse(text)
     names, extra = signature(key)
     known = set(names)
-    field_of = FIELD_ARGS.get(tool_id, {}) if key == (tools.TOOLS.get(tool_id) or {}).get("call") else {}
+    field_of = FIELD_ARGS.get(tool_id, {}) if key in _analyses(tool_id) else {}
     labels = {f["name"]: f["label"] for f in (tools.TOOLS.get(tool_id) or {}).get("fields", [])}
     form = form or {}
     params, notes, seen = {}, [], {}
@@ -150,7 +166,7 @@ def check(tool_id, key, text, form=None) -> dict:
         seen[name] = number
         if name in field_of or name in form:
             field = labels.get(field_of.get(name) or "", "")
-            where = f"the {field} field above" if field else "the form above"
+            where = f"the {field} field above" if field else ("the Cell types step" if tool_id == "celltypes" else "the form above")
             shown = _shown(field, form.get(name))
             errors.append({"line": number, "name": name,
                            "message": f"{name} is set by {where}{shown}. Change it there."})
@@ -193,7 +209,7 @@ def for_step(tool_id, advanced, form=None) -> dict:
     for key, text in (advanced or {}).items():
         if not str(text or "").strip():
             continue
-        result = check(tool_id, key, text, form if key == _call(tool_id) else None)
+        result = check(tool_id, key, text, form if key in _analyses(tool_id) else None)
         if not result["ok"]:
             first = result["errors"][0]
             raise ValueError(f"Advanced parameters for {key}, line {first['line']}: {first['message']}")
@@ -209,7 +225,4 @@ def _shown(field, value):
     return f" ({field} {text})" if field else f" ({text})"
 
 
-def _call(tool_id):
-    from plexora.plugins.scimap.server import tools
 
-    return (tools.TOOLS.get(tool_id) or {}).get("call")

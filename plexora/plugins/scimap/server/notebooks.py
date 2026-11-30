@@ -156,7 +156,9 @@ NEW_STEP_PARAMS = {"quality": {"edge": True},
                    # raw values the data card confirmed, it makes one first.
                    "cluster": {"on_log": True},
                    # A7: distances against the label-shuffle expectation.
-                   "distance": {"shuffles": 20}}
+                   "distance": {"shuffles": 20},
+                   # Strict rules (tl.autoPhenotype(workflow=)); a step saved before keeps sc.phenotype.
+                   "celltypes": {"engine": "strict"}}
 
 
 def _new_cell(tool_id, params=None):

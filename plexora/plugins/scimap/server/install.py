@@ -93,6 +93,10 @@ def has_param(key: str, name: str) -> bool:
 NEEDS = {
     "metadata": (("tl.addMetadata", "overwrite"), "Sample metadata needs a newer SCIMAP Pro (tl.addMetadata)."),
     "gated_layer": (("pp.rescale", "targetLayer"), "Cell types from gates needs a newer SCIMAP Pro (pp.rescale with targetLayer)."),
+    # Strict rules: Any of, May also have, only where measured, states and suggested types
+    # (tl.autoPhenotype(workflow=)). Without it the step runs sc.phenotype on Has and Lacks.
+    "strict_rules": (("tl.autoPhenotype", "workflow"),
+                     "Strict cell-type rules need SCIMAP Pro 0.1.35 or newer (tl.autoPhenotype with workflow)."),
     "labels": (("tl.labelCells", None), "Naming chosen cells needs a newer SCIMAP Pro (tl.labelCells)."),
     "regions": (("hl.syncFromViewer", "regionOptions"),
                 "Regions from the viewer needs SCIMAP Pro 0.1.31 or newer (hl.syncFromViewer with regionOptions)."),

@@ -949,6 +949,15 @@ window.ScimapCells = (function () {
             out.push(h("div.sm-stack", { style: { maxWidth: "520px" } }, h("span.sm-section-label", null, "Mapping"),
                 h("table.sm-table", null, h("thead", null, h("tr", null, h("th", null, "Label"), h("th", null, "From"))), h("tbody", null, rows))));
         }
+        const notMet = (body.sure && body.sure.not_met) || [];
+        if (notMet.length) {
+            // Strict rules: the cells a written rule kept from a type, by why and image.
+            const rows = notMet.map((r) => h("tr", null, h("td", null, r.type), h("td.is-muted", null, r.why),
+                h("td.is-muted", null, r.image), h("td.is-num", null, n(r.cells))));
+            out.push(h("div.sm-stack", { style: { maxWidth: "640px" } }, h("span.sm-section-label", null, "Rules not met"),
+                h("table.sm-table", null, h("thead", null, h("tr", null, h("th", null, "Cell type"), h("th", null, "Why"),
+                    h("th", null, "Image"), h("th.is-num", null, "Cells"))), h("tbody", null, rows))));
+        }
         setCsv(cell, ctx, body);
         return h("div.sm-result-body", null, out);
     }
@@ -1047,8 +1056,18 @@ window.ScimapCells = (function () {
         return rules.filter((r) => r.name !== "Immune cells");
     }
 
+    // -- Strict rules (SCIMAP Pro's tl.autoPhenotype(workflow=)) -------------------------------------------
+    // The Cell Type Builder draws this step (scimapBuilder.js): Match markers, Automatic or Custom, and the
+    // builder on the sheet. The table below is the sc.phenotype engine's, for notebooks made before strict rules
+    // and for a SCIMAP Pro without tl.autoPhenotype(workflow=).
+
+    function strictWhyNot(ctx) {
+        return (ctx.status && ctx.status.needs && ctx.status.needs.strict_rules) || (window.ScimapApi.needs || {}).strict_rules || "";
+    }
+
     // Cell types from gates: one row per cell type, read top to bottom.
     function rulesEditor(cell, ctx, values) {
+        if (values.engine === "strict" && !strictWhyNot(ctx)) return window.ScimapBuilder.step(cell, ctx, values);
         const U = window.ScimapUi;
         const markers = ((ctx.work && ctx.work.markers) || []).filter((m) => !NUCLEAR.test(m));
         const gated = new Set(cell.gated || []);
@@ -1092,9 +1111,13 @@ window.ScimapCells = (function () {
         const start = !rules.length && starters.length ? button("Start with common cell types", { kind: "quiet", icon: "tag",
             onclick: () => { rules.push(...starters); repaint(); } }) : null;
         if (start) start.setAttribute("data-tooltip", starters.map((r) => r.name).join(", "));
+        const upgrade = !strictWhyNot(ctx) ? h("p.sm-rules-status", null, "These rules average marker scores (sc.phenotype). ",
+            h("button.sm-btn-link", { type: "button", onclick: () => { values.engine = "strict"; ctx.setParams(cell.id, { engine: "strict" }, true); ctx.rerender(cell.id, true); } },
+                "Use strict rules")) : null;
         return h("div.sm-rules", null,
             h("p.sm-rules-intro", null, "Each row names a cell type by the markers it is positive, or negative, for, using your gates. ",
                 "Rows are read top to bottom; a row inside another refines it. A cell no row fits stays Unknown."),
+            upgrade,
             gated.size ? null : h("p.sm-rules-warn", null, icon("warning", "xs"), " No gates are set yet. Set them in Gating, then come back."),
             rules.length ? h("div.sm-rule-table", { role: "table", "aria-label": "Cell type rules" }, head, rows) : null,
             h("div.sm-rules-actions", null, add, start));
@@ -1540,5 +1563,5 @@ window.ScimapCells = (function () {
         return section;
     }
 
-    return { render, shownRun, NEXT, statePill, canDelete, openSettings, failure };
+    return { render, shownRun, NEXT, statePill, canDelete, openSettings, failure, rulesEditor };
 })();

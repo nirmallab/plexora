@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261129_wp17_quality"
+VERSION = "20261130_nbr_ctb_merge"
 
 
 def _blueprint():
@@ -99,6 +99,10 @@ PLUGIN = Plugin(
         # View data, a virtualised table over the AnnData's blocks.
         "scimapChecks.js",
         "scimapTable.js",
+        # The sheet over the notebook (View data, the Cell Type Builder).
+        "scimapSheet.js",
+        # The Cell Type Builder: the Cell types step's body and the builder on the sheet.
+        "scimapBuilder.js",
         "scimapData.js",
         "scimapColumns.js",
         "scimapSetup.js",
@@ -107,7 +111,7 @@ PLUGIN = Plugin(
         "scimapWorkflow.js",
         "scimapWorkspace.js",
     ),
-    styles=("scimap.css", "scimapEmbed.css"),
+    styles=("scimap.css", "scimapEmbed.css", "scimapBuilder.css"),
     # On every viewer page: re-applies the overlay a step put on the image
     # (it persists across the projects of a dataset) and offers the way back
     # to the notebook. Asks the server nothing until a step has been viewed.
