@@ -247,6 +247,13 @@
 .sm-ctb.sm-ctb-sheet > .sm-sheet-head .sm-sheet-title { margin-right: 8px; }
 .sm-ctb.sm-ctb-sheet > .main { flex: 1; min-height: 0; }
 .sm-ctb.sm-ctb-sheet > .sm-sheet-head > .sp { flex: 1; }
+/* a marker's gate in the Markers tab (gateWords): the button opens gating in the viewer on it */
+.sm-ctb .pm .gk { margin-left: auto; flex: none; height: 20px; padding: 0 7px; border: 1px solid var(--edge); border-radius: 5px; background: var(--card);
+  color: var(--text-2); font: 500 11px/18px var(--sans); cursor: pointer; transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.sm-ctb .pm .gk:hover { border-color: var(--edge-strong); color: var(--ink); }
+.sm-ctb .pm .gk:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sm-ctb .pm .gk.w { color: var(--warn); }
+.sm-ctb .pm .f + .gk { margin-left: 0; }
 .sm-ctb.sm-ctb-graph > .sm-sheet-head { gap: 8px; }
   box-shadow: 0 -12px 40px rgba(15,23,42,.14); }
 .sm-ctb #ctb-bClose { margin-left: 2px; }

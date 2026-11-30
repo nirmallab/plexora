@@ -104,6 +104,63 @@ def test_the_builder_is_loaded_and_the_step_draws_it():
     assert loose == []
 
 
+def test_settings_reach_the_run_labels_and_the_knowledge_base_switch():
+    rows = phenostep.clean_rows([{"name": "Immune", "rule": "CD45+"}], WORK)
+    p = {"engine": "strict", "route": "custom", "unknown": "Other", "conflict": "Conflict", "likely": " (likely)",
+         "kb": False, "disease": "Lymphoma", "tissue": "Tonsil"}
+    kw = phenostep.plan_kwargs(p, WORK, rows, [], "celltypes", "imageid", "gated")
+    assert kw["unknown"] == "Other" and "conflict" not in kw and "likely" not in kw      # defaults are not sent
+    assert kw["workflow"]["header"] == {"knowledge_base": "none"}
+    assert "header" not in phenostep.plan_kwargs({**p, "kb": True}, WORK, rows, [], "c", "i", "g")["workflow"]
+    assert phenostep.context_of(p) == "Lymphoma" and phenostep.context_of({"tissue": "Tonsil"}) == "Tonsil"
+
+
+def test_a_strict_steps_advanced_box_is_for_tl_autophenotype():
+    from plexora.plugins.scimap.server import advanced
+
+    assert advanced.functions("celltypes", {"engine": "strict"})[0]["key"] == "tl.autoPhenotype"
+    assert advanced.functions("celltypes")[0]["key"] == "sc.phenotype"
+    # A line for what the builder sets is refused; anything else tl.autoPhenotype takes goes to the run.
+    refused = advanced.check("celltypes", "tl.autoPhenotype", 'tissue = "skin"', {"tissue": "skin"})
+    assert not refused["ok"] and "set by the Cell types step" in refused["errors"][0]["message"]
+    assert advanced.for_step("celltypes", {"tl.autoPhenotype": 'thresholds = "fixed"'}, {}) == {
+        "tl.autoPhenotype": {"thresholds": "fixed"}}
+
+
+def test_each_markers_gate_threshold_and_who_set_it(monkeypatch):
+    from types import SimpleNamespace
+
+    from plexora import api
+    from plexora.plugins.gating.server import model, provenance
+
+    sets = {"a": {"CD3": (0.4, 1.0), "CD45": (0.2, 1.0)}, "b": {"CD3": (0.5, 1.0)}}
+    monkeypatch.setattr(api, "project_data", lambda p: SimpleNamespace(name=p, table=SimpleNamespace(markers=["CD3", "CD45", "CD8"])))
+    monkeypatch.setattr(model, "active_gates", lambda ds: sets[ds.name])
+    monkeypatch.setattr(provenance, "read", lambda p: {"CD3": {"method": "gmm", "status": "approved"}} if p == "a" else {})
+    out = gates.marker_status({"context": {"projects": ["a", "b"]}})
+    assert out["CD3"] == {"gated": ["a", "b"], "missing": [], "low": 0.4, "by": "automatic", "status": "approved"}
+    assert out["CD45"]["gated"] == ["a"] and out["CD45"]["missing"] == ["b"] and out["CD45"]["by"] == "set by hand"
+    assert out["CD8"]["gated"] == [] and out["CD8"]["low"] is None
+
+
+def test_a_new_step_starts_from_the_tissue_gating_was_given(monkeypatch):
+    from plexora.plugins.gating.server.autogate import engine
+
+    records = {
+        "s1": {"biology": {"source": "inferred", "said": {}, "contexts": ["skin"]}},
+        "s2": {"biology": {"source": "user", "said": {"tissue": "tonsil", "disease": "lymphoma"}}},
+        "s3": {"biology": {"source": "user", "said": {"tissue": "lung"}}},
+    }
+    listed = [{"session_id": "s1", "created_at": "2026-11-29T10", "images": ["a"]},
+              {"session_id": "s2", "created_at": "2026-11-28T10", "images": ["a"]},
+              {"session_id": "s3", "created_at": "2026-11-30T10", "images": ["other"]}]
+    store = type("Store", (), {"list": lambda self: listed, "load": lambda self, sid: records[sid]})()
+    monkeypatch.setattr(engine, "store", lambda: store)
+    # the latest session of this notebook's projects that a person (or the metadata) named; a guess is skipped
+    assert gates.sample_context({"context": {"projects": ["a"]}}) == {"tissue": "Tonsil", "disease": "Lymphoma"}
+    assert gates.sample_context({"context": {"projects": ["z"]}}) == {}
+
+
 # -- with SCIMAP Pro ----------------------------------------------------------------------------------------------
 
 sm = pytest.importorskip("scimappro")
@@ -145,3 +202,32 @@ def test_the_marker_search_and_a_read_workflow_keep_what_was_written(tmp_path, m
     # ";" is AND (after "or") in SCIMAP Pro's grammar, never whole options.
     assert phenostep.text(WORK, {"rules": [{"name": "X", "rule": "CD3+ or CD4+; CD8-"}]}).splitlines()[-1].endswith(
         "X: (CD3+ or CD4+), CD8-")
+
+
+def test_scimap_pro_refusing_a_rule_or_file_is_about_the_input_not_the_release():
+    from plexora.plugins.scimap.server import routes
+    from plexora.plugins.scimap.server.adapter import RunError
+
+    def refuse(exc):
+        def fn():
+            raise exc
+        with pytest.raises(RunError) as caught:
+            routes._phenocall(fn)
+        return caught.value
+
+    bad = refuse(ValueError("line 2: KI67 is a state marker"))
+    assert bad.code == "invalid_input" and bad.title == "SCIMAP Pro cannot read this"
+    assert bad.message == "line 2: KI67 is a state marker"
+    taken = refuse(FileExistsError("'Tonsil immune' is already saved"))
+    assert taken.code == "conflict" and taken.title == "That name is already saved"
+
+
+@needs
+def test_the_marker_search_holds_the_text_and_the_panel_gets_its_classes(tmp_path, monkeypatch):
+    monkeypatch.setenv("BIOCOGNIA_MARKER_GRAPH", str(tmp_path / "lab"))
+    assert [m[0] for m in phenostep.markers("CD2")][:3] == ["CD2", "CD20", "CD21"]     # names that hold the text
+    assert phenostep.markers("panck")[0] == ["pan-cytokeratin", "panck"]               # SCIMAP Pro's own match
+    found = phenostep.builder_data({"markers": ["CD3e", "KI67", "DNA1"]}, tissue="Tonsil")
+    classes = {name: cls for name, _, cls in found["kbMarkers"]}
+    assert classes["CD3"] == "lineage" and classes["Ki-67"] == "state"
+

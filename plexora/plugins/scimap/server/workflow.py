@@ -53,10 +53,10 @@ RESOLVED = frozenset({"done", "outdated", "skipped", "blocked"})
 ROUTES = {
     "viewer": {"order": 0, "title": "Gate in the image viewer", "tag": "Preferred · takes longer", "tone": "slow",
                "what": "Look at each marker on the tissue and set where stained cells start.",
-               "next": "Next: cell types from your gates", "image": True},
+               "next": "Next: match markers, then Automatic or your own cell types", "image": True},
     "gating": {"order": 1, "title": "Gate on the data", "tag": "Quick", "tone": "ok",
                "what": "Set each marker's threshold on its histogram, with a suggested cut.",
-               "next": "Next: cell types from your gates", "image": True},
+               "next": "Next: match markers, then Automatic or your own cell types", "image": True},
     "clustering": {"order": 2, "title": "Cluster", "tag": "No gates needed", "tone": "plain",
                    "what": "Group cells with similar markers, then name the groups.",
                    "next": "Next: find markers, then name the groups", "image": False},

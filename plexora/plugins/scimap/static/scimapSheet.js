@@ -202,7 +202,16 @@ window.ScimapSheet = (function () {
             if (o.onClose) {
                 try { o.onClose(); } catch (error) { console.error(error); }
             }
-            if (s.pushed) {
+            if (s.pushed && how && how.leaving) {
+                // Closed to leave the page (a link to the viewer): Back there returns to the notebook, so the
+                // entry stays, without its mark; a history.back() here would land after the page's own push.
+                s.pushed = false;
+                try {
+                    const state = Object.assign({}, window.history.state || {});
+                    delete state.smSheet;
+                    window.history.replaceState(state, "");
+                } catch (error) { /* no history here */ }
+            } else if (s.pushed) {
                 s.pushed = false;
                 swallow += 1;
                 try { window.history.back(); } catch (error) { swallow -= 1; }

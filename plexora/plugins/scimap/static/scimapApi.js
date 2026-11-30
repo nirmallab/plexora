@@ -116,7 +116,8 @@ window.ScimapApi = (function () {
         makeCurrent: (id, cid, version, confirm) => request("POST", cell(id, cid) + "/current", confirm ? { version, confirm } : { version }),
         restoreImported: (id, cid) => request("POST", cell(id, cid) + "/imported", {}),
         checkAdvanced: (id, cid, key, text, params) => request("POST", cell(id, cid) + "/advanced", { key, text, params }),
-        functions: (tool) => request("GET", "/api/tools/" + encodeURIComponent(tool) + "/functions"),
+        functions: (tool, engine) => request("GET", "/api/tools/" + encodeURIComponent(tool) + "/functions" +
+            (engine ? "?engine=" + encodeURIComponent(engine) : "")),
         reading: (id, memory) => request("POST", nb(id) + "/reading", memory ? { memory } : {}),
         // The "Here is your data" card (server/datacard.py): confirm, unit, adopt, unadopt.
         dataCard: (id, body) => request("POST", nb(id) + "/data-card", body || {}),

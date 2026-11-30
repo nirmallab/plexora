@@ -113,9 +113,10 @@ def clean_states(states, work, names) -> list:
     return out
 
 
-def tree(rows, states=()) -> dict:
+def tree(rows, states=(), kb=True) -> dict:
     """The rows as SCIMAP Pro's workflow tree (`sm.hl.markerGraph.toWorkflow(form="tree")`'s shape): nested
-    types, each with its chip groups (`parts`) and the row it came from (`line`, 1-based)."""
+    types, each with its chip groups (`parts`) and the row it came from (`line`, 1-based). `kb=False` borrows
+    nothing from the knowledge base (`@knowledge base none`): every type needs its own rule."""
     nodes, roots = {}, []
     for i, r in enumerate(rows):
         node = {"name": r["name"], "line": i + 1, "children": []}
@@ -129,7 +130,17 @@ def tree(rows, states=()) -> dict:
     return {"types": roots,
             "states": [{"name": s["name"], "on": s["on"] or None,
                         **({"rule": s["rule"]} if s.get("rule") else {"parts": {"has": s["pos"], "lacks": s["neg"]}})}
-                       for s in states]}
+                       for s in states],
+            **({} if kb else {"header": {"knowledge_base": "none"}})}
+
+
+#: The names tl.autoPhenotype gives a cell it cannot call, one two types claim, and the suffix of a likely call.
+LABELS = {"unknown": "Unknown", "conflict": "Conflict", "likely": " (likely)"}
+
+
+def context_of(p):
+    """The one context SCIMAP Pro reads: the disease when one is set, else the tissue."""
+    return p.get("disease") or p.get("tissue") or None
 
 
 def used(rows, states=(), panel=()) -> list:
@@ -159,10 +170,13 @@ def plan_kwargs(p, work, rows, states, label, image, layer) -> dict:
     kwargs = {"layer": layer, "label": label, "imageId": image, "mode": p.get("mode") or "conservative",
               "recompute": True}
     if not auto(p):
-        kwargs["workflow"] = tree(rows, states)
-    context = p.get("disease") or p.get("tissue")
+        kwargs["workflow"] = tree(rows, states, kb=p.get("kb") is not False)
+    context = context_of(p)
     if context:
         kwargs["tissue"] = str(context)
+    for key, default in LABELS.items():
+        if isinstance(p.get(key), str) and p[key] != default and (p[key].strip() or key == "likely"):
+            kwargs[key] = p[key]
     given = matched(p, work)
     if given:
         kwargs["markers"] = given
@@ -238,7 +252,19 @@ def builder_data(work, *, tissue=None, disease=None, matches=None) -> dict:
                     ((cover.get("types") or {}).get("unresolvable") or []) if u.get("name")}
     unused = {x["channel"]: "; ".join(x.get("gaps") or []) or "no cell type reads it"
               for x in ((cover.get("markers") or {}).get("insufficient") or [])}
-    return {"match": rows, "text": text, "unresolvable": unresolvable, "unused": unused}
+    # Each marker the panel's channels name, with its class (lineage, state, ...): the builder offers state
+    # markers when a state is written and lineage markers for a type.
+    classes = _marker_classes()
+    named = {r.get("to") for r in rows} | {o[0] for r in rows for o in r.get("opts") or []} | set(given.values())
+    kb_markers = [[name, [], classes[name]] for name in sorted(x for x in named if x in classes)]
+    return {"match": rows, "text": text, "unresolvable": unresolvable, "unused": unused, "kbMarkers": kb_markers}
+
+
+def _marker_classes() -> dict:
+    """`{marker name: class}` for every marker in SCIMAP Pro's marker graph (`hl.markerGraph.draw` nodes)."""
+    nodes = _sm().hl.markerGraph.draw(plot=False)["nodes"]
+    found = nodes[nodes["kind"] == "marker"]
+    return {str(n): (c if isinstance(c, str) else "") for n, c in zip(found["name"], found["class"])}
 
 
 def rows_from_tree(found) -> list:
@@ -279,8 +305,8 @@ def check(work, p) -> dict:
     states = clean_states(p.get("states"), work, {r["name"] for r in rows})
     if not rows:
         return {"ok": False, "problems": [], "mode": None, "types": []}
-    out = _sm().hl.markerGraph.checkWorkflow(tree(rows, states), list(work.get("markers") or []),
-                                             tissue=p.get("tissue") or None, modality="protein")
+    out = _sm().hl.markerGraph.checkWorkflow(tree(rows, states, kb=p.get("kb") is not False),
+                                             list(work.get("markers") or []), tissue=context_of(p), modality="protein")
     index = {r["name"]: i for i, r in enumerate(rows)}
     byId = {t["id"]: t for t in out.get("types") or []}
 
@@ -302,8 +328,8 @@ def text(work, p) -> str:
     rows = clean_rows(p.get("rules"), work)
     states = clean_states(p.get("states"), work, {r["name"] for r in rows})
     sm = _sm()
-    document = sm.hl.markerGraph.fromWorkflow(tree(rows, states), list(work.get("markers") or []),
-                                              tissue=p.get("tissue") or None, modality="protein")
+    document = sm.hl.markerGraph.fromWorkflow(tree(rows, states, kb=p.get("kb") is not False),
+                                              list(work.get("markers") or []), tissue=context_of(p), modality="protein")
     return sm.hl.markerGraph.toWorkflow(document, form="text", names="channel")
 
 
@@ -328,10 +354,28 @@ def markers(query, limit=12) -> list:
     query = str(query or "").strip()[:60]
     if not query:
         return []
+    bare = _bare(query)
+    # Every marker whose name holds the text, names that start with it first ("CD2": CD2, CD20, CD21, ...);
+    # then SCIMAP Pro's own match for what a name does not hold (another name, a spelling: panCK).
+    names = sorted((n for n in _marker_classes() if bare in _bare(n)),
+                   key=lambda n: (not _bare(n).startswith(bare), len(n), n.lower()))
     row = (_sm().ai.matchMarkers([query], limit=limit).get("rows") or [{}])[0]
+    found = [[n, ""] for n in names]
     if row.get("state") == "matched" and row.get("canonical"):
-        return [[row["canonical"], "" if row["canonical"].lower() == query.lower() else query]]
-    return [[o["canonical"], ""] for o in row.get("options") or [] if o.get("canonical")]
+        hit = row["canonical"]
+        found = [[hit, "" if _bare(hit) == bare or bare in _bare(hit) else query]] + found
+    found += [[o["canonical"], ""] for o in row.get("options") or [] if o.get("canonical")]
+    seen, out = set(), []
+    for name, by in found:
+        if name not in seen:
+            seen.add(name)
+            out.append([name, by])
+    return out[:limit]
+
+
+def _bare(text) -> str:
+    """A marker name as the search compares it: lower case, no spaces, dashes, dots, brackets."""
+    return re.sub(r"[\s\-_.()]", "", str(text).lower())
 
 
 def library() -> list:

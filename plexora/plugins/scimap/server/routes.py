@@ -313,14 +313,14 @@ def cell_advanced(notebook_id, cell_id):
     body = _body()
     document = store.load(notebook_id)
     cell = notebooks._find(document, cell_id)
-    key = body.get("key") or tools.TOOLS[cell["tool"]].get("call")
-    allowed = {f["key"] for f in advanced.functions(cell["tool"])}
+    params = {**(cell.get("params") or {}), **(body.get("params") or {})}
+    params.pop("advanced", None)
+    key = body.get("key") or advanced.analysis(cell["tool"], params)
+    allowed = {f["key"] for f in advanced.functions(cell["tool"], params)}
     if key not in allowed:
         raise RunError("invalid_input", f"This step does not call {key}.")
     form = {}
-    if key == tools.TOOLS[cell["tool"]].get("call"):
-        params = {**(cell.get("params") or {}), **(body.get("params") or {})}
-        params.pop("advanced", None)
+    if key == advanced.analysis(cell["tool"], params):
         try:
             form = tools.effective(cell["tool"], params, notebooks.work_of(document), document, cell_id)["kwargs"]
         except ValueError:
@@ -539,7 +539,8 @@ def tool_functions(tool_id):
 
     if tool_id not in tools.TOOLS:
         raise RunError("invalid_input", f"unknown tool {tool_id!r}")
-    return _ok(functions=advanced.functions(tool_id))
+    engine = request.args.get("engine") or None
+    return _ok(functions=advanced.functions(tool_id, {"engine": engine} if engine else None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/reading", methods=["POST"])
@@ -1228,10 +1229,14 @@ def _phenowork(notebook_id):
 
 
 def _phenocall(fn):
+    """SCIMAP Pro refusing what it was given (a rule, a file, a name) is about the input, never a missing
+    release: `not_available` would title it "Needs a newer SCIMAP Pro"."""
     try:
         return fn()
-    except (ValueError, KeyError, FileExistsError) as exc:
-        raise RunError("not_available", str(exc).strip("'\"")) from exc
+    except FileExistsError as exc:
+        raise RunError("conflict", str(exc).strip("'\""), title="That name is already saved") from exc
+    except (ValueError, KeyError) as exc:
+        raise RunError("invalid_input", str(exc).strip("'\""), title="SCIMAP Pro cannot read this") from exc
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/suggest", methods=["GET"])
@@ -1248,17 +1253,22 @@ def celltypes_suggest(notebook_id):
 @scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/tree", methods=["POST"])
 @_guarded
 def celltypes_tree(notebook_id):
-    """POST `{tissue, disease, matches}`: what the Cell Type Builder reads for a step (phenostep.builder_data):
-    the panel's marker matches, the knowledge base's tree for this panel and context with the matches applied,
-    the types the panel cannot call and the channels nothing reads; and the panel itself."""
-    from plexora.plugins.scimap.server import phenostep
+    """POST `{tissue, disease, matches, fresh}`: what the Cell Type Builder reads for a step
+    (phenostep.builder_data): the panel's marker matches, the knowledge base's tree for this panel and context
+    with the matches applied, the types the panel cannot call and the channels nothing reads; the panel itself;
+    `sample`, the tissue and disease gating was given for these projects (gates.sample_context), a `fresh`
+    step (no context chosen yet) being read for it; and `gates`, each marker's gates (gates.marker_status)."""
+    from plexora.plugins.scimap.server import gates, notebooks, phenostep
 
     body = _body()
-    work = _phenowork(notebook_id)
+    document, work = notebooks._embedding_work(notebook_id)
+    sample = gates.sample_context(document)
+    tissue, disease = body.get("tissue") or None, body.get("disease") or None
+    if body.get("fresh") and not tissue and not disease:
+        tissue, disease = sample.get("tissue"), sample.get("disease")
     matches = body.get("matches") if isinstance(body.get("matches"), dict) else None
-    found = _phenocall(lambda: phenostep.builder_data(work, tissue=body.get("tissue") or None,
-                                                      disease=body.get("disease") or None, matches=matches))
-    return _ok(panel=list(work.get("markers") or []), **found)
+    found = _phenocall(lambda: phenostep.builder_data(work, tissue=tissue, disease=disease, matches=matches))
+    return _ok(panel=list(work.get("markers") or []), sample=sample, gates=gates.marker_status(document), **found)
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/markers", methods=["GET"])

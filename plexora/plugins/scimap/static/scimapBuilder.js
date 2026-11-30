@@ -25,6 +25,7 @@ let UNRESOLVABLE = {};     // folded type name -> which of its markers the panel
 let ALIAS = {};            // folded other names of a marker -> the panel's channel
 let STATE_SUGGEST = [];    // "Name: rule" states worth offering on this panel
 let RELATIONS = [];        // [text, source] relations the knowledge base proposes (Advanced)
+let GATES = {};           // {channel: {gated: [project], missing: [project], low, by, status}} (gates.marker_status)
 let KB_MARKERS = [];       // [canonical, [other names], class] for every knowledge-base marker (the marker search)
 let GATED = null;          // the markers with a gate (the step's cell.gated); null: not known
 let KB_TREE = [], KB = {};
@@ -34,7 +35,6 @@ const DISEASES = { Skin: ["Melanoma", "Basal cell carcinoma", "Squamous cell car
   "Lymph node": ["Lymphoma", "Metastatic melanoma", "Reactive lymphadenitis"], Tonsil: ["Tonsillitis", "Squamous cell carcinoma"],
   other: ["Melanoma", "Lung adenocarcinoma", "Colorectal cancer", "Breast cancer", "Hepatocellular carcinoma", "Glioblastoma", "Crohn disease", "Ulcerative colitis"] };
 const STATE_IDEAS = [["Proliferating", ["KI67", "Ki67", "MKI67", "PCNA"]], ["Exhausted", ["PD1", "PD-1", "TIM3", "LAG3"]], ["Cytotoxic", ["GZMB", "Granzyme B"]], ["PD-L1 high", ["PDL1", "PD-L1"]]];
-const ADV_KEYS = ["sources", "thresholds", "gate", "modality", "groupBy", "config", "linear", "sectionId", "imageId", "layer"];
 /* marker ideas for names the knowledge base does not hold; only markers on the panel are offered */
 const NAME_HINTS = [[/exhaust/i, ["PD1+", "TIM3+", "LAG3+"]], [/prolif|cycling/i, ["Ki67+", "KI67+"]], [/tumou?r|melan|cancer/i, ["SOX10+", "MART1+", "CD45-"]],
   [/strom|fibro/i, ["SMA+", "CD45-", "CD31-"]], [/m2/i, ["CD163+"]], [/resident|trm/i, ["CD103+"]], [/stem|memory|tcf/i, ["TCF1+"]], [/cytotox|effector/i, ["GZMB+"]]];
@@ -56,6 +56,7 @@ function setData(d) {
   STATE_SUGGEST = d.states || STATE_IDEAS.map(([n, ms]) => { const hit = ms.map(has).filter(Boolean); return hit.length ? `${n}: ${hit.slice(0, 2).map((m) => m + "+").join(", ")}` : null; }).filter(Boolean);
   RELATIONS = d.relations || [];
   KB_MARKERS = d.kbMarkers || KB_MARKERS;
+  GATES = d.gates || {};
   KB_TREE = parseIndented(KB_TEXT);
   KB = {};
   (function index(list, parent) { for (const n of list) { KB[fold(n.name)] = { name: n.name, rule: n.rule, parent, children: n.children.map((c) => c.name) }; index(n.children, n.name); } })(KB_TREE, null);
@@ -273,7 +274,7 @@ function readRule(text) {
     return { kind: "or", text: us.every((u) => u.kind === "has") ? "has " + us.map((u) => u.m).join(" or ") : us.map((u) => u.text).join(" or ") };
   }
   function alt() { const ps = []; while (i < toks.length && toks[i].k !== ";" && toks[i].k !== ")") { if (toks[i].k === ",") { i++; continue; } ps.push(clause()); } return ps; }
-  function join(ps) {   // neighbouring "has" (or "lacks") merge: "has CD3e and CD8a, and lacks CD4"
+  function join(ps) {   // neighboring "has" (or "lacks") merge: "has CD3e and CD8a, and lacks CD4"
     const out = [];
     for (const p of ps) { const l = out[out.length - 1]; if (l && (p.kind === "has" || p.kind === "lacks") && l.kind === p.kind) l.ms.push(p.m); else out.push({ ...p, ms: p.m ? [p.m] : [] }); }
     const tx = out.map((p) => (p.kind === "has" || p.kind === "lacks" ? `${p.kind} ${list(p.ms)}` : p.text)).filter(Boolean);
@@ -291,7 +292,7 @@ function newState(p) {
   p = p || {};
   const saved = p.matches || {};
   return {
-    tissue: p.tissue || null, disease: p.disease || null, ctxFrom: "gating",
+    tissue: p.tissue || null, disease: p.disease || null,
     match: Object.fromEntries(MATCH_ROWS.map((r) => [r.ch, saved[r.ch] !== undefined ? (saved[r.ch] || "")
       : r.st === "matched" ? r.to : r.st === "check" ? r.opts[0][0] : r.st === "unmatched" ? "" : "not"])),
     matchOk: !!p.matches_ok || !MATCH_ROWS.some(toCheck), matchOpen: !p.matches_ok && MATCH_ROWS.some(toCheck),
@@ -299,8 +300,9 @@ function newState(p) {
     route: p.route === "auto" || p.route === "custom" ? p.route : null,
     model: modelFrom(p),
     sel: null, view: "tree", collapsed: new Set(),
-    settings: { mode: { conservative: "Careful", balanced: "Balanced", exploratory: "Exploratory" }[p.mode] || "Balanced", kbStates: p.kb_states !== false, kb: true,
-      unknown: "Unknown", conflict: "Conflict", likely: "likely ", borderline: !!p.uncertainty, ghosts: true, adv: "" },
+    settings: { mode: { conservative: "Careful", balanced: "Balanced", exploratory: "Exploratory" }[p.mode] || "Balanced", kbStates: p.kb_states !== false, kb: p.kb !== false,
+      unknown: typeof p.unknown === "string" ? p.unknown : "Unknown", conflict: typeof p.conflict === "string" ? p.conflict : "Conflict",
+      likely: typeof p.likely === "string" ? p.likely : " (likely)", borderline: !!p.uncertainty, ghosts: true },
     undo: [], redo: [], sideTab: "markers",
   };
 }
@@ -460,7 +462,13 @@ function renderStep() {
   const L = CUR, b = STEP; if (!L || !b) return;
   // every handler first makes its own step the current one: a notebook can hold more than one Cell types step
   const bind = (id, fn) => { const el = $$(id); if (el) el.onclick = (e) => { use(L); fn(e); }; };
-  if (L.error) { b.innerHTML = `<p class="ctb-note bad">${esc(L.error)}</p>`; return; }
+  if (L.error) {
+    // the notebook's own notice (role alert, the server's title); dismissing it reads again
+    const retry = () => { L.error = null; L.data = null; L.loading = false; L.ctx.rerender(L.cell.id); };   // step() reads again
+    if (WS && WS.noticeNode) { b.innerHTML = ""; b.append(WS.noticeNode(L.error, retry)); }
+    else b.innerHTML = `<p class="ctb-note bad">${esc(L.error.message || L.error)}</p>`;
+    return;
+  }
   if (!L.data) { b.innerHTML = '<p class="ctb-note"><span class="sm-spin"></span>Reading the knowledge base for this panel…</p>'; return; }
   const nAuto = Object.keys(KB).filter((f) => kbFor(KB[f].name) && KB[f].rule).length;
   const routeChanged = L.lastRoute !== S.route; L.lastRoute = S.route;
@@ -642,8 +650,9 @@ function togglePop(anchor, open) { if (popEl && popAnchor === anchor) closePop()
 function ctxPop(anchor, which, after) {
   const draw = (q) => {
     let groups;
-    if (which === "tissue") groups = [["From gating", S.ctxFrom === "gating" ? ["Skin"] : []], ["Common", TISSUES.common], ["All", TISSUES.all]];
-    else groups = [["", ["None"]], [S.tissue ? `Typical in ${S.tissue}` : "", DISEASES[S.tissue] || []], ["Other", DISEASES.other]];
+    const said = (CUR && CUR.data && CUR.data.sample) || {};   // what gating was told for these projects
+    if (which === "tissue") groups = [["From gating", said.tissue ? [said.tissue] : []], ["Common", TISSUES.common], ["All", TISSUES.all]];
+    else groups = [["", ["None"]], ["From gating", said.disease ? [said.disease] : []], [S.tissue ? `Typical in ${S.tissue}` : "", DISEASES[S.tissue] || []], ["Other", DISEASES.other]];
     const seen = new Set(); const ql = q.toLowerCase();
     return groups.map(([g, xs]) => { const ys = xs.filter((x) => !seen.has(x) && x.toLowerCase().includes(ql)); ys.forEach((y) => seen.add(y));
       return ys.length ? (g ? `<div class="grp">${esc(g)}</div>` : "") + ys.map((y) => `<div class="opt${(which === "tissue" ? S.tissue : S.disease || "None") === y ? " on" : ""}" data-v="${esc(y)}">${esc(y)}</div>`).join("") : ""; }).join("")
@@ -659,7 +668,7 @@ function ctxPop(anchor, which, after) {
 async function setContext(which, v) {
   const L = CUR;
   const before = new Set(); walk(S.model.types, (n) => { if (!n.rule && kbFor(n.name)) before.add(n.uid); });
-  if (which === "tissue") { S.tissue = v; S.ctxFrom = null; } else S.disease = v;
+  if (which === "tissue") S.tissue = v; else S.disease = v;
   save(); renderStep();
   await loadData(L);
   use(L);
@@ -680,21 +689,37 @@ function settingsPop(anchor) {
     <div class="hr"></div>
     <div class="line"><span>Borderline cells <span class="exp">Experimental</span></span><button class="tog${s.borderline ? " on" : ""}" data-k="borderline" aria-label="Borderline cells"></button></div>
     ${s.borderline ? `<div class="rel">${RELATIONS.map(([r, src]) => `<div>${esc(r)}<span class="src">${esc(src)}</span></div>`).join("")}<div style="font-family:var(--sans)"><button class="lnk" style="margin-left:-6px;font-size:11px">${OLI.plus}Relation</button></div></div>` : ""}
-    <div class="adv"><button class="lnk" id="ctb-advTog" style="margin-left:-6px">Advanced${CHEV(!S.advOpen)}</button>${S.advOpen ? `<textarea id="ctb-advT" spellcheck="false" placeholder="thresholds = &quot;fixed&quot;&#10;gate = 0.4">${esc(s.adv)}</textarea><div id="ctb-advM"></div>` : ""}</div>
+    <div class="adv"><button class="lnk" id="ctb-advTog" style="margin-left:-6px">Advanced${CHEV(!S.advOpen)}</button>${S.advOpen ? `<textarea id="ctb-advT" spellcheck="false" aria-label="Advanced parameters for tl.autoPhenotype" placeholder="thresholds = &quot;fixed&quot;&#10;gate = 0.4">${esc(advText())}</textarea><div id="ctb-advM"></div>` : ""}</div>
   </div>`;
   openPop(anchor, html, (d) => {
     const sm = d.querySelector("#ctb-sMode"); placeThumb(sm, true);
-    sm.querySelectorAll("button").forEach((b) => b.onclick = () => { s.mode = b.textContent; sm.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); placeThumb(sm); });
+    sm.querySelectorAll("button").forEach((b) => b.onclick = () => { s.mode = b.textContent; sm.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); placeThumb(sm); save(); });
     // a switch flips where it stands (so its knob slides); only Borderline changes what the popover holds
-    d.querySelectorAll(".tog").forEach((b) => b.onclick = () => { const k = b.dataset.k; s[k] = !s[k]; b.classList.toggle("on", s[k]); if (k === "borderline") settingsPop(anchor); refresh(); });
-    [["lU", "unknown"], ["lC", "conflict"], ["lL", "likely"]].forEach(([id, k]) => d.querySelector("#ctb-" + id).oninput = (e) => { s[k] = e.target.value; });
+    d.querySelectorAll(".tog").forEach((b) => b.onclick = () => { const k = b.dataset.k; s[k] = !s[k]; b.classList.toggle("on", s[k]); if (k === "borderline") settingsPop(anchor); refresh(); if (k === "kb") checkSoon(CUR); });
+    [["lU", "unknown"], ["lC", "conflict"], ["lL", "likely"]].forEach(([id, k]) => d.querySelector("#ctb-" + id).oninput = (e) => { s[k] = e.target.value; save(); });
     const t = d.querySelector("#ctb-advT"), m = d.querySelector("#ctb-advM");
-    const chk = () => { s.adv = t.value; const bad = t.value.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"))
-        .map((l) => { const mm = l.match(/^([A-Za-z_][\w.]*)\s*=\s*(.+)$/); return !mm ? `Write name = value: ${l}` : !ADV_KEYS.includes(mm[1].split(".")[0]) ? `Unknown setting: ${mm[1]}` : null; }).filter(Boolean);
-      m.innerHTML = bad.length ? bad.map((x) => `<div class="err">${esc(x)}</div>`).join("") : t.value.trim() ? '<div class="okm">Checked against autoPhenotype</div>' : ""; };
     d.querySelector("#ctb-advTog").onclick = () => { S.advOpen = !S.advOpen; settingsPop(anchor); };
-    if (t) { t.oninput = chk; chk(); }
+    if (t) { let wait = null; t.oninput = () => { clearTimeout(wait); wait = setTimeout(() => advSave(t.value, m), 350); }; advSave(t.value, m, false); }
   });
+}
+/* Advanced: the step's own text for tl.autoPhenotype (params.advanced, the same box as under the step card),
+   checked by the server against tl.autoPhenotype's signature; a wrong line keeps the step from running. */
+const ADV_KEY = "tl.autoPhenotype";
+function advText() { const L = CUR; return ((L && L.values && L.values.advanced) || {})[ADV_KEY] || ""; }
+function advSave(text, m, store = true) {
+  const L = CUR; if (!L || !L.ctx) return;
+  if (store && text !== advText()) {
+    const adv = Object.assign({}, (L.values && L.values.advanced) || {}, { [ADV_KEY]: text });
+    L.values.advanced = adv; L.ctx.setParams(L.cell.id, { advanced: adv });
+    const box = L.ctx.local(L.cell.id).adv;   // the card's Advanced box (scimapAdvanced.js) shows the same text
+    if (box) { box.texts[ADV_KEY] = text; delete box.checks[ADV_KEY]; }
+  }
+  if (!text.trim()) { m.innerHTML = ""; return; }
+  window.ScimapApi.checkAdvanced(L.ctx.nb.id, L.cell.id, ADV_KEY, text, paramsOf()).then((a) => {
+    const c = a.check || { errors: [] };
+    m.innerHTML = c.errors.length ? c.errors.map((e) => `<div class="err">Line ${e.line}: ${esc(e.message)}</div>`).join("")
+      : `<div class="okm">Checked against ${ADV_KEY}</div>`;
+  }, (err) => { m.innerHTML = `<div class="err">${esc(err.message)}</div>`; });
 }
 function runSummary(anchor) {
   const probs = allProblems(); const bad = probs.filter((p) => p.lvl === "bad");
@@ -1275,7 +1300,8 @@ function renderSide() {
   const b = $("sBody");
   if (S.sideTab === "markers") {
     const used = new Set(); walk(S.model.types, (n) => { const r = effRule(n); if (r) lex(r).forEach((t) => t.k === "m" && t.r.ok && used.add(t.r.channel)); });
-    b.innerHTML = `${PANEL.map((p) => `<div class="pm" data-m="${p}">${p}${used.has(p) ? "" : '<span class="u">unused</span>'}${ABSENT[p] ? `<span class="f">${isMatched(p) ? "= " + esc(S.match[p]) : "unmatched"}</span>` : UNUSED[p] ? `<span class="f w">no type reads it</span>` : p === "SOX9" ? '<span class="f w">no gate in image 2</span>' : ""}</div>`).join("")}`;
+    b.innerHTML = `${PANEL.map((p) => `<div class="pm" data-m="${esc(p)}">${esc(p)}${used.has(p) ? "" : '<span class="u">unused</span>'}${ABSENT[p] ? `<span class="f">${isMatched(p) ? "= " + esc(S.match[p]) : "unmatched"}</span>` : UNUSED[p] ? `<span class="f w">no type reads it</span>` : ""}${gateWords(p)}</div>`).join("")}`;
+    b.querySelectorAll(".pm .gk").forEach((el) => el.onclick = (e) => { e.stopPropagation(); checkGate(el.closest(".pm").dataset.m); });
     b.querySelectorAll(".pm").forEach((el) => el.onclick = () => { const t = $("cIn"); const v = t.value; t.value = v + (v && !/[:,\s]$/.test(v) ? ", " : "") + el.dataset.m + "+"; t.focus(); C.draft = t.value; C.flash = [t.value.length - el.dataset.m.length - 1, t.value.length]; preview(); });
   } else if (S.sideTab === "text") {
     b.innerHTML = `<pre class="src">${esc(textOf())}</pre><div class="row-actions" style="margin-top:8px"><button class="btn" id="ctb-cpy">Copy</button></div>`;
@@ -1300,6 +1326,28 @@ function renderSide() {
     $("libName").onkeydown = (e) => { if (e.key === "Enter") $("libSave").click(); };
     $("libImp").onclick = () => $("fileIn").click();
   }
+}
+/* A marker's gate, as the Markers tab says it: missing in some images, none at all, or its threshold and who set
+   it (on hover); the button opens gating in the viewer on that marker. */
+function gateWords(ch) {
+  const g = GATES[ch]; if (!g) return "";
+  const n = g.gated.length + g.missing.length;
+  const said = !g.gated.length ? '<span class="f w">no gate</span>'
+    : g.missing.length ? `<span class="f w">no gate in ${g.missing.length} of ${n} images</span>` : "";
+  const tip = g.gated.length ? `Gate at ${+g.low.toPrecision(3)} · ${g.by}${g.status ? " · " + g.status : ""}${n > 1 ? ` · ${g.gated.length} of ${n} images` : ""}`
+    : "No gate yet. Set it in Gating";
+  return `${said}<button class="gk${g.gated.length && !g.missing.length ? "" : " w"}" data-tip="${esc(tip)}" aria-label="Check the ${esc(ch)} gate in the viewer">${g.gated.length ? "Gate" : "Set gate"}</button>`;
+}
+/* gating in the viewer, on this marker: the handoff gating's bridge reads (gatingAgentBridge.js), as the Gate
+   step leaves it when it opens the viewer */
+async function checkGate(ch) {
+  const L = CUR, g = GATES[ch] || { gated: [], missing: [] };
+  const project = g.missing[0] || g.gated[0] || ((L.ctx.nb && L.ctx.nb.context && L.ctx.nb.context.projects) || [])[0];
+  try { sessionStorage.setItem("plexora:gating-handoff", JSON.stringify({ project, marker: ch, at: Date.now() })); } catch (e) { /* it opens on its own marker */ }
+  save();
+  if (SHEET) SHEET.close({ instant: true, leaving: true });
+  if (WS.flush) await WS.flush();
+  WS.lastProject = project; WS.openViewer({ tool: "gating" });
 }
 function textOf() {
   const lines = []; if (S.tissue) lines.push(`@tissue ${S.tissue.toLowerCase()}`); if (S.disease) lines.push(`@disease ${S.disease.toLowerCase()}`);
@@ -1740,18 +1788,24 @@ async function call(L, rest, body) {
   const url = API.url("/api/notebooks/" + encodeURIComponent(L.ctx.nb.id) + "/celltypes/" + rest);
   const r = await fetch(url, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   let a = null; try { a = await r.json(); } catch (err) { a = null; }
-  if (!r.ok || !a || a.success === false) throw new Error((a && (a.message || (a.error && a.error.message))) || "SCIMAP Pro could not read the knowledge base.");
+  if (!r.ok || !a || a.success === false) {
+    const e = new Error((a && (a.message || (a.error && a.error.message))) || "SCIMAP Pro could not read the knowledge base.");
+    e.status = r.status; if (a && typeof a.error === "string") e.body = a;   // {error: code, title, message, detail}
+    throw e;
+  }
   return a;
 }
 /** The knowledge base's tree for the step's panel and context (SCIMAP Pro), and the panel's marker matches. */
 async function loadData(L) {
   const st = L.S || L.values || {};
   const matches = L.S ? L.S.match : (L.values && L.values.matches) || null;
+  const fresh = !L.S && !("tissue" in (L.values || {})) && !("disease" in (L.values || {}));
   try {
-    const d = await call(L, "tree", { tissue: st.tissue || null, disease: st.disease || null, matches });
-    L.data = { panel: d.panel || [], kbText: d.text || "", match: d.match || [], unresolvable: d.unresolvable, unused: d.unused };
+    const d = await call(L, "tree", { tissue: st.tissue || null, disease: st.disease || null, matches, fresh });
+    L.data = { panel: d.panel || [], kbText: d.text || "", match: d.match || [], unresolvable: d.unresolvable, unused: d.unused,
+      kbMarkers: d.kbMarkers || [], sample: d.sample || {}, gates: d.gates || {}, fresh };
     L.error = null;
-  } catch (err) { L.error = err.message; }
+  } catch (err) { L.error = { message: err.message, status: err.status, body: err.body || {} }; }
   DATA_OF = null;
 }
 /** What the step stores: everything a rerun and a reload need. */
@@ -1760,7 +1814,8 @@ function paramsOf() {
   return { engine: "strict", route: S.route || null, tissue: S.tissue || null, disease: S.disease || null,
     matches: S.match, matches_ok: !!S.matchOk,
     mode: { Careful: "conservative", Balanced: "balanced", Exploratory: "exploratory" }[S.settings.mode] || "balanced",
-    kb_states: S.settings.kbStates !== false, uncertainty: !!S.settings.borderline,
+    kb_states: S.settings.kbStates !== false, uncertainty: !!S.settings.borderline, kb: S.settings.kb !== false,
+    unknown: S.settings.unknown, conflict: S.settings.conflict, likely: S.settings.likely,
     rules: rows.rules, states: rows.states };
 }
 function save(soon = true) {
@@ -1819,7 +1874,13 @@ function step(cell, ctx, values) {
     loadData(L).then(() => {
       L.loading = false;
       use(L);
-      if (!L.S && L.data) { L.S = newState(values); use(L); L.savedKey = JSON.stringify(paramsOf()); checkSoon(L); }
+      if (!L.S && L.data) {
+        L.S = newState(values); use(L); L.savedKey = JSON.stringify(paramsOf());
+        // a new step reads the knowledge base for the tissue gating was given, and keeps it for the run
+        const said = L.data.fresh ? L.data.sample || {} : {};
+        if (said.tissue || said.disease) { S.tissue = said.tissue || null; S.disease = said.disease || null; save(); }
+        checkSoon(L);
+      }
       renderStep();
       if (BL && BL !== L) use(BL);
     });

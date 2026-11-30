@@ -38,6 +38,88 @@ def _rows_of(project):
     return rows, logged, model.revision(ds)
 
 
+#: How a gate was set (gating's provenance `method`), in the words the Cell types step shows.
+SET_BY = {"manual": "set by hand", "gmm": "automatic", "ai_accepted": "automatic, checked by AI",
+          "ai_refined": "refined by AI", "ai_conditional": "refined by AI", "agent_set": "set by an agent",
+          "transfer_aligned": "copied from another image", "group_aligned": "copied from another image",
+          "imported": "imported", "rolled_back": "restored", "failed_marker": "failed stain",
+          "no_positive_population": "no positive cells"}
+
+
+def marker_status(document) -> dict:
+    """Each marker's gates across the notebook's projects: `{marker: {gated: [project], missing: [project],
+    low, by, status}}` -- the threshold, how it was set and its review status from the first project that has
+    one. A marker with a gate in no project has `gated: []`. Only the store is read (BEGINNER-22)."""
+    from plexora import api
+    from plexora.plugins.gating.server import model
+
+    try:
+        from plexora.plugins.gating.server import provenance
+    except Exception:                                   # a gating plugin without provenance
+        provenance = None
+    out = {}
+    for project in _projects(document):
+        try:
+            ds = api.project_data(project)
+            active = model.active_gates(ds)
+            markers = list(ds.table.markers)
+        except Exception:
+            continue
+        try:
+            made = provenance.read(project) if provenance else {}
+        except Exception:
+            made = {}
+        for marker in markers:
+            row = out.setdefault(marker, {"gated": [], "missing": [], "low": None, "by": None, "status": None})
+            if marker not in active:
+                row["missing"].append(project)
+                continue
+            row["gated"].append(project)
+            if row["low"] is None:
+                how = made.get(marker) or {}
+                row.update(low=float(active[marker][0]), by=SET_BY.get(how.get("method"), "set by hand"),
+                           status=how.get("status") if how.get("status") in ("approved", "locked") else None)
+    return out
+
+
+def sample_context(document) -> dict:
+    """`{tissue, disease}` a gating session of the notebook's projects was given, the latest first: what the
+    person said, or what the project's metadata named. A context gating only guessed from the panel's markers
+    is left out, and so is a session that names neither. `{}` when there is none (or no gating plugin).
+
+    The Cell types step starts from it, so the knowledge base reads the tissue the gates were set for."""
+    projects = set(_projects(document))
+    if not projects:
+        return {}
+    try:
+        from plexora.plugins.gating.server.autogate import biology
+        from plexora.plugins.gating.server.autogate import engine
+
+        st = engine.store()
+        listed = [r for r in st.list() if projects & {str(p) for p in (r.get("images") or [])}]
+    except Exception:
+        return {}
+    listed.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
+    for row in listed[:20]:
+        try:
+            record = (st.load(row["session_id"]) or {}).get("biology") or {}
+        except Exception:
+            continue
+        if record.get("source") not in ("user", "metadata"):
+            continue
+        said = record.get("said") or {}
+        out = {k: said[k].strip() for k in ("tissue", "disease") if isinstance(said.get(k), str) and said[k].strip()}
+        try:
+            for known in biology.contexts_of(record):   # metadata names contexts, not fields
+                if known.get("kind") in ("tissue", "disease") and known.get("name"):
+                    out.setdefault(known["kind"], str(known["name"]))
+        except Exception:
+            pass
+        if out:
+            return {k: v[:1].upper() + v[1:] for k, v in out.items()}
+    return {}
+
+
 def any_set(document) -> bool:
     """Whether any project of the notebook has stored gates."""
     for project in _projects(document):

@@ -13,11 +13,13 @@ window.ScimapAdvanced = (function () {
     const API = window.ScimapApi;
     const functionsCache = new Map();
 
-    function functionsFor(tool) {
-        if (!functionsCache.has(tool)) {
-            functionsCache.set(tool, API.functions(tool).then((a) => a.functions).catch(() => []));
+    // Per tool and engine: a Cell types step on strict rules runs tl.autoPhenotype, not sc.phenotype.
+    function functionsFor(tool, engine) {
+        const key = tool + "|" + (engine || "");
+        if (!functionsCache.has(key)) {
+            functionsCache.set(key, API.functions(tool, engine).then((a) => a.functions).catch(() => []));
         }
-        return functionsCache.get(tool);
+        return functionsCache.get(key);
     }
 
     function lines(text) {
@@ -170,7 +172,7 @@ window.ScimapAdvanced = (function () {
                 .catch((err) => done({ errors: [{ line: 1, message: err.message }], notes: [] }));
         };
 
-        functionsFor(cell.tool).then((list) => {
+        functionsFor(cell.tool, cell.params && cell.params.engine).then((list) => {
             functions = list;
             paint();
             // Saved text is checked once on open, so a stale line is caught.
