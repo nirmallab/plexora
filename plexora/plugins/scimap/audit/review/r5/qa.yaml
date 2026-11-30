@@ -1,0 +1,566 @@
+persona: adversarial-qa
+scenario_matrix:
+- scenario: Rerun upstream PCA & neighbours (k 15 -> 30) after Clustering, Markers and UMAP are done
+  steps: s01_upstream.py builds Prepare > PCA > Clustering > Markers > UMAP on tonsil_LSP1 (copy); s01b_rerun.py pca
+  outcome: detected_recoverable
+  user_sees: 'Clustering and UMAP: outdated, "PCA & neighbors was rerun at 00:01." Markers stays done (its column did not change).'
+  expected: Clustering and UMAP outdated. Met.
+  repro_script: r5/qa/s01b_rerun.py
+- scenario: Rerun Clustering after the PCA rerun (the outdated step's own Run button)
+  steps: after s01b_rerun.py pca, run the outdated Clustering step twice with the same settings (inline in s01e_reuse_loop.py)
+  outcome: silent_wrong_result
+  user_sees: 'History: "3 Reused v1''s result Same settings", "4 Reused v3''s result Same settings"; the step stays "outdated: PCA & neighbors
+    was rerun at 00:01." after every Run. The clusters shown are still those of the k=15 graph.'
+  expected: A run after an upstream graph change recomputes on the new graph; reuse only when the graph it read is the same.
+  repro_script: r5/qa/s01e_reuse_loop.py
+- scenario: Rerun Clustering with resolution 0.5 (new column leiden_r0p5)
+  steps: s01b_rerun.py cluster
+  outcome: detected_recoverable
+  user_sees: 'Markers and UMAP: outdated, "Clustering now writes leiden_r0p5." with Switch / Keep.'
+  expected: Readers outdated, offered Switch. Met.
+  repro_script: r5/qa/s01b_rerun.py
+- scenario: Switch Markers to leiden_r0p5, Keep UMAP, then make Clustering v1 current, then rerun Markers
+  steps: s01c_switch.py; s01d_revert.py; rerun markers (s01d_revert.py tail)
+  outcome: detected_poor_message
+  user_sees: After make-current v1 Markers says "Clustering v1 was made current." (input leiden_r1); Run then reads leiden_r0p5 (the switched,
+    now non-current column) and shows done, 8 groups, while Clustering shows v1, 9 groups.
+  expected: After a revert the outdated reader either follows the producer's current column or says it still reads leiden_r0p5 from Clustering
+    v2.
+  repro_script: r5/qa/s01d_revert.py
+- scenario: Two notebooks on one file (Use the same data); B writes A's column name leiden_r1
+  steps: s02_shared.py (B created with data=ask -> data_choice shown; answer same); s02b_clash.py overwrite
+  outcome: detected_recoverable
+  user_sees: 'Run refused first: "The column leiden_r1 already exists (from the notebook “QA upstream”)." After Overwrite, A: "Its result leiden_r1
+    was changed by the notebook “QA shared B”." (needs fixing); A''s UMAP outdated.'
+  expected: Ask, then mark A. Met.
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s02b_clash.py
+- scenario: Keep both on a fresh clash (notebook C)
+  steps: s02e_keepboth_fresh.py
+  outcome: prevented
+  user_sees: A sibling step writes leiden_r1_261130_000441; B untouched.
+  expected: Met.
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s02e_keepboth_fresh.py
+- scenario: Overwrite by a rerun that REUSES a kept version, then the other notebook reruns its own step
+  steps: 's02g_reuse_overwrite.py: A runs Clustering with on_clash=overwrite (result ''Reused v1''); B''s Clustering shows needs fixing; B presses
+    Run with no answer'
+  outcome: silent_wrong_result
+  user_sees: 'B: no Overwrite / Keep both question; the run goes through and rewrites leiden_r1. A then says "Its result leiden_r1 was changed
+    by the notebook “QA shared B”." B earlier said only "changed by another notebook" (no name).'
+  expected: 'Owner D1: the clash question every time another notebook''s current column would be overwritten.'
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s02g_reuse_overwrite.py
+- scenario: Keep both answered on a step whose own column another notebook overwrote
+  steps: s02d_keepboth.py (B's needs-fixing Clustering, on_clash=keep_both)
+  outcome: silent_wrong_result
+  user_sees: No sibling step; B's own step reruns and writes leiden_r1 (history v3 call label='leiden_r1'), overwriting the other notebook's current
+    column although the user chose Keep both.
+  expected: Keep both never writes the clashing name.
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s02d_keepboth.py
+- scenario: Column rewritten from outside with h5py (leiden_r0p5 -> one group) under a done Find markers
+  steps: s03_h5py_edit.py, then s03b_rerun_after_edit.py
+  outcome: silent_wrong_result
+  user_sees: 'Before any run: Find markers stays Done, "Top markers of 8 groups" while the column holds 1 group (column summary: 60000 cells in
+    group 0). After Run: "Reused v2''s result" (8 groups) and "leiden_r0p5 changed since this ran." forever; the export blames "leiden_r0p5 was
+    changed in “QA shared B”" (B never touched it).'
+  expected: Outside edits detected on load (file stamp), and a rerun recomputes instead of reusing.
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s03_h5py_edit.py
+- scenario: Sample metadata edited after steps (LSP2 reactive -> hyperplasia)
+  steps: s03c_samples.py, then reverted
+  outcome: detected_recoverable
+  user_sees: 'Values written to the working file at once (condition column now 2 hyperplasia images); readers of condition marked. NOTE: the save
+    also writes into every other notebook''s file on the dataset (by design, A4).'
+  expected: Met.
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s03c_samples.py
+- scenario: Server restarted (instance_wt.sh) while UMAP was computing
+  steps: s04_interrupt.sh 6
+  outcome: detected_poor_message
+  user_sees: 'UMAP card: header "v3 · 15 neighbors · Minimum distance 0.3 · Seed 7", badge "Cancelled", and under it the v2 embedding (min dist
+    0.1, no seed) coloured by leiden_r1, which another notebook had overwritten; the outdated mark it carried before the attempt is gone.'
+  expected: Shows which version is drawn (v2) and keeps the outdated mark through a cancelled attempt.
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s04_interrupt.sh
+- scenario: Failed Clustering run (k-means k=500 on 64 cells), then a good run at a new resolution
+  steps: s05c_failed_clean.py
+  outcome: detected_recoverable
+  user_sees: 'Failed: "n_samples=64 should be >= n_clusters=500." Good run: Composition "outdated: Clustering was rerun at 00:12."'
+  expected: Met (QA-STATE-01 fixed).
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s05c_failed_clean.py
+- scenario: Two windows on one notebook
+  steps: s06_two_tabs_api.py; p06c_two_tabs.mjs
+  outcome: prevented
+  user_sees: 'API with an old revision: "The notebook changed in another window." Page: tab B''s form shows the other window''s value within 8
+    s (Resolution=0.7) before Run.'
+  expected: Met.
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/p06c_two_tabs.mjs
+- scenario: Delete a step whose column another notebook reads (drop_column), undo
+  steps: s07_delete_shared.py; s07b_delete_undo.py
+  outcome: prevented
+  user_sees: 'Column kept (another notebook reads it); same-notebook readers "outdated: Clustering was deleted."; Undo restores the step done
+    and clears the mark.'
+  expected: Met.
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s07_delete_shared.py
+- scenario: 'Export script and run it (Tonsil cohort: 3 images, PCA, Clustering 0.5, Composition)'
+  steps: export?format=py -> export_run/cohort_export.py with data/ symlinks; run; compare
+  outcome: prevented
+  user_sees: Script counts per image and cluster equal the notebook's exactly (e.g. tonsil_LSP1 10729 8434 12351 5919 2921 5230 12448 1968; pooled
+    24189 ... 4440). Outdated steps are commented out with the reason.
+  expected: Met (POWER-USER-01/02 fixed for this case).
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/export_run/cohort_export.py
+- scenario: .scimap with results exported and imported
+  steps: export?format=scimap&include=results -> /api/import (project synth)
+  outcome: detected_recoverable
+  user_sees: Each step shows the exported result, marked "From the exported notebook (not recomputed here). Run it to recompute."; the import
+    asks Make a copy / Use the same.
+  expected: Met (QA-STATE-09 fixed).
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/failed_nb.scimap
+- scenario: Compare groups on 2 + 1 images per condition
+  steps: s10_cohort.py; s10b_compare.py; s10c_timepoint.py
+  outcome: prevented
+  user_sees: '"Compare condition, counting each imageid once. Confirm before the first run." then failed: "Some groups have fewer than 3 replicates
+    of ''imageid'': {''reactive'': 2, ''hyperplasia'': 1}. That is a study-size problem, not a settings problem." By timepoint (one blank): "timepoint
+    is no longer in the data."'
+  expected: 'Refusal: met. The timepoint message is wrong (it is in the data; it has one group).'
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s10b_compare.py
+- scenario: Server restarted during a write (CRC 448k cells, PCA rerun, restart at 15 s)
+  steps: s04b_kill_write.sh 15 25, then rerun PCA
+  outcome: detected_recoverable
+  user_sees: 'PCA: "This step was interrupted while it wrote its result. Run it again."; history "Plexora was closed while this step ran. Part
+    of the new result may be in the file: run it again." The next run finishes in 38 s (no HDF5 lock).'
+  expected: Met (QA-STATE-03, QA-STATE-05 fixed).
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s04b_kill_write.sh
+- scenario: Settings edited while Plexora is stopped
+  steps: p19_offline_edit.mjs
+  outcome: detected_recoverable
+  user_sees: '"Disconnected | Not saved" while down; "Saved" after restart; server params resolution 0.35.'
+  expected: Met (QA-STATE-11 fixed).
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/p19_offline_edit.mjs
+- scenario: Notebook B (same data) runs Prepare again on the file notebook A analysed
+  steps: s20_prepare_shared.py
+  outcome: detected_poor_message
+  user_sees: 'B: "“QA upstream” and “QA shared C” use this data too. Preparing it again removes their results as well." After confirm, A''s obs-column
+    steps say "Its result leiden_r1 is no longer in the data."; but A''s PCA & neighbors stays Done ("12 principal components ... 30 nearest neighbors")
+    and UMAP stays "Cancelled" with no mark while obsm and obsp are empty.'
+  expected: Every step whose output (obsm, obsp, layers too) is gone is marked.
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s20_prepare_shared.py
+- scenario: 'Adoption: h5ad with clusters (leiden), cell types (phenotype), X_umap and a neighbour graph made outside'
+  steps: make_adopt.py; s12_adopt.py; s12b_adopt_cluster.py; s12c_overwrite_imported.py; s12d_foreign_graph.py
+  outcome: silent_wrong_result
+  user_sees: 'Columns and X_umap adopted; a step naming "leiden" asks "(from the imported file)" and the original can be restored. But Clustering
+    with default settings and no PCA step partitions the graph the file brought: "1227 clusters across 20,000 cells. The largest holds 3.9% of
+    cells, the smallest 1 cells" under the chip "On the PCA & neighbors graph" (there is no such step). The working file is the user''s own adopted.h5ad,
+    written in place (leiden_r1, uns.spatialbridge added).'
+  expected: A graph that came with the file is named as such, checked (isolated cells, cell count) or rebuilt; no in-place writes without saying
+    so.
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s12d_foreign_graph.py
+- scenario: Partially analysed CRC h5ad (448,649 cells, three generations of QC columns)
+  steps: s11_crc.py; s11b_crc_prepare.py; s14_crc_pca.py
+  outcome: detected_recoverable
+  user_sees: 'Before Prepare: "448,649 in 0 images", spatial tools locked "The data has no image column imageid". Prepare (58 s) makes a copy,
+    then "in 1 image"; source md5 unchanged. Steps run on the measured cells (d_valid, 448,502). Clustering: 43 clusters.'
+  expected: Met after Prepare (QA-DATA-10 fixed). Pre-Prepare wording is jargon.
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s11b_crc_prepare.py
+- scenario: 'Tiny data: synth (64 cells; Prepare drops DNA, leaving 1 marker)'
+  steps: s09_tiny.py
+  outcome: silent_wrong_result
+  user_sees: 'Prepare "64 cells · 1 markers"; PCA "2 principal components of every gene" (X_pca is 64x1); Clustering "6 clusters across 64 cells"
+    with hypothesis "each of the 6 groups is a different cell type"; every group''s top marker is CD8; UMAP Done but "This notebook has no embedding
+    yet. Add a UMAP step and run it." (umap is 64x1); interaction "1 next to 5: 1.7x chance"; no warning anywhere.'
+  expected: Refuse or warn below a minimum (features, cells per group); PCA components capped at the feature count.
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s09_tiny.py
+- scenario: 'Edge table: 10% NaN in one marker'
+  steps: edge/edgecase.csv; s16_edge.py nb_ea4b9fd6e355; p16_nan_wizard.mjs
+  outcome: detected_poor_message
+  user_sees: '"The values hold missing or infinite numbers | X holds 308 NaN or infinite value(s) in 308 cell(s), and io.readIntensityTable(log=True)
+    takes log1p of it ... Flag those cells with sm.pp.flagInvalid and leave them out with sm.tl.subset, or replace the NaN and infinite values."
+    The marker is not named; there is no button for either fix.'
+  expected: 'Name the column (NANM), offer: leave the 308 cells out, or treat NANM as metadata.'
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/p16_nan_wizard.mjs
+- scenario: 'Edge table: 63 cells (2%) with no Y coordinate, a constant marker, a 15-cell rare population'
+  steps: edge2/edgecase2.csv; s16_edge.py nb_5263265d8af6
+  outcome: crash
+  user_sees: 'Prepare Done, data card all "ok" ("cells 25.7 px apart"), nothing about missing positions or CONST being constant. Interaction runs.
+    Spatial distance fails: "data must be finite, check for nan or inf values". Rare RAREM cells found as cluster 15 (15 cells); 3 simulated populations
+    become "16 clusters" (Check stability, when clicked: "Not reproducible ... ARI 0.33").'
+  expected: Prepare reports cells without a position and leaves them out of spatial steps; constant markers flagged.
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s16_edge.py
+- scenario: Cell Type Builder (Match markers, Automatic, library) on the worktree SCIMAP Pro
+  steps: celltypes/tree, suggest, library, check (s15 probes)
+  outcome: detected_poor_message
+  user_sees: '"Needs a newer SCIMAP Pro: The installed SCIMAP Pro cannot do this yet (module ''scimappro.hl.markerGraph'' has no attribute ''workflow'').
+    A newer release adds it." text route: "fromWorkflow() got an unexpected keyword argument ''tissue''". Automatic (no rules): "Add at least
+    one rule".'
+  expected: The plugin and the SCIMAP Pro it ships against agree; the version probe refuses up front.
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s15_celltypes.py
+- scenario: Cell types custom rules with names that do not match the panel (cd3, PD-1, Ki-67, CD3E)
+  steps: s15b_ambiguous.py
+  outcome: silent_wrong_result
+  user_sees: '"2 cell types across 60,000 cells. The largest holds 70.0%": Prolif B 18,002, Unknown 41,998. The rule "Prolif B = CD20+ Ki-67+"
+    ran as CD20+ alone (Ki-67 is KI67 on the panel); Tfh and T (CD3E) vanished. No warning.'
+  expected: Unmatched names refused or matched with a question (Ki-67 -> KI67?).
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s15b_ambiguous.py
+- scenario: 'Gates changed from outside the notebook (viewer save_gating_list: CD20 83 -> 2000)'
+  steps: s03d_gates.py, rerun
+  outcome: detected_recoverable
+  user_sees: 'Both Cell types steps: "The gates changed in Gating since this ran."; rerun: B cell 15,784 -> 40.'
+  expected: Met.
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s03d_gates.py
+- scenario: Check quality flags 7,352 of 60,000 cells, then Cell types and Clustering are added (Custom)
+  steps: s17_guided_bits.py
+  outcome: detected_poor_message
+  user_sees: 'Quality: "7,352 of 60,000 cells flagged ... Nothing was deleted; the flags are in spatialOutlier." The next steps say "3 cell types
+    across 60,000 cells" and "9 clusters across 60,000 cells" with no word that flagged cells are inside.'
+  expected: Steps after a QC step say flagged cells are included, or start on the kept cells, with one switch.
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s17_guided_bits.py
+- scenario: Concurrent Run requests (5 at once)
+  steps: s13_concurrent.py
+  outcome: prevented
+  user_sees: 4 x "This step is already queued.", one job.
+  expected: Met (ARCHITECTURE-06 fixed).
+  repro_script: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/qa/s13_concurrent.py
+rechecked:
+- id: ARCHITECTURE-01
+  status: partly
+  evidence: 's01b_rerun.py pca: Clustering and UMAP now go outdated (''PCA & neighbors was rerun''). But s01e_reuse_loop.py: the outdated Clustering''s
+    Run gives ''Reused v1''s result'' (k=15 graph) and stays outdated; identity ignores the graph (lineage.py:260-271 hashes column inputs only).'
+- id: ARCHITECTURE-02
+  status: partly
+  evidence: 'D1 radio works (data_choice, s02_shared.py); Prepare from another notebook asks ''Preparing it again removes their results as well''
+    (s20). After confirm, obs-column steps marked; PCA & neighbors stays Done and UMAP stays Cancelled although obsm/obsp are empty (h5peek: obsp
+    []).'
+- id: ARCHITECTURE-03
+  status: not_fixed
+  evidence: 's01e_reuse_loop.py: v3 ''Reused v1''s result'', v4 ''Reused v3''s result'', state outdated after each Run. s03b_rerun_after_edit.py:
+    Find markers ''Reused v2''s result'' after the column changed, outdated forever. notebooks.py:3062-3101 (_reuse) + lineage.py:253-272.'
+- id: ARCHITECTURE-04
+  status: fixed
+  evidence: 's01d_revert.py: make-current Clustering v1 (computed on the k=15 graph) shows outdated ''PCA & neighbors was rerun''; readers marked
+    ''Clustering v1 was made current.'''
+- id: PRINCIPLES-02
+  status: fixed
+  evidence: 's21_input_drift.py: Composition keeps source ''kinds'' after a new Clustering ''kinds2''; rerun reads kinds.'
+- id: QA-DATA-10
+  status: fixed
+  evidence: 's11/s11b: CRC opens as 1 image after Prepare (58 s, copied; source md5 unchanged); no split by QC column. Before Prepare it reads
+    ''0 images'' with spatial tools locked (''The data has no image column imageid'').'
+- id: QA-STATE-01
+  status: fixed
+  evidence: 's05c_failed_clean.py: failed k-means run then good run at resolution 0.6 -> Composition ''outdated: Clustering was rerun at 00:12.'''
+- id: QA-STATE-03
+  status: fixed
+  evidence: 's04b_kill_write.sh 15 25: ''This step was interrupted while it wrote its result. Run it again.'''
+- id: ARCHITECTURE-06
+  status: fixed
+  evidence: 's13_concurrent.py: 5 simultaneous runs -> 1 job, 4 ''This step is already queued.'''
+- id: ARCHITECTURE-09
+  status: fixed
+  evidence: 's03c_samples.py: the sample-metadata save wrote condition into this notebook''s file AND into the Cohort overview notebook''s file
+    (observed, then reverted); notebooks.py:3479-3560 iterates every data object of every notebook on the data.'
+- id: ARCHITECTURE-13
+  status: partly
+  evidence: cohort_export.py reproduces counts exactly; outdated steps commented with reasons (upstream_export.py). Sample metadata included (addMetadata).
+    Manual labels not tested.
+- id: ARCHITECTURE-R2-02
+  status: not_fixed
+  evidence: 's04_interrupt.sh: UMAP was outdated (''leiden_r1 was changed in QA shared B''); after a cancelled attempt state ''cancelled'', stale
+    null; card shows v3 settings over the v2 embedding (shots/a03-umap-cancelled.png).'
+- id: ARCHITECTURE-R2-04
+  status: partly
+  evidence: Clustering refuses a result no longer in the file ('This result is no longer in the file ...'), but A's UMAP card draws leiden_r1
+    as overwritten by notebook B (legend 0-6 with B's counts 10,891/14,299; shots/a03-umap-cancelled.png).
+- id: BEGINNER-02
+  status: fixed
+  evidence: 's17_guided_bits.py: Name groups right after Clustering shows ''0 / 9 labeled'' (the new column).'
+- id: BEGINNER-03
+  status: partly
+  evidence: 'Custom route: steps after Check quality run on all 60,000 cells, 7,352 flagged included, no note (s17, page text a05). Guided route
+    not driven.'
+- id: POWER-USER-01
+  status: fixed
+  evidence: cohort_export.py writes sm.pp.neighbors(nNeighbors=15) and runs; upstream_export.py nNeighbors=30.
+- id: POWER-USER-02
+  status: fixed
+  evidence: 'export_run/out.txt: per-image cluster counts identical to the notebook (pooled 24189/18774/27920/13266/6600/11563/28248/4440).'
+- id: QA-DATA-01
+  status: partly
+  evidence: 'Over-clustering still reported without warning: synth 1 marker -> 6 clusters; 2 markers -> 42 clusters (s12b); 3 simulated populations
+    -> 16 clusters (s16). ''Check stability'' says ''Not reproducible ... continuum'' but only when clicked.'
+- id: QA-DATA-07
+  status: fixed
+  evidence: 's01b_rerun.py cluster: Markers and UMAP ''Clustering now writes leiden_r0p5.'' with Switch/Keep.'
+- id: QA-R2-02
+  status: partly
+  evidence: 'Chosen markers: useGraph=False, subsetMarkers (s12b). Every marker: useGraph=True on the graph the adopted file brought -> 1227 clusters,
+    chip ''On the PCA & neighbors graph'' with no such step (s12d, shots/c01-adopted.png).'
+- id: QA-STATE-05
+  status: fixed
+  evidence: After the mid-write restart the next PCA run finished in 37.7 s.
+- id: QA-STATE-06
+  status: fixed
+  evidence: 'p06c_two_tabs.mjs: tab B''s form shows the other window''s Resolution 0.7 within 8 s; API run with old revision -> ''The notebook
+    changed in another window.'''
+- id: QA-STATE-09
+  status: fixed
+  evidence: '.scimap with results imported: each step shows its result marked ''From the exported notebook (not recomputed here).'''
+- id: QA-STATE-10
+  status: fixed
+  evidence: 's18_two_summaries.py: rerunning one Composition leaves the second Composition and Marker expression done.'
+- id: QA-STATE-11
+  status: fixed
+  evidence: 'p19_offline_edit.mjs: ''Not saved'' offline, ''Saved'' after restart, server params resolution 0.35.'
+- id: BIOLOGIST-03
+  status: fixed
+  evidence: 's10b_compare.py: refused ''Some groups have fewer than 3 replicates of imageid: {reactive: 2, hyperplasia: 1}. That is a study-size
+    problem''.'
+- id: PRINCIPLES-24
+  status: fixed
+  evidence: 's10_cohort.py: Compare pre-fills condition (not patient) and asks ''Compare condition, counting each imageid once. Confirm before
+    the first run.'''
+- id: ARCHITECTURE-07
+  status: cannot_check
+  evidence: Could not force a failure between the scale/pca/neighbors calls of one step within budget.
+- id: ARCHITECTURE-R2-01
+  status: cannot_check
+  evidence: Not reached (needs a subset data object with the same column names as the main file).
+findings:
+- id: QA-R5-01
+  area: cluster / lineage (_reuse)
+  severity: P0
+  title: After an upstream graph change (or any outside change), Run on the outdated step reuses the old result and stays outdated forever
+  evidence: 's01e_reuse_loop.py: PCA rerun k=15->30; Clustering Run -> history ''3 Reused v1''s result Same settings'', ''4 Reused v3''s result'',
+    state outdated ''PCA & neighbors was rerun at 00:01.'' each time. Same for Find markers after an h5py edit (s03b: ''Reused v2''s result'',
+    8 groups shown while the column holds 1). Cause: lineage.identity (lineage.py:260-271) hashes only column inputs and the Prepare run, not
+    obsp/obsm inputs or content stamps; notebooks.py:3062 _reuse then restores a kept version.'
+  verified: observed
+  proposal: Put the content stamps of every recorded read token (obsp connectivities, obsm, layers, obs columns) into the identity; never reuse
+    while the step is outdated; if a reuse is chosen, say 'Reused vN (same inputs)'.
+  cost: M
+  conflicts_with: ''
+  persona: adversarial-qa
+- id: QA-R5-02
+  area: celltypes (phenostep.clean_rows)
+  severity: P0
+  title: Cell-type rules silently drop marker names that are not spelled as on the panel, so a 'CD20+ Ki-67+' rule labels every B cell
+  evidence: 's15b_ambiguous.py on tonsil_LSP1: rules Tfh=cd3+PD-1, Prolif B=CD20+Ki-67, T (CD3E)=CD3E -> ''2 cell types ... Prolif B 18,002, Unknown
+    41,998'', no warning. phenostep.py:50-56 (_markers keeps only exact panel names) and :59-93 (rows emptied become kb rows). Reached by any
+    route that passes names (text, read/import, library).'
+  verified: observed
+  proposal: 'Refuse unmatched names with a per-rule message and a suggested match (case-folded, punctuation-stripped, KB aliases: Ki-67->KI67,
+    PD-1->PD1, CD3E->CD3); never run a rule with fewer markers than written.'
+  cost: S
+  conflicts_with: ''
+  persona: adversarial-qa
+- id: QA-R5-03
+  area: cluster (adoption of an external h5ad)
+  severity: P0
+  title: Clustering on an adopted file partitions the neighbour graph the file brought, labelled 'On the PCA & neighbors graph', and reports 1227
+    clusters with no warning
+  evidence: 's12d_foreign_graph.py: call sm.tl.cluster(..., useGraph=True) with no PCA step in the notebook -> ''1227 clusters across 20,000 cells
+    ... the smallest 1 cells''; page chip ''Leiden · Resolution 1 · On the PCA & neighbors graph'' (shots/c01-adopted.png). A graph subset with
+    the cells (common after adata[mask]) is silently used.'
+  verified: observed
+  proposal: When no PCA step of this notebook made the graph, say 'On the neighbour graph that came with the file' and check it (n_obs match,
+    isolated cells); default to rebuilding it; warn when more than ~5% of clusters hold under 10 cells.
+  cost: M
+  conflicts_with: ''
+  persona: adversarial-qa
+- id: QA-R5-04
+  area: shared working file (D1 clash)
+  severity: P1
+  title: No Overwrite / Keep both question when the other notebook's write was a reuse; Keep both on a needs-fixing step overwrites anyway
+  evidence: 's02g_reuse_overwrite.py: after A''s reuse-write of leiden_r1, B''s Run (no answer) succeeds and rewrites it; A then ''needs fixing''.
+    s02d_keepboth.py: B answers keep_both, history v3 call label=''leiden_r1'', no sibling. notebooks.py:1300-1312 (clash: writer_notebook(record)
+    is None for a reuse write -> return None), :1580-1584 (_keep_both falls back to an ordinary run).'
+  verified: observed
+  proposal: Attribute reuse writes to their notebook (record the writer on every commit, including reuse/restore); in _keep_both never fall through
+    to a plain run when the name exists in the file.
+  cost: S
+  conflicts_with: ''
+  persona: adversarial-qa
+- id: QA-R5-05
+  area: lineage (outside edits)
+  severity: P1
+  title: A column rewritten outside Plexora is not detected until the step is run, and is then blamed on another notebook
+  evidence: 's03_h5py_edit.py: leiden_r0p5 set to one group; Find markers stays Done (''Top markers of 8 groups''). Export then says ''Out of
+    date in the notebook: leiden_r0p5 was changed in “QA shared B”'' (upstream_export.py line ~43), though B never wrote it.'
+  verified: observed
+  proposal: On notebook open compare the file's mtime/size with the last committed stamp; if it moved outside a commit, re-stamp and mark readers
+    'changed outside Plexora'.
+  cost: M
+  conflicts_with: ''
+  persona: adversarial-qa
+- id: QA-R5-06
+  area: prepare (shared file) / lineage of obsm-obsp
+  severity: P1
+  title: When another notebook re-Prepares the shared file, steps whose output was an embedding or a graph stay Done
+  evidence: 's20_prepare_shared.py: after B''s confirmed Prepare, A''s PCA & neighbors is Done with ''12 principal components ... 30 nearest neighbors'',
+    UMAP ''cancelled'' without a mark; h5peek: obsp [], embeddings [].'
+  verified: observed
+  proposal: Treat obsm/obsp/layers outputs like obs columns in the 'no longer in the data' check.
+  cost: S
+  conflicts_with: ''
+  persona: adversarial-qa
+- id: QA-R5-07
+  area: umap / cancelled runs
+  severity: P1
+  title: A cancelled (or interrupted) attempt clears the outdated mark and the card shows the attempt's settings over the old result
+  evidence: 's04_interrupt.sh: before the attempt UMAP was outdated; after the restart state ''Cancelled'', stale null; header ''v3 · Minimum
+    distance 0.3 · Seed 7'' above the v2 embedding (min dist 0.1, no seed), coloured by a leiden_r1 another notebook had overwritten (shots/a03-umap-cancelled.png).'
+  verified: observed
+  proposal: Derive staleness from the shown run regardless of the last attempt's status; label the plot 'Showing v2 (v3 was cancelled)'.
+  cost: S
+  conflicts_with: ''
+  persona: adversarial-qa
+- id: QA-R5-08
+  area: cluster / headlines
+  severity: P1
+  title: Over-split clusterings are presented as cell types with no warning (6 on one marker, 42 on two markers, 16 for three populations)
+  evidence: s09_tiny.py ('6 clusters across 64 cells', every top marker CD8, 1 marker), s12b ('42 clusters' on CD3+CD20), s16_edge.py ('16 clusters'
+    for 3 simulated populations). Stability check (POST .../stability) answers 'Not reproducible ... ARI 0.33' but only on click; the default
+    hypothesis says 'each of the 16 groups is a different cell type'.
+  verified: observed
+  proposal: Run the quick stability check after every clustering (it took 0.6 s on 3,000 cells) and put its verdict in the headline; below 3 markers
+    or 200 cells refuse or warn.
+  cost: S
+  conflicts_with: ''
+  persona: adversarial-qa
+- id: QA-R5-09
+  area: prepare (missing values)
+  severity: P1
+  title: NaN values stop Prepare with a message that tells a no-code user to call sm.pp.flagInvalid; missing coordinates pass silently and crash
+    Spatial distance
+  evidence: 'p16_nan_wizard.mjs: ''X holds 308 NaN or infinite value(s) ... Flag those cells with sm.pp.flagInvalid and leave them out with sm.tl.subset''
+    (column not named, no button). s16_edge.py on edgecase2.csv (63 cells without Y): Prepare Done, data card ''ok''; Spatial distance failed
+    ''data must be finite, check for nan or inf values''.'
+  verified: observed
+  proposal: 'Prepare: name the columns and counts, offer ''Leave the 308 cells out'' / ''Use NANM as metadata''; count cells without a position
+    on the data card and leave them out of spatial steps with a note.'
+  cost: M
+  conflicts_with: ''
+  persona: adversarial-qa
+- id: QA-R5-10
+  area: celltypes (Cell Type Builder)
+  severity: P1
+  title: The rebuilt Cell types step needs SCIMAP Pro APIs the review SCIMAP Pro lacks; the builder fails with 'Needs a newer SCIMAP Pro'
+  evidence: POST celltypes/tree, GET suggest/library, POST check -> 'module scimappro.hl.markerGraph has no attribute workflow / workflows / checkWorkflow';
+    text -> 'fromWorkflow() got an unexpected keyword argument tissue'. scimappro-nbreview HEAD f98e272 has no markerGraph.workflow (scimappro
+    main e1f0ba6 does). install.probe still reports compatible.
+  verified: observed
+  proposal: Raise the minimum SCIMAP Pro version in install.probe to the release with hl.markerGraph.workflow, or merge that release into the
+    nbreview SCIMAP Pro.
+  cost: S
+  conflicts_with: ''
+  persona: adversarial-qa
+- id: QA-R5-11
+  area: working file mode (in place)
+  severity: P1
+  title: 'An opened .h5ad with an imageid column becomes the working file in place: steps write into the user''s own file'
+  evidence: 's12_adopt.py: working {mode: in_place, path: .../adopt/adopted.h5ad}; after Clustering the source file holds leiden_r1, leiden_r1_params
+    and uns/spatialbridge (h5py listing). working.py:282-287. The CRC file (no imageid) was copied instead, so the two behave differently.'
+  verified: observed
+  proposal: Copy by default (owner D1 spirit); keep in-place only as an explicit choice named on the Prepare card ('Writes into adopted.h5ad').
+  cost: S
+  conflicts_with: 'working.py comment: one copy so the viewer reads the notebook''s columns'
+  persona: adversarial-qa
+- id: QA-R5-12
+  area: quality -> later steps
+  severity: P2
+  title: Steps added after Check quality analyse all cells, flagged ones included, without saying so
+  evidence: 's17_guided_bits.py: quality ''7,352 of 60,000 cells flagged ... Nothing was deleted''; then ''3 cell types across 60,000 cells'',
+    ''9 clusters across 60,000 cells'' (shots/a05-after-quality.png text).'
+  verified: observed
+  proposal: After a QC step, start new steps on the kept cells by default or add 'includes 7,352 flagged cells' to their unit line with a one-click
+    switch.
+  cost: S
+  conflicts_with: ''
+  persona: adversarial-qa
+- id: QA-R5-13
+  area: pca / umap on few features
+  severity: P2
+  title: PCA asks for more components than features and UMAP is Done but shows 'This notebook has no embedding yet'
+  evidence: 's09_tiny.py: call sm.pp.pca(nComps=2) on 1 feature -> X_pca 64x1, umap 64x1; page: PCA ''The working file has no X_pca yet. Run the
+    step first.'', UMAP ''This notebook has no embedding yet. Add a UMAP step and run it.'' under Done (shots/t01-tiny.png).'
+  verified: observed
+  proposal: Cap nComps at n_features-1 and refuse PCA/UMAP below 2 features with a plain reason.
+  cost: S
+  conflicts_with: ''
+  persona: adversarial-qa
+- id: QA-R5-14
+  area: outdated reasons / Keep
+  severity: P2
+  title: A newer outdated reason replaces an older one, and Keep accepts both while showing only the last
+  evidence: 's01: UMAP outdated ''PCA & neighbors was rerun'' (input connectivities), then after Clustering rerun ''Clustering now writes leiden_r0p5''
+    (input leiden_r1); Keep cleared both; the embedding stayed the k=15 one.'
+  verified: observed
+  proposal: List every pending reason on the card; Keep names what it accepts.
+  cost: S
+  conflicts_with: ''
+  persona: adversarial-qa
+- id: QA-R5-15
+  area: shared file attribution
+  severity: P2
+  title: A notebook that only reads the graph is blamed for changing it
+  evidence: 's02_shared.py: B''s Clustering (useGraph=True, reads the graph) -> A''s Clustering ''connectivities was changed in “QA shared B”'';
+    uns.neighbors still n_neighbors 30, distances nnz 1,740,000 unchanged.'
+  verified: observed
+  proposal: Do not re-commit sections a call only read; compare content stamps before attributing a change.
+  cost: S
+  conflicts_with: ''
+  persona: adversarial-qa
+- id: QA-R5-16
+  area: revert + switch
+  severity: P2
+  title: After making an old Clustering version current, a switched reader reruns on the non-current version's column
+  evidence: 's01d_revert.py: Find markers (switched to leiden_r0p5) says ''Clustering v1 was made current.'' (input leiden_r1), Run reads leiden_r0p5
+    and shows Done, 8 groups, while Clustering shows v1, 9 groups.'
+  verified: observed
+  proposal: On make-current, offer the readers Switch back to the producer's current column.
+  cost: S
+  conflicts_with: ''
+  persona: adversarial-qa
+- id: QA-R5-17
+  area: compare
+  severity: P3
+  title: '''timepoint is no longer in the data'' when the column exists but has one non-blank group'
+  evidence: 's10c_timepoint.py: by timepoint (baseline, baseline, blank) -> ''timepoint is no longer in the data. Choose a sample column with
+    two groups or more''.'
+  verified: observed
+  proposal: Say 'timepoint has one group (baseline) and one blank image'.
+  cost: S
+  conflicts_with: ''
+  persona: adversarial-qa
+- id: QA-R5-18
+  area: working file size
+  severity: P3
+  title: A 64-cell working file grows to 109 MB (chunk allocation), and export estimates 67 MB of data
+  evidence: inst/qa/root/_synth_files/scimap_analysis/synth_qa-tiny.h5ad 109,476,032 bytes; obsp/distances/indptr (65,) takes 16,777,216 bytes;
+    export/estimate data 67,275,974 for 64 cells.
+  verified: observed
+  proposal: Write small arrays contiguous or with chunks sized to the data.
+  cost: S
+  conflicts_with: ''
+  persona: adversarial-qa
+- id: QA-R5-19
+  area: Keep as is (needs fixing)
+  severity: P3
+  title: '''Keep as is'' is offered when the result is gone from the file and does nothing'
+  evidence: 's02h_keep_foreign.py: keep op success, state still needs_fixing, result ''This result is no longer in the file''.'
+  verified: observed
+  proposal: Hide Keep when the step's own output is gone; offer Make a version current / Make own copy.
+  cost: S
+  conflicts_with: ''
+  persona: adversarial-qa
+verdict: 'Much of the lifecycle now works: outdated marks after a failed attempt, failed and interrupted writes, two windows, edits made while
+  Plexora is down, concurrent Run requests, the D1 copy/same question, Overwrite vs Keep both on a fresh clash, delete and undo, the .scimap round
+  trip, the exported script (counts identical), and Compare''s refusal at 2+1 images all held up. It is not yet fit for its goal, because three
+  paths still give a wrong result with no warning: (1) the reuse key ignores graph and content changes, so an outdated Clustering re-run brings
+  back the old clusters and stays outdated for good (P0, QA-R5-01); (2) cell-type rules quietly drop marker names that are not spelled as on the
+  panel, so ''CD20+ Ki-67+'' labels every B cell as proliferating (P0, QA-R5-02); (3) an adopted h5ad''s own neighbour graph is clustered and
+  labelled as the notebook''s PCA graph (1227 clusters, P0, QA-R5-03). The three changes that would matter most: put content stamps of every input
+  (obsp/obsm/layers included) into the run identity and never reuse while outdated; refuse or match unmatched marker names in cell-type rules;
+  and run the 0.6 s stability check after every clustering, using its verdict in the headline (which would also catch the foreign-graph and tiny-data
+  cases). The Cell Type Builder itself could not be exercised: the worktree''s SCIMAP Pro lacks hl.markerGraph.workflow.'
+gaps: >-
+  Not covered: ROIs edited in the viewer (Regions from the viewer), the guided route end to end, Xenium/Visium steps,
+  ARCHITECTURE-07 (partial multi-call writes) and ARCHITECTURE-R2-01. Cell Type Builder Match markers / Automatic / library
+  could not run on the worktree SCIMAP Pro (QA-R5-10); custom rules were tested through the API. Instance caveat: several
+  demo notebooks in the cloned library point at other sessions' scratch files and one at ~/Downloads/LSP11385_auto; I ran
+  nothing in them, but one sample-metadata save (A4 writes into every notebook on the dataset) wrote condition into
+  .../c6181176-.../scratchpad/demo/tables/Tonsil_cohort.h5ad; I reverted it with a second save and verified LSP2=reactive.

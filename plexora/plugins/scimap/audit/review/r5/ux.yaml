@@ -1,0 +1,766 @@
+# r5 UX designer re-review (2026-11-30). Instance http://127.0.0.1:8863 (worktree code + worktree SCIMAP Pro).
+# Screens: plexora/plugins/scimap/audit/review/r5/ux/shots/  (S = that folder). Driver scripts: r5/ux/s*.mjs
+# Page text dumps for every screenshot sit beside it as <name>.txt.
+persona: ux
+findings:
+- id: UX-R5-01
+  persona: ux
+  area: >-
+    guided rail (progress)
+  severity: P1
+  title: >-
+    Guided progress counts blocked steps as done, so it reads "6 of 8 required steps done" after one step and then falls to "4 of 8" as the user progresses
+  evidence: >-
+    New guided notebook on tonsil_LSP3 (s02_new.mjs, s03_guided.mjs). After Prepare only: rail says "6 of 8 required steps done · 2 optional"
+    (S/06-after-prepare-1440.png). After Check quality: "7 of 8" (S/11-quality-done-1440.png). After Cell types from gates ran: "4 of 8"
+    (S/18-ct-done-1440.png) -- the count drops as work is done. Cause: server/workflow.py:48 RESOLVED = {"done","outdated","skipped","blocked"}
+    and workflow.py:356 counts every required stage in RESOLVED as done; the four spatial stages are "blocked: Requires cell labels" until
+    cell types exist. GET /plugins/scimap/api/notebooks/nb_d32b5931e53f -> workflow.progress {"done": 6, "total": 8} with only prepare done.
+  verified: observed
+  proposal: >-
+    Count only done/skipped (and outdated as done-but-stale) in progress; blocked and locked are "to do". Show the ring as "1 of 8".
+  cost: S
+  conflicts_with: >-
+    none
+- id: UX-R5-02
+  persona: ux
+  area: >-
+    guided rail (Name the cell types)
+  severity: P2
+  title: '"Name the cell types · Done" is shown before any cell type exists, and the three-route choice (M4) is skipped without a word'
+  evidence: >-
+    tonsil_LSP3 already holds viewer gates. Right after Prepare the rail shows "Name the cell types / Done / From marker gates"
+    (S/06-after-prepare-1440.png) and the Next block under Check quality jumps to "Next · step 4 of 10 Cell types from gates"
+    (S/12-quality-nextblock-1440.png). server/workflow.py:275-277 picks the first option whose done flag is set when nothing was chosen.
+    The user never sees the M4 route cards and is told cell types are named when only gates exist.
+  verified: observed
+  proposal: >-
+    Word the auto-resolved stage by what exists ("Gates set · 13 of 13 markers"), and show the route cards once with the gating card
+    pre-selected and a line "You already set gates in the viewer" instead of silently resolving the choice.
+  cost: S
+  conflicts_with: >-
+    none
+- id: UX-R5-03
+  persona: ux
+  area: >-
+    guided step numbering
+  severity: P2
+  title: >-
+    Two numbering systems on one screen; "Step 4 of 10" beside card "03" beside rail "4", and "of 10" beside "of 8 required"
+  evidence: >-
+    S/15-celltypes-configured-1440.png: notebook card "03 Cell types from gates"; its foot "Step 4 of 10 · Next: See the labels on a UMAP";
+    rail item "4 Cell types from gates"; ring "7 of 8 required steps done". Next block reads "NEXT · STEP 4 OF 10" (S/12-quality-nextblock-1440.png).
+  verified: observed
+  proposal: >-
+    In guided mode hide the notebook's 01/02 step numbers (or show the guide number in the card), and use one denominator: required steps.
+    "Step 3 of 8" everywhere; optional steps carry "optional" not a number.
+  cost: S
+  conflicts_with: >-
+    none
+- id: UX-R5-04
+  persona: ux
+  area: >-
+    Check quality (leave-out bar)
+  severity: P1
+  title: >-
+    The leave-out bar says "4,119 of 35,000 cells left out; 30,881 stay" before anything was left out, and the Next block then says "Looks fine"
+  evidence: >-
+    tonsil_LSP3 guided, Check quality done, nothing clicked (S/12-quality-nextblock-1440.png). Bar: "4,119 of 35,000 cells left out; 30,881
+    stay. Nothing is deleted." with an unpressed "Leave flagged cells out" button; directly under it the Next block: "Looks fine: 11.8% of cells
+    flagged." The next step (Cell types from gates) then ran on "All cells · 35,000" (S/18-ct-done-1440.png, chip "All cells" in the top bar).
+    A beginner reads the bar as done and believes later results exclude the flagged cells.
+  verified: observed
+  proposal: >-
+    Word the bar as a proposal until applied ("Leave out 4,119 flagged cells? 30,881 would stay. Nothing is deleted." + the button);
+    after it is applied, switch to the past tense with the chip. The Next block's check line should say whether the next step will use all
+    cells or the filtered ones ("Next step uses all 35,000 cells").
+  cost: S
+  conflicts_with: >-
+    none
+- id: UX-R5-05
+  persona: ux
+  area: >-
+    right sidebar (inspector)
+  severity: P2
+  title: >-
+    The right sidebar does not follow the step the user opens; it keeps the previous step's views or says "Select a plot to customize it"
+  evidence: >-
+    After Check quality ran, sidebar still shows "STEP 01 Prepare data / Prepare has no plots" (S/11-quality-done-1440.png). Opening step 03
+    Cell types from gates leaves "STEP 02 Check quality" view cards and its How to read this in the sidebar (S/15-celltypes-configured-1440.png).
+    After a reload with Cell types done the sidebar says "NOTEBOOK Analysis · Select a plot to customize it" (S/18-ct-done-1440.png). M10 shows
+    the open step's view cards "open by default".
+  verified: observed
+  proposal: >-
+    The sidebar follows the step that was opened, ran or scrolled to the top (the same "current" the rail uses); the view cards of
+    that step show without a click on the plot.
+  cost: M
+  conflicts_with: >-
+    none
+- id: UX-R5-06
+  persona: ux
+  area: >-
+    layout at 1100 px
+  severity: P2
+  title: >-
+    At 1100 px the right sidebar opens as an overlay with a scrim that covers the notebook, by default, on every load
+  evidence: >-
+    S/06-after-prepare-1100.png, S/11-quality-done-1100.png, S/18-ct-done-1100.png: at 1100x800 the sidebar sits over the steps and the
+    notebook column is dimmed; the plot and the Next block cannot be read until the sidebar is closed. D2 asked for the sidebar open by default,
+    which at this width costs the main content.
+  verified: observed
+  proposal: >-
+    Below ~1280 px start with the sidebar closed (its toggle visible), or collapse the left rail to icons so all three columns fit;
+    never put a scrim over the result on load.
+  cost: M
+  conflicts_with: >-
+    D2 (open by default) -- apply D2 above the breakpoint only
+- id: UX-R5-07
+  persona: ux
+  area: >-
+    Next block placement
+  severity: P2
+  title: >-
+    The Next block sits ~920 px below the step's top, under the plot, the legend and the leave-out bar; it is never on screen when a step finishes
+  evidence: >-
+    s06_celltypes.mjs measured the Next block 919.7 px below the top of the open Check quality card; at 1440x900 the user sees the headline and
+    the plot but must scroll to find "Open next step" (S/11-quality-done-1440.png vs S/12-quality-nextblock-1440.png). The rail marks the next
+    step "Current step" but has no button.
+  verified: observed
+  proposal: >-
+    Pin a compact Next line at the foot of the viewport while the finished step is on screen ("Next: Cell types from gates  [Open]"),
+    or put it right under the headline and keep the full block under the plot.
+  cost: M
+  conflicts_with: >-
+    OWNER-02 (no auto-advance) -- consistent, this only makes the button visible
+- id: UX-R5-08
+  persona: ux
+  area: >-
+    Prepare data card (ST)
+  severity: P1
+  title: 'The data card says "541 genes · no control probes" on a Xenium file whose 541 features include the NegControl probes the clustering then ranks as top markers'
+  evidence: >-
+    Xenium notebook nb_a849785cbd80, Prepare step open (S/39-datacard-xenium-1440.png, text S/39-datacard-xenium.txt): "Features 541 genes ·
+    no control probes". The same notebook's Clustering result lists NegControlCodeword_0511, NegControlProbe_00034 ... among the top markers
+    (S/34-xenium-cluster.txt). server/datacard.py:355-357 writes "no control probes" whenever work.controls is empty, without looking at the
+    feature names. This notebook was prepared before WP04; the card is computed now and states the opposite of what the file holds.
+  verified: observed
+  proposal: >-
+    Compute the controls note from the feature names when the work record has none ("61 control probes are still analysed as genes ·
+    Prepare again to set them aside" with the Prepare button), and mark the steps that used them out of date.
+  cost: S
+  conflicts_with: >-
+    none
+- id: UX-R5-09
+  persona: ux
+  area: >-
+    notebook list
+  severity: P2
+  title: >-
+    A notebook started from the landing's Open project is listed twice; the menu shows "Analysis / Analysis" and the copy radio says used by "Analysis", "Analysis"
+  evidence: >-
+    Landing > Open project > tonsil_LSP3 created nb_d32b5931e53f (s02_new.mjs). GET /plugins/scimap/api/notebooks returns 15 rows with
+    nb_d32b5931e53f twice (Counter: 2). Top-bar notebook menu: "Notebooks for tonsil_LSP3 / Analysis 3 steps / Analysis 3 steps"
+    (S/22-nbmenu.txt); New notebook radio: "This data already has a working file (used by "Analysis", "Analysis")" (S/23-radio-1440.png).
+  verified: observed
+  proposal: >-
+    De-duplicate by id in the notebook index; name new notebooks uniquely per data ("Analysis 2") so the radio can tell them apart.
+  cost: S
+  conflicts_with: >-
+    none
+- id: UX-R5-10
+  persona: ux
+  area: >-
+    new notebook flow
+  severity: P2
+  title: >-
+    New notebook stacks three modals (copy radio, Guided/Custom, Prepare sheet) with no Cancel; the notebook already exists behind the first
+  evidence: >-
+    Top bar "Analysis" > New notebook (s11_radio.mjs, s17_xnew.mjs): notebook "Analysis 2" is created and shown with the Custom tool list, then
+    the "New analysis" radio (only button: Continue, no close, S/23-radio-1440.png), then "How would you like to work?" (no close), then the
+    Prepare sheet, which on shared data opens with "Change how the data is read, then prepare it again. Steps you ran stay until you rerun them."
+    although the new notebook has no steps (S/37-x-guided-1440.png).
+  verified: observed
+  proposal: >-
+    One "New analysis" dialog with both choices (data copy, Guided/Custom) and Cancel; create the notebook only on Create. Use the
+    first-prepare wording on a new notebook.
+  cost: M
+  conflicts_with: >-
+    none
+- id: UX-R5-11
+  persona: ux
+  area: >-
+    Prepare (Use the same data)
+  severity: P1
+  title: '"Use the same data" leads straight to a Prepare the server refuses, and the sheet shows "Preparing the data · Working" with a running clock forever'
+  evidence: >-
+    Xenium, top bar "Analysis" > New notebook > "Use the same data" > Continue > Guided > Continue setup > Prepare data (s17-s22 scripts).
+    S/40-x-preparing-1440.png shows "Working · 0:03 elapsed" with Reading / Writing / Asking steps; 10 minutes later the same sheet read
+    "10:10 elapsed" (task output of s21_xprep.mjs). Meanwhile GET /notebooks/nb_908d0f92bf5e has the Prepare cell "idle", run null, and
+    POST .../cells/c_95b1101f/run answers 400 {"reason":"shared","message":"“Analysis” uses this data too. Preparing it again removes their
+    results as well."}. Closing the sheet reveals the step as "Failed · Shared data ... [Make own copy] [Prepare again anyway]"
+    (S/42-x-shared-refusal-1440.png). Cause: scimapSetup.js:646 sets this.running = true before the call; scimapWorkspace.js:1786-1795 turns
+    a "shared" refusal into a failed cell and returns without telling the open setup sheet, whose clock falls back to Date.now()
+    (scimapSetup.js:1757). M14 ("errors stay on the step ... toasts only confirm") is broken at the first step of a new notebook.
+  verified: observed
+  proposal: >-
+    (1) "Use the same data" must adopt the existing prepared file -- the new notebook starts with Prepare done, no re-prepare.
+    (2) Any refusal while the setup sheet is in its running stage returns the sheet to Review with the refusal and its buttons inline.
+  cost: M
+  conflicts_with: >-
+    D1 (keeps both radio options; only makes the second one work)
+- id: UX-R5-12
+  persona: ux
+  area: >-
+    guided route after "Leave flagged cells out"
+  severity: P2
+  title: >-
+    Leaving flagged cells out adds a Subset step, collapses Check quality, and the Next block disappears; the guide offers no next button
+  evidence: >-
+    tonsil_LSP2 guided (nb_69f66d6614b1), Check quality done, click "Leave flagged cells out" (s27_leaveout.mjs). Result S/54-leaveout-done-1440.png:
+    a new "03 Subset" card ("Passed quality 37K cells of 40K"), Check quality collapsed, no .sm-wf-nextblock on the page (script: "next block
+    false"). The rail says "Cell types from gates · Current step" but the main column ends on the Subset card. The Subset header chip also reads
+    "All cells · 40,000 cells" (its input) beside "Passed quality 37K" (its output).
+  verified: observed
+  proposal: >-
+    Treat the leave-out Subset as part of the Check quality stage; keep the Next block under it ("Next: Cell types from gates · on 37,235
+    cells that passed quality [Open next step]"). Drop the input chip from the Subset header or label it "from All cells".
+  cost: S
+  conflicts_with: >-
+    none
+- id: UX-R5-13
+  persona: ux
+  area: >-
+    top bar
+  severity: P2
+  title: >-
+    The top bar truncates the project name to 3-8 letters at 1440 px while the centre of the bar is empty
+  evidence: >-
+    "tonsil_L..." and "35K cells · 1 im..." (S/06-after-prepare-1440.png), "ton..." with "Passed quality · 3..." (S/54-leaveout-done-1440.png),
+    "Xenium_V1_Huma..." with "248K..." (S/42-x-shared-refusal-1440.png), "Tonsil..." with "3 projects · 135K ..." (S/43-cohort-1-1440.png).
+    The data actions (View data, Regions, Subset, Data settings, Save data) take the room; at 1100 they collapse to icons and the name shows in
+    full (S/06-after-prepare-1100.png), so the wider screen shows less.
+  verified: observed
+  proposal: >-
+    Give the name a min width (it is the only "where am I"), and move Data settings / Save data into the data chip's menu.
+  cost: S
+  conflicts_with: >-
+    none
+- id: UX-R5-14
+  persona: ux
+  area: >-
+    How to read this / interpretation pills
+  severity: P3
+  title: '"How to read this" is a blue link and the "Hypothesis" pill uses the running-state blue; owner rule is no blue links'
+  evidence: >-
+    S/11-quality-done-1440.png, S/43-cohort-1-1440.png. scimapReading.js:47 renders it as .sm-btn-link whose colour is
+    var(--accent-channel-strong), hover #075985 (scimap.css:248-261). .sm-read-pill.is-hypothesis uses --sm-run-fill/--sm-run-ink (#0369a1,
+    scimap.css:54-55,9868), the same blue as a running step.
+  verified: observed
+  proposal: >-
+    Ink text with the book icon and an underline on hover; give the Hypothesis pill a neutral outline (ink on white) so blue keeps meaning
+    "running".
+  cost: S
+  conflicts_with: >-
+    none
+- id: UX-R5-15
+  persona: ux
+  area: >-
+    guide pill (left sidebar foot)
+  severity: P3
+  title: >-
+    The left sidebar's "Guide · How this guide works 1/2" pill is lavender/violet, and Guide appears twice (left pill, right footer button)
+  evidence: >-
+    Custom notebook lsp11385 (S/20-lsp-1-1440.png): pill .plx-guide-pill background rgb(228,225,242), border rgb(209,201,228), text
+    rgb(98,84,140) (s10_probe.mjs). The right sidebar foot also has a "Guide" button.
+  verified: observed
+  proposal: >-
+    One guide entry (the right footer button); restyle the pill in neutral ink/grey if kept.
+  cost: S
+  conflicts_with: >-
+    none
+- id: UX-R5-16
+  persona: ux
+  area: >-
+    How to read this (Check quality)
+  severity: P2
+  title: >-
+    Check quality's "How to read this" is the generic tissue-map text about cell types and tells the user to run Spatial distance or Cell-cell interaction
+  evidence: >-
+    S/14-howtoread-1440.png, S/14-howtoread.txt: under a QC flag map it reads "A label forms compact patches ... A tissue compartment (tumour
+    nests, follicles, stroma)", "A dispersed cell type (e.g. macrophages in stroma)", and LOOK NEXT "run Spatial distance or Cell-cell
+    interaction for the pair you suspect". Only the first Observed/Hypothesis pair is about flags.
+  verified: observed
+  proposal: >-
+    A QC-specific reading for the flag map (patch = artefact, check the image; edge band = edge cells; even scatter = size/stain
+    outliers) and LOOK NEXT "View in tissue, then Leave flagged cells out or keep them".
+  cost: S
+  conflicts_with: >-
+    none
+- id: UX-R5-17
+  persona: ux
+  area: >-
+    Marker expression (imaging)
+  severity: P2
+  title: >-
+    Marker expression has no headline sentence, unlike every other step, and its dot plot's marker labels run together into one unreadable string
+  evidence: >-
+    S/49-expr-done.txt starts with the unit line; no computed sentence (M12 "headlines lead with the effect"). Dot plot view
+    (S/51-Markerexpression-1-Dotplot-1440.png): x labels print as "CD3CD4CD8CD20CD45CD6..." overlapping; colour bar "scaled mean" 0-1 on a
+    diverging red-blue scale.
+  verified: observed
+  proposal: >-
+    Lead with "Highest marker per group: B cell CD20 (82% above gate) ...". Rotate x labels 45 degrees or put markers on top; use a
+    sequential ramp for 0-1 values.
+  cost: S
+  conflicts_with: >-
+    none
+- id: UX-R5-18
+  persona: ux
+  area: >-
+    Find markers (Top markers view)
+  severity: P2
+  title: >-
+    Top markers' headline ranks by AUROC, the header says t-test, the bars show an unlabelled "score" 0-400; long names overprint the next panel
+  evidence: >-
+    Xenium Find markers (S/52-xmarkers-1-1440.png, S/52-xmarkers-1.txt): headline "Top markers of 21 groups by AUROC ... 0: MTRNR2L11 (0.91)";
+    header chip "By leiden_r1 · t-test"; panel subtitle "ranked by score"; x axes 0-400 with no unit; in panel 6 "NegControlProbe_00017" and
+    "NegControlCodeword_0531" are drawn over the bars of panel 6. Small multiples do show every cluster (OWNER-04 fixed).
+  verified: observed
+  proposal: >-
+    One metric across headline, chip and bars (AUROC 0.5-1 with a 0.5 reference line), axis titled; truncate long names with ellipsis
+    and the full name on hover.
+  cost: S
+  conflicts_with: >-
+    none
+- id: UX-R5-19
+  persona: ux
+  area: >-
+    Compare groups (tool list)
+  severity: P2
+  title: >-
+    Compare groups is disabled on the Tonsil cohort (1 vs 2 per condition) with no way to run a descriptive comparison, unlike M2's "Add anyway" and D9
+  evidence: >-
+    Cohort overview tool list (S/44-cohort-tools.txt): "Compare groups / Needs 3 samples per group (condition: hyperplasia 1, reactive 2)";
+    the row is aria-disabled="true" and a click adds nothing (s23_blocked.mjs, cell list unchanged; s24_cmp.mjs). M2 shows the same reason with
+    "Add sample details · Add anyway"; D9's answer is an effect-first headline with the smallest attainable p, which needs the tool to run.
+  verified: observed
+  proposal: >-
+    Keep the reason, make the row clickable, and add the step with its headline in describe-only form ("2 reactive vs 1 hyperplasia:
+    shares shown per sample; no test possible at this n").
+  cost: S
+  conflicts_with: >-
+    D9 (implements it)
+- id: UX-R5-20
+  persona: ux
+  area: >-
+    Spatial distance (cohort)
+  severity: P1
+  title: >-
+    The cohort's first Spatial distance still draws cell types against another step's neighborhood domains (INTERPRETATION-23) with no out-of-date mark
+  evidence: >-
+    Cohort overview step 06 (S/43-cohort-2-1440.png): chip "From leiden_r0p6_annotated"; headline "Closest: domain_0 to the nearest domain_3,
+    29.4 px"; matrix 7 x 5 with rows 5, 6, B cells ... Macrophages and columns domain_0..domain_4; status "Done". This notebook ran before the
+    rebuild, but the page shows it as a current, valid result.
+  verified: observed
+  proposal: >-
+    When a stored result's labels are not the values of its declared source column, mark it "Needs fixing · this result mixes two
+    columns · Run again"; never draw it as Done.
+  cost: M
+  conflicts_with: >-
+    none
+- id: UX-R5-21
+  persona: ux
+  area: >-
+    Cell Type Builder
+  severity: P2
+  title: >-
+    The builder counts 13 cell types where Automatic says the panel can call 10; two leaves read "no markers"; the syntax key uses markers this panel does not have
+  evidence: >-
+    tonsil_LSP3 Cell types: Automatic card "10 cell types this panel can call" (S/15-celltypes-configured-1440.png); Custom opens the builder
+    "Custom · 13 cell types" with "Fibroblast · no markers", "Myoepithelial cell · no markers", "Alpha-beta T cell · through subtypes"
+    (S/28-builder-1440.png). The Key panel (open by default over the canvas) teaches with CD3e, CD8a, GZMB; the panel's names are CD3, CD8,
+    and it has no GZMB.
+  verified: observed
+  proposal: >-
+    Count only callable types; draw a no-marker leaf dashed with "can't be called with this panel"; build the key's examples from the
+    panel's own markers; start the Key collapsed after the first visit.
+  cost: S
+  conflicts_with: >-
+    none
+- id: UX-R5-22
+  persona: ux
+  area: >-
+    failed state wording
+  severity: P3
+  title: >-
+    Failed steps lead with "That setting cannot be used" even when the cause is not a setting; older failures show raw pandas text
+  evidence: >-
+    synth Analysis 5 (S/21-synth-1-1440.png): "That setting cannot be used / No objects to concatenate" and "Length of values (0) does not match
+    length of index (64)" with Retry as the primary button. A fresh retry (POST .../cells/c_89734793/run) now returns a plain cause ("No two cells
+    are within 30 of each other ... Use a larger radius, or Nearest cells."), so new failures are better worded; the title stays generic.
+  verified: observed
+  proposal: >-
+    Title by cause ("No neighbours within 30 px"); make the fix the primary button ("Use Nearest cells") and Retry secondary;
+    re-word stored raw errors as "This failed in an older version · Run again".
+  cost: S
+  conflicts_with: >-
+    none
+- id: UX-R5-23
+  persona: ux
+  area: >-
+    Select cells toolbar
+  severity: P3
+  title: >-
+    The selection toolbar's add/take-away "+" and "-" sit beside the zoom "+" and "-"; two identical icon pairs on one plot
+  evidence: >-
+    S/29-selectcells-open-1440.png: after "Select cells" the left toolbar shows lasso, polygon, brush, eraser, +, -, undo, redo, trash; the
+    zoom column on the right shows +, -, fit. Tooltip only "Lasso, polygon, brush; add, take away, undo" on the group.
+  verified: observed
+  proposal: >-
+    Use union/subtract glyphs (or text "Add" / "Remove") for selection mode, and a tooltip per tool.
+  cost: S
+  conflicts_with: >-
+    none
+- id: UX-R5-24
+  persona: ux
+  area: >-
+    plot finish
+  severity: P3
+  title: >-
+    Clipped labels -- interaction colour-bar title, "made with scimap", inspector "Figure Builder" button
+  evidence: >-
+    S/43-cohort-1-1440.png: colour-bar title "log2 neighbours vs chance (median over imag" cut, subtitle says "mean of the 3 images' scores"
+    while the bar says median; the 7 x 7 matrix uses ~200 px of a 680 px frame. S/51-Markerexpression-1-Dotplot-1440.png: inspector footer
+    "Figure Builder" button cut at the right edge. Title "Neighbors against chance" vs bar "neighbours" in one plot.
+  verified: observed
+  proposal: >-
+    Fit colour-bar titles (two lines), one spelling, one statistic word, square cells that fill the frame.
+  cost: S
+  conflicts_with: >-
+    none
+rechecked:
+- {id: UX-10, status: fixed, evidence: 'Cohort tool list: clicking blocked "Cell types by region" (row text "Requires regions / Add Regions from the viewer") added a Regions step, the one its link names (s23_blocked.mjs cell list ...,regions). No second Prepare. ST tools that do not fit fold under "Not for this data 3" with a reason each (S/33-xenium-notfor.txt).'}
+- {id: UX-11, status: partly, evidence: 'Guided ST now runs its own guide: rail "Normalize the counts", "PCA & neighbors", "Cluster the cells" ... "0 of 11 required" (S/42-x-shared-refusal-1440.png). Custom start cards are still the imaging three for every data kind: scimapWorkspace.js:1204-1206 ("Name cell types - From your gates ... CD3+ is a T cell", "Cluster cells - by marker expression"); not seen on screen because a fresh ST Prepare was refused (UX-R5-11).'}
+- {id: UX-16, status: fixed, evidence: 'S/43-cohort-1-1440.png: headline "CD4 T cells next to CD4 T cells: 3.7x chance; least: CD4 T cells next to CD8 T cells, 0.59x ..."; title "(log2 ratio: above 0 more, below 0 fewer)". Remaining polish in UX-R5-24.'}
+- {id: OWNER-02, status: fixed, evidence: 'Check quality and Cell types from gates both finished with their result in place and no dialog (s04_quality.mjs, s07/s08); the Next block waits under the result (S/12-quality-nextblock-1440.png).'}
+- {id: OWNER-03, status: partly, evidence: 'Next block announces "NEXT · STEP 4 OF 10 / Cell types from gates / Open next step / check line / What it does"; the click opens the step inline (S/15-celltypes-configured-1440.png). But it sits ~920 px down, off screen when the step ends (UX-R5-07), and disappears after Leave flagged cells out (UX-R5-12).'}
+- {id: OWNER-04, status: fixed, evidence: 'Xenium Find markers: "Top markers of each group" as small multiples, panels 0..11+ (S/52-xmarkers-1-1440.png). Metric/axis issues in UX-R5-18.'}
+- {id: OWNER-05, status: fixed, evidence: 'Marker expression: sidebar cards Heatmap -> Dot plot -> Violin each replace the single plot (one .js-plotly-plot in the step after every switch, s26_views.mjs). Frame height changes 895 -> 831 -> 1016 px, so M10''s "same height" is not kept.'}
+- {id: BEGINNER-01, status: fixed, evidence: 'tonsil_LSP2 guided: Leave flagged cells out -> Cell types from gates (Automatic) ran "Done" on "Passed quality · 37,235 cells", 14 cell types (S/55-ct-on-subset-1440.png, s28_ctsub.mjs; API state celltypes done).'}
+- {id: BEGINNER-02, status: cannot_check, evidence: 'Needs Xenium subset > Normalize > PCA > Clustering > Name the clusters; a fresh Xenium notebook could not prepare (UX-R5-11) and the legacy one has no subset. Not run within the time cap.'}
+- {id: BEGINNER-04, status: partly, evidence: 'ST guide lists Normalize and PCA & neighbors as required steps, 0 of 11 (S/42-x-shared-refusal-1440.png). The progress count itself is wrong: blocked steps count as done (UX-R5-01), so "Complete" can again be reached by counting steps that never ran.'}
+- {id: BEGINNER-05, status: fixed, evidence: 'Top-bar project chip opens "Switch to / Open project… / Open dataset… / Create dataset" (S/24-projectchip.txt, S/24-projectchip-1440.png).'}
+- {id: BEGINNER-09, status: fixed, evidence: 'Spatial distance has the unit in the title "(px)", a headline with closest/farthest, and "No shuffled baseline: rare types look far partly because there are few of them" (S/43-cohort-2-1440.png, S/20-lsp-1-1440.png).'}
+- {id: INTERPRETATION-03, status: fixed, evidence: 'Imaging dot plot size legend 25% / 50% / 100% expressing draws three graduated dots (S/51-Markerexpression-1-Dotplot-1440.png). Export not checked.'}
+- {id: INTERPRETATION-06, status: partly, evidence: 'Numeric groups ordered 0..4 on the lsp11385 distance matrix (S/20-lsp-1-1440.png); exported orientation not checked; cohort interaction lists unnamed "5", "6" before named types (S/43-cohort-1-1440.png).'}
+- {id: INTERPRETATION-07, status: fixed, evidence: 'On imaging the default Marker expression view is the heatmap; the dot plot is offered as "% of cells above the gate, and how far above it", area = fraction above the gate (S/51-Markerexpression-1-Dotplot-1440.png), per D3/M13.'}
+- {id: INTERPRETATION-08, status: partly, evidence: 'Colour bar now "z-score of the group mean (each marker)" and the y axis "celltypes" (S/18-ct-done-1440.png), but the title still says "Mean expression by group".'}
+- {id: PRINCIPLES-24, status: partly, evidence: 'Compare groups reason names condition, not patient: "Needs 3 samples per group (condition: hyperplasia 1, reactive 2)" (S/44-cohort-tools.txt); the form could not be opened (row aria-disabled, UX-R5-19), so the pre-selected column was not seen.'}
+- {id: BIOLOGIST-02, status: fixed, evidence: 'Xenium data card "Positions micrometres · cells 6.88 µm apart (typical 3–30)" (S/39-datacard-xenium.txt). Plot scale bars on Xenium not checked.'}
+- {id: BIOLOGIST-05, status: fixed, evidence: 'Unit lines read "1 image, 35,000 cells, each counted separately – describes this image" (S/18-ct-done-1440.png) and "3 images, 799,844 neighbor pairs – describes these images; pairs are not independent samples" (S/43-cohort-1-1440.png).'}
+- {id: BIOLOGIST-12, status: partly, evidence: 'Every result now has a Hypothesis line and How to read this with Observed / Hypothesis / Cannot conclude / Look next (S/14-howtoread-1440.png); the guided final card was not reached. The QC reading is generic and points to spatial tools (UX-R5-16).'}
+- {id: BEGINNER-06, status: partly, evidence: 'The data card now names control probes set aside (datacard.py:355-357), but on the existing Xenium notebook it says "541 genes · no control probes" while NegControl probes top the markers (UX-R5-08); a fresh Prepare could not be checked (UX-R5-11).'}
+- {id: INTERPRETATION-23, status: not_fixed, evidence: 'Cohort step 06 Spatial distance "From leiden_r0p6_annotated" draws 7 x 5 cell types x domain_0..4 and is shown Done (S/43-cohort-2-1440.png). It may be a result stored before the rebuild, but nothing marks it (UX-R5-20).'}
+- {id: QA-DATA-21, status: cannot_check, evidence: 'No table-only project in the demo besides the 531 MB CRC file; importing it was not attempted within the time cap.'}
+screen_inventory:
+- screen: 'Landing (no project open)'
+  screenshots:
+  - 'S/01-landing-1440.png'
+  - 'S/01-landing-1100.png'
+  mockup: 'none'
+  matches_mockup: 'n/a'
+  primary_action: 'Two solid-ink buttons compete: "Open project" and "Browse file…"; the recent list (the fastest way back) is below the fold at 900 px.'
+  keep:
+  - 'Recent list with kind and notebook count'
+  - 'drag-and-drop zone'
+  move:
+  - 'Recent above the cell-table drop zone'
+  remove:
+  - 'duplicate "No project open" (top bar and heading)'
+  reword: []
+  wording_before_after:
+  - '"Open a project or a dataset to start a SCIMAP notebook. Each project and dataset keeps its own notebooks." -> "Open a project or dataset to analyse it."'
+- screen: 'New notebook -- mode choice over the Prepare sheet'
+  screenshots:
+  - 'S/03-newnb-1440.png'
+  - 'S/03-newnb-1100.png'
+  mockup: 'none (brief)'
+  matches_mockup: 'partly -- the two cards are clear; no Cancel/close; chosen over a Prepare sheet that already jumped to step 4.'
+  primary_action: 'Choosing a card; apparent.'
+  keep:
+  - 'Two cards'
+  - '"Recommended for beginners" tag'
+  move:
+  - 'the copy-data radio into the same dialog (UX-R5-10)'
+  remove:
+  - '"The coach card is still there if you want it"'
+  reword: []
+  wording_before_after:
+  - '"Prepare the data is the first step either way." -> "Both start with Prepare data."'
+- screen: 'Copy-data radio (D1)'
+  screenshots:
+  - 'S/23-radio-1440.png'
+  - 'S/23-radio-1100.png'
+  mockup: 'M7'
+  matches_mockup: 'partly -- wording and disk estimate as M7; lists the same notebook twice (UX-R5-09); no Cancel; "Use the same data" dead-ends at a refused Prepare (UX-R5-11).'
+  primary_action: 'Continue (solid ink); apparent.'
+  keep:
+  - 'disk estimate'
+  - 'consequence line under each option'
+  move: []
+  remove: []
+  reword: []
+  wording_before_after:
+  - '"This data already has a working file (used by “Analysis”, “Analysis”)." -> "“Analysis” already uses this data."'
+- screen: 'Guided rail + Prepare done'
+  screenshots:
+  - 'S/06-after-prepare-1440.png'
+  - 'S/06-after-prepare-1100.png'
+  mockup: 'M3 (Next block), brief'
+  matches_mockup: 'partly -- no Next block on screen after Prepare (the finished Prepare card collapses); progress ring wrong (UX-R5-01).'
+  primary_action: 'Not apparent -- the only cue is "Check quality · Current step" in the rail.'
+  keep:
+  - 'rail with per-step status words'
+  - 'route dropdown'
+  move:
+  - 'Next under Prepare visible without expanding the card'
+  remove:
+  - 'results path in full under the title (truncated tmp path is noise)'
+  reword:
+  - '"Name the cell types · Done" when only gates exist (UX-R5-02)'
+  wording_before_after:
+  - '"6 of 8 required steps done" -> "1 of 8 steps done"'
+  - '"Makes the working AnnData every other step reads and writes." -> "Makes the file every other step reads."'
+- screen: 'Step configured (Cell types from gates)'
+  screenshots:
+  - 'S/15-celltypes-configured-1440.png'
+  - 'S/15-celltypes-configured-1100.png'
+  mockup: 'M4/M6'
+  matches_mockup: 'partly -- Automatic / Custom cards with what each calls; M6 tiles of callable types not shown, a dotted list instead; the 3-route M4 choice is skipped when gates exist (UX-R5-02).'
+  primary_action: 'Run (solid ink); apparent.'
+  keep:
+  - 'Match markers folded with "13 of 13 matched"'
+  - 'Automatic/Custom cards'
+  move: []
+  remove:
+  - 'stray "2" numbering on Choose how with no step 1 visible'
+  reword:
+  - '"Tissue —" / "Disease None" chips: label them "Tissue (optional)"'
+  wording_before_after:
+  - '"Step 4 of 10 · Next: See the labels on a UMAP · after this step" -> "Step 3 of 8"'
+- screen: 'Step running'
+  screenshots:
+  - 'S/10-quality-running-1440.png'
+  - 'S/17-ct-running-1440.png'
+  - 'S/40-x-preparing-1440.png'
+  mockup: 'none'
+  matches_mockup: 'n/a -- stage text "Phenotyping from the marker graph 3 of 3", clock, Cancel with a consequence line; good. Prepare''s running sheet can lie (UX-R5-11).'
+  primary_action: 'Cancel; apparent.'
+  keep:
+  - 'stage name and count'
+  - 'elapsed clock'
+  - "Stops after the current stage. Earlier results stay as they are."
+  move: []
+  remove: []
+  reword: []
+  wording_before_after: []
+- screen: 'Step done (Check quality / Cell types / Marker expression)'
+  screenshots:
+  - 'S/11-quality-done-1440.png'
+  - 'S/11-quality-done-1100.png'
+  - 'S/18-ct-done-1440.png'
+  - 'S/18-ct-done-1100.png'
+  - 'S/49-expr-done-1440.png'
+  mockup: 'M12 (headline), M3'
+  matches_mockup: 'partly -- headline + unit line + Hypothesis + How to read; Marker expression has no headline (UX-R5-17); Check quality''s paragraph is 3 lines of method text.'
+  primary_action: 'Open next step -- off screen (UX-R5-07).'
+  keep:
+  - 'computed headline'
+  - 'unit line'
+  - 'Hypothesis line'
+  move:
+  - 'method detail ("5 MADs from the image''s median", "no image QC in Plexora yet") into the settings chip or How to read'
+  remove: []
+  reword:
+  - 'leave-out bar tense (UX-R5-04)'
+  - '"the smallest 1 cells" -> "the smallest 1 cell"'
+  wording_before_after:
+  - '"4,119 of 35,000 cells flagged (11.8%): 499 crowded, 601 edge, 3,019 isolated. Nothing was deleted; the flags are in spatialOutlier. Also read: no image QC in Plexora yet (run QC in the viewer to add it); size, each against its own image (5 MADs from the image''s median). Whole images were not compared: that needs 3 images or more." -> "4,119 of 35,000 cells flagged (11.8%): 3,019 isolated, 601 at the edge, 499 crowded. Nothing is deleted."'
+- screen: 'Out of date'
+  screenshots:
+  - 'S/20-lsp-1-1440.png'
+  - 'S/20-lsp-1-1100.png'
+  mockup: 'M1'
+  matches_mockup: 'yes in form (amber bar, cause, Keep as is / Run again); the cause shown ("Marker expression was rerun at 21:54") is not an input of Spatial distance, so the reason does not explain itself.'
+  primary_action: 'Run again (amber filled); apparent.'
+  keep:
+  - 'cause + time'
+  - 'two actions'
+  move: []
+  remove: []
+  reword:
+  - 'name the column that changed: "kmeans_k5 changed when Clustering reran at 21:54"'
+  wording_before_after: []
+- screen: 'Needs fixing (shared data)'
+  screenshots:
+  - 'S/42-x-shared-refusal-1440.png'
+  - 'S/42-x-shared-refusal-1100.png'
+  mockup: 'M1'
+  matches_mockup: 'partly -- "Make own copy" is the first action as M1 asks; the status pill says "Failed" (red), not "Needs fixing"; hidden behind the Prepare sheet''s fake spinner (UX-R5-11).'
+  primary_action: 'Make own copy (ink); apparent once visible.'
+  keep:
+  - 'Make own copy first'
+  - "Nothing was written."
+  move: []
+  remove: []
+  reword:
+  - '"Failed" pill -> "Needs fixing" (amber), red only for real errors'
+  wording_before_after:
+  - '"Shared data. “Analysis” uses this data too. Preparing it again removes their results as well." -> "“Analysis” uses this data. Preparing again would remove its results."'
+- screen: 'Failed'
+  screenshots:
+  - 'S/21-synth-1-1440.png'
+  - 'S/21-synth-1-1100.png'
+  mockup: 'M14'
+  matches_mockup: 'partly -- error stays on the step with Retry / Settings / "Nothing was written."; titles are generic and old errors raw (UX-R5-22).'
+  primary_action: 'Retry; apparent but usually the wrong action.'
+  keep:
+  - 'inline card'
+  - "Nothing was written."
+  move: []
+  remove: []
+  reword:
+  - '"That setting cannot be used" -> the cause'
+  wording_before_after: []
+- screen: 'Right sidebar -- view cards and How to read this'
+  screenshots:
+  - 'S/13-inspector-quality-1440.png'
+  - 'S/14-howtoread-1440.png'
+  - 'S/14-howtoread-1100.png'
+  - 'S/51-Markerexpression-1-Dotplot-1440.png'
+  mockup: 'M10, M11'
+  matches_mockup: 'partly -- cards replace the plot (M10) and How to read sits beside the plot (M11); sidebar does not follow the open step (UX-R5-05); M11 pattern tiles are a text list; the QC reading is generic (UX-R5-16); 1100 px overlay covers the result (UX-R5-06).'
+  primary_action: 'Card choice; apparent once the step is picked.'
+  keep:
+  - 'card thumbnails'
+  - 'Observed/Hypothesis pairs'
+  - 'Cannot conclude'
+  move:
+  - 'Steps list (duplicates the left rail) below Data or drop it in guided mode'
+  remove: []
+  reword:
+  - '"Select a plot to customize it" -> show the open step instead'
+  wording_before_after: []
+- screen: 'Scatter with Select cells'
+  screenshots:
+  - 'S/29-selectcells-1440.png'
+  - 'S/29-selectcells-open-1440.png'
+  mockup: 'M9'
+  matches_mockup: 'partly -- Select cells opens lasso/polygon/brush/add/take away/undo; colour-by on the plot, legend in its own column; scale bar "1000 px" on uncalibrated imaging; the majority "keep" class is a saturated pink that buries the flagged cells.'
+  primary_action: 'Select cells; apparent.'
+  keep:
+  - 'legend column with counts and %'
+  - 'zoom column'
+  move: []
+  remove: []
+  reword:
+  - 'selection +/- glyphs (UX-R5-23)'
+  wording_before_after: []
+- screen: 'Cell Type Builder sheet'
+  screenshots:
+  - 'S/28-builder-1440.png'
+  - 'S/28-builder-1100.png'
+  mockup: 'owner builder canvas (not M1-M14)'
+  matches_mockup: 'n/a -- tree, outline, add bar and key are clear; counts and key examples off (UX-R5-21).'
+  primary_action: 'Done (solid ink, top right); apparent. Adding a type: the bottom input, apparent.'
+  keep:
+  - 'Tree/Outline switch'
+  - 'one-line add syntax'
+  - 'undo/redo'
+  move:
+  - 'Key collapsed by default'
+  remove: []
+  reword:
+  - '"No context" -> "Tissue: none"'
+  wording_before_after: []
+- screen: 'View in tissue and back'
+  screenshots:
+  - 'S/30-viewintissue-1440.png'
+  - 'S/30-viewintissue-1100.png'
+  - 'S/31-back-1440.png'
+  mockup: 'none'
+  matches_mockup: 'n/a -- the viewer opens on the step''s column with the same colours and a "Check quality v1 (spatialOutlier) · Back to analysis" pill; Back returns to the same notebook with the step open (s15_back.mjs). The entry is an unlabelled image icon in the step foot; the viewer''s overlay dropdown says "scimap", not the step.'
+  primary_action: 'Back to analysis; apparent.'
+  keep:
+  - 'return pill naming the step and version'
+  move: []
+  remove: []
+  reword:
+  - 'icon-only step-foot button -> "View in tissue" text'
+  - 'overlay column "scimap" -> "Check quality · spatialOutlier"'
+  wording_before_after: []
+- screen: 'Data card (Prepare done)'
+  screenshots:
+  - 'S/38-datacard-tonsil-1440.png'
+  - 'S/39-datacard-xenium-1440.png'
+  mockup: 'M8'
+  matches_mockup: 'yes in rows (Cells, Positions with unit and spacing, Values, Features, Already in the file, Samples, Looks right); the controls note can be false (UX-R5-08); "How SCIMAP Pro reads this data" (cores, RAM, io.init reference) shows by default under it.'
+  primary_action: 'Looks right; apparent.'
+  keep:
+  - 'one card'
+  - 'Change per row'
+  move:
+  - '"How SCIMAP Pro reads this data" machine block behind a disclosure'
+  remove:
+  - 'full working-file path'
+  reword:
+  - '"Positions pixels · cells 12.6 px apart · no pixel size to check them against" -> "Positions in pixels (no pixel size set) · Set pixel size"'
+  wording_before_after: []
+- screen: 'Custom tool list'
+  screenshots:
+  - 'S/20-lsp-1-1440.png'
+  - 'S/33-xenium-notfor-1440.png'
+  mockup: 'M2'
+  matches_mockup: 'mostly -- blocked rows name the unlocking step ("Add Regions from the viewer"); "Not for this data" folds at the foot with reasons and an alternative ("Use Clustering"). Compare groups is disabled without "Add anyway" (UX-R5-19).'
+  primary_action: 'Clicking a tool; apparent.'
+  keep:
+  - 'group headings'
+  - 'reasons'
+  - 'fold'
+  move: []
+  remove: []
+  reword: []
+  wording_before_after:
+  - '"Requires gates: set some in Gating first / Add Gate in the viewer" -> "Needs gates · Gate in the viewer"'
+- screen: 'ST notebook (Xenium)'
+  screenshots:
+  - 'S/32-xenium-page-1440.png'
+  - 'S/32-xenium-page-1100.png'
+  - 'S/34-xenium-cluster-1440.png'
+  - 'S/52-xmarkers-1-1440.png'
+  - 'S/42-x-shared-refusal-1440.png'
+  mockup: 'brief ("ST reuses the imaging UI")'
+  matches_mockup: 'yes -- same cards, rail, tool list and plots; tool names adapt ("Gene expression", "Normalize", "Spatially variable genes"). Right sidebar Data still says "Markers 541" for genes.'
+  primary_action: 'as imaging.'
+  keep:
+  - 'shared components'
+  move: []
+  remove: []
+  reword:
+  - '"Markers 541" -> "Genes 480 (+61 control probes)"'
+  - '"After this step: Clustering, UMAP, the summaries and the spatial tools." -> "After this step: Normalize."'
+  wording_before_after: []
+verdict: >-
+  From the UX lens the rebuild is a real step forward: the guide no longer throws a modal over a result, the Next block waits under each step,
+  blocked tools name the step that unlocks them, view cards replace the plot instead of stacking, Top markers shows every cluster, every result
+  has a headline, a unit line and an Observed/Hypothesis reading, the project chip switches data, ST reuses the imaging UI and the guided route
+  now survives the quality filter. It is not yet fit to be sold on intuitiveness, because the guided frame -- the beginner's only map -- states
+  things that are not true: the progress ring counts blocked steps as done (6 of 8 after one step, then falls), "Name the cell types · Done"
+  before any type exists, the leave-out bar reports cells "left out" that were not, and "Use the same data" ends in a Prepare spinner that never
+  stops while the refusal hides beneath it. The three changes that would matter most: (1) make the guide's state honest -- progress from done
+  steps only, stage words that match what exists, the leave-out bar in the conditional until applied, and every refusal returned to the screen
+  the user is looking at (UX-R5-01/02/04/11); (2) keep the next action on screen -- a compact Next line visible when a step finishes, kept after
+  the leave-out Subset, with the right sidebar following the open step and closed by default below ~1280 px (UX-R5-05/06/07/12); (3) one
+  "New analysis" dialog with Cancel whose "Use the same data" adopts the prepared file, and stored results that no longer match their source
+  (cohort distance, Xenium controls) marked Needs fixing rather than Done (UX-R5-08/10/20).
+
