@@ -910,7 +910,11 @@ window.ScimapCells = (function () {
                 h("span.sm-annot-id", { role: "cell" }, h("span.sm-annot-dot", { style: { background: colorOf(g.id, groups.indexOf(g)) } }), h("b", null, g.id)),
                 h("span.sm-annot-n", { role: "cell" }, n(g.count)),
                 h("span.sm-annot-markers", { role: "cell" }, markers.slice(0, 3).map((m) => h("span.sm-marker-chip", null, m)),
-                    markers.length ? null : h("span.sm-muted", null, "—")),
+                    markers.length ? null : h("span.sm-muted", null, "—"),
+                    // WP30 (INTERPRETATION-R5-13): fewer than three set it apart, said rather than filled.
+                    (summary.top_notes || [])[groups.indexOf(g)]
+                        ? h("span.sm-annot-few.sm-muted", { "data-tooltip": summary.top_notes[groups.indexOf(g)] },
+                            markers.length ? "only " + markers.length : "none") : null),
                 h("span.sm-annot-label", { role: "cell" }, combo.node),
                 h("span.sm-annot-preview", { role: "cell" }, eye),
                 h("span.sm-annot-status", { role: "cell" }, h("i", { "aria-hidden": "true" }, icon("check", "xs")), h("span")));
@@ -1002,7 +1006,17 @@ window.ScimapCells = (function () {
         }
         // D: what a result says beside its headline (clusters that follow images).
         (body.notes || []).forEach((note) => {
-            if (note && note.text) parts.push(h("p.sm-result-note" + (note.kind === "follows" ? ".is-warn" : ""), null, note.text));
+            if (!note || !note.text) return;
+            if (note.offer) {
+                // WP30 (BIOLOGIST-R5-06): an offer, never a default. It adds a step; the user runs it.
+                const offer = note.offer;
+                parts.push(h("p.sm-result-note.sm-result-offer", null,
+                    button(offer.label, { class: "sm-btn-sm", icon: "plus",
+                        onclick: () => ctx.addTool(offer.tool, offer.params || {}, cell.id) }),
+                    h("span.sm-muted", null, note.text)));
+                return;
+            }
+            parts.push(h("p.sm-result-note" + (note.kind === "follows" ? ".is-warn" : ""), null, note.text));
         });
         if (cell.tool === "cluster" && ctx.stability) parts.push(stabilityRow(cell, ctx));
         // C7: one interpretation line, labelled Hypothesis, and the way to the

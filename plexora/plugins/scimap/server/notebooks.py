@@ -2883,7 +2883,40 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
         # Not "each group is a different cell type" when the checks doubt it (QA-R5-08).
         said = {"kind": "hypothesis", "text": "These clusters may not be distinct cell types: check them before "
                                               "naming any."}
+    if tool == "markers" and body.get("shared_leader") and document:
+        said, body = _shared_leader(document, body, said)
     return {**body, "interpretation": said} if said else body
+
+
+def _shared_leader(document, body, said):
+    """Find markers where one feature leads more than 3 groups (WP30, BIOLOGIST-R5-06): the line "a group's
+    top genes name its cell type" is not said of those groups, and the result offers to leave the feature out
+    and cluster again (a new Clustering step with the clustering's own settings; offered, never a default)."""
+    shared = body["shared_leader"]
+    feature, led = shared["feature"], [str(g) for g in shared["groups"]]
+    n_groups = len(body.get("tops") or {})
+    if said:
+        if n_groups and len(led) >= n_groups:
+            said = None
+        else:
+            listed = ", ".join(led[:-1]) + " and " + led[-1] if len(led) > 1 else led[0]
+            said = {**said, "text": said["text"].rstrip(".") + f". Not {listed}: {feature} leads them all."}
+    source = body.get("column")
+    params = {}
+    for other in document.get("cells") or []:
+        eff = ((other.get("run") or {}).get("effective") or {})
+        if other.get("tool") == "cluster" and source and eff.get("label") == source:
+            params = {k: v for k, v in (other.get("params") or {}).items() if k not in ("label", "leave_out")}
+            params["leave_out"] = sorted({*((other.get("params") or {}).get("leave_out") or ()), feature})
+            break
+    if not params:
+        params = {"leave_out": [feature]}
+    from plexora.plugins.scimap.server import lexicon
+
+    word = lexicon.words((document.get("working") or {}).get("data_mode")).get("feature") or "marker"
+    note = {"kind": "shared", "text": f"Adds a Clustering step that reads every {word} but {feature}.",
+            "offer": {"label": f"Leave {feature} out and cluster again", "tool": "cluster", "params": params}}
+    return said, {**body, "notes": [*(body.get("notes") or ()), note]}
 
 
 def _summary(notebook_id, cell_id, refresh=False) -> dict:

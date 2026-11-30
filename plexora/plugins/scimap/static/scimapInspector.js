@@ -448,7 +448,7 @@ window.ScimapInspector = (function () {
                 const now = V().current() || cur;
                 return { name: now.p.id, view: now.p.view, opts: now.p.opts, title: now.view.name };
             };
-            const formats = view.kind === "table" ? [] : ["png", "svg", "pdf"];
+            const formats = view.kind === "table" || view.kind === "rows" ? [] : ["png", "svg", "pdf"];
             const tiles = formats.map((fmt) => h("button.sm-insp-format", { type: "button",
                 "data-tooltip": fmt.toUpperCase() + ", drawn by SCIMAP Pro",
                 onclick: () => this.ctx.figureFile(cell, entry(), fmt) }, icon("download", "xs"), h("span", null, fmt.toUpperCase())));

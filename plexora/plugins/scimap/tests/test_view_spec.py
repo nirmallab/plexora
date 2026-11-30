@@ -168,7 +168,9 @@ def test_interpretation_03_a_dot_plots_size_legend_keeps_its_sizes():
                "marker": {"size": s}} for p, s in ((25, 12.0), (50, 16.56), (100, 23.0))]
     data = [{"type": "scatter", "mode": "markers", "x": ["A", "B"], "y": [0, 1], "marker": {"size": [5.0, 23.0]}}]
     fig, _ = figures.restyle({"data": data + legend, "layout": {}}, {"fn": "dotplot", "kwargs": {}})
-    assert [t["marker"]["size"] for t in fig["data"][1:]] == [12.0, 16.56, 23.0]
+    # WP30: one key trace of real dots (plotly bounds a legend symbol to 16 px), the sizes as SCIMAP Pro gave.
+    key = [t for t in fig["data"] if t.get("meta") == figures.SIZE_KEY]
+    assert [t["marker"]["size"] for t in key] == [[12.0, 16.56, 23.0]]
     # Legend-only traces keep their size on any scatter.
     fig, _ = figures.restyle({"data": [dict(legend[0])], "layout": {}}, {"fn": "umap", "kwargs": {}})
     assert fig["data"][0]["marker"]["size"] == 12.0
@@ -293,10 +295,11 @@ def test_d4_the_page_and_the_download_draw_the_same_top_features(tmp_path, monke
     eff = {"inputs": {"source": "kmeans"}}
     entry = figures.draw("expression", eff, str(path), work, "heatmap", {"top": 3})
     assert not entry.get("error"), entry
-    assert entry["top"] == {"n": 3, "of": 60, "shown": 36}
-    assert entry["note"].startswith("Top 3 of each group: 36 of 60 genes")
+    # WP30 (INTERPRETATION-02): only the genes that set a group apart; noise no longer fills each group to 3.
+    assert entry["top"] == {"n": 3, "of": 60, "shown": 12}
+    assert entry["note"].startswith("Top 3 of each group: 12 of 60 genes")
     shown = entry["figure"]["layout"]["xaxis"]["categoryarray"]
-    assert len(shown) == len(set(shown)) == 36
+    assert len(shown) == len(set(shown)) == 12
     # Each group's planted gene leads its block, groups in natural order.
     assert shown[0] == "G0" and shown.index("G2") < shown.index("G10")
     c = views.context("expression", eff, work)
@@ -304,9 +307,9 @@ def test_d4_the_page_and_the_download_draw_the_same_top_features(tmp_path, monke
                            str(path))
     assert spec["kwargs"]["subsetMarkers"] == shown
     assert "subsetMarkers=['G0'" in entry["call"]
-    # When the tops of every group are every feature, nothing is said of a top.
+    # A larger N adds nothing that does not set a group apart (WP30): the same 12 genes.
     every = figures.draw("expression", eff, str(path), work, "heatmap", {"top": 5})
-    assert "top" not in every and not every["note"].startswith("Top")
+    assert every["top"]["shown"] == 12
     whole = figures.draw("expression", eff, str(path), work, "heatmap", {"all": True})
     assert "top" not in whole and len(whole["figure"]["data"][0]["x"]) == 60
     # The download draws the same features in the same order (the same prepare).
@@ -327,8 +330,8 @@ def test_interpretation_04_06_the_page_dot_plot_scales_area_and_lists_groups_in_
     layout = entry["figure"]["layout"]
     assert layout["yaxis"]["ticktext"][:4] == ["0", "1", "2", "3"]
     assert layout["yaxis"]["range"][0] > layout["yaxis"]["range"][1]  # the first group at the top
-    legend = [t for t in entry["figure"]["data"] if t.get("x") == [None]]
-    sizes = [t["marker"]["size"] for t in legend]
+    key = [t for t in entry["figure"]["data"] if t.get("meta") == figures.SIZE_KEY]
+    sizes = key[0]["marker"]["size"]
     assert sizes == sorted(sizes) and len(set(sizes)) == 3
     # Diameter goes with the square root of the share: 25% is about half 100%'s width.
     assert 0.4 < sizes[0] / sizes[-1] < 0.6

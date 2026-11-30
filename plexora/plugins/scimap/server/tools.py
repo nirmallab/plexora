@@ -1196,6 +1196,11 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         else:
             kwargs["k"] = int(p.get("k", 10))
         markers = _markers(p.get("markers"), work)
+        leave = {str(m) for m in p.get("leave_out") or ()}
+        if leave:
+            # Find markers' offer (WP30, BIOLOGIST-R5-06): every feature it read but the ones left out.
+            every = markers if markers is not None else list(work.get("markers") or [])
+            markers = [m for m in every if str(m) not in leave] or None
         if markers is not None:
             kwargs["subsetMarkers"] = markers
         n_used = len(markers) if markers is not None else len(work.get("markers") or [])
@@ -1891,6 +1896,11 @@ def chips(tool_id, eff, work, ran=None) -> list:
             out.append("On the PCA & neighbors graph" + (f" ({', '.join(words)})" if words else ""))
         else:
             out.append(f"{used} of {n_markers} markers")
+            left = [m for m in work.get("markers") or [] if m not in set(k.get("subsetMarkers") or ())] \
+                if k.get("subsetMarkers") and len(work.get("markers") or []) - used <= 3 else []
+            left = [m for m in left if not is_stain(m, work)]
+            if left:
+                out.append("Without " + ", ".join(left))
             if k.get("method") == "leiden" and k.get("leidenNearestNeighbors"):
                 out.append(f"Graph of {k['leidenNearestNeighbors']} neighbors"
                            + (f" over {k['nPcs']} PCs" if k.get("nPcs") else ""))

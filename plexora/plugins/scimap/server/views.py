@@ -96,6 +96,8 @@ class Ctx:
     #: over from the column they were named from (PRINCIPLES-11).
     colors: dict = field(default_factory=dict)
     inherited: frozenset = frozenset()
+    #: The features no view offers or ranks: nuclear stains, control probes still analysed (WP29, WP30).
+    hidden: list = field(default_factory=list)
 
     @property
     def imaging(self) -> bool:
@@ -157,6 +159,8 @@ def context(tool_id, eff, work, display=None) -> Ctx:
             matrix=dict(work.get("matrix") or {}), x_logged=bool(work.get("x_logged")),
             colors={name: dict(info.get("colors") or {}) for name, info in columns.items()},
             inherited=frozenset(name for name, info in columns.items() if info.get("colors_from")))
+    shown = set(c.markers)
+    c.hidden = [str(m) for m in work.get("markers") or [] if m not in shown]
     c.group = label if FAMILY.get(tool_id) in ("groups", "neighborhoods", "nbh_labels") else source
     if tool_id == "umap":
         c.group = c.color
@@ -287,6 +291,11 @@ def controls(c: Ctx) -> dict:
         "layer": {"label": "Layer", "section": "data", "type": "one", "choices": c.layers,
                   "labels": {"raw": "Raw intensities", "X": "Main matrix (X)"},
                   "note": "Which expression values the plot reads."},
+        # The gated dot plot reads the gated values whatever Layer says: its field says so (BIOLOGIST-R5-05).
+        "gate_layer": {"label": "Layer", "section": "data", "type": "one", "choices": [GATED],
+                       "labels": {GATED: "gated (0.5 = gate)"},
+                       "note": "Each marker rescaled so its gate is 0.5: a dot's size is the share of cells at or "
+                               "above the gate."},
         "log": {"label": "Log", "section": "statistic", "type": "toggle",
                 "note": "log1p of each cell's value before the means are taken. Leave off for a matrix already logged."},
         "averaged": {"label": "Average", "section": "statistic", "type": "segment",
@@ -319,7 +328,7 @@ def controls(c: Ctx) -> dict:
                   "labels": {"": "Every group"}},
         "color": {"label": "Color by", "section": "data", "type": "one", "choices": c.colorable},
         "rank": {"label": "Rank by", "section": "order", "type": "segment",
-                 "choices": _seg(("score", "Score"), ("logFC", "Fold change"))},
+                 "choices": _seg(("auroc", "AUROC"), ("score", "Score"), ("logFC", "Fold change"))},
     }
 
 
@@ -452,8 +461,15 @@ def _bars_title(o, share, count):
 #: Every expression view's layer and log, from the one reading (`default_reading`).
 READING = {"layer": lambda c: default_reading(c)[0], "log": lambda c: default_reading(c)[1]}
 
+def _heatmap_title(c, o):
+    """The heatmap's title says what its colour is, as its colour bar does (INTERPRETATION-08)."""
+    standard = {"column": "marker", "row": "group"}.get(o.get("standard") or "column")
+    group = c.group or "group"
+    return f"z-score of the group mean, by {group}" if standard else f"Mean expression by {group}"
+
+
 HEATMAP = View("heatmap", "Heatmap", "Mean of each {feature} in each group", "grid", "heatmap", _heatmap,
-               "Mean expression by group",
+               _heatmap_title,
                controls=("groups", "markers", "top", "all", "layer", "log", "standard", "prevalence", "order"),
                defaults={"order": "name", "top": TOP_EACH, **READING},
                axes={"x": "marker", "y": "group"},
@@ -467,6 +483,11 @@ DOTPLOT = View("dotplot", "Dot plot", "Mean and the share of cells expressing", 
                # On imaging every cell has an intensity above zero, so the size
                # says nothing: the dot plot there is the gated one (D3).
                when=lambda c: not c.imaging or _gated_dots(c))
+#: Beside the gated dot plot: the same shares per image, as numbers (WP30, BIOLOGIST-09). Each cell's
+#: share is SCIMAP Pro's dot plot fraction of one image (`figures.gate_table`).
+ABOVE_GATE = View("above_gate", "Above the gate", "% of each group above each gate, per image", "table",
+                  "dotplot", _dotplot, "% of each group above each gate, per image",
+                  controls=("markers", "images"), kind="rows", when=lambda c: _gated_dots(c))
 VIOLIN = View("violin", "Violin", "The spread of a {feature} in each group", "violin", "violin", _violin,
               lambda c, o: "Spread of " + ", ".join(_violin(c, o)["keys"]) + " by group",
               controls=("markers", "images", "layer", "log"), quick=("markers",), axes={"x": "group"},
@@ -568,7 +589,7 @@ TABLE = View("table", "Table", "The numbers, sortable", "table", None, kind="tab
 
 CATALOGUE = {
     "groups": (
-        HEATMAP, DOTPLOT, VIOLIN, _tissue(), SIZES,
+        HEATMAP, DOTPLOT, ABOVE_GATE, VIOLIN, _tissue(), SIZES,
     ),
     "embedding": (
         # Drawn by the page from every cell (scimapEmbed.js); downloads as
@@ -623,7 +644,7 @@ CATALOGUE = {
         TABLE,
     ),
     "expression": (
-        HEATMAP, DOTPLOT, VIOLIN,
+        HEATMAP, DOTPLOT, ABOVE_GATE, VIOLIN,
         View("correlation", "Marker correlation", "Which markers rise and fall together", "grid", "correlation",
              lambda c, o: _matrix_kw(c, o, by="marker", subsetMarkers=_clean(o, "markers") or c.markers,
                                      clusterRows=_cluster(o, "cluster"), clusterColumns=_cluster(o, "cluster")),
@@ -719,6 +740,9 @@ def _hist(c, o):
                       imageId=c.image)
 
 
+#: What a Top markers panel can rank by, and its axis title.
+RANKS = {"auroc": "AUROC (0.5 = no difference)", "score": "Score", "logFC": "log fold change"}
+
 CATALOGUE["markers"] = (
     # Every group at once, a small panel each (OWNER-04, PR-3): SCIMAP Pro's
     # page figure is one group per menu state, and figures.restyle lays those
@@ -726,10 +750,13 @@ CATALOGUE["markers"] = (
     View("ranked", "Top markers", "The markers that set each group apart", "hbars", "rankFeatures",
          lambda c, o: dict(label=c.label, groups=[_pick_group(c, o)] if _pick_group(c, o) else None,
                            nFeatures=int(o.get("top") or 5),
-                           sortBy=o.get("rank") if o.get("rank") in ("score", "logFC") else "score"),
+                           sortBy=o.get("rank") if o.get("rank") in RANKS else "auroc"),
          lambda c, o: f"Top markers of {_pick_group(c, o)}" if _pick_group(c, o) else "Top markers of each group",
          controls=("group", "top", "rank"), quick=("group",),
-         defaults={"top": 5, "rank": "score"}),
+         # One statistic in the headline, the bars and their axis (INTERPRETATION-R5-08, UX-R5-18): AUROC,
+         # as the headline ranks; a ranking SCIMAP Pro made without AUROC falls back to its score
+         # (figures.prepare).
+         defaults={"top": 5, "rank": "auroc"}),
     HEATMAP, DOTPLOT, TABLE,
 )
 CATALOGUE["compare"] = (
@@ -855,7 +882,7 @@ def default_panels(tool_id, c: Ctx | None = None) -> list[dict]:
 
 _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "markerA", "markerB", "split",
          "groupby", "averaged", "scale", "standard", "dotscale", "bars", "prevalence", "order",
-         "horizontal", "points", "layer", "log", "top", "all", "feature", "rank", "group", "color"}
+         "horizontal", "points", "layer", "log", "top", "all", "feature", "rank", "group", "color", "gate_layer"}
 
 
 def clean_opts(opts) -> dict:
@@ -936,6 +963,9 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
             r["pick"] = VIOLIN_TOP
         if view.fn == "dotplot" and kwargs.get("_gate"):
             r["reads"] = reads_text(c, GATED, False)
+        if view.fn == "rankFeatures":
+            # Never a stain or a control probe, never a bar at or below no difference (INTERPRETATION-R5-13).
+            r["hide"] = list(c.hidden)
         r["standard"] = {"column": "marker", "row": "group"}.get(o.get("standard") or "column") \
             if view.fn == "heatmap" else None
         r["clustered"] = bool(kwargs.get("clusterRows"))
@@ -999,11 +1029,15 @@ def catalogue(tool_id, c: Ctx) -> dict:
         names = [k for k in v.controls
                  # Top per group and Show all only where there are too many to show (D4).
                  if c.many_features or v.fn not in ("heatmap", "dotplot") or k not in ("top", "all")]
+        given = defaults(v, c)
+        if v.fn == "dotplot" and _gated_dots(c):
+            names = ["gate_layer" if k == "layer" else k for k in names if k != "log"]
+            given = {**given, "gate_layer": GATED}
         used |= set(names)
         hint = lexicon.fill(v.hint.replace("{coord_unit}", c.unit), c.mode)
         views.append({
             "id": v.id, "name": v.name, "hint": hint, "icon": v.icon, "kind": v.kind, "cost": v.cost,
-            "controls": names, "quick": list(v.quick), "defaults": defaults(v, c),
+            "controls": names, "quick": list(v.quick), "defaults": given,
             "axes": {axis: {"role": role, **roles.get(role, {})} for axis, role in v.axes.items()},
             # Only actions that land on a view this step offers (PR-4: a drill entry always draws).
             "actions": [dict(a) for a in v.actions if a.get("view") in offered_ids | {None}],

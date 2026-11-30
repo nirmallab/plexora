@@ -7389,6 +7389,19 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     color: var(--text-muted);
     font-size: 12px;
 }
+/* WP30: a result's offer (leave a feature out and cluster again): the button, then what it does. */
+.sm-headline p.sm-result-offer {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+/* WP30: fewer than three markers set a group apart ("only 2"). */
+.sm-annot-few {
+    align-self: center;
+    font-size: 11px;
+    margin-left: 2px;
+}
 .sm-headline p.sm-result-note.is-warn,
 .sm-headline p.sm-stability.is-warn {
     color: var(--sm-warn-ink);

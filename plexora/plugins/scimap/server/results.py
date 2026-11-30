@@ -117,13 +117,24 @@ def counts_by_image(path, column, work):
     return table
 
 
-def group_means(path, column, markers=None):
+def summary_layer(work):
+    """The layer a step summary's group means read (COMPUTATIONAL-15): on counts data the log layer (or the
+    normalized one), never raw counts in X; on imaging the main matrix, as before."""
+    from plexora.plugins.scimap.server import tools
+
+    if not tools._rna(work):  # noqa: SLF001
+        return None
+    layers = [str(v) for v in (work or {}).get("layers") or []]
+    return next((name for name in ("log", "normalized") if name in layers), None)
+
+
+def group_means(path, column, markers=None, layer=None):
     """Mean expression of each group, and each marker z-scored across the
     groups: `pl.heatmap`'s own numbers. `(means, scaled)` as DataFrames."""
     from plexora.plugins.scimap.server import install
 
     common = dict(groupBy=column, subsetMarkers=list(markers) if markers else None,
-                  clusterRows=False, clusterColumns=False)
+                  clusterRows=False, clusterColumns=False, layer=layer)
     means = scimappro_data("heatmap", path, standardScale=None, **common)
     scaled = scimappro_data("heatmap", path, standardScale=install.heatmap_scale("marker"), **common)
     for frame in (means, scaled):
@@ -176,19 +187,33 @@ def labels_summary(path, column, work, *, heat=True, markers=None, by_image=Fals
     if by_image:
         out["_by_image"] = table[cats]
     if heat:
-        means, scaled = group_means(path, column, markers)
+        layer = summary_layer(work)
+        means, scaled = group_means(path, column, markers, layer=layer)
         means, scaled = means.reindex(cats), scaled.reindex(cats)
         out["heat"] = {"markers": list(means.columns), "scaled": np.round(scaled.to_numpy(float), 3).tolist(),
-                       "means": np.round(means.to_numpy(float), 4).tolist()}
-        # Each marker z-scored across the groups: a group's top markers are the
-        # ones it has more of than the other groups, half a deviation or more.
-        out["top_markers"] = [[m for m in row.sort_values(ascending=False).index[:3] if row[m] > 0.5]
-                              for _, row in scaled.iterrows()]
+                       "means": np.round(means.to_numpy(float), 4).tolist(), "layer": layer or "X"}
+        # The one picker (WP30, INTERPRETATION-02): a positive effect, a prevalence floor, never a stain or a
+        # control probe; the D4 top-N of the heatmap and dot plot reads the same rule.
+        out["top_markers"], out["top_notes"] = top_of_groups(path, column, list(means.columns), cats, work, layer)
     if total:
         biggest = max(sizes, key=lambda s: s["count"])
         smallest = min(sizes, key=lambda s: s["count"])
         out["largest_pct"], out["smallest_pct"] = biggest["pct"], smallest["pct"]
     return out
+
+
+def top_of_groups(path, column, markers, cats, work, layer=None, n=3):
+    """Each group's top `n` markers by `topmarkers.pick` from SCIMAP Pro's dot plot numbers (each group's
+    mean and share expressing), and a note for a group where fewer pass."""
+    from plexora.plugins.scimap.server import lexicon, topmarkers
+
+    frame = scimappro_data("dotplot", path, markers=list(markers), groupBy=column, layer=layer)
+    frame = frame.assign(group=frame["group"].astype(str), marker=frame["marker"].astype(str))
+    logged = layer == "log" or (layer is None and bool((work or {}).get("x_logged")))
+    tops = topmarkers.pick(frame, n=n, work=work, order=list(cats), logged=logged)
+    word = lexicon.words((work or {}).get("data_mode")).get("features") or "markers"
+    lists = [tops.get(str(c), []) for c in cats]
+    return lists, [topmarkers.note(found, n, word) for found in lists]
 
 
 #: A cluster "comes from one image" when this share of its cells does, and at
@@ -696,30 +721,45 @@ def _num(value, digits=3):
     return None if math.isnan(v) else round(v, digits)
 
 
-def markers_summary(path, label, source, work, top=5):
+def markers_summary(path, label, source, work, top=5, method=None):
     """Find markers: each group's top markers by AUROC (the chance a cell of
     the group is higher than one of the rest), and the full table. logFC is
     shown, never ranked on (COMPUTATIONAL-R4-08). A SCIMAP Pro without AUROC
     ranks by its score, as before."""
     from plexora.plugins.scimap.server import headlines
 
+    from plexora.plugins.scimap.server import topmarkers
+
     frame = _uns_frame(path, label)
     frame = frame.assign(group=frame["group"].astype(str), feature=frame["feature"].astype(str))
     groups = natural(sorted(set(frame["group"])))
     by = "auroc" if "auroc" in frame.columns and frame["auroc"].notna().any() else "score"
-    tops, rows, scores = {}, [], {}
+    # The one rule (WP30, INTERPRETATION-R5-13): never a stain or a control probe, a positive effect, and
+    # a feature most of the group does not express never leads it.
+    drop = topmarkers.excluded(set(frame["feature"]), work)
+    share = "pctGroup" if "pctGroup" in frame.columns else None
+    tops, rows, scores, best = {}, [], {}, {}
     for g in groups:
         sub = frame[frame["group"] == g].sort_values(by, ascending=False, na_position="last")
         floor = 0.5 if by == "auroc" else 0.0
-        tops[g] = [f for f, sc in zip(sub["feature"], sub[by]) if _num(sc) is not None and float(sc) > floor][:top]
+        kept = sub[~sub["feature"].isin(drop)]
+        if share:
+            kept = kept[kept[share].fillna(0.0).astype(float) >= topmarkers.PREVALENCE]
+        tops[g] = [f for f, sc in zip(kept["feature"], kept[by]) if _num(sc) is not None and float(sc) > floor][:top]
+        if by == "auroc" and len(kept):
+            best[g] = _num(kept["auroc"].max(), 3)
         for rank, row in enumerate(sub.itertuples(index=False), start=1):
             scores[(g, row.feature)] = _num(getattr(row, by), 2)
             rows.append([g, rank, row.feature, _num(getattr(row, "auroc", None), 3), _num(row.score, 2),
                          _num(getattr(row, "logFC", None), 2),
                          _num(100 * float(getattr(row, "pctGroup", float("nan"))), 1),
                          _num(100 * float(getattr(row, "pctDifference", float("nan"))), 1)])
+    words = _words(work)
+    weak = [g for g in groups if best.get(g) is not None and best[g] < WEAK_AUROC]
+    shared = shared_leader(tops)
     made = headlines.markers(tops, scores, len(groups), source, measure="AUROC" if by == "auroc" else "score",
-                             hand=_hand(work))
+                             hand=_hand(work), weak=weak, shared=shared, word=words.get("feature") or "marker",
+                             method={"wilcoxon": "Wilcoxon"}.get(str(method), "t-test"))
     columns = [{"key": "group", "label": "Group"}, {"key": "rank", "label": "Rank", "num": True},
                {"key": "marker", "label": "Marker"},
                {"key": "auroc", "label": "AUROC", "num": True},
@@ -728,7 +768,37 @@ def markers_summary(path, label, source, work, top=5):
                {"key": "pct", "label": "% of group", "num": True},
                {"key": "pctdiff", "label": "% difference", "num": True}]
     columns, rows = _drop_constant(columns, rows, keep=3)
-    return {**made, "tops": tops, "column": source, "ranked_by": by, "table": {"columns": columns, "rows": rows}}
+    out = {**made, "tops": tops, "column": source, "ranked_by": by, "table": {"columns": columns, "rows": rows}}
+    if weak:
+        out["weak"] = weak
+    if shared:
+        out["shared_leader"] = shared
+    return out
+
+
+#: A group whose best AUROC is under this has no feature that sets it apart (BEGINNER-R5-13).
+WEAK_AUROC = 0.6
+#: One feature leading more groups than this is a technical feature or one population split (BIOLOGIST-R5-06).
+SHARED_LEADS = 3
+
+
+def shared_leader(tops) -> dict | None:
+    """`{feature, groups}` when one feature is the top of more than `SHARED_LEADS` groups, else None."""
+    led = {}
+    for g, found in tops.items():
+        if found:
+            led.setdefault(found[0], []).append(g)
+    feature, groups = max(led.items(), key=lambda kv: len(kv[1]), default=(None, []))
+    if len(groups) <= SHARED_LEADS:
+        return None
+    return {"feature": feature, "groups": groups}
+
+
+def _words(work):
+    from plexora.plugins.scimap.server import lexicon
+
+    return lexicon.words((work or {}).get("data_mode"))
+
 
 
 def _drop_constant(columns, rows, keep=0):
@@ -1141,7 +1211,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         if tool_id == "celltypes" and eff.get("key") == "tl.autoPhenotype":
             body["sure"] = _strict_report(path, label)
     elif tool_id == "markers":
-        body = markers_summary(path, label, source, work)
+        body = markers_summary(path, label, source, work, method=kwargs.get("method"))
     elif tool_id == "compare":
         body = compare_summary(path, label, work)
     elif tool_id == "quality":

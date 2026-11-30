@@ -533,6 +533,15 @@ window.ScimapViews = (function () {
         return quiet(b, "Customize  ]");
     }
 
+    /** A `{columns, rows}` table, numbers right-aligned, an empty cell as a dash. */
+    function rowsTable(table) {
+        const fmt = (v) => v === null || v === undefined ? "—" : typeof v === "number" ? v.toLocaleString(undefined, { maximumFractionDigits: 1 }) : String(v);
+        const head = h("tr", null, table.columns.map((c) => h("th" + (c.num ? ".is-num" : ""), null, c.label)));
+        const body = h("tbody", null, table.rows.map((r) => h("tr", null,
+            r.map((v, i) => h("td" + (table.columns[i] && table.columns[i].num ? ".is-num" : ""), null, fmt(v))))));
+        return h("div.sm-plain-scroll", null, h("table.sm-table", null, h("thead", null, head), body));
+    }
+
     function caption(reg, title, note, extra) {
         reg.caption.textContent = "";
         if (!title) return;
@@ -569,6 +578,26 @@ window.ScimapViews = (function () {
             host.style.minHeight = "";
             caption(reg, view.name === "Table" ? "The numbers" : view.name, "");
             host.append(h("div.sm-view-table", null, s.hooks.table ? s.hooks.table() : h("p.sm-figure-error", null, "No table for this step.")));
+            return;
+        }
+        if (view.kind === "rows") {
+            // WP30 (BIOLOGIST-09): numbers the server reads from SCIMAP Pro, one row per image and group.
+            if (!host.firstChild) host.append(h("p.sm-figure-wait", null, "Reading…"));
+            fetchEntry(s, p).then((entry) => {
+                if (token !== reg.token) return;
+                host.textContent = "";
+                host.style.minHeight = "";
+                if (!entry || entry.error || !entry.table) {
+                    host.append(h("p.sm-figure-error", null, (entry && entry.error) || "No table for this view."));
+                    return;
+                }
+                caption(reg, entry.title, "");
+                host.append(h("div.sm-view-table", null, rowsTable(entry.table)));
+            }).catch((err) => {
+                if (token !== reg.token) return;
+                host.textContent = "";
+                host.append(h("p.sm-figure-error", null, err.message));
+            });
             return;
         }
         if (view.kind === "embedding") {
@@ -920,6 +949,12 @@ window.ScimapViews = (function () {
         const view = viewOf(s, p.view);
         if (view.kind === "table" || view.kind === "embedding") return false;
         const entry = await fetchEntry(s, p);
+        if (view.kind === "rows") {
+            if (!entry || !entry.table) return false;
+            const stem = ((s.run.effective || {}).label || s.cell.tool) + "_" + p.view;
+            window.ScimapPlots.csv(stem + ".csv", entry.table.columns.map((c) => c.label), entry.table.rows);
+            return true;
+        }
         const table = entry && entry.figure ? plotted(entry.figure) : null;
         if (!table) return false;
         const stem = ((s.run.effective || {}).label || s.cell.tool) + "_" + p.view;

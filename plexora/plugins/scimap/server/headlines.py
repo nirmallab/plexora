@@ -270,9 +270,19 @@ def compare(rows, params, *, noun="cell types", hand=False) -> dict:
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
 
 
-def markers(tops, scores, n_groups, column, *, measure="AUROC", hand=False) -> dict:
+def _and(items) -> str:
+    items = [str(i) for i in items]
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def markers(tops, scores, n_groups, column, *, measure="AUROC", hand=False, weak=(), shared=None,
+            word="marker", method=None) -> dict:
     """Find markers: each group's top markers by AUROC (logFC shown, never
-    ranked on; COMPUTATIONAL-R4-08). Cells are the observations: it describes."""
+    ranked on; COMPUTATIONAL-R4-08). Cells are the observations: it describes.
+
+    One statistic named everywhere (INTERPRETATION-R5-08, UX-R5-18): the list is ranked by `measure`, the
+    `method` only made the scores. A feature leading more than 3 groups is said first (BIOLOGIST-R5-06), and
+    groups no feature sets apart (best AUROC under 0.6) are named (BEGINNER-R5-13)."""
     shown = []
     for group, features in list(tops.items())[:4]:
         if features:
@@ -284,10 +294,24 @@ def markers(tops, scores, n_groups, column, *, measure="AUROC", hand=False) -> d
     read = (" AUROC is the chance a cell of the group is higher than a cell of the rest (0.5 = no difference)."
             if measure == "AUROC" else "")
     gate_note = "" if hand else " They describe the groups; they do not test them."
-    return {"headline": {"strong": f"Top markers of {n_groups} groups by {measure}",
-                         "rest": (f" in {column}: {lead}{more}." if lead else f" in {column}.") + read + gate_note},
+    made = (f" Ranked by {measure}; the {method} only made the scores." if method and measure == "AUROC" else "")
+    warn = []
+    if shared:
+        warn.append(f"{shared['feature']} leads {len(shared['groups'])} groups: a technical {word} or one "
+                    "population split; see Clustering.")
+    if weak:
+        noun = "clusters" if len(weak) > 1 else "cluster"
+        warn.append(f"No {word} sets {noun} {_and(weak)} apart (best AUROC under 0.6): "
+                    + ("they may not be distinct cell types." if len(weak) > 1 else "it may not be a distinct cell type."))
+    strong = f"Top markers of {n_groups} groups by {measure}"
+    # The warnings come right after the list they qualify, before the reading notes.
+    rest = (f" in {column}: {lead}{more}." if lead else f" in {column}.") + "".join(" " + w for w in warn) \
+        + read + made + gate_note
+    return {"headline": {"strong": strong, "rest": rest},
             "contract": {"effect": measure.lower(), "ranked_by": measure.lower(), "p_read": False,
-                         "describes": True, "drawn_by_hand": bool(hand)}}
+                         "describes": True, "drawn_by_hand": bool(hand),
+                         **({"shared_leader": shared["feature"]} if shared else {}),
+                         **({"weak_groups": list(weak)} if weak else {})}}
 
 
 def svg(tops, values, word, params, n_rows) -> dict:

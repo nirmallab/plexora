@@ -38,6 +38,18 @@ views:
     cannot_conclude: Whether the subset is spatially organised or consistent across samples.
     mistakes: Comparing dot sizes across imaging {features} with different backgrounds.
     next: Violin for the {feature}; gate the {feature} and check positivity within the group on the tissue.
+  above_gate:
+    question: What share of each group is at or above each gate, in each image?
+    patterns:
+    - see: One image's share of a group is far from the others'.
+      may_mean: That image differs in this state (more cycling or more PD-1+ cells of the type).
+      or: The gate sits differently against that image's background; check the gate on that image.
+    - see: A share near 100% for a {feature} the group should lack.
+      may_mean: The gate is too low for this {feature}.
+      or: Spill from neighbors that carry it.
+    cannot_conclude: A difference between conditions; each row is one image, not a test.
+    mistakes: Comparing images with a handful of cells of the group.
+    next: The gated dot plot for the pooled picture; the gate in Gating for the image that stands out.
   violin:
     question: How is one {feature} spread within each group?
     patterns:
