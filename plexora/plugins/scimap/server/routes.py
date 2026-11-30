@@ -1204,3 +1204,83 @@ def notebook_by_id(notebook_id):
         return redirect(f"{PLUGIN.url_prefix}/notebook")
     runner.warm()
     return render_template("scimap/workspace.html", data=_page_data(notebook_id=notebook_id))
+
+
+# -- Cell types with strict rules: helpers the rule table calls (each only SCIMAP Pro) ---------------------------
+
+
+def _phenowork(notebook_id):
+    from plexora.plugins.scimap.server import notebooks
+
+    return notebooks._embedding_work(notebook_id)[1]
+
+
+def _phenocall(fn):
+    try:
+        return fn()
+    except (ValueError, KeyError, FileExistsError) as exc:
+        raise RunError("not_available", str(exc).strip("'\"")) from exc
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/suggest", methods=["GET"])
+@_guarded
+def celltypes_suggest(notebook_id):
+    """The knowledge base's cell types for this panel, as rows (`rules=1`: each with its own markers)."""
+    from plexora.plugins.scimap.server import phenostep
+
+    work = _phenowork(notebook_id)
+    return _ok(rules=_phenocall(lambda: phenostep.suggest(work, tissue=request.args.get("tissue") or None,
+                                                          rules=request.args.get("rules") == "1")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/check", methods=["POST"])
+@_guarded
+def celltypes_check(notebook_id):
+    """The table checked by SCIMAP Pro before it runs: every problem on its row."""
+    from plexora.plugins.scimap.server import phenostep
+
+    body = _body()
+    params = body.get("params") if isinstance(body.get("params"), dict) else {}
+    work = _phenowork(notebook_id)
+    return _ok(**_phenocall(lambda: phenostep.check(work, params)))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/text", methods=["POST"])
+@_guarded
+def celltypes_text(notebook_id):
+    """The table as the workflow text SCIMAP Pro runs."""
+    from plexora.plugins.scimap.server import phenostep
+
+    body = _body()
+    params = body.get("params") if isinstance(body.get("params"), dict) else {}
+    work = _phenowork(notebook_id)
+    return _ok(text=_phenocall(lambda: phenostep.text(work, params)))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/read", methods=["POST"])
+@_guarded
+def celltypes_read(notebook_id):
+    """Rows from a workflow's text, an sc.phenotype table or a saved name."""
+    from plexora.plugins.scimap.server import phenostep
+
+    body = _body()
+    work = _phenowork(notebook_id)
+    if body.get("name"):
+        return _ok(**_phenocall(lambda: phenostep.load(work, str(body["name"]))))
+    return _ok(**_phenocall(lambda: phenostep.read(work, str(body.get("text") or ""))))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/library", methods=["GET", "POST"])
+@_guarded
+def celltypes_library(notebook_id):
+    """GET: the saved workflows. POST `{params, name, overwrite}`: save the table under `name`."""
+    from plexora.plugins.scimap.server import phenostep
+
+    if request.method == "GET":
+        return _ok(saved=_phenocall(phenostep.library))
+    body = _body()
+    params = body.get("params") if isinstance(body.get("params"), dict) else {}
+    work = _phenowork(notebook_id)
+    path = _phenocall(lambda: phenostep.save(work, params, str(body.get("name") or ""),
+                                             overwrite=bool(body.get("overwrite"))))
+    return _ok(path=path, saved=_phenocall(phenostep.library))

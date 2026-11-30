@@ -516,6 +516,12 @@ def column_roles(document, work) -> dict:
             for name in present:
                 if column and name.startswith(f"{column}_"):
                     roles[name] = "flags"
+        elif produces == "labels" and eff.get("key") == "tl.autoPhenotype" and column:
+            # Strict cell types write per-cell records beside the label (`<label>_reason`, `_outcome`,
+            # `_rationale`, ...): read in the result, not offered as cell labels.
+            for suffix in ("outcome", "reason", "rationale", "lineage", "competing", "state"):
+                if f"{column}_{suffix}" in present:
+                    roles[f"{column}_{suffix}"] = "details"
     return roles
 
 
@@ -926,10 +932,20 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             raise ValueError(install.why_not("gated_layer"))
         if not work.get("raw", True):
             raise ValueError("Cell types from gates rescales the raw values, and this working file has none (.raw).")
-        rules = clean_rules(p.get("rules"), work)
-        if not rules:
-            raise ValueError("Add at least one rule: a cell type and the markers it is positive for.")
-        used = sorted({m for r in rules for m in r["pos"] + r["neg"]})
+        from plexora.plugins.scimap.server import phenostep
+
+        strict = phenostep.strict(p) and install.supports(phenostep.FEATURE)
+        if strict:
+            rules = phenostep.clean_rows(p.get("rules"), work)
+            states = phenostep.clean_states(p.get("states"), work, {r["name"] for r in rules})
+            if not rules:
+                raise ValueError("Add at least one cell type.")
+            used = phenostep.used(rules, states)
+        else:
+            rules = clean_rules(p.get("rules"), work)
+            if not rules:
+                raise ValueError("Add at least one rule: a cell type and the markers it is positive for.")
+            used = sorted({m for r in rules for m in r["pos"] + r["neg"]})
         source_of = _gates.sources(document, work)
         missing = _gates.missing(source_of, used)
         if missing:
@@ -949,8 +965,13 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                                   "imageId": image, "randomState": 0, "recompute": True}})
         # The layer it reads was just rewritten, which Scimap Pro's ledger
         # cannot see: recompute, never reuse an earlier answer.
-        kwargs = {"phenotype": rules_frame(rules, used), "gate": 0.5, "label": label,
-                  "imageId": image, "layer": GATED_LAYER, "recompute": True}
+        if strict:
+            # The table as a workflow SCIMAP Pro holds strictly (rows with markers) or weighs (suggested rows).
+            call = "tl.autoPhenotype"
+            kwargs = phenostep.plan_kwargs(p, work, rules, states, label, image, GATED_LAYER)
+        else:
+            kwargs = {"phenotype": rules_frame(rules, used), "gate": 0.5, "label": label,
+                      "imageId": image, "layer": GATED_LAYER, "recompute": True}
         gates_revision = _gates.revision(document)
         # The thresholds themselves, stored with the run (proposal A6).
         gate_thresholds = _gates.thresholds(document, used)
@@ -1420,8 +1441,15 @@ def chips(tool_id, eff, work, ran=None) -> list:
     elif tool_id == "markers":
         out += [f"By {k.get('groupBy')}", {"wilcoxon": "Wilcoxon"}.get(k.get("method"), "t-test")]
     elif tool_id == "celltypes":
-        rows = ((k.get("phenotype") or {}).get("__frame__") or {}).get("rows") or []
-        out += [f"{len(rows)} rule" + ("" if len(rows) == 1 else "s"), "Gates from Plexora"]
+        if isinstance(k.get("workflow"), dict):
+            # Strict rules: the workflow tree's cell types (each row of the table).
+            def count(nodes):
+                return sum(1 + count(n.get("children")) for n in nodes or ())
+            n = count(k["workflow"].get("types"))
+            out += [f"{n} cell type" + ("" if n == 1 else "s"), "Gates from Plexora"]
+        else:
+            rows = ((k.get("phenotype") or {}).get("__frame__") or {}).get("rows") or []
+            out += [f"{len(rows)} rule" + ("" if len(rows) == 1 else "s"), "Gates from Plexora"]
     elif tool_id == "compare":
         out += [f"By {k.get('groupBy')}", f"Share of {k.get('values')}", f"Each {k.get('replicateBy')} once"]
     elif tool_id == "normalize":

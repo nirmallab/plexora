@@ -138,6 +138,19 @@ def unit_line(unit, n_images, work=None, **kw):
 # -- per tool -------------------------------------------------------------
 
 
+def _strict_report(path, label) -> dict:
+    """What strict cell-type rules withheld, from SCIMAP Pro's report (`sm.hl.markerGraph.report`)."""
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    try:
+        report = scimappro().hl.markerGraph.report(str(path), label)
+    except Exception:  # noqa: BLE001 -- a missing report never hides the labels
+        return {}
+    req = report.get("requirements") or {}
+    return {"not_met": list(req.get("not_met") or [])[:10], "skipped": req.get("skipped") or {},
+            "read_as_spill": req.get("read_as_spill") or {}}
+
+
 def labels_summary(path, column, work, *, heat=True, markers=None):
     """Sizes, mean expression and highest markers of each group of `column`,
     from `pl.barplot` and `pl.heatmap`."""
@@ -670,6 +683,8 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         body.update(headlines.labels(body, tool_id))
         if tool_id == "name_groups" and source:
             body["mapping"] = kwargs.get("rename")
+        if tool_id == "celltypes" and eff.get("key") == "tl.autoPhenotype":
+            body["sure"] = _strict_report(path, label)
     elif tool_id == "markers":
         body = markers_summary(path, label, source, work)
     elif tool_id == "compare":

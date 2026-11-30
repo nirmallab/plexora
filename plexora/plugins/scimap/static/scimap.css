@@ -5737,7 +5737,8 @@ input[type="checkbox"].sm-check {
     min-width: 0;
 }
 
-.sm-rule-cell .sm-ui-field {
+.sm-rule-cell .sm-ui-field,
+.sm-rule-cell > .sm-ui-text {
     width: 100%;
 }
 
@@ -5760,13 +5761,153 @@ input[type="checkbox"].sm-check {
     gap: 8px;
 }
 
+/* Strict rules: four chip groups per cell type (Has, Any of, Lacks, May also have). */
+.sm-rule-row.is-strict {
+    /* Narrow enough (about 624px) to fit a step beside both side panels; below 640px it stacks. */
+    gap: 8px;
+    grid-template-columns: minmax(84px, 1fr) minmax(104px, 1.2fr) repeat(4, minmax(76px, 1fr)) 64px;
+}
+
+.sm-rule-row.is-state {
+    grid-template-columns: minmax(120px, 1.2fr) repeat(3, minmax(110px, 1fr)) 56px;
+}
+
+.sm-rule-row.is-error {
+    box-shadow: inset 3px 0 0 #d92d20;
+}
+
+.sm-rule-row.is-warning,
+.sm-rule-row.is-off {
+    box-shadow: inset 3px 0 0 #f79009;
+}
+
+.sm-rule-row.is-off .sm-ui-text-input {
+    color: var(--text-secondary);
+}
+
+.sm-rule-warn.is-error {
+    color: #d92d20;
+}
+
+.sm-rule-cell .sm-ui-field.is-empty {
+    color: var(--text-tertiary, #98a2b3);
+}
+
+.sm-rule-cell .sm-ui-field.is-kb {
+    color: var(--text-secondary);
+    font-style: italic;
+}
+
+.sm-rule-tools .sm-icon-btn.is-on {
+    background: var(--sm-rule);
+    color: var(--sm-ink);
+}
+
+.sm-rules-status {
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    margin: 0;
+}
+
+.sm-rules-status.is-error {
+    color: #b42318;
+    font-weight: 600;
+}
+
+.sm-rules-problems {
+    font-size: 12.5px;
+    margin: 0;
+    padding-left: 18px;
+}
+
+.sm-rules-problems .is-error {
+    color: #b42318;
+}
+
+.sm-rules-problems .is-warning {
+    color: #9a5b00;
+}
+
+.sm-rules-note {
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+.sm-rules-text {
+    border: 1px solid var(--sm-ui-edge);
+    border-radius: 10px;
+    box-sizing: border-box;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 12.5px;
+    line-height: 19px;
+    padding: 10px 12px;
+    resize: vertical;
+    tab-size: 4;
+    width: 100%;
+}
+
+.sm-rules-textview {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.sm-rules-library {
+    border: 1px solid var(--sm-ui-edge);
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+}
+
+.sm-rules-saved {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.sm-rules-saved-item {
+    background: #f7f8fa;
+    border: 1px solid var(--sm-rule);
+    border-radius: 8px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 12.5px;
+    padding: 4px 10px;
+}
+
+.sm-rules-saved-item:hover {
+    border-color: var(--sm-ui-edge);
+}
+
+.sm-rules-save {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    max-width: 360px;
+}
+
 @container sm-rules (max-width: 640px) {
-    .sm-rule-row {
+    .sm-rule-row,
+    .sm-rule-row.is-strict,
+    .sm-rule-row.is-state {
         grid-template-columns: 1fr 1fr;
     }
 
     .sm-rule-row.is-head {
         display: none;
+    }
+
+    /* Stacked, the header is gone: each field names its column. */
+    .sm-rule-row.is-strict .sm-rule-cell[data-label]::before,
+    .sm-rule-row.is-state .sm-rule-cell[data-label]::before {
+        color: var(--text-secondary);
+        content: attr(data-label);
+        display: block;
+        font-size: 11px;
+        font-weight: 600;
+        margin: 0 0 3px 2px;
     }
 }
 
