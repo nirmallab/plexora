@@ -1,0 +1,637 @@
+# WP37g: SCIMAP Pro scimappro-nbreview (feature/notebook-graph) working tree against ad3ef12
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index baed4c0..612a713 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -187,6 +187,19 @@ only the cells it names.
+   rare in a tumour core whose dim CD68 or CD4 positives are tumour cells.
+   `{"parentMaxShare": None}` in the gate check's settings turns it off. The
+   evidence stage's version moves to 5.
++- **`tl.autoPhenotype`: a failed parent needs more than autofluorescence or a
++  neighbour's bleed.** The parent's AUC must exceed by 0.2
++  (`parentControlMargin`) the median AUC, in the same cells, of the panel's
++  lineage markers outside its lineage that read at background in most
++  reference cells (`control_auc`; with none usable nothing fires), and it does
++  not fire where half or more of those cells are positive for another
++  lineage's own marker (`other_lineage`, `parentOtherLineage`; markers the
++  graph marks `specific: false` or tolerates on the parent's types do not
++  count). Each test says why it held (`held`). The report's sentence on calls
++  named under a negative parent says that lineage calls among them ("T cell
++  (likely)") count at a broader lineage, and the record's
++  `parent_negative_likely` counts them (`lineage`). The evidence stage's
++  version moves to 6, the assignment's to 11.
+ 
+ ### Added
+ 
+diff --git a/scimappro/hl/markerGraph.py b/scimappro/hl/markerGraph.py
+index 329af56..4c812dc 100644
+--- a/scimappro/hl/markerGraph.py
++++ b/scimappro/hl/markerGraph.py
+@@ -447,8 +447,9 @@ def engine():
+     children (D20); version 8: a failed parent only where it still has signal in its children's positive cells,
+     and a direct match whose parent marker reads negative keeps "(likely)" (D21); version 9: every call whose
+     working parent marker reads negative shows "(likely)" (D22); version 10: those the decision named
+-    `LINEAGE_INFERRED` take the reason `LIKELY_PARENT_NEGATIVE` and the outcome likely, labels unchanged). `"off"`: the rules that do not
+-    run on this machine, `["direct_match"]` when the installed marker graph is too old for it (no marker says whether it can name a type alone, biocognia-markers before
++    `LINEAGE_INFERRED` take the reason `LIKELY_PARENT_NEGATIVE` and the outcome likely, labels unchanged; version
++    11: a failed parent needs more signal than its control markers, in cells that are not another lineage's).
++    `"off"`: the rules that do not run on this machine, `["direct_match"]` when the installed marker graph is too old for it (no marker says whether it can name a type alone, biocognia-markers before
+     graph 2026-11-30); a caller that keeps results computes such a result again once it runs. Reads only the
+     marker graph. Added in 0.1.35."""
+     import importlib
+diff --git a/scimappro/tl/_autopheno/direct.py b/scimappro/tl/_autopheno/direct.py
+index e8752bf..ceb645e 100644
+--- a/scimappro/tl/_autopheno/direct.py
++++ b/scimappro/tl/_autopheno/direct.py
+@@ -473,15 +473,27 @@ def reasonNames(inf, reason):
+ 
+ def parentLikelyNote(inf, result, likely):
+     """The record's `parent_negative_likely`: the cells shown "likely" because a parent marker of their type reads
+-    negative (`parentLikely`), in all and per label. None when there are none."""
++    negative (`parentLikely`), in all and per label; `lineage`: those whose outcome stays lineage ("T cell
++    (likely)", "Immune (likely)": a lineage call is no likely type, WP37g), in all and per label. None when there
++    are none."""
++    from biocognia_markers import inference as I
++
+     at = np.asarray(result.get("parent_likely", ()), dtype=bool)
+     if not at.any():
+         return None
+-    t = np.asarray(result["type"])[at]
+-    keys, counts = np.unique(t, return_counts=True)
+-    order = np.argsort(-counts, kind="stable")
+-    return {"cells": int(at.sum()),
+-            "per_type": {f"{inf.names[int(keys[j])]}{likely or ''}": int(counts[j]) for j in order}}
++
++    def perType(where):
++        keys, counts = np.unique(np.asarray(result["type"])[where], return_counts=True)
++        order = np.argsort(-counts, kind="stable")
++        return {f"{inf.names[int(keys[j])]}{likely or ''}": int(counts[j]) for j in order}
++
++    out = {"cells": int(at.sum()), "per_type": perType(at)}
++    outcome = result.get("outcome")
++    if outcome is not None:
++        lin = at & (np.asarray(outcome) == I.OUTCOME["lineage"])
++        if lin.any():
++            out["lineage"] = {"cells": int(lin.sum()), "per_type": perType(lin)}
++    return out
+ 
+ 
+ def _fibreOnly(inf, d, marks, mine):
+diff --git a/scimappro/tl/_autopheno/engine.py b/scimappro/tl/_autopheno/engine.py
+index c44292d..57e92e1 100644
+--- a/scimappro/tl/_autopheno/engine.py
++++ b/scimappro/tl/_autopheno/engine.py
+@@ -143,7 +143,8 @@ def evidence(table, document, *, label, modality, layer, imageId, groupBy, gate,
+         # not its children.
+         signal = _gatelocal.parentSignal(table, markers=markers, channels=channels, index=index, layer=layer,
+                                          imageCodes=images, imageNames=imageNames, gate=gate,
+-                                         blocks=list(table.blocks(rows)))
++                                         blocks=list(table.blocks(rows)),
++                                         outside=lambda m: _gatelocal.outsideLineage(document, markers, m))
+         check = failedParents(check, {m: tally["positive"][j] for j, m in enumerate(markers)}, tally["cells"],
+                               imageNames, gateSettings, signal=signal)
+         # Round 6f (owner): a flagged marker with signal above its local background is kept, read per cell.
+@@ -298,6 +299,13 @@ FAILED_PARENT_SHARE = 0.01
+ #: positive for none of its children: the chance that such a cell is the brighter of a pair (an AUC; WP37d,
+ #: plexora-2a's recheck: counts alone cannot tell a failed parent from a rare one).
+ FAILED_PARENT_AUC = 0.75
++#: ... by at least this much more than the median AUC of the control markers (lineage markers outside the
++#: parent's lineage, at background in most reference cells) in the same cells: autofluorescence lifts them too
++#: (WP37g, plexora-2a: a gate above a real CD45 0.999 vs CD31 0.40; autofluorescent tumour cells 0.869 vs 0.80).
++FAILED_PARENT_CONTROL = 0.2
++#: ... and not where at least this share of the failed children's positive cells is positive for another
++#: lineage's own marker: those are that lineage's cells, the parent lifted by a neighbour's bleed (WP37g).
++FAILED_PARENT_OTHER = 0.5
+ 
+ 
+ def failedParents(check, positive, cells, images=None, settings=None, signal=None):
+@@ -312,7 +320,13 @@ def failedParents(check, positive, cells, images=None, settings=None, signal=Non
+     marker only where it shows signal in those cells (WP37d): `signal(parent, image, failed, children)` gives the
+     chance that the parent reads higher in a cell positive for a failed child than in a cell of the image positive
+     for none of its children (`{"auc", "cells", "reference", ...}`, or None), and it must reach `parentSignalAuc`
+-    (`FAILED_PARENT_AUC`). Then the parent becomes suspect in that image (read as unmeasured: it neither types nor
++    (`FAILED_PARENT_AUC`). Two guards follow (WP37g, plexora-2a's recheck). Autofluorescence lifts every channel
++    of those cells: the parent's AUC must exceed the median AUC of the control markers (`control_auc`, lineage
++    markers outside its lineage at background in most reference cells) by `parentControlMargin`
++    (`FAILED_PARENT_CONTROL`), and with no usable control nothing fires. Neighbour bleed lifts the parent in
++    another lineage's cells: where `parentOtherLineage` (`FAILED_PARENT_OTHER`) or more of those cells are positive
++    for another lineage's own marker (`other_lineage`), nothing fires. Each test records why it held (`held`:
++    "signal", "no control", "control" or "other lineage"). Then the parent becomes suspect in that image (read as unmeasured: it neither types nor
+     vetoes) and those children are not, each pair marked `parent_failed`; `check["failed_parent"]` lists the
+     parents per image. A dead stain (no signal anywhere) and a rare working parent keep the old reading: the
+     children are the suspects. Every candidate's test is in `check["parent_signal"]`. Without `signal` nothing
+@@ -341,9 +355,11 @@ def failedParents(check, positive, cells, images=None, settings=None, signal=Non
+                 continue
+             children = sorted({r["marker"] for r in pairs if r["image"] == image and r["within"] == within})
+             test = signal(within, image, sorted(r["marker"] for r in failed), children) if signal else None
+-            fired = bool(test and test.get("auc") is not None and least is not None and test["auc"] >= least)
++            held = _parentHeld(test, least, st.get("parentControlMargin", FAILED_PARENT_CONTROL),
++                               st.get("parentOtherLineage", FAILED_PARENT_OTHER))
++            fired = held is None
+             tested.append(dict(test or {"auc": None, "note": "no per-cell values"}, parent=within, image=image,
+-                               share=round(share, 5), fired=fired))
++                               share=round(share, 5), fired=fired, **({"held": held} if held else {})))
+             if not fired:
+                 continue
+             found.setdefault(within, []).append(image)
+@@ -369,6 +385,20 @@ def failedParents(check, positive, cells, images=None, settings=None, signal=Non
+     return out
+ 
+ 
++def _parentHeld(test, least, margin, other):
++    """Why a failed-parent candidate's test does not fire (`failedParents`), or None when it fires."""
++    if not test or test.get("auc") is None or least is None or test["auc"] < least:
++        return "signal"
++    if margin is not None:
++        if test.get("control_auc") is None:
++            return "no control"
++        if test["auc"] - test["control_auc"] < margin:
++            return "control"
++    if other is not None and test.get("other_lineage") is not None and test["other_lineage"] >= other:
++        return "other lineage"
++    return None
++
++
+ def _suspectMatrix(stored):
+     """`(markers, images)` bool of the gate check's suspect markers, or None."""
+     check = stored.get("gate_check") or {}
+diff --git a/scimappro/tl/_autopheno/gatelocal.py b/scimappro/tl/_autopheno/gatelocal.py
+index 28c40c0..53d8009 100644
+--- a/scimappro/tl/_autopheno/gatelocal.py
++++ b/scimappro/tl/_autopheno/gatelocal.py
+@@ -52,20 +52,81 @@ def _auc(x, y):
+     return float((r[:x.size].sum() - x.size * (x.size + 1) / 2.0) / (x.size * y.size))
+ 
+ 
+-def parentSignal(table, *, markers, channels, index, layer, imageCodes, imageNames, gate, blocks, minCells=20):
++_NOT_LINEAGE = ("state", "signalling", "functional")
++
++
++def outsideLineage(document, markers, parent, graph=None):
++    """`(controls, others)` for a parent marker (WP37g, plexora-2a's recheck of failedParents): the panel's
++    lineage markers outside the parent's lineage, and of those the own markers of another type that the marker
++    graph does not mark too broad to name it (`specific` not false; a graph without the field counts them all).
++
++    The parent's lineage is every type that owns it, their ancestors and their subtypes, with the markers those
++    types own or list as members, and the markers the subset edges nest in it. Any other lineage marker should
++    read at background in those cells. A marker the graph allows or tolerates on them (CD31 on T cells) stays a
++    control, since a dim carry only lowers the margin, but is no other lineage's mark."""
++    types = document.get("types") or []
++    panel = (document.get("panel") or {}).get("markers") or {}
++    allowed = document.get("also_on_allowed") or {}
++    owners = {t["id"] for t in types if parent in (t.get("own") or ())}
++    inside, below = set(), set()
++    for t in types:
++        path = set(t.get("path") or (t["id"],))
++        if t["id"] in owners or path & owners:
++            inside |= path
++            below.add(t["id"])
++    near, carried = {parent}, set()
++    for t in types:
++        if t["id"] in below:
++            near |= set(t.get("own") or ()) | set(t.get("members") or ())
++    # The subset edges nest markers in the parent and its subtypes (CD8 in CD3), not in its ancestors (CD45).
++    edges = [(x["marker"], x["within"]) for x in document.get("subsets") or ()]
++    grown = True
++    while grown:
++        grown = False
++        for m, within in edges:
++            if within in near and m not in near:
++                near.add(m)
++                grown = True
++    for t in types:
++        if t["id"] in inside:
++            near |= set(t.get("own") or ()) | set(t.get("members") or ())
++            carried |= set(allowed.get(t["id"]) or ())
++            carried |= {x.get("marker") for x in t.get("tolerated") or () if isinstance(x, dict)}
++    controls = [m for m in markers if m not in near and (panel.get(m) or {}).get("class") not in _NOT_LINEAGE]
++    owned = {m for t in types if t["id"] not in inside for m in t.get("own") or ()}
++    known = {}
++    if graph is not False:
++        from . import direct as _direct
++
++        known = getattr(_direct._graph(graph), "markers", None) or {}
++    others = [m for m in controls
++              if m in owned and m not in carried and (known.get(m) or {}).get("specific") is not False]
++    return controls, others
++
++
++def parentSignal(table, *, markers, channels, index, layer, imageCodes, imageNames, gate, blocks, minCells=20,
++                 outside=None):
+     """`signal(parent, image, failed, children)` for `engine.failedParents` (WP37d): whether a parent almost no
+     cell is positive for still carries signal in its failed children's positive cells. The parent's values in the
+     cells of the image positive for a failed child against its values in the cells positive for none of its
+     children, as an AUC (rank-based, so the rescaled values give what the linear ones would, the rescale being
+     monotone). A gate set above a real stain leaves the immune cells brighter than the rest (AUC near 1); a dead
+     stain, or a working rare one whose children's positives are another lineage's dim misreads, does not (near
+-    0.5). Reads only the markers involved, block by block, once per parent."""
++    0.5). Reads only the markers involved, block by block, once per parent.
++
++    WP37g (plexora-2a): `outside(parent)` gives `(controls, others)` (`outsideLineage`), and two guards are read in
++    the same cells. Autofluorescence lifts every channel in those cells, the parent's and any other lineage's: the
++    AUC of each control marker that reads at background in most reference cells (`controls`, a dict, and their
++    median `control_auc`; None when no control is usable). Neighbour bleed lifts only the parent, in cells that are
++    another lineage's: the share of the failed children's positive cells positive for another lineage's own marker
++    (`other_lineage`, None when the panel has none)."""
+     names = [str(i) for i in imageNames] or ["all"]
+     images = np.zeros(table.nObs, dtype=np.int64) if imageCodes is None else np.asarray(imageCodes, dtype=np.int64)
+     read = {}
+ 
+     def signal(parent, image, failed, children):
+-        js = sorted({markers.index(m) for m in (parent, *children) if m in markers})
++        controls, others = outside(parent) if outside is not None else ((), ())
++        js = sorted({markers.index(m) for m in (parent, *children, *controls) if m in markers})
+         key = tuple(js)
+         if key not in read:
+             read[key] = (_columns(table, layer, channels, index, js, blocks), {markers[j]: i for i, j in enumerate(js)})
+@@ -86,8 +147,28 @@ def parentSignal(table, *, markers, channels, index, layer, imageCodes, imageNam
+         if x.size < minCells or y.size < minCells:
+             return dict(out, auc=None, note="too few cells")
+         auc = _auc(x, y)
+-        return dict(out, auc=round(auc, 4), median=round(float(np.median(x)), 4),
+-                    median_reference=round(float(np.median(y)), 4))
++        out = dict(out, auc=round(auc, 4), median=round(float(np.median(x)), 4),
++                   median_reference=round(float(np.median(y)), 4))
++        if outside is None:
++            return out
++        xs, ys = inImage & hit & np.isfinite(p), inImage & ~anyChild & np.isfinite(p)
++        aucs = {}
++        for m in controls:
++            if m not in col:
++                continue
++            c = P[:, col[m]]
++            if _on(c[ys], gate).mean() >= 0.5:
++                continue        # positive in most reference cells (PanCK in a tumour core): no background there
++            a = _auc(c[xs], c[ys])
++            if a is not None:
++                aucs[m] = round(a, 4)
++        other = np.zeros(int(xs.sum()), dtype=bool)
++        for m in others:
++            if m in col:
++                other |= _on(P[xs, col[m]], gate)
++        return dict(out, controls=aucs,
++                    control_auc=round(float(np.median(list(aucs.values()))), 4) if aucs else None,
++                    other_lineage=round(float(other.mean()), 4) if any(m in col for m in others) else None)
+ 
+     return signal
+ 
+diff --git a/scimappro/tl/_autopheno/infer.py b/scimappro/tl/_autopheno/infer.py
+index 18a951c..d2c641f 100644
+--- a/scimappro/tl/_autopheno/infer.py
++++ b/scimappro/tl/_autopheno/infer.py
+@@ -835,10 +835,17 @@ def summary(record, n):
+     shownParent = (record.get("parent_negative_likely") or {}).get("cells")
+     inferred = (record.get("flags") or {}).get("LINEAGE_INFERRED", 0)
+     if shownParent:
+-        # Owner D22: these calls carry "(likely)" in the label.
++        # Owner D22: these calls carry "(likely)" in the label. WP37g: the lineage calls among them keep the outcome
++        # lineage, so the first sentence counts them at a broader lineage; say so, naming them as labelled.
++        lin = (record.get("parent_negative_likely") or {}).get("lineage") or {}
++        names = list(lin.get("per_type") or ())
++        among = (f"; the lineage calls among them ({', '.join(repr(k) for k in names[:2])}"
++                 + (f" and {len(names) - 2} more" if len(names) > 2 else "")
++                 + f": {pct(lin['cells']):.1f}% of cells) are counted above at a broader lineage, not as the likely "
++                 "type") if lin.get("cells") else ""
+         sentences.append(f"{pct(shownParent):.1f}% were named although a parent marker is negative, labelled "
+-                         f"'{(record.get('likely') or '').strip() or 'likely'}' (lineage inferred, lower confidence): "
+-                         "check that marker's gate.")
++                         f"'{(record.get('likely') or '').strip() or 'likely'}' (lineage inferred, lower confidence)"
++                         f"{among}: check that marker's gate.")
+     elif inferred:
+         sentences.append(f"{pct(inferred):.1f}% were named although a parent marker is negative (lineage inferred, "
+                          "lower confidence): check that marker's gate.")
+diff --git a/scimappro/tl/autoPhenotype.py b/scimappro/tl/autoPhenotype.py
+index dae1528..09bdb4d 100644
+--- a/scimappro/tl/autoPhenotype.py
++++ b/scimappro/tl/autoPhenotype.py
+@@ -56,8 +56,9 @@ STAGES = (
+         products=("uns:{label}_evidence",),
+         # 3: an image's own scale from min_cells(0.5, alpha) cells on a side (round 8, Phase 5); 4: a failed parent
+         # marker (almost no positive cell, its children positive outside it) reads as unmeasured, not its children
+-        # (owner D20); 5: only where it still reads higher in its children's positive cells than elsewhere (WP37d).
+-        version="5",
++        # (owner D20); 5: only where it still reads higher in its children's positive cells than elsewhere (WP37d);
++        # 6: and more than in the control markers outside its lineage, in cells not another lineage's (WP37g).
++        version="6",
+     ),
+     Stage(
+         "assign",
+@@ -71,8 +72,9 @@ STAGES = (
+         # keeps "(likely)" where a type of its lineage is open (D19) and names no type from a broad marker; 8: and
+         # where a parent marker of its type reads negative (D21); 9: every call whose type has a refuted ancestor
+         # (a working parent marker reads negative) shows "(likely)" (D22); 10: those named LINEAGE_INFERRED take the
+-        # reason LIKELY_PARENT_NEGATIVE and the outcome likely (labels unchanged).
+-        version="10",
++        # reason LIKELY_PARENT_NEGATIVE and the outcome likely (labels unchanged); 11: a failed parent needs more
++        # signal than its controls, in cells that are not another lineage's (WP37g).
++        version="11",
+     ),
+     Stage(
+         "report",
+diff --git a/tests/test_autophenotype_direct_match.py b/tests/test_autophenotype_direct_match.py
+index 2bfe5c8..d7b1c20 100644
+--- a/tests/test_autophenotype_direct_match.py
++++ b/tests/test_autophenotype_direct_match.py
+@@ -225,7 +225,7 @@ def test_biologist_r5_08_a_rule_made_decision_keeps_the_rescue_and_drops_the_fil
+ 
+ def test_biologist_r5_08_the_engine_version_moves_with_the_rule():
+     info = sm.hl.markerGraph.engine()
+-    assert info["version"] == "10" and {"direct_match", "failed_parent", "parent_negative_likely"} <= set(info["rules"])
++    assert info["version"] == "11" and {"direct_match", "failed_parent", "parent_negative_likely"} <= set(info["rules"])
+ 
+ 
+ # -- WP37 review fixes (WP37b) ------------------------------------------------------------------------------------
+@@ -379,7 +379,7 @@ def test_biologist_r5_08_wp37c_engine_says_the_direct_match_is_off_on_a_stale_gr
+     real = _panel.graph()
+     monkeypatch.setattr(_panel, "graph", lambda: _StaleGraph(real))
+     info = sm.hl.markerGraph.engine()
+-    assert info["off"] == ["direct_match"] and info["version"] == "10"
++    assert info["off"] == ["direct_match"] and info["version"] == "11"
+     assert _direct.stale() is not None and "too old" in _direct.stale()
+ 
+ 
+@@ -620,6 +620,28 @@ def test_biologist_r5_08_d22_the_record_report_and_checks_count_the_likely_cells
+     assert sub["CD8 T cell (likely)"] == int((kept.obs[LABEL].astype(str) == "CD8 T cell (likely)").sum())
+ 
+ 
++def test_biologist_r5_08_wp37g_checks_sum_to_the_record_and_lineage_calls_are_said_to_stay_lineage(d22):
++    """WP37g (2): `checks`' `parentNegativeTypes` (reason LIKELY_PARENT_NEGATIVE or outcome likely included) sum to
++    the record's `parent_negative_likely.cells`. (4): "T cell (likely)" keeps the outcome lineage, so the report's
++    first sentence counts it at a broader lineage, not as the likely type; the record counts those cells
++    (`lineage`) and the D22 sentence says so, naming them as labelled."""
++    a = d22
++    lab = a.obs[LABEL].astype(str)
++    outcome = a.obs[f"{LABEL}_outcome"].astype(str)
++    record = json.loads(a.uns[f"{LABEL}_params"]["record"])
++    note = record["parent_negative_likely"]
++    found = sm.hl.markerGraph.checks(a, LABEL)
++    assert sum(r["cells"] for r in found["parentNegativeTypes"]) == note["cells"]
++    tcell = lab == "T cell (likely)"
++    assert tcell.any() and set(outcome[tcell]) == {"lineage"}
++    lin = note["lineage"]
++    assert lin["per_type"]["T cell (likely)"] == int(tcell.sum())
++    assert lin["cells"] == sum(lin["per_type"].values()) <= note["cells"]
++    assert "CD8 T cell (likely)" not in lin["per_type"]
++    summary = sm.hl.markerGraph.report(a, LABEL)["summary"]
++    assert "'T cell (likely)'" in summary and "are counted above at a broader lineage, not as the likely type" in summary
++
++
+ def test_biologist_r5_08_d22_only_suffixes_change(monkeypatch, d22):
+     """D22 changes labels only: the same run with the suffix off (`parentLikely` naming no cell) gives the same
+     labels once " (likely)" is stripped, the same confidence and reference populations (the reason is set after
+diff --git a/tests/test_autophenotype_failed_markers.py b/tests/test_autophenotype_failed_markers.py
+index 3a5fb66..dcf8d34 100644
+--- a/tests/test_autophenotype_failed_markers.py
++++ b/tests/test_autophenotype_failed_markers.py
+@@ -97,6 +97,9 @@ def test_biologist_r5_08_wp37d_a_gate_above_a_real_cd45_reads_as_unmeasured_not_
+     [test] = gc["parent_signal"]
+     assert test["parent"] == "m:cd45" and test["image"] == "img2" and test["fired"]
+     assert test["auc"] >= _engine.FAILED_PARENT_AUC and test["median"] > test["median_reference"]
++    # WP37g: CD31 is the control (PanCK is positive in most reference cells here), and the immune cells are PanCK-.
++    assert set(test["controls"]) == {"m:cd31"} and test["auc"] - test["control_auc"] >= _engine.FAILED_PARENT_CONTROL
++    assert test["other_lineage"] < 0.05 and "held" not in test
+     flagged = [p for p in gc["pairs"] if p["image"] == "img2" and p["within"] == "m:cd45" and p.get("parent_failed")]
+     assert len(flagged) >= 3 and not any(p["failed"] for p in flagged)
+     assert all(share > 0.9 for share in _named(a).values()), _named(a)
+@@ -114,15 +117,21 @@ def test_biologist_r5_08_wp37d_a_dead_cd45_keeps_the_children_suspect():
+     assert all(share < 0.1 for share in _named(a).values()), _named(a)
+ 
+ 
+-def _tumourCore(panck, seed=0):
++def _tumourCore(panck, seed=0, lift=0.0, bleed=False):
+     """plexora-2a's probe (`rare_immune.py`): img1 the normal populations; img2 a tumour core of 5,000 tumour cells
+     and 40 real immune cells (a working CD45, 0.8% positive), with dim CD68 (150), CD4 (100) and CD163 (80) on
+-    tumour cells, each child judged and mostly outside CD45. Tumour PanCK+, or with no panel marker."""
++    tumour cells, each child judged and mostly outside CD45. Tumour PanCK+, or with no panel marker. WP37g
++    (`rare_af.py`, `rare_bleed.py`): `lift` raises those 330 tumour cells' every channel (autofluorescence), or
++    with `bleed` only their CD45 (a neighbour's bleed)."""
+     rng = np.random.default_rng(seed)
+     rows, truth = [], []
+ 
+-    def add(n, pos, name, image, extra=()):
++    def add(n, pos, name, image, extra=(), lift=0.0):
+         v = rng.normal(0.25, 0.07, size=(n, len(MARKERS)))
++        if bleed:
++            v[:, MARKERS.index("CD45")] += lift
++        else:
++            v += lift
+         for m in pos:
+             v[:, MARKERS.index(m)] = rng.normal(0.78, 0.08, size=n)
+         for m, k in extra:
+@@ -133,9 +142,9 @@ def _tumourCore(panck, seed=0):
+     for name, (pos, n) in POPS.items():
+         add(n, pos, name, "img1")
+     tum = ("PanCK",) if panck else ()
+-    add(150, tum, "Tumour", "img2", (("CD68", 150),))
+-    add(100, tum, "Tumour", "img2", (("CD4", 100),))
+-    add(80, tum, "Tumour", "img2", (("CD163", 80),))
++    add(150, tum, "Tumour", "img2", (("CD68", 150),), lift)
++    add(100, tum, "Tumour", "img2", (("CD4", 100),), lift)
++    add(80, tum, "Tumour", "img2", (("CD163", 80),), lift)
+     add(4670, tum, "Tumour", "img2")
+     add(15, ("CD45", "CD3", "CD8"), "CD8", "img2")
+     add(15, ("CD45", "CD68", "CD163"), "Mac", "img2")
+@@ -179,6 +188,70 @@ def test_biologist_r5_08_wp37d_a_rare_working_cd45_in_a_tumour_core_is_not_faile
+     assert (a.obs[LABEL].astype(str).values == off.obs[LABEL].astype(str).values).all()
+ 
+ 
++def _ruleOff(monkeypatch):
++    real = _engine.failedParents
++    monkeypatch.setattr(_engine, "failedParents",
++                        lambda check, positive, cells, images=None, settings=None, signal=None:
++                        real(check, positive, cells, images, dict(settings or {}, parentMaxShare=None), signal))
++
++
++@pytest.mark.parametrize("bleed, held, off", [(False, "control", 18), (True, "other lineage", 3)])
++def test_biologist_r5_08_wp37g_autofluorescence_and_neighbour_bleed_do_not_fail_a_working_cd45(bleed, held, off,
++                                                                                               monkeypatch):
++    """plexora-2a's recheck of WP37d (`rare_af.py`, `rare_bleed.py`): the tumour core with a working CD45 at 0.8%,
++    whose 330 tumour cells with dim CD68/CD4/CD163 read 0.10 higher, in every channel (autofluorescence) or in
++    CD45 alone (a neighbour's bleed). CD45 reads higher there (AUC about 0.87, over 0.75), which named about 205
++    tumour cells immune. Now autofluorescence lifts the control (CD31) as much, and the bleed's cells are PanCK+
++    (another lineage's own marker): neither fires, and the labels equal the rule off (18 and 3 tumour cells
++    immune)."""
++    a = run(_tumourCore(True, lift=0.10, bleed=bleed))
++    gc = check(a)
++    assert not gc.get("failed_parent") and "m:cd45" not in gc["suspect"]
++    [test] = [t for t in gc["parent_signal"] if t["parent"] == "m:cd45" and t["image"] == "img2"]
++    assert test["auc"] >= _engine.FAILED_PARENT_AUC and not test["fired"] and test["held"] == held
++    assert test["other_lineage"] > 0.9
++    if held == "control":
++        assert test["auc"] - test["control_auc"] < _engine.FAILED_PARENT_CONTROL
++    else:
++        assert test["auc"] - test["control_auc"] >= _engine.FAILED_PARENT_CONTROL
++    _ruleOff(monkeypatch)
++    rerun = run(_tumourCore(True, lift=0.10, bleed=bleed))
++    assert _tumourImmune(a) == _tumourImmune(rerun) == off
++    assert (a.obs[LABEL].astype(str).values == rerun.obs[LABEL].astype(str).values).all()
++
++
++def test_biologist_r5_08_wp37g_the_controls_and_other_lineages_come_from_the_graph():
++    """`outsideLineage`: for CD45 on this panel the controls are the lineage markers outside the immune tree (CD31,
++    PanCK); the other lineages' own markers are PanCK only, since the graph tolerates CD31 on T and NK cells. A
++    marker the graph marks too broad (`specific: false`) names no other lineage; a graph without the field
++    counts it."""
++    from scimappro.tl._autopheno import gatelocal as G
++
++    seen = {}
++    real = _engine.evidence
++
++    def spy(table, document, **kw):
++        seen["document"] = document
++        return real(table, document, **kw)
++
++    with pytest.MonkeyPatch.context() as mp:
++        mp.setattr(_engine, "evidence", spy)
++        run(make(None, seed=3))
++    document = seen["document"]
++    markers = [m for m in document["panel"]["markers"]]
++    controls, others = G.outsideLineage(document, markers, "m:cd45")
++    assert sorted(controls) == ["m:cd31", "m:panck"] and others == ["m:panck"]
++    controls, others = G.outsideLineage(document, markers, "m:cd3")
++    assert "m:cd45" not in controls and "m:cd8" not in controls and "m:cd20" in controls
++
++    class Graph:
++        def __init__(self, specific):
++            self.markers = {"m:panck": {} if specific is None else {"specific": specific}}
++
++    assert G.outsideLineage(document, markers, "m:cd45", graph=Graph(False))[1] == []
++    assert G.outsideLineage(document, markers, "m:cd45", graph=Graph(None))[1] == ["m:panck"]
++
++
+ def test_biologist_r5_08_d20_before_the_fix_the_children_were_flagged(monkeypatch):
+     """The failure the fix addresses: with it off (`parentMaxShare: None`), a CD45 gate above its signal leaves
+     CD45's children as the suspects and the immune cells of that image unnamed."""
+@@ -224,10 +297,10 @@ def test_biologist_r5_08_d20_failed_parents_rule():
+                 "c3": np.array([100, 100])}
+     asked = []
+ 
+-    def signal(auc):
++    def signal(auc, control=0.5, other=0.0):
+         def read(parent, image, failed, children):
+             asked.append((parent, image, failed, children))
+-            return {"auc": auc, "cells": 600, "reference": 1400}
++            return {"auc": auc, "cells": 600, "reference": 1400, "control_auc": control, "other_lineage": other}
+         return read
+ 
+     def fresh():
+@@ -245,7 +318,22 @@ def test_biologist_r5_08_d20_failed_parents_rule():
+     assert out["failed_parent"] == {"p": ["a"]} and out["suspect"] == {"p": ["a"]}
+     assert out["parent_signal"][0]["fired"] and out["parent_signal"][0]["auc"] == 0.97
+     assert all(p["parent_failed"] and not p["failed"] for p in out["pairs"] if p["image"] == "a")
++    assert "held" not in out["parent_signal"][0]
+     strong = signal(0.97)
++    # WP37g: signal, but the controls read as high (autofluorescence), no usable control, or the cells are another
++    # lineage's (neighbour bleed): nothing fires, and the test says why. With no other-lineage marker, it fires.
++    for read, held in ((signal(0.87, control=0.80), "control"), (signal(0.97, control=None), "no control"),
++                       (signal(0.97, other=0.96), "other lineage"), (signal(0.52), "signal")):
++        out = _engine.failedParents(fresh(), positive, np.array([2000, 2000]), ["a", "b"], signal=read)
++        assert "failed_parent" not in out and out["suspect"] == {"c1": ["a"], "c2": ["a"], "c3": ["a"]}
++        assert out["parent_signal"][0]["held"] == held and not out["parent_signal"][0]["fired"]
++    out = _engine.failedParents(fresh(), positive, np.array([2000, 2000]), ["a", "b"], signal=signal(0.97, other=None))
++    assert out["failed_parent"] == {"p": ["a"]}
++    # The margin and the share are settings; None turns that guard off.
++    out = _engine.failedParents(fresh(), positive, np.array([2000, 2000]), ["a", "b"],
++                                {"parentControlMargin": None, "parentOtherLineage": None},
++                                signal=signal(0.97, control=None, other=0.96))
++    assert out["failed_parent"] == {"p": ["a"]}
+     # The parent has signal above its gate (5% positive): the children stay the suspects, and nothing is tested.
+     gc2 = {"suspect": {"c1": ["a"]}, "blamed": {}, "pairs": [dict(p) for p in pairs]}
+     out = _engine.failedParents(gc2, dict(positive, p=np.array([100, 700])), np.array([2000, 2000]), ["a", "b"],
+# WP37g: Plexora plexora-nbreview (feature/notebook-review) working tree against 93eb5463
+diff --git a/plexora/plugins/scimap/server/labelbasis.py b/plexora/plugins/scimap/server/labelbasis.py
+index 6d058b10..06b896f1 100644
+--- a/plexora/plugins/scimap/server/labelbasis.py
++++ b/plexora/plugins/scimap/server/labelbasis.py
+@@ -151,9 +151,14 @@ def parent_negative_line(found) -> dict | None:
+     if rest > 0:
+         named += f" and {rest} more {'type' if rest == 1 else 'types'}"
+     marks = [m for m in found.get("parentNegativeMarkers") or () if m.get("marker")]
+-    which = " or ".join(m["marker"] for m in marks[:PARENT_TYPES]) if marks else "a parent marker"
++    # WP37g: more than PARENT_TYPES markers end "or n more", never dropped silently.
++    more = len(marks) - PARENT_TYPES
++    if more > 0:
++        which = ", ".join(m["marker"] for m in marks[:PARENT_TYPES]) + f" or {more} more"
++    else:
++        which = " or ".join(m["marker"] for m in marks) if marks else "a parent marker"
+     line = {"kind": "computed",
+-            "text": f"Named although {which} reads negative, so labelled (likely): {named} "
++            "text": f"Named although {which} {'read' if more > 0 else 'reads'} negative, so labelled (likely): {named} "
+                     f"({k:,} {'cell' if k == 1 else 'cells'}, {_pct(k / n if n else 0)})."}
+     if len(marks) == 1:
+         channels = marks[0].get("channels") or []
+diff --git a/plexora/plugins/scimap/tests/test_wp37f_parent_reason.py b/plexora/plugins/scimap/tests/test_wp37f_parent_reason.py
+index 3a9b99bf..a066ea42 100644
+--- a/plexora/plugins/scimap/tests/test_wp37f_parent_reason.py
++++ b/plexora/plugins/scimap/tests/test_wp37f_parent_reason.py
+@@ -81,7 +81,7 @@ def test_biologist_r5_08_wp37f_a_cell_types_run_from_the_wp37e_rules_is_computed
+     if not hasattr(sm.hl.markerGraph, "engine") or int(sm.hl.markerGraph.engine()["version"]) < 10:
+         pytest.skip("this SCIMAP Pro predates WP37f")
+     install.engine_version.cache_clear()
+-    assert install.engine_version() == "10"
++    assert int(install.engine_version()) >= 10
+     document = {"cells": []}
+     auto = {"key": "tl.autoPhenotype", "kwargs": {"label": LABEL}}
+     current = notebooks._identity(document, auto)
+diff --git a/plexora/plugins/scimap/tests/test_wp37g_failed_parent_guards.py b/plexora/plugins/scimap/tests/test_wp37g_failed_parent_guards.py
+new file mode 100644
+index 00000000..5c7ec604
+--- /dev/null
++++ b/plexora/plugins/scimap/tests/test_wp37g_failed_parent_guards.py
+@@ -0,0 +1,56 @@
++"""WP37g (BIOLOGIST-R5-08, plexora-2a's recheck of WP37d/e): SCIMAP Pro's failed-parent rule needs more signal
++than its control markers and cells that are no other lineage's (assignment version 11), and the "Check these" line
++names at most three negative parent markers, ending "or n more".
++"""
++
++from __future__ import annotations
++
++import pytest
++
++from plexora.plugins.scimap.server import install, labelbasis, lineage, notebooks
++
++LABEL = "ct"
++
++
++def _found(marks, types=(("Plasma cell", 338), ("CD8 T cell", 120))):
++    return {"cells": 60000, "spatial": None, "unmeasured": [], "conflicts": None,
++            "parentNegative": sum(c for _, c in types),
++            "parentNegativeTypes": [{"type": n.lower(), "name": n, "label": f"{n} (likely)", "cells": c,
++                                     "markers": list(marks)} for n, c in types],
++            "parentNegativeMarkers": [{"marker": m, "id": "m:" + m.lower(), "channels": [m + "_ch"], "cells": 1}
++                                      for m in marks],
++            "noOwnMarker": []}
++
++
++def test_biologist_r5_08_wp37g_parent_negative_line_ends_or_n_more_past_three_markers():
++    """Five negative parent markers: the first three are named and the line says "or 2 more" (it used to drop
++    them silently); no single gate is linked."""
++    line = labelbasis.parent_negative_line(_found(["CD45", "CD3", "CD19", "CD11b", "PanCK"]))
++    assert line["text"].startswith("Named although CD45, CD3, CD19 or 2 more read negative, so labelled (likely): ")
++    assert "CD11b" not in line["text"] and "marker" not in line
++
++
++@pytest.mark.parametrize("marks, said", [(["CD45"], "Named although CD45 reads negative"),
++                                         (["CD45", "CD3", "CD19"], "Named although CD45 or CD3 or CD19 reads negative")])
++def test_biologist_r5_08_wp37g_parent_negative_line_up_to_three_markers_is_unchanged(marks, said):
++    line = labelbasis.parent_negative_line(_found(marks))
++    assert line["text"].startswith(said) and "more read" not in line["text"]
++    assert (line.get("marker") == "CD45_ch") == (len(marks) == 1)
++
++
++def test_biologist_r5_08_wp37g_a_cell_types_run_from_the_wp37f_rules_is_computed_again(monkeypatch):
++    """WP37g moved SCIMAP Pro's assignment to version 11 (the failed-parent guards): a Cell types run kept from
++    WP37f's rules (version 10) is not put back as "Same settings"."""
++    sm = pytest.importorskip("scimappro")
++    if not hasattr(sm.hl.markerGraph, "engine") or int(sm.hl.markerGraph.engine()["version"]) < 11:
++        pytest.skip("this SCIMAP Pro predates WP37g")
++    install.engine_version.cache_clear()
++    assert int(install.engine_version()) >= 11
++    document = {"cells": []}
++    auto = {"key": "tl.autoPhenotype", "kwargs": {"label": LABEL}}
++    current = notebooks._identity(document, auto)
++    monkeypatch.setattr(install, "engine_version", lambda: "10")
++    kept = {"run_id": "r1", "status": "done", "identity": notebooks._identity(document, auto)}
++    assert lineage.same_identity([kept], {"run_id": "r2", "identity": current}) == []
++    monkeypatch.undo()
++    install.engine_version.cache_clear()
