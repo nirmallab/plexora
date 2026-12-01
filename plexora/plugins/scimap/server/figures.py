@@ -21,7 +21,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 33  # 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 34  # 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -423,7 +423,7 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
                 note = (note + " · " if note else "") + thinned
             note = _spec_note(spec, note)
             note = _pooling_note(view, c, spec, opts, note, entry["title"])
-            entry.update(note=note, figure=fig)
+            entry.update(note=note, figure=fig, shows=shows(spec))
             r = spec.get("resolved") or {}
             if r.get("top"):
                 entry["top"] = dict(r["top"])
@@ -437,6 +437,20 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
     except Exception as exc:  # noqa: BLE001 -- one figure must not cost the others
         entry["error"] = _first_line(exc)
     return entry
+
+
+def shows(spec) -> dict:
+    """What a drawn view holds of the step's result (WP19): the features after the top-N pick, the images it is
+    narrowed to. "In your result" reads only these."""
+    kw = spec.get("kwargs") or {}
+    out = {}
+    markers = kw.get("subsetMarkers") if spec.get("fn") == "heatmap" else kw.get("markers")
+    if markers:
+        out["markers"] = [str(m) for m in (markers if isinstance(markers, (list, tuple)) else [markers])]
+    images = kw.get("subset")
+    if kw.get("imageId") and images:
+        out["images"] = [str(i) for i in (images if isinstance(images, (list, tuple)) else [images])]
+    return out
 
 
 def _image_axes(fig, c) -> None:

@@ -222,5 +222,96 @@ window.ScimapFigures = (function () {
         }
     }
 
-    return { plotly, mount, forget, refit };
+    // WP19: highlight what an "In your result" sentence names. A heatmap gets an
+    // outline round the row, column or square; bars, points and violins keep
+    // the named ones and fade the rest. `target` null puts the plot back.
+    const norm = (v) => String(v).replace(/\s*\(n\s*=\s*[\d,]+\)\s*$/, "").trim().toLowerCase();
+
+    function axisPos(div, id, label, values) {
+        const ax = div._fullLayout[(id || "x").replace(/^([xy])/, "$1axis")];
+        if (!ax) return null;
+        if (Array.isArray(ax.ticktext) && Array.isArray(ax.tickvals)) {
+            const k = ax.ticktext.findIndex((t) => norm(t) === label);
+            if (k >= 0) return Number(ax.tickvals[k]);
+        }
+        const list = Array.from(values || []);
+        const at = list.findIndex((v) => norm(v) === label);
+        if (ax.type === "category" || ax.type === "multicategory") {
+            const cats = ax._categories || [];
+            const k = cats.findIndex((c) => norm(c) === label);
+            return k >= 0 ? k : (at >= 0 ? at : null);
+        }
+        return at >= 0 && Number.isFinite(Number(list[at])) ? Number(list[at]) : null;
+    }
+
+    function focus(div, target) {
+        if (!window.Plotly || !div || !div._fullData) return;
+        const st = div.__smFocus || (div.__smFocus = {
+            shapes: ((div.layout && div.layout.shapes) || []).slice(),
+            opacity: div._fullData.map((t) => (t.opacity === undefined ? 1 : t.opacity)),
+            on: false,
+        });
+        const P = window.Plotly;
+        const idx = div._fullData.map((_, i) => i);
+        if (!target) {
+            if (!st.on) return;
+            st.on = false;
+            P.restyle(div, { opacity: st.opacity, selectedpoints: idx.map(() => null) }, idx);
+            P.relayout(div, { shapes: st.shapes });
+            return;
+        }
+        const names = [].concat(target.pair || [], target.group || [], target.marker || [], target.image || [])
+            .map(norm);
+        const pair = (target.pair || []).map(norm);
+        const shapes = st.shapes.slice();
+        const opacity = st.opacity.slice();
+        const picked = idx.map(() => null);
+        const line = { color: "#1d2939", width: 2 };
+        const named = div._fullData.filter((t) => t.type !== "heatmap" && names.includes(norm(t.name || ""))).length;
+        div._fullData.forEach((t, i) => {
+            if (t.type === "heatmap") {
+                const xa = t.xaxis || "x";
+                const ya = t.yaxis || "y";
+                const rowOf = (n) => axisPos(div, ya, n, t.y);
+                const colOf = (n) => axisPos(div, xa, n, t.x);
+                let r = null;
+                let c = null;
+                if (pair.length === 2) {
+                    r = rowOf(pair[0]); c = colOf(pair[1]);
+                    if (r === null || c === null) { r = rowOf(pair[1]); c = colOf(pair[0]); }
+                } else {
+                    names.forEach((n) => { if (r === null) r = rowOf(n); if (c === null) c = colOf(n); });
+                }
+                if (r !== null && c !== null) {
+                    shapes.push({ type: "rect", xref: xa, yref: ya, x0: c - 0.5, x1: c + 0.5, y0: r - 0.5, y1: r + 0.5, line });
+                } else if (r !== null) {
+                    shapes.push({ type: "rect", xref: xa + " domain", yref: ya, x0: 0, x1: 1, y0: r - 0.5, y1: r + 0.5, line });
+                } else if (c !== null) {
+                    shapes.push({ type: "rect", xref: xa, yref: ya + " domain", x0: c - 0.5, x1: c + 0.5, y0: 0, y1: 1, line });
+                }
+                return;
+            }
+            if (names.includes(norm(t.name || ""))) return;
+            // Bars sit at category labels, or at numbers the axis names by its tick labels.
+            const flat = t.orientation === "h";
+            const cats = Array.from((flat ? t.y : t.x) || []);
+            const ax = div._fullLayout[(flat ? (t.yaxis || "y") : (t.xaxis || "x")).replace(/^([xy])/, "$1axis")] || {};
+            const ticks = ax.type !== "category" && Array.isArray(ax.ticktext) && Array.isArray(ax.tickvals)
+                ? ax.tickvals.filter((_, k) => names.includes(norm(ax.ticktext[k]))).map(Number) : [];
+            const hit = cats.map((v, k) => (names.includes(norm(v)) || ticks.includes(Number(v)) ? k : -1))
+                .filter((k) => k >= 0);
+            if (hit.length && !named) picked[i] = hit;
+            else opacity[i] = 0.25;
+        });
+        // Nothing on this plot carries the name: leave it as it is.
+        if (shapes.length === st.shapes.length && !named && picked.every((p) => p === null)) {
+            if (st.on) focus(div, null);
+            return;
+        }
+        st.on = true;
+        P.restyle(div, { opacity, selectedpoints: picked }, idx);
+        P.relayout(div, { shapes });
+    }
+
+    return { plotly, mount, forget, refit, focus };
 })();

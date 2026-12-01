@@ -839,7 +839,18 @@ window.ScimapWorkspace = (function () {
                 if (help && line) {
                     const open = line.nextElementSibling && line.nextElementSibling.classList.contains("sm-read-inline");
                     if (open) line.nextElementSibling.remove();
-                    else line.after(h("div.sm-read-inline", null, window.ScimapReading.panel(help)));
+                    else {
+                        // WP19: "In your result" first, as in the sidebar.
+                        const yours = h("div.sm-read-yours");
+                        line.after(h("div.sm-read-inline", null, yours, window.ScimapReading.panel(help)));
+                        views.entryOf(s, panel).then((entry) => {
+                            const made = window.ScimapReading.inResult(entry && entry.in_result, {
+                                focus: (target) => views.focus(cellId, panel.id, target),
+                                clear: () => views.focus(cellId, panel.id, null),
+                            });
+                            if (made) yours.append(made);
+                        }).catch(() => {});
+                    }
                     return;
                 }
             }

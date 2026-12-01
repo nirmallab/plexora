@@ -557,6 +557,17 @@ def _colors_of(work, column) -> dict:
     return {}
 
 
+def _in_result(cell, body, work) -> list:
+    """WP19: "In your result" for the step's first view (its first panel, else the default view)."""
+    from plexora.plugins.scimap.server import reading, views
+
+    panels = cell.get("views") or []
+    first = panels[0] if panels and isinstance(panels[0], dict) else {}
+    view = first.get("view") or (views.DEFAULTS.get(views.FAMILY.get(cell.get("tool")) or "") or (None,))[0]
+    return reading.in_result(cell.get("tool"), view, body, opts=first.get("opts") or {},
+                             mode=(work or {}).get("data_mode"))
+
+
 def report(document, work) -> str:
     head = _header(document)
     parts = [f"<h1>{html.escape(head['title'])}</h1>",
@@ -583,6 +594,12 @@ def report(document, work) -> str:
             parts.append(f"<p>{html.escape(said)}</p>")
         if unit.get("text"):
             parts.append(f"<p class='meta'>{html.escape(unit['text'])}</p>")
+        said = _in_result(cell, body, work)
+        if said:
+            # WP19: "In your result" for the step's first view, each sentence tagged as on the page.
+            parts.append("<div class='inres'><p class='meta'>In your result</p><ul>" + "".join(
+                f"<li><span class='tag {s['kind']}'>{'Computed' if s['kind'] == 'computed' else 'Could mean'}"
+                f"</span> {html.escape(s['text'])}</li>" for s in said) + "</ul></div>")
         effective = run.get("effective") or {}
         source = (effective.get("inputs") or {}).get("source")
         if body.get("groups"):
@@ -611,7 +628,11 @@ def report(document, work) -> str:
              ".chips{font-size:12px;color:#526075}table{border-collapse:collapse;font-size:12px;margin:8px 0}"
              "th,td{border-bottom:1px solid #eef0f4;padding:4px 10px;text-align:right}"
              "th:first-child,td:first-child{text-align:left}th{color:#526075;font-weight:600}"
-             ".sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:0}")
+             ".sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:0}"
+             ".inres ul{margin:4px 0 8px;padding-left:18px;font-size:13px}.inres li{margin:2px 0}"
+             ".tag{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;border-radius:4px;"
+             "padding:1px 5px;margin-right:4px}.tag.computed{background:#eef2f7;color:#344054}"
+             ".tag.hypothesis{background:#fdf3e4;color:#8a5a14}")
     return (f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>{html.escape(head['title'])}"
             f"</title><style>{style}</style></head><body>{''.join(parts)}</body></html>")
 

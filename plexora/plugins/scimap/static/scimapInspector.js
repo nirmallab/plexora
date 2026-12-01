@@ -348,8 +348,38 @@ window.ScimapInspector = (function () {
         // sidebar beside the plot (PR-7, BEGINNER-R4-13).
         readSection(cur) {
             const help = cur.view && cur.view.how_to_read;
-            if (!help || !window.ScimapReading) return null;
-            return this.section("read", "How to read this", [window.ScimapReading.panel(help)]);
+            if (!window.ScimapReading) return null;
+            // WP19: "In your result" first, read from the drawn view; it follows
+            // the view, image and top-N choice (the drawn entry carries it).
+            const yours = h("div.sm-read-yours");
+            let shownKey = null;
+            const fill = (now) => {
+                if (!now || !V().entryOf) return;
+                const key = V().drawnKey(now.s, now.p);
+                if (key === shownKey) return;
+                shownKey = key;
+                V().entryOf(now.s, now.p).then((entry) => {
+                    if (shownKey !== key) return;
+                    yours.textContent = "";
+                    const made = window.ScimapReading.inResult(entry && entry.in_result, {
+                        focus: (target) => V().focus(now.s.cell.id, now.p.id, target),
+                        clear: () => V().focus(now.s.cell.id, now.p.id, null),
+                    });
+                    if (made) yours.append(made);
+                    // A clustering's stability check, once it ran, in the same plain words.
+                    const tool = now.s.cell.tool;
+                    if ((tool === "cluster" || tool === "neighborhoods") && this.ctx.stability) {
+                        this.ctx.stability(now.s.cell.id, false).then((found) => {
+                            const more = shownKey === key && found && window.ScimapReading.inResult(found.in_result, null,
+                                "Stability check");
+                            if (more) yours.append(more);
+                        }).catch(() => {});
+                    }
+                }).catch(() => { /* the plot says why */ });
+            };
+            fill(cur);
+            this.updaters.push((now) => fill(now));
+            return this.section("read", "How to read this", [yours, help ? window.ScimapReading.panel(help) : null]);
         }
 
         valueText(s, p, key, c) {

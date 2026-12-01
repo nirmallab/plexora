@@ -35,7 +35,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 12  # 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
+SUMMARY_VERSION = 13  # 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:
@@ -3179,8 +3179,21 @@ def _drawn(notebook_id, cell, run, work, effective, display, view, opts, compute
             data = figures._computed[run["run_id"]]
         entry = figures.draw(cell["tool"], effective, work["path"], work, view, opts, display, data=data)
     if not entry.get("needs_compute") and not entry.get("error"):
+        entry["in_result"] = _in_result(notebook_id, cell, view, opts, entry, work)
         store.put_result(notebook_id, key, entry)
     return entry
+
+
+def _in_result(notebook_id, cell, view, opts, entry, work) -> list:
+    """WP19: "In your result", the sentences on the numbers behind this view, read from the step's summary and
+    what the figure shows; cached with the figure, so they follow its view, image and top-N."""
+    from plexora.plugins.scimap.server import reading
+
+    try:
+        body = _summary(notebook_id, cell["id"])
+    except Exception:  # noqa: BLE001 -- the figure never fails for want of its sentences
+        return []
+    return reading.in_result(cell["tool"], view, body, opts=opts, entry=entry, mode=work.get("data_mode"))
 
 
 def figures_for(notebook_id, cell_id, timeout=180) -> dict:
@@ -3319,7 +3332,7 @@ def stability(notebook_id, cell_id, compute=False, timeout=900) -> dict | None:
     key = STABILITY_KEY.format(run_id=run["run_id"])
     cached = store.get_result(notebook_id, key)
     if cached is not None or not compute:
-        return cached
+        return _stability_read(cached, cell, document)
     work = work_for(document, cell_id)
     if not work.get("exists"):
         raise RunError("precondition_missing", "The working file is missing.")
@@ -3331,7 +3344,21 @@ def stability(notebook_id, cell_id, compute=False, timeout=900) -> dict | None:
         store.put_result(notebook_id, key, body)
         return body
 
-    return _on_runner("stability", check, notebook_id, cell_id, timeout)
+    return _stability_read(_on_runner("stability", check, notebook_id, cell_id, timeout), cell, document)
+
+
+def _stability_read(found, cell, document):
+    """The stability check with its "In your result" sentences (WP19), added on the way out."""
+    if not isinstance(found, dict):
+        return found
+    from plexora.plugins.scimap.server import reading
+
+    try:
+        mode = work_for(document, cell["id"]).get("data_mode")
+    except Exception:  # noqa: BLE001
+        mode = None
+    said = reading.stability(found, cell.get("tool"), mode)
+    return {**found, "in_result": said} if said else found
 
 
 def column_summary(notebook_id, name, cell_id=None) -> dict:

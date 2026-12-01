@@ -41,6 +41,35 @@ window.ScimapReading = (function () {
             fact("Look next", help.next));
     }
 
+    // WP19: "In your result", 3-5 sentences on the numbers behind the plot on
+    // screen, each tagged Computed or Could mean. The measure's technical name
+    // sits in the info tip. Hovering a sentence calls `hooks.focus(target)`, which
+    // highlights the group, pair or image it names on the plot.
+    function tag(kind) {
+        return h("span.sm-read-pill.is-" + (kind === "computed" ? "observed" : "hypothesis"), null,
+            kind === "computed" ? "Computed" : "Could mean");
+    }
+
+    function inResult(sentences, hooks, title) {
+        const list = (sentences || []).filter((s) => s && s.text);
+        if (!list.length) return null;
+        const on = hooks || {};
+        return h("div.sm-read-inres", null,
+            h("span.sm-read-label", null, title || "In your result"),
+            h("ul.sm-read-inres-list", null, list.map((s) => {
+                const item = h("li.sm-read-inres-item" + (s.target ? ".has-target" : ""), null,
+                    tag(s.kind),
+                    h("span.sm-read-inres-text", null, s.text,
+                        s.tip ? h("span.sm-read-tip", { tabindex: "0", role: "img", "data-tooltip": s.tip,
+                            "aria-label": s.tip }, icon("info", "xs")) : null));
+                if (s.target && on.focus) {
+                    item.addEventListener("mouseenter", () => { item.classList.add("is-on"); on.focus(s.target); });
+                    item.addEventListener("mouseleave", () => { item.classList.remove("is-on"); if (on.clear) on.clear(); });
+                }
+                return item;
+            })));
+    }
+
     /** The step's interpretation line, `{kind, text}`, with the way to its help. */
     function line(found, onRead) {
         if (!found || !found.text) return null;
@@ -49,5 +78,5 @@ window.ScimapReading = (function () {
                 icon("book", "xs"), h("span", null, "How to read this")) : null);
     }
 
-    return { panel, line, pill };
+    return { panel, line, pill, inResult, tag };
 })();

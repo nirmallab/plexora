@@ -1010,6 +1010,29 @@ window.ScimapViews = (function () {
         return (s && s.embeds && s.embeds[panelId]) || null;
     }
 
+    // WP19: the drawn entry of a panel as the page shows it now (its "In your
+    // result" sentences ride on it), and its key, to know when it changed.
+    function entryOf(s, p) { return fetchEntry(s, p); }
+
+    function drawnKey(s, p) { return viewKey(s.cell.id, s.run.run_id, p.view, drawOpts(s, p)); }
+
+    /** Highlight what a sentence names on a panel's plot; `target` null clears it. */
+    function focus(cellId, panelId, target) {
+        const s = step(cellId);
+        const p = panelOf(s, panelId);
+        if (!s || !p) return;
+        const embed = scatterOf(cellId, panelId)
+            || (p.view === "embedding" && s.hooks && s.hooks.instance ? s.hooks.instance() : null);
+        if (embed && embed.spotlight) {
+            const names = target ? [].concat(target.pair || [], target.group || [], target.image || []) : [];
+            embed.spotlight(names.length ? names.map(String) : null);
+            return;
+        }
+        const reg = blocks.get(cellId + "/" + panelId);
+        const div = reg && reg.block.querySelector(".sm-plotly");
+        if (div && window.ScimapFigures && window.ScimapFigures.focus) window.ScimapFigures.focus(div, target);
+    }
+
     function firstPanel(cellId) {
         const s = step(cellId);
         return s && s.panels[0] ? s.panels[0].id : null;
@@ -1018,6 +1041,6 @@ window.ScimapViews = (function () {
     return {
         grid, step, viewOf, control, effective, valueOf, choiceLabel, multiText, setView, setOpt, reset, add, remove,
         select, setPicking, watch, current, nth, forget, firstPanel, csv, call, download, multiPicker, onePicker,
-        selected: () => selected, WIDE, scatterOf,
+        selected: () => selected, WIDE, scatterOf, entryOf, drawnKey, focus,
     };
 })();

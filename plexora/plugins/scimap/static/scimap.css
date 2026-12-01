@@ -10243,3 +10243,39 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     margin: 6px 0 2px;
     padding: 10px 12px;
 }
+
+/* -- WP19: In your result -- sentences on the numbers behind the plot shown ---- */
+.sm-read-yours:empty { display: none; }
+.sm-read-inres {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 2px 0 10px;
+    border-bottom: 1px solid var(--sm-rule);
+    margin-bottom: 6px;
+}
+.sm-read-inres-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.sm-read-inres-item {
+    align-items: flex-start;
+    border-radius: 6px;
+    color: var(--sm-ink);
+    display: flex;
+    font-size: 12px;
+    gap: 6px;
+    line-height: 1.45;
+    margin: 0 -6px;
+    padding: 3px 6px;
+}
+.sm-read-inres-item .sm-read-pill { margin-top: 1px; min-width: 62px; text-align: center; }
+.sm-read-inres-item.has-target { cursor: default; }
+.sm-read-inres-item.has-target:hover,
+.sm-read-inres-item.is-on { background: var(--sm-ui-fill); }
+.sm-read-tip { color: var(--text-muted); display: inline-flex; margin-left: 4px; vertical-align: -2px; }
+.sm-read-tip .sm-ic { height: 12px; width: 12px; }

@@ -699,7 +699,7 @@ def region_expression(rows, target, reference, params, *, hand=False) -> dict:
     # intensity layer, WP31): read as a multiple with e, not 2.
     mean = str(params.get("aggregate") or "") == "mean"
     contract = {"effect": "difference of mean log intensity" if mean else "log fold change (natural log)",
-                "reference": reference, "paired": bool(params.get("paired")), **g}
+                "reference": reference, "target": target, "paired": bool(params.get("paired")), **g}
     if not ranked:
         return {"headline": {"strong": "No marker measured", "rest": "."}, "contract": contract}
     lead = ranked[0]

@@ -1411,7 +1411,9 @@ def pca_summary(eff, work):
     pca = next((s.get("kwargs") or {} for s in eff.get("before") or () if s.get("key") == "pp.pca"), {})
     genes = "the most variable genes" if pca.get("useHighlyVariable") else "every gene"
     k = (eff.get("kwargs") or {}).get("nNeighbors")
-    return {"headline": {"strong": f"{pca.get('nComps')} principal components of {genes}",
+    # WP19: the numbers "In your result" reads.
+    return {"n_comps": pca.get("nComps"), "k": k, "layer": pca.get("layer") or "X", "genes": genes,
+            "headline": {"strong": f"{pca.get('nComps')} principal components of {genes}",
                          "rest": f", from the layer {pca.get('layer') or 'X'}, and a graph of each cell's {k} "
                                  "nearest neighbors in them. Clustering and UMAP read the graph."}}
 
@@ -1426,7 +1428,8 @@ def normalize_summary(eff, work):
     from plexora.plugins.scimap.server import lexicon
 
     unit = lexicon.words(work.get("data_mode"))["unit"]
-    return {"headline": {"strong": f"Counts scaled to {target:,.0f} per {unit} and logged",
+    return {"target_sum": target, "source": source, "layer": layer,
+            "headline": {"strong": f"Counts scaled to {target:,.0f} per {unit} and logged",
                          "rest": f", from {source} into the layer {layer}. Clustering, markers and the other "
                                  "steps read it from here on."}}
 
@@ -1510,6 +1513,14 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         with _open(path) as f:
             n = int(f["obsm"][label].shape[0])
         body = {"n_total": n, "color": (eff.get("display") or {}).get("color")}
+        cats = {str(c.get("name")): int(c.get("n") or 0) for c in work.get("columns") or []
+                if isinstance(c, dict) and c.get("kind") == "category"}
+        if body["color"] and str(body["color"]) in cats and cats[str(body["color"])] <= 200:
+            # WP19: the sizes of the colouring groups, for "In your result"; a marker or number column has none.
+            try:
+                body["color_groups"] = labels_summary(path, body["color"], work, heat=False)["groups"][:200]
+            except Exception:  # noqa: BLE001 -- a continuous or missing colour has no groups
+                pass
     elif tool_id == "composition":
         inputs = eff.get("inputs") or {}
         display = eff.get("display") or {}

@@ -1409,6 +1409,27 @@ window.ScimapEmbed = (function () {
             this.paintLegend();
         }
 
+        /** WP19: only the named groups for a moment (an "In your result"
+         *  sentence hovered); null puts the legend's own choice back. */
+        spotlight(names) {
+            const meta = this.colorMeta;
+            if (!names) {
+                if (this.spotSaved) {
+                    const keep = this.spotSaved;
+                    this.spotSaved = null;
+                    this.setHidden(Array.from(keep));
+                }
+                return;
+            }
+            if (!meta || meta.kind !== "category" || !meta.categories) return;
+            const want = names.map((n) => String(n).toLowerCase());
+            const off = [];
+            meta.categories.forEach((c, k) => { if (!want.includes(String(c).toLowerCase())) off.push(k); });
+            if (off.length === meta.categories.length) return; // none of them is on this plot
+            if (!this.spotSaved) this.spotSaved = new Set(this.hiddenSet());
+            this.setHidden(off);
+        }
+
         /** Click a group to hide or show it; drag over groups to do the same to
          *  each; Alt-click shows only that group; double-click selects it. */
         wireLegend() {
