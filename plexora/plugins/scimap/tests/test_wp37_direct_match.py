@@ -93,6 +93,39 @@ def test_biologist_r5_08_wp37b_a_cell_types_run_from_the_wp37_rules_is_computed_
     assert lineage.same_identity([kept], {"run_id": "r2", "identity": current}) == []
 
 
+def test_biologist_r5_08_wp37c_a_run_made_with_the_direct_match_off_is_computed_again_once_it_is_on(monkeypatch):
+    """plexora-2a (WP37c): on a machine whose marker graph is too old for the direct match, SCIMAP Pro runs Cell
+    types with it off (`engine()["off"]`). That result is not put back as "Same settings" once biocognia-markers
+    is updated; every other identity is unchanged."""
+    document = {"cells": []}
+    auto = {"key": "tl.autoPhenotype", "kwargs": {"label": LABEL}}
+    other = {"key": "tl.cluster", "kwargs": {"label": "kmeans"}}
+    monkeypatch.setattr(install, "engine_version", lambda: "7")
+    monkeypatch.setattr(install, "engine_rules_off", lambda: ())
+    current, cluster = notebooks._identity(document, auto), notebooks._identity(document, other)
+    monkeypatch.setattr(install, "engine_rules_off", lambda: ("direct_match",))
+    stale = notebooks._identity(document, auto)
+    assert stale != current
+    assert notebooks._identity(document, other) == cluster
+    kept = {"run_id": "r1", "status": "done", "identity": stale}
+    assert lineage.same_identity([kept], {"run_id": "r2", "identity": current}) == []
+
+
+def test_biologist_r5_08_wp37c_engine_rules_off_reads_scimap_pro(monkeypatch):
+    monkeypatch.setattr(install, "_engine", lambda: {"version": "7", "rules": ["direct_match"], "off": ["direct_match"]})
+    install.engine_rules_off.cache_clear()
+    try:
+        assert install.engine_rules_off() == ("direct_match",)
+        install.engine_rules_off.cache_clear()
+        monkeypatch.setattr(install, "_engine", lambda: {"version": "6", "rules": ["direct_match"]})  # no "off"
+        assert install.engine_rules_off() == ()
+        install.engine_rules_off.cache_clear()
+        monkeypatch.setattr(install, "_engine", lambda: None)  # an older SCIMAP Pro
+        assert install.engine_rules_off() == ()
+    finally:
+        install.engine_rules_off.cache_clear()
+
+
 def test_biologist_r5_08_the_cell_types_headline_and_check_these_read_the_new_labels(tmp_path):
     sm = pytest.importorskip("scimappro")
     if not hasattr(sm.hl.markerGraph, "engine"):

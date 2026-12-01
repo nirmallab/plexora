@@ -168,12 +168,27 @@ def engine_version() -> str | None:
     """The version of `tl.autoPhenotype`'s assignment in the installed SCIMAP Pro (`hl.markerGraph.engine`, 6
     from the direct marker match, D17), or None on a release without it. Part of a Cell types run's identity, so
     a result an older engine made is computed again, not put back as "Same settings"."""
+    info = _engine()
+    return None if info is None else str(info["version"])
+
+
+@functools.lru_cache(maxsize=1)
+def engine_rules_off() -> tuple[str, ...]:
+    """The rules of the installed SCIMAP Pro's assignment that are off on this machine: `("direct_match",)` when
+    the installed marker graph is too old for the direct match (biocognia-markers before graph 2026-11-30, WP37c).
+    Part of a Cell types run's identity only when not empty, so a result made with the rule off is computed again
+    once biocognia-markers is updated."""
+    info = _engine()
+    return () if info is None else tuple(str(r) for r in info.get("off") or ())
+
+
+def _engine() -> dict | None:
     if not supports("engine"):
         return None
     try:
         from plexora.plugins.scimap.server.adapter import scimappro
 
-        return str(scimappro().hl.markerGraph.engine()["version"])
+        return dict(scimappro().hl.markerGraph.engine())
     except Exception:  # noqa: BLE001 -- no version: the identity stays as it was
         return None
 

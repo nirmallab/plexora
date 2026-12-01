@@ -139,6 +139,14 @@ Every changed cell, auto arm (the replay arm is the same):
   `LIKELY_BY_PROPORTION`), the competing list and the rationale differ.
 
 ### Accuracy on lsp11385, PTCL and the simulated set: not rerun
+**Update (WP37c):** the inputs were rebuilt and the runs done. See `WP37c.md`, section (3). In short:
+- lsp11385 and PTCL give exactly WP37's labels.
+- sim differs from WP37 in 8 cells: 7 CD68-alone cells are "Macrophage (likely)" again (D19), and 1 CD31+ CD68+
+  cell follows them through the merge.
+- The failed-parent rule fires on none of the three.
+
+The text below is what WP37b could say then.
+
 The inputs were in session b3cc0559's scratchpad, which has since been deleted:
 - `bench/lsp11385_gated.h5ad`;
 - `uq/ptcl/ptcl6.h5ad` (the gated 4-core subset);
@@ -169,9 +177,13 @@ Those runs failed with FileNotFoundError, and nothing was faked. What can be sai
   - `data/graph.json`: `"specific": false` on `m:vim`, plus a changelog entry and a graph version bump;
   - `docs/graph.html`: regenerate if wanted.
   Then the xfail test passes, and `protein_stroma` stops moving Vimentin alone.
-- **Accuracy reruns** on lsp11385, PTCL and sim need their inputs rebuilt (see above).
+  **Done (WP37c):** the lead committed the field on `feature/broad-markers` (4bc38e9). The test passes, and
+  `protein_stroma`'s cell is "Fibroblast (likely)" again, as on main.
+- **Accuracy reruns** on lsp11385, PTCL and sim need their inputs rebuilt (see above). **Done in WP37c.**
 - **Under D19, CD56 alone (sim 411) and CD31 alone (sim 1,014)** may go back to "(likely)" where their lineage still
   has one open type. This is unverified for the same reason. The regression's 3 CD56 cells did not change.
+  **WP37c:** neither does. All 411 CD56-alone cells read plain "NK cells", and all 1,014 CD31-alone cells read
+  "Endothelial".
 - **Failed markers not covered** (proposal in `WP37.md`):
   - a parent with fewer than three judged children;
   - a failed marker that is nobody's parent.

@@ -3629,6 +3629,11 @@ def _identity(document, effective, data_id=None) -> str:
         engine = install.engine_version()
         if engine:
             facets = {**facets, "engine": engine}
+        # A rule off on this machine (the direct match on a marker graph too old for it, WP37c): computed again
+        # once it is on.
+        off = install.engine_rules_off()
+        if off:
+            facets = {**facets, "engine_off": list(off)}
     return lineage.identity(document, effective, prepared=_prepare_run(document),
                             facets=facets, data_id=data_id)
 
