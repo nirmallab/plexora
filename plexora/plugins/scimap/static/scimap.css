@@ -7484,7 +7484,7 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     display: inline-flex;
     gap: 4px;
 }
-.sm-followup-reason input {
+.sm-followup-reason input[type="checkbox"] {
     accent-color: var(--sm-ink);
     margin: 0;
 }

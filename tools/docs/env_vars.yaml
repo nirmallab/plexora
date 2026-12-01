@@ -226,6 +226,8 @@ internal:
   - PLEXORA_CLI_REEXEC
   - PLEXORA_DESKTOP
   - PLEXORA_DESKTOP_CWD
+  - PLEXORA_KEEP_LIMIT_GB             # Analyze notebook: largest kept version (GB)
+  - PLEXORA_RUNNER_STOP_SECONDS       # Analyze notebook: wait at quit for a running step
   - PLEXORA_DESKTOP_LOG
   - PLEXORA_DESKTOP_PYTHON
   - PLEXORA_DESKTOP_RUNTIME
