@@ -108,7 +108,7 @@ def test_biologist_r5_08_wp37e_a_cell_types_run_from_the_wp37d_rules_is_computed
     if not hasattr(sm.hl.markerGraph, "engine") or int(sm.hl.markerGraph.engine()["version"]) < 9:
         pytest.skip("this SCIMAP Pro predates WP37e")
     install.engine_version.cache_clear()
-    assert install.engine_version() == "9"
+    assert int(install.engine_version()) >= 9  # 10 from WP37f (the reason LIKELY_PARENT_NEGATIVE)
     document = {"cells": []}
     auto = {"key": "tl.autoPhenotype", "kwargs": {"label": LABEL}}
     current = notebooks._identity(document, auto)
