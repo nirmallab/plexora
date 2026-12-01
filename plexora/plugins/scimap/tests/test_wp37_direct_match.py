@@ -168,7 +168,7 @@ def test_biologist_r5_08_wp37d_a_cell_types_run_from_the_wp37c_rules_is_computed
         pytest.skip("this SCIMAP Pro predates WP37d")
     assert "parent_negative_likely" in info["rules"]
     install.engine_version.cache_clear()
-    assert install.engine_version() == "8"
+    assert int(install.engine_version()) >= 8
     document = {"cells": []}
     auto = {"key": "tl.autoPhenotype", "kwargs": {"label": LABEL}}
     current = notebooks._identity(document, auto)

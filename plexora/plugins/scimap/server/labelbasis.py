@@ -108,7 +108,11 @@ def check_these(found, groups=None, n_images=1) -> list[dict]:
         out.append({"kind": "computed",
                     "text": f"{int(conflicts['cells']):,} cells ({_pct(conflicts['cells'] / n if n else 0)}) carried "
                             f"two incompatible identities: {'; '.join(parts)}."})
-    if found.get("parentNegative"):
+    likely = parent_negative_line(found)
+    if likely:
+        out.append(likely)
+    elif found.get("parentNegative"):
+        # No call took "(likely)" from it (the gate check blames that marker, or an older SCIMAP Pro): the count.
         k = int(found["parentNegative"])
         out.append({"kind": "computed",
                     "text": f"{k:,} {'cell' if k == 1 else 'cells'} ({_pct(k / n if n else 0)}) named although a "
@@ -126,6 +130,35 @@ def check_these(found, groups=None, n_images=1) -> list[dict]:
     if rare:
         out.append({"kind": "computed", "text": rare})
     return out
+
+
+#: The types named in the negative-parent line; the rest are counted.
+PARENT_TYPES = 3
+
+
+def parent_negative_line(found) -> dict | None:
+    """WP37e (owner D22): the calls labelled "(likely)" because a working parent marker reads negative, summed by
+    type in one line (SCIMAP Pro's `parentNegativeTypes` and `parentNegativeMarkers`): "Named although CD45 reads
+    negative, so labelled (likely): Plasma cell 338, CD8 T cell 120, NK cells 3 and 2 more types (470 cells,
+    0.8%)." `marker` links the gate when one marker accounts for them all. None when there are none."""
+    types = [r for r in found.get("parentNegativeTypes") or () if int(r.get("cells") or 0) > 0]
+    if not types:
+        return None
+    n = int(found.get("cells") or 0)
+    k = sum(int(r["cells"]) for r in types)
+    named = ", ".join(f"{r.get('name') or r.get('label')} {int(r['cells']):,}" for r in types[:PARENT_TYPES])
+    rest = len(types) - PARENT_TYPES
+    if rest > 0:
+        named += f" and {rest} more {'type' if rest == 1 else 'types'}"
+    marks = [m for m in found.get("parentNegativeMarkers") or () if m.get("marker")]
+    which = " or ".join(m["marker"] for m in marks[:PARENT_TYPES]) if marks else "a parent marker"
+    line = {"kind": "computed",
+            "text": f"Named although {which} reads negative, so labelled (likely): {named} "
+                    f"({k:,} {'cell' if k == 1 else 'cells'}, {_pct(k / n if n else 0)})."}
+    if len(marks) == 1:
+        channels = marks[0].get("channels") or []
+        line["marker"] = channels[0] if channels else marks[0]["marker"]
+    return line
 
 
 def column_read(tool_id, eff) -> str | None:
