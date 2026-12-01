@@ -8915,9 +8915,14 @@ spans projects and needs the width.
 - Storage (`server/store.py`, `server/versions.py`): notebooks live BESIDE
   the data, in the results folder (default `scimap_analysis/` beside the
   project's table), as `<results>/notebooks/<slug>/notebook.db` with one
-  folder per step version, `<NN-step>/v<N>/` (`params.json`,
-  `results.parquet`, `uns.h5`, `manifest.json`), so an analysis travels with
-  its data. Plexora keeps only an index at `paths.scimap_root()/index.json`;
+  folder per step version, `<NN-step>/v<N>/`, so an analysis travels with
+  its data. A version folder always holds `params.json` (the settings and
+  the exact call); only once a newer run replaces its result in the working
+  file is that result copied out (`elements.h5`, every element it wrote,
+  and `manifest.json`), because the working file already holds the current
+  one -- nothing is copied twice. "Make current" writes a saved version back,
+  SCIMAP Pro's ledger entry included, so its cache calls a rerun identical.
+  Older versions (`results.parquet` + `uns.h5`) are still put back. Plexora keeps only an index at `paths.scimap_root()/index.json`;
   older notebooks under `scimap_root()/<id>/` are still found. Not
   `plexora.api.store`, which is scoped to one datasource.
 - **Prepare is a full-page guided setup**, not a card, because choosing
@@ -8994,7 +8999,8 @@ spans projects and needs the width.
   Content is `guides/*.yaml` over `guides/modules/*.yaml`, a closed schema
   (anchors, predicates, slots), shipped through `pyproject.toml` package-data
   and `MANIFEST.in`. `notebooks.view` adds `guide` (while one is active) and
-  `dependents`; `notebooks._readers` is the one stale rule. Client:
+  `dependents`; staleness is `server/lineage.py`'s alone
+  (`notebooks._readers` is now an alias of `lineage.readers`). Client:
   `static/scimapGuide.js` (the `ANCHORS` table, header Guide button and
   browser, the empty notebook's offer row, a step menu's "Guide me
   through"), `static/scimapGuideStore.js` (the provider, also a viewer
@@ -9165,13 +9171,99 @@ spans projects and needs the width.
   (`working.RECORD_KEY`), because `uns["plexora"]` is the viewer's own -- the
   ROI panel writes regions there as a mapping, and a string under that key
   made it refuse to save. Older files are still read (`RECORD_KEYS`).
+- **The dependency graph is the one source of what a step needs**
+  (`server/graph.yaml`, loaded and checked by `server/graph.py`):
+  `tools.TOOLS` keeps each step's form and call, the YAML keeps the
+  relations -- per tool `calls`, `needs` (each with its `reason`, `fix` and
+  `link`), `uses`, `gives`, `waives`, `next`, `alternatives`, `not_for`.
+  `tools.availability` is a shim over `graph.availability`, and
+  `notebooks._offer_fixes` follows `graph.offer`'s fix chain to the first
+  step that can be added (Clustering -> PCA -> Normalize), so the sidebar's
+  enabled state, its reason and its fix cannot disagree. Downstream effects
+  are computed (`graph.downstream`, `gives` x `needs`/`uses`), never written
+  by hand; a condition may not ask about another tool (the `tool` kind is
+  refused), because availability would then depend on itself.
+  `graph.recommend` ranks next steps (repairs, then `next` edges, then the
+  recipe order) but no route calls it yet; the page's Next block and
+  `_followups` come from the guide YAML and the step. `python -m
+  plexora.plugins.scimap.server.graph --matrix` prints SCIMAP Pro's 141
+  functions with what each requires and gives. Shipped by `pyproject.toml`
+  package-data and `MANIFEST.in`.
+- **A step's state is derived from per-run read tokens, never stored**
+  (`server/lineage.py`, the one seam for staleness): a finished run keeps
+  `run["lineage"]` -- what SCIMAP Pro recorded it read and wrote (its ledger,
+  else `sm.ai.reads`'s prediction), each token the spatialbridge content
+  stamp of that section and the step that made it. Every view derives
+  (`lineage.derive`) **Done**, **Out of date** (a stamp moved) or **Needs
+  fixing** (the slot is gone, or a write died mid-way), sent as `derived`
+  beside the unchanged `state`/`stale`; a run made before tokens reads as
+  Done with "Made by an older Plexora · run again to check". A reuse or an
+  identical rerun does not move a stamp, so it outdates nothing. The words
+  are `lexicon.py`'s and `scimapKit.js`'s.
+- **A step's writes are two-phase** (`server/commit.py`): the result about
+  to be replaced is kept first (`versions.save`), a `writing:<run_id>` record
+  goes into the bridge workspace, and it is removed after the last call. A
+  run that raises is rolled back; one whose process died is reconciled by
+  `recover` and reads Interrupted. The bridge's section stamps are the only
+  record of what is in the file -- no second stamp store. Labelling cells
+  and saving Sample details are recorded as runs too (`server/pseudo.py`,
+  `document["pseudo"]`), so history, lineage and export read them like any
+  step.
+- **A shared working file** (`server/sharing.py`): a new notebook on data
+  that already has one asks Make a copy / Use the same data; a copy gets a
+  fresh spatialbridge workspace id before anything opens it. Which notebooks
+  read or write a column is computed from the notebooks themselves, and a
+  delete, restore or label undo asks first, so one notebook never drops
+  another's data. Run all reserves the file for its whole chain.
+- **Every number on a result is SCIMAP Pro's; Plexora only chooses which
+  one leads.** `server/headlines.py` writes each headline effect first, reads
+  a p-value only where the test could reach `ALPHA` (and never where cells
+  or pairs are the observations), and names the unit in words -- cells are
+  never replicates. `server/topmarkers.py` is the one rule for a group's top
+  markers (fold over the other groups, a prevalence floor, never a stain or
+  control probe). `server/labelbasis.py` reads `hl.markerGraph.checks` for
+  a gated Cell types step's "Check these" list and the share a neighbour
+  decided. `server/reading.py` serves "How to read this" from
+  `guides/reading/<family>.yaml` (one file per view family) and one
+  interpretation line per step: what a plot shows is labelled Observed, a
+  reading of it Hypothesis, so the two are never confused, and the help sits
+  beside the plot, never over it. Client `static/scimapReading.js`.
+- **Prepare's data card and units**: `server/datacard.py` builds "Here is
+  your data" from SCIMAP Pro's reader record and a spacing check, asking only
+  what is uncertain; `document["data_card"]` holds what was confirmed, and a
+  change to any fact asks again. Results already in an imported file are
+  adopted only when confirmed. `server/units.py` `scale` makes a radius or
+  distance one length across images: micrometres as given, one known pixel
+  size kept in pixels, differing sizes converted through
+  `pp.micronCoordinates`, and a step refused when images without a pixel
+  size look like different units.
+- **Features newer than the installed SCIMAP Pro are guarded by
+  `install.supports(feature)`** over `install.NEEDS` (function, optional
+  argument, and the sentence naming the release), because this machine
+  runs 0.1.34 while the notebook already calls 0.1.35 names
+  (`hl.markerGraph.workflow`, `ai.matchMarkers`, `hl.markerGraph.engine`
+  and more). A missing feature falls back or says it needs a newer SCIMAP
+  Pro; `tests/test_wp38_older_scimappro.py` stubs an older release to hold
+  that.
+- A change under `static/` means bumping `VERSION` in
+  `plexora/plugins/scimap/__init__.py` (now `"20261201_premerge1"`), the
+  `?v=` rule in Key Invariants, or the browser keeps the old file.
 - Tests: `plexora/plugins/scimap/tests/test_region_step.py`,
   `test_data_objects.py`, `test_notebook_foundations.py`, `test_workflow.py`,
   `test_cell_type_builder.py`, `test_sheet.py`, `test_regions_flow.py` and `test_crc_flow.py` (the last two need SCIMAP
   Pro 0.1.31 installed -- `tl.subset`/`regionOptions`, `pp.flagInvalid`/
   `io.checkData` -- and skip without it, so a green scimap run on an older
   release has not exercised them),
-  `plexora/plugins/roi/tests/test_roi_save_is_broadcast.py`.
+  `plexora/plugins/roi/tests/test_roi_save_is_broadcast.py`. The redesign
+  added `test_graph_registry.py` (the availability parity test and every
+  SCIMAP Pro function classified once), `test_read_tokens.py`,
+  `test_lineage.py`, `test_two_phase_commit.py`, `test_runs_and_sync.py`,
+  `test_headlines.py`, `test_sidebar_reading.py`, `test_data_card.py`,
+  `test_wp38_older_scimappro.py` and the per-work-package `test_wp*.py`.
+- `audit/` holds the redesign's review rounds (`review/r1`..`r5`), its
+  proposal and the build records `build/WP00.md`..`WP38.md`; no server code
+  reads it, though `test_sidebar_reading.py` reads the biologist drafts in
+  `audit/review/r1/biologist.yaml`.
 - Supersedes Scimap Pro's own `scimappro` entry point (`plugins.SUPERSEDED`).
   Packaging: entry point `scimap`, `MANIFEST.in` static/templates lines.
 
@@ -13076,6 +13168,22 @@ mini-map, Python's stepped scan of a plane the page cannot read),
 between blocks), and new cases in `tests/js/drop_router_probe.mjs`,
 `shell_pages_probe.mjs` and `website_pick_probe.mjs`. The boundary goldens
 carry the `20261114_web7` tags. No full run was reported for this work.
+
+**The Analyze notebook redesign (merge `dfe61520`, 2026-12-01).** The
+scimap plugin's suite imports the sibling repos, so it needs them on the
+path:
+`PYTHONPATH=../scimappro:../spatialagents/src:../spatialbridge/src:../biocognia-markers/src:../biocognia-intelligence/src`
+from the repo root. The full suite is now about 14.4k tests. `pytest-xdist`
+is listed in `pyproject.toml` but not installed in the `plexora` conda env,
+so runs are serial. A worktree without `plexora/client/node_modules` fails
+about 114 Node-probe tests (`test_layer_visibility.py`,
+`test_layer_state.py` and others); that is the missing install, not the
+change. These also fail on `main` before any change and are not evidence
+against one: `tests/test_browser_routes.py::test_the_generated_table_is_current`,
+`tests/test_intelligence_registration.py::test_a_guest_tools_schema_is_small_enough_to_load`,
+`tests/test_prime_hot_code.py::test_the_ome_xml_model_is_warmed_after_the_announce_off_the_splash`
+and `tests/test_tutorials_js.py::test_tutorials_probe`. No exact pass/fail
+count was reported with the merge, so none is recorded here.
 
 **The desktop app has its own validation, outside pytest:**
 
