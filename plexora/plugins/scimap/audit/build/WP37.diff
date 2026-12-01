@@ -1,0 +1,745 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 270adbc..35c137d 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -4,8 +4,10 @@
+ 
+ Custom phenotype workflows: you define the cell types, the engine does the
+ statistics. What `tl.autoPhenotype` writes without `definitions=` or
+-`workflow=` is unchanged, label for label and column for column
+-(`tools/autoPhenotypeRegression.py` compares every column on 18 inputs).
++`workflow=` is unchanged by them, label for label and column for column
++(`tools/autoPhenotypeRegression.py` compares every column on 18 inputs); the
++one change to automatic labels is the direct match below (D17), and it moves
++only the cells it names.
+ 
+ ### Added
+ 
+@@ -104,6 +106,27 @@ statistics. What `tl.autoPhenotype` writes without `definitions=` or
+ 
+ - Requires biocognia-markers 0.2.6 (`phenotypes.check`, `strict`,
+   `workflow`).
++- **`tl.autoPhenotype`: a direct marker match wins over a "likely" fill**
++  (owner decision D17). A cell whose positive markers are all own markers of
++  one named type (and of the types above it) is that type before any "likely"
++  type with no marker on the panel is considered: SMA alone is "Smooth muscle
++  cell", no longer "Fibroblast (likely)" or "Smooth muscle cell (likely)";
++  CD68 alone is "Macrophage" (flagged `LINEAGE_INFERRED` where CD45 is
++  negative). CD4 alone, which several types of the lineage carry, stays the
++  common lineage, and a named type the panel cannot tell from an unmeasured
++  one of its lineage keeps "(likely)". A fibre marker never outweighs a
++  lineage: a cell with competing identities, one carried only by fibrous
++  cytoplasmic markers (SMA, desmin, calponin, MYH11, vimentin; the marker
++  graph's `morphology`) and one by a lineage's own markers, is that lineage
++  (`RESOLVED_CREDIBILITY`) or a conflict, never the fibre type: SMA+ CD20+ is a
++  B cell. Only where that lineage has no negative parent marker (SMA+ CD20+
++  with CD45 negative keeps the ladder's call), and not where the spill or
++  neighbours rung settled the conflict (owner decision D15). Types written
++  with `workflow=` keep their own rules. No new column:
++  `uns[label + "_params"]` lists the cells moved (`direct_match`). The
++  assignment stage's version moves to 6, so a stored result is recomputed;
++  `hl.markerGraph.engine()` returns it (`{"version": "6", "rules": [...]}`)
++  for a caller that keeps results, such as Plexora's notebook.
+ 
+ ### Added
+ 
+diff --git a/scimappro/hl/markerGraph.py b/scimappro/hl/markerGraph.py
+index ce9cf71..2f96d39 100644
+--- a/scimappro/hl/markerGraph.py
++++ b/scimappro/hl/markerGraph.py
+@@ -41,8 +41,8 @@ from pathlib import Path
+ import numpy as np
+ import pandas as pd
+ 
+-__all__ = ["calibrate", "checks", "checkWorkflow", "coverage", "definitions", "diff", "draw", "explain", "flowchart",
+-           "fromWorkflow", "history", "load", "loadWorkflow", "lookup", "propose", "report", "save", "saveWorkflow",
++__all__ = ["calibrate", "checks", "checkWorkflow", "coverage", "definitions", "diff", "draw", "engine", "explain",
++           "flowchart", "fromWorkflow", "history", "load", "loadWorkflow", "lookup", "propose", "report", "save", "saveWorkflow",
+            "toWorkflow", "validate", "verify", "workflow", "workflows"]
+ 
+ 
+@@ -438,6 +438,18 @@ def report(data, label="auto_phenotype"):
+     return readReport(table, label)
+ 
+ 
++def engine():
++    """What `sm.tl.autoPhenotype`'s assignment is in this release, for a caller that keeps results: `{"version":
++    the assignment stage's version, "rules": the rules added on top of the decision}`. A result kept under another
++    version was made by other rules (version 6: a direct marker match before a "likely" fill, and no fibre marker
++    over a lineage; owner decision D17). Reads nothing. Added in 0.1.35."""
++    import importlib
++
++    module = importlib.import_module("scimappro.tl.autoPhenotype")
++    version = next(s.version for s in module.STAGES if s.name == "assign")
++    return {"version": str(version), "rules": ["direct_match", "fibre_not_over_lineage"]}
++
++
+ #: The reasons a label was settled by who sits next to the cell: a brighter neighbour's spill, or the
+ #: neighbours' own labels. A spatial statistic on these labels partly measures the labelling.
+ SPATIAL_REASONS = ("RESOLVED_SPILL", "RESOLVED_NEIGHBOURS")
+diff --git a/scimappro/tl/_autopheno/infer.py b/scimappro/tl/_autopheno/infer.py
+index 5414f41..3a733d5 100644
+--- a/scimappro/tl/_autopheno/infer.py
++++ b/scimappro/tl/_autopheno/infer.py
+@@ -17,6 +17,7 @@ import pandas as pd
+ from ..._exec.parallel import runTasks
+ from ..._exec.progress import log
+ from ..._samples import recordUnit
++from . import direct as _direct
+ from . import engine as _engine
+ from . import gatelocal as _gatelocal
+ from . import neighbours as _neighbours
+@@ -172,9 +173,12 @@ def assign(table, document, stored, *, label, mode, scoreSettings, unknown, conf
+         elif F is None:
+             expressionNote = "no identity markers"
+     lap("expression")
+-    result = I.resolve(inf, Z, first, held, counts, images=imageCodes, linear=L, spill=spill, states=states,
++    # A direct marker match before any "(likely)" fill, and no fibre marker over a lineage (D17, owner
++    # 2026-11-30): new decisions for the patterns it changes; the references above stay the first pass's.
++    nDecisions = len(inf.patterns.decisions)
++    named, directRows = _direct.apply(inf, first, document)
++    result = I.resolve(inf, Z, named, held, counts, images=imageCodes, linear=L, spill=spill, states=states,
+                        local=local, neighbours=nbZ, votes=votes, calibration=ladderCal)
+-    del nbZ
+     lap("resolve")
+     # Labels that are no population (too few, scattered, or another population's misreads) merge into the
+     # populations their cells sit in (owner 2026-11-21: small labels are mostly artefacts).
+@@ -183,6 +187,26 @@ def assign(table, document, stored, *, label, mode, scoreSettings, unknown, conf
+         foldRows = I.fold_strays(inf, Z, result, finder, alpha=alpha, images=imageCodes,
+                                  keys=C.string_keys(table.obsNames()), spill=spill, states=states)
+     lap("fold")
++    # No fibre marker over a lineage (D17): the cells the ladder (or the merge) gave a fibre-only type against a
++    # lineage named by its own markers are resolved again on their new decisions; every other cell is as above.
++    cells, decisions, groups = _direct.fibre(inf, result, document)
++    fibreRows = []
++    if cells.size:
++        def on(a):
++            return None if a is None else a[cells]
++        # The expression rung is left out here: its neighbours are found by row of the whole table.
++        sub = I.resolve(inf, Z[cells], {"decision": decisions, "routed": on(named.get("routed")),
++                                         "spilled": on(named.get("spilled"))}, held, counts,
++                        images=on(imageCodes), linear=on(L), spill=on(spill), states=states, local=on(local),
++                        neighbours=on(nbZ), votes=None, calibration=ladderCal)
++        _direct.resolveRows(inf, result, cells, sub)
++        fibreRows = _direct.fibreRows(inf, result, cells, groups, unknown=unknown, conflict=conflict)
++    directNote = _direct.note(directRows + fibreRows)
++    if directNote is not None:
++        # The rules' own decisions, and the patterns decided without fibre markers, are no patterns of the data.
++        directNote["decisions"] = len(inf.patterns.decisions) - nDecisions
++    del nbZ
++    lap("direct")
+ 
+     trustedCode = np.full(n, -2, dtype=np.int64)
+     if infTrusted is not None:
+@@ -215,6 +239,10 @@ def assign(table, document, stored, *, label, mode, scoreSettings, unknown, conf
+                     expressionNote=expressionNote, outsideCells=outsideCells, outsidePositive=outsidePositive,
+                     trusted=infTrusted is not None)
+     lap("write")
++    if directNote is not None:
++        # The rule's own decisions are no patterns of the data.
++        record["patterns"] -= directNote.pop("decisions")
++        record["direct_match"] = directNote
+     record["timings"] = timings
+     record["folded"] = foldRows
+     if inf.strict is not None:
+diff --git a/scimappro/tl/autoPhenotype.py b/scimappro/tl/autoPhenotype.py
+index d6f58db..376bb3f 100644
+--- a/scimappro/tl/autoPhenotype.py
++++ b/scimappro/tl/autoPhenotype.py
+@@ -64,8 +64,9 @@ STAGES = (
+         after=("evidence",),
+         products=_assignProducts,
+         # 2: round 7's inference engine; 3: thresholds derived from the run (round 8); 4: the best guess;
+-        # 5: labels that are no population merge into their neighbours' (the old cascade engine removed).
+-        version="5",
++        # 5: labels that are no population merge into their neighbours' (the old cascade engine removed);
++        # 6: a direct marker match before a "likely" fill, no fibre marker over a lineage (D17).
++        version="6",
+     ),
+     Stage(
+         "report",
+@@ -127,6 +128,14 @@ def autoPhenotype(data,
+     (likely)"), and where only a type with no marker of its own explains everything, that type is named
+     likely (CD11c+ CD16+ with CD68 and CD163 negative: "Monocyte (likely)"). When several types fit, the one
+     clearly most common in the image is taken as likely, else their common lineage (CD4+ alone: Immune).
++    A direct match comes first (owner decision D17, 0.1.35): a cell whose positive markers are all own markers of
++    one named type and of the types above it is that type, before any "likely" fill of a type with no marker on
++    the panel is considered (SMA+ alone: "Smooth muscle cell", not "Fibroblast (likely)"; CD68+ alone: "Macrophage",
++    flagged `LINEAGE_INFERRED` where CD45 is negative). And a fibre marker never outweighs a lineage: a cell with
++    competing identities, one carried only by fibrous cytoplasmic markers (SMA, desmin, calponin, MYH11, vimentin)
++    and one by a lineage's own markers, is that lineage or a conflict (SMA+ CD20+: B cell, never Smooth muscle).
++    Types written with `workflow=` keep their own rules; `uns[label + "_params"]` counts the cells these rules
++    moved (`direct_match`).
+ 
+     Every cell ends in exactly one outcome (`obs[label + "_outcome"]`):
+ 
+diff --git a/scimappro/tl/_autopheno/direct.py b/scimappro/tl/_autopheno/direct.py
+new file mode 100644
+index 0000000..f9e2299
+--- /dev/null
++++ b/scimappro/tl/_autopheno/direct.py
+@@ -0,0 +1,337 @@
++"""A direct marker match first (owner decision D17, 2026-11-30; BIOLOGIST-R5-08).
++
++Two rules on top of the decision (`biocognia_markers.inference`), each changing only the cells it names:
++
++1. **Direct match** (`apply`, on the first pass's decisions, before any proportion is read). A cell whose positive
++   lineage markers are all own markers of one named type and of the types above it, at least one of them that
++   type's own, gets that type where the first pass would fill a "(likely)" call by proportion, rank or coverage
++   (`LIKELY_BY_PROPORTION`, `LIKELY_BY_RANK`, `LIKELY_BY_COVERAGE`): SMA alone is a Smooth muscle cell, not
++   "Fibroblast (likely)"; CD68 alone, CD45 negative, a Macrophage flagged `LINEAGE_INFERRED`, not "Macrophage
++   (likely)". The types of *other* lineages that the panel cannot measure (the fills) no longer compete with it;
++   the types of its own lineage are weighed as when a named type leads (`_Patterns._leaders`): an unmeasured
++   sibling is flagged `SIBLING_NOT_EXCLUDED`, one unmeasured type elsewhere in the lineage is flagged
++   `ALTERNATIVE_OPEN` (the name stays plain: the fill was the only "likely"), and more than `likelyMaxAlternatives`
++   of them, or one less burdened, leave the decision as it was (CD4 alone stays the common lineage, owner
++   2026-11-20). Two named types that both match change nothing. A decision that already names the matching type
++   with "(likely)" (`LIKELY_ALTERNATIVE_OPEN`: CD45+ CD68+, a plasma cell not excluded) is no fill and is kept.
++2. **A fibre marker never outweighs a lineage** (`fibre`, on the final labels, after the merge of stray labels).
++   A cell with competing identities that the ladder, credibility or the merge named after a competitor carrying
++   only fibrous cytoplasmic markers (the marker graph's `morphology: fibrous`, `compartment: cytoplasmic`: SMA,
++   desmin, calponin, MYH11, vimentin), while another competitor is named by a lineage's own markers (CD20, CD8,
++   CD4, CD163, CD45 ...) with no negative parent marker, is decided again without those fibre markers, as a
++   neighbour's spill is read (`_withoutSpill`), then by rule 1: SMA+ CD45+ CD20+ is a B cell, SMA+ CD45+ CD163+
++   a macrophage, SMA+ CD45+ CD4+ CD8+ a conflict the ladder may settle between CD4 and CD8 T cells, never a
++   Smooth muscle cell. Not where the lineage marker reads negative (SMA+ CD20+ with CD45 negative is no
++   established B cell; the owner's own lsp11385 tree puts SMA+ CD45- in stroma, and so do the PTCL labels), and
++   not where the spill or neighbours rung settled the conflict (owner D15 keeps those rules as the engine's
++   default): the ladder's call stands there. A cell the ladder already gave the lineage is not touched. The
++   ladder's expression rung is left out for the cells decided again (its neighbours are found by row of the whole
++   table). Only on a document without written requirements (its patterns are decided with the cells' strict
++   state, which is not kept).
++
++Written requirements (`workflow=`): only types the knowledge base filled change. A type the person wrote or
++edited (`Strict.user`, or one with requirements of its own) is never a target, and a decision that names one or
++competes with one is left as it is, so a written `Smooth muscle: SMA+, CD45-` keeps its own rule. Rule 1 runs on
++the decisions the written relations (the `uncertainty=` "lean" rescue) already made, so a rescue cannot re-fill a
++"(likely)" that rule 1 overruled; the rescue's words stay in the rationale.
++
++Nothing new is written per cell: each changed pattern gets a decision (appended to the compiled definitions'
++decisions), so the label, reason, competing types, rationale and provenance say what was done. The cells moved
++are counted in the run's record (`direct_match`), only when there are any.
++"""
++
++from __future__ import annotations
++
++import numpy as np
++
++#: The first pass's fills rule 1 overrides.
++FILLS = ("LIKELY_BY_PROPORTION", "LIKELY_BY_RANK", "LIKELY_BY_COVERAGE")
++#: The ladder's rungs whose call rule 2 leaves standing (owner D15: the spill and neighbours rules stay the default).
++KEPT = ("RESOLVED_SPILL", "RESOLVED_NEIGHBOURS")
++#: What a rule-made decision drops from the one it replaces (the proportion's and the ladder's working fields).
++_DROP = ("fallback", "perCand", "candidates", "residual", "evidence", "named", "rung0", "resolved")
++
++
++def fibrous(inf, document, graph=None):
++    """`(lineage columns,)` bool: the markers the marker graph draws as fibres inside the cell (`morphology:
++    fibrous`, `compartment: cytoplasmic`). A marker the graph does not know is no fibre."""
++    out = np.zeros(len(inf.lineage), dtype=bool)
++    panel = (document.get("panel") or {}).get("markers") or {}
++    if graph is None:
++        try:
++            from .panel import graph as _graph
++
++            graph = _graph()
++        except Exception:  # noqa: BLE001 -- no graph, no fibre rule
++            return out
++    known = getattr(graph, "markers", None) or {}
++    M = len(inf.markers)
++    for i, c in enumerate(inf.lineage):
++        c = int(c)
++        if c >= M:
++            continue
++        mid = inf.markers[c]
++        info = known.get(mid) or {}
++        compartment = info.get("compartment") or (panel.get(mid) or {}).get("compartment")
++        out[i] = info.get("morphology") == "fibrous" and compartment == "cytoplasmic"
++    return out
++
++
++def written(inf):
++    """`(types,)` bool: the types the person wrote or edited (never moved to or from)."""
++    K = len(inf.types)
++    if inf.strict is None:
++        return np.zeros(K, dtype=bool)
++    return np.asarray(inf.strict.user, dtype=bool) | np.asarray(inf.strict.ownRequire, dtype=bool)
++
++
++def apply(inf, first, document=None):
++    """Rule 1. `(first, rows)`: `first` with the decisions it changes (a copy; the original is untouched, so the
++    populations, proportions and ladder references stay those of the first pass), and the record's lines."""
++    from biocognia_markers import inference as I
++
++    ids = np.asarray(first["decision"])
++    if not ids.size:
++        return first, []
++    D = inf.patterns.decisions
++    mine = written(inf)
++    fills = {I.REASON[r] for r in FILLS}
++    remap, rows = {}, []
++    uniq, counts = np.unique(ids, return_counts=True)
++    for i, n in zip(uniq, counts):
++        d = D[int(i)]
++        new = _direct(inf, d, mine, fills)
++        if new is None:
++            continue
++        remap[int(i)] = inf.patterns._add(None, new)
++        rows.append(_row(inf, d, new, "direct", int(n)))
++    if not remap:
++        return first, []
++    out = ids.copy()
++    for i, j in remap.items():
++        out[ids == i] = j
++    return dict(first, decision=out), rows
++
++
++def fibre(inf, result, document=None, graph=None):
++    """Rule 2. `(cells, decisions, groups)`: the cells a fibre-only competitor was named for against a lineage named
++    by its own markers, the decision each gets now (its pattern without those fibre markers), and per pattern
++    `(old decision, cells' positions in `cells`)` for the record (`fibreRows`). The caller resolves those cells
++    again on their new decisions (`resolveRows`), after the merge of stray labels. Only without written
++    requirements: a pattern with them is decided with the cells' strict state, which is not kept."""
++    t = np.asarray(result["type"])
++    ids = np.asarray(result["decision"])
++    empty = np.zeros(0, dtype=np.int64)
++    if not t.size or inf.strict is not None:
++        return empty, empty, []
++    marks = fibrous(inf, document or {}, graph)
++    if not marks.any():
++        return empty, empty, []
++    D = inf.patterns.decisions
++    mine = written(inf)
++    # The spill and neighbours rungs stay the engine's default (owner D15): a cell they settled is kept.
++    from biocognia_markers import inference as I
++
++    reason = np.asarray(result["reason"])
++    kept = [I.REASON[r] for r in KEPT]
++    fills = None
++    cells, decisions, groups = [], [], []
++    at = 0
++    for i in np.unique(ids):
++        d = D[int(i)]
++        gone = _fibreOnly(inf, d, marks, mine)
++        if not gone:
++            continue
++        hit = np.flatnonzero((ids == i) & np.isin(t, list(gone)) & ~np.isin(reason, kept))
++        if not hit.size:
++            continue
++        # The cell decided as if its fibre markers were a neighbour's (as `_withoutSpill` reads spill), then
++        # rule 1 on that decision: CD163+ SMA+ is decided as CD163+ alone.
++        fibreOf = marks & inf.ownChain[list(gone)].any(0)
++        j = int(inf.patterns.ids((d["_positive"] & ~fibreOf)[None, :], d["_negative"][None, :])[0])
++        if fills is None:
++            fills = {I.REASON[r] for r in FILLS}
++        base = _direct(inf, D[j], mine, fills) or D[j]
++        # Its own copy: the rationale lists every positive marker and names the fibre ones as unexplained.
++        new = dict(base, _positive=d["_positive"].copy(),
++                   unexplained=tuple(base.get("unexplained") or ()) + tuple(
++                       int(inf.lineage[x]) for x in np.flatnonzero(fibreOf & d["_positive"])))
++        new["direct_from"] = {"kind": int(d["kind"]), "type": int(d.get("type", -1)), "reason": int(d["reason"])}
++        j = inf.patterns._add(None, new)
++        cells.append(hit)
++        decisions.append(np.full(hit.size, j, dtype=np.int64))
++        groups.append((d, np.arange(at, at + hit.size)))
++        at += hit.size
++    if not cells:
++        return empty, empty, []
++    return np.concatenate(cells), np.concatenate(decisions), groups
++
++
++def fibreRows(inf, result, cells, groups, unknown="Unknown", conflict="Conflict"):
++    """The record's lines for rule 2, once its cells are resolved again: per pattern, the labels they got."""
++    from biocognia_markers import inference as I
++
++    rows = []
++    t = np.asarray(result["type"])[cells]
++    outcome = np.asarray(result["outcome"])[cells]
++    for d, at in groups:
++        names = {}
++        for k, o in zip(t[at], outcome[at]):
++            name = inf.names[int(k)] if k >= 0 else (conflict if o == I.OUTCOME["conflict"] else unknown)
++            names[name] = names.get(name, 0) + 1
++        row = _row(inf, d, None, "fibre", int(at.size))
++        row["to"] = dict(sorted(names.items(), key=lambda kv: -kv[1]))
++        rows.append(row)
++    return rows
++
++
++def resolveRows(inf, result, rows, sub):
++    """Put `sub` (`inference.resolve` on `rows` only) into `result`, in place. After the merge of stray labels
++    (`result["shown"]`), each re-resolved cell shows "likely" as its own outcome says."""
++    from biocognia_markers import inference as I
++
++    if "shown" in result:
++        result["shown"][rows] = I._shownLikely(inf, sub)
++    for key, value in sub.items():
++        if isinstance(value, np.ndarray) and key in result and isinstance(result[key], np.ndarray) \
++                and value.shape[:1] == (rows.size,) and result[key].ndim == value.ndim:
++            result[key][rows] = value
++        elif key == "strict_moved":
++            result[key] = int(result.get(key) or 0) + int(value or 0)
++    return result
++
++
++def note(rows):
++    """The record's `direct_match`: the cells moved, and each pattern's move. None when nothing moved."""
++    if not rows:
++        return None
++    return {"cells": int(sum(r["cells"] for r in rows)), "patterns": len(rows),
++            "moved": sorted(rows, key=lambda r: (-r["cells"], r["rule"], r["positive"]))}
++
++
++# -- the rules --------------------------------------------------------------------------------------------------
++
++def _strip(inf, P, N):
++    """`(P, N, vetoed)` as the decision reads them: differentiation markers name no normal type."""
++    vetoed = None
++    if inf.diffMask.any():
++        vetoed = (inf.Veto & P).any(1)
++        P, N = P & ~inf.diffMask, N & ~inf.diffMask
++    return P, N, vetoed
++
++
++def _standing(inf, P, N, vetoed):
++    """`(named, refuted, burden)` as `_Patterns._decide` computes them."""
++    named = (inf.Own & P).any(1)
++    refuted = inf.hasOwn & ~(inf.Own & ~N).any(1)
++    if vetoed is not None and vetoed.any():
++        named &= ~vetoed
++        refuted |= vetoed
++    burden = inf.chainInt @ refuted.astype(np.int64)
++    return named, refuted, burden
++
++
++def _direct(inf, d, mine, fills):
++    """Rule 1 on one pattern: the decision for the one named type whose own markers (and its ancestors') are
++    exactly the cell's positives, in place of a fill; None when it does not apply."""
++    from biocognia_markers import inference as I
++
++    P0, N0 = d.get("_positive"), d.get("_negative")
++    if P0 is None or N0 is None:
++        return None
++    if not (d["kind"] == I._KIND_PROPORTION or (d["kind"] == I._KIND_FINAL and int(d["reason"]) in fills)):
++        return None
++    if int(d.get("type", -1)) >= 0 and mine[int(d["type"])]:
++        return None
++    if any(mine[int(c)] for c in d.get("cands") or () if int(c) >= 0):
++        return None
++    P, N, vetoed = _strip(inf, P0, N0)
++    if not P.any():
++        return None
++    named, refuted, burden = _standing(inf, P, N, vetoed)
++    consistent = ~(inf.Con & P).any(1)
++    fail = d.get("_fail")
++    fail = np.zeros(len(inf.types), dtype=bool) if fail is None else np.asarray(fail, dtype=bool)
++    inside = ~(P[None, :] & ~inf.ownChain).any(1)
++    exact = inf.patterns._deepest(np.flatnonzero(named & inside & consistent & ~mine & ~fail))
++    if len(exact) != 1:
++        return None
++    k = int(exact[0])
++    # The types of its own lineage the panel cannot measure still compete, as when a named type leads.
++    Pn = P & inf.isAnchor
++    covers = inf.Exp[:, Pn].all(1)
++    path = set(inf.chain[k]) | set(inf.subtree[k])
++    alts = [int(a) for a in np.flatnonzero(~named & consistent & covers & ~fail)
++            if int(a) not in path and inf.root[a] == inf.root[k] and not refuted[a]]
++    if any(burden[a] < burden[k] for a in alts):
++        return None                                   # a less burdened type of its lineage: as before
++    alts = [a for a in alts if burden[a] == burden[k]]
++    flags, opened = 0, []
++    pl = int(inf.parentArr[k])
++    for a in inf.patterns._shallowest(alts):
++        if pl >= 0 and int(inf.parentArr[a]) == pl:
++            flags |= I.FLAG["SIBLING_NOT_EXCLUDED"]
++        else:
++            opened.append(a)
++    if len(opened) > inf.settings["likelyMaxAlternatives"]:
++        return None                                   # too many types of its lineage carry it (CD4 alone)
++    if opened:
++        flags |= I.FLAG["ALTERNATIVE_OPEN"]
++    others = [int(c) for c in d.get("cands") or () if int(c) >= 0 and int(c) != k]
++    # Named plainly: the fill it replaces was the only "(likely)" (owner D17: CD68 alone is a Macrophage). One
++    # unmeasured type of its lineage stays in the flags and the competing types.
++    final = inf.patterns._final(k, P, N, refuted, burden, flags, others=opened + [c for c in others if c not in opened])
++    return _decision(d, final)
++
++
++def _fibreOnly(inf, d, marks, mine):
++    """Rule 2 on one pattern: the competitors named only by fibre markers, when another competitor is named by a
++    lineage's own markers with no negative parent marker (CD20+ CD45+, not CD20+ with CD45 negative: a cell whose
++    lineage marker reads negative is no established lineage, as the owner's own trees put SMA+ CD45- in stroma);
++    () when it does not apply."""
++    from biocognia_markers import inference as I
++
++    P0, N0 = d.get("_positive"), d.get("_negative")
++    if P0 is None or N0 is None or d["kind"] != I._KIND_LADDER:
++        return ()
++    comp = [int(c) for c in d.get("cands") or ()]
++    if len(comp) < 2 or any(mine[c] for c in comp):
++        return ()
++    P, N, vetoed = _strip(inf, P0, N0)
++    named, _refuted, burden = _standing(inf, P, N, vetoed)
++    Pn = P & inf.isAnchor
++    own = {c: inf.ownChain[c] & Pn for c in comp}
++    gone = tuple(c for c in comp if named[c] and own[c].any() and not (own[c] & ~marks).any())
++    if not gone or not any(named[c] and (own[c] & ~marks).any() and int(burden[c]) == 0
++                           for c in comp if c not in gone):
++        return ()
++    return gone
++
++
++def _decision(d, final):
++    """The new decision: `final`'s fields over `d`'s pattern and written-requirement record (`_positive`,
++    `_fail`, `_supported`, ...), with what it replaced in `direct_from`."""
++    new = {k: v for k, v in d.items() if k not in _DROP}
++    new.update(final)
++    new["direct_from"] = {"kind": int(d["kind"]), "type": int(d.get("type", -1)), "reason": int(d["reason"])}
++    return new
++
++
++def _row(inf, d, new, rule, cells):
++    """One line of the record's `direct_match.moved`."""
++    from biocognia_markers import inference as I
++
++    def name(k):
++        return inf.names[int(k)]
++
++    to = None
++    if new is not None:
++        to = name(new["type"]) if int(new["type"]) >= 0 else "conflict"
++    if d["kind"] == I._KIND_LADDER:
++        was = "conflict: " + " vs ".join(name(c) for c in d.get("cands") or ())
++    elif d["kind"] == I._KIND_PROPORTION:
++        was = "LIKELY_BY_PROPORTION"
++    else:
++        was = I.REASONS[int(d["reason"])]
++    positive = [inf.colName[int(inf.lineage[j])] for j in np.flatnonzero(d["_positive"])]
++    return {"rule": rule, "positive": positive, "to": to, "from": was, "cells": cells}
+diff --git a/tests/test_autophenotype_direct_match.py b/tests/test_autophenotype_direct_match.py
+new file mode 100644
+index 0000000..6da77cc
+--- /dev/null
++++ b/tests/test_autophenotype_direct_match.py
+@@ -0,0 +1,221 @@
++"""tl.autoPhenotype: a direct marker match wins over a "(likely)" fill (owner decision D17; BIOLOGIST-R5-08).
++
++On a synthetic twelve-marker panel with planted populations: SMA alone is a Smooth muscle cell (not "Fibroblast
++(likely)" or "Smooth muscle cell (likely)"), CD68 alone a Macrophage, and SMA+ with a lineage's own marker (CD20,
++CD8, CD163) that lineage or a conflict, never Smooth muscle. A written `workflow=` type keeps its own rule. The
++regression check runs the same call with the rule switched off: every cell that differs is one the rule moved.
++"""
++
++from __future__ import annotations
++
++import json
++import warnings
++
++import anndata as ad
++import numpy as np
++import pandas as pd
++import pytest
++
++import scimappro as sm
++from biocognia_markers import overlay
++from scimappro.tl._autopheno import direct as _direct
++
++MARKERS = ("PanCK", "CD45", "CD3", "CD8", "CD4", "FOXP3", "CD68", "CD20", "SMA", "CD31", "Ki67", "CD163")
++#: name: (positive markers, cells). The background populations give the proportions a "(likely)" fill reads.
++POPS = {"Tumour": (("PanCK",), 600), "CD8": (("CD45", "CD3", "CD8"), 300), "CD4": (("CD45", "CD3", "CD4"), 300),
++        "B": (("CD45", "CD20"), 300), "Mac": (("CD45", "CD68", "CD163"), 300), "Endo": (("CD31",), 200),
++        "SMA_only": (("SMA",), 200), "CD68_only": (("CD68",), 80), "CD45_CD68": (("CD45", "CD68"), 80),
++        "B_SMA": (("CD45", "CD20", "SMA"), 80), "CD8_SMA": (("CD45", "CD3", "CD8", "SMA"), 60),
++        "Mac_SMA": (("CD45", "CD163", "SMA"), 60)}
++LABEL = "auto_phenotype"
++
++
++@pytest.fixture(autouse=True)
++def isolated(tmp_path, monkeypatch):
++    monkeypatch.setenv(overlay.ENV, str(tmp_path / "lab"))
++
++
++def make(seed=0):
++    """Log-normal intensities (negative ~4, positive ~7, gate 5.5), one image, cells placed at random."""
++    rng = np.random.default_rng(seed)
++    names = list(POPS)
++    typeOf = np.repeat(np.arange(len(names)), [POPS[n][1] for n in names])
++    n = typeOf.size
++    col = {m: j for j, m in enumerate(MARKERS)}
++    X = rng.normal(4.0, 0.5, size=(n, len(MARKERS)))
++    for t, name in enumerate(names):
++        rows = typeOf == t
++        for m in POPS[name][0]:
++            X[rows, col[m]] = rng.normal(7.0, 0.5, size=rows.sum())
++    obs = pd.DataFrame({"imageid": pd.Categorical(["img0"] * n), "X_centroid": rng.random(n) * 1500,
++                        "Y_centroid": rng.random(n) * 1500, "truth": np.asarray(names)[typeOf]},
++                       index=[f"c{i}" for i in range(n)])
++    a = ad.AnnData(X=np.expm1(X), obs=obs, var=pd.DataFrame(index=list(MARKERS)))
++    a.raw = a.copy()
++    a.uns["gates"] = pd.DataFrame({"img0": [5.5] * len(MARKERS)}, index=list(MARKERS))
++    return sm.pp.rescale(a, verbose=False, progress=False)
++
++
++def run(a, **kwargs):
++    with warnings.catch_warnings():
++        warnings.simplefilter("ignore")
++        return sm.tl.autoPhenotype(a, imageId="imageid", verbose=False, progress=False, maxWorkers=1, **kwargs)
++
++
++@pytest.fixture(scope="module")
++def ran():
++    return run(make())
++
++
++def planted(a, name):
++    """The planted cells whose only positives are their population's (a few cross the gate by noise)."""
++    clean = ~a.obs[f"{LABEL}_rationale"].astype(str).str.contains("merged from|spill", regex=True)
++    return (a.obs["truth"] == name).values & clean.values
++
++
++def test_biologist_r5_08_sma_alone_is_a_smooth_muscle_cell(ran):
++    rows = planted(ran, "SMA_only") & ran.obs[f"{LABEL}_rationale"].astype(str).str.startswith("SMA+ →").values
++    assert rows.sum() > 150
++    assert set(ran.obs.loc[rows, LABEL].astype(str)) == {"Smooth muscle cell"}
++    assert set(ran.obs.loc[rows, f"{LABEL}_reason"].astype(str)) == {"DIRECT"}
++    assert set(ran.obs.loc[rows, f"{LABEL}_outcome"].astype(str)) == {"specific"}
++
++
++def test_biologist_r5_08_cd68_alone_is_a_macrophage(ran):
++    rows = planted(ran, "CD68_only") & ran.obs[f"{LABEL}_rationale"].astype(str).str.startswith("CD68+ →").values
++    assert rows.sum() > 60
++    assert set(ran.obs.loc[rows, LABEL].astype(str)) == {"Macrophage"}
++    # CD45 is measured negative: named by its own marker, flagged as a lineage inferred.
++    assert set(ran.obs.loc[rows, f"{LABEL}_reason"].astype(str)) == {"LINEAGE_INFERRED"}
++
++
++@pytest.mark.parametrize("name, lineage", [("B_SMA", "B cell"), ("CD8_SMA", "CD8 T cell"), ("Mac_SMA", "Macrophage")])
++def test_biologist_r5_08_sma_with_a_lineage_marker_is_that_lineage_or_conflict(ran, name, lineage):
++    """SMA+ with a lineage's own markers (CD45 positive) is that lineage, never Smooth muscle; only a call the spill or
++    neighbours rung made stands (owner D15 keeps those rules as the engine's default)."""
++    rows = (ran.obs["truth"] == name).values
++    labels = ran.obs.loc[rows, LABEL].astype(str)
++    reasons = ran.obs.loc[rows, f"{LABEL}_reason"].astype(str)
++    smooth = labels.str.startswith("Smooth muscle cell").values
++    assert set(reasons[smooth]) <= {"RESOLVED_SPILL", "RESOLVED_NEIGHBOURS"}
++    rest = set(labels[~smooth])
++    assert rest <= {"Conflict", "Myoepithelial cell", "Myoepithelial cell (likely)"} | {
++        lab for lab in rest if lab.startswith(lineage)}
++    # Decided as if SMA were not there: CD163+ CD45+ is "Macrophage (likely)" as it is without SMA.
++    assert labels.str.startswith(lineage).mean() > 0.5
++    rationale = ran.obs.loc[rows, f"{LABEL}_rationale"].astype(str)
++    moved = rationale.str.contains("SMA unexplained").values
++    assert moved.any() and labels[moved].str.startswith(lineage).all()
++
++
++def test_biologist_r5_08_sma_with_a_lineage_marker_but_cd45_negative_keeps_the_ladders_call():
++    """A lineage whose own parent marker reads negative is no established lineage (the owner's lsp11385 tree and
++    the PTCL labels put SMA+ CD45- cells in stroma): the rule leaves those cells as the ladder decided."""
++    global POPS
++    saved = POPS
++    POPS = {**saved, "B_SMA_noCD45": (("CD20", "SMA"), 80)}
++    try:
++        a = run(make(3))
++    finally:
++        POPS = saved
++    rows = (a.obs["truth"] == "B_SMA_noCD45").values
++    rationale = a.obs.loc[rows, f"{LABEL}_rationale"].astype(str)
++    assert not rationale.str.contains("SMA unexplained").any()
++    record = json.loads(a.uns[f"{LABEL}_params"]["record"])
++    assert not any(r["rule"] == "fibre" and r["positive"] == ["CD20", "SMA"] for r in record["direct_match"]["moved"])
++
++
++def test_biologist_r5_08_a_named_type_open_to_an_unmeasured_one_keeps_its_likely(ran):
++    # CD45+ CD68+: a macrophage the panel cannot tell from a monocyte. Already the exact type; not a fill.
++    rows = planted(ran, "CD45_CD68")
++    assert set(ran.obs.loc[rows, f"{LABEL}_reason"].astype(str)) == {"LIKELY_ALTERNATIVE_OPEN"}
++    assert set(ran.obs.loc[rows, LABEL].astype(str)) == {"Macrophage (likely)"}
++
++
++def test_biologist_r5_08_the_record_counts_the_cells_moved_and_no_column_is_added(ran):
++    record = json.loads(ran.uns[f"{LABEL}_params"]["record"])
++    note = record["direct_match"]
++    rules = {(r["rule"], r["to"]) for r in note["moved"] if r["rule"] == "direct"}
++    assert ("direct", "Smooth muscle cell") in rules and ("direct", "Macrophage") in rules
++    fibre = {tuple(r["positive"]): r["to"] for r in note["moved"] if r["rule"] == "fibre"}
++    assert fibre[("CD20", "CD45", "SMA")] == {"B cell": fibre[("CD20", "CD45", "SMA")]["B cell"]}
++    assert note["cells"] == sum(r["cells"] for r in note["moved"])
++    assert "added" not in note
++    cols = {c for c in ran.obs.columns if c.startswith(LABEL)}
++    assert cols == {LABEL} | {f"{LABEL}_{s}" for s in ("outcome", "reason", "lineage", "competing", "rationale",
++                                                        "confidence", "state")}
++    # The rule's own decisions are not counted as patterns of the data.
++    assert record["patterns"] < 200
++
++
++def test_biologist_r5_08_a_written_smooth_muscle_type_keeps_its_own_rule():
++    a = make(1)
++    workflow = """Immune: CD45+
++    B cell: CD20+
++    T cell: CD3+
++    Macrophage: CD68+ or CD163+
++Smooth muscle: SMA+, CD45-
++Endothelial: CD31+
++Tumour: PanCK+
++"""
++    a = run(a, workflow=workflow, label="W")
++    record = json.loads(a.uns["W_params"]["record"])
++    assert "direct_match" not in record
++    lab = a.obs["W"].astype(str)
++    sm_ = (lab == "Smooth muscle").values
++    gated = pd.DataFrame(a.X, columns=a.var_names, index=a.obs_names) >= 0.5
++    # Every Smooth muscle call meets its written line (SMA+, CD45-), read after the spill test where waived.
++    waived = a.obs["W_rationale"].astype(str).str.contains("spill").values
++    assert (gated["SMA"].values[sm_]).all()
++    assert (~gated["CD45"].values[sm_ & ~waived]).all()
++    # SMA alone is the written type, by its own rule.
++    only = (a.obs["truth"] == "SMA_only").values & a.obs["W_rationale"].astype(str).str.startswith("SMA+ →").values
++    assert (lab.values[only] == "Smooth muscle").all()
++
++
++def test_biologist_r5_08_only_cells_the_rule_moves_differ(monkeypatch):
++    """The regression check, in-process: the same call with the rule off differs only in the moved patterns."""
++    after = run(make(2))
++    monkeypatch.setattr(_direct, "apply", lambda inf, first, document=None: (first, []))
++    none = np.zeros(0, dtype=np.int64)
++    monkeypatch.setattr(_direct, "fibre", lambda inf, result, document=None, graph=None: (none, none, []))
++    before = run(make(2))
++    record = json.loads(after.uns[f"{LABEL}_params"]["record"])
++    moved = {" ".join(f"{m}+" for m in r["positive"]): set(r["to"]) if isinstance(r["to"], dict) else {r["to"]}
++             for r in record["direct_match"]["moved"]}
++    diff = before.obs[LABEL].astype(str).values != after.obs[LABEL].astype(str).values
++    assert diff.any()
++    lead = after.obs[f"{LABEL}_rationale"].astype(str).str.split(" → ").str[0].values
++    labels = after.obs[LABEL].astype(str).values
++    # A stray label merged into its expression neighbours' takes their label, which the rule may have moved.
++    merged = after.obs[f"{LABEL}_rationale"].astype(str).str.contains("merged from").values
++    produced = set().union(*moved.values()) | {"Conflict"}
++    for i in np.flatnonzero(diff):
++        if merged[i]:
++            assert labels[i].replace(" (likely)", "") in produced | set(before.obs[LABEL].astype(str)), labels[i]
++            continue
++        assert lead[i] in moved, (lead[i], labels[i])
++        assert labels[i].replace(" (likely)", "") in moved[lead[i]] | {"Conflict"}, (lead[i], labels[i])
++        assert labels[i] != "Smooth muscle cell" or lead[i] == "SMA+"
++    # Every other column of an unmoved cell is identical.
++    same = ~np.isin(lead, list(moved)) & ~merged
++    for c in (LABEL, f"{LABEL}_reason", f"{LABEL}_rationale", f"{LABEL}_competing", f"{LABEL}_confidence"):
++        assert (before.obs[c].astype(str).values[same] == after.obs[c].astype(str).values[same]).all(), c
++
++
++def test_biologist_r5_08_a_rule_made_decision_keeps_the_rescue_and_drops_the_fill():
++    """The rule replaces a fill with the direct type and keeps the pattern's written-requirement record, so the
++    `uncertainty=` rescue's words (`_supported`) stay in the rationale; no proportion field survives."""
++    d = {"kind": 1, "type": 3, "reason": 11, "flags": 0, "cands": (3, 4), "lineage": -1, "unexplained": (),
++         "_positive": np.array([True]), "_negative": np.array([False]), "_supported": {2: ["CD3 by CD8"]},
++         "_fail": np.zeros(5, dtype=bool), "perCand": {}, "fallback": {}, "candidates": np.array([3, 4])}
++    final = {"kind": 0, "type": 2, "reason": 0, "flags": 0, "cands": (3,), "lineage": 2, "unexplained": ()}
++    new = _direct._decision(d, final)
++    assert new["type"] == 2 and new["_supported"] == {2: ["CD3 by CD8"]} and new["_fail"] is d["_fail"]
++    assert not {"perCand", "fallback", "candidates"} & set(new)
++    assert new["direct_from"] == {"kind": 1, "type": 3, "reason": 11}
++
++
++def test_biologist_r5_08_the_engine_version_moves_with_the_rule():
++    info = sm.hl.markerGraph.engine()
++    assert info["version"] == "6" and "direct_match" in info["rules"]

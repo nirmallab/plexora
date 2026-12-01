@@ -3593,9 +3593,17 @@ _prepare_run = lineage.prepare_run
 
 def _identity(document, effective, data_id=None) -> str:
     """What makes two runs the same (lineage.identity), with this notebook's
-    Prepare run and data facets, on the step's data object."""
+    Prepare run and data facets, on the step's data object. Automatic cell
+    types also carry the version of SCIMAP Pro's assignment rules (D17): a
+    result kept from older rules is computed again. An older SCIMAP Pro gives
+    none, and the identity is the one it always was."""
+    facets = _facets_now(document, effective)
+    if effective.get("key") == "tl.autoPhenotype":
+        engine = install.engine_version()
+        if engine:
+            facets = {**facets, "engine": engine}
     return lineage.identity(document, effective, prepared=_prepare_run(document),
-                            facets=_facets_now(document, effective), data_id=data_id)
+                            facets=facets, data_id=data_id)
 
 
 def _lineage_of(notebook_id, cell_id, effective, calls_made, outcome) -> dict | None:

@@ -123,6 +123,9 @@ NEEDS = {
     "workflow_tissue": (("hl.markerGraph.fromWorkflow", "tissue"),
                         "Needs SCIMAP Pro 0.1.35 or newer (hl.markerGraph.fromWorkflow with tissue)."),
     "match_markers": (("ai.matchMarkers", None), "Needs SCIMAP Pro 0.1.35 or newer (sm.ai.matchMarkers)."),
+    # Which automatic cell-type rules made a result (D17, BIOLOGIST-R5-08): a kept Cell types result is reused
+    # only under the same rules (`engine_version`).
+    "engine": (("hl.markerGraph.engine", None), "Needs SCIMAP Pro 0.1.35 or newer (hl.markerGraph.engine)."),
 }
 
 #: Not registry functions: answered from the package itself (`scimappro.ai`, `scimappro.hl.markerGraph`).
@@ -152,6 +155,21 @@ def supports(feature: str) -> bool:
 
 def why_not(feature: str) -> str:
     return "" if supports(feature) else NEEDS[feature][1]
+
+
+@functools.lru_cache(maxsize=1)
+def engine_version() -> str | None:
+    """The version of `tl.autoPhenotype`'s assignment in the installed SCIMAP Pro (`hl.markerGraph.engine`, 6
+    from the direct marker match, D17), or None on a release without it. Part of a Cell types run's identity, so
+    a result an older engine made is computed again, not put back as "Same settings"."""
+    if not supports("engine"):
+        return None
+    try:
+        from plexora.plugins.scimap.server.adapter import scimappro
+
+        return str(scimappro().hl.markerGraph.engine()["version"])
+    except Exception:  # noqa: BLE001 -- no version: the identity stays as it was
+        return None
 
 
 @functools.lru_cache(maxsize=1)

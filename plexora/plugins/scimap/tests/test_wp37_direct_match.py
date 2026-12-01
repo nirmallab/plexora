@@ -1,0 +1,104 @@
+"""WP37 (owner decision D17, BIOLOGIST-R5-08): automatic cell types, a direct marker match before a "(likely)" fill.
+
+The rule is SCIMAP Pro's (`tl.autoPhenotype`, assignment version 6). Plexora adds only the version guard: a Cell
+types run's identity carries the version of the assignment rules (`hl.markerGraph.engine`), so a result an older
+engine made is computed again instead of being put back as "Same settings". The step's headline and "Check these"
+list read the labels as SCIMAP Pro writes them.
+"""
+
+from __future__ import annotations
+
+import warnings
+from pathlib import Path
+
+import pytest
+
+from plexora.plugins.scimap.server import install, lineage, notebooks, results
+
+LABEL = "ct"
+
+
+@pytest.fixture
+def fresh_engine():
+    install.engine_version.cache_clear()
+    yield
+    install.engine_version.cache_clear()
+
+
+def test_biologist_r5_08_the_engine_version_is_read_from_scimap_pro(fresh_engine):
+    sm = pytest.importorskip("scimappro")
+    if not hasattr(sm.hl.markerGraph, "engine"):
+        pytest.skip("this SCIMAP Pro predates the direct match")
+    assert install.supports("engine")
+    assert install.engine_version() == str(sm.hl.markerGraph.engine()["version"])
+    assert int(install.engine_version()) >= 6
+
+
+def test_biologist_r5_08_an_older_scimap_pro_gives_no_version(monkeypatch, fresh_engine):
+    monkeypatch.setattr(install, "supports", lambda feature: False if feature == "engine" else True)
+    assert install.engine_version() is None
+
+
+def test_biologist_r5_08_cell_types_identity_carries_the_engine_version(monkeypatch):
+    document = {"cells": []}
+    auto = {"key": "tl.autoPhenotype", "kwargs": {"label": LABEL}}
+    other = {"key": "tl.cluster", "kwargs": {"label": "kmeans"}}
+    plain = {kind: lineage.identity(document, eff, prepared=None, facets={}) for kind, eff in
+             (("auto", auto), ("other", other))}
+
+    monkeypatch.setattr(install, "engine_version", lambda: None)
+    # An older SCIMAP Pro: every identity is the one it always was.
+    assert notebooks._identity(document, auto) == plain["auto"]
+    assert notebooks._identity(document, other) == plain["other"]
+
+    monkeypatch.setattr(install, "engine_version", lambda: "5")
+    old = notebooks._identity(document, auto)
+    monkeypatch.setattr(install, "engine_version", lambda: "6")
+    new = notebooks._identity(document, auto)
+    # A result kept from the older rules is not the same run: it is computed again, not reused.
+    assert old != new and new != plain["auto"]
+    assert notebooks._identity(document, auto) == new
+    # Other steps never carry it.
+    assert notebooks._identity(document, other) == plain["other"]
+
+
+def test_biologist_r5_08_kept_runs_from_older_rules_are_not_reused(monkeypatch):
+    document = {"cells": []}
+    auto = {"key": "tl.autoPhenotype", "kwargs": {"label": LABEL}}
+    monkeypatch.setattr(install, "engine_version", lambda: "5")
+    kept = {"run_id": "r1", "status": "done", "identity": notebooks._identity(document, auto)}
+    monkeypatch.setattr(install, "engine_version", lambda: "6")
+    record = {"run_id": "r2", "identity": notebooks._identity(document, auto)}
+    assert lineage.same_identity([kept], record) == []
+    monkeypatch.setattr(install, "engine_version", lambda: "5")
+    assert lineage.same_identity([kept], {"run_id": "r3", "identity": notebooks._identity(document, auto)}) == [kept]
+
+
+def test_biologist_r5_08_the_cell_types_headline_and_check_these_read_the_new_labels(tmp_path):
+    sm = pytest.importorskip("scimappro")
+    if not hasattr(sm.hl.markerGraph, "engine"):
+        pytest.skip("this SCIMAP Pro predates the direct match")
+    found = Path(sm.__file__).resolve().parents[1] / "tests" / "_data" / "scimapExampleData.h5ad"
+    if not found.is_file():
+        pytest.skip("SCIMAP Pro's example data is not in this checkout")
+    import anndata as ad
+
+    warnings.filterwarnings("ignore")
+    out = sm.tl.autoPhenotype(ad.read_h5ad(found), verbose=False, progress=False, label=LABEL)
+    path = str(tmp_path / "labelled.h5ad")
+    out.write_h5ad(path)
+    work = {"exists": True, "path": path, "images": list(out.obs["imageid"].astype(str).unique()),
+            "image_column": "imageid", "x_column": "X_centroid", "y_column": "Y_centroid", "uns": [],
+            "layers": ["X", "log"], "raw": True, "markers": list(out.var_names), "data_mode": "imaging",
+            "n_cells": int(out.n_obs), "data_id": "main", "columns": [{"name": LABEL, "kind": "category"}]}
+    body = results.summarize("celltypes", {"key": "tl.autoPhenotype", "label": LABEL, "inputs": {}}, path, work)
+    groups = {g["id"]: g["count"] for g in body["groups"]}
+    # SMA alone is a Smooth muscle cell, named plainly (it was "Smooth muscle cell (likely)" by rank).
+    alone = (out.obs[f"{LABEL}_rationale"].astype(str).str.startswith("SMA+ →")).values
+    assert alone.sum() > 400
+    assert set(out.obs.loc[alone, LABEL].astype(str)) == {"Smooth muscle cell"}
+    assert groups["Smooth muscle cell"] == int((out.obs[LABEL].astype(str) == "Smooth muscle cell").sum())
+    assert body["headline"]["strong"] == f"{len(groups)} cell types"
+    # The "(likely)" types with no own marker on the panel are the ones SCIMAP Pro still writes.
+    lone = next(line["text"] for line in body["check_these"] if "none of" in line["text"])
+    assert "Smooth muscle" not in lone and "Fibroblast" not in lone
