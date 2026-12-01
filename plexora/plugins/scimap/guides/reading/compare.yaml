@@ -32,6 +32,15 @@ views:
     mistakes: Calling p < 0.05 'important'; ignoring direction (which group is the baseline); treating images of
       one patient as replicates.
     next: Samples view; leave-one-out; plan cohort size; validate in an independent cohort.
+  described:
+    question: How do the images' shares compare between groups too small to test?
+    patterns:
+    - see: The images of one group look alike and differ from the other group.
+      may_mean: A difference worth testing with more samples.
+      or: With 1 or 2 images per group, one unusual section decides the picture.
+    cannot_conclude: 'Any difference between the groups: fewer than 3 images per group, so no test, no p and no fold.'
+    mistakes: Quoting a gap between the groups as a finding.
+    next: Add samples to each group, then Compare groups tests it.
   samples:
     question: Which samples are behind one cell type's difference?
     patterns:

@@ -1391,9 +1391,11 @@ window.ScimapCells = (function () {
                 }[err.code] || window.ScimapError.TITLES[err.code] || "The step did not finish",
             });
             return h("div.sm-failure.has-err", null, window.ScimapError.node(shown, {
-                ws: ctx.ws, where: "step", retry: () => ctx.run(cell.id),
-                extra: [button(cell.tool === "prepare" ? "Edit the setup" : "Settings", { icon: "cog",
-                    onclick: () => openSettings(cell, ctx) })],
+                // A study-size refusal: running again changes nothing, so its way forward leads.
+                ws: ctx.ws, where: "step", retry: err.code === "too_few_samples" ? null : () => ctx.run(cell.id),
+                // POWER-USER-R5-06: a refused comparison offers another grouping, not a bare "Settings".
+                extra: [button(cell.tool === "prepare" ? "Edit the setup" : err.code === "too_few_samples" ? "Change the grouping" : "Settings",
+                    { icon: "cog", onclick: () => openSettings(cell, ctx) })],
                 note: shownRun(cell) ? "Nothing was written. The previous result is still shown below." : "Nothing was written.",
             }));
         }
@@ -1529,7 +1531,12 @@ window.ScimapCells = (function () {
     function stepNotice(cell, ctx) {
         const local = ctx.local(cell.id);
         if (!local.notice || !ctx.ws || !ctx.ws.noticeNode) return null;
-        return ctx.ws.noticeNode(local.notice, () => { local.notice = null; ctx.rerender(cell.id); });
+        const dismiss = () => { local.notice = null; ctx.rerender(cell.id); };
+        // POWER-USER-R5-06: a comparison refused for too few samples offers another grouping beside the
+        // descriptive route its action adds.
+        const more = local.notice.code === "too_few_samples"
+            ? [button("Change the grouping", { icon: "cog", class: "sm-btn-sm", onclick: () => { dismiss(); openSettings(cell, ctx); } })] : [];
+        return ctx.ws.noticeNode(local.notice, dismiss, more);
     }
 
     function render(...args) {

@@ -146,6 +146,13 @@ def _call_lines(cell, run, work, document=None):
                 f"shares = sm.pl.barplot(adata, xAxis={kwargs.get('imageId', 'imageid')!r}, "
                 f"yAxis={kwargs.get('groupBy')!r}, method='percent', returnData=True, show=False)",
                 "print(counts)", "print((shares * 100).round(1))"]
+    if tool_id == "compare" and not key and (effective.get("display") or {}).get("described"):
+        # Owner D14: added with fewer than 3 per group; the shares side by side, never a test.
+        by = (effective.get("inputs") or {}).get("by")
+        return ["# Describe only: fewer than 3 images per group, so no test, no p and no fold.",
+                f"shares = sm.pl.barplot(adata, xAxis={kwargs.get('imageId', 'imageid')!r}, "
+                f"yAxis={kwargs.get('groupBy')!r}, groupBy={by!r}, method='percent', returnData=True, show=False)",
+                "print((shares * 100).round(1))"]
     if tool_id == "expression":
         markers = kwargs.get("markers")
         return [f"means = sm.pl.heatmap(adata, groupBy={kwargs.get('groupBy')!r}, subsetMarkers={markers!r}, "

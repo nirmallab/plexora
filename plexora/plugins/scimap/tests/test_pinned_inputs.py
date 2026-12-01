@@ -170,7 +170,8 @@ def test_principles_24_compare_never_proposes_a_patient_id_and_finds_the_replica
 
 
 def test_rc_5_compare_asks_to_confirm_once_then_runs_on_what_was_confirmed(monkeypatch, roles):
-    rows = {f"i{k}": {"patient": f"P{k // 2}", "condition": "ctrl" if k < 4 else "treated"} for k in range(8)}
+    # Three patients per arm (WP33 refuses fewer before calling SCIMAP Pro; test_wp33 covers that).
+    rows = {f"i{k}": {"patient": f"P{k // 2}", "condition": "ctrl" if k < 6 else "treated"} for k in range(12)}
     monkeypatch.setattr(tools, "_sample_rows", lambda document: rows)
     roles.update({"patient": "samples", "condition": "samples", "leiden": "clusters"})
     work = dict(WORK, columns=[{"name": "patient", "n": 4}, {"name": "condition", "n": 2}])

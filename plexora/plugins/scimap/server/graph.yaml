@@ -550,6 +550,7 @@ functions:
     pp.coordinatesFromObsm: positions held in obsm (settings.py)
     pp.micronCoordinates: spatial steps on images in pixels of different sizes (units.py, WP29)
     tl.addMetadata: Sample details (samples.py)
+    tl.cellDensity: Cell composition's cells per mm² view, on an in-memory copy of four obs columns (results.py, WP33)
   # Drawn by a step's views (views.py, figures.py).
   views: [pl.barplot, pl.correlation, pl.densityPlot2D, pl.distPlot, pl.dotplot, pl.heatmap, pl.pie,
           pl.spatialCooccurrence, pl.spatialDistance, pl.spatialScatterPlot, pl.umap, pl.violin, pl.voronoi,

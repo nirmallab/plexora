@@ -14,7 +14,8 @@ Statistic, Order, Style, Export (`SECTIONS`).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import re
+from dataclasses import dataclass, field, replace
 from typing import Callable
 
 SECTIONS = ("data", "statistic", "order", "style")
@@ -104,6 +105,17 @@ class Ctx:
     enriched: bool = False
     #: The step's own top feature (Spatially variable genes), which its tissue map opens on (WP32).
     top: str | None = None
+    #: The confirmed condition column the images are grouped by, and the sample column naming each image
+    #: ("P01"), stored with a Cell composition or a described Compare run (BIOLOGIST-R5-11, WP33).
+    by: str | None = None
+    name_by: str | None = None
+    #: Compare groups added with too few samples: shares side by side, no test (owner D14).
+    described: bool = False
+    #: Cell composition's scale for cells per mm² (`{microns, bin}`), when every image has one (BIOLOGIST-10).
+    density: dict | None = None
+    #: Cell composition of a Cell types step's named states (`<label>_state`): the label column they refine,
+    #: so the states are drawn within each type per image (BIOLOGIST-09).
+    state_of: str | None = None
 
     @property
     def imaging(self) -> bool:
@@ -185,12 +197,31 @@ def context(tool_id, eff, work, display=None) -> Ctx:
     c.group = label if FAMILY.get(tool_id) in ("groups", "neighborhoods", "nbh_labels") else source
     if tool_id == "umap":
         c.group = c.color
-    # A sample column: a few values, more than one, not a step's own output.
+    inputs, shown = eff.get("inputs") or {}, eff.get("display") or {}
+    if tool_id in ("composition", "compare"):
+        c.by = inputs.get("by") if inputs.get("by") in columns else None
+        c.name_by = inputs.get("name_by") if inputs.get("name_by") in columns else None
+    c.described = tool_id == "compare" and bool(shown.get("described"))
+    c.density = shown.get("density") if tool_id == "composition" else None
+    if tool_id == "composition" and source and str(source).endswith("_state") and str(source)[:-6] in columns:
+        c.state_of = str(source)[:-6]
     own = {label, source, image}
-    n_images = max(2, len(c.images))
-    c.splits = [name for name, info in columns.items()
-                if name not in own and 1 < int(info.get("n") or 0) <= n_images]
+    if shown.get("splits") is not None:
+        # The sample table's own columns, stored with the run, the confirmed condition first: never a QC
+        # column or a column the sample table does not hold (PRINCIPLES-08, BEGINNER-R5-06).
+        c.splits = [name for name in shown["splits"] if name in columns and name not in own]
+    else:
+        # A run made before WP33: a few values, more than one, not a step's own output, not a quality flag.
+        n_images = max(2, len(c.images))
+        c.splits = [name for name, info in columns.items()
+                    if name not in own and 1 < int(info.get("n") or 0) <= n_images and not _FLAG.search(name)]
+    if c.by and c.by not in c.splits:
+        c.splits = [c.by] + c.splits
     return c
+
+
+#: Columns a quality step writes (Check quality's `spatialOutlier_*`): never a grouping.
+_FLAG = re.compile(r"^spatialOutlier|_qc(_|$)|outlier|_flag", re.I)
 
 
 def unit_of(work) -> str:
@@ -623,6 +654,21 @@ def _has_splits(c):
     return bool(c.splits)
 
 
+def _grouped(c, o):
+    """Each image's shares side by side within the groups of a sample column, labelled "P01 · reactive" by the
+    column naming each image (BIOLOGIST-R5-11), in the groups' natural order."""
+    from plexora.plugins.scimap.server import install
+
+    by = _clean(o, "groupby") or (c.splits[0] if c.splits else None)
+    named = c.name_by if c.name_by and by == c.by else None
+    out = dict(xAxis=named or c.image, yAxis=c.source, method="percent", groupBy=by,
+               subsetYAxis=_clean(o, "groups"), orderYAxis=_order(c, c.source, _clean(o, "groups")),
+               color=_custom_colors(c, c.source))
+    if by and install.has_param("pl.barplot", "tickFormat"):
+        out["tickFormat"] = "{x} · {group}"
+    return out
+
+
 PAIR = {"x": "to", "y": "from"}
 TABLE = View("table", "Table", "The numbers, sortable", "table", None, kind="table")
 
@@ -661,11 +707,8 @@ CATALOGUE = {
              "Where each kind of cell is", controls=("groups", "images", "horizontal"),
              axes={"x": "group", "series": "image"}, when=lambda c: c.many),
         View("grouped", "Grouped by a sample column", "Images side by side within each group of samples",
-             "grouped", "barplot",
-             lambda c, o: dict(xAxis=c.image, yAxis=c.source, method="percent",
-                               groupBy=_clean(o, "groupby") or (c.splits[0] if c.splits else None),
-                               subsetYAxis=_clean(o, "groups")),
-             lambda c, o: "Share of cells, grouped by " + (_clean(o, "groupby") or (c.splits[0] if c.splits else "")),
+             "grouped", "barplot", _grouped,
+             lambda c, o: "Share of cells per image, by " + (_clean(o, "groupby") or (c.splits[0] if c.splits else "")),
              controls=("groupby", "groups"), quick=("groupby",), axes={"x": "image", "series": "group"},
              when=_has_splits),
         View("similarity", "Sample similarity", "How alike the images' compositions are", "grid",
@@ -675,6 +718,22 @@ CATALOGUE = {
                                clusterRows=_cluster(o, "cluster"), clusterColumns=_cluster(o, "cluster")),
              "Correlation of the images' compositions", controls=("images", "order"), defaults={"order": "cluster"},
              when=lambda c: len(c.images) > 2),
+        # BIOLOGIST-09: a Cell types step's named states, as the share of each type's cells in each state, per image.
+        View("states", "States within each type", "The share of each cell type's cells in each state, per image",
+             "grouped", "barplot",
+             lambda c, o: dict(xAxis=c.state_of, yAxis=c.source, groupBy=c.image if c.many else None,
+                               method="percent", subsetXAxis=_clean(o, "groups"),
+                               subsetGroupBy=_clean(o, "images"), color=_custom_colors(c, c.source)),
+             lambda c, o: "Share of each type's cells in each state" + (", per image" if c.many else ""),
+             controls=("images",), axes={"x": "group", "series": "group"}, when=lambda c: bool(c.state_of)),
+        # BIOLOGIST-10: SCIMAP Pro's `tl.cellDensity`, the tissue area being the squares that hold a cell.
+        View("density", "Cells per mm²", "Cells of each kind per mm² of tissue, per image", "table", "cellDensity",
+             lambda c, o: dict(phenotype=c.source, imageId=c.image, xCoordinate=c.x, yCoordinate=c.y,
+                               micronsPerUnit=(c.density or {}).get("microns"),
+                               binSize=float((c.density or {}).get("bin") or 50.0)),
+             lambda c, o: f"Cells per mm² of tissue (area: the {float((c.density or {}).get('bin') or 50):g} µm "
+                          "squares holding a cell)",
+             kind="rows", when=lambda c: bool(c.density)),
         View("pies", "Pies", "One pie per image", "pie", "pie",
              lambda c, o: dict(phenotype=c.source, groupBy=c.image, subsetPhenotype=_clean(o, "groups"),
                                subsetGroupBy=_clean(o, "images"), colors=_custom_colors(c, c.source)),
@@ -816,12 +875,20 @@ CATALOGUE["markers"] = (
 CATALOGUE["compare"] = (
     View("forest", "Differences", "Each cell type's difference between the groups, with its interval",
          "forest", "compareGroups", lambda c, o: dict(label=c.label, kind="forest"),
-         "Difference in the share of each cell type"),
+         # A spatial result (BIOLOGIST-08) reads no cell labels: each pair's value per sample.
+         lambda c, o: "Difference in the share of each cell type" if c.source else "Difference in each pair",
+         when=lambda c: not c.described),
     View("samples", "Samples", "The samples behind one cell type", "dots", "compareGroups",
          lambda c, o: dict(label=c.label, kind="samples", feature=_clean(o, "feature")),
-         lambda c, o: "Share of " + (_clean(o, "feature") or "the top cell type") + " in each sample",
-         controls=("feature",), quick=("feature",)),
-    TABLE,
+         lambda c, o: ("Share of " + (_clean(o, "feature") or "the top cell type") if c.source
+                       else (_clean(o, "feature") or "The top pair")) + " in each sample",
+         controls=("feature",), quick=("feature",), when=lambda c: not c.described),
+    # Owner D14 (mock-up M2): added with fewer than 3 per group, the shares side by side per image; no test.
+    View("described", "Shares by group", "Each image's shares, side by side within each group", "grouped",
+         "barplot", lambda c, o: _grouped(c, {**o, "groupby": c.by}),
+         "Describe only: fewer than 3 images per group, so no test", controls=("groups",),
+         axes={"x": "image", "series": "group"}, when=lambda c: c.described and bool(c.by)),
+    replace(TABLE, when=lambda c: not c.described),
 )
 CATALOGUE["quality"] = (
     View("perimage", "By image", "How many cells were flagged in each image", "columns", "barplot",
@@ -937,6 +1004,13 @@ def primary(tool_id, c: Ctx | None = None) -> View | None:
     have it, else the first view it offers."""
     offer = offered(tool_id, c)
     wanted = DEFAULTS.get(FAMILY.get(tool_id), ())
+    if c is not None and c.described:
+        wanted = ("described",)
+    elif c is not None and c.state_of:
+        wanted = ("states",)
+    elif c is not None and c.by and c.many and FAMILY.get(tool_id) == "composition":
+        # A cohort with a condition opens on the images grouped by it (BIOLOGIST-R5-11).
+        wanted = ("grouped",) + tuple(wanted)
     if c is not None and not c.many:
         wanted = ONE_IMAGE.get(FAMILY.get(tool_id), ()) + tuple(wanted)
     return next((v for name in wanted for v in offer if v.id == name), offer[0] if offer else None)

@@ -81,6 +81,31 @@ views:
     cannot_conclude: Which types drive the similarity.
     mistakes: Reading high correlation as 'same biology'.
     next: Grouped view; Compare groups.
+  density:
+    question: How many cells of each type does each image hold per mm² of tissue?
+    patterns:
+    - see: One type is denser in some images.
+      may_mean: More of that type in the tissue, whatever happened to the others.
+      or: Those sections hold less acellular tissue, or the cells there were segmented more finely.
+    - see: Every type is denser in one image.
+      may_mean: A more cellular tissue.
+      or: Over-segmentation, or a section that is mostly cell-rich region.
+    cannot_conclude: 'A condition effect without Compare and >= 3 samples per group; the area of lumen or stroma
+      with few cells: the area is the 50 µm squares that hold a cell, not a traced outline.'
+    mistakes: Reading the tissue area as the section's area; comparing images with different pixel sizes left unset.
+    next: Shares beside it; Compare groups on the density with 3 or more samples per group.
+  states:
+    question: What share of each cell type's cells is in each named state, in each image?
+    patterns:
+    - see: A larger state share in some images (M2-like among macrophages).
+      may_mean: A shift in that type's state in those samples.
+      or: The state's marker is gated differently in those images; check its gate.
+    - see: Most cells in "none".
+      may_mean: The state is rare.
+      or: The state's markers are missing from the panel or gated too high.
+    cannot_conclude: A condition effect without a test; that the state is a cell type.
+    mistakes: Reading a state share as a share of all cells (it is of that type's cells).
+    next: The gated dot plot of the state's markers; Compare groups.
   pies:
     question: The make-up of each image at a glance.
     patterns:

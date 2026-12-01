@@ -35,7 +35,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 10  # 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
+SUMMARY_VERSION = 11  # 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:
@@ -400,6 +400,12 @@ def _offer_fixes(document, work, status, availability, said=None) -> None:
             continue
         fix = offered.get("fix") or {}
         target, need = fix.get("tool"), fix.get("need")
+        if tool_id == "compare" and need == "replicates":
+            # Owner D14 (mock-up M2, UX-R5-19): the reason stays, and the row adds the step as a description:
+            # shares side by side per image, no test.
+            said_row["fix"] = {"label": "Add anyway", "action": "add", "tool": "compare",
+                               "params": {"describe": True}}
+            continue
         # Follow the chain to the first step that can be added now
         # (Clustering -> PCA -> Normalize on counts).
         seen = set()
@@ -854,6 +860,12 @@ def _cell_view(cell, document, work, roles):
     out["choice_defaults"] = {name: ran.get(name) or tools.default_choice(roles_of.get(name), choices, roles,
                                                                          document, exclude=mine)
                               for name, choices in out["choices"].items()}
+    if cell["tool"] == "compare" and "by" in out["choice_defaults"] and not ran.get("by") and work.get("exists"):
+        # The form shows what the step will compare: the condition compare_prefill proposes, never the first
+        # sample column in table order, a patient id (PRINCIPLES-24).
+        proposed = tools.compare_prefill(document, work, roles)["by"]
+        if proposed:
+            out["choice_defaults"]["by"] = proposed
     # Label columns that came with the data are marked in the pickers (PR-6).
     listed = {c for values in out["choices"].values() for c in values}
     from_file = listed & tools.file_columns(document, work) if listed else set()
@@ -1526,7 +1538,8 @@ def compare_confirm(document, cell, work, roles=None) -> dict | None:
     once before its first run (RC-5, PRINCIPLES-24): `{by, replicate, text}`.
     None once confirmed, after a run, or with nothing to compare."""
     params = cell.get("params") or {}
-    if params.get("confirmed") or tools.ran_on(cell):
+    # A description added anyway (owner D14) tests nothing, so there is no comparison to confirm.
+    if params.get("confirmed") or params.get("describe") or tools.ran_on(cell):
         return None
     roles = roles if roles is not None else tools.column_roles(document, work)
     prefill = tools.compare_prefill(document, work, roles)
@@ -2053,7 +2066,8 @@ def _effective_now(document, cell_id, tool_id, sample=None, *, confirm=False, on
     # A step that ran reads what it ran on, never the newest column
     # (PRINCIPLES-02): a run made before inputs were pinned is held to its record.
     params = {**tools.ran_on(cell), **(cell.get("params") or {})}
-    if tool_id == "compare" and not params.get("confirmed") and not tools.ran_on(cell):
+    if tool_id == "compare" and not params.get("confirmed") and not params.get("describe") \
+            and not tools.ran_on(cell):
         prefill = compare_confirm(document, cell, work)
         raise RunError("invalid_input", prefill["text"] if prefill else "Confirm what to compare first.",
                        {"reason": "confirm", "confirm": prefill})

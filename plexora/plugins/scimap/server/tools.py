@@ -183,7 +183,8 @@ TOOLS = {
     "composition": {
         "name": "Cell composition", "icon": "bars", "call": None,
         "summary": "How many cells of each kind, per image.",
-        "fields": [_f("source", "Cell labels", "column", None, role="labels")],
+        "fields": [_f("source", "Cell labels", "column", None, role="labels_states",
+                      help="Cell labels, or the named states the Cell types step gives within each type.")],
     },
     "expression": {
         "name": "Marker expression", "icon": "grid", "call": None,
@@ -256,8 +257,13 @@ TOOLS = {
     "compare": {
         "name": "Compare groups", "icon": "compare", "call": "tl.compareGroups", "produces": "table",
         "summary": "Whether the share of each cell type differs between groups of samples, counting each sample once.",
-        "fields": [_f("by", "Compare", "column", None, role="samples"),
-                   _f("source", "Cell labels", "column", None, role="labels"),
+        "fields": [_f("what", "What", "segmented", "shares",
+                      choices=[["shares", "Cell-type shares"], ["result", "A spatial result"]],
+                      help="Cell-type shares per sample, or each sample's result of a Spatial distance or "
+                           "Cell-cell interaction step."),
+                   _f("by", "Compare", "column", None, role="samples"),
+                   _f("source", "Cell labels", "column", None, role="labels", show_if={"what": "shares"}),
+                   _f("result", "Spatial step", "column", None, role="result", show_if={"what": "result"}),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       help="The unit of replication: a patient when several images come from one patient."),
                    _f("reference", "Against", "text", None, optional=True, group="advanced",
@@ -392,7 +398,8 @@ TOOLS = {
 ROLE_WORDS = {"clusters": "clusters", "neighborhoods": "neighborhoods", "labels": "cell labels",
               "regions": "regions (Regions from the viewer)",
               "clusters_first": "clusters or neighborhoods", "samples": "a sample column with two groups or more",
-              "replicates": "another sample column"}
+              "replicates": "another sample column", "labels_states": "cell labels",
+              "result": "a Spatial distance or Cell-cell interaction step"}
 
 #: Strictness, as `filterSpatialOutliers`' `nDeviations`.
 STRICTNESS = {"lenient": 7.0, "standard": 5.0, "strict": 3.0}
@@ -756,6 +763,7 @@ def column_roles(document, work) -> dict:
     from plexora.plugins.scimap.server import datacard
 
     roles.update(datacard.adopted_roles(document, work, present))
+    uns = {str(k) for k in (work or {}).get("uns") or []}
     for cell in document.get("cells") or []:
         run = cell.get("run") or {}
         if run.get("status") != "done":
@@ -763,6 +771,10 @@ def column_roles(document, work) -> dict:
         produces = TOOLS.get(cell["tool"], {}).get("produces")
         eff = run.get("effective") or {}
         column = eff.get("label")
+        if cell["tool"] in ("distance", "interaction") and column and column in uns \
+                and f"{column}_samples" in uns:
+            # A per-image table Compare groups can test between conditions (BIOLOGIST-08).
+            roles[column] = "result"
         if produces == "same":
             produces = roles.get((eff.get("inputs") or {}).get("source"))
         if produces in ("clusters", "neighborhoods") and column in present:
@@ -787,9 +799,13 @@ def column_roles(document, work) -> dict:
         elif produces == "labels" and eff.get("key") == "tl.autoPhenotype" and column:
             # Strict cell types write per-cell records beside the label (`<label>_reason`, `_outcome`,
             # `_rationale`, ...): read in the result, not offered as cell labels.
-            for suffix in ("outcome", "reason", "rationale", "lineage", "competing", "state"):
+            for suffix in ("outcome", "reason", "rationale", "lineage", "competing"):
                 if f"{column}_{suffix}" in present:
                     roles[f"{column}_{suffix}"] = "details"
+            # The named states ("M2-like macrophage", "Proliferating (cycling) cell"): Cell composition draws
+            # them within each type per image (BIOLOGIST-09); no other step reads them as cell labels.
+            if f"{column}_state" in present:
+                roles[f"{column}_state"] = "states"
     return roles
 
 
@@ -852,6 +868,13 @@ def columns_for(role, roles, work=None) -> list:
         # by default (`default_choice`).
         return ([c for c, r in roles.items() if r in ("labels", "clusters", "neighborhoods")]
                 + [c for c, r in roles.items() if r == "regions"])
+    if role == "labels_states":
+        # Cell composition: the cell labels, then the Cell types step's named states (BIOLOGIST-09).
+        return columns_for("labels", roles, work) + [c for c, r in roles.items() if r == "states"]
+    if role == "result":
+        # Compare groups on a spatial result: the per-image tables of this notebook's distance and
+        # interaction steps (BIOLOGIST-08).
+        return [c for c, r in roles.items() if r == "result"]
     if role == "clusters_first":
         order = {"clusters": 0, "neighborhoods": 1, "labels": 2}
         return sorted((c for c, r in roles.items() if r in order), key=lambda c: order[roles[c]])
@@ -1177,6 +1200,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             taken.discard(own)
     source = p.get("source")
     field = next((f for f in tool["fields"] if f["name"] == "source"), None)
+    if tool_id == "compare" and p.get("what") == "result" and not p.get("describe"):
+        # A spatial result reads its own per-image table, not cell labels (BIOLOGIST-08).
+        source, field = None, None
     mine = own_outputs(next((c for c in document.get("cells") or [] if c["id"] == cell_id), None))
     if field is not None and source:
         # A chosen (or pinned) column is used or refused, never swapped for
@@ -1213,6 +1239,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     gate_thresholds = None
     read_as = None
     cluster_graph = None
+    display = {}
     call = tool.get("call")
     if tool_id == "cluster":
         kwargs = {"method": p["method"], "randomState": int(p.get("seed", 0)), "label": label,
@@ -1385,7 +1412,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         samples = columns_for("samples", roles, work)
         by = p.get("by")
         if by and by not in samples:
-            raise ValueError(gone(by, "samples"))
+            # A sample column still in the data with one group is said so, not "no longer in the data" (QA-R5-17).
+            said = one_group(document, by) if by in roles else ""
+            raise ValueError(said or gone(by, "samples"))
         # Not the first column in table order (a patient id): the proposal,
         # confirmed once before the first run (PRINCIPLES-24).
         prefill = None if by and p.get("replicate") else compare_prefill(document, work, roles)
@@ -1396,11 +1425,38 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         replicate = _replicate(p, roles, work, (prefill or {}).get("replicate") or image)
         if replicate == by:
             raise ValueError("Count each sample by another column than the groups compared.")
-        kwargs = {"groupBy": by, "what": "proportion", "values": source, "replicateBy": replicate,
-                  "label": label}
-        reference = str(p.get("reference") or "").strip()
-        if reference:
-            kwargs["reference"] = reference
+        tally = group_tally(document, work, by, replicate)
+        if p.get("describe"):
+            # Added anyway with too few samples (owner D14, UX-R5-19): each image's shares side by side by the
+            # group column, from the file at every view. No SCIMAP Pro test, so no p and no fold.
+            call, label = None, None
+            kwargs = {"groupBy": source, "imageId": image}
+            inputs.update(by=by, **({"name_by": _name_column(document, work, roles, by)}
+                                    if _name_column(document, work, roles, by) else {}))
+            display = {"described": True, "groups": tally}
+        else:
+            short = {g: n for g, n in tally.items() if n < MIN_SAMPLES}
+            if tally and (short or len(tally) < 2):
+                raise too_few(by, tally, replicate, work)
+            what = "result" if p.get("what") == "result" else "proportion"
+            values = source
+            if what == "result":
+                # A per-image distance or interaction result between conditions (BIOLOGIST-08); the same
+                # replicate gate as the shares.
+                found = columns_for("result", roles, work)
+                values = p.get("result") or (_latest(found, document) if found else None)
+                if values is None:
+                    raise ValueError("Compare a spatial result after a Spatial distance or Cell-cell interaction "
+                                     "step has run.")
+                if values not in found:
+                    raise ValueError(gone(values, "result"))
+                inputs.pop("source", None)
+                inputs["result"] = values
+            kwargs = {"groupBy": by, "what": what, "values": values, "replicateBy": replicate,
+                      "label": label}
+            reference = str(p.get("reference") or "").strip()
+            if reference:
+                kwargs["reference"] = reference
         inputs["by"] = by
     elif tool_id == "quality":
         before, after, checks = _quality_checks(p, work, document, label, image)
@@ -1592,6 +1648,27 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             inputs["labels"] = kwargs["groupBy"]
     elif tool_id in ("composition", "expression"):
         kwargs = {"groupBy": source, "imageId": image}
+        if tool_id == "composition":
+            # The confirmed condition column orders and labels the images; never a QC column or a column the
+            # sample table does not hold (PRINCIPLES-08, BIOLOGIST-R5-11).
+            grouping = compare_prefill(document, work, roles)["by"]
+            if grouping:
+                inputs["by"] = grouping
+                named = _name_column(document, work, roles, grouping)
+                if named:
+                    inputs["name_by"] = named
+            # Cells per mm² from the tissue area (BIOLOGIST-10), when every image has a scale (D12).
+            found = units.scale(document, work)
+            microns = found.get("convert") or found.get("microns_per_unit")
+            display = ({"density": {"microns": microns, "bin": float(p.get("bin", 50))}} if microns else
+                       {"density_ask": found.get("refuse") or (
+                           "Cells per mm² needs the pixel size"
+                           + (f" of {', '.join(found['ask'][:3])}" if found.get("ask") else "")
+                           + ": set it in Prepare.")})
+            # The columns the images may be grouped by: the sample table's groupings, the condition first
+            # (PRINCIPLES-08). Never a QC column, never a column such as "batch" the sample table does not hold.
+            _c, _t, groupings = _tallies(document, work, roles)
+            display["splits"] = ([grouping] if grouping else []) + [g for g in groupings if g != grouping]
         if tool_id == "expression":
             markers = _markers(p.get("markers"), work)
             if markers is not None:
@@ -1636,7 +1713,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                         # INTERPRETATION-R5-01: which kinds the headline may name.
                         {"headline_floor": {"cells": float(p.get("min_cells", 50)),
                                             "share": float(p.get("min_share", 0.5))}}
-                        if tool_id in ("interaction", "distance") else {})}
+                        if tool_id in ("interaction", "distance") else display)}
 
 
 #: The layer Cell types from gates rescales: a copy of the raw values, so the
@@ -1713,8 +1790,8 @@ def default_choice(role, choices, roles, document, exclude=()):
     choices = [c for c in choices or () if c not in set(exclude or ())]
     if not choices:
         return None
-    if role == "labels":
-        plain = [c for c in choices if roles.get(c) not in ("regions", "neighborhoods")]
+    if role in ("labels", "labels_states"):
+        plain = [c for c in choices if roles.get(c) not in ("regions", "neighborhoods", "states")]
         choices = plain or [c for c in choices if roles.get(c) != "regions"] or choices
     if role == "clusters_first":
         for kind in ("clusters", "neighborhoods"):
@@ -1933,6 +2010,65 @@ def compare_prefill(document, work, roles) -> dict:
     return {"by": by, "replicate": replicate, "why": why}
 
 
+def group_tally(document, work, by, replicate) -> dict:
+    """`{group: replicates}`: how many distinct replicates (images, or patients) each group of `by` holds, over
+    the images the data has."""
+    rows = _sample_rows(document)
+    image = (work or {}).get("image_column") or "imageid"
+    images = [str(i) for i in (work or {}).get("images") or () if str(i) in rows] or list(rows)
+    seen = {}
+    for img in images:
+        values = rows.get(img) or {}
+        group = str(values.get(by) or "").strip()
+        if not group:
+            continue
+        unit = img if replicate in (None, image) else str(values.get(replicate) or "").strip() or img
+        seen.setdefault(group, set()).add(unit)
+    return {g: len(u) for g, u in sorted(seen.items())}
+
+
+def one_group(document, by) -> str:
+    """Why a sample column cannot be compared when it holds one group (QA-R5-17), in plain words, or ""."""
+    rows = _sample_rows(document)
+    if not rows:
+        return ""
+    values = [str((r or {}).get(by) or "").strip() for r in rows.values()]
+    groups = sorted({v for v in values if v})
+    blank = sum(1 for v in values if not v)
+    if len(groups) >= 2:
+        return ""
+    have = f"one group ({groups[0]})" if groups else "no groups"
+    tail = f" and {blank} blank {'image' if blank == 1 else 'images'}" if blank else ""
+    return f"{by} has {have}{tail}: choose a sample column with two groups or more."
+
+
+def too_few(by, tally, replicate, work):
+    """The refusal of a test with under MIN_SAMPLES per group, and what can still be done (BEGINNER-R5-06,
+    POWER-USER-R5-06): describe the shares per image by the groups, or choose another grouping."""
+    from plexora.plugins.scimap.server.adapter import RunError
+
+    image = (work or {}).get("image_column") or "imageid"
+    unit = "image" if replicate in (None, image) else str(replicate)
+    have = ", ".join(f"{g} {n}" for g, n in tally.items()) or "none"
+    message = (f"Testing needs {MIN_SAMPLES} {unit}s per group; {by} has {have}. You can still describe the shares "
+               f"per image by {by}, without a test.")
+    return RunError("too_few_samples", message, {"reason": "too_few_samples", "by": by, "groups": dict(tally),
+                                                 "unit": unit},
+                    title="Too few samples to test",
+                    action={"label": f"Show composition per image by {by}", "kind": "add_step",
+                            "target": "composition"})
+
+
+def _name_column(document, work, roles, by) -> str | None:
+    """A sample column naming each image ("P01"): one value per image, named for the unit. Used to label the bars
+    "P01 · reactive" (BIOLOGIST-R5-11); None when there is none."""
+    _c, tallies, _g = _tallies(document, work, roles)
+    for column, (counts, _m) in tallies.items():
+        if column != by and counts and max(counts.values()) == 1 and _UNIT_NAME.search(str(column)):
+            return column
+    return None
+
+
 def _markers(chosen, work):
     """The markers a step uses: the user's choice, else every marker that is not
     a nuclear stain (an image's DNA channel; genes such as DNAJB1 are not
@@ -2045,7 +2181,8 @@ def chips(tool_id, eff, work, ran=None) -> list:
                 _radius_chip(k, work) if k.get("graphMethod") == "radius" else f"{k.get('knn')} nearest",
                 f"{k.get('nDomains')} neighborhoods", f"Seed {k.get('randomState')}"]
     elif tool_id in ("composition", "expression"):
-        out += [f"By {k.get('groupBy')}", "Per image"]
+        by = (eff.get("inputs") or {}).get("by") if tool_id == "composition" else None
+        out += [f"By {k.get('groupBy')}", f"Per image, by {by}" if by else "Per image"]
     elif tool_id == "name_groups":
         rename = k.get("rename") or {}
         n = sum(len(v) for v in rename.values())
@@ -2070,7 +2207,13 @@ def chips(tool_id, eff, work, ran=None) -> list:
             read = eff["read_as"]
             out.append("Read " + ", ".join(read[:3]) + (f" and {len(read) - 3} more" if len(read) > 3 else ""))
     elif tool_id == "compare":
-        out += [f"By {k.get('groupBy')}", f"Share of {k.get('values')}", f"Each {k.get('replicateBy')} once"]
+        if (eff.get("display") or {}).get("described"):
+            out += [f"By {(eff.get('inputs') or {}).get('by')}", f"Shares of {k.get('groupBy')}",
+                    "Describe only: no test"]
+        elif k.get("what") == "result":
+            out += [f"By {k.get('groupBy')}", f"From {k.get('values')}", f"Each {k.get('replicateBy')} once"]
+        else:
+            out += [f"By {k.get('groupBy')}", f"Share of {k.get('values')}", f"Each {k.get('replicateBy')} once"]
     elif tool_id == "normalize":
         scaled = next((s.get("kwargs") or {} for s in eff.get("before") or () if s.get("key") == "pp.normalizeTotal"),
                       {})

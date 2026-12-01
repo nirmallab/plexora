@@ -21,7 +21,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 31  # 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 32  # 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -199,6 +199,24 @@ def prepare(spec, data) -> dict:
     kwargs["subsetMarkers" if spec["fn"] == "heatmap" else "markers"] = picked
     return {**spec, "kwargs": kwargs, "resolved": {**r, "markers": picked,
                                                    "top": {**r["top"], "shown": len(picked)}}}
+
+
+def density_table(path, work, c) -> dict:
+    """`{columns, rows}`: cells per mm² of tissue of each kind in each image, and the image's tissue area, from
+    SCIMAP Pro's `tl.cellDensity` (BIOLOGIST-10). Images labelled and ordered by the condition (BIOLOGIST-R5-11)."""
+    from plexora.plugins.scimap.server import results
+
+    body = results.composition(path, c.source, work, by=c.by, name_by=c.name_by, density=c.density)
+    found = body.get("density") or {}
+    labels = body.get("image_labels") or {}
+    order = {img: i for i, img in enumerate(body.get("images") or [])}
+    images = sorted(found.get("images") or [], key=lambda i: order.get(i, len(order)))
+    index = {img: i for i, img in enumerate(found.get("images") or [])}
+    kinds = found.get("kinds") or []
+    rows = [[labels.get(img, img), found["area_mm2"][index[img]], *found["per_mm2"][index[img]]] for img in images]
+    columns = [{"key": "image", "label": "Image"}, {"key": "area", "label": "Tissue mm²", "num": True},
+               *[{"key": k, "label": f"{k} /mm²", "num": True} for k in kinds]]
+    return {"columns": columns, "rows": rows}
 
 
 def gate_table(spec, data, c) -> dict:
@@ -379,6 +397,10 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
     if view.kind == "compute" and data is None:
         return {**entry, "needs_compute": True, "cost": view.cost}
     try:
+        if view.kind == "rows" and view.id == "density":
+            entry["call"] = entry["call"].replace("sm.pl.", "sm.tl.", 1)
+            entry["table"] = density_table(path, work, c)
+            return entry
         if view.kind == "rows":
             entry["table"] = gate_table(spec, data if data is not None else path, c)
             return entry
@@ -638,6 +660,8 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
         spec = next((s for s in plan(tool_id, eff, work, display, cell) if s["name"] == name), None)
         if spec is None:
             raise KeyError(name)
+    if spec.get("kind") == "rows":
+        raise ValueError("This view is a table of numbers: copy it from the page.")
     stem = f"{eff.get('label') or tool_id}_{spec['name']}"
     source = data if data is not None else path
     # The same view spec as the page: the same features, in the same order (A8).

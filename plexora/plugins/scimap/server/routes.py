@@ -344,7 +344,7 @@ def cell_advanced(notebook_id, cell_id):
     if key == advanced.analysis(cell["tool"], params):
         try:
             form = tools.effective(cell["tool"], params, notebooks.work_of(document), document, cell_id)["kwargs"]
-        except ValueError:
+        except (ValueError, RunError):  # a refusal (Compare's too few samples) checks against the bare form
             form = {}
     return _ok(check=advanced.check(cell["tool"], key, body.get("text") or "", form))
 

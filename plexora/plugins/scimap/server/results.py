@@ -500,11 +500,35 @@ def lasso(path, key, polygon, color=None):
     return out, inside
 
 
-def composition(path, column, work):
-    """Cells of each kind per image (`pl.barplot`, counts and shares)."""
+def image_values(path, work, column):
+    """`{image: value}` of a per-image obs column (a sample column Prepare wrote: patient, condition); blanks
+    left out."""
+    if not column:
+        return {}
+    try:
+        values = obs_column(path, column)
+        images = obs_column(path, work.get("image_column") or "imageid")
+    except KeyError:
+        return {}
+    out = {}
+    for image, value in zip(images.astype(str), values.astype(str)):
+        if image not in out and value not in ("", "nan", "None"):
+            out[image] = value
+    return out
+
+
+def composition(path, column, work, by=None, name_by=None, density=None):
+    """Cells of each kind per image (`pl.barplot`, counts and shares). With `by` (the confirmed condition
+    column) the images are ordered by it and labelled "P01 · reactive" by `name_by` (BIOLOGIST-R5-11);
+    `density` (`{microns, bin}`) adds cells per mm² from SCIMAP Pro's `tl.cellDensity` (BIOLOGIST-10)."""
     table = counts_by_image(path, column, work)
     cats = natural(table.columns.tolist())
     rows = natural(table.index.tolist())
+    groups = image_values(path, work, by)
+    names = image_values(path, work, name_by)
+    if groups:
+        order = natural(sorted(set(groups.values())))
+        rows = sorted(rows, key=lambda i: (order.index(groups[i]) if i in groups else len(order), rows.index(i)))
     table = table.loc[rows, cats]
     pct = scimappro_data("barplot", path, xAxis=work.get("image_column") or "imageid", yAxis=column,
                          method="percent")
@@ -513,11 +537,54 @@ def composition(path, column, work):
     # SCIMAP Pro's shares are fractions of each image.
     pct = pct.reindex(index=rows, columns=cats).fillna(0.0) * 100.0
     pooled = table.sum(axis=0)
-    return {"column": column, "categories": cats, "images": rows,
-            "counts": table.values.tolist(), "pcts": pct.to_numpy(float).tolist(),
-            "pooled_counts": pooled.values.tolist(),
-            "pooled_pcts": np.round(100.0 * pooled.values / max(1, pooled.sum()), 3).tolist(),
-            "n_cells": int(pooled.sum())}
+    out = {"column": column, "categories": cats, "images": rows,
+           "counts": table.values.tolist(), "pcts": pct.to_numpy(float).tolist(),
+           "pooled_counts": pooled.values.tolist(),
+           "pooled_pcts": np.round(100.0 * pooled.values / max(1, pooled.sum()), 3).tolist(),
+           "n_cells": int(pooled.sum())}
+    if groups:
+        out["by"] = by
+        out["image_groups"] = {i: groups[i] for i in rows if i in groups}
+        out["image_labels"] = {i: f"{names.get(i, i)} · {groups[i]}" if i in groups else names.get(i, i)
+                               for i in rows}
+    if density:
+        out["density"] = cell_density(path, column, work, density)
+    return out
+
+
+def cell_density(path, column, work, density):
+    """Cells per mm² of each kind in each image, by SCIMAP Pro's `tl.cellDensity` on the cells' positions (the
+    tissue area is the squares of `bin` µm holding a cell). Run on an in-memory table of the four obs columns
+    it reads, so the working file is not written (BIOLOGIST-10)."""
+    import anndata
+    import pandas as pd
+
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    image = work.get("image_column") or "imageid"
+    x, y = work.get("x_column") or "X_centroid", work.get("y_column") or "Y_centroid"
+    obs = pd.DataFrame({name: obs_column(path, name) for name in (image, column, x, y)})
+    for name in (image, column):
+        obs[name] = pd.Categorical(obs[name].astype(str))
+    obs.index = [str(i) for i in range(len(obs))]
+    adata = anndata.AnnData(obs=obs)
+    scimappro().tl.cellDensity(adata, phenotype=column, imageId=image, xCoordinate=x, yCoordinate=y,
+                               micronsPerUnit=density["microns"], binSize=float(density.get("bin") or 50.0),
+                               label="density", verbose=False, progress=False)
+    samples = adata.uns["density_samples"]
+    params = adata.uns["density_params"]
+    import json
+
+    area = json.loads(params["tissueAreaMm2"]) if isinstance(params.get("tissueAreaMm2"), str) else {}
+    kinds = [c for c in samples.columns if c not in ("nCells",)]
+    images = [str(i) for i in samples.index]
+    return {"kinds": kinds, "images": images,
+            # Whole cells per mm²: a decimal would claim a precision the area estimate does not have.
+            "per_mm2": [[int(round(v)) if np.isfinite(v) else None for v in row]
+                        for row in samples[kinds].to_numpy(float)],
+            "area_mm2": [round(float(area.get(i, float("nan"))), 3) for i in images],
+            "bin_um": float(params.get("binSize") or 50.0),
+            "method": str(params.get("areaMethod") or "")}
 
 
 def _uns_frame(path, key):
@@ -1117,11 +1184,17 @@ def compare_summary(path, label, work):
     feature = "feature" if "feature" in frame.columns else frame.columns[0]
     records = [{**r, "feature": str(r.get(feature))} for r in frame.to_dict("records")]
     hand = _hand(work)
-    made = headlines.compare(records, params, hand=hand)
-    records.sort(key=lambda r: -abs(_num(r.get("effect"), 6)) if _num(r.get("effect"), 6) is not None else 1.0)
+    result = str(params.get("what") or "") == "result"
+    noun = "pairs" if result else "cell types"
+    sample = (headlines._words(work).get("sample") or "image")  # noqa: SLF001
+    made = headlines.compare(records, params, hand=hand, noun=noun, sample_word=sample)
+    # The headline's order: a type absent from one arm first, never a fold against the pseudocount
+    # (COMPUTATIONAL-R5-02).
+    records = headlines.rank_compare(records)
     means = [c for c in frame.columns if str(c).startswith("mean_")]
     kind = str(params.get("effectMeasure") or (records[0].get("effectType") if records else "") or "")
     shares = "share_difference" in frame.columns
+    floors = any(headlines.floored(r) for r in records)
     rows = []
     for row in records:
         rows.append([row["feature"], _num(row.get("effect"), 4), _num(row.get("ci_low"), 4),
@@ -1129,10 +1202,11 @@ def compare_summary(path, label, work):
                     + ([_num(row.get("share_difference"), 2)] if shares else [])
                     + [_num(row.get(m), 4) for m in means]
                     + ([] if hand else [_num(row.get("pval"), 4), _num(row.get("pval_adj"), 4)])
-                    + [str(row.get("test") or "")])
+                    + [str(row.get("test") or "")]
+                    + ([_no_fold(row, groups, params, sample)] if floors else []))
     n = params.get("nReplicates")
     level = _num(params.get("ciLevel"), 2) or 0.95
-    columns = ([{"key": "type", "label": "Cell type"},
+    columns = ([{"key": "type", "label": "Pair" if result else "Cell type"},
                 {"key": "effect", "label": EFFECT_LABELS.get(kind, "Effect"), "num": True},
                 {"key": "lo", "label": f"{round(100 * level)}% low", "num": True},
                 {"key": "hi", "label": f"{round(100 * level)}% high", "num": True}]
@@ -1140,12 +1214,56 @@ def compare_summary(path, label, work):
                + [{"key": m, "label": "Mean " + str(m)[5:], "num": True} for m in means]
                + ([] if hand else [{"key": "p", "label": "p", "num": True},
                                    {"key": "padj", "label": "Adjusted p", "num": True}])
-               + [{"key": "test", "label": "Test"}])
+               + [{"key": "test", "label": "Test"}]
+               + ([{"key": "note", "label": "Note"}] if floors else []))
     per = params.get("nPerGroup")
     return {**made, "groups": groups,
             "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": n},
             "per_group": [int(v) for v in per] if per is not None and len(per) else None,
             "table": {"columns": columns, "rows": rows}}
+
+
+def _no_fold(row, groups, params, sample):
+    """The table's note on a row SCIMAP Pro gave no fold (COMPUTATIONAL-R5-02)."""
+    from plexora.plugins.scimap.server import headlines
+
+    if not headlines.floored(row):
+        return ""
+    reference = str(params.get("reference") or "") or str(row.get("effect_reference") or "")
+    replicate = str(params.get("unitOfReplication") or params.get("replicateBy") or "")
+    _one, many = headlines._replicate_word(replicate, sample)  # noqa: SLF001
+    return "No fold: " + headlines._absent(row, groups, reference, many)  # noqa: SLF001
+
+
+def compare_described(path, eff, work):
+    """Compare groups added with fewer than 3 samples per group (owner D14, UX-R5-19): each image's shares side
+    by side by the group column, from SCIMAP Pro's `pl.barplot` numbers; no test, no p, no fold."""
+    from plexora.plugins.scimap.server import headlines
+
+    inputs = eff.get("inputs") or {}
+    source, by = inputs.get("source"), inputs.get("by")
+    body = composition(path, source, work, by=by, name_by=inputs.get("name_by"))
+    groups = {}
+    for image in body["images"]:
+        g = (body.get("image_groups") or {}).get(image)
+        if g:
+            groups[g] = groups.get(g, 0) + 1
+    # The gap between the group medians of each type, largest first: a description, not an effect.
+    gaps = []
+    if len(groups) >= 2:
+        names = list(groups)
+        for k, kind in enumerate(body["categories"]):
+            medians = []
+            for g in names:
+                vals = [body["pcts"][i][k] for i, image in enumerate(body["images"])
+                        if (body.get("image_groups") or {}).get(image) == g]
+                medians.append(float(np.median(vals)) if vals else 0.0)
+            gaps.append({"type": kind, "gap": max(medians) - min(medians)})
+        gaps.sort(key=lambda r: -abs(r["gap"]))
+    sample = headlines._words(work).get("sample") or "image"  # noqa: SLF001
+    body.update(headlines.compare_described(gaps, by, groups, sample_word=sample, hand=_hand(work)))
+    body["described"] = True
+    return body
 
 
 #: Most rows a ranked-gene table sends; the rest stay in the working file.
@@ -1367,7 +1485,8 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     elif tool_id == "markers":
         body = markers_summary(path, label, source, work, method=kwargs.get("method"))
     elif tool_id == "compare":
-        body = compare_summary(path, label, work)
+        described = bool((eff.get("display") or {}).get("described"))
+        body = compare_described(path, eff, work) if described else compare_summary(path, label, work)
     elif tool_id == "quality":
         body = quality_summary(path, label, work, eff)
     elif tool_id == "svg":
@@ -1383,8 +1502,13 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
             n = int(f["obsm"][label].shape[0])
         body = {"n_total": n, "color": (eff.get("display") or {}).get("color")}
     elif tool_id == "composition":
-        body = composition(path, source, work)
-        body.update(headlines.composition(body))
+        inputs = eff.get("inputs") or {}
+        display = eff.get("display") or {}
+        body = composition(path, source, work, by=inputs.get("by"), name_by=inputs.get("name_by"),
+                           density=display.get("density"))
+        if display.get("density_ask"):
+            body["density_ask"] = display["density_ask"]
+        body.update(headlines.composition(body, sample_word=headlines._words(work).get("sample") or "image"))  # noqa: SLF001
     elif tool_id == "expression":
         body = labels_summary(path, source, work, markers=kwargs.get("markers"))
     elif tool_id == "distance":
@@ -1420,8 +1544,10 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         body = {}
     body.pop("_by_image", None)
     unit = body.pop("experimental_unit", None) or eff.get("experimental_unit")
-    groups, per = body.get("groups") if tool_id == "compare" else None, body.pop("per_group", None)
-    body["unit"] = headlines.unit_line(unit, work, n_cells=body.get("n_cells"), tested=tool_id in TESTED,
+    described = bool(body.get("described"))
+    groups = body.get("groups") if tool_id == "compare" and not described else None
+    per = body.pop("per_group", None)
+    body["unit"] = headlines.unit_line(unit, work, n_cells=body.get("n_cells"), tested=tool_id in TESTED and not described,
                                        groups=groups, per_group=per, hand=drawn)
     contract = body.get("contract")
     if isinstance(contract, dict):

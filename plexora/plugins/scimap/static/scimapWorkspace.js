@@ -1027,7 +1027,8 @@ window.ScimapWorkspace = (function () {
                 this.focusCell(fix.cell, true);
                 return;
             }
-            if (fix.action === "add" && fix.tool) this.addTool(fix.tool, {});
+            // "Add anyway" adds Compare groups as a description (owner D14): its params say so.
+            if (fix.action === "add" && fix.tool) this.addTool(fix.tool, fix.params || {});
         }
 
         /** C8: a refusal that stays where it happened until dismissed or fixed (role alert). */

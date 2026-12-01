@@ -14,6 +14,7 @@ window.ScimapError = (function () {
     //: The heading when the server sent none (an older answer, a network error).
     const TITLES = {
         invalid_input: "That setting cannot be used",
+        too_few_samples: "Too few samples to test",
         precondition_missing: "Something this step needs is missing",
         not_available: "Needs a newer SCIMAP Pro",
         unknown_image: "The image names do not match the data",
@@ -53,6 +54,8 @@ window.ScimapError = (function () {
         if ((kind === "prepare" || kind === "setup") && ws.openSetup) { ws.openSetup(target || "review"); return true; }
         if (kind === "viewer" && ws.openViewer) { ws.openViewer(); return true; }
         if ((kind === "tool" || kind === "step") && target && ws.pickTool) { ws.pickTool(target); return true; }
+        // BEGINNER-R5-06: a step added as it stands ("Show composition per image by condition").
+        if (kind === "add_step" && target && ws.addTool) { ws.addTool(target, action.params || {}); return true; }
         if (kind === "stage" && target && window.ScimapWorkflow) { window.ScimapWorkflow.open(ws, target); return true; }
         if (kind === "link_image" && window.ScimapWorkflow) { window.ScimapWorkflow.linkImage(ws, target); return true; }
         if (kind === "url" && target) { window.open(target, "_blank", "noopener"); return true; }
@@ -69,7 +72,7 @@ window.ScimapError = (function () {
 
     function known(action) {
         return Boolean(action && ["data_settings", "workflow", "licence", "license", "prepare", "setup", "viewer",
-            "tool", "step", "stage", "link_image", "url", "prepare_params"].includes(action.kind));
+            "tool", "step", "stage", "link_image", "url", "prepare_params", "add_step"].includes(action.kind));
     }
 
     /**

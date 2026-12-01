@@ -25,7 +25,7 @@ _log = logging.getLogger(__name__)
 #: HTTP status per code, for the routes. Everything is JSON; nothing answers
 #: with an HTML error page.
 STATUS = {
-    "invalid_input": 400, "precondition_missing": 400, "not_available": 400,
+    "invalid_input": 400, "too_few_samples": 400, "precondition_missing": 400, "not_available": 400,
     "unknown_image": 400, "image_unresolved": 400, "non_finite_values": 400,
     "validation_blocked": 400, "not_enough_memory": 400,
     "license_required": 402,
@@ -38,6 +38,7 @@ STATUS = {
 #: The headings the page puts above a message, per code.
 TITLES = {
     "invalid_input": "That setting cannot be used",
+    "too_few_samples": "Too few samples to test",
     "precondition_missing": "Something this step needs is missing",
     "not_available": "Needs a newer SCIMAP Pro",
     "unknown_image": "The image names do not match the data",

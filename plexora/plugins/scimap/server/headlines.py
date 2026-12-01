@@ -221,11 +221,67 @@ def _effect_phrase(row, groups, reference):
     return phrase, extra
 
 
-def compare(rows, params, *, noun="cell types", hand=False) -> dict:
+def floored(row) -> str:
+    """The arm whose median replicate holds under one cell of this type ('reference', 'group', 'both'), or ''.
+    SCIMAP Pro gives such a row no fold: it would be a ratio against the pseudocount (COMPUTATIONAL-R5-02)."""
+    arm = str(row.get("floor_arm") or "").strip()
+    return "" if arm in ("", "nan", "None") else arm
+
+
+def _other_arm(row, groups, reference) -> str:
+    other = row.get("effect_group")
+    if not other or str(other) == "nan":
+        rest = [g for g in groups if str(g) != str(reference)]
+        other = rest[0] if rest else ""
+    return str(other)
+
+
+def _absent(row, groups, reference, many, short=False) -> str:
+    """'absent in ctrl (0 of 4 images), 4.7% in trt': the point difference, never a fold."""
+    arm = floored(row)
+    other = _other_arm(row, groups, reference)
+    where = {"reference": (reference, "present_reference", "replicates_reference", other, "median_share_group"),
+             "group": (other, "present_group", "replicates_group", reference, "median_share_reference")}.get(arm)
+    if where is None:
+        return f"under one cell per {many[:-1] if many.endswith('s') else many} in {other} and {reference}"
+    empty, present, total, full, share = where
+    k, n = row.get(present), row.get(total)
+    k = int(k) if _finite(k) is not None else None
+    n = int(n) if _finite(n) is not None else None
+    said = (f"absent in {empty}" if k == 0 else f"under one cell per {many[:-1] if many.endswith('s') else many} "
+            f"in {empty}")
+    if short:
+        return said
+    if k is not None and n is not None:
+        said += f" ({k} of {n} {many})"
+    pct = _finite(row.get(share))
+    if pct is not None:
+        said += f", {100 * pct:.1f}% in {full}"
+    return said
+
+
+def rank_compare(rows) -> list:
+    """Compare rows in the order the headline and the table read them: a type absent from one arm first (by its
+    point difference), then the folds by size, then the types under one cell per replicate in both arms."""
+    def key(r):
+        arm = floored(r)
+        if arm in ("reference", "group"):
+            return (0, -abs(_finite(r.get("share_difference")) or 0.0))
+        e = _finite(r.get("effect"))
+        if e is not None and not arm:
+            return (1, -abs(e))
+        return (2, 0.0)
+    return sorted(rows, key=key)
+
+
+def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample") -> dict:
     """Compare groups: the largest effect first, then what p may say.
 
     `rows`: SCIMAP Pro's result rows as dicts (`feature`, `effect`,
-    `effectType`, `share_difference`, `ci_*`, `effect_group`, `pval_adj`).
+    `effectType`, `share_difference`, `ci_*`, `effect_group`, `pval_adj`,
+    `floor_arm` and the arms' presence). One effect scale per sentence: a type
+    absent from an arm is said in points ("absent in ctrl (0 of 4 images), 4.7%
+    in trt"), never as a fold against the pseudocount (COMPUTATIONAL-R5-02).
     """
     params = params or {}
     groups = [str(g) for g in (params.get("groups") if params.get("groups") is not None else [])]
@@ -235,27 +291,42 @@ def compare(rows, params, *, noun="cell types", hand=False) -> dict:
     per = params.get("nPerGroup")
     per = [int(v) for v in per] if per is not None and len(per) else []
     replicate = str(params.get("unitOfReplication") or params.get("replicateBy") or "")
-    one, many = _replicate_word(replicate, "sample")
+    one, many = _replicate_word(replicate, sample_word)
     smallest = min(per) if per else None
     g = gate(params, n_per_group=smallest, unit_word=one, hand=hand)
-    ranked = sorted(rows, key=lambda r: -(abs(_finite(r.get("effect")) or 0.0)) if _finite(r.get("effect")) is not None
-                    else 1.0)
+    ranked = rank_compare(rows)
     contract = {"effect": params.get("effectMeasure") or (rows[0].get("effectType") if rows else None),
                 "reference": reference, "groups": groups, "per_group": per, "n_tests": len(rows), **g}
-    if not ranked or _finite(ranked[0].get("effect")) is None:
+    absent = [str(r.get("feature")) for r in rows if floored(r)]
+    if absent:
+        contract["no_fold"] = absent
+    if not ranked or (_finite(ranked[0].get("effect")) is None and floored(ranked[0]) not in ("reference", "group")):
         return {"headline": {"strong": f"No effect measured for {len(rows)} {noun}",
                              "rest": "." + (" " + g["note"] if g["note"] else "")}, "contract": contract}
     lead = ranked[0]
-    phrase, extra = _effect_phrase(lead, groups, reference)
-    strong = f"{lead.get('feature')}: {phrase}"
-    rest = f" ({'; '.join(extra)})" if extra else ""
-    others = [r for r in ranked[1:3] if _finite(r.get("effect")) is not None]
-    if others:
-        bits = []
-        for r in others:
-            e = _finite(r.get("effect"))
+    lead_floor = floored(lead) in ("reference", "group")
+    if lead_floor:
+        strong = f"{lead.get('feature')}: {_absent(lead, groups, reference, many)}"
+        rest = ""
+    else:
+        phrase, extra = _effect_phrase(lead, groups, reference)
+        strong = f"{lead.get('feature')}: {phrase}"
+        rest = f" ({'; '.join(extra)})" if extra else ""
+    bits = []
+    for r in ranked[1:3]:
+        arm = floored(r)
+        e, diff = _finite(r.get("effect")), _finite(r.get("share_difference"))
+        if arm in ("reference", "group"):
+            bits.append(f"{r.get('feature')} {_absent(r, groups, reference, many, short=True)}")
+        elif arm:
+            continue
+        elif lead_floor and diff is not None:
+            # The lead is in points, so the rest of the sentence is too.
+            bits.append(f"{r.get('feature')} {diff:+.1f} points")
+        elif not lead_floor and e is not None:
             bits.append(f"{r.get('feature')} {times(e)}" if str(r.get("effectType")) == "log2ShareRatio"
                         else f"{r.get('feature')} {e:+.3g}")
+    if bits:
         rest += "; then " + ", ".join(bits)
     rest += "."
     if g["note"]:
@@ -268,6 +339,22 @@ def compare(rows, params, *, noun="cell types", hand=False) -> dict:
                  "alike.")
         contract["passing"] = hits
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
+
+
+def compare_described(shares, by, groups, *, sample_word="image", hand=False) -> dict:
+    """Compare groups with fewer than MIN_SAMPLES per group, added anyway (owner D14, UX-R5-19): the shares side by
+    side per image, no test, no p and no fold. `groups`: `{group: n images}`."""
+    many = sample_word + "s"
+    tally = " vs ".join(f"{n} {g}" for g, n in sorted(groups.items(), key=lambda kv: (-kv[1], kv[0])))
+    lead = ""
+    if shares:
+        top = shares[0]
+        lead = f" Largest gap between the group medians: {top['type']}, {top['gap']:.1f} points."
+    return {"headline": {"strong": "Computed description only",
+                         "rest": f": {tally} {many} by {by}. Describe only: fewer than 3 {many} per group, so no "
+                                 f"test, no p and no fold.{lead}"},
+            "contract": {"effect": "share", "p_read": False, "describes": True, "tested": False,
+                         "drawn_by_hand": bool(hand), "by": by, "groups": dict(groups)}}
 
 
 def _and(items) -> str:
@@ -735,18 +822,41 @@ def with_cluster_checks(headline, warnings, stability) -> dict:
     return {**headline, "rest": (headline.get("rest") or "").rstrip() + " " + " ".join(extra)}
 
 
-def composition(body) -> dict:
+def composition(body, sample_word="image") -> dict:
+    """Cell composition: the kinds and the largest share. On a dataset with sample metadata it says that the
+    images are only described ("No test: 2 reactive vs 1 hyperplasia images (describes only)", BIOLOGIST-R5-11);
+    with a scale, the range of cells per mm² and what the area is (BIOLOGIST-10)."""
     cats, images = body.get("categories") or [], body.get("images") or []
     pooled = body.get("pooled_pcts") or []
     lead = ""
     if cats and pooled:
         i = max(range(len(cats)), key=lambda k: pooled[k])
         lead = f" The largest share: {cats[i]}, {pooled[i]:.1f}% of cells."
-    return {"headline": {"strong": f"{len(cats)} groups",
-                         "rest": f" in {count(len(images), 'image')}, {body.get('n_cells', 0):,} cells.{lead}"},
-            "contract": {"effect": "share", "p_read": False, "describes": True}}
+    rest = f" in {count(len(images), sample_word)}, {body.get('n_cells', 0):,} cells.{lead}"
+    contract = {"effect": "share", "p_read": False, "describes": True}
+    groups = body.get("image_groups") or {}
+    if groups:
+        tally = {}
+        for g in groups.values():
+            tally[g] = tally.get(g, 0) + 1
+        said = " vs ".join(f"{n} {g}" for g, n in sorted(tally.items(), key=lambda kv: (-kv[1], kv[0])))
+        rest += f" No test: {said} {plural(sum(tally.values()), sample_word)} (describes only)."
+        contract["by"] = body.get("by")
+    density = body.get("density") or {}
+    every = [row[0] for row in density.get("per_mm2") or [] if row and row[0] is not None]
+    if every:
+        lo, hi = min(every), max(every)
+        span = f"{lo:,.0f}" if round(lo) == round(hi) else f"{lo:,.0f} to {hi:,.0f}"
+        rest += (f" {span} cells per mm² of tissue, the area being the {density.get('bin_um', 50):g} µm squares "
+                 "that hold a cell.")
+        contract["density"] = True
+    out = {"headline": {"strong": f"{len(cats)} groups", "rest": rest}, "contract": contract}
+    if body.get("density_ask"):
+        out["notes"] = [{"text": body["density_ask"], "kind": "ask"}]
+    return out
 
 
-__all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "compare", "composition",
+__all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "compare",
+           "compare_described", "composition", "floored", "rank_compare",
            "count", "distance", "gate", "interaction", "labels", "markers", "p_text", "plural", "region_enrichment",
            "region_expression", "svg", "text", "times", "unit_line"]
