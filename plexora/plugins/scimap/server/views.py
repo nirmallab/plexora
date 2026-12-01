@@ -203,6 +203,11 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.name_by = inputs.get("name_by") if inputs.get("name_by") in columns else None
     c.described = tool_id == "compare" and bool(shown.get("described"))
     c.density = shown.get("density") if tool_id == "composition" else None
+    if c.density:
+        from plexora.plugins.scimap.server import install
+
+        # No "Cells per mm²" view on a SCIMAP Pro without tl.cellDensity.
+        c.density = c.density if install.supports("cell_density") else None
     if tool_id == "composition" and source and str(source).endswith("_state") and str(source)[:-6] in columns:
         c.state_of = str(source)[:-6]
     own = {label, source, image}

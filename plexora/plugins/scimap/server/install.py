@@ -126,6 +126,12 @@ NEEDS = {
     # Which automatic cell-type rules made a result (D17, BIOLOGIST-R5-08): a kept Cell types result is reused
     # only under the same rules (`engine_version`).
     "engine": (("hl.markerGraph.engine", None), "Needs SCIMAP Pro 0.1.35 or newer (hl.markerGraph.engine)."),
+    # Cells per mm² on a composition (BIOLOGIST-10); without it the step asks, as it does for a missing pixel size.
+    "cell_density": (("tl.cellDensity", None), "Cells per mm² needs a newer SCIMAP Pro (tl.cellDensity)."),
+    # The quick stability check reruns the step's own clustering (`rerun=`) against shuffled markers (`nullRuns=`).
+    "stability": (("tl.clusterQuality", "rerun"),
+                  "The stability check needs a newer SCIMAP Pro (tl.clusterQuality with rerun). "
+                  "The clusters themselves are unchanged."),
 }
 
 #: Not registry functions: answered from the package itself (`scimappro.ai`, `scimappro.hl.markerGraph`).

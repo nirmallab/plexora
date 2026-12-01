@@ -344,6 +344,14 @@ def stability_check(path, eff, work) -> dict:
     plain sentence (INTERPRETATION-R5-02)."""
     import logging
 
+    from plexora.plugins.scimap.server import install
+
+    if not (install.supports("stability") and install.has_param("tl.clusterQuality", "nullRuns")):
+        # An older SCIMAP Pro cannot rerun the step's call: say so, not "could not recluster".
+        text = install.NEEDS["stability"][1]
+        if eff.get("key") == "sp.spatialDomains":
+            text = text.replace("clusters", "neighborhoods")
+        return {"verdict": "failed", "text": text, "n": 0, "needs_newer": True}
     try:
         if eff.get("key") == "sp.spatialDomains":
             return _stability_domains(path, eff, work)
@@ -548,7 +556,13 @@ def composition(path, column, work, by=None, name_by=None, density=None):
         out["image_labels"] = {i: f"{names.get(i, i)} · {groups[i]}" if i in groups else names.get(i, i)
                                for i in rows}
     if density:
-        out["density"] = cell_density(path, column, work, density)
+        from plexora.plugins.scimap.server import install
+
+        if install.supports("cell_density"):
+            out["density"] = cell_density(path, column, work, density)
+        else:
+            # A run made on a newer SCIMAP Pro, opened on an older one: the ask, never an AttributeError.
+            out["density_ask"] = install.why_not("cell_density")
     return out
 
 

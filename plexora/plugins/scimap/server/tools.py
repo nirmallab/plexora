@@ -1661,11 +1661,16 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             # Cells per mm² from the tissue area (BIOLOGIST-10), when every image has a scale (D12).
             found = units.scale(document, work)
             microns = found.get("convert") or found.get("microns_per_unit")
-            display = ({"density": {"microns": microns, "bin": float(p.get("bin", 50))}} if microns else
-                       {"density_ask": found.get("refuse") or (
-                           "Cells per mm² needs the pixel size"
-                           + (f" of {', '.join(found['ask'][:3])}" if found.get("ask") else "")
-                           + ": set it in Prepare.")})
+            from plexora.plugins.scimap.server import install
+
+            if microns and not install.supports("cell_density"):
+                display = {"density_ask": install.why_not("cell_density")}
+            else:
+                display = ({"density": {"microns": microns, "bin": float(p.get("bin", 50))}} if microns else
+                           {"density_ask": found.get("refuse") or (
+                               "Cells per mm² needs the pixel size"
+                               + (f" of {', '.join(found['ask'][:3])}" if found.get("ask") else "")
+                               + ": set it in Prepare.")})
             # The columns the images may be grouped by: the sample table's groupings, the condition first
             # (PRINCIPLES-08). Never a QC column, never a column such as "batch" the sample table does not hold.
             _c, _t, groupings = _tallies(document, work, roles)

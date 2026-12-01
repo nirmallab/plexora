@@ -777,7 +777,11 @@ def export_layout(spec, work, opts=None, path=None) -> dict:
         groups = len(((spec.get("resolved") or {}).get("order")) or []) or 1
         lo, hi = EXPORT_PITCH
         pitch = min(hi, max(lo, EXPORT_GRID_IN / max(1, items, groups)))
-        out["pitch"] = round(pitch, 4)
+        from plexora.plugins.scimap.server import install
+
+        # An older SCIMAP Pro's dot plot takes no pitch: its own size, and the dot size still follows the pitch.
+        if install.has_param("pl.dotplot", "pitch"):
+            out["pitch"] = round(pitch, 4)
         if kw.get("maxDotSize") is None:
             out["maxDotSize"] = round(max(1.0, (0.8 * pitch * 72.0) ** 2) * points * points, 3)
     elif fn in views.SCATTER_FNS:
