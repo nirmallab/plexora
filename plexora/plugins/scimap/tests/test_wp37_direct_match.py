@@ -74,6 +74,25 @@ def test_biologist_r5_08_kept_runs_from_older_rules_are_not_reused(monkeypatch):
     assert lineage.same_identity([kept], {"run_id": "r3", "identity": notebooks._identity(document, auto)}) == [kept]
 
 
+def test_biologist_r5_08_wp37b_a_cell_types_run_from_the_wp37_rules_is_computed_again(monkeypatch):
+    """WP37b (owner D19, D20) moved SCIMAP Pro's assignment to version 7: CD68 alone reads "Macrophage (likely)"
+    again and a failed parent marker reads as unmeasured. A Cell types run kept from WP37's rules (version 6) is
+    not put back as "Same settings"."""
+    sm = pytest.importorskip("scimappro")
+    if not hasattr(sm.hl.markerGraph, "engine"):
+        pytest.skip("this SCIMAP Pro predates the direct match")
+    if int(sm.hl.markerGraph.engine()["version"]) < 7:
+        pytest.skip("this SCIMAP Pro predates WP37b")
+    install.engine_version.cache_clear()
+    assert int(install.engine_version()) >= 7
+    document = {"cells": []}
+    auto = {"key": "tl.autoPhenotype", "kwargs": {"label": LABEL}}
+    current = notebooks._identity(document, auto)
+    monkeypatch.setattr(install, "engine_version", lambda: "6")
+    kept = {"run_id": "r1", "status": "done", "identity": notebooks._identity(document, auto)}
+    assert lineage.same_identity([kept], {"run_id": "r2", "identity": current}) == []
+
+
 def test_biologist_r5_08_the_cell_types_headline_and_check_these_read_the_new_labels(tmp_path):
     sm = pytest.importorskip("scimappro")
     if not hasattr(sm.hl.markerGraph, "engine"):
