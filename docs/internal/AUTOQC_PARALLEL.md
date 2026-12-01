@@ -457,13 +457,39 @@ Left to the platform: the gateway counts a `keep_warm` call (`max_tokens`
 QC's envelope is sized by channels while its work grows with candidates
 (this image needed ~2.75 calls per channel with 465 candidates).
 
+### The same run, finishing: ten minutes of one-at-a-time deletes
+
+The resumed run decided its last units in two minutes and then sat in
+"summarizing" for over ten. It was not stuck: `consolidate.run` was folding
+the findings' ROIs into one per category and action. For each of 318
+findings it deleted the finding's ROI (`service.delete_roi`) and updated
+its result record (`restore_record`), one at a time:
+
+- Each delete loaded the project's ROI document 2-3 times, re-validating
+  every polygon on each load, deep-copied it and wrote it back.
+- Each record update loaded the QC result document and encoded it to
+  canonical JSON twice.
+
+That took about 1.9 s per finding: 10 minutes from 17:26 to 17:36.
+
+Fixed: the deletes go in one write (`service.delete_rois`, one
+`roi.bulk_delete`; a missing or locked region is skipped and logged instead
+of failing the rest), and the records in one save (`restore_records`). Each
+finding still gets its own receipt. Pinned in `tests/test_qc_consolidate.py`
+(one batch and no single deletes; ROI writes and result saves bounded by
+the consolidated ROIs, not the findings) and
+`plugins/roi/tests/test_roi_service.py`.
+
 ## Not done
 
 - **Replicates.** One run per arm throughout; the outcome comparisons are
   single runs.
 - **The record is still large.** Candidates keep their masks, variants and
-  envelopes inline; a look that must change the record still parses and
-  writes all of it (~0.2 s here). Moving them beside the record would make
-  every answer and issue cheaper again.
+  envelopes inline (20.9 MB at the end of the LSP35766A run, 98 % of it
+  candidates); a look that must change the record still parses and writes
+  all of it (~0.2 s here). The plan to move them beside the record, and two
+  smaller costs of the same kind (the ROI document re-validated on every
+  load, the result document encoded twice per save), are in
+  `QC_SESSION_RECORD_SPLIT.md`.
 - **CD8a on LSP35766A** goes to manual review in every arm, though it
   stains well.

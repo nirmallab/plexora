@@ -4886,8 +4886,12 @@ deliberately left out and what should be built next.
   action from its primary findings' own decisions, the strongest of them;
   the consolidated candidate carries `findings`, each
   original gets `consolidated_into` and its ROI is deleted with a receipt via
-  `Engine.remove_roi`/`restore_record`, so undo walks back through it; a
-  failure is logged and the findings stand as written), `refine.py` (the
+  `Engine.remove_rois`/`restore_records`, so undo walks back through it --
+  all of them in one ROI write (`roi.server.service.delete_rois`, one
+  `roi.bulk_delete`; a missing or locked region is skipped, not fatal) and
+  one result save, since one of each per finding took 10 minutes for 318
+  findings on a 465-candidate session; a failure is logged and the findings stand as
+  written), `refine.py` (the
   pixel-level tracer: a confirmed candidate's outline is an envelope —
   where to look, never a coordinate itself — and `refine()` reads its pixels
   at about 1 µm/px and traces the artifact per class (`METHODS`:

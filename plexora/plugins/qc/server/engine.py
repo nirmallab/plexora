@@ -932,64 +932,88 @@ class QCEngine(BaseEngine):
             results.put_result(document, result)
             results.save(project, document)
 
-    def remove_roi(self, unit, *, reason):
-        """Delete the ROI QC wrote for `unit`, receipted (its undo writes it
-        back); the unit keeps the id as `was_roi_id`. False when it could
-        not be removed (it is gone already, or the store refused)."""
+    def remove_rois(self, units, *, reason):
+        """Delete the ROIs QC wrote for `units`, one write per project
+        (`service.delete_rois`), each receipted (its undo writes it back); a
+        removed unit keeps its id as `was_roi_id`. Returns the units whose
+        ROI was removed: one gone already, locked, or in a batch the store
+        refused stands as written, and the failure is logged."""
         from plexora.agent.receipts import make_receipt
         from plexora.plugins.qc.server import results
         from plexora.plugins.roi.server import service
         from plexora.plugins.roi.server.repository import ConflictError
 
-        roi_id = unit.get("roi_id")
-        if not roi_id:
-            return False
-        ds = self.call.session.image_data(unit["project"])
-        try:
+        by_project = {}
+        for unit in units:
+            if unit.get("roi_id"):
+                by_project.setdefault(unit["project"], []).append(unit)
+        removed = []
+        for project, held in by_project.items():
+            ds = self.call.session.image_data(project)
+            ids = [unit["roi_id"] for unit in held]
             try:
-                before, after, deleted = service.delete_roi(ds, roi_id)
-            except ConflictError:
-                before, after, deleted = service.delete_roi(ds, roi_id)
-        except Exception as exc:  # noqa: BLE001 -- a region left standing is still correct
-            self.log(event="remove_failed", unit=self.key_of(unit), error=str(exc))
-            return False
-        receipt = make_receipt(
-            self._write_child(unit["project"]), changed=True,
-            before={"roi_id": roi_id, "name": deleted.get("name")},
-            after=None, revision_before=before, revision_after=after,
-            persistent_state="plugin_store:roi", reversible=False,
-            undo_hint={"tool": "create_roi", "arguments": {
-                "project": unit["project"], "category": deleted.get("category"),
-                "geometry": deleted.get("geometry"), "name": deleted.get("name"),
-                "notes": deleted.get("notes"), "base_revision": after}},
-            extra={"parent_operation_id": self.record["operation_id"], "qc_session": self.id,
-                   "candidate_id": unit["id"], "removed": reason})
-        unit["was_roi_id"] = roi_id
-        unit.pop("roi_id", None)
-        unit.setdefault("receipts", []).append(receipt.operation_id)
-        self.record.setdefault("receipts", []).append(receipt.operation_id)
-        results.drop_roi_meta(unit["project"], [roi_id])
-        self.roi_changed(unit["project"], "delete")
-        return True
+                try:
+                    before, after, deleted = service.delete_rois(ds, ids)
+                except ConflictError:
+                    before, after, deleted = service.delete_rois(ds, ids)
+            except Exception as exc:  # noqa: BLE001 -- regions left standing are still correct
+                self.log(event="remove_failed", units=[self.key_of(u) for u in held],
+                         error=str(exc))
+                continue
+            child = self._write_child(project)
+            for unit in held:
+                roi_id = unit["roi_id"]
+                gone = deleted.get(roi_id)
+                if gone is None:
+                    self.log(event="remove_failed", unit=self.key_of(unit),
+                             error=f"ROI {roi_id} is gone or locked")
+                    continue
+                receipt = make_receipt(
+                    child, changed=True,
+                    before={"roi_id": roi_id, "name": gone.get("name")},
+                    after=None, revision_before=before, revision_after=after,
+                    persistent_state="plugin_store:roi", reversible=False,
+                    undo_hint={"tool": "create_roi", "arguments": {
+                        "project": project, "category": gone.get("category"),
+                        "geometry": gone.get("geometry"), "name": gone.get("name"),
+                        "notes": gone.get("notes"), "base_revision": after}},
+                    extra={"parent_operation_id": self.record["operation_id"],
+                           "qc_session": self.id, "candidate_id": unit["id"],
+                           "removed": reason})
+                unit["was_roi_id"] = roi_id
+                unit.pop("roi_id", None)
+                unit.setdefault("receipts", []).append(receipt.operation_id)
+                self.record.setdefault("receipts", []).append(receipt.operation_id)
+                removed.append(unit)
+            if deleted:
+                results.drop_roi_meta(project, list(deleted))
+                self.roi_changed(project, "delete")
+        return removed
 
-    def restore_record(self, unit, **fields):
-        """Update the result's record of `unit` after its ROI moved elsewhere
-        (`roi_id` follows the unit; `fields` are added)."""
+    def restore_records(self, updates):
+        """Update the result's records of units whose ROIs moved elsewhere,
+        in one write: `updates` is [(unit, fields)]; `roi_id` follows each
+        unit and its `fields` are added."""
         from plexora.plugins.qc.server import results
 
         project = self.project
         with results.lock(project):
             document = results.load(project)
             result = results.get_result(project, document, self.record["result_id"])
-            record = ((result or {}).get("candidates") or {}).get(unit["id"])
-            if record is None:
-                return
-            record["roi_id"] = unit.get("roi_id")
-            if unit.get("was_roi_id"):
-                record["was_roi_id"] = unit["was_roi_id"]
-            record.update(fields)
-            results.put_result(document, result)
-            results.save(project, document)
+            candidates = (result or {}).get("candidates") or {}
+            changed = False
+            for unit, fields in updates:
+                record = candidates.get(unit["id"])
+                if record is None:
+                    continue
+                record["roi_id"] = unit.get("roi_id")
+                if unit.get("was_roi_id"):
+                    record["was_roi_id"] = unit["was_roi_id"]
+                record.update(fields)
+                changed = True
+            if changed:
+                results.put_result(document, result)
+                results.save(project, document)
 
     # -- settling ------------------------------------------------------------------
 

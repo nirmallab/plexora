@@ -42,6 +42,28 @@ def test_create_list_get_update_delete(ds):
     assert [r["id"] for r in service.list_rois(ds)[1]] == [created["id"]]
 
 
+def test_delete_rois_removes_many_in_one_write_and_skips_what_it_cannot(ds, monkeypatch):
+    from plexora.plugins.roi.server.repository import ROIRepository
+
+    ids = [service.create_roi(ds, category="Tumor", points=SQUARE)[2]["id"] for _ in range(4)]
+    service.update_roi(ds, ids[3], locked=True)
+    writes = []
+    real = ROIRepository._write
+    monkeypatch.setattr(ROIRepository, "_write",
+                        lambda self, state: (writes.append(1), real(self, state))[1])
+    before, after, deleted = service.delete_rois(ds, [ids[0], ids[1], "roi_missing", ids[3],
+                                                     ids[0]])
+    # One write for the lot; the missing id and the locked region are left
+    # out instead of refusing the rest.
+    assert len(writes) == 1 and after == before + 1
+    assert list(deleted) == ids[:2]
+    assert deleted[ids[0]]["geometry"]["type"] == "Polygon"
+    assert {r["id"] for r in service.list_rois(ds)[1]} == {ids[2], ids[3]}
+    # Nothing to delete writes nothing.
+    assert service.delete_rois(ds, ["roi_missing", ids[3]]) == (after, after, {})
+    assert len(writes) == 1
+
+
 def test_a_stale_revision_is_a_conflict(ds):
     service.create_roi(ds, category="Tumor", points=SQUARE)
     with pytest.raises(ConflictError):

@@ -22,8 +22,8 @@ from plexora.plugins.roi.server import geometry as geometry_rules
 from plexora.plugins.roi.server import mapping, schema
 from plexora.plugins.roi.server.repository import ConflictError, ROIRepository
 
-__all__ = ["ConflictError", "cells_in_roi", "create_roi", "delete_roi", "digest",
-           "get_roi", "inventory", "list_rois", "update_roi", "summarize"]
+__all__ = ["ConflictError", "cells_in_roi", "create_roi", "delete_roi", "delete_rois",
+           "digest", "get_roi", "inventory", "list_rois", "update_roi", "summarize"]
 
 
 def new_id(prefix="roi"):
@@ -369,6 +369,35 @@ def delete_roi(ds, roi_id, *, base_revision=None):
     _, before = get_roi(ds, roi_id, max_vertices=geometry_rules.MAX_VERTICES)
     after = repo.apply(base, [{"op": "roi.delete", "id": roi_id}])
     return base, after, before
+
+
+def delete_rois(ds, roi_ids, *, base_revision=None):
+    """Remove several regions in one write. Returns (before_revision,
+    after_revision, {roi_id: deleted}).
+
+    One load and one write however many there are -- `delete_roi` in a loop
+    loads, validates and rewrites the whole document per region, which at a
+    few hundred regions takes minutes. A region not on the image, or locked
+    (itself or its category), is left out of `deleted` rather than refusing
+    the rest; with nothing to delete nothing is written.
+    """
+    repo = ROIRepository(ds.name)
+    state = repo.load()
+    base = state["revision"] if base_revision is None else base_revision
+    features = {feature["id"]: feature for feature in _features(state)}
+    categories = _category_by_id(state)
+    deleted = {}
+    for roi_id in dict.fromkeys(roi_ids):
+        feature = features.get(roi_id)
+        if feature is None or feature.get("locked") \
+                or (categories.get(feature.get("category_id")) or {}).get("locked"):
+            continue
+        deleted[roi_id] = summarize(feature, categories,
+                                    max_vertices=geometry_rules.MAX_VERTICES)
+    if not deleted:
+        return base, base, deleted
+    after = repo.apply(base, [{"op": "roi.bulk_delete", "ids": list(deleted)}])
+    return base, after, deleted
 
 
 def cells_in_roi(ds, roi_id, *, max_ids=1_000, keep=None):

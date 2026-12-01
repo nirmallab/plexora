@@ -317,21 +317,22 @@ def run(engine, action="close") -> dict | None:
     if not written:
         return None
     # The findings' own ROIs give way to the consolidated ones: receipted
-    # deletes, the findings kept in the result with where they went.
+    # deletes, the findings kept in the result with where they went. All in
+    # one ROI write and one result write: one of each per finding rewrote
+    # both documents per finding, 10 minutes for 318 findings on a
+    # 465-candidate session.
     into = {}
     for unit in written:
         for cid in unit["consolidated_from"]:
             into.setdefault(cid, []).append(unit["id"])
-    removed = 0
-    for finding in findings:
-        if finding["id"] not in into:
-            continue
-        if engine.remove_roi(finding, reason="consolidated"):
-            removed += 1
+    moved = [finding for finding in findings if finding["id"] in into]
+    removed = engine.remove_rois(moved, reason="consolidated")
+    for finding in moved:
         finding["consolidated_into"] = into[finding["id"]]
-        engine.restore_record(finding, consolidated_into=into[finding["id"]])
+    engine.restore_records([(finding, {"consolidated_into": into[finding["id"]]})
+                            for finding in moved])
     summary = {"version": VERSION, "findings": len(findings), "rois": len(written),
-               "removed": removed,
+               "removed": len(removed),
                "pieces": [{"id": u["id"], "category": u["category"], "action": u["action"],
                            "class": u["class_hint"], "channels": u["channels"],
                            "findings": len(u["findings"]),

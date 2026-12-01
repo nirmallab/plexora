@@ -98,3 +98,63 @@ def test_a_session_ends_with_non_overlapping_rois_and_every_finding_kept(tmp_pat
     # Every finding here is marker-level: the cells keep their markers' flags.
     cells = results.cells("qcsynth")
     assert cells is not None and cells["marker_flags"].list.len().sum() > 0
+
+
+def test_the_findings_rois_go_in_one_write_however_many_there_are(tmp_path, monkeypatch):
+    """One ROI write and one result write per finding took 10 minutes for
+    318 findings on a 465-candidate session (LSP35766A, 2026-12-01). The
+    deletes and the records' updates are one write each."""
+    from plexora.plugins.qc.server import consolidate, results
+    from plexora.plugins.qc.server.engine import store
+    from plexora.plugins.roi.server import service
+    from plexora.plugins.roi.server.repository import ROIRepository
+
+    info = make_qc_project(tmp_path, artifacts=("aggregates", "misregistration",
+                                                "blur_local", "saturation"))
+    session = AgentSession()
+    started = start(session)
+    drive(session, started["session_id"], QCOracle(info))
+    counts = {"roi_writes": 0, "result_saves": 0, "deletes": 0, "batches": []}
+    real_write, real_save = ROIRepository._write, results.save
+    real_delete, real_batch = service.delete_roi, service.delete_rois
+    real_run = consolidate.run
+
+    def run(engine, action="close"):
+        def write(self, state):
+            counts["roi_writes"] += 1
+            return real_write(self, state)
+
+        def save(*a, **kw):
+            counts["result_saves"] += 1
+            return real_save(*a, **kw)
+
+        def delete(*a, **kw):
+            counts["deletes"] += 1
+            return real_delete(*a, **kw)
+
+        def batch(ds, ids, **kw):
+            counts["batches"].append(list(ids))
+            return real_batch(ds, ids, **kw)
+
+        with monkeypatch.context() as m:
+            m.setattr(ROIRepository, "_write", write)
+            m.setattr(results, "save", save)
+            m.setattr(service, "delete_roi", delete)
+            m.setattr(service, "delete_rois", batch)
+            return real_run(engine, action)
+
+    monkeypatch.setattr(consolidate, "run", run)
+    ok(invoke(session, "qc_session_finish", {"session_id": started["session_id"]}))
+    summary = store().load(started["session_id"]).get("consolidation")
+    assert summary and summary["removed"] >= 2, summary
+    assert counts["deletes"] == 0
+    assert len(counts["batches"]) == 1 and len(counts["batches"][0]) >= summary["removed"]
+    # Each consolidated ROI is one write and one save of its own; the
+    # findings' deletes and records add one of each, not one per finding.
+    assert counts["roi_writes"] <= summary["rois"] + 1, counts
+    assert counts["result_saves"] <= summary["rois"] + 1, counts
+    active = results.active(results.load("qcsynth"))
+    gone = [c for c in active["candidates"].values() if c.get("consolidated_into")]
+    # Every removed finding's record says where its ROI went.
+    assert sum(1 for c in gone if c.get("was_roi_id") and not c.get("roi_id")) \
+        == summary["removed"]
