@@ -151,9 +151,14 @@ def parent_negative_line(found) -> dict | None:
     if rest > 0:
         named += f" and {rest} more {'type' if rest == 1 else 'types'}"
     marks = [m for m in found.get("parentNegativeMarkers") or () if m.get("marker")]
-    which = " or ".join(m["marker"] for m in marks[:PARENT_TYPES]) if marks else "a parent marker"
+    # WP37g: more than PARENT_TYPES markers end "or n more", never dropped silently.
+    more = len(marks) - PARENT_TYPES
+    if more > 0:
+        which = ", ".join(m["marker"] for m in marks[:PARENT_TYPES]) + f" or {more} more"
+    else:
+        which = " or ".join(m["marker"] for m in marks) if marks else "a parent marker"
     line = {"kind": "computed",
-            "text": f"Named although {which} reads negative, so labelled (likely): {named} "
+            "text": f"Named although {which} {'read' if more > 0 else 'reads'} negative, so labelled (likely): {named} "
                     f"({k:,} {'cell' if k == 1 else 'cells'}, {_pct(k / n if n else 0)})."}
     if len(marks) == 1:
         channels = marks[0].get("channels") or []
