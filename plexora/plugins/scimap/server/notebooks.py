@@ -269,6 +269,7 @@ def work_of(document, data_id=None) -> dict:
         record.setdefault("x_column", working.X_COLUMN)
         record.setdefault("y_column", working.Y_COLUMN)
     work = {**record, **info}
+    work = _notebook_colors(document, work)
     work = _inherit_colors(document, work)
     # The kind of data (imaging, single-cell RNA, spots, bins) and the unit of
     # its coordinates: which matrix a step reads, what a radius is in.
@@ -282,6 +283,36 @@ def work_of(document, data_id=None) -> dict:
     except Exception:  # noqa: BLE001 -- the steps then read the coordinates as they are
         work["spatial_scale"] = None
     return work
+
+
+def _notebook_colors(document, work) -> dict:
+    """Every label column in the notebook's own colours (WP35,
+    INTERPRETATION-R5-06): one map per column, kept with the notebook, so a
+    category has one colour in every step, data object and download, and a new
+    category takes a free colour, never one another category has. The working
+    file is not written."""
+    from plexora.plugins.scimap.server import palette
+
+    columns = [c for c in work.get("columns") or [] if c.get("kind") == "category"]
+    if not columns:
+        return work
+    try:
+        mapped = palette.settle(document.get("id"), columns)
+    except Exception:  # noqa: BLE001 -- the file's own colours stand
+        return work
+    out = []
+    for column in work.get("columns") or []:
+        colors = mapped.get(column.get("name")) if column.get("kind") == "category" else None
+        out.append({**column, "colors": {**(column.get("colors") or {}), **colors}} if colors else column)
+    return {**work, "columns": out}
+
+
+def _column_colors(work, column) -> dict | None:
+    """One label column's colours as the notebook keeps them (WP35)."""
+    for info in work.get("columns") or ():
+        if info.get("name") == column and info.get("kind") == "category":
+            return dict(info.get("colors") or {}) or None
+    return None
 
 
 def _inherit_colors(document, work) -> dict:
@@ -3468,7 +3499,7 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
               # Keyed to the file it was made on and the step's version
               # (ARCHITECTURE-14): a record on another file is dropped.
               "data_id": data_id_of(document, cell), "version": (run or {}).get("version"),
-              "workspace": _file_workspace(work["path"])}
+              "workspace": _file_workspace(work["path"]), "colors": _column_colors(work, column)}
     if selection:
         path = store.notebook_dir(notebook_id) / f"selection_{cell_id}.npy"
         if not path.is_file():
@@ -4573,7 +4604,7 @@ def overlay_column(notebook_id, column, cell_id=None) -> dict:
               "cell_column": work.get("cell_column"), "projects": list(context["projects"]),
               "context": {"kind": context["kind"], "id": context["id"], "name": context["name"]},
               "title": column, "column": column, "focus": None, "kind": "labels",
-              "data_id": MAIN, "workspace": _file_workspace(work["path"])}
+              "data_id": MAIN, "workspace": _file_workspace(work["path"]), "colors": _column_colors(work, column)}
     overlay.put(record)
     for project in context["projects"]:
         try:

@@ -155,9 +155,10 @@ def test_principles_11_named_groups_keep_the_colours_of_the_groups_they_came_fro
     c = views.context("name_groups", {"label": "kmeans_named", "inputs": {"source": "kmeans"}}, full)
     assert _spec("name_groups", "violin", c)["kwargs"]["customColors"] == got["colors"]
     assert _spec("name_groups", "tissue", c)["kwargs"]["customColors"] == got["colors"]
-    # A column nobody named keeps SCIMAP Pro's own rule.
+    # A column nobody named is drawn in its colours too, the notebook's map (WP35, INTERPRETATION-R5-06), so a
+    # figure showing a few of its groups does not recolour them.
     k = views.context("cluster", {"label": "kmeans"}, full)
-    assert _spec("cluster", "violin", k)["kwargs"]["customColors"] is None
+    assert _spec("cluster", "violin", k)["kwargs"]["customColors"] == source
 
 
 # -- the page's figure ----------------------------------------------------------

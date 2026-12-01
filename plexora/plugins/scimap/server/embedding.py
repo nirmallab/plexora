@@ -355,7 +355,7 @@ def color(work, column, layer=None) -> tuple[dict, np.ndarray]:
         cats, codes = categorical_codes(path, column)
         if len(cats) >= MISSING:
             raise ValueError(f"{column} has too many groups to color by")
-        return _category_meta(path, column, cats, codes), codes
+        return _category_meta(path, column, cats, codes, work), codes
     markers = set(work.get("markers") or [])
     if column not in kinds and column not in markers and ":" in str(column):
         values = _result_values(work, column)
@@ -375,17 +375,19 @@ def color(work, column, layer=None) -> tuple[dict, np.ndarray]:
              "marker": column in markers, "layer": layer if column in markers else None}, values)
 
 
-def _category_meta(path, column, cats, codes) -> dict:
+def _category_meta(path, column, cats, codes, work=None) -> dict:
     """A label column's legend: its groups in order, each one's colour (the
-    palette the figures use) and count."""
+    notebook's map, which the figures are drawn in too: WP35) and count."""
     from plexora.plugins.scimap.server import overlay, palette
 
     missing = codes == MISSING
     counts = np.bincount(codes[~missing], minlength=len(cats)) if len(cats) else np.zeros(0)
+    colors = next((dict(c.get("colors") or {}) for c in (work or {}).get("columns") or ()
+                   if c.get("name") == column), None)
     try:
-        colors = palette.colors(path, column)
+        colors = {**palette.colors(path, column), **(colors or {})}
     except Exception:  # noqa: BLE001
-        colors = {}
+        colors = colors or {}
     fallback = overlay.colors_for(cats)
     return {"column": column, "kind": "category", "categories": cats,
             "colors": [colors.get(c) or fallback[c] for c in cats],
@@ -408,7 +410,7 @@ def legend(work, column, image=None) -> dict | None:
         names, where = categorical_codes(path, image_column)
         if str(image) in names:
             codes = codes[where == names.index(str(image))]
-    return _category_meta(path, column, cats, codes)
+    return _category_meta(path, column, cats, codes, work)
 
 
 NOT_A_VALUE = {"nan", "none", "", "<na>"}

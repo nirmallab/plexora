@@ -21,7 +21,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 32  # 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 33  # 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -1150,6 +1150,24 @@ def _heatmap_words(data, layout, spec):
         ax = layout.get(name)
         if isinstance(ax, dict):
             ax["title"] = {**(ax.get("title") if isinstance(ax.get("title"), dict) else {}), "text": text}
+    _group_swatches(data, layout, ((spec.get("resolved") or {}).get("colors")) or {})
+
+
+def _group_swatches(data, layout, colors):
+    """Each group's label on a heatmap led by a square in the group's colour,
+    the one every plot of the notebook gives it (WP35, INTERPRETATION-R5-06)."""
+    if not colors:
+        return
+    for trace in data:
+        if trace.get("type") != "heatmap":
+            continue
+        for key in ("y", "x"):
+            values = [str(v) for v in trace.get(key)] if _strings(trace.get(key)) else []
+            if values and all(v in colors for v in values):
+                axis = layout.setdefault("yaxis" if key == "y" else "xaxis", {})
+                axis.update(tickmode="array", tickvals=values,
+                            ticktext=[f"<span style='color:{colors[v]}'>■</span> {v}" for v in values])
+                return
 
 
 def _small_multiples(data, layout, spec):

@@ -403,6 +403,15 @@ def _unit_note(unit) -> str:
     return f"\n\nUnit: {n} {what}."
 
 
+def _script_colors(document, work) -> dict:
+    """The notebook's map (WP35) over the label columns the file holds."""
+    from plexora.plugins.scimap.server import palette
+
+    kept = palette.stored(document.get("id"))
+    names = {c.get("name") for c in work.get("columns") or () if c.get("kind") == "category"}
+    return {name: kept[name] for name in sorted(kept) if name in names and kept[name]}
+
+
 def _program(document, work):
     """`[(markdown, code)]` per step, for the script and the notebook."""
     head = _header(document)
@@ -436,6 +445,11 @@ def _program(document, work):
     labels = _label_runs(document)
     if labels:
         preamble += "\n\n" + _CELLS_HELPER
+    colors = _script_colors(document, work)
+    if colors:
+        preamble += ("\n\n# The notebook's colour for each category (one per column, as in every plot there).\n"
+                     "# Pass COLORS['<column>'] to a plot (customColors=, or color= for barplot) to match it.\n"
+                     f"COLORS = {colors!r}")
     blocks = [(intro, preamble)]
     names = _variables(document)
     for index, cell, run in done:
@@ -512,11 +526,30 @@ def ipynb(document, work) -> str:
                        "cells": cells}, indent=1)
 
 
-def _table_html(head, rows):
-    th = "".join(f"<th>{html.escape(str(h))}</th>" for h in head)
-    body = "".join("<tr>" + "".join(f"<td>{html.escape('—' if v is None else str(v))}</td>" for v in r) + "</tr>"
-                   for r in rows)
+def _swatch(colors, name) -> str:
+    """A category's square in the notebook's colour (WP35), or nothing."""
+    colour = (colors or {}).get(str(name))
+    if not colour or not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(colour)):
+        return ""
+    return f"<span class='sw' style='background:{colour}'></span>"
+
+
+def _table_html(head, rows, colors=None, head_colors=None):
+    """A table; `colors` puts each row's category square before its first
+    cell, `head_colors` before each column heading (WP35)."""
+    th = "".join(f"<th>{_swatch(head_colors, h)}{html.escape(str(h))}</th>" for h in head)
+    body = "".join("<tr>" + "".join(f"<td>{_swatch(colors, v) if i == 0 else ''}"
+                                    f"{html.escape('—' if v is None else str(v))}</td>" for i, v in enumerate(r))
+                   + "</tr>" for r in rows)
     return f"<table><thead><tr>{th}</tr></thead><tbody>{body}</tbody></table>"
+
+
+def _colors_of(work, column) -> dict:
+    """A label column's colours as the notebook keeps them (WP35)."""
+    for info in work.get("columns") or ():
+        if info.get("name") == column and info.get("kind") == "category":
+            return dict(info.get("colors") or {})
+    return {}
 
 
 def report(document, work) -> str:
@@ -545,12 +578,16 @@ def report(document, work) -> str:
             parts.append(f"<p>{html.escape(said)}</p>")
         if unit.get("text"):
             parts.append(f"<p class='meta'>{html.escape(unit['text'])}</p>")
+        effective = run.get("effective") or {}
+        source = (effective.get("inputs") or {}).get("source")
         if body.get("groups"):
             parts.append(_table_html(["Group", "Cells", "%"],
-                                     [[g["id"], f"{g['count']:,}", f"{g['pct']:.1f}"] for g in body["groups"]]))
+                                     [[g["id"], f"{g['count']:,}", f"{g['pct']:.1f}"] for g in body["groups"]],
+                                     colors=_colors_of(work, effective.get("label") or body.get("column"))))
         if body.get("categories") and body.get("pcts") and body.get("images"):
             parts.append(_table_html(["Image"] + body["categories"],
-                                     [[img] + [f"{v:.1f}" for v in row] for img, row in zip(body["images"], body["pcts"])]))
+                                     [[img] + [f"{v:.1f}" for v in row] for img, row in zip(body["images"], body["pcts"])],
+                                     head_colors=_colors_of(work, source)))
         if body.get("matrices") and body.get("categories"):
             for image, matrix in body["matrices"].items():
                 # The interaction matrix is observed over expected (log2), as on
@@ -568,7 +605,8 @@ def report(document, work) -> str:
              ".note{font-size:13px;background:#f4f5f8;border-radius:8px;padding:10px 12px}"
              ".chips{font-size:12px;color:#526075}table{border-collapse:collapse;font-size:12px;margin:8px 0}"
              "th,td{border-bottom:1px solid #eef0f4;padding:4px 10px;text-align:right}"
-             "th:first-child,td:first-child{text-align:left}th{color:#526075;font-weight:600}")
+             "th:first-child,td:first-child{text-align:left}th{color:#526075;font-weight:600}"
+             ".sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:0}")
     return (f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>{html.escape(head['title'])}"
             f"</title><style>{style}</style></head><body>{''.join(parts)}</body></html>")
 
@@ -627,7 +665,13 @@ def native(document, work, include) -> bytes:
                     "title": document.get("title"), "exported_at": time.time(),
                     "software": notebooks.software()}
         zf.writestr("manifest.json", json.dumps(manifest, indent=1))
-        zf.writestr("notebook.json", json.dumps(_public_document(document), indent=1))
+        public = _public_document(document)
+        from plexora.plugins.scimap.server import palette
+
+        kept = palette.stored(document.get("id"))
+        if kept:
+            public["palette"] = kept  # the notebook's colours travel with it (WP35)
+        zf.writestr("notebook.json", json.dumps(public, indent=1))
         summaries, gone = {}, {}
         for _, cell, run in _done_cells(document):
             body, why = _held(document, cell, run)
@@ -887,7 +931,12 @@ def import_native(payload: bytes, kind=None, ref=None) -> dict:
     # The data here, as for a new notebook: asked when another notebook
     # works on it (owner D1), never the exported notebook's file.
     notebooks.attach_working(document, "ask")
+    kept = document.pop("palette", None)
     made = store.create(document)
+    if isinstance(kept, dict) and kept:
+        from plexora.plugins.scimap.server import palette
+
+        palette.put_stored(made["id"], kept)
     for cell_id, run in runs:
         record = {"cell_id": cell_id, **{k: v for k, v in run.items() if k != "previous"}}
         store.put_run(made["id"], record)

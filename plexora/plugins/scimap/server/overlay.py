@@ -32,9 +32,15 @@ OTHER_COLOR = "#c9ced8"
 
 #: The notebook's categorical palette, shared with the page (sent with the page
 #: data) so a cluster is the same colour in a plot and on the tissue.
-PALETTE = ("#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc948", "#b07aa1",
-           "#ff9da7", "#9c755f", "#79706e", "#86bcb6", "#d37295", "#8cd17d", "#b6992d",
-           "#499894", "#fabfd2", "#a0cbe8", "#ffbe7d", "#f1ce63", "#d4a6c8")
+#: SCIMAP Pro's readable palettes (palette.pool: 3:1 on white and on dark, WP35);
+#: only a category the notebook's map does not name falls back to it.
+def _fallback():
+    from plexora.plugins.scimap.server import palette
+
+    return tuple(palette.pool()[:40])
+
+
+PALETTE = _fallback()
 
 _lock = threading.Lock()
 _cache: dict = {}
@@ -149,7 +155,10 @@ def _build(ds, record, stamp):
         categories = results.natural(np.unique(values).tolist())
         from plexora.plugins.scimap.server import palette
 
-        colors = {**colors_for(categories), **palette.colors(path, record["column"])}
+        # The notebook's map, as the record carries it (WP35): the viewer shows a
+        # category in the colour every plot of the notebook gives it.
+        colors = {**colors_for(categories), **palette.colors(path, record["column"]),
+                  **{str(k): str(v) for k, v in (record.get("colors") or {}).items()}}
         focus = [str(f) for f in record.get("focus") or []]
         if focus:
             values = np.where(np.isin(values, focus), values, OTHER)

@@ -302,16 +302,19 @@ def resolve(c: Ctx, o) -> dict:
     return {
         "markers": markers, "layer": layer, "log": bool(log), "top": top,
         "group": c.group, "order": natural(c.groups),
-        "colors": c.colors.get(c.group) if c.group in c.inherited else None,
+        "colors": _custom_colors(c, c.group),
         "reads": reads_text(c, layer, log),
         "unit": c.unit, "imaging": c.imaging,
     }
 
 
 def _custom_colors(c: Ctx, column) -> dict | None:
-    """A column's colours when they are carried over from the column it was
-    named from (PRINCIPLES-11); else None, and SCIMAP Pro's own rule applies."""
-    return dict(c.colors[column]) if column in c.inherited and c.colors.get(column) else None
+    """A label column's colours as the notebook keeps them (WP35,
+    INTERPRETATION-R5-06; carried over from the column it was named from,
+    PRINCIPLES-11), passed to every `pl.*` call that colours by it: a category
+    is one colour in every step and download, whichever categories a figure
+    shows. None for a column that is not a label column."""
+    return dict(c.colors[column]) if isinstance(column, str) and c.colors.get(column) else None
 
 
 # -- controls ---------------------------------------------------------------
@@ -499,7 +502,7 @@ def _sizes(c, o):
     return dict(xAxis=c.group, yAxis=c.image, method=o.get("bars") or "absolute",
                 subsetXAxis=_clean(o, "groups"), subsetYAxis=_clean(o, "images"),
                 orderXAxis=_order(c, c.group, _clean(o, "groups")),
-                horizontal=o.get("horizontal") == "h" or None)
+                horizontal=o.get("horizontal") == "h" or None, color=_custom_colors(c, c.image))
 
 
 def _noun(c):
@@ -680,7 +683,8 @@ CATALOGUE = {
         # Drawn by the page from every cell (scimapEmbed.js); downloads as
         # SCIMAP Pro's pl.umap.
         View("embedding", "Embedding", "Every cell on the UMAP", "scatter", "umap",
-             lambda c, o: dict(colorBy=_chosen_color(c, o, c.color), basis=c.label),
+             lambda c, o: dict(colorBy=_chosen_color(c, o, c.color), basis=c.label,
+                               customColors=_custom_colors(c, _chosen_color(c, o, c.color))),
              lambda c, o: "UMAP" + (f" colored by {_chosen_color(c, o, c.color)}" if _chosen_color(c, o, c.color) else ""),
              controls=("points",), defaults={"points": 1.0}, kind="embedding"),
         UMAP_TISSUE,
@@ -690,7 +694,7 @@ CATALOGUE = {
         View("kinds", "Cells of each kind", "How many cells of each kind", "columns", "barplot",
              lambda c, o: dict(xAxis=c.source, yAxis=c.image, method="absolute",
                                subsetXAxis=_clean(o, "groups"), orderXAxis=_order(c, c.source, _clean(o, "groups")),
-                               horizontal=o.get("horizontal") == "h" or None),
+                               horizontal=o.get("horizontal") == "h" or None, color=_custom_colors(c, c.image)),
              "Cells of each kind", controls=("groups", "horizontal"), axes={"x": "group"},
              when=lambda c: not c.many),
         View("stacked", "Stacked share", "Share of each kind in each image", "stacked", "barplot",
@@ -703,7 +707,7 @@ CATALOGUE = {
              lambda c, o: dict(xAxis=c.source, yAxis=c.image, method="percent",
                                subsetXAxis=_clean(o, "groups"), subsetYAxis=_clean(o, "images"),
                                orderXAxis=_order(c, c.source, _clean(o, "groups")),
-                               horizontal=o.get("horizontal") == "h" or None),
+                               horizontal=o.get("horizontal") == "h" or None, color=_custom_colors(c, c.image)),
              "Where each kind of cell is", controls=("groups", "images", "horizontal"),
              axes={"x": "group", "series": "image"}, when=lambda c: c.many),
         View("grouped", "Grouped by a sample column", "Images side by side within each group of samples",
@@ -823,7 +827,8 @@ CATALOGUE = {
              when=lambda c: c.enriched and bool(c.source)),
         View("holds", "What each holds", "The kinds of cell in each neighborhood", "stacked", "barplot",
              lambda c, o: dict(xAxis=c.group, yAxis=c.source, method="percent",
-                               subsetXAxis=_clean(o, "groups"), horizontal=o.get("horizontal") == "h" or None),
+                               subsetXAxis=_clean(o, "groups"), horizontal=o.get("horizontal") == "h" or None,
+                               color=_custom_colors(c, c.source)),
              "What each neighborhood holds", controls=("groups", "horizontal"),
              axes={"x": "group", "series": "kind"}, when=lambda c: bool(c.source)),
         _tissue("Tissue map", "Where each neighborhood is"),
@@ -834,7 +839,7 @@ CATALOGUE = {
              controls=SIZES.controls, axes=SIZES.axes, defaults=SIZES.defaults),
         View("voronoi", "Voronoi tiles", "Each cell's tile, colored by neighborhood", "voronoi", "voronoi",
              lambda c, o: dict(colorBy=c.group, subset=[_one(c, o)], xCoordinate=c.x, yCoordinate=c.y,
-                               imageId=c.image),
+                               imageId=c.image, colors=_custom_colors(c, c.group)),
              lambda c, o: f"Neighborhoods in {_one(c, o)}", controls=("image",), quick=("image",), kind="image",
              when=lambda c: bool(c.images)),
     ),
@@ -893,7 +898,7 @@ CATALOGUE["compare"] = (
 CATALOGUE["quality"] = (
     View("perimage", "By image", "How many cells were flagged in each image", "columns", "barplot",
          lambda c, o: dict(xAxis=c.image, yAxis=c.label, method=o.get("bars") or "percent",
-                           subsetXAxis=_clean(o, "images")),
+                           subsetXAxis=_clean(o, "images"), color=_custom_colors(c, c.label)),
          lambda c, o: "Flagged cells per image", controls=("images", "bars"), defaults={"bars": "percent"}),
     View("tissue", "Tissue map", "Where the flagged cells are", "map", "spatialScatterPlot",
          lambda c, o: _scatter(c, o, c.label),

@@ -1,4 +1,4 @@
-"""One colour per category, by SCIMAP Pro's own rule.
+"""One colour per category, by SCIMAP Pro's own rule, kept for the notebook.
 
 The figures are SCIMAP Pro's (figures.py), so a cluster's colour is whatever
 `scimappro.pl._theme.categoryColors` gives it: `uns['<column>_colors']` when the
@@ -6,6 +6,16 @@ file carries a palette of the right length, else Okabe-Ito, Vega 20 or Zeileis
 28 by count, over the categories in SCIMAP Pro's order. The overlay in the
 viewer and the page's swatches ask here, so the tissue, the table and the plot
 agree.
+
+A notebook keeps one map per label column (`stored`, in the notebook's meta,
+WP35 / INTERPRETATION-R5-06): the first time a category is seen it takes the
+colour SCIMAP Pro's rule gives it, unless another category of the column
+already has that colour; then it takes the next free one. Never again does a
+category change colour in that notebook, whatever the step, the data object,
+the subset of categories a figure shows, or the download. `notebooks.work_of`
+applies it to every label column, and from there it reaches every `pl.*` call
+(`views._custom_colors`), the WebGL scatter (`embedding`), the viewer overlay
+and the exports.
 """
 
 from __future__ import annotations
@@ -16,11 +26,18 @@ import threading
 _lock = threading.Lock()
 _cache: dict = {}
 
-# SCIMAP Pro's palettes (pl/_theme.py), for when it cannot be imported.
-OKABE_ITO = ("#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00", "#F0E442", "#000000")
-_VEGA_20 = ("#1f77b4", "#ff7f0e", "#279e68", "#d62728", "#aa40fc", "#8c564b", "#e377c2", "#b5bd61",
-            "#17becf", "#aec7e8", "#ffbb78", "#98df8a", "#ff9896", "#c5b0d5", "#c49c94", "#f7b6d2",
-            "#dbdb8d", "#9edae5", "#ad494a", "#8c6d31")
+# SCIMAP Pro's palettes (pl/_theme.py) as it draws them, every shade 3:1 on
+# white and on dark (WP35, PR-5.3); the literals are for when it cannot be imported.
+try:
+    from scimappro.pl._theme import OKABE_ITO as _OKABE_ITO, VEGA_20 as _VEGA, ZEILEIS_28 as _ZEILEIS
+
+    OKABE_ITO, _VEGA_20, _ZEILEIS_28 = tuple(_OKABE_ITO), tuple(_VEGA), tuple(_ZEILEIS)
+except Exception:  # noqa: BLE001
+    OKABE_ITO = ("#0072B2", "#C68800", "#009E73", "#CC79A7", "#4A9CCB", "#D55E00", "#9F9728", "#606060")
+    _VEGA_20 = ("#1f77b4", "#E9730C", "#279e68", "#d62728", "#aa40fc", "#8c564b", "#D770B8", "#93994D",
+                "#12A3B2", "#8296AF", "#BD8A57", "#6DA162", "#D27C7B", "#9F8EAC", "#B08C85", "#B7869B",
+                "#979760", "#6F9BA3", "#ad494a", "#8c6d31")
+    _ZEILEIS_28 = ()
 
 
 def _read(path, column):
@@ -90,6 +107,122 @@ def assign(series, stored=None) -> dict[str, str]:
             out = categoryColors(series, verbose=False)
     except Exception:  # noqa: BLE001 -- the same rule, by hand
         names = sorted({str(v) for v in series.astype(str)})
-        pool = OKABE_ITO if len(names) <= len(OKABE_ITO) else _VEGA_20
-        out = {n: pool[i % len(pool)] for i, n in enumerate(names)}
+        shades = OKABE_ITO if len(names) <= len(OKABE_ITO) else _VEGA_20
+        out = {n: shades[i % len(shades)] for i, n in enumerate(names)}
     return {str(k): str(v) for k, v in out.items()}
+
+
+# -- the notebook's own map (WP35) ---------------------------------------------
+
+#: The meta key a notebook keeps its map under: `{column: {category: colour}}`.
+META_KEY = "palette"
+_stored: dict = {}
+
+
+def pool() -> list[str]:
+    """The colours a new category takes, in order: SCIMAP Pro's palettes, then
+    its hue spread (each readable on white and on dark)."""
+    out = [*OKABE_ITO, *_VEGA_20, *_ZEILEIS_28]
+    try:
+        from scimappro.pl._theme import _hueSpread
+
+        out += _hueSpread(256)
+    except Exception:  # noqa: BLE001
+        pass
+    seen, unique = set(), []
+    for colour in out:
+        if colour.lower() not in seen:
+            seen.add(colour.lower())
+            unique.append(colour)
+    return unique
+
+
+def extend(mapping: dict, categories, proposed: dict) -> dict:
+    """`mapping` with every category of `categories` it lacks added: the
+    proposed colour when no category of the column has it yet, else the next
+    free colour of `pool()`. Colours already given are never changed."""
+    out = dict(mapping or {})
+    used = {str(v).lower() for v in out.values()}
+    free = None
+    for category in categories:
+        category = str(category)
+        if category in out:
+            continue
+        colour = (proposed or {}).get(category)
+        if not colour or str(colour).lower() in used:
+            if free is None:
+                free = iter([c for c in pool() if c.lower() not in used])
+            colour = next((c for c in free if c.lower() not in used), None)
+            if colour is None:
+                colour = "#7f7f7f"
+        out[category] = str(colour)
+        used.add(str(colour).lower())
+    return out
+
+
+def stored(notebook_id) -> dict:
+    """The notebook's map, `{column: {category: colour}}` ({} before any)."""
+    if not notebook_id:
+        return {}
+    with _lock:
+        if notebook_id in _stored:
+            return {k: dict(v) for k, v in _stored[notebook_id].items()}
+    from plexora.plugins.scimap.server import store
+
+    try:
+        value = store.get_meta(notebook_id, META_KEY, {}) or {}
+    except Exception:  # noqa: BLE001 -- a notebook not in the store (a test's document) keeps none
+        return {}
+    value = {str(k): {str(a): str(b) for a, b in (v or {}).items()} for k, v in value.items() if isinstance(v, dict)}
+    with _lock:
+        _stored[notebook_id] = value
+    return {k: dict(v) for k, v in value.items()}
+
+
+def put_stored(notebook_id, value) -> None:
+    """Replace the notebook's map (an imported bundle carries its own)."""
+    from plexora.plugins.scimap.server import store
+
+    clean = {str(k): {str(a): str(b) for a, b in (v or {}).items()}
+             for k, v in (value or {}).items() if isinstance(v, dict)}
+    store.put_meta(notebook_id, META_KEY, clean)
+    with _lock:
+        _stored[notebook_id] = clean
+
+
+def settle(notebook_id, columns) -> dict:
+    """The notebook's colours for `columns` (`[{name, categories, colors}]`, the
+    working file's label columns): `{column: {category: colour}}` over each
+    column's categories, adding what is new to the stored map."""
+    current = stored(notebook_id)
+    wanted = {}
+    for column in columns or ():
+        name = str(column.get("name"))
+        cats = [str(c) for c in column.get("categories") or ()]
+        known = current.get(name) or {}
+        if any(c not in known for c in cats):
+            wanted[name] = (cats, column.get("colors") or {})
+    if wanted and notebook_id:
+        from plexora.plugins.scimap.server import store
+
+        def grow(value):
+            value = dict(value or {})
+            for name, (cats, proposed) in wanted.items():
+                value[name] = extend(value.get(name) or {}, cats, proposed)
+            return value
+
+        try:
+            current = store.update_meta(notebook_id, META_KEY, grow, {})
+            with _lock:
+                _stored[notebook_id] = {k: dict(v) for k, v in current.items()}
+        except Exception:  # noqa: BLE001 -- a document outside the store: the same rule, not kept
+            current = grow(current)
+    elif wanted:
+        for name, (cats, proposed) in wanted.items():
+            current[name] = extend(current.get(name) or {}, cats, proposed)
+    out = {}
+    for column in columns or ():
+        name = str(column.get("name"))
+        mapping = current.get(name) or {}
+        out[name] = {str(c): mapping[str(c)] for c in column.get("categories") or () if str(c) in mapping}
+    return out

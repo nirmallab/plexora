@@ -628,19 +628,80 @@ def _luminance(hex_colour):
     return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
 
 
-@pytest.mark.xfail(strict=True, reason="SCIMAP Pro's own palettes (pl._theme: Okabe-Ito's yellow #F0E442, "
-                   "orange and sky blue; Vega 20's pastels) fall below 3:1 on white. The colours are SCIMAP Pro's, "
-                   "shared by its figures and the page, so the fix belongs there (WP18a left).")
 def test_pr_5_3_every_categorical_colour_stands_3_to_1_against_the_plot():
-    from scimappro.pl._theme import categoryColors
+    """WP35 (owner D11): SCIMAP Pro's shades are darkened along their hue, so every one stands 3:1 on the white
+    figure and on the dark surface (the floating map, the viewer); so are the notebook's free colours."""
+    from scimappro.pl._theme import DARK_BACKGROUND, categoryColors
 
+    from plexora.plugins.scimap.server import overlay, palette
+
+    dark = _luminance(DARK_BACKGROUND)
     weak = set()
-    for n in (6, 8, 12, 20, 28):
+    shades = []
+    for n in (6, 8, 12, 20, 28, 40):
         series = pd.Series(pd.Categorical([str(i) for i in range(n)]))
-        for colour in categoryColors(series, verbose=False).values():
-            if (1.0 + 0.05) / (_luminance(colour) + 0.05) < 3.0:
-                weak.add(colour)
+        shades += list(categoryColors(series, verbose=False).values())
+    shades += palette.pool()[:120] + list(palette.OKABE_ITO) + list(overlay.PALETTE)
+    for colour in shades:
+        lum = _luminance(colour)
+        if (1.0 + 0.05) / (lum + 0.05) < 3.0 or (lum + 0.05) / (dark + 0.05) < 3.0:
+            weak.add(colour)
     assert not weak, sorted(weak)
+
+
+def _trace_colors(fig):
+    """`{category: colour}` from a plotly figure's named traces (bars, scatter groups)."""
+    out = {}
+    for trace in fig.get("data") or []:
+        colour = (trace.get("marker") or {}).get("color")
+        if trace.get("name") is not None and isinstance(colour, str):
+            out[str(trace["name"])] = colour.lower()
+    return out
+
+
+def test_interpretation_r5_06_one_cluster_one_colour_on_every_plot_and_export(built, client):
+    """WP35: the same cluster is one colour in the data card, the composition bars, Neighborhoods' "What each
+    holds", the heatmap's labels, the tissue map's legend, the viewer overlay and the HTML report."""
+    from plexora.plugins.scimap.server import overlay
+
+    b = built["three"]
+    column = "kmeans_k12"
+    kept = {c["name"]: c for c in _view(client, b["nb"])["working"]["columns"]}[column]["colors"]
+    kept = {k: v.lower() for k, v in kept.items()}
+    assert len(set(kept.values())) == len(kept)
+    stacked = _trace_colors(_draw(client, b["nb"], b["composition"], "stacked")["figure"])
+    holds = _trace_colors(_draw(client, b["nb"], b["neighborhoods"], "holds")["figure"])
+    assert stacked and holds
+    for name, colour in {**stacked, **holds}.items():
+        if name in kept:
+            assert colour == kept[name], (name, colour, kept[name])
+    assert set(kept) & set(stacked) and set(kept) & set(holds)
+    heat = _draw(client, b["nb"], b["cluster"], "heatmap")["figure"]
+    ticks = next(a.get("ticktext") for k, a in heat["layout"].items()
+                 if re.fullmatch(r"[xy]axis\d*", k) and isinstance(a, dict) and a.get("ticktext"))
+    for text in ticks:
+        name = text.rsplit("</span> ", 1)[1]
+        assert kept[name] in text.lower(), text
+    from plexora.plugins.scimap.server import embedding, notebooks, store
+
+    # The tissue map's legend and the page's WebGL scatter read the same colours.
+    legend = embedding.legend(notebooks.work_of(store.load(b["nb"])), column, "img1") or {}
+    assert legend.get("kind") == "category"
+    assert {c: k.lower() for c, k in zip(legend["categories"], legend["colors"])} == \
+        {c: kept[c] for c in legend["categories"]}
+    _ok(client.post(f"{API}/{b['nb']}/overlay", json={"column": column}))
+    record = overlay.get()
+    assert {k: v.lower() for k, v in (record.get("colors") or {}).items()} == kept
+    report = client.get(f"{API}/{b['nb']}/export?format=html").get_data(as_text=True)
+    assert any(f"background:{v}" in report.lower() for v in kept.values())
+    script = client.get(f"{API}/{b['nb']}/export?format=py").get_data(as_text=True)
+    assert "COLORS = {" in script and column in script
+    # A .scimap bundle carries the map, so the imported notebook keeps every colour.
+    from plexora.plugins.scimap.server import export, palette
+
+    payload = client.get(f"{API}/{b['nb']}/export?format=scimap").get_data()
+    made = export.import_native(payload)
+    assert {k: v.lower() for k, v in palette.stored(made["id"])[column].items()} == kept
 
 
 def test_pr_5_4_top_markers_lists_only_higher_markers_and_no_constant_column(built, client):

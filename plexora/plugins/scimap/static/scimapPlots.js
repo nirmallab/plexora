@@ -4,9 +4,10 @@
 window.ScimapPlots = (function () {
     "use strict";
 
-    // SCIMAP Pro's palettes (pl/_theme.py): Okabe-Ito, then Vega 20. Used only
-    // when a column arrives without its colours; the server sends those.
-    let palette = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00", "#F0E442", "#000000"];
+    // SCIMAP Pro's palettes (pl/_theme.py), each shade 3:1 on white and on
+    // dark (WP35). Used only when a column arrives without its colours; the
+    // server sends those (the notebook's map) and this palette (setPalette).
+    let palette = ["#0072B2", "#C68800", "#009E73", "#CC79A7", "#4A9CCB", "#D55E00", "#9F9728", "#606060"];
 
     function setPalette(colors) {
         if (Array.isArray(colors) && colors.length) palette = colors.slice();
