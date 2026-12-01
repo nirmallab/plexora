@@ -13,23 +13,6 @@ window.ScimapCells = (function () {
     const { h, icon, button, iconButton, n, pct, seconds, clock, tildePath } = window.ScimapDom;
     const P = () => window.ScimapPlots;
 
-    // What a beginner does next, after each step (the "Suggested next" row).
-    const NEXT = {
-        prepare: ["quality", "cluster", "celltypes"],
-        quality: ["cluster", "celltypes"],
-        celltypes: ["composition", "distance", "neighborhoods"],
-        cluster: ["markers", "umap", "composition"],
-        markers: ["name_groups", "expression"],
-        name_groups: ["composition", "distance", "neighborhoods"],
-        umap: ["markers", "name_groups"],
-        composition: ["compare", "distance"],
-        expression: ["name_groups", "composition"],
-        distance: ["interaction", "neighborhoods"],
-        interaction: ["neighborhoods", "distance"],
-        neighborhoods: ["name_groups", "compare"],
-        compare: ["composition"],
-    };
-
     const NAMES_TOOL = "name_groups";
 
     // A label column wide enough for the longest name, within reason: an id
@@ -1391,27 +1374,29 @@ window.ScimapCells = (function () {
         return h("div.sm-cell-foot", null, h("div.sm-foot-actions", null, actions), nextPart(cell, ctx));
     }
 
-    function nextIds(cell, ctx) {
-        // Counts data has its own order (Normalize first); the server sends it.
-        // A guided analysis leads with its own "Next: Step 5" (scimapWorkflow.js).
+    // The "Suggested next" row: the server's list for this step (graph.yaml's
+    // `next` edges, then SCIMAP Pro's recipe order on counts data), each
+    // `{tool, why}`. A guided analysis leads with its own "Next: Step 5"
+    // (scimapWorkflow.js).
+    function nextSteps(cell, ctx) {
         if (ctx.guidedActive && ctx.guidedActive()) return [];
-        const own = (ctx.view.next || {})[cell.tool];
-        return (own || NEXT[cell.tool] || []).filter((id) => {
+        return ((ctx.view.next_by_cell || {})[cell.id] || []).filter(({ tool: id }) => {
             const a = ctx.view.availability[id];
             // In a guided analysis a tool that opens later is not suggested yet.
             if (ctx.locked && ctx.locked(id)) return false;
-            return a && a.enabled && !ctx.nb.cells.some((c) => c.tool === id && c.created_at > cell.created_at);
+            return a && a.enabled && ctx.tools[id] && !ctx.nb.cells.some((c) => c.tool === id && c.created_at > cell.created_at);
         });
     }
 
     function nextPart(cell, ctx) {
-        const ids = nextIds(cell, ctx);
-        if (!ids.length) return null;
+        const steps = nextSteps(cell, ctx);
+        if (!steps.length) return null;
         const fold = h("button.sm-btn.sm-btn-dashed.sm-next-fold", { type: "button", "aria-haspopup": "menu",
-            onclick: (e) => ctx.menu(e.currentTarget, ids.map((id) => ({ label: ctx.tools[id].name, icon: ctx.tools[id].icon || "plus",
-                onSelect: () => ctx.addTool(id, {}, cell.id) }))) }, "Next ▾");
+            onclick: (e) => ctx.menu(e.currentTarget, steps.map(({ tool: id, why }) => ({ label: ctx.tools[id].name, icon: ctx.tools[id].icon || "plus",
+                title: why || null, onSelect: () => ctx.addTool(id, {}, cell.id) }))) }, "Next ▾");
         return h("div.sm-next", null, h("span.sm-next-label", null, "Suggested next"),
-            ids.map((id) => h("button.sm-btn.sm-btn-dashed.sm-next-step", { type: "button", "data-guide": "next:" + id, onclick: () => ctx.addTool(id, {}, cell.id) },
+            steps.map(({ tool: id, why }) => h("button.sm-btn.sm-btn-dashed.sm-next-step", { type: "button", "data-guide": "next:" + id,
+                title: why || ctx.tools[id].name, onclick: () => ctx.addTool(id, {}, cell.id) },
                 "+ " + ctx.tools[id].name)), fold);
     }
 
@@ -1788,5 +1773,5 @@ window.ScimapCells = (function () {
         return section;
     }
 
-    return { render, shownRun, NEXT, statePill, canDelete, openSettings, failure, rulesEditor, leaveOutWords, scopeWords };
+    return { render, shownRun, nextSteps, nextPart, statePill, canDelete, openSettings, failure, rulesEditor, leaveOutWords, scopeWords };
 })();

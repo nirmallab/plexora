@@ -322,25 +322,6 @@ def start_cards(mode=None) -> list:
              "text": lexicon.fill(text, mode)} for tid, glyph, title, text in START_CARDS[kind]]
 
 
-def next_steps(said) -> dict | None:
-    """"Suggested next" on counts data, in the order SCIMAP Pro's workflow runs its steps; None keeps the page's
-    own map (imaging, or no workflow read)."""
-    mode = ((said or {}).get("facts") or {}).get("mode")
-    plans = ((said or {}).get("recipe") or {}).get("plans") or {}
-    if not str(mode or "").startswith("st-") or not plans:
-        return None
-    order = []
-    for steps in plans.values():
-        for step in steps:
-            tool = FUNCTIONS.get(step.get("function"))
-            if tool and tool not in order:
-                order.append(tool)
-    out = {"prepare": order[:2]}
-    for i, tool in enumerate(order):
-        out[tool] = order[i + 1:i + 4]
-    return out
-
-
 #: What `work_facts` adds to the working-file record the tools read, under these names (the record's own `mode`
 #: says project or dataset).
 WORK_KEYS = {"data_mode": "mode", "coordinate_unit": "coordinate_unit", "microns_per_unit": "microns_per_unit",
@@ -375,4 +356,4 @@ def _infos(document) -> list:
 
 
 __all__ = ["ANALYSIS", "COUNTS_ONLY", "FIELD_ARGS", "FUNCTIONS", "TEXT", "advice", "catalog", "field_defaults",
-           "hidden", "next_steps", "recipe_args", "start_cards", "work_facts"]
+           "hidden", "recipe_args", "start_cards", "work_facts"]

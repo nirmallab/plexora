@@ -2187,7 +2187,7 @@ window.ScimapWorkspace = (function () {
                 else if (item.heading) node.append(h("div.sm-menu-label", null, item.label));
                 else {
                     node.append(h("button.sm-menu-item" + (item.danger ? ".is-danger" : "") + (item.current ? ".is-current" : ""), {
-                        type: "button", role: "menuitem", disabled: item.disabled || null,
+                        type: "button", role: "menuitem", disabled: item.disabled || null, title: item.title || null,
                         onclick: () => { this.closeFloating(); if (item.onSelect) item.onSelect(); },
                     }, item.icon ? icon(item.icon) : h("span.sm-ic"), h("span", null, item.label),
                     item.hint ? h("span.sm-menu-hint", null, item.hint) : null));

@@ -9184,7 +9184,10 @@ spans projects and needs the width.
   by hand; a condition may not ask about another tool (the `tool` kind is
   refused), because availability would then depend on itself.
   `graph.recommend` ranks next steps (repairs, then `next` edges, then the
-  recipe order) but no route calls it yet; the page's Next block and
+  recipe order; `states`/`said` take a page's one `evaluate`). Custom mode's
+  "Suggested next" row is `view.next_by_cell` (`notebooks._next_by_cell`:
+  each finished step's `next` edges, then up to 3 recipe steps on counts
+  data); the client has no map of its own. The guided Next block and
   `_followups` come from the guide YAML and the step. `python -m
   plexora.plugins.scimap.server.graph --matrix` prints SCIMAP Pro's 141
   functions with what each requires and gives. Shipped by `pyproject.toml`

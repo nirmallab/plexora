@@ -52,6 +52,8 @@ tools:
     next:
       - {tool: quality, why: Flag cells that are unlikely to be real before reading anything else.}
       - {tool: normalize, when: {rna: true}, why: Counts are normalised and logged before PCA and clustering.}
+      - {tool: cluster, when: {rna: false}, why: Group the cells by marker expression.}
+      - {tool: celltypes, why: Name cell types from the gates.}
     alternatives: []
     not_for: []
 
@@ -80,6 +82,7 @@ tools:
     next:
       - {tool: subset, why: Leave the flagged cells out.}
       - {tool: cluster, why: Group the cells by expression.}
+      - {tool: celltypes, why: Name cell types from the gates.}
     alternatives: []
     not_for: []
 
@@ -165,6 +168,8 @@ tools:
     next:
       - {tool: composition, why: How many of each cell type each image holds.}
       - {tool: expression, why: Check each type's markers.}
+      - {tool: distance, why: How near each type sits to the others.}
+      - {tool: neighborhoods, why: Find the recurring mixes of cell types.}
     alternatives:
       - {tool: cluster, why: Group cells without gates, then name the groups.}
     not_for:
@@ -263,6 +268,7 @@ tools:
     gives:
       - {slot: "obsm:{label}", role: embedding}
     next:
+      - {tool: markers, why: Read what sets each group apart before naming it.}
       - {tool: name_groups, why: Name the groups you see.}
     alternatives: []
     not_for: []
@@ -285,6 +291,7 @@ tools:
       "layer:raw": the layer is passed by name (logged first by pp.transform when needed)
     next:
       - {tool: name_groups, why: Name each group from its top markers.}
+      - {tool: expression, why: Compare the markers across every group.}
     alternatives:
       - {tool: expression, why: Look at chosen markers in each group.}
     not_for: []
@@ -302,6 +309,7 @@ tools:
     next:
       - {tool: composition, why: How many of each kind each image holds.}
       - {tool: distance, why: How near each kind sits to the others.}
+      - {tool: neighborhoods, why: Find the recurring mixes of cell types.}
     alternatives: []
     not_for: []
 
@@ -318,6 +326,7 @@ tools:
     gives: []
     next:
       - {tool: compare, when: {images: {min: 2}}, why: Test the shares between groups of samples.}
+      - {tool: distance, why: How near each kind sits to the others.}
     alternatives: []
     not_for: []
 
@@ -398,6 +407,7 @@ tools:
     next:
       - {tool: name_groups, why: Name each neighborhood.}
       - {tool: composition, why: What each neighborhood holds.}
+      - {tool: compare, when: {images: {min: 2}}, why: Test the neighborhood shares between groups of samples.}
     alternatives: []
     not_for: []
 
