@@ -1407,7 +1407,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                       "imageId": image, "layer": GATED_LAYER, "recompute": True}
         gates_revision = _gates.revision(document)
         # The thresholds themselves, stored with the run (proposal A6).
-        gate_thresholds = _gates.thresholds(document, used)
+        # The Automatic route names no markers: it reads every gate, so it keeps every one.
+        gate_thresholds = _gates.thresholds(document, used or None)
     elif tool_id == "compare":
         samples = columns_for("samples", roles, work)
         by = p.get("by")

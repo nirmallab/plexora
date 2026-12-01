@@ -42,9 +42,14 @@ class Cancelled(Exception):
 
 
 class Job:
-    def __init__(self, kind, work, *, notebook_id=None, cell_id=None, label=""):
+    def __init__(self, kind, work, *, notebook_id=None, cell_id=None, label="", key=None):
         self.id = "job_" + secrets.token_hex(6)
         self.kind = kind
+        # A draw's cache key: a second request for the same figure shares the
+        # queued job (`submit`), and the job is dropped when no request waits
+        # on it any more (`release`) (ARCHITECTURE-R5-07).
+        self.key = key
+        self.waiters = 0
         self.work = work
         self.notebook_id = notebook_id
         self.cell_id = cell_id
@@ -325,6 +330,13 @@ def submit(job: Job, front: bool = False) -> Job:
         raise RunError("interrupted", "Plexora is closing.")
     _ensure_thread()
     with _cond:
+        if job.key is not None:
+            # The same figure already queued or drawing: wait on that one.
+            for live in list(_queue) + ([_current[0]] if _current[0] else []):
+                if live.key == job.key and not live.cancel_requested and live.status in ("queued", "running"):
+                    live.waiters += 1
+                    return live
+            job.waiters += 1
         _jobs[job.id] = job
         if front:
             _queue.appendleft(job)
@@ -333,6 +345,23 @@ def submit(job: Job, front: bool = False) -> Job:
         _prune()
         _cond.notify_all()
     return job
+
+
+#: Jobs that only draw what a run stored: never a reason to hold a step's
+#: checks back (`active(..., draws=False)`).
+DRAW_KINDS = frozenset({"figures", "view", "figure_file"})
+
+
+def release(job: Job) -> None:
+    """A request has stopped waiting on a keyed job (`submit`). When no
+    request waits any more and it has not started, it is dropped: nobody is
+    left to show it (ARCHITECTURE-R5-07)."""
+    if job.key is None:
+        return
+    with _cond:  # an RLock: `cancel` takes it again, so no request attaches in between
+        job.waiters = max(0, job.waiters - 1)
+        if job.waiters == 0 and job.status == "queued":
+            cancel(job.id)
 
 
 def _prune():
@@ -364,11 +393,11 @@ def _ahead(job):
     return position
 
 
-def active(notebook_id=None) -> list:
+def active(notebook_id=None, draws=True) -> list:
     with _cond:
         out = []
         for job in list(_queue) + ([_current[0]] if _current[0] else []):
-            if job.kind == "warm":
+            if job.kind == "warm" or (not draws and job.kind in DRAW_KINDS):
                 continue
             if notebook_id and job.notebook_id != notebook_id:
                 continue

@@ -1863,7 +1863,8 @@ def _run_cell(notebook_id, cell_id, *, sample, initiated_by, auto, on_clash, con
     # Checked now so a refusal reaches the button at once -- unless another
     # step of this notebook is queued ahead, whose result this one may read
     # (Run all): then the arguments are settled when the step starts.
-    ahead = any(j["cell_id"] != cell_id for j in runner.active(notebook_id))
+    # A figure being drawn is not a step ahead (ARCHITECTURE-R5-07).
+    ahead = any(j["cell_id"] != cell_id for j in runner.active(notebook_id, draws=False))
     now = None
     if not ahead:
         now = _effective_now(document, cell_id, tool_id, sample, confirm=confirm, on_clash=on_clash)
@@ -3178,7 +3179,7 @@ def figures_for(notebook_id, cell_id, timeout=180) -> dict:
         return _with_reading(body, cell, work)
     _redraw_ok(store.load(notebook_id), cell)
     return _with_reading(_on_runner("figures",lambda job: _build_figures(notebook_id, cell_id),
-                                    notebook_id, cell_id, timeout), cell, work)
+                                    notebook_id, cell_id, timeout, key=f"{notebook_id}:{key}"), cell, work)
 
 
 def _with_reading(body, cell, work) -> dict:
@@ -3211,7 +3212,8 @@ def view_for(notebook_id, cell_id, view, opts=None, compute=False, timeout=180) 
     _redraw_ok(store.load(notebook_id), cell)
     return _on_runner("view",lambda job: _drawn(notebook_id, cell, run, work, effective, display,
                                                  view, opts, compute=compute),
-                      notebook_id, cell_id, timeout)
+                      notebook_id, cell_id, timeout,
+                      key=f"{notebook_id}:{_view_key(run, view, opts, display)}:{bool(compute)}")
 
 
 def figure_file(notebook_id, cell_id, name, fmt, view=None, opts=None, timeout=180) -> tuple[bytes, str]:
@@ -3236,13 +3238,24 @@ def figure_file(notebook_id, cell_id, name, fmt, view=None, opts=None, timeout=1
         except ValueError as exc:
             raise RunError("invalid_input", str(exc)) from exc
 
-    return _on_runner("figure_file", draw, notebook_id, cell_id, timeout)
+    import hashlib
+    import json
+
+    wanted =hashlib.sha1(json.dumps([name, fmt, view, opts or {}], sort_keys=True, default=str).encode()).hexdigest()[:12]
+    return _on_runner("figure_file", draw, notebook_id, cell_id, timeout,
+                      key=f"{notebook_id}:{figures.key(run['run_id'], display)}:file:{wanted}")
 
 
-def _on_runner(kind, work_fn, notebook_id, cell_id, timeout):
+def _on_runner(kind, work_fn, notebook_id, cell_id, timeout, key=None):
+    """Draw on the runner, next in line. With `key` (the figure's cache key),
+    a request for a figure already queued or drawing waits on that job, and a
+    queued job no request waits on any more is dropped (ARCHITECTURE-R5-07)."""
     job = runner.submit(runner.Job(kind, work_fn, notebook_id=notebook_id, cell_id=cell_id,
-                                   label="Drawing"), front=True)
-    state = runner.wait(job.id, timeout) or {}
+                                   label="Drawing", key=key), front=True)
+    try:
+        state = runner.wait(job.id, timeout) or {}
+    finally:
+        runner.release(job)
     if state.get("status") != "done":
         error = state.get("error") or {}
         if state.get("status") in ("queued", "running"):

@@ -30,8 +30,9 @@ from plexora.plugins.scimap.server import lineage, notebooks, store, tools
 from plexora.plugins.scimap.server.adapter import RunError
 
 FORMAT = "plexora.scimap"
-FORMAT_VERSION = 1
-ALLOWED_MEMBERS = (".json", ".csv", ".parquet", ".png", ".h5ad")
+#: 2: Label cells runs and their cells (`labels/runs.json`, `labels/<step>/v<n>.npz`).
+FORMAT_VERSION = 2
+ALLOWED_MEMBERS = (".json", ".csv", ".parquet", ".png", ".h5ad", ".npz")
 
 
 def _done_cells(document):
@@ -125,11 +126,23 @@ def _call_lines(cell, run, work, document=None):
                 continue
             if step["key"] == "hl.syncFromViewer":
                 # Run outside Plexora, the script has no viewer to read the
-                # gates from: it carries the ones the working file holds.
+                # gates from. A Cell types run carries the thresholds it named
+                # its cells with (WP09), so a gate moved since does not change
+                # the script (ARCHITECTURE-R5-09); other steps, and Cell types
+                # runs made before WP09, carry the working file's gates.
                 if not synced:
                     synced = True
-                    lines.append("# The gates were read out of Plexora by sm.hl.syncFromViewer; these are them.")
-                    lines.append(f"adata.uns['gates'] = {_gates_frame(work)}")
+                    stored = _run_gates_frame(effective) if tool_id == "celltypes" else None
+                    if stored is not None:
+                        lines.append("# The gates this run named its cells with, as Plexora stored them with the run.")
+                        lines.append(f"adata.uns['gates'] = {stored}")
+                    else:
+                        if tool_id == "celltypes":
+                            lines.append("# This run was made before Plexora kept its gates with the run: these are "
+                                         "the working file's gates at export time, which may have moved since.")
+                        else:
+                            lines.append("# The gates were read out of Plexora by sm.hl.syncFromViewer; these are them.")
+                        lines.append(f"adata.uns['gates'] = {_gates_frame(work)}")
                 continue
             lines.append(f"sm.{step['key']}(adata, {_args(kwargs, lines)})")
         kwargs = effective.get("kwargs") or {}
@@ -325,8 +338,38 @@ def _gates_frame(work) -> str:
         return "pd.DataFrame()  # no gates were stored"
     frame = frame.reset_index()
     first = str(frame.columns[0])
-    return (f"pd.DataFrame({frame.values.tolist()!r}, columns={[str(c) for c in frame.columns]!r})"
-            f".set_index({first!r})")
+    rows = [[None if isinstance(v, float) and v != v else v for v in row] for row in frame.values.tolist()]
+    return (f"pd.DataFrame({rows!r}, columns={[str(c) for c in frame.columns]!r})"
+            f".set_index({first!r}).astype(float)")
+
+
+def _run_gates_frame(effective) -> str | None:
+    """`uns["gates"]` as a Cell types run saw it, from the thresholds stored
+    with the run (`gate_thresholds`, `{project: {marker: [low, high]}}`): one
+    row per marker, one column per image, the lower bound as the gate (what
+    `hl.syncFromViewer` writes). None for a run made before they were stored."""
+    stored = effective.get("gate_thresholds")
+    if not isinstance(stored, dict):
+        return None
+    images = []  # (image, project), as the run read them
+    for step in effective.get("before") or []:
+        if step.get("key") != "hl.syncFromViewer":
+            continue
+        kwargs = step.get("kwargs") or {}
+        for image in kwargs.get("subset") or []:
+            images.append((str(image), str(kwargs.get("project"))))
+    if not images:
+        return None
+    markers = sorted({str(m) for project in stored.values() for m in (project or {})})
+    rows = []
+    for marker in markers:
+        row = [marker]
+        for _image, project in images:
+            gate = (stored.get(project) or {}).get(marker)
+            row.append(float(gate[0]) if gate else None)
+        rows.append(row)
+    columns = ["markers", *(image for image, _ in images)]
+    return f"pd.DataFrame({rows!r}, columns={columns!r}).set_index('markers').astype(float)"
 
 
 def _header(document):
@@ -544,21 +587,43 @@ def _public_document(document):
         cell["job_id"] = None
         run = cell.get("run") or {}
         for each in (run, run.get("previous") or {}):
-            if each.get("working"):
-                each["working"] = {k: v for k, v in each["working"].items() if k not in ("path", "results_dir")}
-            effective = each.get("effective") or {}
-            effective.pop("results_dir", None)
-            (effective.get("data") or {}).pop("path", None)
-            (effective.get("kwargs") or {}).pop("outputDir", None)
-            if isinstance(each.get("lineage"), dict):
-                each["lineage"].pop("file", None)
+            _public_run(each)
     return clean
+
+
+def _public_run(each) -> dict:
+    """One run record without this computer's paths (in place)."""
+    if each.get("working"):
+        each["working"] = {k: v for k, v in each["working"].items() if k not in ("path", "results_dir")}
+    effective = each.get("effective") or {}
+    effective.pop("results_dir", None)
+    (effective.get("data") or {}).pop("path", None)
+    (effective.get("kwargs") or {}).pop("outputDir", None)
+    if isinstance(each.get("lineage"), dict):
+        each["lineage"].pop("file", None)
+    return each
+
+
+def _label_history(document) -> dict:
+    """`{step id: [run]}`: every Label cells run, oldest first, without paths,
+    so an import keeps the whole history the script replays."""
+    out = {}
+    for step in document.get("pseudo") or []:
+        if step.get("tool") == "label_cells":
+            runs = [_public_run(json.loads(json.dumps(r))) for r in notebooks._versions(document["id"], step["id"])]  # noqa: SLF001
+            if runs:
+                out[step["id"]] = runs
+    return out
 
 
 def native(document, work, include) -> bytes:
     buffer = io.BytesIO()
+    # The cells of every Label cells run, so an imported notebook replays its
+    # hand-drawn labels (WP12 left, ARCHITECTURE-13). A file without them is
+    # still version 1, which an older Plexora opens.
+    history = _label_history(document)
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-        manifest = {"format": FORMAT, "version": FORMAT_VERSION, "contents": include,
+        manifest = {"format": FORMAT, "version": FORMAT_VERSION if history else 1, "contents": include,
                     "title": document.get("title"), "exported_at": time.time(),
                     "software": notebooks.software()}
         zf.writestr("manifest.json", json.dumps(manifest, indent=1))
@@ -571,6 +636,10 @@ def native(document, work, include) -> bytes:
             elif body is not None:
                 summaries[run["run_id"]] = body
         zf.writestr("results/summaries.json", json.dumps(summaries))
+        if history:
+            zf.writestr("labels/runs.json", json.dumps(history, indent=1))
+        for name, path in _label_files(document):
+            zf.write(path, name)
         if gone:
             # Results the file no longer holds are named, not exported.
             zf.writestr("results/not_in_file.json", json.dumps(gone, indent=1))
@@ -579,6 +648,9 @@ def native(document, work, include) -> bytes:
                      if run["run_id"] in gone}
             labels = [((run.get("effective") or {}).get("label")) for _, _, run in _done_cells(document)
                       if run["run_id"] not in gone and (run.get("effective") or {}).get("label") not in stale]
+            # The hand-drawn label columns too (Label cells runs).
+            labels += [str(step["key"]) for step in document.get("pseudo") or []
+                       if step.get("tool") == "label_cells" and step.get("key") and step["key"] not in labels]
             columns = [c for c in labels if c and c in {x["name"] for x in work.get("columns") or []}]
             if columns:
                 import pandas as pd
@@ -593,6 +665,87 @@ def native(document, work, include) -> bytes:
         if include == "data" and work.get("exists"):
             zf.write(work["path"], f"data/{Path(work['path']).name}")
     return buffer.getvalue()
+
+
+def _label_member(step_id, version) -> str:
+    return f"labels/{step_id}/v{int(version)}.npz"
+
+
+def _label_files(document) -> list:
+    """`[(member, path)]`: the kept cells (`cells.npz`) of every Label cells run."""
+    from plexora.plugins.scimap.server import versions
+
+    out = []
+    for step in document.get("pseudo") or []:
+        if step.get("tool") != "label_cells" or not step.get("folder"):
+            continue
+        for run in notebooks._versions(document["id"], step["id"]):  # noqa: SLF001
+            path = versions.version_dir(store.notebook_dir(document["id"]), step["folder"], run["version"]) / "cells.npz"
+            if path.is_file():
+                out.append((_label_member(step["id"], run["version"]), path))
+    return out
+
+
+#: The largest cells file or columns table an import unpacks.
+_IMPORT_MAX_BYTES = 256 * 1024 * 1024
+
+
+def _label_folder(step) -> str:
+    """A Label cells step's folder, made here from its key, never taken from the file."""
+    from plexora.plugins.scimap.server import pseudo
+
+    return pseudo.folder_of("label_cells", step.get("key"))
+
+
+def _read_cells(raw: bytes):
+    """`(rows, n)` from a bundle's cells file, or None when it is not one."""
+    import numpy as np
+
+    try:
+        with np.load(io.BytesIO(raw), allow_pickle=False) as saved:
+            rows, n = np.asarray(saved["rows"]), int(saved["n"])
+    except (OSError, KeyError, ValueError, TypeError, zipfile.BadZipFile):
+        return None
+    if rows.ndim != 1 or rows.dtype.kind not in "iu" or n < 0 or (rows.size and (rows.min() < 0 or rows.max() >= n)):
+        return None
+    return rows.astype(np.int64), n
+
+
+def _save_cells(dest, rows, n) -> None:
+    import numpy as np
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(dest, rows=rows, n=np.int64(n))
+
+
+def _imported_labels(made_id, document, members, columns) -> list:
+    """Put each Label cells run's cells in the new notebook's version folders:
+    from the bundle's `labels/` member, else (a bundle written before they
+    were carried) from its column in `results/columns.csv`. Returns the
+    `(step id, version)` pairs whose cells came from the column."""
+    import numpy as np
+
+    from plexora.plugins.scimap.server import versions
+
+    rebuilt = []
+    root = store.notebook_dir(made_id)
+    for step in document.get("pseudo") or []:
+        if step.get("tool") != "label_cells" or not step.get("key"):
+            continue
+        for run in notebooks._versions(made_id, step["id"]):  # noqa: SLF001
+            dest = versions.version_dir(root, step["folder"], run["version"]) / "cells.npz"
+            found = members.get(_label_member(step["id"], run["version"]))
+            if found is not None:
+                _save_cells(dest, *found)
+                continue
+            value = ((run.get("effective") or {}).get("kwargs") or {}).get("value")
+            column = columns.get(str(step["key"])) if columns is not None else None
+            if run.get("undoes") or value is None or column is None:
+                continue
+            chosen = np.flatnonzero(column.astype(str).to_numpy() == str(value))
+            _save_cells(dest, chosen, len(column))
+            rebuilt.append((step["id"], run["version"]))
+    return rebuilt
 
 
 def build(notebook_id, fmt, include="workflow"):
@@ -635,6 +788,8 @@ def import_native(payload: bytes, kind=None, ref=None) -> dict:
             name = info.filename
             if name.startswith("/") or ".." in Path(name).parts or not name.endswith(ALLOWED_MEMBERS):
                 raise RunError("invalid_input", f"The file holds something unexpected: {name}")
+            if name.endswith(".npz") and not re.fullmatch(r"labels/c_[0-9a-f]{8}/v\d+\.npz", name):
+                raise RunError("invalid_input", f"The file holds something unexpected: {name}")
         try:
             manifest = json.loads(zf.read("manifest.json"))
             document = json.loads(zf.read("notebook.json"))
@@ -644,17 +799,51 @@ def import_native(payload: bytes, kind=None, ref=None) -> dict:
             summaries = json.loads(zf.read("results/summaries.json"))
         except (KeyError, ValueError):
             summaries = {}
+        # The hand-drawn labels' cells, and the result columns (WP12 left).
+        cells_of = {}
+        for info in zf.infolist():
+            if not info.filename.endswith(".npz"):
+                continue
+            found = _read_cells(zf.read(info)) if info.file_size <= _IMPORT_MAX_BYTES else None
+            if found is None:
+                raise RunError("invalid_input", f"The file holds something unexpected: {info.filename}")
+            cells_of[info.filename] = found
+        columns_csv = None
+        try:
+            info = zf.getinfo("results/columns.csv")
+        except KeyError:
+            info = None
+        if info is not None and info.file_size <= _IMPORT_MAX_BYTES:
+            columns_csv = zf.read(info)
+        try:
+            history = json.loads(zf.read("labels/runs.json"))
+        except (KeyError, ValueError):
+            history = {}
     if manifest.get("format") != FORMAT or int(manifest.get("version", 0)) > FORMAT_VERSION:
         raise RunError("invalid_input", "That file was written by a newer Plexora.")
     for cell in document.get("cells") or []:
         if cell.get("tool") not in tools.TOOLS:
             raise RunError("invalid_input", f"The notebook uses an unknown tool: {cell.get('tool')}")
+    # The Label cells history rides through the id remap with the notebook,
+    # so a label made on a subset still names the subset's new id.
+    labels = [p for p in document.get("pseudo") or [] if isinstance(p, dict) and p.get("tool") == "label_cells"]
+    document["__label_history__"] = {p["id"]: history.get(p["id"]) for p in labels
+                                     if isinstance(history, dict) and isinstance(history.get(p.get("id")), list)}
     document = _remap_ids(document)
+    history = document.pop("__label_history__", None) or {}
+    for step in document.get("pseudo") or []:
+        # A pseudo-step's folder is made here from its tool and key, never
+        # taken from the file.
+        if isinstance(step, dict) and step.get("tool"):
+            from plexora.plugins.scimap.server import pseudo
+
+            step["folder"] = pseudo.folder_of(step["tool"], step.get("key"))
     runs = []
     for cell in [*(document.get("cells") or []), *(document.get("pseudo") or [])]:
         cell["job_id"] = None
         run = cell.get("run") or {}
-        for each in (run, run.get("previous") or {}):
+        kept = [r for r in history.get(cell["id"]) or [] if isinstance(r, dict) and r.get("run_id")]
+        for each in [*kept, run, run.get("previous") or {}]:
             if each.get("run_id"):
                 # Its tokens name the other notebook's file: none holds here.
                 each.pop("lineage", None)
@@ -663,6 +852,20 @@ def import_native(payload: bytes, kind=None, ref=None) -> dict:
         if cell.get("run") and not cell.get("pseudo"):
             lineage.mark(cell, IMPORTED)
             cell["stale"]["kind"] = "imported"  # the page says Imported and offers Run, not Keep
+    # The result columns the file carries (results/columns.csv): kept with the
+    # notebook, named on it, and read for any hand-drawn label whose cells the
+    # file does not carry (a file written before it carried them).
+    columns = None
+    if columns_csv is not None:
+        import pandas as pd
+
+        try:
+            columns = pd.read_csv(io.BytesIO(columns_csv), dtype=str, keep_default_na=False)
+        except (ValueError, pd.errors.ParserError):
+            columns = None
+    if columns is not None:
+        document["imported_columns"] = {"file": "imported/columns.csv", "cells": int(len(columns)),
+                                        "columns": [str(c) for c in columns.columns]}
     # A data object's file is the other notebook's: each is made again here
     # when its step runs (QA-STATE-09), never shared by a path.
     for entry in document.get("data") or []:
@@ -693,6 +896,11 @@ def import_native(payload: bytes, kind=None, ref=None) -> dict:
             # Shown as the exported notebook's, not recomputed here.
             store.put_result(made["id"], run["run_id"], {**body, "imported": True,
                                                          "stamps": lineage.writes_digest(record)})
+    if columns is not None:
+        dest = store.notebook_dir(made["id"]) / "imported" / "columns.csv"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(columns_csv)
+    _imported_labels(made["id"], made, cells_of, columns)
     return made
 
 

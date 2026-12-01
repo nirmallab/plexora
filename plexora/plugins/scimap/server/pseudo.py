@@ -33,6 +33,11 @@ def step_id(tool, key=None) -> str:
     return "c_" + hashlib.sha1(f"{tool}:{key or ''}".encode()).hexdigest()[:8]
 
 
+def folder_of(tool, key=None) -> str:
+    """A pseudo-step's folder under the notebook's, from its tool and key."""
+    return f"pseudo/{tool}" + (f"-{_slug(key)}" if key else "")
+
+
 def find(document, cell_id) -> dict | None:
     return next((p for p in document.get("pseudo") or [] if p.get("id") == cell_id), None)
 
@@ -44,7 +49,7 @@ def step(document, tool, key=None) -> dict:
     if found is not None:
         return found
     made = {"id": pid, "tool": tool, "pseudo": True, "key": key, "params": {}, "run": None,
-            "folder": f"pseudo/{tool}" + (f"-{_slug(key)}" if key else "")}
+            "folder": folder_of(tool, key)}
     document.setdefault("pseudo", []).append(made)
     return made
 
