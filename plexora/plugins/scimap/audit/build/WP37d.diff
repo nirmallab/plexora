@@ -1,0 +1,866 @@
+# WP37d: SCIMAP Pro working tree (feature/notebook-graph) against WP37c's commit 2d71548
+# biocognia-markers: not edited (feature/broad-markers at 80d789a)
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 7668c22..8e5a3fc 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -105,7 +105,10 @@ only the cells it names.
+ ### Changed
+ 
+ - Requires biocognia-markers 0.2.6 (`phenotypes.check`, `strict`,
+-  `workflow`).
++  `workflow`, and the marker field `specific`). Release order: the
++  biocognia-markers branch `feature/broad-markers` (the `specific` field) must
++  land on biocognia-markers main before 0.2.6 goes to PyPI, and 0.2.6 must be
++  on PyPI before this release.
+ - **`tl.autoPhenotype`: a direct marker match wins over a "likely" fill**
+   (owner decision D17). A cell whose positive markers are all own markers of
+   one named type (and of the types above it) is that type before any "likely"
+@@ -118,6 +121,15 @@ only the cells it names.
+   "Dendritic cells (likely)"). A marker the marker graph marks too broad to
+   name a type alone (`specific: false`, vimentin) names none: Vimentin alone
+   stays "Fibroblast (likely)"; Vimentin with FAP or PDGFRA is a Fibroblast.
++  A type named this way while a parent marker of its type reads negative
++  keeps "(likely)" (owner decision D21; only the label: the reason stays
++  `LINEAGE_INFERRED` and the outcome `specific`, and the merge of stray
++  labels judges the cell with its type's population, as before):
++  CD138 alone with a working, negative CD45 is "Plasma cell (likely)", CD56
++  alone "NK cells (likely)". The parent is read from the marker graph's type
++  tree, not from a list of markers. Where the panel does not measure the
++  parent, or the gate check reads it as failed or blames it in that image,
++  the name is plain (D20); CD31 alone, with no such parent, is Endothelial.
+   This needs biocognia-markers graph 2026-11-30: on an older graph, where no
+   marker says whether it is specific, the direct match is off (labels as
+   before it), the log says the marker graph is too old, and the record has
+@@ -133,18 +145,26 @@ only the cells it names.
+   `workflow=` run with a marker line (a builder's Custom tree): SMA+ CD45+
+   CD20+ is a B cell in automatic mode but may be a written Smooth muscle type
+   there. No new column:
+-  `uns[label + "_params"]` lists the cells moved (`direct_match`). The
+-  assignment stage's version moves to 7, so a stored result is recomputed;
+-  `hl.markerGraph.engine()` returns it (`{"version": "7", "rules": [...]}`)
++  `uns[label + "_params"]` lists the cells moved (`direct_match`, with
++  `parent_negative` on the D21 rows). The
++  assignment stage's version moves to 8, so a stored result is recomputed;
++  `hl.markerGraph.engine()` returns it (`{"version": "8", "rules": [...]}`)
+   for a caller that keeps results, such as Plexora's notebook.
+ - **`tl.autoPhenotype`: a failed parent marker reads as unmeasured, not its
+   children** (owner decision D20). Where almost no cell of an image is
+   positive for a marker (at most 1%) while most of its three or more judged
+-  graph children have their positives outside it, the gate check now reads
+-  that parent as unmeasured there (`gate_check["failed_parent"]`), instead of
+-  flagging the children: a failed CD45 no longer turns that image's T, B and
+-  myeloid cells into Unknown. `{"parentMaxShare": None}` in the gate check's
+-  settings turns it off. The evidence stage's version moves to 4.
++  graph children have their positives outside it, and the marker still reads
++  higher in those children's positive cells than in the cells positive for
++  none of its children (an AUC of at least 0.75, `parentSignalAuc`), the gate
++  check now reads that parent as unmeasured there
++  (`gate_check["failed_parent"]`; every test is in
++  `gate_check["parent_signal"]`), instead of flagging the children: a CD45
++  gate set above its signal no longer turns that image's T, B and myeloid
++  cells into Unknown. A dead stain, with no signal anywhere, keeps the old
++  reading (the children are suspect), and so does a working CD45 that is
++  rare in a tumour core whose dim CD68 or CD4 positives are tumour cells.
++  `{"parentMaxShare": None}` in the gate check's settings turns it off. The
++  evidence stage's version moves to 5.
+ 
+ ### Added
+ 
+diff --git a/scimappro/ai/registry.json b/scimappro/ai/registry.json
+index 047805d..4d728c8 100644
+--- a/scimappro/ai/registry.json
++++ b/scimappro/ai/registry.json
+@@ -41163,7 +41163,7 @@
+    "computedBy": null,
+    "curated": true,
+    "derives": false,
+-   "description": "The rules are not written by hand: they are derived from the marker graph SCIMAP Pro shares with\nPlexora, whose cell types, anchors, exclusions and exceptions are each backed by a quote a machine has\nchecked. A marker is positive above the gate you set (0.5 after `sm.pp.rescale`), in every mode; this\nfunction never moves a gate.\n\nEach cell is asked which single identity accounts for everything it shows, with every type of the graph\nweighed at once (round 7, owner 2026-11-20). A type is named by its own positive markers, even when a\nparent marker is negative (a FOXP3+ cell whose CD45 failed is a Treg, flagged `LINEAGE_INFERRED` at lower\nconfidence). A positive marker the type does not expect, or one the graph sets against it, means another\nidentity competes. A type the panel cannot measure never blocks a name: a CD68+ CD163+ cell is a\nMacrophage although monocytes carry both and the panel has no monocyte marker; where the unmeasured\nalternative lies elsewhere in the lineage the label ends in `likely` (CD11c+ alone: \"Dendritic cells\n(likely)\"), and where only a type with no marker of its own explains everything, that type is named\nlikely (CD11c+ CD16+ with CD68 and CD163 negative: \"Monocyte (likely)\"). When several types fit, the one\nclearly most common in the image is taken as likely, else their common lineage (CD4+ alone: Immune).\nA direct match comes first (owner decision D17, 0.1.35): a cell whose positive markers are all own markers of\none named type and of the types above it is that type, before any \"likely\" fill of a type with no marker on\nthe panel is considered (SMA+ alone: \"Smooth muscle cell\", not \"Fibroblast (likely)\"). Where one type of the\nsame lineage the panel cannot measure is still open, the match keeps \"(likely)\", as everywhere else (CD68+\nalone and CD45+ CD68+ both read \"Macrophage (likely)\"); a marker the graph marks too broad to name a type\nalone names none (Vimentin+ alone stays \"Fibroblast (likely)\"). And a fibre marker never outweighs a lineage:\na cell with competing identities, one carried only by fibrous cytoplasmic markers (SMA, desmin, calponin,\nMYH11, vimentin) and one by a lineage's own markers with its parent marker positive, is that lineage or a\nconflict (SMA+ CD45+ CD20+: B cell, never Smooth muscle), except where the spill or neighbours rung settled it.\nThis fibre rule is off on every `workflow=` run with a marker line (a builder's Custom tree): there the\nwritten tree decides, and SMA+ CD45+ CD20+ may be a written Smooth muscle type. A workflow of bare names is\nautomatic mode, this rule included. Types written with `workflow=` keep their own rules; `uns[label + \"_params\"]`\ncounts the cells these rules moved (`direct_match`).\n\nEvery cell ends in exactly one outcome (`obs[label + \"_outcome\"]`):\n\n- `specific`: as specific as the panel allows.\n- `likely`: the most likely type, where the panel cannot rule out another (the label says so).\n- `lineage`: a broader lineage, because every subtype the panel measures is negative or several fit equally\n  (CD45+ alone: Immune). A lineage label never hides a conflict between its subtypes.\n- `conflict`: two identities the graph keeps apart, which nothing settles (`conflict`); only with\n  `config={\"score\": {\"guess\": False}}`, since by default such a cell gets the best guess (below).\n- `unknown`: no lineage marker positive (`unknown`).\n\nA cell with two competing identities climbs one ladder, and the first rung that settles it wins: only one\nside is credible (it alone has no negative parent marker, or only it has markers the other does not\nexpect); the other side's markers are a brighter spatial neighbour's spill (a share of the neighbour's\nlinear signal derived per marker); on linear intensities the cell is a clear majority of one side's\nconflict-free population; its own markers are clearly brighter than the other side's; its spatial\nneighbours carry every other side's markers but not its own; most of its nearest cells in expression are\none side's. What no rung settles gets the best guess, labelled likely at low confidence: the side most of\nits typed expression neighbours lie under, else the side holding unmixing's larger share, else the one\nwith the brighter own markers; with no lean at all, the competitors' common lineage. Settled and guessed\ncells keep every identity in `obs[label + \"_competing\"]`.\n\nGates are checked against the graph (round 6e): where a subset edge nests one marker in another (CD20+\ncells within CD45+) and, in an image, most of the first marker's positive cells fall outside the second,\nits gate sits in the background; it reads as unmeasured there (it neither types nor vetoes) and the report\nnames it. Unless the marker shows real signal above its local background (round 6f): each superset cell is\ncompared with its nearest cells of the same section that lack the superset, and when clearly more of them\nstand out than chance allows (5%, against 1% by chance) the marker is kept and read per cell, positive only\nabove both its gate and its local background. A marker whose background is regional (bright in the tumour,\ntrue in the T cells) is kept this way; one with no signal stays unmeasured.\n\nThe spatial check reads the tissue per section (`sectionId`); an edge longer than 2.5 times the median\ndistance to a cell's nearest neighbour is dropped, since spill comes only from a cell that touches.",
++   "description": "The rules are not written by hand: they are derived from the marker graph SCIMAP Pro shares with\nPlexora, whose cell types, anchors, exclusions and exceptions are each backed by a quote a machine has\nchecked. A marker is positive above the gate you set (0.5 after `sm.pp.rescale`), in every mode; this\nfunction never moves a gate.\n\nEach cell is asked which single identity accounts for everything it shows, with every type of the graph\nweighed at once (round 7, owner 2026-11-20). A type is named by its own positive markers, even when a\nparent marker is negative (a FOXP3+ cell whose CD45 failed is a Treg, flagged `LINEAGE_INFERRED` at lower\nconfidence). A positive marker the type does not expect, or one the graph sets against it, means another\nidentity competes. A type the panel cannot measure never blocks a name: a CD68+ CD163+ cell is a\nMacrophage although monocytes carry both and the panel has no monocyte marker; where the unmeasured\nalternative lies elsewhere in the lineage the label ends in `likely` (CD11c+ alone: \"Dendritic cells\n(likely)\"), and where only a type with no marker of its own explains everything, that type is named\nlikely (CD11c+ CD16+ with CD68 and CD163 negative: \"Monocyte (likely)\"). When several types fit, the one\nclearly most common in the image is taken as likely, else their common lineage (CD4+ alone: Immune).\nA direct match comes first (owner decision D17, 0.1.35): a cell whose positive markers are all own markers of\none named type and of the types above it is that type, before any \"likely\" fill of a type with no marker on\nthe panel is considered (SMA+ alone: \"Smooth muscle cell\", not \"Fibroblast (likely)\"). Where one type of the\nsame lineage the panel cannot measure is still open, the match keeps \"(likely)\", as everywhere else (CD68+\nalone and CD45+ CD68+ both read \"Macrophage (likely)\"); a marker the graph marks too broad to name a type\nalone names none (Vimentin+ alone stays \"Fibroblast (likely)\"). A match whose type's parent marker reads\nnegative keeps \"(likely)\" too (owner decision D21: CD138+ alone with a working, negative CD45 is \"Plasma cell\n(likely)\"); a parent the panel lacks, or one the gate check reads as failed or blames in that image, leaves\nit plain. And a fibre marker never outweighs a lineage:\na cell with competing identities, one carried only by fibrous cytoplasmic markers (SMA, desmin, calponin,\nMYH11, vimentin) and one by a lineage's own markers with its parent marker positive, is that lineage or a\nconflict (SMA+ CD45+ CD20+: B cell, never Smooth muscle), except where the spill or neighbours rung settled it.\nThis fibre rule is off on every `workflow=` run with a marker line (a builder's Custom tree): there the\nwritten tree decides, and SMA+ CD45+ CD20+ may be a written Smooth muscle type. A workflow of bare names is\nautomatic mode, this rule included. Types written with `workflow=` keep their own rules; `uns[label + \"_params\"]`\ncounts the cells these rules moved (`direct_match`).\n\nEvery cell ends in exactly one outcome (`obs[label + \"_outcome\"]`):\n\n- `specific`: as specific as the panel allows. One exception shows \"(likely)\" in the label: a direct match\n  whose type's parent marker reads negative (owner decision D21, flagged `LINEAGE_INFERRED`).\n- `likely`: the most likely type, where the panel cannot rule out another (the label says so).\n- `lineage`: a broader lineage, because every subtype the panel measures is negative or several fit equally\n  (CD45+ alone: Immune). A lineage label never hides a conflict between its subtypes.\n- `conflict`: two identities the graph keeps apart, which nothing settles (`conflict`); only with\n  `config={\"score\": {\"guess\": False}}`, since by default such a cell gets the best guess (below).\n- `unknown`: no lineage marker positive (`unknown`).\n\nA cell with two competing identities climbs one ladder, and the first rung that settles it wins: only one\nside is credible (it alone has no negative parent marker, or only it has markers the other does not\nexpect); the other side's markers are a brighter spatial neighbour's spill (a share of the neighbour's\nlinear signal derived per marker); on linear intensities the cell is a clear majority of one side's\nconflict-free population; its own markers are clearly brighter than the other side's; its spatial\nneighbours carry every other side's markers but not its own; most of its nearest cells in expression are\none side's. What no rung settles gets the best guess, labelled likely at low confidence: the side most of\nits typed expression neighbours lie under, else the side holding unmixing's larger share, else the one\nwith the brighter own markers; with no lean at all, the competitors' common lineage. Settled and guessed\ncells keep every identity in `obs[label + \"_competing\"]`.\n\nGates are checked against the graph (round 6e): where a subset edge nests one marker in another (CD20+\ncells within CD45+) and, in an image, most of the first marker's positive cells fall outside the second,\nits gate sits in the background; it reads as unmeasured there (it neither types nor vetoes) and the report\nnames it. Unless the marker shows real signal above its local background (round 6f): each superset cell is\ncompared with its nearest cells of the same section that lack the superset, and when clearly more of them\nstand out than chance allows (5%, against 1% by chance) the marker is kept and read per cell, positive only\nabove both its gate and its local background. A marker whose background is regional (bright in the tumour,\ntrue in the T cells) is kept this way; one with no signal stays unmeasured. Where instead the parent's gate\nsits above its signal (owner decision D20: at most 1% of an image positive for it, most of its three or more\nchildren failing, and it still reads clearly higher in their positive cells than in cells positive for none\nof them), the parent is the one read as unmeasured there, not its children. A dead stain keeps the children\nunmeasured.\n\nThe spatial check reads the tissue per section (`sectionId`); an edge longer than 2.5 times the median\ndistance to a cell's nearest neighbour is dropped, since spill comes only from a cell that touches.",
+    "evidence": "descriptive",
+    "example": "```python\nadata = sm.pp.rescale(adata, gate=\"manual_gates.csv\")\nadata = sm.tl.autoPhenotype(adata, tissue=\"melanoma\")\nsm.hl.markerGraph.report(adata)[\"summary\"]\nsm.pl.spatialScatterPlot(adata, colorBy=\"auto_phenotype\", s=3)\n```",
+    "experimental_unit": {
+diff --git a/scimappro/hl/markerGraph.py b/scimappro/hl/markerGraph.py
+index e92d640..d5751fb 100644
+--- a/scimappro/hl/markerGraph.py
++++ b/scimappro/hl/markerGraph.py
+@@ -444,8 +444,9 @@ def engine():
+     version was made by other rules (version 6: a direct marker match before a "likely" fill, and no fibre marker
+     over a lineage; owner decision D17; version 7: the direct match keeps "(likely)" where a type of its lineage is
+     open (D19) and names no type from a broad marker, and a failed parent marker reads as unmeasured, not its
+-    children (D20)). `"off"`: the rules that do not run on this machine, `["direct_match"]` when the installed
+-    marker graph is too old for it (no marker says whether it can name a type alone, biocognia-markers before
++    children (D20); version 8: a failed parent only where it still has signal in its children's positive cells,
++    and a direct match whose parent marker reads negative keeps "(likely)" (D21)). `"off"`: the rules that do not
++    run on this machine, `["direct_match"]` when the installed marker graph is too old for it (no marker says whether it can name a type alone, biocognia-markers before
+     graph 2026-11-30); a caller that keeps results computes such a result again once it runs. Reads only the
+     marker graph. Added in 0.1.35."""
+     import importlib
+@@ -455,7 +456,8 @@ def engine():
+     module = importlib.import_module("scimappro.tl.autoPhenotype")
+     version = next(s.version for s in module.STAGES if s.name == "assign")
+     off = [] if _direct.judgesBreadth() else ["direct_match"]
+-    return {"version": str(version), "rules": ["direct_match", "fibre_not_over_lineage", "failed_parent"],
++    return {"version": str(version), "rules": ["direct_match", "fibre_not_over_lineage", "failed_parent",
++                                               "parent_negative_likely"],
+             "off": off}
+ 
+ 
+diff --git a/scimappro/tl/_autopheno/direct.py b/scimappro/tl/_autopheno/direct.py
+index de8a17a..43c83c5 100644
+--- a/scimappro/tl/_autopheno/direct.py
++++ b/scimappro/tl/_autopheno/direct.py
+@@ -17,8 +17,14 @@ Two rules on top of the decision (`biocognia_markers.inference`), each changing
+    and is kept. A type is never named from a marker the graph marks too broad to name it alone (`specific:
+    false`): Vimentin alone stays "Fibroblast (likely)". On a marker graph that says this of no marker (a
+    biocognia-markers install from before graph 2026-11-30) rule 1 is off, as before D17, with one log line and
+-   `direct_match.off` in the record: a missing field is never read as "specific". A cell whose lineage's parent marker reads negative is
+-   still named (owner D20: CD56 alone is NK cells, a failed CD45 must not hide it), flagged `LINEAGE_INFERRED`.
++   `direct_match.off` in the record: a missing field is never read as "specific". A cell whose lineage's parent
++   marker reads negative is still named (owner D20: a failed CD45 must not hide an NK cell), flagged
++   `LINEAGE_INFERRED`, and its label shows "(likely)" (owner D21, one general rule: CD138 alone with a working,
++   negative CD45 is "Plasma cell (likely)", CD56 alone "NK cells (likely)"). The parent is read from the type tree
++   (the own markers of the type's ancestors, all measured negative); no marker is named here. A parent the panel
++   does not measure, one the gate check reads as unmeasured in that image (a failed parent, `engine.failedParents`)
++   and one it blames there (its gate too strict for its signal) leave the name plain (D20); so does a type with no
++   such parent (CD31 alone is Endothelial).
+ 2. **A fibre marker never outweighs a lineage** (`fibre`, on the final labels, after the merge of stray labels).
+    A cell with competing identities that the ladder, credibility or the merge named after a competitor carrying
+    only fibrous cytoplasmic markers (the marker graph's `morphology: fibrous`, `compartment: cytoplasmic`: SMA,
+@@ -360,7 +366,59 @@ def _direct(inf, d, mine, fills, broad=None):
+     final = inf.patterns._final(k, P, N, refuted, burden, flags,
+                                 likely="LIKELY_ALTERNATIVE_OPEN" if opened else None,
+                                 others=opened + [c for c in others if c not in opened])
+-    return _decision(d, final)
++    new = _decision(d, final)
++    if not opened:
++        # Owner D21: named from a marker of its own while its lineage's parent marker is measured negative (CD138
++        # alone with a working CD45 is "Plasma cell (likely)"); a failed (suspect) parent reads as unmeasured and
++        # an unmeasured one refutes nothing, so either leaves it plain (D20). Shown per cell (`parentLikely`).
++        parents = negativeParents(inf, N, k)
++        if parents:
++            new["parent_negative"] = parents
++    return new
++
++
++def negativeParents(inf, N, k):
++    """The marker ids of `k`'s ancestors' own markers on the panel that `N` reads negative, where all of an
++    ancestor's own markers are (the type tree read from the marker graph: Immune's CD45 above Plasma cell); () when
++    none."""
++    if N is None:
++        return ()
++    pos = {int(c): i for i, c in enumerate(inf.lineage)}
++    out = []
++    for a in inf.chain[int(k)][1:]:
++        cols = [int(c) for c in inf.own[a] if int(c) in pos]
++        if cols and all(N[pos[c]] for c in cols):
++            out.extend(inf.markers[c] for c in cols)
++    return tuple(out)
++
++
++def parentLikely(inf, result, blamed=None, imageCodes=None, imageNames=None):
++    """Rule 1's owner-D21 cells, `(cells,)` bool: named by rule 1 while a parent marker of their type reads negative
++    (`parent_negative`), so their label shows "likely" (the reason stays `LINEAGE_INFERRED`). Run on the final
++    labels: a cell the merge of stray labels moved (its type or reason no longer the decision's) is not one. Not
++    in an image where the gate check blames every one of those parents (its gate too strict for its signal
++    there): a negative reading of a failed parent says nothing (D20)."""
++    ids = np.asarray(result["decision"])
++    out = np.zeros(ids.size, dtype=bool)
++    if not ids.size:
++        return out
++    D = inf.patterns.decisions
++    t = np.asarray(result["type"])
++    reason = np.asarray(result["reason"])
++    names = [str(i) for i in imageNames or ()]
++    for i in np.unique(ids):
++        d = D[int(i)]
++        parents = d.get("parent_negative")
++        if not parents:
++            continue
++        at = (ids == i) & (t == int(d["type"])) & (reason == int(d["reason"]))
++        if blamed and imageCodes is not None and names:
++            where = [set(map(str, blamed.get(m) or ())) for m in parents]
++            for code, image in enumerate(names):
++                if all(image in w for w in where):
++                    at &= np.asarray(imageCodes) != code
++        out |= at
++    return out
+ 
+ 
+ def _fibreOnly(inf, d, marks, mine):
+@@ -413,4 +471,9 @@ def _row(inf, d, new, rule, cells):
+     else:
+         was = I.REASONS[int(d["reason"])]
+     positive = [inf.colName[int(inf.lineage[j])] for j in np.flatnonzero(d["_positive"])]
+-    return {"rule": rule, "positive": positive, "to": to, "from": was, "cells": cells}
++    row = {"rule": rule, "positive": positive, "to": to, "from": was, "cells": cells}
++    if new is not None and new.get("parent_negative"):
++        # Owner D21: shown "(likely)" (except in an image whose gate check blames the parent).
++        markers = list(inf.markers)
++        row["parent_negative"] = [inf.colName[markers.index(m)] for m in new["parent_negative"]]
++    return row
+diff --git a/scimappro/tl/_autopheno/engine.py b/scimappro/tl/_autopheno/engine.py
+index 8983d00..c44292d 100644
+--- a/scimappro/tl/_autopheno/engine.py
++++ b/scimappro/tl/_autopheno/engine.py
+@@ -139,9 +139,13 @@ def evidence(table, document, *, label, modality, layer, imageId, groupBy, gate,
+                                     list(tally["joint"]), images=imageNames, settings=gateSettings,
+                                     cells=tally["cells"])
+         # A failed parent (owner D20): a parent almost no cell is positive for, whose children are positive
+-        # outside it, is the marker read as unmeasured, not its children.
++        # outside it while it still reads higher there than elsewhere (WP37d), is the marker read as unmeasured,
++        # not its children.
++        signal = _gatelocal.parentSignal(table, markers=markers, channels=channels, index=index, layer=layer,
++                                         imageCodes=images, imageNames=imageNames, gate=gate,
++                                         blocks=list(table.blocks(rows)))
+         check = failedParents(check, {m: tally["positive"][j] for j, m in enumerate(markers)}, tally["cells"],
+-                              imageNames, gateSettings)
++                              imageNames, gateSettings, signal=signal)
+         # Round 6f (owner): a flagged marker with signal above its local background is kept, read per cell.
+         check = _gatelocal.test(table, check, subsets=subsets, markers=markers, channels=channels, index=index,
+                                 siblings=_gatelocal.siblings(document, markers),
+@@ -290,29 +294,41 @@ def zBlock(table, block, stored, document, *, layer, imageCodes=None, groupCodes
+ 
+ #: A parent marker reads as failed where at most this share of an image's cells is positive for it (owner D20).
+ FAILED_PARENT_SHARE = 0.01
++#: ... and where its values in its failed children's positive cells sit clearly above its values in the cells
++#: positive for none of its children: the chance that such a cell is the brighter of a pair (an AUC; WP37d,
++#: plexora-2a's recheck: counts alone cannot tell a failed parent from a rare one).
++FAILED_PARENT_AUC = 0.75
+ 
+ 
+-def failedParents(check, positive, cells, images=None, settings=None):
++def failedParents(check, positive, cells, images=None, settings=None, signal=None):
+     """`check` (`biocognia_markers.scoring.gate_check`) with failed parents read as unmeasured (owner D20,
+     2026-11-30: "sometimes CD45 could have failed in the dataset and gating would set it to the highest value").
+ 
+     A parent whose gate sits above its signal leaves every child's positives outside it, so the gate check flags
+-    the children (with derived thresholds their purity is 0, which blames no superset). Where at most
+-    `parentMaxShare` (`FAILED_PARENT_SHARE`) of an image's cells are positive for the parent, and at least
+-    `subsetBlame` of its three or more judged children fail there, the parent is the failed marker: it becomes
+-    suspect in that image (read as unmeasured: it neither types nor vetoes) and those children are not, each pair
+-    marked `parent_failed`. `check["failed_parent"]` lists the parents per image. `{"parentMaxShare": None}` turns
+-    it off. Nothing changes where the parent has signal (a noisy child stays the suspect one)."""
++    the children (with derived thresholds their purity is 0, which blames no superset). A parent is a candidate
++    where at most `parentMaxShare` (`FAILED_PARENT_SHARE`) of an image's cells are positive for it and at least
++    `subsetBlame` of its three or more judged children fail there. The counts cannot tell a failed parent from a
++    rare one (a tumour core with a working CD45 at 0.8% and dim CD68 on tumour cells), so the parent is the failed
++    marker only where it shows signal in those cells (WP37d): `signal(parent, image, failed, children)` gives the
++    chance that the parent reads higher in a cell positive for a failed child than in a cell of the image positive
++    for none of its children (`{"auc", "cells", "reference", ...}`, or None), and it must reach `parentSignalAuc`
++    (`FAILED_PARENT_AUC`). Then the parent becomes suspect in that image (read as unmeasured: it neither types nor
++    vetoes) and those children are not, each pair marked `parent_failed`; `check["failed_parent"]` lists the
++    parents per image. A dead stain (no signal anywhere) and a rare working parent keep the old reading: the
++    children are the suspects. Every candidate's test is in `check["parent_signal"]`. Without `signal` nothing
++    fires. `{"parentMaxShare": None}` turns it off. Nothing changes where the parent has signal above its gate (a
++    noisy child stays the suspect one)."""
+     from biocognia_markers import scoring
+ 
+     st = dict(scoring.GATE_CHECK, **(settings or {}))
+     limit = st.get("parentMaxShare", FAILED_PARENT_SHARE)
++    least = st.get("parentSignalAuc", FAILED_PARENT_AUC)
+     pairs = check.get("pairs") or []
+     if limit is None or not pairs or cells is None:
+         return check
+     cells = np.asarray(cells)
+     names = list(images) if images is not None else list(range(cells.size))
+-    found = {}
++    found, tested = {}, []
+     for i, image in enumerate(names):
+         if not cells[i]:
+             continue
+@@ -321,15 +337,26 @@ def failedParents(check, positive, cells, images=None, settings=None):
+             mine = [r for r in rows if r["within"] == within]
+             failed = [r for r in mine if r.get("failed") or r.get("blamed_within")]
+             share = int(np.asarray(positive[within])[i]) / int(cells[i])
+-            if len(mine) >= 3 and len(failed) / len(mine) >= st["subsetBlame"] and share <= limit:
+-                found.setdefault(within, []).append(image)
+-                for r in failed:
+-                    r["failed"] = False
+-                    r.pop("blamed_within", None)
+-                    r["parent_failed"] = True
+-    if not found:
++            if not (len(mine) >= 3 and len(failed) / len(mine) >= st["subsetBlame"] and share <= limit):
++                continue
++            children = sorted({r["marker"] for r in pairs if r["image"] == image and r["within"] == within})
++            test = signal(within, image, sorted(r["marker"] for r in failed), children) if signal else None
++            fired = bool(test and test.get("auc") is not None and least is not None and test["auc"] >= least)
++            tested.append(dict(test or {"auc": None, "note": "no per-cell values"}, parent=within, image=image,
++                               share=round(share, 5), fired=fired))
++            if not fired:
++                continue
++            found.setdefault(within, []).append(image)
++            for r in failed:
++                r["failed"] = False
++                r.pop("blamed_within", None)
++                r["parent_failed"] = True
++    if not tested:
+         return check
+-    out = dict(check, failed_parent=found)
++    out = dict(check, parent_signal=tested)
++    if not found:
++        return out
++    out["failed_parent"] = found
+     suspect = {}
+     for image in names:
+         flagged = {r["marker"] for r in pairs if r["image"] == image and r.get("failed")}
+diff --git a/scimappro/tl/_autopheno/gatelocal.py b/scimappro/tl/_autopheno/gatelocal.py
+index fe74a72..28c40c0 100644
+--- a/scimappro/tl/_autopheno/gatelocal.py
++++ b/scimappro/tl/_autopheno/gatelocal.py
+@@ -40,6 +40,58 @@ def _columns(table, layer, channels, index, js, blocks):
+     return out
+ 
+ 
++def _auc(x, y):
++    """The chance that a value of `x` is above a value of `y` (ties count half): the Mann-Whitney AUC. None when
++    either is empty."""
++    from scipy.stats import rankdata
++
++    x, y = x[np.isfinite(x)], y[np.isfinite(y)]
++    if not x.size or not y.size:
++        return None
++    r = rankdata(np.concatenate([x, y]))
++    return float((r[:x.size].sum() - x.size * (x.size + 1) / 2.0) / (x.size * y.size))
++
++
++def parentSignal(table, *, markers, channels, index, layer, imageCodes, imageNames, gate, blocks, minCells=20):
++    """`signal(parent, image, failed, children)` for `engine.failedParents` (WP37d): whether a parent almost no
++    cell is positive for still carries signal in its failed children's positive cells. The parent's values in the
++    cells of the image positive for a failed child against its values in the cells positive for none of its
++    children, as an AUC (rank-based, so the rescaled values give what the linear ones would, the rescale being
++    monotone). A gate set above a real stain leaves the immune cells brighter than the rest (AUC near 1); a dead
++    stain, or a working rare one whose children's positives are another lineage's dim misreads, does not (near
++    0.5). Reads only the markers involved, block by block, once per parent."""
++    names = [str(i) for i in imageNames] or ["all"]
++    images = np.zeros(table.nObs, dtype=np.int64) if imageCodes is None else np.asarray(imageCodes, dtype=np.int64)
++    read = {}
++
++    def signal(parent, image, failed, children):
++        js = sorted({markers.index(m) for m in (parent, *children) if m in markers})
++        key = tuple(js)
++        if key not in read:
++            read[key] = (_columns(table, layer, channels, index, js, blocks), {markers[j]: i for i, j in enumerate(js)})
++        P, col = read[key]
++        inImage = images == (names.index(str(image)) if str(image) in names else 0)
++        on = {m: _on(P[:, col[m]], gate) for m in children if m in col}
++        hit = np.zeros(P.shape[0], dtype=bool)
++        for m in failed:
++            if m in on:
++                hit |= on[m]
++        anyChild = np.zeros(P.shape[0], dtype=bool)
++        for v in on.values():
++            anyChild |= v
++        p = P[:, col[parent]]
++        x, y = p[inImage & hit], p[inImage & ~anyChild]
++        x, y = x[np.isfinite(x)], y[np.isfinite(y)]
++        out = {"cells": int(x.size), "reference": int(y.size)}
++        if x.size < minCells or y.size < minCells:
++            return dict(out, auc=None, note="too few cells")
++        auc = _auc(x, y)
++        return dict(out, auc=round(auc, 4), median=round(float(np.median(x)), 4),
++                    median_reference=round(float(np.median(y)), 4))
++
++    return signal
++
++
+ def _context(table, imageId, section):
+     xy = _neighbours.coordinates(table)
+     if xy is None:
+diff --git a/scimappro/tl/_autopheno/infer.py b/scimappro/tl/_autopheno/infer.py
+index c9b4b0f..23aea88 100644
+--- a/scimappro/tl/_autopheno/infer.py
++++ b/scimappro/tl/_autopheno/infer.py
+@@ -204,6 +204,13 @@ def assign(table, document, stored, *, label, mode, scoreSettings, unknown, conf
+                         neighbours=on(nbZ), votes=None, calibration=ladderCal)
+         _direct.resolveRows(inf, result, cells, sub)
+         fibreRows = _direct.fibreRows(inf, result, cells, groups, unknown=unknown, conflict=conflict)
++    # Owner D21: a rule-1 name whose parent marker reads negative (and that the gate check does not blame there)
++    # shows "(likely)". Only the label: it is applied after the merge of stray labels, which judged it with its
++    # type's population, as when it was plain.
++    result["parent_likely"] = _direct.parentLikely(inf, result, (stored.get("gate_check") or {}).get("blamed"),
++                                                   imageCodes, stored.get("images") or [])
++    if result["parent_likely"].any():
++        result["shown"] = I._shownLikely(inf, result) | result["parent_likely"]
+     directNote = _direct.note(directRows + fibreRows)
+     if directOff:
+         # A marker graph that judges no marker's breadth: rule 1 was off (the record says so).
+@@ -717,10 +724,14 @@ def _write(table, label, document, inf, result, trustedCode, agreementValues, *,
+     flags = result["flags"]
+     perType = {}
+     labelled = outcome != I.OUTCOME["conflict"]
++    isLikely = outcome == I.OUTCOME["likely"]
++    if result.get("parent_likely") is not None and result["parent_likely"].any():
++        # Owner D21: named, shown "(likely)" since a parent marker reads negative.
++        isLikely = isLikely | (np.asarray(result["parent_likely"]) & I._shownLikely(inf, result))
+     for k in np.unique(t[t >= 0]):
+         mine = (t == k) & labelled
+         perType[inf.types[int(k)]] = {"cells": int(mine.sum()), "median_confidence": float(np.median(confidence[mine])),
+-                                      "likely": int((mine & (outcome == I.OUTCOME["likely"])).sum())}
++                                      "likely": int((mine & isLikely).sum())}
+     ladder = result["tried"] > 0
+     ladder |= (result["rung"] >= 0)
+     guess = reason == I.REASON["LIKELY_BY_GUESS"]
+diff --git a/scimappro/tl/autoPhenotype.py b/scimappro/tl/autoPhenotype.py
+index ac032f8..88b27e1 100644
+--- a/scimappro/tl/autoPhenotype.py
++++ b/scimappro/tl/autoPhenotype.py
+@@ -56,8 +56,8 @@ STAGES = (
+         products=("uns:{label}_evidence",),
+         # 3: an image's own scale from min_cells(0.5, alpha) cells on a side (round 8, Phase 5); 4: a failed parent
+         # marker (almost no positive cell, its children positive outside it) reads as unmeasured, not its children
+-        # (owner D20).
+-        version="4",
++        # (owner D20); 5: only where it still reads higher in its children's positive cells than elsewhere (WP37d).
++        version="5",
+     ),
+     Stage(
+         "assign",
+@@ -68,8 +68,9 @@ STAGES = (
+         # 2: round 7's inference engine; 3: thresholds derived from the run (round 8); 4: the best guess;
+         # 5: labels that are no population merge into their neighbours' (the old cascade engine removed);
+         # 6: a direct marker match before a "likely" fill, no fibre marker over a lineage (D17); 7: the direct match
+-        # keeps "(likely)" where a type of its lineage is open (D19) and names no type from a broad marker.
+-        version="7",
++        # keeps "(likely)" where a type of its lineage is open (D19) and names no type from a broad marker; 8: and
++        # where a parent marker of its type reads negative (D21).
++        version="8",
+     ),
+     Stage(
+         "report",
+@@ -136,7 +137,10 @@ def autoPhenotype(data,
+     the panel is considered (SMA+ alone: "Smooth muscle cell", not "Fibroblast (likely)"). Where one type of the
+     same lineage the panel cannot measure is still open, the match keeps "(likely)", as everywhere else (CD68+
+     alone and CD45+ CD68+ both read "Macrophage (likely)"); a marker the graph marks too broad to name a type
+-    alone names none (Vimentin+ alone stays "Fibroblast (likely)"). And a fibre marker never outweighs a lineage:
++    alone names none (Vimentin+ alone stays "Fibroblast (likely)"). A match whose type's parent marker reads
++    negative keeps "(likely)" too (owner decision D21: CD138+ alone with a working, negative CD45 is "Plasma cell
++    (likely)"); a parent the panel lacks, or one the gate check reads as failed or blames in that image, leaves
++    it plain. And a fibre marker never outweighs a lineage:
+     a cell with competing identities, one carried only by fibrous cytoplasmic markers (SMA, desmin, calponin,
+     MYH11, vimentin) and one by a lineage's own markers with its parent marker positive, is that lineage or a
+     conflict (SMA+ CD45+ CD20+: B cell, never Smooth muscle), except where the spill or neighbours rung settled it.
+@@ -147,7 +151,8 @@ def autoPhenotype(data,
+ 
+     Every cell ends in exactly one outcome (`obs[label + "_outcome"]`):
+ 
+-    - `specific`: as specific as the panel allows.
++    - `specific`: as specific as the panel allows. One exception shows "(likely)" in the label: a direct match
++      whose type's parent marker reads negative (owner decision D21, flagged `LINEAGE_INFERRED`).
+     - `likely`: the most likely type, where the panel cannot rule out another (the label says so).
+     - `lineage`: a broader lineage, because every subtype the panel measures is negative or several fit equally
+       (CD45+ alone: Immune). A lineage label never hides a conflict between its subtypes.
+@@ -173,7 +178,11 @@ def autoPhenotype(data,
+     compared with its nearest cells of the same section that lack the superset, and when clearly more of them
+     stand out than chance allows (5%, against 1% by chance) the marker is kept and read per cell, positive only
+     above both its gate and its local background. A marker whose background is regional (bright in the tumour,
+-    true in the T cells) is kept this way; one with no signal stays unmeasured.
++    true in the T cells) is kept this way; one with no signal stays unmeasured. Where instead the parent's gate
++    sits above its signal (owner decision D20: at most 1% of an image positive for it, most of its three or more
++    children failing, and it still reads clearly higher in their positive cells than in cells positive for none
++    of them), the parent is the one read as unmeasured there, not its children. A dead stain keeps the children
++    unmeasured.
+ 
+     The spatial check reads the tissue per section (`sectionId`); an edge longer than 2.5 times the median
+     distance to a cell's nearest neighbour is dropped, since spill comes only from a cell that touches.
+diff --git a/tests/test_autophenotype_direct_match.py b/tests/test_autophenotype_direct_match.py
+index 8c5d866..de36c2d 100644
+--- a/tests/test_autophenotype_direct_match.py
++++ b/tests/test_autophenotype_direct_match.py
+@@ -225,7 +225,7 @@ def test_biologist_r5_08_a_rule_made_decision_keeps_the_rescue_and_drops_the_fil
+ 
+ def test_biologist_r5_08_the_engine_version_moves_with_the_rule():
+     info = sm.hl.markerGraph.engine()
+-    assert info["version"] == "7" and {"direct_match", "failed_parent"} <= set(info["rules"])
++    assert info["version"] == "8" and {"direct_match", "failed_parent", "parent_negative_likely"} <= set(info["rules"])
+ 
+ 
+ # -- WP37 review fixes (WP37b) ------------------------------------------------------------------------------------
+@@ -379,7 +379,7 @@ def test_biologist_r5_08_wp37c_engine_says_the_direct_match_is_off_on_a_stale_gr
+     real = _panel.graph()
+     monkeypatch.setattr(_panel, "graph", lambda: _StaleGraph(real))
+     info = sm.hl.markerGraph.engine()
+-    assert info["off"] == ["direct_match"] and info["version"] == "7"
++    assert info["off"] == ["direct_match"] and info["version"] == "8"
+     assert _direct.stale() is not None and "too old" in _direct.stale()
+ 
+ 
+@@ -426,3 +426,124 @@ def test_biologist_r5_08_a_workflow_of_bare_names_is_automatic_mode_rule_2_inclu
+     record = json.loads(a.uns["W_params"]["record"])
+     assert any(r["rule"] == "fibre" and r["positive"] == ["CD20", "CD45", "SMA"]
+                for r in record["direct_match"]["moved"])
++
++
++# -- Owner decision D21 (WP37d): a direct match under a negative parent marker keeps "(likely)" ------------------
++
++D21_MARKERS = ("PanCK", "CD45", "CD3", "CD8", "CD20", "CD68", "CD163", "CD138", "CD56", "CD31", "SMA")
++D21_POPS = {"Tumour": (("PanCK",), 600), "CD8": (("CD45", "CD3", "CD8"), 300), "B": (("CD45", "CD20"), 300),
++            "Mac": (("CD45", "CD68", "CD163"), 300), "Plasma": (("CD45", "CD138"), 150),
++            "NK": (("CD45", "CD56"), 150), "Endo": (("CD31",), 200), "SMA_only": (("SMA",), 200),
++            "CD138_only": (("CD138",), 100), "CD56_only": (("CD56",), 100)}
++
++
++def d21(cd45=(5.5, 5.5), drop=(), seed=0):
++    """Two images of `D21_POPS` (log-normal, negative ~4, positive ~7), the gates 5.5 except CD45's (`cd45`, per
++    image); `drop`: markers left off the panel."""
++    rng = np.random.default_rng(seed)
++    rows, truth, image = [], [], []
++    for i in range(2):
++        for name, (pos, n) in D21_POPS.items():
++            X = rng.normal(4.0, 0.5, size=(n, len(D21_MARKERS)))
++            for m in pos:
++                X[:, D21_MARKERS.index(m)] = rng.normal(7.0, 0.5, size=n)
++            rows.append(X)
++            truth += [name] * n
++            image += [f"img{i}"] * n
++    X = np.vstack(rows)
++    n = X.shape[0]
++    keep = [m for m in D21_MARKERS if m not in drop]
++    obs = pd.DataFrame({"imageid": pd.Categorical(image), "X_centroid": rng.random(n) * 1500,
++                        "Y_centroid": rng.random(n) * 1500, "truth": truth}, index=[f"c{i}" for i in range(n)])
++    a = ad.AnnData(X=np.expm1(X[:, [D21_MARKERS.index(m) for m in keep]]), obs=obs, var=pd.DataFrame(index=keep))
++    a.raw = a.copy()
++    gates = pd.DataFrame({"img0": [5.5] * len(keep), "img1": [5.5] * len(keep)}, index=keep)
++    if "CD45" in keep:
++        gates.loc["CD45"] = list(cd45)
++    a.uns["gates"] = gates
++    return run(sm.pp.rescale(a, verbose=False, progress=False))
++
++
++def labels(a, name, image):
++    at = (a.obs["truth"] == name).values & (a.obs["imageid"] == image).values
++    return a.obs.loc[at, LABEL].astype(str).value_counts()
++
++
++def test_biologist_r5_08_d21_a_direct_match_under_a_negative_parent_marker_reads_likely():
++    """Owner D21: CD138 alone with a working, negative CD45 is "Plasma cell (likely)", CD56 alone "NK cells
++    (likely)" (named, `LINEAGE_INFERRED`, the parent read from the graph's type tree); CD45+ CD138+ and SMA alone
++    stay plain."""
++    a = d21()
++    for image in ("img0", "img1"):
++        assert labels(a, "CD138_only", image).index[0] == "Plasma cell (likely)"
++        assert labels(a, "CD138_only", image).iloc[0] >= 95
++        assert labels(a, "CD56_only", image).iloc[0] >= 95
++        assert labels(a, "CD56_only", image).index[0] == "NK cells (likely)"
++        assert labels(a, "Plasma", image).index[0] == "Plasma cell"
++        assert labels(a, "SMA_only", image).index[0] == "Smooth muscle cell"
++    rows = (a.obs["truth"] == "CD138_only").values & \
++        a.obs[f"{LABEL}_rationale"].astype(str).str.startswith("CD138+ →").values
++    assert rows.sum() >= 190
++    assert set(a.obs.loc[rows, LABEL].astype(str)) == {"Plasma cell (likely)"}
++    assert set(a.obs.loc[rows, f"{LABEL}_reason"].astype(str)) == {"LINEAGE_INFERRED"}
++    assert a.obs.loc[rows, f"{LABEL}_rationale"].astype(str).str.contains("CD45 negative").all()
++    record = json.loads(a.uns[f"{LABEL}_params"]["record"])
++    moved = record["direct_match"]["moved"]
++    assert any(r["positive"] == ["CD138"] and r["to"] == "Plasma cell" and r["parent_negative"] == ["CD45"]
++               for r in moved)
++    assert not any(r.get("parent_negative") for r in moved if r["positive"] == ["SMA"])
++    # The record's per-type "likely" count follows the label.
++    lab = a.obs[LABEL].astype(str)
++    plasmaCells = lab.str.startswith("Plasma cell")
++    likely = plasmaCells & ((lab == "Plasma cell (likely)") | (a.obs[f"{LABEL}_outcome"].astype(str) == "likely"))
++    [plasma] = [v for k, v in record["per_type"].items() if "plasma" in k.lower()]
++    assert plasma["likely"] == int(likely.sum()) >= rows.sum()
++
++
++def test_biologist_r5_08_d21_an_unmeasured_parent_leaves_the_name_plain():
++    """No CD45 on the panel: nothing refutes the lineage, so CD138 alone is "Plasma cell" and CD56 alone "NK cells"
++    (D20); CD31 alone, with no parent marker above Endothelial, is plain Endothelial."""
++    a = d21(drop=("CD45",))
++    for image in ("img0", "img1"):
++        assert labels(a, "CD138_only", image).index[0] == "Plasma cell"
++        assert labels(a, "CD56_only", image).index[0] == "NK cells"
++        assert labels(a, "Endo", image).index[0] == "Endothelial"
++    assert not any(r.get("parent_negative")
++                   for r in json.loads(a.uns[f"{LABEL}_params"]["record"])["direct_match"]["moved"])
++
++
++def test_biologist_r5_08_d21_a_failed_parent_leaves_the_name_plain():
++    """CD45's gate above its signal in img1 (9.5, the positives ~7): the gate check reads it as failed there
++    (WP37d), so it refutes nothing in img1: CD138 alone is plain "Plasma cell" there and "(likely)" in img0."""
++    a = d21(cd45=(5.5, 9.5))
++    gc = json.loads(a.uns[f"{LABEL}_evidence"]["record"])["gate_check"]
++    assert gc["failed_parent"] == {"m:cd45": ["img1"]}
++    assert labels(a, "CD138_only", "img1").index[0] == "Plasma cell"
++    assert labels(a, "CD56_only", "img1").index[0] == "NK cells"
++    assert labels(a, "CD138_only", "img0").index[0] == "Plasma cell (likely)"
++
++
++def test_biologist_r5_08_d21_a_parent_the_gate_check_blames_leaves_the_name_plain():
++    """CD45's gate too strict in img1 (7.9: a few of its positives cross it, enriched in its children): the gate
++    check blames CD45 there, so its negative reading says nothing in img1; the names are plain there only."""
++    a = d21(cd45=(5.5, 7.9))
++    gc = json.loads(a.uns[f"{LABEL}_evidence"]["record"])["gate_check"]
++    assert gc["blamed"] == {"m:cd45": ["img1"]} and not gc.get("failed_parent")
++    assert labels(a, "CD138_only", "img1").index[0] == "Plasma cell"
++    assert labels(a, "CD56_only", "img1").index[0] == "NK cells"
++    assert labels(a, "CD138_only", "img0").index[0] == "Plasma cell (likely)"
++    assert labels(a, "CD56_only", "img0").index[0] == "NK cells (likely)"
++
++
++def test_biologist_r5_08_d21_direct_py_names_no_marker():
++    """D21 is one general rule: the parent comes from the graph, and direct.py's code names no marker."""
++    import ast
++    import inspect
++
++    tree = ast.parse(inspect.getsource(_direct))
++    docs = {id(n.body[0].value) for n in ast.walk(tree)
++            if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef)) and n.body
++            and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
++    strings = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
++               and id(n) not in docs]
++    assert not [s for s in strings if any(m.lower() in s.lower() for m in ("CD45", "CD138", "CD56", "SMA", "vimentin"))]
+diff --git a/tests/test_autophenotype_failed_markers.py b/tests/test_autophenotype_failed_markers.py
+index 601d200..3a5fb66 100644
+--- a/tests/test_autophenotype_failed_markers.py
++++ b/tests/test_autophenotype_failed_markers.py
+@@ -1,10 +1,13 @@
+ """tl.autoPhenotype: a failed parent marker reads as unmeasured, not its children (owner decision D20; WP37b,
+ BIOLOGIST-R5-08 review).
+ 
+-A stain that failed in one image (its gate at the top, so almost no cell is positive) used to leave every child's
++A stain whose gate sits above its signal in one image (so almost no cell is positive) used to leave every child's
+ positives outside it: the gate check (round 6e) flagged the children (CD3, CD20, CD68 ... in CD45) as suspect, and
+ the immune cells of that image became Unknown. Now the parent is the one read as unmeasured there, and its
+-children name the cells. A parent with signal keeps the old rule: a noisy child stays the suspect one.
++children name the cells, but only where the parent still reads higher in its children's positive cells than in
++the cells positive for none of them (WP37d, plexora-2a's recheck): a dead stain, and a working CD45 that is rare
++in a tumour core, keep the old rule. A parent with signal above its gate keeps it too: a noisy child stays the
++suspect one.
+ """
+ 
+ from __future__ import annotations
+@@ -32,8 +35,9 @@ def isolated(tmp_path, monkeypatch):
+     monkeypatch.setenv(overlay.ENV, str(tmp_path / "lab"))
+ 
+ 
+-def make(failed=None, seed=0):
+-    """Two images on the 0-1 scale (gate 0.5) with a linear .raw; `failed` reads far below its gate in img2."""
++def make(failed=None, seed=0, top=False):
++    """Two images on the 0-1 scale (gate 0.5) with a linear .raw; `failed` reads far below its gate in img2: a
++    dead stain, or with `top` a gate set above a real stain (its positive cells read 0.40, the rest 0.20)."""
+     rng = np.random.default_rng(seed)
+     rows, truth = [], []
+     for name, (pos, n) in POPS.items():
+@@ -47,7 +51,13 @@ def make(failed=None, seed=0):
+     truth = np.asarray(truth)
+     if failed:
+         on = truth[:, 1] == "img2"
+-        X[on, MARKERS.index(failed)] = np.clip(rng.normal(0.2, 0.05, size=on.sum()), 0.001, 0.999)
++        j = MARKERS.index(failed)
++        if top:
++            carries = np.isin(truth[:, 0], [name for name, (pos, _) in POPS.items() if failed in pos])
++            v = np.where(carries, rng.normal(0.40, 0.03, size=len(X)), rng.normal(0.20, 0.05, size=len(X)))
++        else:
++            v = rng.normal(0.2, 0.05, size=len(X))
++        X[on, j] = np.clip(v[on], 0.001, 0.999)
+     n = X.shape[0]
+     centres = {name: rng.uniform(0, 2000, size=2) for name in POPS}
+     xy = np.array([centres[t] for t in truth[:, 0]]) + rng.normal(0, 150, size=(n, 2))
+@@ -69,29 +79,114 @@ def check(a):
+     return json.loads(a.uns[f"{LABEL}_evidence"]["record"])["gate_check"]
+ 
+ 
+-def test_biologist_r5_08_d20_a_failed_cd45_reads_as_unmeasured_not_its_children():
+-    a = run(make("CD45"))
++def _named(a, image="img2"):
++    lab = a.obs[LABEL].astype(str)
++    at = (a.obs["imageid"] == image).values
++    return {name: lab[at & (a.obs["truth"] == name).values].str.startswith(label).mean()
++            for name, label in (("CD8", "CD8 T cell"), ("B", "B cell"), ("Mac", "Macrophage"))}
++
++
++def test_biologist_r5_08_wp37d_a_gate_above_a_real_cd45_reads_as_unmeasured_not_its_children():
++    """WP37d option (a): CD45 is a working stain whose gate sits above its signal in img2 (its immune cells read
++    0.40, the rest 0.20, the gate 0.5): CD45 still reads clearly higher in its children's positive cells, so it is
++    the failed marker, and the immune cells are named from their own markers, as in the good image."""
++    a = run(make("CD45", top=True))
+     gc = check(a)
+     assert gc["failed_parent"] == {"m:cd45": ["img2"]}
+     assert gc["suspect"] == {"m:cd45": ["img2"]}
++    [test] = gc["parent_signal"]
++    assert test["parent"] == "m:cd45" and test["image"] == "img2" and test["fired"]
++    assert test["auc"] >= _engine.FAILED_PARENT_AUC and test["median"] > test["median_reference"]
+     flagged = [p for p in gc["pairs"] if p["image"] == "img2" and p["within"] == "m:cd45" and p.get("parent_failed")]
+     assert len(flagged) >= 3 and not any(p["failed"] for p in flagged)
++    assert all(share > 0.9 for share in _named(a).values()), _named(a)
++
++
++def test_biologist_r5_08_wp37d_a_dead_cd45_keeps_the_children_suspect():
++    """WP37d: a dead stain (CD45 at background in every cell of img2) shows no signal in its children's positive
++    cells (AUC near 0.5): the rule does not fire, and the children are the suspects, as before D20."""
++    a = run(make("CD45"))
++    gc = check(a)
++    assert not gc.get("failed_parent") and "m:cd45" not in gc["suspect"]
++    assert {"m:cd3", "m:cd20", "m:cd68"} <= set(gc["suspect"])
++    [test] = gc["parent_signal"]
++    assert not test["fired"] and abs(test["auc"] - 0.5) < 0.1
++    assert all(share < 0.1 for share in _named(a).values()), _named(a)
++
++
++def _tumourCore(panck, seed=0):
++    """plexora-2a's probe (`rare_immune.py`): img1 the normal populations; img2 a tumour core of 5,000 tumour cells
++    and 40 real immune cells (a working CD45, 0.8% positive), with dim CD68 (150), CD4 (100) and CD163 (80) on
++    tumour cells, each child judged and mostly outside CD45. Tumour PanCK+, or with no panel marker."""
++    rng = np.random.default_rng(seed)
++    rows, truth = [], []
++
++    def add(n, pos, name, image, extra=()):
++        v = rng.normal(0.25, 0.07, size=(n, len(MARKERS)))
++        for m in pos:
++            v[:, MARKERS.index(m)] = rng.normal(0.78, 0.08, size=n)
++        for m, k in extra:
++            v[:k, MARKERS.index(m)] = rng.normal(0.66, 0.08, size=k)
++        rows.append(v)
++        truth.extend([(name, image)] * n)
++
++    for name, (pos, n) in POPS.items():
++        add(n, pos, name, "img1")
++    tum = ("PanCK",) if panck else ()
++    add(150, tum, "Tumour", "img2", (("CD68", 150),))
++    add(100, tum, "Tumour", "img2", (("CD4", 100),))
++    add(80, tum, "Tumour", "img2", (("CD163", 80),))
++    add(4670, tum, "Tumour", "img2")
++    add(15, ("CD45", "CD3", "CD8"), "CD8", "img2")
++    add(15, ("CD45", "CD68", "CD163"), "Mac", "img2")
++    add(10, ("CD45", "CD20"), "B", "img2")
++    X = np.clip(np.vstack(rows), 0.001, 0.999).astype(np.float32)
++    truth = np.asarray(truth)
++    xy = rng.uniform(0, 3000, size=(X.shape[0], 2))
++    obs = pd.DataFrame({"imageid": truth[:, 1], "truth": truth[:, 0], "X_centroid": xy[:, 0], "Y_centroid": xy[:, 1]},
++                       index=[f"c{i}" for i in range(X.shape[0])])
++    a = ad.AnnData(X=X, obs=obs, var=pd.DataFrame(index=list(MARKERS)))
++    a.raw = ad.AnnData(X=np.expm1(X * 8.0), obs=obs, var=pd.DataFrame(index=list(MARKERS)))
++    return a
++
++
++IMMUNE = ("CD8 T", "CD4 T", "T cell", "B cell", "Macrophage", "Myeloid", "Immune", "Monocyte", "Dendritic", "NK")
++
++
++def _tumourImmune(a):
+     lab = a.obs[LABEL].astype(str)
+-    img2 = (a.obs["imageid"] == "img2").values
+-    # The immune cells of the failed image are named from their own markers, as in the good image.
+-    for name, label in (("CD8", "CD8 T cell"), ("B", "B cell"), ("Mac", "Macrophage")):
+-        rows = img2 & (a.obs["truth"] == name).values
+-        assert lab[rows].str.startswith(label).mean() > 0.9, (name, lab[rows].value_counts().to_dict())
++    tumour = ((a.obs["imageid"] == "img2") & (a.obs["truth"] == "Tumour")).values
++    return int(lab[tumour].str.startswith(IMMUNE).sum())
++
++
++@pytest.mark.parametrize("panck", [True, False])
++def test_biologist_r5_08_wp37d_a_rare_working_cd45_in_a_tumour_core_is_not_failed(panck, monkeypatch):
++    """plexora-2a's recheck (WP37b's rule named 204-328 of these tumour cells immune): CD45 works in img2 but is
++    rare, and its children's positives there are tumour cells. CD45 reads no higher in them than in the other
++    tumour cells, so the rule does not fire, and the tumour cells keep CD45's negative reading: no more of them
++    get an immune label than with the rule off."""
++    a = run(_tumourCore(panck))
++    gc = check(a)
++    assert not gc.get("failed_parent") and "m:cd45" not in gc["suspect"]
++    [test] = [t for t in gc["parent_signal"] if t["parent"] == "m:cd45" and t["image"] == "img2"]
++    assert not test["fired"] and test["auc"] < _engine.FAILED_PARENT_AUC
++    real = _engine.failedParents
++    monkeypatch.setattr(_engine, "failedParents",
++                        lambda check, positive, cells, images=None, settings=None, signal=None:
++                        real(check, positive, cells, images, dict(settings or {}, parentMaxShare=None), signal))
++    off = run(_tumourCore(panck))
++    assert _tumourImmune(a) <= _tumourImmune(off)
++    assert (a.obs[LABEL].astype(str).values == off.obs[LABEL].astype(str).values).all()
+ 
+ 
+ def test_biologist_r5_08_d20_before_the_fix_the_children_were_flagged(monkeypatch):
+-    """The failure the fix addresses: with it off (`parentMaxShare: None`), CD45's children are the suspects and the
+-    immune cells of the failed image are not named."""
++    """The failure the fix addresses: with it off (`parentMaxShare: None`), a CD45 gate above its signal leaves
++    CD45's children as the suspects and the immune cells of that image unnamed."""
+     real = _engine.failedParents
+     monkeypatch.setattr(_engine, "failedParents",
+-                        lambda check, positive, cells, images=None, settings=None:
+-                        real(check, positive, cells, images, dict(settings or {}, parentMaxShare=None)))
+-    a = run(make("CD45"))
++                        lambda check, positive, cells, images=None, settings=None, signal=None:
++                        real(check, positive, cells, images, dict(settings or {}, parentMaxShare=None), signal))
++    a = run(make("CD45", top=True))
+     gc = check(a)
+     assert "failed_parent" not in gc and "m:cd45" not in gc["suspect"]
+     assert {"m:cd3", "m:cd20", "m:cd68"} <= set(gc["suspect"])
+@@ -119,23 +214,48 @@ def _pair(marker, within, image, positive, inside, failed, judged=True):
+ 
+ def test_biologist_r5_08_d20_failed_parents_rule():
+     """The rule on its own: a parent at most 1% positive with most of three or more judged children failing is
+-    the suspect; a parent with signal, or with fewer than three judged children, changes nothing."""
++    the suspect when it still reads higher in those children's positive cells (WP37d); a parent with no such
++    signal, or no per-cell values, or with signal above its gate, or with fewer than three judged children,
++    changes nothing."""
+     pairs = [_pair("c1", "p", "a", 300, 0, True), _pair("c2", "p", "a", 200, 0, True),
+              _pair("c3", "p", "a", 100, 1, True), _pair("c1", "p", "b", 300, 280, False),
+              _pair("c2", "p", "b", 200, 190, False), _pair("c3", "p", "b", 100, 90, False)]
+-    gc = {"suspect": {"c1": ["a"], "c2": ["a"], "c3": ["a"]}, "blamed": {}, "pairs": pairs}
+     positive = {"p": np.array([3, 700]), "c1": np.array([300, 300]), "c2": np.array([200, 200]),
+                 "c3": np.array([100, 100])}
+-    out = _engine.failedParents(gc, positive, np.array([2000, 2000]), ["a", "b"])
++    asked = []
++
++    def signal(auc):
++        def read(parent, image, failed, children):
++            asked.append((parent, image, failed, children))
++            return {"auc": auc, "cells": 600, "reference": 1400}
++        return read
++
++    def fresh():
++        return {"suspect": {"c1": ["a"], "c2": ["a"], "c3": ["a"]}, "blamed": {}, "pairs": [dict(p) for p in pairs]}
++
++    # WP37d: no signal in the failed children's cells (a dead stain, or a rare working one): nothing fires.
++    for read in (signal(0.52), None):
++        out = _engine.failedParents(fresh(), positive, np.array([2000, 2000]), ["a", "b"], signal=read)
++        assert "failed_parent" not in out and out["suspect"] == {"c1": ["a"], "c2": ["a"], "c3": ["a"]}
++        [test] = out["parent_signal"]
++        assert test["parent"] == "p" and test["image"] == "a" and not test["fired"]
++    assert asked == [("p", "a", ["c1", "c2", "c3"], ["c1", "c2", "c3"])]
++    gc = fresh()
++    out = _engine.failedParents(gc, positive, np.array([2000, 2000]), ["a", "b"], signal=signal(0.97))
+     assert out["failed_parent"] == {"p": ["a"]} and out["suspect"] == {"p": ["a"]}
++    assert out["parent_signal"][0]["fired"] and out["parent_signal"][0]["auc"] == 0.97
+     assert all(p["parent_failed"] and not p["failed"] for p in out["pairs"] if p["image"] == "a")
+-    # The parent has signal (5% positive): the children stay the suspects.
++    strong = signal(0.97)
++    # The parent has signal above its gate (5% positive): the children stay the suspects, and nothing is tested.
+     gc2 = {"suspect": {"c1": ["a"]}, "blamed": {}, "pairs": [dict(p) for p in pairs]}
+-    out = _engine.failedParents(gc2, dict(positive, p=np.array([100, 700])), np.array([2000, 2000]), ["a", "b"])
+-    assert "failed_parent" not in out and out["suspect"] == {"c1": ["a"]}
++    out = _engine.failedParents(gc2, dict(positive, p=np.array([100, 700])), np.array([2000, 2000]), ["a", "b"],
++                                signal=strong)
++    assert "failed_parent" not in out and out["suspect"] == {"c1": ["a"]} and "parent_signal" not in out
+     # Two judged children only: not enough to blame the parent.
+     gc3 = {"suspect": {"c1": ["a"], "c2": ["a"]}, "blamed": {}, "pairs": [dict(p) for p in pairs[:2]]}
+-    assert "failed_parent" not in _engine.failedParents(gc3, positive, np.array([2000, 2000]), ["a", "b"])
++    assert "failed_parent" not in _engine.failedParents(gc3, positive, np.array([2000, 2000]), ["a", "b"],
++                                                        signal=strong)
+     # Off.
+     gc4 = {"suspect": {"c1": ["a"]}, "blamed": {}, "pairs": [dict(p) for p in pairs]}
+-    assert _engine.failedParents(gc4, positive, np.array([2000, 2000]), ["a", "b"], {"parentMaxShare": None}) is gc4
++    assert _engine.failedParents(gc4, positive, np.array([2000, 2000]), ["a", "b"], {"parentMaxShare": None},
++                                 signal=strong) is gc4
+diff --git a/tests/test_tl_autoPhenotype.py b/tests/test_tl_autoPhenotype.py
+index 708be5a..7372b13 100644
+--- a/tests/test_tl_autoPhenotype.py
++++ b/tests/test_tl_autoPhenotype.py
+@@ -159,11 +159,16 @@ def test_every_cell_has_one_outcome_and_unknown_means_no_lineage_marker(example)
+     assert ((label == "Unknown") == (outcome == "unknown")).all()
+     assert ((label == "Conflict") == (outcome == "conflict")).all()
+     # "(likely)" marks likely calls only. Every likely call shows it, except a best guess (plain type name) and a
+-    # merged cell (the label of the population it joined).
++    # merged cell (the label of the population it joined). And one named call shows it: a direct match whose type's
++    # parent marker reads negative (owner D21, BIOLOGIST-R5-08 / WP37d), flagged LINEAGE_INFERRED, recorded per pattern.
+     plain = np.isin(obs["auto_phenotype_reason"].astype(str).to_numpy(), I.PLAIN_LIKELY)
+     shown = np.char.endswith(label, " (likely)")
+-    assert (outcome[shown] == "likely").all() and shown[(outcome == "likely") & ~plain].all()
+     record = json.loads(adata.uns["auto_phenotype_params"]["record"])
++    d21 = shown & (outcome != "likely")
++    assert np.isin(reason[d21], ["LINEAGE_INFERRED", "NO_CHILD_EVIDENCE", "CHILDREN_UNMEASURED"]).all()
++    if d21.any():
++        assert any(r.get("parent_negative") for r in record["direct_match"]["moved"])
++    assert (outcome[shown & ~d21] == "likely").all() and shown[(outcome == "likely") & ~plain].all()
+     assert sum(record["counts"][o] for o in I.OUTCOMES) == adata.n_obs
+     assert obs["auto_phenotype_rationale"].astype(str).str.len().min() > 10
+ 

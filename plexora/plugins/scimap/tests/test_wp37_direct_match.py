@@ -154,3 +154,24 @@ def test_biologist_r5_08_the_cell_types_headline_and_check_these_read_the_new_la
     # The "(likely)" types with no own marker on the panel are the ones SCIMAP Pro still writes.
     lone = next(line["text"] for line in body["check_these"] if "none of" in line["text"])
     assert "Smooth muscle" not in lone and "Fibroblast" not in lone
+
+
+def test_biologist_r5_08_wp37d_a_cell_types_run_from_the_wp37c_rules_is_computed_again(monkeypatch):
+    """WP37d (owner D21, and the failed-parent rule's signal test) moved SCIMAP Pro's assignment to version 8: a
+    direct match whose parent marker reads negative shows "(likely)" (CD138 alone with a working CD45 is "Plasma
+    cell (likely)"). A Cell types run kept from WP37c's rules (version 7) is not put back as "Same settings"."""
+    sm = pytest.importorskip("scimappro")
+    if not hasattr(sm.hl.markerGraph, "engine"):
+        pytest.skip("this SCIMAP Pro predates the direct match")
+    info = sm.hl.markerGraph.engine()
+    if int(info["version"]) < 8:
+        pytest.skip("this SCIMAP Pro predates WP37d")
+    assert "parent_negative_likely" in info["rules"]
+    install.engine_version.cache_clear()
+    assert install.engine_version() == "8"
+    document = {"cells": []}
+    auto = {"key": "tl.autoPhenotype", "kwargs": {"label": LABEL}}
+    current = notebooks._identity(document, auto)
+    monkeypatch.setattr(install, "engine_version", lambda: "7")
+    kept = {"run_id": "r1", "status": "done", "identity": notebooks._identity(document, auto)}
+    assert lineage.same_identity([kept], {"run_id": "r2", "identity": current}) == []
