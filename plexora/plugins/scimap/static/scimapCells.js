@@ -1004,9 +1004,16 @@ window.ScimapCells = (function () {
                 unit, scope ? h("span.sm-unit-scope", null, (unit ? " · " : "") + scopeWords(scope)) : null,
                 scope ? scopeSwitch(cell, ctx, scope) : null));
         }
+        // WP36 (BIOLOGIST-R5-02): what the labels rest on, under the headline; nothing when the report is clean.
+        if ((body.check_these || []).length) parts.push(checkThese(cell, ctx, body.check_these));
         // D: what a result says beside its headline (clusters that follow images).
         (body.notes || []).forEach((note) => {
             if (!note || !note.text) return;
+            if (note.leave_out) {
+                // WP36 (BIOLOGIST-R5-01): labels a neighbor decided, and the offer to leave those cells out.
+                parts.push(basisNote(cell, ctx, note));
+                return;
+            }
             if (note.offer) {
                 // WP30 (BIOLOGIST-R5-06): an offer, never a default. It adds a step; the user runs it.
                 const offer = note.offer;
@@ -1029,6 +1036,74 @@ window.ScimapCells = (function () {
         const next = ctx.nextLine ? ctx.nextLine(cell) : null;
         if (next) parts.push(next);
         return parts.length ? h("div.sm-headline", null, parts) : null;
+    }
+
+    /** A Computed tag: a number the run counted, not a reading of it. */
+    function computedPill() {
+        return h("span.sm-read-pill.is-observed", null, "Computed");
+    }
+
+    /** WP36 (BIOLOGIST-R5-02, D16): Cell types from gates' "Check these" list, each line counted by SCIMAP Pro;
+     *  a marker read as unmeasured links to its gate. */
+    function checkThese(cell, ctx, lines) {
+        return h("div.sm-check-these", null, h("span.sm-check-title", null, "Check these"),
+            h("ul", null, lines.map((line) => h("li", null, computedPill(), h("span", null, line.text),
+                line.marker ? h("button.sm-btn-link.sm-check-gate", { type: "button",
+                    onclick: () => openGate(cell, ctx, line.marker) }, "Open the " + line.marker + " gate") : null))));
+    }
+
+    /** The notebook's gate step on `marker`; with none yet, a gate step is added on it, on this step's data. */
+    async function openGate(cell, ctx, marker) {
+        const nb = ctx.notebook ? ctx.notebook() : ctx.nb;
+        const gate = ((nb && nb.cells) || []).find((c) => c.tool === "gate");
+        if (!gate) {
+            const answer = await ctx.op({ op: "add_cell", tool: "gate", params: { marker }, after: cell.id,
+                                          data_id: cell.data_id || "main" });
+            const id = answer && answer.created && answer.created[0];
+            if (id) ctx.goStep(id);
+            return;
+        }
+        const local = ctx.local(gate.id);
+        if (local.gate) {
+            local.gate.p.marker = marker;
+            local.gate.p.quadrant = null;
+        }
+        ctx.setParams(gate.id, { marker, quadrant: null }, true);
+        ctx.goStep(gate.id);
+        if (ctx.rerender) ctx.rerender(gate.id);
+    }
+
+    /** WP36 (BIOLOGIST-R5-01): the share of a spatial step's labels a neighbor decided, and "Leave
+     *  neighbor-decided cells out": a Subset before the step (tl.subset, nothing relabelled) that the step moves
+     *  onto and runs on. A subset made so already is reused. */
+    function basisNote(cell, ctx, note) {
+        const offer = note.leave_out;
+        const column = Object.keys(offer.params.where || {})[0];
+        const go = button(offer.label, { class: "sm-btn-sm", onclick: async () => {
+            go.disabled = true;
+            try {
+                const made = ((ctx.view && ctx.view.data) || []).find((d) => d.source === offer.data_id && !d.missing
+                    && d.where && d.where[column] && JSON.stringify(d.where[column]) === JSON.stringify(offer.params.where[column]));
+                if (made) {
+                    await ctx.op({ op: "set_data", id: cell.id, data_id: made.id });
+                    ctx.run(cell.id);
+                    return;
+                }
+                const nb = ctx.notebook ? ctx.notebook() : ctx.nb;
+                const cells = (nb && nb.cells) || [];
+                const at = cells.findIndex((c) => c.id === cell.id);
+                const answer = await ctx.op({ op: "add_cell", tool: offer.tool, params: offer.params,
+                    after: at > 0 ? cells[at - 1].id : null, data_id: offer.data_id, switch: [cell.id] });
+                const id = answer && answer.created && answer.created[0];
+                if (!id) return;
+                await ctx.run(id);
+                ctx.run(cell.id);
+            } catch (e) {
+                go.disabled = false;
+                ctx.toast((e && e.message) || "The cells could not be left out.");
+            }
+        } });
+        return h("p.sm-result-note.is-warn.sm-basis-note", null, computedPill(), h("span", null, note.text), go);
     }
 
     /** A clustering's stability check, on demand (QA-DATA-01): reseeds and

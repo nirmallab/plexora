@@ -7402,6 +7402,44 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     font-size: 11px;
     margin-left: 2px;
 }
+/* WP36: what the labels rest on. A spatial step's caveat with its offer, and Cell types' "Check these". */
+.sm-headline p.sm-basis-note {
+    align-items: baseline;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    line-height: 1.5;
+}
+.sm-headline p.sm-basis-note .sm-btn-sm { align-self: center; }
+.sm-check-these {
+    border-left: 2px solid var(--sm-warn-ink);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 6px 0 2px;
+    max-width: 760px;
+    padding: 2px 0 2px 10px;
+}
+.sm-check-title {
+    color: var(--sm-ink);
+    font-size: 12px;
+    font-weight: 600;
+}
+.sm-check-these ul {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.sm-check-these li {
+    color: var(--text-secondary, #475467);
+    font-size: 12px;
+    line-height: 1.5;
+}
+.sm-check-these li .sm-read-pill { display: inline-block; margin-right: 6px; vertical-align: 1px; }
+.sm-check-gate { font-size: 12px; margin-left: 6px; white-space: nowrap; }
 .sm-headline p.sm-result-note.is-warn,
 .sm-headline p.sm-stability.is-warn {
     color: var(--sm-warn-ink);

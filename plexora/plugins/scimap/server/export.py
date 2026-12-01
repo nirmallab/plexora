@@ -100,9 +100,14 @@ def _call_lines(cell, run, work, document=None):
                          f"['keep']}}, label='measured_cells')")
         return lines
     if tool_id == "subset":
-        from plexora.plugins.scimap.server import subsetstep
+        from plexora.plugins.scimap.server import labelbasis, subsetstep
 
-        return [subsetstep.script_line(effective, "adata", "__TARGET__")]
+        line = subsetstep.script_line(effective, "adata", "__TARGET__")
+        if labelbasis.is_leave_out((effective.get("kwargs") or {}).get("where")):
+            # WP36 (BIOLOGIST-R5-01): the leave-out, said; nothing is relabelled.
+            return ["# Leave out the cells whose label was decided partly by neighbors (spill, neighbors);",
+                    "# every other cell keeps its label.", line]
+        return [line]
     if tool_id == "regions":
         # Regions are read out of Plexora; outside it there is no viewer to
         # ask, so the script says so and keeps the calls for a run inside.

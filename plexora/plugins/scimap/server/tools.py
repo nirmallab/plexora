@@ -2270,6 +2270,12 @@ def chips(tool_id, eff, work, ran=None) -> list:
                 out.append(f"Whole images: {checks['image_mads']:g} MADs")
         elif measured:
             out.append(f"Extreme {checks.get('tail', 1.0):g}% of " + " and ".join(measured))
+    from plexora.plugins.scimap.server import labelbasis
+
+    # WP36 (BIOLOGIST-R5-01): a step on the leave-out Subset says what it left out.
+    said = labelbasis.chip(work) if tool_id in labelbasis.SPATIAL else None
+    if said:
+        out.append(said)
     for name, value in (eff.get("extra") or {}).items():
         out.append(f"{name} = {value!r}")
     return out

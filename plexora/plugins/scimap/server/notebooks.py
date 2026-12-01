@@ -35,7 +35,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 11  # 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
+SUMMARY_VERSION = 12  # 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:
@@ -256,8 +256,11 @@ def work_of(document, data_id=None) -> dict:
             return {"exists": False, "missing": True, "data_id": data_id}
         from pathlib import Path
 
+        source = data_object(document, obj.get("source")) or {}
+        # WP36: what the subset kept, and from how many cells, so a step on it can give both counts.
         record = {**record, "path": obj["path"], "file": Path(obj["path"]).name,
-                  "data_id": data_id, "data_name": obj.get("name")}
+                  "data_id": data_id, "data_name": obj.get("name"), "data_where": obj.get("where"),
+                  "data_from_cells": source.get("n_cells")}
     path = record.get("path")
     if not path:
         return {"exists": False}

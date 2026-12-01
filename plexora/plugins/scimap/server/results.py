@@ -1482,6 +1482,15 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
             body["mapping"] = kwargs.get("rename")
         if tool_id == "celltypes" and eff.get("key") == "tl.autoPhenotype":
             body["sure"] = _strict_report(path, label)
+        if tool_id == "celltypes":
+            # WP36 (BIOLOGIST-R5-02, BIOLOGIST-R5-10): what the labels rest on, from SCIMAP Pro's counts; the
+            # labels are unchanged.
+            from plexora.plugins.scimap.server import labelbasis
+
+            found = labelbasis.read(path, label) if eff.get("key") == "tl.autoPhenotype" else None
+            lines = labelbasis.check_these(found, body.get("groups"), n_images)
+            if lines:
+                body["check_these"] = lines
     elif tool_id == "markers":
         body = markers_summary(path, label, source, work, method=kwargs.get("method"))
     elif tool_id == "compare":
@@ -1542,6 +1551,11 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
                                                                                     params, hand=drawn))
     else:
         body = {}
+    from plexora.plugins.scimap.server import labelbasis
+
+    if tool_id in labelbasis.SPATIAL:
+        # WP36 (BIOLOGIST-R5-01): labels a neighbor decided, said on the headline, with the offer to leave them out.
+        labelbasis.annotate(body, tool_id, eff, path, work)
     body.pop("_by_image", None)
     unit = body.pop("experimental_unit", None) or eff.get("experimental_unit")
     described = bool(body.get("described"))

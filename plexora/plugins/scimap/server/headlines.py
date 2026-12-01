@@ -721,11 +721,12 @@ def region_expression(rows, target, reference, params, *, hand=False) -> dict:
 def share_text(count, total) -> str:
     """A share as a percent, with the count when the percent would round to 0.0% (PR-5: "the smallest
     0.0%" hid a 24-cell cluster)."""
+    cells = f"{count:,} {plural(count, 'cell')}"  # BIOLOGIST-R5-10: "1 cell", never "1 cells"
     if not total:
-        return f"{count:,} cells"
+        return cells
     pct = 100.0 * count / total
     if count and pct < 0.05:
-        return f"{count:,} cells (<0.1%)"
+        return f"{cells} (<0.1%)"
     return f"{pct:.1f}%"
 
 

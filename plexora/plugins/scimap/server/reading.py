@@ -55,10 +55,18 @@ def family_of(tool_id) -> str | None:
 UNITS = ("px", "µm")
 
 
-def for_view(family, view_id, mode=None, unit=None) -> dict | None:
+def tool_entry(family, tool_id) -> dict:
+    """A tool's own words within its family (`tools.<tool>`: its `line`, and `patterns` put first on the views
+    named in `first_on`), or {} (WP36: Cell types from gates reads the groups views with its own line)."""
+    found = (load(family).get("tools") or {}).get(tool_id) if tool_id else None
+    return found if isinstance(found, dict) else {}
+
+
+def for_view(family, view_id, mode=None, unit=None, tool=None) -> dict | None:
     """One view's reading help with the words filled for `mode`, or None. On
     data whose coordinates are in `unit` ("px" or "µm"), the entry's own
-    words for that unit replace the general ones."""
+    words for that unit replace the general ones. `tool`'s own patterns go
+    first on the views it names."""
     from plexora.plugins.scimap.server import lexicon
 
     entry = (load(family).get("views") or {}).get(view_id)
@@ -68,6 +76,9 @@ def for_view(family, view_id, mode=None, unit=None) -> dict | None:
     entry = {k: v for k, v in entry.items() if k not in UNITS}
     if isinstance(own, dict):
         entry.update(own)
+    extra = tool_entry(family, tool)
+    if view_id in (extra.get("first_on") or ()) and extra.get("patterns"):
+        entry["patterns"] = [*extra["patterns"], *(entry.get("patterns") or [])]
     return lexicon.fill_all(entry, mode)
 
 
@@ -79,7 +90,7 @@ def decorate(catalogue, tool_id, mode=None, unit=None):
     family = family_of(tool_id)
     views = []
     for view in catalogue.get("views") or []:
-        found = for_view(family, view.get("id"), mode, unit)
+        found = for_view(family, view.get("id"), mode, unit, tool=tool_id)
         views.append({**view, "how_to_read": found} if found else dict(view))
     return {**catalogue, "views": views, "family": family}
 
@@ -89,7 +100,8 @@ def line(tool_id, body, mode=None) -> dict | None:
     None. A line that names the number of groups needs the result's groups."""
     from plexora.plugins.scimap.server import lexicon
 
-    template = load(family_of(tool_id)).get("line")
+    family = family_of(tool_id)
+    template = tool_entry(family, tool_id).get("line") or load(family).get("line")
     if not isinstance(template, str) or not template.strip():
         return None
     if "{n}" in template:
@@ -137,8 +149,17 @@ def check(family=None) -> list[str]:
                     problems.append(f"{fam}/{view_id}: pattern {i} lacks see or may_mean")
         for view_id in offered - set(data.get("views") or {}):
             problems.append(f"{fam}/{view_id}: no reading help")
+        for tool_id, extra in (data.get("tools") or {}).items():
+            if extra.get("line") and not str(extra["line"]).startswith("Could mean"):
+                problems.append(f"{fam}/{tool_id}: its line is not a 'Could mean' line")
+            for view_id in extra.get("first_on") or ():
+                if view_id not in offered:
+                    problems.append(f"{fam}/{tool_id}: {view_id} is not a view of this family")
+            for i, p in enumerate(extra.get("patterns") or []):
+                if not (p.get("see") and p.get("may_mean")):
+                    problems.append(f"{fam}/{tool_id}: pattern {i} lacks see or may_mean")
     return problems
 
 
 __all__ = ["HYPOTHESIS", "OBSERVED", "READING_DIR", "check", "decorate", "families", "for_view", "line", "load",
-           "look_next"]
+           "look_next", "tool_entry"]

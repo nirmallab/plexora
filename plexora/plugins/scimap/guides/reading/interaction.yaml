@@ -13,6 +13,9 @@ views:
     - see: Strong red on the diagonal.
       may_mean: Cells of that kind cluster together (nests, aggregates, follicles).
       or: Segmentation splits one cell into several of the same kind.
+    - see: Blue on the diagonal.
+      may_mean: Cells of that kind keep apart from each other.
+      or: The labelling step split touching cells of one kind (labels decided partly by neighbors).
     - see: Red between two kinds.
       may_mean: They share a niche; possible contact or signalling.
       or: Both live in the same compartment for other reasons; the shuffle ignores compartments.

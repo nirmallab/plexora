@@ -91,3 +91,19 @@ views:
     next: Composition (shares); for a group from one image, check that image's staining.
 # The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
 look_next: 'Check each group''s top {features} and where it sits in the tissue before naming it.'
+# Cell types from gates reads these views with its own line, and first the words its labels use (WP36,
+# BIOLOGIST-R5-02): a label rests on the gates, not on groups found in the data.
+tools:
+  celltypes:
+    line: 'Could mean: each label is the {identity} its gates and rules call it. A label is only as sure as the gates it rests on: check the list under the headline first.'
+    first_on: [heatmap, sizes, tissue]
+    patterns:
+    - see: A type named "... (likely)".
+      may_mean: The positive markers fit several types the panel cannot tell apart; this is the most likely of them.
+      or: None of its own markers is on the panel (named under Check these); the name comes from the others.
+    - see: '"Immune" or another broad lineage.'
+      may_mean: Positive for the lineage marker (CD45 for Immune) with no subtype marker positive, or several equally.
+      or: A subtype marker's gate is too high, or that subtype is not on the panel.
+    - see: '"Unknown".'
+      may_mean: No lineage marker is positive.
+      or: A cell type the panel has no marker for, or lineage gates set too high.
