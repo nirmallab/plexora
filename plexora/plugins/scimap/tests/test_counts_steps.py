@@ -1,6 +1,6 @@
-"""The counts steps with real Scimap Pro: Normalize, PCA & neighbours, then Clustering and Spatially variable
+"""The counts steps with real SCIMAP Pro: Normalize, PCA & neighbors, then Clustering and Spatially variable
 genes, on a small table shaped like a Xenium run (raw counts, a targeted panel, two cell kinds placed in two halves
-of the tissue). Every call is Scimap Pro's; on a release without `sm.ai.recipe` the steps run with the tool
+of the tissue). Every call is SCIMAP Pro's; on a release without `sm.ai.recipe` the steps run with the tool
 table's own defaults.
 """
 
@@ -54,7 +54,7 @@ def test_normalize_then_cluster_and_rank_spatial_genes(counts_file):
     from plexora.plugins.scimap.server import install
 
     if not install.supports("advice"):
-        pytest.skip("the counts steps need a Scimap Pro with sm.ai.recipe (and graphs that flush in memory)")
+        pytest.skip("the counts steps need a SCIMAP Pro with sm.ai.recipe (and graphs that flush in memory)")
     document = {"cells": []}
     work = _work(counts_file)
     assert tools.availability("cluster", document, work, {"installed": True, "compatible": True})["reason"] == \
@@ -69,7 +69,7 @@ def test_normalize_then_cluster_and_rank_spatial_genes(counts_file):
                                                                    work)["headline"]["strong"]
 
     assert tools.availability("cluster", document, work, {"installed": True, "compatible": True})["reason"] == \
-        "Requires PCA & neighbours"
+        "Requires PCA & neighbors"
     eff = tools.effective("pca", {"components": 10, "variable": False}, work, document, "p1")
     assert [s["key"] for s in eff["before"]] == ["pp.pca"] and eff["key"] == "pp.neighbors"
     assert eff["before"][0]["kwargs"]["layer"] == "log"
@@ -89,7 +89,7 @@ def test_normalize_then_cluster_and_rank_spatial_genes(counts_file):
     assert "Radius 30 px" in tools.chips("svg", eff, work)
     _run(counts_file, eff)
     if not install.supports("svg_plot"):
-        pytest.skip("this Scimap Pro has no pl.spatiallyVariableFeatures to summarize with")
+        pytest.skip("this SCIMAP Pro has no pl.spatiallyVariableFeatures to summarize with")
     body = results.summarize("svg", eff, str(counts_file), _work(counts_file))
     top = set(body["tops"][:10])
     assert len(top & {f"GENE{i}" for i in range(20)}) >= 8, body["tops"]

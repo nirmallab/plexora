@@ -393,6 +393,9 @@ window.ScimapViews = (function () {
         s.grid = h("div.sm-figures.sm-views");
         s.row = h("div.sm-views-row", null, s.grid);
         paintGrid(cell.id);
+        // Nothing chosen yet: the sidebar may be waiting on this step's plots
+        // (a step chosen before it ran, C6).
+        if (!selected) notify();
         return s.row;
     }
 
@@ -488,6 +491,16 @@ window.ScimapViews = (function () {
     function tools(s, p, reg) {
         const view = viewOf(s, p.view);
         const out = [customizeButton(s, p), quiet(iconButton("full", "Fullscreen", () => fullscreen(reg)), "Fullscreen")];
+        // How to read this (C7): opens in the sidebar, beside the plot (PR-7).
+        if (view.how_to_read) {
+            const read = iconButton("book", "How to read this", (e) => {
+                e.stopPropagation();
+                select(s.cell.id, p.id);
+                s.ctx.inspect(s.cell.id, p.id, "read");
+            });
+            read.classList.add("sm-view-read");
+            out.unshift(quiet(read, "How to read this"));
+        }
         const more = iconButton("dots", "More for this view", (e) => {
             const anchor = e.currentTarget;
             const items = [];
@@ -520,11 +533,38 @@ window.ScimapViews = (function () {
         return quiet(b, "Customize  ]");
     }
 
-    function caption(reg, title, note) {
+    /** A `{columns, rows}` table, numbers right-aligned, an empty cell as a dash. */
+    function rowsTable(table) {
+        const fmt = (v) => v === null || v === undefined ? "—" : typeof v === "number" ? v.toLocaleString(undefined, { maximumFractionDigits: 1 }) : String(v);
+        const head = h("tr", null, table.columns.map((c) => h("th" + (c.num ? ".is-num" : ""), null, c.label)));
+        const body = h("tbody", null, table.rows.map((r) => h("tr", null,
+            r.map((v, i) => h("td" + (table.columns[i] && table.columns[i].num ? ".is-num" : ""), null, fmt(v))))));
+        return h("div.sm-plain-scroll", null, h("table.sm-table", null, h("thead", null, head), body));
+    }
+
+    function caption(reg, title, note, extra) {
         reg.caption.textContent = "";
         if (!title) return;
         reg.caption.append(h("b", null, title));
         if (note) reg.caption.append(h("span", { "data-tooltip": note.length > 60 ? note : null }, note));
+        if (extra) reg.caption.append(extra);
+    }
+
+    // Many features (D4): the plot shows the top of each group and says so;
+    // "Show all" puts every feature back, and the way back is beside it.
+    function topSwitch(s, p, entry) {
+        const view = viewOf(s, p.view);
+        if (!(view.controls || []).includes("all")) return null;
+        if (entry.top) {
+            return h("button.sm-btn-link.sm-view-all", { type: "button",
+                onclick: () => setOpt(s.cell.id, p.id, "all", true) }, "Show all");
+        }
+        if (p.opts.all) {
+            const n = Number(p.opts.top) || (view.defaults && view.defaults.top) || 5;
+            return h("button.sm-btn-link.sm-view-all", { type: "button",
+                onclick: () => setOpt(s.cell.id, p.id, "all", null) }, "Top " + n + " of each group");
+        }
+        return null;
     }
 
     function paintPlot(s, p, reg) {
@@ -540,11 +580,50 @@ window.ScimapViews = (function () {
             host.append(h("div.sm-view-table", null, s.hooks.table ? s.hooks.table() : h("p.sm-figure-error", null, "No table for this step.")));
             return;
         }
+        if (view.kind === "rows") {
+            // WP30 (BIOLOGIST-09): numbers the server reads from SCIMAP Pro, one row per image and group.
+            if (!host.firstChild) host.append(h("p.sm-figure-wait", null, "Reading…"));
+            fetchEntry(s, p).then((entry) => {
+                if (token !== reg.token) return;
+                host.textContent = "";
+                host.style.minHeight = "";
+                if (!entry || entry.error || !entry.table) {
+                    host.append(h("p.sm-figure-error", null, (entry && entry.error) || "No table for this view."));
+                    return;
+                }
+                caption(reg, entry.title, "");
+                host.append(h("div.sm-view-table", null, rowsTable(entry.table)));
+            }).catch((err) => {
+                if (token !== reg.token) return;
+                host.textContent = "";
+                host.append(h("p.sm-figure-error", null, err.message));
+            });
+            return;
+        }
         if (view.kind === "embedding") {
-            caption(reg, "", "");
-            host.textContent = "";
             host.style.minHeight = "";
-            if (s.hooks.embedding) s.hooks.embedding(host, { leading: null, trailing: [customizeButton(s, p)] });
+            if (s.hooks.embedding && p.view === "embedding") {
+                caption(reg, "", "");
+                host.textContent = "";
+                s.hooks.embedding(host, { leading: null, trailing: [customizeButton(s, p)] });
+                return;
+            }
+            // Every other scatter (tissue maps, PCA) is the same WebGL scatter
+            // over every cell, from the view spec the download draws (C5, A9b).
+            fetchEntry(s, p).then((entry) => {
+                if (token !== reg.token) return;
+                if (!entry || entry.error || !entry.scatter) {
+                    host.textContent = "";
+                    host.append(h("p.sm-figure-error", null, (entry && entry.error) || "This view cannot be drawn."));
+                    return;
+                }
+                caption(reg, entry.title, "");
+                mountScatter(s, p, reg, entry);
+            }).catch((err) => {
+                if (token !== reg.token) return;
+                host.textContent = "";
+                host.append(h("p.sm-figure-error", null, err.message));
+            });
             return;
         }
         if (!host.firstChild) host.append(h("p.sm-figure-wait", null, "Drawing…"));
@@ -559,6 +638,29 @@ window.ScimapViews = (function () {
         });
     }
 
+    // One scatter per panel, kept across repaints; a new spec (another image,
+    // colour or point size) is handed to the one already drawn.
+    function mountScatter(s, p, reg, entry) {
+        const host = reg.host;
+        Array.from(host.childNodes).forEach((n) => { if (!(n.classList && n.classList.contains("sm-emb"))) n.remove(); });
+        const view = viewOf(s, p.view);
+        const owns = (k) => (view.controls || []).includes(k);
+        const embed = window.ScimapEmbed.mount(host, s.cell.id + ":" + s.run.run_id + ":" + p.id, {
+            notebookId: s.ctx.nb.id, cell: s.cell.id, theme: "light", scatter: entry.scatter,
+            leading: null, trailing: [customizeButton(s, p)],
+            onAnnotate: () => s.ctx.inspect(s.cell.id, p.id, "annotate"),
+            // A colour or point size chosen on the plot is the view's: the
+            // download draws it too.
+            onColor: (column) => { if (owns("color")) setOpt(s.cell.id, p.id, "color", column); },
+            onPoints: (value) => { if (owns("points")) setOpt(s.cell.id, p.id, "points", value); },
+            onViewInTissue: () => s.ctx.viewInViewer && s.ctx.viewInViewer(s.cell.id, {}),
+            onLabeled: () => s.ctx.refreshView && s.ctx.refreshView(),
+            download: (anchor) => download(anchor, s, p),
+        });
+        s.embeds = s.embeds || {};
+        s.embeds[p.id] = embed;
+    }
+
     function render(s, p, reg, entry) {
         const host = reg.host;
         const done = () => requestAnimationFrame(() => { host.style.minHeight = ""; });
@@ -571,7 +673,10 @@ window.ScimapViews = (function () {
                 fetchEntry(s, p, true).then((made) => render(s, p, reg, made)).catch((err) => {
                     go.disabled = false;
                     go.textContent = "Compute";
-                    s.ctx.toast(err.message);
+                    // C8: the failure stays beside the button, not in a toast.
+                    const said = window.ScimapError.node(err, { where: "step" });
+                    said.setAttribute("role", "alert");
+                    go.after(said);
                 });
             } }, "Compute");
             host.append(h("div.sm-vcompute", null,
@@ -584,18 +689,27 @@ window.ScimapViews = (function () {
         if (entry.error) {
             caption(reg, entry.title, "");
             host.textContent = "";
-            host.append(h("p.sm-figure-error", null, "Scimap Pro could not draw this view: " + entry.error));
+            host.append(h("p.sm-figure-error", null, "SCIMAP Pro could not draw this view: " + entry.error));
+            done();
+            return;
+        }
+        if (entry.unavailable) {
+            // A view this data cannot say anything with (a gated dot plot whose
+            // dots would all be one size, D3): the reason, never a blank frame.
+            caption(reg, entry.title, "");
+            host.textContent = "";
+            host.append(h("p.sm-figure-empty", null, entry.unavailable));
             done();
             return;
         }
         if (entry.image) {
-            caption(reg, entry.title, "a picture drawn by Scimap Pro");
+            caption(reg, entry.title, "a picture drawn by SCIMAP Pro");
             host.textContent = "";
             host.append(h("img.sm-view-img", { src: entry.image, alt: entry.title }));
             done();
             return;
         }
-        caption(reg, entry.title, entry.note || "");
+        caption(reg, entry.title, entry.note || "", topSwitch(s, p, entry));
         const k = viewKey(s.cell.id, s.run.run_id, p.view, drawOpts(s, p));
         host.textContent = "";
         window.ScimapFigures.mount(host, entry, k).then((div) => {
@@ -730,7 +844,8 @@ window.ScimapViews = (function () {
 
     function entryFor(s, p) {
         const view = viewOf(s, p.view);
-        return { name: p.id, view: p.view, opts: p.opts, title: view.name };
+        // The image the page shows, so the download draws the same one (A9b).
+        return { name: p.id, view: p.view, opts: drawOpts(s, p), title: view.name };
     }
 
     function download(anchor, s, p) {
@@ -834,6 +949,12 @@ window.ScimapViews = (function () {
         const view = viewOf(s, p.view);
         if (view.kind === "table" || view.kind === "embedding") return false;
         const entry = await fetchEntry(s, p);
+        if (view.kind === "rows") {
+            if (!entry || !entry.table) return false;
+            const stem = ((s.run.effective || {}).label || s.cell.tool) + "_" + p.view;
+            window.ScimapPlots.csv(stem + ".csv", entry.table.columns.map((c) => c.label), entry.table.rows);
+            return true;
+        }
         const table = entry && entry.figure ? plotted(entry.figure) : null;
         if (!table) return false;
         const stem = ((s.run.effective || {}).label || s.cell.tool) + "_" + p.view;
@@ -883,6 +1004,35 @@ window.ScimapViews = (function () {
         notify();
     }
 
+    /** The scatter drawn in a panel (the inspector's Color by and Annotate). */
+    function scatterOf(cellId, panelId) {
+        const s = step(cellId);
+        return (s && s.embeds && s.embeds[panelId]) || null;
+    }
+
+    // WP19: the drawn entry of a panel as the page shows it now (its "In your
+    // result" sentences ride on it), and its key, to know when it changed.
+    function entryOf(s, p) { return fetchEntry(s, p); }
+
+    function drawnKey(s, p) { return viewKey(s.cell.id, s.run.run_id, p.view, drawOpts(s, p)); }
+
+    /** Highlight what a sentence names on a panel's plot; `target` null clears it. */
+    function focus(cellId, panelId, target) {
+        const s = step(cellId);
+        const p = panelOf(s, panelId);
+        if (!s || !p) return;
+        const embed = scatterOf(cellId, panelId)
+            || (p.view === "embedding" && s.hooks && s.hooks.instance ? s.hooks.instance() : null);
+        if (embed && embed.spotlight) {
+            const names = target ? [].concat(target.pair || [], target.group || [], target.image || []) : [];
+            embed.spotlight(names.length ? names.map(String) : null);
+            return;
+        }
+        const reg = blocks.get(cellId + "/" + panelId);
+        const div = reg && reg.block.querySelector(".sm-plotly");
+        if (div && window.ScimapFigures && window.ScimapFigures.focus) window.ScimapFigures.focus(div, target);
+    }
+
     function firstPanel(cellId) {
         const s = step(cellId);
         return s && s.panels[0] ? s.panels[0].id : null;
@@ -891,6 +1041,6 @@ window.ScimapViews = (function () {
     return {
         grid, step, viewOf, control, effective, valueOf, choiceLabel, multiText, setView, setOpt, reset, add, remove,
         select, setPicking, watch, current, nth, forget, firstPanel, csv, call, download, multiPicker, onePicker,
-        selected: () => selected, WIDE,
+        selected: () => selected, WIDE, scatterOf, entryOf, drawnKey, focus,
     };
 })();

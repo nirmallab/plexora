@@ -1,6 +1,6 @@
 id: pca
 tool: pca
-title: PCA & neighbours
+title: PCA & neighbors
 summary: Reduce the {features} to their main axes of variation and link each {unit} to those most like it.
 done_when: {cell: {tool: pca, is: result}}
 intro:
@@ -20,7 +20,7 @@ steps:
         With thousands of {features}, most of the variation between {units} lies along a few
         axes. PCA finds them; the neighbor graph then links each {unit} to the {units} most like it
         on those axes. Clustering and UMAP both read that graph.
-      how: Press **PCA & neighbours** in the tool list to add the step.
+      how: Press **PCA & neighbors** in the tool list to add the step.
     complete: {when: {cell: {tool: pca, is: present}}, on: click}
     bind: {cell: {tool: pca, pick: new}}
     advance: auto
@@ -41,7 +41,7 @@ steps:
         select; turning **Variable genes only** off uses every {feature}.
     advance: manual
   - id: run
-    title: Run PCA & neighbours
+    title: Run PCA & neighbors
     target: {anchor: cell.run, cell: "@add"}
     text:
       how: Press **Run**.

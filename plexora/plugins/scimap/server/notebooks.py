@@ -12,16 +12,18 @@ working as it was when that step ran; nothing reruns by itself.
 
 from __future__ import annotations
 
-import hashlib
+import contextlib
 import importlib.metadata
-import json
 import os
+from pathlib import Path
 import platform
 import secrets
+import threading
 import time
 
 from plexora.plugins.scimap.server import (
-    context as ctx, figures, install, licence, modes, overlay, results, runner, store, tools, versions, working)
+    commit, context as ctx, figures, install, lexicon, licence, lineage, modes, overlay, pseudo, results, runner, store,
+    tools, units, versions, working)
 from plexora.plugins.scimap.server.adapter import RunError
 
 
@@ -33,7 +35,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 4
+SUMMARY_VERSION = 14  # 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:
@@ -45,9 +47,15 @@ def software() -> dict:
 # -- creating and reading -------------------------------------------------
 
 
-def create(kind, ref, title=None, workflow_mode=None) -> dict:
+def create(kind, ref, title=None, workflow_mode=None, data=None) -> dict:
     """A new notebook. Made from the page it asks Guided or Custom first
-    (`workflow_mode` None); an agent's starts Custom."""
+    (`workflow_mode` None); an agent's starts Custom.
+
+    `data` answers "This data already has a working file" when another
+    notebook uses it (owner D1): "copy" copies it now, with a fresh bridge
+    id; "same" shares it; "ask" leaves the question for the page
+    (`data_choice`, answered by op `choose_data`). None keeps the old rule
+    (share), for callers that predate the question."""
     from plexora.plugins.scimap.server import workflow
 
     context = ctx.resolve(kind, ref)
@@ -55,20 +63,153 @@ def create(kind, ref, title=None, workflow_mode=None) -> dict:
     document = {"title": title or _default_title(context), "context": context,
                 "results_dir": folder, "working": None, "cells": [],
                 "workflow": {**workflow.new_notebook(), "mode": workflow_mode}}
-    path, _mode = working.target(context, folder)
-    if path:
-        from pathlib import Path
-
-        if Path(path).is_file():
-            document["working"] = {"path": path, "file": Path(path).name,
-                                   "results_dir": folder, "mode": _mode, "reused": True}
+    attach_working(document, data)
+    if not title:
+        # Unique among the notebooks on the same data too, so the copy-or-same
+        # question and the notebook menu can tell them apart (UX-R5-09).
+        document["title"] = _default_title(context, _titles_on(document))
     document["cells"].append(_new_cell("prepare"))
-    return store.create(document)
+    made = store.create(document)
+    if (made.get("working") or {}).get("shared") and not made.get("data_choice"):
+        if adopt_prepare(made["id"]):
+            made = store.load(made["id"])
+    return made
 
 
-def _default_title(context):
+def attach_working(document, data=None) -> None:
+    """The working file a new (or imported) notebook starts on: the context's
+    own when it exists, asked, copied or shared as `data` says (owner D1)."""
+    from pathlib import Path
+
+    from plexora.plugins.scimap.server import sharing
+
+    context, folder = document["context"], document["results_dir"]
+    path, _mode = working.target(context, folder)
+    users = []
+    if path and Path(path).is_file():
+        document["working"] = {"path": path, "file": Path(path).name,
+                               "results_dir": folder, "mode": _mode, "reused": True}
+        users = sharing.users(path, context_id=context["id"])
+        if users and data == "ask":
+            # Nothing is used until the page has the answer.
+            document["data_choice"] = {"file": Path(path).name, "size": sharing.size_of(path),
+                                       "notebooks": [u["title"] for u in users]}
+        elif users and data == sharing.COPY:
+            document["working"] = sharing.copy_working(document)
+        elif users:
+            document["working"]["shared"] = True
+
+
+def choose_data(notebook_id, choice) -> dict:
+    """The page's answer to "This data already has a working file": copy it
+    now (fresh bridge id, owner D1) or use the same file."""
+    from plexora.plugins.scimap.server import sharing
+
+    if choice not in (sharing.COPY, sharing.SAME):
+        raise RunError("invalid_input", "Choose Make a copy of the data or Use the same data.")
+    document = store.load(notebook_id)
+    if not document.get("data_choice"):
+        return view(notebook_id)
+    record = sharing.copy_working(document) if choice == sharing.COPY else \
+        {**(document.get("working") or {}), "shared": True}
+
+    def change(doc):
+        doc["working"] = record
+        doc.pop("data_choice", None)
+        _rebind(doc, record)
+    store.mutate(notebook_id, change)
+    if choice == sharing.SAME:
+        adopt_prepare(notebook_id)
+    return view(notebook_id)
+
+
+def adopt_prepare(notebook_id) -> dict | None:
+    """"Use the same data" adopts the file as it is prepared (UX-R5-11): the
+    notebook's Prepare step is done with the settings and record of the
+    notebook that prepared it, so it opens on its steps, and the shared file
+    is never prepared again behind the other notebook's back. Returns the
+    adopted run, or None when no notebook on the file has prepared it."""
+    import copy
+
+    from plexora.plugins.scimap.server import sharing
+
+    document = store.load(notebook_id)
+    path = (document.get("working") or {}).get("path")
+    mine = next((c for c in document.get("cells") or [] if c.get("tool") == "prepare"), None)
+    if not path or mine is None or (mine.get("run") or {}).get("status") == "done":
+        return None
+    real = os.path.realpath(path)
+    source = None
+    for other in sharing.users(path, skip=notebook_id, context_id=(document.get("context") or {}).get("id")):
+        for cell in other["document"].get("cells") or []:
+            run = lineage.shown_run(cell) if cell.get("tool") == "prepare" else None
+            made = (run or {}).get("working") or {}
+            if run and made.get("path") and os.path.realpath(made["path"]) == real:
+                source = (other, cell, run)
+                break
+        if source:
+            break
+    if source is None:
+        return None
+    other, theirs, run = source
+    adopted = {k: copy.deepcopy(v) for k, v in run.items() if k not in ("previous", "job_id")}
+    adopted.update(run_id="run_" + secrets.token_hex(6), cell_id=mine["id"], version=1, parent=None,
+                   adopted={"notebook": other["title"], "notebook_id": other["id"], "run_id": run["run_id"]})
+    store.put_run(notebook_id, adopted)
+
+    def change(doc):
+        cell = _find(doc, mine["id"])
+        if (cell.get("run") or {}).get("status") == "done":
+            return
+        cell["run"] = adopted
+        cell["params"] = dict(theirs.get("params") or {})
+        cell["collapsed"] = True
+        made = dict(adopted.get("working") or {})
+        valid = made.pop("valid_data", None)
+        doc["working"] = {**(doc.get("working") or {}), **made, "shared": True}
+        _register_valid(doc, valid)
+    store.mutate(notebook_id, change)
+    return adopted
+
+
+def _rebind(doc, record):
+    from plexora.plugins.scimap.server import sharing
+
+    copied = record.get("copied_from") or {}
+    sharing.rebind(doc, copied.get("workspace_from"), copied.get("workspace"))
+
+
+def own_copy(notebook_id) -> dict:
+    """Make this notebook's own copy of a shared working file (the action when
+    another notebook changed what this one read, BEGINNER-R4-03): the file as
+    it is now, with a fresh bridge id; the other notebooks keep the original."""
+    from plexora.plugins.scimap.server import sharing
+
+    document = store.load(notebook_id)
+    if not (document.get("working") or {}).get("path"):
+        raise RunError("invalid_input", "Prepare the data first.")
+    if any(_busy(notebook_id, c) for c in document["cells"]):
+        raise RunError("invalid_input", "Wait for the running steps to finish first.")
+    record = sharing.copy_working(document, why="own_copy")
+
+    def change(doc):
+        doc["working"] = record
+        _rebind(doc, record)
+    store.mutate(notebook_id, change)
+    return view(notebook_id)
+
+
+def _titles_on(document) -> set:
+    """The titles of the other notebooks on this notebook's working file."""
+    from plexora.plugins.scimap.server import sharing
+
+    path = (document.get("working") or {}).get("path")
+    return {u["title"] for u in sharing.users(path)} if path else set()
+
+
+def _default_title(context, taken=()):
     existing = {n["title"] for n in store.list_all()
-                if (n.get("context") or {}).get("id") == context["id"]}
+                if (n.get("context") or {}).get("id") == context["id"]} | set(taken)
     base = "Analysis" if context["kind"] == "project" else "Dataset analysis"
     title, i = base, 2
     while title in existing:
@@ -79,6 +220,11 @@ def _default_title(context):
 #: Settings a new step starts with that differ from the field's default. The
 #: default stays what steps made before kept, so their reruns do not change.
 NEW_STEP_PARAMS = {"quality": {"edge": True},
+                   # D7: clustering reads log expression; with no log layer and
+                   # raw values the data card confirmed, it makes one first.
+                   "cluster": {"on_log": True},
+                   # A7: distances against the label-shuffle expectation.
+                   "distance": {"shuffles": 20},
                    # Strict rules (tl.autoPhenotype(workflow=)); a step saved before keeps sc.phenotype.
                    "celltypes": {"engine": "strict"}}
 
@@ -105,12 +251,16 @@ def work_of(document, data_id=None) -> dict:
     record = dict(document.get("working") or {})
     if data_id and data_id != MAIN:
         obj = data_object(document, data_id)
-        if obj is None or not record.get("path"):
+        if obj is None or not record.get("path") or not obj.get("path"):
+            # No file yet (an imported notebook's subset before its step runs).
             return {"exists": False, "missing": True, "data_id": data_id}
         from pathlib import Path
 
+        source = data_object(document, obj.get("source")) or {}
+        # WP36: what the subset kept, and from how many cells, so a step on it can give both counts.
         record = {**record, "path": obj["path"], "file": Path(obj["path"]).name,
-                  "data_id": data_id, "data_name": obj.get("name")}
+                  "data_id": data_id, "data_name": obj.get("name"), "data_where": obj.get("where"),
+                  "data_from_cells": source.get("n_cells")}
     path = record.get("path")
     if not path:
         return {"exists": False}
@@ -122,9 +272,90 @@ def work_of(document, data_id=None) -> dict:
         record.setdefault("x_column", working.X_COLUMN)
         record.setdefault("y_column", working.Y_COLUMN)
     work = {**record, **info}
+    work = _notebook_colors(document, work)
+    work = _inherit_colors(document, work)
     # The kind of data (imaging, single-cell RNA, spots, bins) and the unit of
     # its coordinates: which matrix a step reads, what a radius is in.
-    return {**work, **modes.work_facts(document, work)}
+    work = {**work, **modes.work_facts(document, work)}
+    # The markers a step leaves out by default: nuclear stains by their whole name, on imaging only
+    # (BEGINNER-R5-07: DNAAF1 is a gene). The page reads this list rather than a pattern of its own.
+    work["stains"] = [str(m) for m in work.get("markers") or () if tools.is_stain(m, work)]
+    # The unit a radius is entered in, image by image (WP29): µm, px, converted per image, or asked for.
+    try:
+        work["spatial_scale"] = units.scale(document, work)
+    except Exception:  # noqa: BLE001 -- the steps then read the coordinates as they are
+        work["spatial_scale"] = None
+    return work
+
+
+def _notebook_colors(document, work) -> dict:
+    """Every label column in the notebook's own colours (WP35,
+    INTERPRETATION-R5-06): one map per column, kept with the notebook, so a
+    category has one colour in every step, data object and download, and a new
+    category takes a free colour, never one another category has. The working
+    file is not written."""
+    from plexora.plugins.scimap.server import palette
+
+    columns = [c for c in work.get("columns") or [] if c.get("kind") == "category"]
+    if not columns:
+        return work
+    try:
+        mapped = palette.settle(document.get("id"), columns)
+    except Exception:  # noqa: BLE001 -- the file's own colours stand
+        return work
+    out = []
+    for column in work.get("columns") or []:
+        colors = mapped.get(column.get("name")) if column.get("kind") == "category" else None
+        out.append({**column, "colors": {**(column.get("colors") or {}), **colors}} if colors else column)
+    return {**work, "columns": out}
+
+
+def _column_colors(work, column) -> dict | None:
+    """One label column's colours as the notebook keeps them (WP35)."""
+    for info in work.get("columns") or ():
+        if info.get("name") == column and info.get("kind") == "category":
+            return dict(info.get("colors") or {}) or None
+    return None
+
+
+def _inherit_colors(document, work) -> dict:
+    """A column written by Name groups keeps the colours of the groups it was
+    named from (PRINCIPLES-11): a named or merged group takes the colour of the
+    first group it was made of, an unnamed group keeps its own. Without this
+    every colour is reassigned by the new names' order. The page's swatches,
+    the views (`customColors`) and the overlay (`palette.inherit`) all read it;
+    the working file is not written."""
+    from plexora.plugins.scimap.server import palette
+
+    columns = work.get("columns") or []
+    by_name = {c.get("name"): c for c in columns if c.get("kind") == "category"}
+    changed = False
+    for cell in document.get("cells") or ():
+        if cell.get("tool") != "name_groups":
+            continue
+        run = _shown_run(cell)
+        kwargs = ((run or {}).get("effective") or {}).get("kwargs") or {}
+        target, source = by_name.get(kwargs.get("toColumn")), by_name.get(kwargs.get("fromColumn"))
+        if not target or not source or not source.get("colors"):
+            continue
+        made_of = {str(new): [str(o) for o in olds] for new, olds in (kwargs.get("rename") or {}).items()}
+        old_colors = source["colors"]
+        derived = {}
+        for category in target.get("categories") or ():
+            olds = [o for o in (made_of.get(category) or [category]) if o in old_colors]
+            if not olds:
+                derived = None
+                break
+            derived[category] = old_colors[olds[0]]
+        if not derived:
+            continue
+        if not changed:
+            columns = [dict(c) for c in columns]
+            by_name.update({c.get("name"): c for c in columns if c.get("kind") == "category"})
+            changed = True
+        by_name[target["name"]].update(colors=derived, colors_from=source["name"])
+        palette.inherit(work.get("path"), target["name"], derived)
+    return {**work, "columns": columns} if changed else work
 
 
 #: The id of the data Prepare made: every cell of every image.
@@ -166,19 +397,170 @@ def work_for(document, cell_or_id) -> dict:
     return work_of(document, data_id_of(document, cell_or_id))
 
 
-def view(notebook_id, guide=True) -> dict:
+def _offer_fixes(document, work, status, availability, said=None) -> None:
+    """C2 (UX-10, UX-11): each blocked row's way forward, named, and the rows
+    this data is not for. Adds to `availability` in place:
+
+    - `fix`: `{label, action, tool?, cell?}`. `action` is `add` (a step that
+      unlocks it, the first in the chain that can be added now), `go` (that
+      step is already in the notebook: go to it, never add a second Prepare)
+      or `samples` (Prepare's sample details). Only a step to add or go to is
+      offered; something outside the notebook is said as `text`.
+    - `not_for`: `{reason, instead}`: the tool does not fit this data (the
+      graph's rule, or SCIMAP Pro's roadmap for a hidden tool)."""
+    from plexora.plugins.scimap.server import graph
+
+    if not status.get("installed") or not status.get("compatible"):
+        return
+    gctx = graph.Context(document, work, status)
+    cells = document.get("cells") or []
+
+    def name(tool_id):
+        worded = (modes.TEXT.get(tool_id) or {}).get("name") or tools.TOOLS[tool_id]["name"]
+        return lexicon.fill(worded, ((said or {}).get("facts") or {}).get("mode"))
+
+    for tool_id, said_row in availability.items():
+        if tool_id in ("prepare", "gating"):
+            continue
+        try:
+            offered = graph.offer(tool_id, gctx)
+        except KeyError:
+            continue
+        if said_row.get("hidden") or offered.get("not_for"):
+            off = offered.get("not_for") or {}
+            said_row["not_for"] = {"reason": off.get("reason") or "Does not fit this data",
+                                   "instead": off.get("instead")}
+        if said_row.get("enabled") or said_row.get("hidden"):
+            continue
+        fix = offered.get("fix") or {}
+        target, need = fix.get("tool"), fix.get("need")
+        if tool_id == "compare" and need == "replicates":
+            # Owner D14 (mock-up M2, UX-R5-19): the reason stays, and the row adds the step as a description:
+            # shares side by side per image, no test.
+            said_row["fix"] = {"label": "Add anyway", "action": "add", "tool": "compare",
+                               "params": {"describe": True}}
+            continue
+        # Follow the chain to the first step that can be added now
+        # (Clustering -> PCA -> Normalize on counts).
+        seen = set()
+        while target and target not in seen and target != "prepare" \
+                and not any(c.get("tool") == target for c in cells) \
+                and not (availability.get(target) or {}).get("enabled"):
+            seen.add(target)
+            target = ((graph.offer(target, gctx).get("fix") or {}).get("tool")) if target in graph.load()["tools"] else None
+        if target == "prepare":
+            prepare = next((c for c in cells if c.get("tool") == "prepare"), None)
+            if prepare is None:
+                said_row["fix"] = {"label": "Add Prepare data", "action": "add", "tool": "prepare"}
+            elif need == "samples":
+                said_row["fix"] = {"label": "Add sample details", "action": "samples", "cell": prepare["id"]}
+            else:
+                said_row["fix"] = {"label": "Go to Prepare data", "action": "go", "cell": prepare["id"]}
+        elif target and target in tools.TOOLS:
+            have = next((c for c in cells if c.get("tool") == target), None)
+            if have is not None:
+                said_row["fix"] = {"label": "Go to " + name(target), "action": "go", "tool": target, "cell": have["id"]}
+            elif (availability.get(target) or {}).get("enabled"):
+                said_row["fix"] = {"label": "Add " + name(target), "action": "add", "tool": target}
+        elif fix.get("text"):
+            said_row["fix"] = {"label": fix["text"], "action": None}
+
+
+def _recheck_legacy(notebook_id, document, work) -> None:
+    """The first open of a notebook made before lineage was recorded: judge
+    its legacy runs once (lineage.recheck_legacy) and save the verdicts with
+    the document (ARCHITECTURE-R5-06, UX-R5-20)."""
+    if not any(lineage.legacy(r) and not r["lineage"].get("checked")
+               for c in document.get("cells") or []
+               for r in ((c.get("run") or {}), (c.get("run") or {}).get("previous") or {})):
+        return
+    works = {}
+
+    def categories_of(cell, column):
+        data_id = data_id_of(document, cell)
+        if data_id not in works:
+            works[data_id] = work if data_id == MAIN else work_of(document, data_id)
+        found = next((c for c in works[data_id].get("columns") or [] if c.get("name") == column), None)
+        return found.get("categories") if found and found.get("kind") == "category" else None
+
+    def stored_of(run_id):
+        return store.get_result(notebook_id, run_id) if run_id else None
+
+    try:
+        lineage.recheck_legacy(document, stored_of, categories_of if work.get("exists") else None)
+    except Exception:  # noqa: BLE001 -- a notebook always opens
+        import logging
+
+        logging.getLogger(__name__).exception("legacy recheck of %s", notebook_id)
+        return
+    verdicts = {r["run_id"]: r["lineage"] for c in document.get("cells") or []
+                for r in ((c.get("run") or {}), (c.get("run") or {}).get("previous") or {})
+                if lineage.legacy(r) and r.get("run_id")}
+
+    def keep(doc):
+        for c in doc.get("cells") or []:
+            for r in ((c.get("run") or {}), (c.get("run") or {}).get("previous") or {}):
+                if r.get("run_id") in verdicts and lineage.legacy(r):
+                    r["lineage"] = dict(verdicts[r["run_id"]])
+    try:
+        saved = store.mutate(notebook_id, keep)
+        document["revision"] = saved["revision"]
+    except Exception:  # noqa: BLE001 -- judged again on the next open
+        pass
+
+
+def _check_outside(notebook_id, document, work) -> list:
+    """Writes to the working file from outside Plexora (a script, the SCIMAP
+    Pro agent), on opening the notebook and when its page comes back into
+    focus: one stat of the file against the bridge's last commit; only when
+    it moved outside a commit is the file observed and re-stamped. Readers
+    with read tokens then say "changed outside Plexora" from the stamps;
+    those without are marked with the same words (ARCHITECTURE-R5-05,
+    QA-R5-05). Returns the sections seen changed."""
+    if not work.get("exists") or not work.get("path"):
+        return []
+    files = sorted({(lineage.shown_run(c) or {}).get("lineage", {}).get("file") or ""
+                    for c in document.get("cells") or []} - {""})
+    found = commit.outside(work["path"], files[0] if len(files) == 1 else None)
+    columns = sorted(s.partition(":")[2] for s in found if s.startswith("obs:"))
+    if not columns:
+        return found
+
+    def mark(doc):
+        for column in columns:
+            lineage.mark_readers(doc, column, f"{column} was changed outside Plexora.", data_id=MAIN,
+                                 untracked=True)
+    try:
+        saved = store.mutate(notebook_id, mark)
+        document.update(cells=saved["cells"], revision=saved["revision"])
+    except Exception:  # noqa: BLE001 -- the tokens still show it
+        pass
+    return found
+
+
+def view(notebook_id, guide=True, check=False) -> dict:
     """Everything the page draws: the document with each step's derived state,
     the working file, the tools' availability and the licence.
 
     While a guide is active it carries `guide` (that guide's evaluated state,
     from the same availability, roles and step states the page draws); with
     none active the only cost is one read of the stored progress. `guide`
-    False leaves it out (the guide routes compute it themselves)."""
+    False leaves it out (the guide routes compute it themselves). `check`
+    (the page opening, or coming back into focus) looks for writes made to
+    the working file outside Plexora first (`_check_outside`)."""
     from plexora.plugins.scimap.server import data as _data
 
     document = _data.sync(store.load(notebook_id))
     document = _reconcile(document)
     work = work_of(document)
+    _recheck_legacy(notebook_id, document, work)
+    if check:
+        try:
+            _check_outside(notebook_id, document, work)
+        except Exception:  # noqa: BLE001 -- the page always opens
+            import logging
+
+            logging.getLogger(__name__).exception("outside-write check of %s", notebook_id)
     status = install.probe()
     main_roles = tools.column_roles(document, work)
     # New steps start on `data_current`: what they can do, and the roles of
@@ -197,6 +579,7 @@ def view(notebook_id, guide=True) -> dict:
     leave_out = modes.hidden(said)
     availability = {tid: ({"enabled": False, "reason": "", "link": None, "hidden": True} if tid in leave_out
                           else tools.availability(tid, document, start, status)) for tid in tools.TOOLS}
+    _offer_fixes(document, start, status, availability, said)
     counts = {}
     for run in store.runs(notebook_id):
         counts[run["cell_id"]] = counts.get(run["cell_id"], 0) + 1
@@ -213,22 +596,53 @@ def view(notebook_id, guide=True) -> dict:
     for cell in cells:
         # The chip in the head (v3) and the Run button's "Run as v4".
         n = counts.get(cell["id"], 0)
-        current = (cell.get("run") or {}).get("version")
-        if current is None and cell.get("run") and n:
+        # The chip names the version on show: after a failed or cancelled
+        # attempt that is the last good one (QA-R5-07).
+        shown = lineage.shown_run(cell) or cell.get("run") or {}
+        current = shown.get("version")
+        attempt = cell.get("attempt") or {}
+        if (current is None or (attempt and attempt.get("version") is None)) and cell.get("run") and n:
             known = _versions(notebook_id, cell["id"])
-            current = _version_of(known, cell["run"].get("run_id"))
+            if current is None:
+                current = _version_of(known, shown.get("run_id"))
+            if attempt and attempt.get("version") is None:
+                attempt["version"] = _version_of(known, cell["run"].get("run_id"))
             n = max([r["version"] for r in known] or [n])
         cell["version"] = current
         cell["versions"] = n
-        cell["next_version"] = max(n, current or 0) + 1
-    out = {"notebook": {**document, "cells": cells}, "working": _public_work(work),
+        cell["next_version"] = max(n, current or 0, attempt.get("version") or 0) + 1
+        if attempt and current and attempt.get("version") and attempt["version"] != current:
+            # "Showing v2 (v3 was cancelled)": the head says which result is on show.
+            happened = "was cancelled" if attempt.get("status") == "cancelled" else "failed"
+            cell["showing"] = f"Showing v{current} (v{attempt['version']} {happened})"
+    # C8: the deleted steps Undo can bring back, newest last (their records stay in the document).
+    deleted = [{"id": d["cell"]["id"], "tool": d["cell"]["tool"], "name": tools.TOOLS[d["cell"]["tool"]]["name"],
+                "at": d.get("at"), "dropped": d.get("dropped", False)}
+               for d in document.get("deleted") or [] if d.get("cell", {}).get("tool") in tools.TOOLS]
+    out = {"notebook": {**document, "cells": cells, "deleted": deleted}, "working": _public_work(work),
            "data": _data_view(document),
            "availability": availability, "roles": roles,
            # Every data object's roles: a guided stage is done when its result
            # exists in any of them.
            "workflow_roles": {**{k: v for _, r in works.values() for k, v in r.items()}, **roles},
            "catalog": modes.catalog(said), "data_type": data_type, "next": modes.next_steps(said),
+           # UX-11: Custom analysis's start cards for this kind of data.
+           "start": modes.start_cards((data_type or {}).get("mode")),
            "running": runner.active(notebook_id), "warmed": runner.warmed()}
+    # Label cells and Sample details runs (A6): history and lineage read them;
+    # `drawn_by_hand` names the label columns a test may only describe.
+    out["pseudo"] = pseudo.public(document)
+    out["drawn_by_hand"] = sorted(p["key"] for p in out["pseudo"]
+                                  if p["tool"] == "label_cells" and p["drawn_by_hand"] and p.get("key"))
+    try:
+        from plexora.plugins.scimap.server import datacard
+
+        out["data_card"] = datacard.build(document, work, data_type.get("mode"))
+    except Exception:  # noqa: BLE001 -- the card never stops the notebook from opening
+        import logging
+
+        logging.getLogger(__name__).exception("data card for %s", notebook_id)
+        out["data_card"] = None
     # Which steps a rerun of each step would mark out of date.
     depends = dependents(document)
     if depends:
@@ -268,6 +682,9 @@ def check_again(notebook_id) -> dict:
         raise RunError("precondition_missing", "Prepare the data first.")
     with _reading(work["path"]):
         found = validate.deep(document, work)
+        # Writes that bypassed the bridge (the viewer, a script) are recorded
+        # now, so every step's derived state sees them (ADVQA-R4-02).
+        commit.observe(work["path"])
 
     def keep(doc):
         doc.setdefault("working", {})["checks"] = found
@@ -281,7 +698,14 @@ def _workflow_into(out, notebook_id, document, work):
     from plexora.plugins.scimap.server import workflow
 
     try:
+        # D6: the projects with no tissue image (table-only), for the route
+        # cards, View in tissue and the "link an image" prompt.
+        out["images_missing"] = ctx.images_missing((document.get("context") or {}).get("projects") or [])
+    except Exception:  # noqa: BLE001 -- never stops the notebook from opening
+        out["images_missing"] = []
+    try:
         bits = guide_bits(out)
+        bits["images_missing"] = out["images_missing"]
         change = workflow.sync(document, work, bits)
         if change:
             def keep(doc):
@@ -324,6 +748,12 @@ def _data_view(document) -> list:
         path = entry.get("path")
         exists = bool(path) and os.path.exists(path)
         shown = {**entry, "exists": exists, "missing": bool(path) and not exists}
+        if exists:
+            # What the page keys a subset's reads on (its column tables), as `working.mtime` for All cells.
+            try:
+                shown["mtime"] = os.path.getmtime(path)
+            except OSError:
+                pass
         if exists and entry.get("kind") != "main" and shown.get("n_images") is None:
             # A data object from before images were counted: read once,
             # cached on the file's modification time.
@@ -418,44 +848,258 @@ def _cell_view(cell, document, work, roles):
         run = cell.get("run") or {}
         status = run.get("status")
         if status == "done":
-            out["state"] = "outdated" if cell.get("stale") else "done"
-            if out["state"] == "done":
-                from plexora.plugins.scimap.server import facets
-
-                facet = facets.changed(cell, facets.current(document, work)) if work.get("exists") else None
-                if facet:
-                    out["state"] = "outdated"
-                    out["stale"] = facets.stale_of(facet)
+            out["state"], why, derived = _shown_state(cell, document, work)
+            if why is not None:
+                out["stale"] = why
+            if derived is not None:
+                out["derived"] = _derived_view(derived, cell, why)
+                if out["state"] == "outdated" and not lineage.keepable(cell, document):
+                    out["derived"]["keep"] = False  # nothing stored to keep (ARCHITECTURE-R5-03)
             if cell["tool"] == "regions" and cell.get("regions_pending"):
                 # The viewer's regions changed: said at once, rerun when idle.
                 out["pending"] = cell["regions_pending"]
-            if out["state"] == "done" and cell["tool"] == "celltypes":
-                changed = _gates_changed(cell, document)
-                if changed:
-                    out["state"] = "outdated"
-                    out["stale"] = {"reason": changed}
         elif status in ("failed", "cancelled"):
             out["state"] = status
+            # The result a failed rerun kept on show is judged like any other
+            # (ARCHITECTURE-R2-02, QA-STATE-01): its staleness is the shown
+            # run's, whatever the last attempt did (QA-R5-07). A cancelled
+            # attempt changed nothing, so the step reads as its shown result
+            # (Done or Out of date); a failure keeps its error on show.
+            shown_state, why, derived = _shown_state(cell, document, work)
+            if shown_state != "idle":
+                if status == "cancelled":
+                    out["state"] = shown_state
+                if why is not None:
+                    out["stale"] = why
+                out["attempt"] = {"version": run.get("version"), "status": status}
+            if derived is not None:
+                out["derived"] = _derived_view(derived, cell, why)
         else:
             out["state"] = "idle"
     tool = tools.TOOLS.get(cell["tool"], {})
-    if (cell.get("run") or {}).get("effective"):
-        out["chips"] = tools.chips(cell["tool"], cell["run"]["effective"], work)
+    # The settings in the head are the shown result's, not a failed or
+    # cancelled attempt's (QA-R5-07).
+    shown = lineage.shown_run(cell) or cell.get("run") or {}
+    if shown.get("effective"):
+        out["chips"] = tools.chips(cell["tool"], shown["effective"], work, ran=(shown.get("lineage") or None))
     # The choices of each label field, so the form can offer them.
-    out["choices"] = {f["name"]: tools.columns_for(f.get("role"), roles, work)
+    # Never the step's own output (PRINCIPLES-02: Neighborhoods offered itself).
+    mine = tools.own_outputs(cell)
+    out["choices"] = {f["name"]: [c for c in tools.columns_for(f.get("role"), roles, work) if c not in mine]
                       for f in tool.get("fields", []) if f["kind"] == "column"}
-    # The column a step reads when none is chosen: the latest one made.
+    # The column a step reads when none is chosen: what it ran on once it has
+    # run (pinned, no drift), else the latest one made.
     roles_of = {f["name"]: f.get("role") for f in tool.get("fields", [])}
-    out["choice_defaults"] = {name: tools.default_choice(roles_of.get(name), choices, roles, document)
+    ran = tools.ran_on(cell)
+    out["choice_defaults"] = {name: ran.get(name) or tools.default_choice(roles_of.get(name), choices, roles,
+                                                                         document, exclude=mine)
                               for name, choices in out["choices"].items()}
+    if cell["tool"] == "compare" and "by" in out["choice_defaults"] and not ran.get("by") and work.get("exists"):
+        # The form shows what the step will compare: the condition compare_prefill proposes, never the first
+        # sample column in table order, a patient id (PRINCIPLES-24).
+        proposed = tools.compare_prefill(document, work, roles)["by"]
+        if proposed:
+            out["choice_defaults"]["by"] = proposed
+    # Label columns that came with the data are marked in the pickers (PR-6).
+    listed = {c for values in out["choices"].values() for c in values}
+    from_file = listed & tools.file_columns(document, work) if listed else set()
+    if from_file:
+        out["from_file"] = sorted(from_file)
+    # What a radius or a neighbor count means in this data, under the field (PR-6).
+    notes = tools.field_notes(cell["tool"], cell.get("params") or {}, work) if work.get("exists") else {}
+    if notes:
+        out["field_notes"] = notes
+    if cell["tool"] in units.SPATIAL and work.get("exists"):
+        # D12: an image with no pixel size is asked for on the step, once, and the step runs in pixels
+        # meanwhile; cells without a position are said to be left out (QA-R5-09).
+        asked = units.ask_text(work.get("spatial_scale"))
+        if asked:
+            out["pixel_ask"] = asked
+        unplaced = units.unplaced_text(units.unplaced(document, work))
+        if unplaced:
+            out["unplaced"] = unplaced
+    if cell["tool"] == "compare" and work.get("exists"):
+        prefill = compare_confirm(document, cell, work, roles)
+        if prefill:
+            out["confirm"] = prefill
+            out["choice_defaults"].update(by=prefill["by"], replicate=prefill["replicate"])
+    # A chosen or pinned column the data no longer holds: said on the field,
+    # and the step cannot run until another is chosen (QA-DATA-11).
+    if work.get("exists"):
+        invalid = []
+        for f in tool.get("fields", []):
+            if f["kind"] != "column" or f.get("display") or f.get("role") == "nuclear":
+                continue
+            value = (cell.get("params") or {}).get(f["name"]) or (ran.get(f["name"]) if cell.get("run") else None)
+            if value and value not in out["choices"].get(f["name"], []):
+                reason = (f"{value} is this step's own result." if value in mine
+                          else tools.gone(value, f.get("role")))
+                invalid.append({"field": f["name"], "value": value, "reason": reason})
+        if invalid:
+            out["invalid"] = invalid
+    note = scope_note(document, cell)
+    if note:
+        out["scope_note"] = note
+    if cell.get("interrupted"):
+        out["interrupted"] = cell["interrupted"]
     if cell["tool"] == "celltypes":
         from plexora.plugins.scimap.server import gates
 
         out["gated"] = sorted(gates.state(document))
     out["data_id"] = data_id_of(document, cell)
+    if document.get("adopted") and (cell.get("run") or {}).get("status") == "done":
+        from plexora.plugins.scimap.server import datacard
+
+        taken = datacard.adopted_inputs(document, cell)
+        if taken:
+            # Run details: an input that came with the data, not from a step.
+            out["adopted_inputs"] = taken
     followups = _followups(cell, document)
     if followups:
         out["followups"] = followups
+    if work.get("exists") and out.get("state") in ("idle", "outdated", "failed", "cancelled"):
+        auto = auto_values(cell["tool"], cell.get("params") or {}, work)
+        if auto:
+            out["auto"] = auto
+        cost = run_cost(cell["tool"], cell.get("params") or {}, work)
+        if cost:
+            out["cost"] = cost
+    return out
+
+
+def _upstream(cell, document, seen) -> dict | None:
+    """Outdating that follows data objects (POWER-USER-R5-08): a Subset whose
+    condition reads a column made by a step that is now out of date is out
+    of date too, and so is every step on a subset whose Subset step is out
+    of date. Asked only while the step still reads Done."""
+    if cell["id"] in seen or len(seen) > 32:
+        return None
+    seen = seen | {cell["id"]}
+    shown = lineage.shown_run(cell) or {}
+    if cell["tool"] == "subset":
+        data_id = cell.get("data_id") or MAIN
+        for field, column in sorted(((shown.get("effective") or {}).get("inputs") or {}).items()):
+            if not str(field).startswith("where:"):
+                continue
+            maker, _run = lineage.producer(document, column, data_id)
+            if maker is None or maker["id"] in seen:
+                continue
+            state, _why, _derived = _shown_state(maker, document, {}, seen)
+            if state == "outdated":
+                return {"reason": f"{tools.TOOLS.get(maker['tool'], {}).get('name', 'A step')} is out of date, "
+                                  f"and this subset keeps cells by its {column}.", "input": column}
+    data_id = cell.get("data_id") or MAIN
+    if data_id != MAIN:
+        made_by = (data_object(document, data_id) or {}).get("cell_id")
+        maker = next((c for c in document.get("cells") or [] if c["id"] == made_by), None)
+        if maker is not None and maker["id"] not in seen:
+            state, _why, _derived = _shown_state(maker, document, {}, seen)
+            if state == "outdated":
+                name = (data_object(document, data_id) or {}).get("name") or "Subset"
+                return {"reason": f"The subset {name} is out of date: its cells may change."}
+    return None
+
+
+def _shown_state(cell, document, work, _seen=frozenset()) -> tuple:
+    """`(state, stale, derived)` of the result a step shows: its stored mark,
+    a data facet or the gates it read, else its read tokens, else a data
+    object it works on that is out of date. The one answer the page, the
+    reuse check (`_reuse`) and a failed or cancelled attempt share.
+    `("idle", None, None)` when nothing is on show."""
+    shown = lineage.shown_run(cell)
+    if shown is None:
+        return "idle", None, None
+    # Judged as the shown run, whatever the last attempt was (QA-R5-07).
+    as_shown = {**cell, "run": shown}
+
+    def facet_changed():
+        from plexora.plugins.scimap.server import facets
+
+        facet = facets.changed(as_shown, facets.current(document, work)) if work.get("exists") else None
+        return facets.stale_of(facet) if facet else None
+
+    def gates_changed():
+        changed = _gates_changed(as_shown, document) if cell["tool"] == "celltypes" else ""
+        return {"reason": changed} if changed else None
+
+    derived = lineage.derive(cell, document, work)
+    state, why = lineage.done_state(cell, facet_changed, gates_changed, lambda: lineage.stale_of(derived),
+                                    lambda: _upstream(cell, document, _seen))
+    return state, why, derived
+
+
+def auto_values(tool_id, params, work) -> dict:
+    """C9: what each field left automatic resolves to on this data, and where
+    that comes from, said beside the field (`Automatic: log, from Prepare`)."""
+    out = {}
+    for f in tools.TOOLS[tool_id].get("fields") or ():
+        if f["kind"] != "layer" or params.get(f["name"]):
+            continue
+        layers = work.get("layers") or []
+        if f["name"] == "counts":
+            out[f["name"]] = "Automatic: raw, the counts the reader kept" if "raw" in layers else "Automatic: X"
+            continue
+        try:
+            chosen = tools.expression_layer(work)
+        except ValueError as exc:
+            out[f["name"]] = str(exc)
+            continue
+        layer = chosen.get("layer")
+        if layer == tools.LOG_LAYER:
+            out[f["name"]] = "Automatic: log, written by " + ("Normalize" if tools._rna(work) else "Prepare")
+        elif layer == "raw":
+            out[f["name"]] = "Automatic: raw, logged for this step (no log layer)"
+        else:
+            out[f["name"]] = "Automatic: X" + (", logged for this step" if chosen.get("log") else "")
+    return out
+
+
+#: The calls whose run time grows with a repeat count, and the field that sets it.
+_REPEATS = {"distance": ("sp.spatialDistance", "shuffles", 0),
+            "interaction": ("sp.spatialCooccurrence", "permutations", 1000)}
+#: Below this many seconds a run is not announced.
+COST_NOTICE_S = 20
+
+
+def run_cost(tool_id, params, work) -> dict | None:
+    """WP10 left: SCIMAP Pro's rough estimate of a run that repeats its work
+    (label shuffles, permutations), said before the run when it is long:
+    `{seconds, basis, text}`. None when short, or when SCIMAP Pro cannot say."""
+    if tool_id not in _REPEATS:
+        return None
+    key, field, default = _REPEATS[tool_id]
+    count = params.get(field, default)
+    try:
+        count = int(count or 0)
+        from scimappro.ai import _registry
+        from scimappro.ai._mcp import _costs
+
+        seconds, basis, _ = _costs.estimate(_registry.get(key), int(work.get("n_cells") or 0),
+                                            len(work.get("markers") or ()) or 1,
+                                            {"nPerms": count, "permutation": count}, 1)
+    except Exception:  # noqa: BLE001 -- no estimate is said rather than a wrong one
+        return None
+    if seconds < COST_NOTICE_S:
+        return None
+    took = f"About {round(seconds)} s" if seconds < 90 else f"About {round(seconds / 60)} min"
+    return {"seconds": round(float(seconds), 1), "basis": basis, "text": took + " (rough estimate)"}
+
+
+def _derived_view(derived, cell, why) -> dict:
+    """The derived state on the wire (`derived`, beside the unchanged
+    `state`/`stale`): Done, Out of date or Needs fixing with its cause. A
+    stored mark (a delete, Prepare again) wins over a token that still
+    matches."""
+    out = dict(derived)
+    if out.get("state") == "not_verified" and cell.get("tool") == "prepare":
+        # Prepare makes the data, not a result to check: no chip on it.
+        out = {"state": "done", "cause": None}
+    if out.get("state") == "not_verified":
+        # The page shows "Made by an older Plexora · run again to check"
+        # beside the state, never plain Done (ARCHITECTURE-R5-06).
+        out["verified"] = False
+    if out.get("state") in ("done", "not_verified") and why:
+        out.update(state="outdated", cause=why.get("reason"))
     return out
 
 
@@ -470,12 +1114,59 @@ def _followups(cell, document) -> list:
     if not label:
         return []
     where = {label: ["keep"]}
-    for other in document.get("cells") or []:
-        if other.get("tool") == "subset" and ((other.get("params") or {}).get("where") or {}) == where:
-            return []  # offered once: the step is there
+    subset = _leave_out_step(document, label)
+    if subset is not None:
+        # Offered once: the step is there (whichever reasons it kept). Once it
+        # has run, the bar says what was done, in the past tense (UX-R5-04).
+        applied = _left_out(document, subset)
+        return [applied] if applied else []
+    # `column`: the page lists the result's `reasons` to choose from; a reason
+    # left unticked is kept, so its value joins "keep" in the condition.
+    # `kept_by_default`: reasons that start unticked (BIOLOGIST-R5-04: an
+    # isolated or crowded cell is often a real one, an infiltrating lymphocyte).
     return [{"label": "Leave flagged cells out", "tool": "subset",
              "params": {"where": where, "name": "Passed quality"}, "count": where,
-             "run": True}]
+             "column": label, "run": True, "kept_by_default": list(KEPT_FLAGS)}]
+
+
+#: Check quality's reasons the leave-out keeps unless ticked ("kept, flagged"):
+#: a lone or a crowded cell is as often biology as an error (BIOLOGIST-R5-04).
+KEPT_FLAGS = ("isolated", "crowded")
+
+
+def _leave_out_step(document, label):
+    """The Subset step that reads Check quality's flag column `label`, or None."""
+    for other in document.get("cells") or []:
+        if other.get("tool") == "subset" and label in ((other.get("params") or {}).get("where") or {}):
+            return other
+    return None
+
+
+def _left_out(document, subset) -> dict | None:
+    """What a finished leave-out did: `{applied, data_id, name, left_out, kept, subset}`, or None."""
+    if (subset.get("run") or {}).get("status") != "done":
+        return None
+    made = ((subset["run"].get("effective") or {}).get("data") or {})
+    entries = {d["id"]: d for d in data_list(document)}
+    narrow = entries.get(made.get("id") or f"d_{subset['id']}")
+    if narrow is None:
+        return None
+    wide = entries.get(narrow.get("source") or made.get("source") or MAIN) or {}
+    n_wide, n_narrow = wide.get("n_cells"), narrow.get("n_cells")
+    if n_wide is None or n_narrow is None:
+        return None
+    left = max(int(n_wide) - int(n_narrow), 0)
+    return {"applied": True, "subset": subset["id"], "data_id": narrow["id"], "name": narrow.get("name"),
+            "left_out": left, "kept": int(n_narrow), "of": int(n_wide),
+            "text": leave_out_words(left, int(n_wide), applied=True, name=narrow.get("name"))}
+
+
+def leave_out_words(left, of, applied=False, name=None) -> str:
+    """The leave-out bar (UX-R5-04): a proposal until it is applied, then what was done."""
+    stay = of - left
+    if applied:
+        return f"{left:,} flagged cells left out; {stay:,} stay in {name or 'the filtered data'}."
+    return f"Leave out {left:,} flagged cells? {stay:,} would stay. Nothing is deleted."
 
 
 def _gates_changed(cell, document) -> str:
@@ -494,33 +1185,121 @@ def _gates_changed(cell, document) -> str:
     return "The gates changed in Gating since this ran."
 
 
+INTERRUPTED = "Plexora was closed while this step ran."
+
+
 def _reconcile(document):
     """A job that no longer exists (the app restarted mid-run) leaves its step
-    failed as "interrupted", with its previous result intact."""
+    failed as "interrupted", with its previous result intact (QA-STATE-03):
+    the run's pending write in the bridge is put back from the kept copy
+    (commit.recover), what it added is dropped, and its version record says
+    Interrupted instead of Running for ever."""
     changed = False
     for cell in document["cells"]:
         job_id = cell.get("job_id")
         if job_id and runner.get(job_id) is None:
             cell["job_id"] = None
+            message = _recover(document, cell)
             run = dict(cell.get("run") or {})
             if run.get("status") in (None, "queued", "running"):
-                run.update(status="failed", error={"code": "interrupted",
-                                                   "message": "Plexora was closed while this step ran."})
+                run.update(status="failed", error={"code": "interrupted", "message": message})
                 cell["run"] = run
+            elif message != INTERRUPTED:
+                cell["interrupted"] = {"message": message, "at": time.time()}
             changed = True
     if changed:
         document = store.save(document)
     return document
 
 
+def _recover(document, cell) -> str:
+    """Put back what a vanished run of `cell` half wrote, and close its
+    version record. Returns the words the step shows."""
+    message = INTERRUPTED
+    try:
+        work = work_for(document, cell)
+    except Exception:  # noqa: BLE001
+        work = {}
+    path = work.get("path")
+    ws = commit.workspace(path, create=False) if path and work.get("exists", True) else None
+    for run_id, record in commit.records(ws).items():
+        if record.get("notebook") != document["id"] or record.get("cell") != cell["id"] or commit.alive(record):
+            continue
+        try:
+            with working.writing(path):
+                out = commit.recover(ws, path, record)
+        except Exception:  # noqa: BLE001 -- the step still says it was interrupted
+            out = {"left": record.get("sections") or []}
+        if out.get("restored"):
+            message = f"{INTERRUPTED} The earlier result (v{out['restored']}) was put back."
+        elif out.get("left"):
+            message = f"{INTERRUPTED} Part of the new result may be in the file: run it again."
+            lineage.mark(cell, "This step was interrupted while it wrote its result. Run it again.")
+        elif out.get("dropped"):
+            message = f"{INTERRUPTED} What it had written was removed."
+    for run in store.runs(document["id"], cell["id"]):
+        if run.get("status") in ("queued", "running") and run["run_id"] != (cell.get("run") or {}).get("run_id"):
+            store.put_run(document["id"], {**run, "status": "failed", "finished_at": run.get("finished_at"),
+                                           "error": {"code": "interrupted", "message": message}})
+    return message
+
+
+_SWEPT = False
+
+
+def reconcile_all() -> int:
+    """Once per process, on the first notebook list: reconcile every
+    notebook a run was interrupted in (the startup half of QA-STATE-03).
+    Returns how many were reconciled."""
+    global _SWEPT
+    if _SWEPT:
+        return 0
+    _SWEPT = True
+    done = 0
+    for item in store.list_all():
+        try:
+            document = store.load(item["id"])
+            if any(c.get("job_id") and runner.get(c["job_id"]) is None for c in document.get("cells") or []):
+                _reconcile(document)
+                done += 1
+        except Exception:  # noqa: BLE001 -- one notebook never stops the rest
+            continue
+    return done
+
+
 # -- edits ----------------------------------------------------------------
 
 
+#: Deleted steps kept with the notebook for Undo (C8).
+DELETED_KEPT = 20
+
+#: Ops that change only how the page shows a step: never refused as stale.
+_LAYOUT_OPS = frozenset({"set_collapsed", "dismiss_interrupted"})
+#: Ops that change what a step's next run does: they move its `edited_rev`.
+_SETTINGS_OPS = frozenset({"set_params", "reset_params", "switch", "set_data", "branch"})
+
+
 def apply_ops(notebook_id, ops, expected_revision=None) -> dict:
+    """`expected_revision`: the revision the page drew the notebook at. An op
+    on a step whose settings changed after it (another tab, an agent) is
+    refused with a conflict, so the page reloads that step's form; ops on
+    steps nobody else touched apply, so a run finishing in between never
+    refuses an edit (QA-STATE-06)."""
     def change(document):
         for op in ops or []:
+            if op.get("id") and any(p.get("id") == op["id"] for p in document.get("pseudo") or []):
+                raise RunError("invalid_input", "This is the record of a change, not a step to edit.")
+            target = op.get("id") if op.get("op") not in _LAYOUT_OPS else None
+            if target and expected_revision is not None:
+                found = next((c for c in document["cells"] if c["id"] == target), None)
+                if found is not None:
+                    _check_revision(document, found, expected_revision)
             _apply(document, op)
-    store.mutate(notebook_id, change, expected_revision)
+            if target and op.get("op") in _SETTINGS_OPS:
+                found = next((c for c in document["cells"] if c["id"] == target), None)
+                if found is not None:
+                    found["edited_rev"] = int(document.get("revision") or 0) + 1
+    store.mutate(notebook_id, change)
     for op in ops or []:
         if op.get("_move"):
             # The notebook's own folder follows its results.
@@ -535,6 +1314,10 @@ def _find(document, cell_id):
     for cell in document["cells"]:
         if cell["id"] == cell_id:
             return cell
+    # A pseudo-step (Label cells, Sample details): its history and versions.
+    found = pseudo.find(document, cell_id)
+    if found is not None:
+        return found
     raise RunError("invalid_input", "That step no longer exists.")
 
 
@@ -548,12 +1331,25 @@ def _apply(document, op):
 
         workflow.check_add(document, tool_id)
         cell = _new_cell(tool_id, op.get("params"))
+        # A radius from the cells' own spacing, for new steps only (PR-6).
+        if "radius" in {f["name"] for f in tools.TOOLS[tool_id].get("fields", [])} \
+                and "radius" not in (op.get("params") or {}):
+            radius = tools.derived_radius(document.get("working") or {})
+            if radius:
+                cell["params"]["radius"] = radius
         # A new step starts on the data last used (a subset just made, or the
         # one a step was switched to), unless the page says which.
         wanted = op.get("data_id") or document.get("data_current")
         # Regions from the viewer labels the data itself: it starts on all cells.
         if tool_id not in ("prepare", "regions") and wanted and data_object(document, wanted) is not None:
             cell["data_id"] = wanted
+        if tool_id not in ("prepare", "regions", "subset"):
+            _follow_producer(document, cell, cell["params"])
+        if tool_id == "subset" and op.get("switch"):
+            # QA-R5-12: the steps that asked for the filtered data move onto
+            # this subset once it is made (`_register_subset`).
+            known = {c["id"] for c in document["cells"]}
+            cell["switch_after"] = [str(s) for s in op["switch"] if str(s) in known][:50]
         after = op.get("after")
         index = len(document["cells"])
         if after:
@@ -566,12 +1362,30 @@ def _apply(document, op):
         cell = _find(document, op["id"])
         if runner.find(document["id"], cell["id"]):
             raise RunError("invalid_input", "Stop the step before deleting it.")
-        label = ((cell.get("run") or {}).get("effective") or {}).get("label")
+        # A summary step's stored label was the column it read: deleting it
+        # outdates and drops nothing (ARCHITECTURE-R5-08).
+        label = lineage.label_of(cell.get("run"))
+        index = next(i for i, c in enumerate(document["cells"]) if c["id"] == cell["id"])
         document["cells"] = [c for c in document["cells"] if c["id"] != cell["id"]]
+        # C8: a deleted step is kept with the notebook, so its Undo lasts
+        # past a reload (the last DELETED_KEPT of them).
+        kept = {k: v for k, v in cell.items() if k not in ("state", "job", "chips", "choices", "stale_view")}
+        document["deleted"] = ([d for d in document.get("deleted") or [] if d["cell"]["id"] != cell["id"]]
+                               + [{"cell": kept, "index": index, "at": time.time(),
+                                   "dropped": bool(label and op.get("drop_column"))}])[-DELETED_KEPT:]
         if label:
             _mark_dependents(document, label, f"{tools.TOOLS[cell['tool']]['name']} was deleted.")
             if op.get("drop_column"):
                 _drop_column(document, cell, label)
+    elif kind == "restore_deleted":
+        # C8: the lasting Undo -- the step kept at its delete (the latest, or
+        # `id`) comes back where it was.
+        kept = document.get("deleted") or []
+        found = next((d for d in reversed(kept) if not op.get("id") or d["cell"]["id"] == op["id"]), None)
+        if found is None:
+            raise RunError("invalid_input", "There is no deleted step to restore.")
+        _apply(document, {"op": "restore_cell", "cell": found["cell"], "index": found["index"]})
+        op["_restored"] = found["cell"]["id"]
     elif kind == "restore_cell":
         # Undo of a delete: the step comes back as it was, run and all. Its
         # result is still in the working file (a quick delete never drops it).
@@ -584,11 +1398,9 @@ def _apply(document, op):
         cell["job_id"] = None
         at = max(0, min(int(op.get("index", len(document["cells"]))), len(document["cells"])))
         document["cells"].insert(at, cell)
+        document["deleted"] = [d for d in document.get("deleted") or [] if d["cell"]["id"] != cell["id"]]
         name = tools.TOOLS[cell["tool"]]["name"]
-        for other in document["cells"]:
-            stale = other.get("stale") or {}
-            if stale.get("reason") == f"{name} was deleted.":
-                other["stale"] = None
+        lineage.unmark(document["cells"], f"{name} was deleted.")
     elif kind == "move_cell":
         cell = _find(document, op["id"])
         cells = [c for c in document["cells"] if c["id"] != cell["id"]]
@@ -597,23 +1409,54 @@ def _apply(document, op):
         document["cells"] = cells
     elif kind == "set_params":
         cell = _find(document, op["id"])
-        cell["params"] = {**cell.get("params", {}), **(op.get("params") or {})}
+        given = op.get("params") or {}
+        cell["params"] = {**cell.get("params", {}), **given}
         for key in op.get("clear") or []:
             cell["params"].pop(key, None)
+        # A value the person set is theirs, no longer the pinned default.
+        touched = set(given) | set(op.get("clear") or [])
+        if cell.get("pinned") and touched & set(cell["pinned"]):
+            cell["pinned"] = [f for f in cell["pinned"] if f not in touched]
+        _follow_producer(document, cell, given)
     elif kind == "reset_params":
-        _find(document, op["id"])["params"] = {}
+        cell = _find(document, op["id"])
+        # The new-step defaults, from one place (PRINCIPLES-25): Reset does
+        # not quietly switch off what a new step starts with.
+        cell["params"] = dict(NEW_STEP_PARAMS.get(cell["tool"], {}))
+        cell.pop("pinned", None)
     elif kind == "set_collapsed":
         cell = _find(document, op["id"]) if op.get("id") else None
         targets = [cell] if cell else document["cells"]
         for c in targets:
             c["collapsed"] = bool(op.get("collapsed"))
+    elif kind == "dismiss_interrupted":
+        _find(document, op["id"]).pop("interrupted", None)
     elif kind == "keep":
         kept = _find(document, op["id"])
-        kept["stale"] = None
+        if (lineage.stale(kept) or {}).get("kind") == "imported":
+            raise RunError("invalid_input", "This result came with the exported notebook. Run the step to make it here.")
+        if not lineage.keepable(kept, document):
+            # A summary step stores no result: there is nothing to keep once
+            # its inputs moved (ARCHITECTURE-R5-03).
+            raise RunError("invalid_input", lineage.REDRAW_REFUSED)
+        if (lineage.derive(kept, document, {}) or {}).get("legacy"):
+            raise RunError("invalid_input", lineage.OVERWRITTEN + " Run it again.")
+        # The stamps it was read against now are accepted (proposal A2).
+        lineage.keep(kept)
         if kept.get("tool") == "celltypes":
             from plexora.plugins.scimap.server import gates
 
             kept["gates_kept"] = gates.revision(document)
+    elif kind == "switch":
+        # "Clustering now writes leiden_r0p5: Switch": read the new name.
+        cell = _find(document, op["id"])
+        old, new = str(op.get("from") or ""), str(op.get("to") or "")
+        inputs = (((cell.get("run") or {}).get("effective") or {}).get("inputs") or {})
+        field = op.get("field") or next((f for f, column in inputs.items() if column == old), None)
+        names = {f["name"] for f in tools.TOOLS[cell["tool"]].get("fields") or [] if f["kind"] == "column"}
+        if not new or field not in names:
+            raise RunError("invalid_input", "That step does not read that column.")
+        lineage.switch(cell, field, new)
     elif kind == "set_data":
         # Which data a step works on. A result made on other data no longer
         # matches it: outdated, with the reason, never rerun by itself.
@@ -629,9 +1472,8 @@ def _apply(document, op):
         before = data_id_of(document, cell)
         cell["data_id"] = wanted
         document["data_current"] = wanted
-        if before != wanted and (cell.get("run") or {}).get("status") == "done":
-            cell["stale"] = {"reason": f"Now on {target['name']}; this result was made on other data.",
-                             "at": time.time()}
+        if before != wanted:
+            lineage.mark_done([cell], f"Now on {target['name']}; this result was made on other data.")
     elif kind == "rename_data":
         name = str(op.get("name") or "").strip()[:60]
         if not name:
@@ -689,71 +1531,265 @@ def _apply(document, op):
         raise RunError("invalid_input", f"unknown operation {kind!r}")
 
 
-def _columns_made(run) -> set:
-    """The columns a run's result is: its label, and for Regions from the
-    viewer each column it writes (`ROI`, `ROI_name`, `ROI_qc`)."""
-    effective = (run or {}).get("effective") or {}
-    made = {effective.get("label")} - {None}
-    if (run or {}).get("tool") == "regions" or effective.get("regions"):
-        made |= {str(s).partition(":")[2] for s in (run or {}).get("outputs") or [] if str(s).startswith("obs:")}
-        made |= {str(s).partition(":")[2] for s in effective.get("writes_columns") or []}
-    return made
+# What a step read and made, and who goes out of date: the lineage seam.
+_columns_made = lineage.columns_made
+_reads = lineage.reads
+_readers = lineage.readers
+dependents = lineage.dependents
 
 
-def _reads(cell) -> set:
-    """The columns a step's current run read: its inputs, and the column its plot is colored by."""
-    effective = (cell.get("run") or {}).get("effective") or {}
-    reads = set((effective.get("inputs") or {}).values())
-    reads.add((effective.get("display") or {}).get("color"))
-    return reads
+def _follow_producer(document, cell, given):
+    """A step reads a column on the data its producer wrote it to
+    (BEGINNER-02): Name groups after a Clustering on "Passed quality" works on
+    "Passed quality", not on all cells where that column does not exist."""
+    if cell.get("tool") in ("prepare", "regions", "subset"):
+        return
+    names = {f["name"] for f in tools.TOOLS.get(cell["tool"], {}).get("fields") or ()
+             if f["kind"] == "column" and not f.get("display")}
+    mine = cell.get("data_id") or MAIN
+    for name in names & set(given or {}):
+        column = given.get(name)
+        if not column:
+            continue
+        here, _run = lineage.producer(document, column, mine)
+        if here is not None and (here.get("data_id") or MAIN) == mine:
+            return  # made on this step's own data
+        if here is None:
+            return  # not made by a step: a column of the data itself
+        theirs = here.get("data_id") or MAIN
+        if theirs in _ancestors(document, mine):
+            return  # a subset cut from the producer's data carries its columns
+        if data_object(document, theirs) is not None and theirs != mine:
+            if theirs == MAIN:
+                cell.pop("data_id", None)
+            else:
+                cell["data_id"] = theirs
+            return
 
 
-def _readers(document, label, skip=None) -> list:
-    """The steps that go out of date when the column `label` changes: every
-    done step that read it (`skip`, the step that made it, aside). The one
-    stale rule, for a delete and for a rerun alike."""
-    if not label:
-        return []
-    return [cell for cell in document["cells"]
-            if cell["id"] != skip and label in _reads(cell) and (cell.get("run") or {}).get("status") == "done"]
+def compare_confirm(document, cell, work, roles=None) -> dict | None:
+    """What Compare groups will compare and count, pre-filled and confirmed
+    once before its first run (RC-5, PRINCIPLES-24): `{by, replicate, text}`.
+    None once confirmed, after a run, or with nothing to compare."""
+    params = cell.get("params") or {}
+    # A description added anyway (owner D14) tests nothing, so there is no comparison to confirm.
+    if params.get("confirmed") or params.get("describe") or tools.ran_on(cell):
+        return None
+    roles = roles if roles is not None else tools.column_roles(document, work)
+    prefill = tools.compare_prefill(document, work, roles)
+    by = params.get("by") or prefill["by"]
+    replicate = params.get("replicate") or prefill["replicate"]
+    if not by:
+        return None
+    return {"by": by, "replicate": replicate,
+            "text": f"Compare {by}, counting each {replicate} once. Confirm before the first run."}
+
+
+def _ancestors(document, data_id) -> set:
+    """The data objects `data_id` was cut from, nearest first."""
+    entries = {d["id"]: d for d in data_list(document)}
+    out, at = set(), entries.get(data_id)
+    while at and at.get("source") and at["source"] not in out:
+        out.add(at["source"])
+        at = entries.get(at["source"])
+    return out
+
+
+def scope_note(document, cell) -> dict | None:
+    """BEGINNER-03: a step working on wider data than the latest filter made
+    from it says so. `{text, data_id, subset}` or None."""
+    if cell.get("tool") in ("prepare", "regions", "subset", "gate"):
+        return None
+    mine = cell.get("data_id") or MAIN
+    cells = document.get("cells") or []
+    index = next((i for i, c in enumerate(cells) if c["id"] == cell["id"]), None)
+    if index is None:
+        return None
+    entries = {d["id"]: d for d in data_list(document)}
+    for i in range(index - 1, -1, -1):
+        other = cells[i]
+        if other.get("tool") != "subset" or (other.get("run") or {}).get("status") != "done":
+            continue
+        made = ((other["run"].get("effective") or {}).get("data") or {})
+        narrower = entries.get(made.get("id"))
+        source = made.get("source") or (narrower or {}).get("source") or MAIN
+        if narrower is None or source != mine or made.get("id") == mine:
+            continue
+        wide, narrow = (entries.get(mine) or {}).get("n_cells"), narrower.get("n_cells")
+        if not wide or narrow is None or wide <= narrow:
+            return None
+        return {"text": f"Includes {int(wide) - int(narrow):,} cells you left out in step {i + 1:02d}.",
+                "data_id": narrower["id"], "name": narrower.get("name"), "subset": other["id"],
+                "left_out": int(wide) - int(narrow)}
+    return _flagged_note(document, cell, mine, index)
+
+
+def _flagged_note(document, cell, mine, index) -> dict | None:
+    """QA-R5-12: a step after Check quality, on the data it flagged, while no
+    leave-out exists yet, says it "includes 7,352 flagged cells"; the page's
+    one click adds the leave-out and moves this step onto it (`switch_after`)."""
+    if cell.get("tool") == "quality":
+        return None
+    cells = document.get("cells") or []
+    for i in range(index - 1, -1, -1):
+        other = cells[i]
+        run = other.get("run") or {}
+        if other.get("tool") != "quality" or run.get("status") != "done":
+            continue
+        if (other.get("data_id") or MAIN) != mine:
+            return None
+        label = (run.get("effective") or {}).get("label")
+        if not label or _leave_out_step(document, label) is not None:
+            return None
+        flagged = _flagged_count(document, run)
+        if not flagged:
+            return None
+        return {"text": f"Includes {flagged:,} flagged cells.", "data_id": None, "name": "Passed quality",
+                "quality": other["id"], "flagged": flagged,
+                "leave_out": {"tool": "subset", "after": other["id"],
+                              "params": {"where": {label: ["keep", *KEPT_FLAGS]}, "name": "Passed quality"}}}
+    return None
+
+
+def _flagged_count(document, run) -> int:
+    """How many cells a Check quality run flagged, from its kept summary."""
+    if not document.get("id") or not run.get("run_id"):
+        return 0
+    try:
+        body = store.get_result(document["id"], run["run_id"]) or {}
+    except Exception:  # noqa: BLE001 -- no summary kept: nothing said
+        return 0
+    return int(body.get("flagged") or 0)
 
 
 def _mark_dependents(document, label, reason):
-    for cell in _readers(document, label):
-        cell["stale"] = {"reason": reason, "at": time.time(), "input": label}
+    lineage.mark_readers(document, label, reason)
 
 
-def dependents(document) -> dict:
-    """`{cell_id: {"direct": [...], "later": [...]}}`: the steps a rerun of
-    each step marks out of date (`direct`, by the same rule `_finish` applies),
-    and those that read them in turn (`later`), which go out of date when they
-    are rerun. Steps no rerun would touch are left out."""
-    direct = {}
-    for cell in document.get("cells") or []:
-        run = cell.get("run") or {}
-        if run.get("status") != "done":
-            continue
-        if cell.get("tool") == "prepare":
-            # Preparing again outdates every other step with a result.
-            hit = [c["id"] for c in document["cells"]
-                   if c["id"] != cell["id"] and (c.get("run") or {}).get("status") == "done"]
+def clash(document, cell, work, effective) -> dict | None:
+    """A real clash (owner D1, ADVQA-R4-07): the step would write a column
+    that is in the file and is not its own current result -- another step's,
+    another notebook's, or one that came with the imported file. A step's
+    own rerun is no clash: it replaces its own result, kept as a version.
+
+    `{name, kind: step|notebook|imported, from, keep_both}` or None."""
+    from plexora.plugins.scimap.server import sharing
+
+    label = effective.get("label")
+    tool = tools.TOOLS.get(cell["tool"]) or {}
+    if not label or not effective.get("key"):
+        return None
+    # The slot the typed name lands in: an obs column, an obsm entry (UMAP)
+    # or a layer (Normalize). A name equal to one already there is the same
+    # question, Overwrite or Keep both (WP08 left, ADVQA-R4-07).
+    slot = CLASH_SLOTS.get(tool.get("produces"))
+    if slot is None:
+        return None
+    names = _slot_names(work, slot)
+    if label not in names:
+        return None
+    shown = lineage.shown_run(cell) or {}
+    kind, source = None, None
+    if (shown.get("effective") or {}).get("label") == label:
+        # Its own column -- unless another notebook or another step of this
+        # one wrote it since. A program outside Plexora (or a crash) leaves it
+        # the step's own: the rerun repairs it.
+        moved = lineage.moved(shown, document)
+        record = (lineage.workspace_sections(shown["lineage"]["file"]) or {}).get(moved[0]["section"]) \
+            if moved else None
+        other = sharing.writer_notebook(record, document) if record else None
+        step = _writer_step(document, record) if record and not other else None
+        if other:
+            kind, source = "notebook", other
+        elif step is not None and step["id"] != cell["id"]:
+            kind, source = "step", tools.TOOLS[step["tool"]]["name"]
         else:
-            hit = []
-            for column in sorted(_columns_made(run)):
-                hit += [c["id"] for c in _readers(document, column, skip=cell["id"]) if c["id"] not in hit]
-        if hit:
-            direct[cell["id"]] = hit
-    out = {}
-    for cell_id, first in direct.items():
-        seen, later, todo = {cell_id, *first}, [], list(first)
-        while todo:
-            for nxt in direct.get(todo.pop(0), []):
-                if nxt not in seen:
-                    seen.add(nxt)
-                    later.append(nxt)
-                    todo.append(nxt)
-        out[cell_id] = {"direct": first, "later": later}
-    return out
+            return None
+    if kind is None:
+        made, _run = lineage.producer(document, label, data_id_of(document, cell))
+        if made is not None and made["id"] != cell["id"]:
+            kind, source = "step", tools.TOOLS[made["tool"]]["name"]
+    if kind is None:
+        elsewhere = sharing.writers_elsewhere(document, label, work.get("path"))
+        if elsewhere:
+            kind, source = "notebook", elsewhere[0]
+    if kind is None:
+        kind = "imported"
+    said = {"step": f"from the {source} step", "notebook": f"from the notebook “{source}”",
+            "imported": "from the imported file"}[kind]
+    return {"name": label, "kind": kind, "from": said, "source": source, "slot": slot,
+            "keep_both": sharing.keep_both_name(label, names)}
+
+
+#: Where each kind of step's typed name is written, for `clash`.
+CLASH_SLOTS = {**{p: "obs" for p in tools.COLUMN_PRODUCTS}, "embedding": "obsm", "layer": "layers"}
+
+
+def _slot_names(work, slot) -> set:
+    if slot == "obs":
+        return {c["name"] for c in work.get("columns") or []}
+    if slot == "obsm":
+        return {str(k) for k in work.get("obsm") or []}
+    return {str(k) for k in work.get("layers") or []} - {"X"}
+
+
+def _writer_step(document, record):
+    """The step of this notebook whose run wrote a bridge section, or None."""
+    execution = str((record or {}).get("execution_id") or "")
+    run_id = execution[len("ex_scimap_"):] if execution.startswith("ex_scimap_") else None
+    from plexora.plugins.scimap.server import sharing
+
+    for c in document.get("cells") or [] if run_id else []:
+        if run_id in sharing.run_ids(c):
+            return c
+    return None
+
+
+IMPORTED = "imported"
+
+
+def _keep_imported(notebook_id, path, name, slot="obs") -> dict | None:
+    """Before Overwrite replaces a column (an obsm entry, a layer) that came
+    with the imported file, keep it as version 0, so the choice can be undone
+    (BEGINNER-R4-02). The caller holds `working.writing(path)`."""
+    dest = store.notebook_dir(notebook_id) / IMPORTED / working.safe_name(name)
+    if versions.is_saved(dest):
+        return {"name": name, "dir": str(dest)}
+    saved = versions.save(path, [f"{slot}:{name}"], name, dest)
+    if saved.get("refused"):
+        return None
+    return {"name": name, "dir": str(dest), "at": time.time()}
+
+
+def restore_imported(notebook_id, cell_id, timeout=600) -> dict:
+    """Put the imported column a step overwrote back (its version 0)."""
+    document = store.load(notebook_id)
+    cell = _find(document, cell_id)
+    if _busy(notebook_id, cell):
+        raise RunError("invalid_input", "Wait for the step to finish first.")
+    kept = (cell.get("imported") or {})
+    dest = kept.get("dir")
+    if not dest or not versions.is_saved(Path(dest)):
+        raise RunError("invalid_input", "No imported column is kept for this step.")
+    work = work_for(document, cell)
+
+    def change(doc):
+        c = _find(doc, cell_id)
+        c.pop("imported", None)
+        lineage.mark(c, f"The imported {kept['name']} was put back.")
+        lineage.mark_readers(doc, kept["name"], f"The imported {kept['name']} was put back.", skip=cell_id)
+
+    def work_fn(job):
+        with working.writing(work["path"]):
+            with commit.committed(work["path"], versions.sections_of(Path(dest)), what="restore_imported"):
+                versions.restore(work["path"], Path(dest))
+            store.mutate(notebook_id, change)  # in the job (ARCHITECTURE-R2-03)
+        return True
+
+    job = runner.submit(runner.Job("restore", work_fn, notebook_id=notebook_id, cell_id=cell_id,
+                                   label=f"Putting back the imported {kept['name']}"))
+    _await_write(job, timeout)
+    return view(notebook_id)
 
 
 def _drop_column(document, cell, label):
@@ -763,6 +1799,13 @@ def _drop_column(document, cell, label):
     still = any(label in set(((c.get("run") or {}).get("effective") or {}).get("inputs", {}).values())
                 for c in document["cells"])
     if still:
+        return
+    from plexora.plugins.scimap.server import sharing
+
+    # On a shared file, a column another notebook reads (or wrote) is never
+    # dropped: the step goes, the column stays (ADVQA-R4-05).
+    if sharing.readers_elsewhere(document, [label], work["path"]) or \
+            sharing.writers_elsewhere(document, label, work["path"]):
         return
     from plexora.plugins.scimap.server.adapter import drop_result
 
@@ -787,25 +1830,78 @@ VIEWER_SAVED = "Saved to the viewer"
 VIEWER_REFUSED = "The viewer refused some gates"
 
 
-def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer", auto=False) -> dict:
+_enqueue_guard = threading.Lock()
+_enqueue_locks: dict = {}
+
+
+def _enqueue_lock(notebook_id) -> threading.RLock:
+    """One lock per notebook from the busy check to the job's submission, so
+    a double-click, two tabs or the page and an agent never queue one step
+    twice (ARCHITECTURE-06). Re-entrant: a run queues its Regions first."""
+    with _enqueue_guard:
+        return _enqueue_locks.setdefault(notebook_id, threading.RLock())
+
+
+def _check_revision(document, cell, revision):
+    """The page ran (or edited) the step from the notebook as it was at
+    `revision`. When the step's settings changed after that, in another tab
+    or by an agent, its form is stale: refuse, so it reloads (QA-STATE-06)."""
+    if revision is None:
+        return
+    try:
+        seen = int(revision)
+    except (TypeError, ValueError):
+        return
+    if int(cell.get("edited_rev") or 0) > seen:
+        raise store.ConflictError(document.get("revision"))
+
+
+def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer", auto=False,
+             on_clash=None, confirm=False, keep_as=None, revision=None) -> dict:
     """Queue a step's run. `auto` is Regions from the viewer following the
     viewer: the run replaces the current version instead of adding one, and
-    the steps that read its columns go outdated with the viewer as the reason."""
+    the steps that read its columns go outdated with the viewer as the reason.
+
+    `on_clash` answers a real clash of its result name (owner D1):
+    "overwrite", or "keep_both", which runs a sibling step that writes
+    `<name>_<yymmdd>_<hhmmss>` while this step and its readers stay as they
+    are. `confirm` answers Prepare again on a shared file. `revision` is the
+    notebook revision the page's form was drawn from (QA-STATE-06)."""
+    with _enqueue_lock(notebook_id):
+        return _run_cell(notebook_id, cell_id, sample=sample, initiated_by=initiated_by, auto=auto,
+                         on_clash=on_clash, confirm=confirm, keep_as=keep_as, revision=revision)
+
+
+def _run_cell(notebook_id, cell_id, *, sample, initiated_by, auto, on_clash, confirm, keep_as, revision):
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
+    if cell.get("pseudo"):
+        raise RunError("invalid_input", "This is the record of a change, not a step to run.")
     if _busy(notebook_id, cell):
         raise RunError("invalid_input", "This step is already queued.")
+    _check_revision(document, cell, revision)
     status = install.probe()
     if not status["compatible"]:
-        raise RunError("not_installed", "Scimap Pro is not installed here." if not status["installed"]
-                       else f"Scimap Pro {status['version']} is older than this notebook needs.")
+        raise RunError("not_installed", "SCIMAP Pro is not installed here." if not status["installed"]
+                       else f"SCIMAP Pro {status['version']} is older than this notebook needs.")
     tool_id = cell["tool"]
+    if on_clash == "keep_both":
+        return _keep_both(notebook_id, cell, sample=sample, keep_as=keep_as)
+    from plexora.plugins.scimap.server import sharing
+
+    path = work_for(document, cell).get("path") or (document.get("working") or {}).get("path")
+    if path:
+        # Another notebook's Run all on this file finishes queueing first, so
+        # this run waits behind its whole chain (BEGINNER-R4-03).
+        sharing.wait_for_chain(path)
     # Checked now so a refusal reaches the button at once -- unless another
     # step of this notebook is queued ahead, whose result this one may read
     # (Run all): then the arguments are settled when the step starts.
-    ahead = any(j["cell_id"] != cell_id for j in runner.active(notebook_id))
+    # A figure being drawn is not a step ahead (ARCHITECTURE-R5-07).
+    ahead = any(j["cell_id"] != cell_id for j in runner.active(notebook_id, draws=False))
+    now = None
     if not ahead:
-        _effective_now(document, cell_id, tool_id, sample)
+        now = _effective_now(document, cell_id, tool_id, sample, confirm=confirm, on_clash=on_clash)
     run_id = "run_" + secrets.token_hex(6)
     known = _versions(notebook_id, cell_id)
     # A new version comes from the one on show (the last good result), not
@@ -822,14 +1918,20 @@ def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer", auto=F
         store.drop_result_cache(notebook_id, run_id)
 
     def work_fn(job):
+        if not stamp.get("auto"):
+            # The number is taken when the run starts, from the runs recorded
+            # by then: two runs never share one (ARCHITECTURE-06).
+            stamp["version"] = max([r["version"] for r in _versions(notebook_id, cell_id)] or [0]) + 1
         try:
-            effective = _effective_now(store.load(notebook_id), cell_id, tool_id, sample)
+            effective = _effective_now(store.load(notebook_id), cell_id, tool_id, sample,
+                                       confirm=confirm, on_clash=on_clash)
         except RunError as exc:
             now = time.time()
             _finish(notebook_id, cell_id, {"run_id": run_id, "cell_id": cell_id, "tool": tool_id,
                                            "started_at": now, "finished_at": now, "status": "failed",
                                            "error": exc.to_dict(), **stamp})
             raise
+        _pin(notebook_id, cell_id, tool_id, effective, stamp)
         return _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp)
 
     job = runner.Job("run", work_fn, notebook_id=notebook_id, cell_id=cell_id,
@@ -845,27 +1947,143 @@ def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer", auto=F
         if not c.get("folder"):
             index = next(i for i, x in enumerate(document["cells"]) if x["id"] == cell_id)
             c["folder"] = versions.step_folder(store.notebook_dir(notebook_id), c, index)
+    if now is not None and not auto:
+        # Regions from the viewer is the only writer of region columns
+        # (ARCHITECTURE-08): a step reading regions the viewer changed since
+        # queues that Regions step's own run first, ahead of itself.
+        for regions_id in _stale_regions(document, work_for(document, cell), now, cell_id):
+            if _busy(notebook_id, _find(document, regions_id)):
+                continue
+            try:
+                _run_cell(notebook_id, regions_id, sample=None, initiated_by="regions_first", auto=True,
+                          on_clash=None, confirm=False, keep_as=None, revision=None)
+            except RunError:
+                pass
     store.mutate(notebook_id, mark)
     runner.submit(job)
-    return {"job_id": job.id, "run_id": run_id}
+    out = {"job_id": job.id, "run_id": run_id}
+    waiting = sharing.reserved_by(path, notebook_id) if path else None
+    if waiting:
+        out["waiting_for"] = waiting
+    return out
 
 
-def _effective_now(document, cell_id, tool_id, sample=None) -> dict:
-    """The step's exact call, from the notebook as it is now, or a refusal."""
+def _keep_both(notebook_id, cell, sample=None, keep_as=None) -> dict:
+    """Keep both (owner D1, BEGINNER-R4-01): a sibling step, a copy of this
+    one that writes `<name>_<yymmdd>_<hhmmss>`, is added after it and run.
+    This step, and every step reading its column, stay as they are."""
+    document = store.load(notebook_id)
+    effective = _effective_now(document, cell["id"], cell["tool"], sample, on_clash="overwrite")
+    found = effective.get("overwrite") or _kept_name(document, cell, effective)
+    if not found:
+        # The name is not in the file any more: an ordinary run.
+        return run_cell(notebook_id, cell["id"], sample=sample)
+    name = found["keep_both"]
+    # The name the radio showed, when it is still free.
+    columns = {c["name"] for c in work_for(document, cell).get("columns") or []}
+    if keep_as and str(keep_as).startswith(found["name"] + "_") and keep_as not in columns \
+            and len(str(keep_as)) <= len(name) + 4:
+        name = str(keep_as)
+    params = {**(cell.get("params") or {}), "label": name}
+    params.pop("on_clash", None)
+    readers = [c["id"] for c in lineage.readers(document, [found["name"]])]
+    created = {}
+
+    def add(doc):
+        sibling = _new_cell(cell["tool"], params)
+        sibling["params"] = params
+        if cell.get("data_id"):
+            sibling["data_id"] = cell["data_id"]
+        sibling["kept_both"] = {"name": found["name"], "from": found["from"], "readers": readers}
+        index = next(i for i, c in enumerate(doc["cells"]) if c["id"] == cell["id"])
+        doc["cells"].insert(index + 1, sibling)
+        created["id"] = sibling["id"]
+    store.mutate(notebook_id, add)
+    out = run_cell(notebook_id, created["id"], sample=sample)
+    return {**out, "cell_id": created["id"], "kept_both": name}
+
+
+def _kept_name(document, cell, effective) -> dict | None:
+    """Keep both was asked and `clash` finds none (the step's own column,
+    changed by a program outside Plexora): while the name is in the file the
+    answer is still a sibling, never a plain run over it (QA-R5-04)."""
+    from plexora.plugins.scimap.server import sharing
+
+    label = effective.get("label")
+    slot = CLASH_SLOTS.get((tools.TOOLS.get(cell["tool"]) or {}).get("produces"))
+    if not label or slot is None:
+        return None
+    names = _slot_names(work_for(document, cell), slot)
+    if label not in names:
+        return None
+    own = ((lineage.shown_run(cell) or {}).get("effective") or {}).get("label") == label
+    said = f"from the {tools.TOOLS[cell['tool']]['name']} step" if own else "from the file"
+    return {"name": label, "from": said, "keep_both": sharing.keep_both_name(label, names)}
+
+
+def _pin(notebook_id, cell_id, tool_id, effective, stamp):
+    """Store the columns this run resolved for the fields left empty, marked
+    default (proposal A5): the form shows them and a rerun reads them."""
+    found = {}
+
+    def change(doc):
+        c = _find(doc, cell_id)
+        made = tools.pins(tool_id, c.get("params"), effective)
+        if not made:
+            return
+        c["params"] = {**(c.get("params") or {}), **made}
+        c["pinned"] = sorted(set(c.get("pinned") or ()) | set(made))
+        found.update(made)
+    store.mutate(notebook_id, change)
+    if found:
+        stamp["params"] = {**stamp.get("params", {}), **found}
+
+
+def prepare_plan(document, folder=None) -> dict:
+    """What this notebook's Prepare will do (`working.plan`), with its own
+    settings and its own file: a notebook's copy is the file it remakes, so
+    the Output card names that file (BEGINNER-R5-14, POWER-USER-R5-09)."""
+    cell = next((c for c in document.get("cells") or [] if c.get("tool") == "prepare"), None) or {}
+    params = cell.get("params") or {}
+    own = document.get("working") or {}
+    return working.plan(document["context"], folder if folder is not None else document.get("results_dir"), {
+        "log": params.get("log"), "file": params.get("file"),
+        "path": own.get("path") if own.get("copied_from") else None})
+
+
+def _effective_now(document, cell_id, tool_id, sample=None, *, confirm=False, on_clash=None) -> dict:
+    """The step's exact call, from the notebook as it is now, or a refusal.
+
+    `confirm`: Prepare again on a file other notebooks share. `on_clash`:
+    "overwrite" or "keep_both", the answer when the step's result name is
+    already in the file and is not its own (owner D1)."""
+    from plexora.plugins.scimap.server import sharing
+
     cell = _find(document, cell_id)
     work = work_for(document, cell_id)
     if tool_id == "prepare":
         folder = document.get("results_dir")
         params = cell.get("params") or {}
-        planned = working.plan(document["context"], folder, {"log": params.get("log")})
+        own = (document.get("working") or {})
+        planned = prepare_plan(document, folder)
         if planned["problems"]:
             raise RunError("invalid_input", " ".join(planned["problems"]))
+        shared = sharing.users(planned["path"], skip=document.get("id"),
+                               context_id=document["context"].get("id")) if planned.get("exists") else []
+        if shared and not confirm:
+            names = " and ".join(f"“{u['title']}”" for u in shared)
+            raise RunError("invalid_input",
+                           f"{names} {'uses' if len(shared) == 1 else 'use'} this data too. "
+                           "Preparing it again removes their results as well.",
+                           {"reason": "shared", "notebooks": [u["title"] for u in shared]})
         return {"key": "io.readIntensityTable", "kwargs": {}, "label": None, "inputs": {},
                 "results_dir": folder, "sample": sample,
                 "options": {"markers": params.get("markers") or None, "log": params.get("log"),
                             "strip": str(params.get("strip") or "").strip() or None,
                             # On unless switched off: DNA, AF and background are no markers.
                             "drop_dna": params.get("drop_dna") is not False,
+                            "file": params.get("file"),
+                            "path": own.get("path") if own.get("copied_from") else None,
                             "metadata": _sample_metadata(document)}}
     if not work.get("exists"):
         data_id = data_id_of(document, cell)
@@ -880,29 +2098,40 @@ def _effective_now(document, cell_id, tool_id, sample=None) -> dict:
     from plexora.plugins.scimap.server import validate
 
     validate.check_run(document, work, tool_id)
+    # A step that ran reads what it ran on, never the newest column
+    # (PRINCIPLES-02): a run made before inputs were pinned is held to its record.
+    params = {**tools.ran_on(cell), **(cell.get("params") or {})}
+    if tool_id == "compare" and not params.get("confirmed") and not params.get("describe") \
+            and not tools.ran_on(cell):
+        prefill = compare_confirm(document, cell, work)
+        raise RunError("invalid_input", prefill["text"] if prefill else "Confirm what to compare first.",
+                       {"reason": "confirm", "confirm": prefill})
     try:
-        effective = tools.effective(tool_id, cell.get("params"), work, document, cell_id)
-        # A step that reads region columns while the viewer's regions have
-        # changed since they were written runs the Regions calls first: no
-        # run, from the page or from an agent, reads old regions.
-        first = _regions_first(document, work, effective, cell_id)
-        if first:
-            effective["before"] = first + list(effective.get("before") or [])
+        effective = tools.effective(tool_id, params, work, document, cell_id)
+        # Region columns the viewer changed since are rewritten by their own
+        # Regions run, queued first by run_cell, never inside this run
+        # (ARCHITECTURE-08).
     except ValueError as exc:
         raise RunError("invalid_input", str(exc)) from exc
+    found = clash(document, cell, work, effective)
+    if found and on_clash not in ("overwrite", "keep_both"):
+        noun = {"obsm": "embedding", "layers": "layer"}.get(found.get("slot"), "column")
+        raise RunError("invalid_input", f"The {noun} {found['name']} already exists ({found['from']}).",
+                       {"reason": "clash", "clash": found})
+    if found and on_clash == "overwrite":
+        effective["overwrite"] = found
     cap = licence.max_cells()
     if cap and work.get("n_cells", 0) > cap and effective.get("key"):
         raise RunError("license_required",
-                       f"Scimap Pro Starter analyzes up to {cap:,} cells; this table has "
+                       f"SCIMAP Pro Starter analyzes up to {cap:,} cells; this table has "
                        f"{work['n_cells']:,}. Add a license, or prepare a sample of the cells.",
                        {"reason": "limit_exceeded", "max_cells": cap, "n_cells": work["n_cells"]})
     return effective
 
 
-def _regions_first(document, work, effective, cell_id) -> list:
-    """The Regions from the viewer calls a step must make before its own:
-    those of every Regions step whose columns it reads and whose regions
-    changed in the viewer since it ran."""
+def _stale_regions(document, work, effective, cell_id) -> list:
+    """The Regions from the viewer steps a step must run before its own: those
+    whose columns it reads and whose regions changed in the viewer since."""
     reads = set((effective.get("inputs") or {}).values()) | {(effective.get("display") or {}).get("color")}
     reads |= set(effective.get("reads_columns") or [])
     reads.discard(None)
@@ -910,7 +2139,7 @@ def _regions_first(document, work, effective, cell_id) -> list:
         return []
     from plexora.plugins.scimap.server import regionstep
 
-    calls = []
+    out = []
     for other in document.get("cells") or []:
         run = other.get("run") or {}
         if other.get("tool") != "regions" or other["id"] == cell_id or run.get("status") != "done":
@@ -920,11 +2149,10 @@ def _regions_first(document, work, effective, cell_id) -> list:
         try:
             if regionstep.current(document, work, other) is None:
                 continue
-            plan = tools.effective("regions", other.get("params"), work, document, other["id"])
         except ValueError:
             continue
-        calls += list(plan.get("before") or []) + [{"key": plan["key"], "kwargs": plan["kwargs"], "label": None}]
-    return calls
+        out.append(other["id"])
+    return out
 
 
 #: Seconds the viewer's regions must stay unchanged before Regions from the
@@ -989,17 +2217,55 @@ def sync_regions(notebook_id) -> dict:
             if c.get("tool") == "regions" and c.get("regions_pending")}
 
 
-def run_all(notebook_id) -> list:
+def _unverified(cell, document) -> bool:
+    """A step showing a result an older Plexora made, which nothing could
+    check (derived `not_verified`): "Re-run the notebook" runs it again."""
+    return cell.get("tool") != "prepare" and lineage.is_done(cell) and \
+        (lineage.derive(cell, document, {}) or {}).get("state") == "not_verified"
+
+
+def run_all(notebook_id, unverified=False) -> list:
+    """Queue every step that needs a run, in order. The whole chain is
+    queued while the working file is reserved for this notebook, so a Run all
+    (or a single run) from another notebook on the same file queues behind
+    it, never between its steps (BEGINNER-R4-03). `unverified`: "Re-run the
+    notebook", which also runs every result an older Plexora made
+    (ARCHITECTURE-R5-06)."""
+    from plexora.plugins.scimap.server import sharing
+
     document = store.load(notebook_id)
-    queued = []
+    again = {c["id"] for c in document["cells"] if unverified and _unverified(c, document)}
+    # C8 (WP06 left): what is refused whatever runs before it is refused now,
+    # every one of them, and nothing is queued: a Compare groups never
+    # confirmed would otherwise fail only when its turn came.
+    refused = []
     for cell in document["cells"]:
-        state = _cell_view(cell, document, {}, {})["state"]
-        if state in ("idle", "failed", "outdated", "cancelled"):
+        if _cell_view(cell, document, {}, {})["state"] not in ("idle", "failed", "outdated", "cancelled") \
+                and cell["id"] not in again:
+            continue
+        if cell["tool"] == "compare" and not tools.ran_on(cell) \
+                and not {**(cell.get("params") or {})}.get("confirmed"):
             try:
-                queued.append(run_cell(notebook_id, cell["id"]))
-            except RunError as exc:
-                queued.append({"cell_id": cell["id"], "error": exc.to_dict()})
-                break
+                prefill = compare_confirm(document, cell, work_for(document, cell))
+            except Exception:  # noqa: BLE001 -- the refusal stands without a pre-fill
+                prefill = None
+            refused.append({"cell_id": cell["id"], "error": RunError(
+                "invalid_input", prefill["text"] if prefill else "Confirm what to compare first.",
+                {"reason": "confirm", "confirm": prefill}, title="Confirm the comparison first").to_dict()})
+    if refused:
+        return refused
+    queued = []
+    path = (document.get("working") or {}).get("path") or ""
+    with sharing.chain(path, notebook_id, document.get("title") or "another notebook") as jobs:
+        for cell in document["cells"]:
+            state = _cell_view(cell, document, {}, {})["state"]
+            if state in ("idle", "failed", "outdated", "cancelled") or cell["id"] in again:
+                try:
+                    queued.append(run_cell(notebook_id, cell["id"]))
+                    jobs.append(queued[-1]["job_id"])
+                except RunError as exc:
+                    queued.append({"cell_id": cell["id"], "error": exc.to_dict()})
+                    break
     return queued
 
 
@@ -1020,7 +2286,8 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
     record = {"run_id": run_id, "cell_id": cell_id, "tool": tool_id, "started_at": started,
               "status": "running", "effective": effective, "software": software(),
               "licence": licence.state()["tier"], **(stamp or {}),
-              "identity": _identity(document, effective), "inputs_at": _inputs_at(document, effective)}
+              "identity": _identity(document, effective, data_id_of(document, cell)),
+              "inputs_at": _inputs_at(document, effective)}
     if tool_id != "prepare":
         try:
             record["facets"] = facets.for_run(document, work_for(document, cell_id), tool_id)
@@ -1035,6 +2302,9 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
     if stamp:
         versions.write_params(_version_dir(notebook_id, cell, stamp["version"]), record)
     reused = None
+    # Each call the step made, and what the adapter returned: its recorded
+    # reads and writes (lineage.record).
+    calls_made = []
     try:
         # A save (Gate cells) is never an earlier answer: it writes the viewer.
         if tool_id not in ("prepare", "gate") and not (stamp or {}).get("auto") \
@@ -1046,19 +2316,31 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
             document = store.load(notebook_id)
             target = (document.get("working") or {}).get("path")
             with working.writing(target):
-                made = working.prepare(document["context"], effective["results_dir"],
-                                       sample=effective.get("sample"), say=job.say,
-                                       options=effective.get("options"))
-                # Prepare always ends by asking Scimap Pro how it will read the
+                # Prepare writes a temporary file and renames it at the end:
+                # until the rename, Cancel stops it at once (QA-DATA-09).
+                stoppable = runner.interruptible(job)
+                try:
+                    with stoppable:
+                        made = working.prepare(document["context"], effective["results_dir"],
+                                               sample=effective.get("sample"), say=job.say,
+                                               options=effective.get("options"), settle=stoppable.close)
+                except BaseException:
+                    working.discard_partial()
+                    raise
+                for key in ("copied_from", "shared"):
+                    # A notebook's own copy stays its own when prepared again.
+                    if (document.get("working") or {}).get(key):
+                        made[key] = document["working"][key]
+                # Prepare always ends by asking SCIMAP Pro how it will read the
                 # file; every later step opens it with the same setting.
-                job.say("Asking Scimap Pro how to read it")
+                job.say("Asking SCIMAP Pro how to read it")
                 from plexora.plugins.scimap.server import memory as _memory
 
                 try:
                     made["reading"] = _memory.report(made["path"], document.get("memory") or "auto")
                 except Exception as exc:  # noqa: BLE001 -- the card says it could not ask
                     made["reading"] = {"error": str(exc).splitlines()[0][:300] if str(exc) else type(exc).__name__}
-                # Prepare's deep checks, one pass through Scimap Pro.
+                # Prepare's deep checks, one pass through SCIMAP Pro.
                 from plexora.plugins.scimap.server import validate
 
                 try:
@@ -1076,52 +2358,42 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
             document = store.load(notebook_id)
             work = work_for(document, cell_id)
             with working.writing(work["path"]):
+                # Two-phase commit (proposal A3): keep the result about to be
+                # replaced, mark the step writing in the bridge for all its
+                # calls, and end the mark after the last one. A run that
+                # raises is put back at once; one whose process died is put
+                # back by _reconcile.
+                me = _find(document, cell_id)
+                kept = None
                 if not (stamp or {}).get("auto"):
-                    _keep_current(notebook_id, _find(document, cell_id), work["path"], job)
-                # Calls the step makes first (Check quality measures before it
-                # flags; Cell types from gates rescales a copy of the raw values;
-                # Normalize scales the counts before it logs them).
-                receipts = []
-                calls = len(effective.get("before") or []) + 1 + len(effective.get("after") or [])
-                index = 0
-                for step in effective.get("before") or []:
-                    if job.cancel_requested:
+                    kept = _keep_current(notebook_id, me, work["path"], job)
+                over = effective.get("overwrite") or {}
+                if over.get("kind") == "imported":
+                    # Overwrite of a column that came with the file: kept as
+                    # version 0 first, so it can be put back (BEGINNER-R4-02).
+                    job.say(f"Keeping the imported {over['name']}")
+                    imported = _keep_imported(notebook_id, work["path"], over["name"], over.get("slot") or "obs")
+                    if imported:
+                        store.mutate(notebook_id, lambda d: _find(d, cell_id).__setitem__("imported", imported))
+                shown = _shown_run(me) or {}
+                writing = commit.begin(work["path"], run_id=run_id, notebook_id=notebook_id, cell_id=cell_id,
+                                       job_id=getattr(job, "id", None), sections=_declared(me, effective),
+                                       kept=kept, version=int(kept.name[1:]) if kept else None,
+                                       restores=shown.get("run_id") if kept else None)
+                try:
+                    outcome, _receipts = _calls(work, effective, document, run_id, job, calls_made)
+                    if job.cancel_requested and outcome.get("mode") == "out-of-core" and effective.get("label"):
+                        adapter.drop_result(work["path"], effective["label"])
                         raise runner.Cancelled()
-                    index += 1
-                    job.say(f"Running {step['key']}")
-                    with _progress_step(step["key"], index, calls):
-                        ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
-                                              say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
-                                              writes=step.get("writes") or ())
-                    if step.get("receipts"):
-                        receipts.extend(ran.get("returned") or [])
-                    if step.get("viewer_done"):
-                        # The last write to the viewer: a page waiting to show
-                        # the gates there goes now (the rest is the notebook's).
-                        took = all(r.get("status") in ("written", "unchanged") for r in receipts)
-                        job.say(VIEWER_SAVED if took else VIEWER_REFUSED)
-                index += 1
-                with _progress_step(effective["key"], index, calls):
-                    outcome = adapter.execute(work["path"], effective["key"], effective["kwargs"],
-                                              label=effective.get("label"), say=job.say, run_id=run_id,
-                                              memory=document.get("memory") or "auto",
-                                              derives=bool(effective.get("derives")))
-                # Calls on what the step wrote (Check quality folds its other
-                # checks into the reasons it wrote).
-                for step in effective.get("after") or []:
-                    if job.cancel_requested:
-                        raise runner.Cancelled()
-                    index += 1
-                    job.say(f"Running {step['key']}")
-                    with _progress_step(step["key"], index, calls):
-                        adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
-                                        say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
-                                        writes=step.get("writes") or ())
-                if receipts:
-                    outcome["receipts"] = receipts
-            if job.cancel_requested and outcome.get("mode") == "out-of-core" and effective.get("label"):
-                adapter.drop_result(work["path"], effective["label"])
-                raise runner.Cancelled()
+                except BaseException:
+                    if writing is not None:
+                        try:
+                            writing.rollback()
+                        except Exception:  # noqa: BLE001 -- the record stays; _reconcile tries again
+                            pass
+                    raise
+                if writing is not None:
+                    writing.commit()
         else:
             job.say("Summarizing")
             outcome = {"outputs": [], "experimental_unit": None, "warnings": []}
@@ -1150,20 +2422,120 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
     effective["experimental_unit"] = outcome.get("experimental_unit")
     if tool_id == "prepare":
         done["working"] = {k: v for k, v in outcome["working"].items() if k != "columns"}
+    else:
+        done["lineage"] = _lineage_of(notebook_id, cell_id, effective, calls_made, outcome)
+    if tool_id == "cluster":
+        # QA-R5-08: the quick stability check after every clustering, on a
+        # sample of at most STABILITY_CELLS cells, before the step shows done,
+        # so its verdict is in the first headline the page draws.
+        try:
+            job.say("Checking stability")
+            work = work_for(store.load(notebook_id), cell_id)
+            with working.reading(work["path"]):
+                found = results.stability_check(work["path"], effective, work)
+            store.put_result(notebook_id, STABILITY_KEY.format(run_id=run_id), found)
+        except Exception:  # noqa: BLE001 -- the check is offered on the step instead
+            import logging
+            logging.getLogger(__name__).warning("stability after clustering failed", exc_info=True)
     _finish(notebook_id, cell_id, done)
     # The summary and figures now, on this thread and while the file is warm,
-    # so the page draws at once.
+    # so the page draws at once. Under the file's lock: the cell shows done
+    # already, and a label typed now waits for this read (QA-STATE-05).
     try:
-        summary(notebook_id, cell_id)
-        _build_figures(notebook_id, cell_id)
+        read_path = (work_for(store.load(notebook_id), cell_id) or {}).get("path")
+    except Exception:  # noqa: BLE001 -- no working file, nothing to hold
+        read_path = None
+    try:
+        with working.reading(read_path):
+            summary(notebook_id, cell_id)
+            _build_figures(notebook_id, cell_id)
     except Exception:  # noqa: BLE001 -- drawn on demand instead
         pass
     _notify(notebook_id, effective.get("label"))
     return {"run_id": run_id}
 
 
+def _calls(work, effective, document, run_id, job, calls_made):
+    """On the runner thread, inside the step's pending write: every call the
+    step makes, in order. Returns `(outcome of the main call, receipts)`."""
+    from plexora.plugins.scimap.server import adapter
+
+    # Calls the step makes first (Check quality measures before it
+    # flags; Cell types from gates rescales a copy of the raw values;
+    # Normalize scales the counts before it logs them).
+    receipts = []
+    calls = len(effective.get("before") or []) + 1 + len(effective.get("after") or [])
+    index = 0
+    for step in effective.get("before") or []:
+        if job.cancel_requested:
+            raise runner.Cancelled()
+        index += 1
+        job.say(f"Running {step['key']}")
+        with _progress_step(step["key"], index, calls):
+            ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
+                                  say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
+                                  writes=step.get("writes") or ())
+        calls_made.append((step, ran))
+        if step.get("receipts"):
+            receipts.extend(ran.get("returned") or [])
+        if step.get("viewer_done"):
+            # The last write to the viewer: a page waiting to show
+            # the gates there goes now (the rest is the notebook's).
+            took = all(r.get("status") in ("written", "unchanged") for r in receipts)
+            job.say(VIEWER_SAVED if took else VIEWER_REFUSED)
+    index += 1
+    with _progress_step(effective["key"], index, calls):
+        outcome = adapter.execute(work["path"], effective["key"], effective["kwargs"],
+                                  label=effective.get("label"), say=job.say, run_id=run_id,
+                                  memory=document.get("memory") or "auto",
+                                  derives=bool(effective.get("derives")))
+    calls_made.append(({"key": effective["key"], "kwargs": effective["kwargs"],
+                        "label": effective.get("label")}, outcome))
+    # Calls on what the step wrote (Check quality folds its other
+    # checks into the reasons it wrote).
+    for step in effective.get("after") or []:
+        if job.cancel_requested:
+            raise runner.Cancelled()
+        index += 1
+        job.say(f"Running {step['key']}")
+        with _progress_step(step["key"], index, calls):
+            ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
+                                  say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
+                                  writes=step.get("writes") or ())
+        calls_made.append((step, ran))
+        unit = (ran or {}).get("experimental_unit") or {}
+        if step.get("unit") and unit.get("unit"):
+            # The call that tests across replicates sets the run's unit; what
+            # the main call counted stays as the descriptive n (POWER-USER-R5-01).
+            outcome = {**outcome, "experimental_unit": {**unit,
+                                                        "descriptive": outcome.get("experimental_unit")}}
+    if receipts:
+        outcome["receipts"] = receipts
+    return outcome, receipts
+
+
+def _declared(cell, effective) -> list:
+    """The bridge sections a run may write: what the result it replaces
+    wrote, and the label records and declared writes of each call."""
+    out = set()
+    shown = _shown_run(cell) or {}
+    for token in ((shown.get("lineage") or {}).get("writes") or []):
+        out.add(lineage._sec(token))  # noqa: SLF001
+    for spec in versions.specs_of(shown) if shown else []:
+        out.add(versions.section_of(spec))
+    for call in (effective.get("before") or []) + [effective] + (effective.get("after") or []):
+        label = call.get("label")
+        if label:
+            out |= {f"obs:{label}", f"uns:{label}_params", f"uns:{label}_samples"}
+            if call.get("key") == "sp.spatialDistance" and (call.get("kwargs") or {}).get("nPerms"):
+                out.add(f"uns:{label}_null")  # the label-shuffle expectation (A7)
+        for spec in call.get("writes") or ():
+            out.add(lineage.section(spec))
+    return sorted(s for s in out if s)
+
+
 def _progress_step(key, index, total):
-    """Scimap Pro's step label for its progress (`settings.progressStep`):
+    """SCIMAP Pro's step label for its progress (`settings.progressStep`):
     "step 2 of 3" while a run makes several calls. Nothing on a release
     without it."""
     import contextlib
@@ -1185,10 +2557,11 @@ def _finish(notebook_id, cell_id, run):
     def change(document):
         cell = _find(document, cell_id)
         cell["job_id"] = None
+        cell.pop("interrupted", None)
         previous = cell.get("run") or {}
         if run["status"] == "done":
             cell["run"] = run
-            cell["stale"] = None
+            lineage.clear(cell)
             if cell["tool"] == "gate":
                 _drop_saved_drafts(cell, run)
             if cell["tool"] == "subset":
@@ -1199,32 +2572,19 @@ def _finish(notebook_id, cell_id, run):
                 document["working"] = dict(run.get("working") or {})
                 document["results_dir"] = (run.get("working") or {}).get("results_dir") or document.get("results_dir")
                 _register_valid(document, document["working"].pop("valid_data", None))
-                for other in document["cells"]:
-                    if other["id"] != cell_id and (other.get("run") or {}).get("status") == "done":
-                        other["stale"] = {"reason": "The data was prepared again.", "at": time.time()}
             elif run.get("auto"):
-                # Following the viewer: the columns are new, the version is not.
                 cell["regions_pending"] = None
                 cell.pop("regions_running", None)
-                for column in sorted(_columns_made(run)):
-                    for other in _readers(document, column, skip=cell_id):
-                        other["stale"] = {"reason": "The regions changed in the viewer.", "at": time.time(),
-                                          "input": column}
-            else:
-                label = (run.get("effective") or {}).get("label")
-                same = run.get("result_of") and run.get("result_of") == previous.get("result_of", previous.get("run_id"))
-                if cell["tool"] == "regions":
-                    cell["regions_pending"] = None
-                if label and previous.get("status") == "done" and not same:
-                    name = tools.TOOLS[cell["tool"]]["name"]
-                    stamp = time.strftime("%H:%M", time.localtime(run["finished_at"]))
-                    for column in sorted(_columns_made(run) | {label}):
-                        for other in _readers(document, column, skip=cell_id):
-                            other["stale"] = {"reason": f"{name} was rerun at {stamp}.", "at": time.time(),
-                                              "input": column}
+            elif cell["tool"] == "regions":
+                cell["regions_pending"] = None
+            lineage.after_run(document, cell, run, previous, tools.TOOLS[cell["tool"]]["name"])
         else:
-            # A failed or cancelled run keeps the previous result on show.
-            kept = dict(previous) if previous.get("status") == "done" else {}
+            # A failed or cancelled run keeps the last good result on show,
+            # however many attempts failed since (ARCHITECTURE-R5-02). The
+            # attempt is `run`; the result on show is its one `previous`, never
+            # a chain: the slot holds the shown run itself.
+            kept = lineage.shown_run(cell) or {}
+            kept = {k: v for k, v in kept.items() if k != "previous"}
             cell["run"] = {**run, "previous": kept} if kept else run
     store.mutate(notebook_id, change)
 
@@ -1252,6 +2612,12 @@ def _register_subset(document, cell, run, previous):
     if not made.get("id"):
         return
     column = (document.get("working") or {}).get("image_column")
+    if made.get("path") and os.path.isfile(made["path"]):
+        # The subset file is written from the data it subsets and carries its
+        # bridge id; it is a new file and gets its own (ARCHITECT-R4-04).
+        from plexora.plugins.scimap.server import sharing
+
+        sharing.fresh_identity(made["path"])
     info = working.describe(made["path"], image_column=column) if made.get("path") else {}
     entries = [d for d in document.get("data") or [] if isinstance(d, dict)]
     old = next((d for d in entries if d.get("id") == made["id"]), None)
@@ -1263,10 +2629,14 @@ def _register_subset(document, cell, run, previous):
     document["data"] = [entry if d.get("id") == made["id"] else d for d in entries] if old else [*entries, entry]
     if old is None:
         document["data_current"] = made["id"]
+        waiting = set(cell.pop("switch_after", None) or [])
+        moved = [c for c in document["cells"] if c["id"] in waiting and c["id"] != cell["id"]]
+        for other in moved:
+            other["data_id"] = made["id"]
+        lineage.mark_done(moved, f"Now on {entry['name']}; this result was made on other data.")
     elif previous.get("status") == "done":
-        for other in document["cells"]:
-            if other.get("data_id") == made["id"] and (other.get("run") or {}).get("status") == "done":
-                other["stale"] = {"reason": f"The subset {entry['name']} was rebuilt.", "at": time.time()}
+        lineage.mark_done([c for c in document["cells"] if c.get("data_id") == made["id"]],
+                          f"The subset {entry['name']} was rebuilt.")
 
 
 # -- data objects: saving, finding, locating -----------------------------------------
@@ -1520,16 +2890,168 @@ def _shown_run(cell):
     return previous if previous.get("status") == "done" else None
 
 
+def hand_drawn(document) -> set:
+    """The label columns drawn by hand in this notebook (Label cells runs
+    with `drawn_by_hand`): a test grouped by one describes (BEGINNER-R4-12).
+    The regions a Regions from the viewer step brought in are drawn by eye
+    too, so every region tool carries the hand-drawn note (BIOLOGIST-R5-12)."""
+    drawn = {p["key"] for p in pseudo.public(document)
+             if p["tool"] == "label_cells" and p["drawn_by_hand"] and p.get("key")}
+    return drawn | viewer_regions(document)
+
+
+def viewer_regions(document) -> set:
+    """The obs columns a done Regions from the viewer step wrote (`ROI`,
+    `ROI_name`): regions drawn by eye in the viewer."""
+    out = set()
+    for cell in document.get("cells") or []:
+        run = cell.get("run") or {}
+        if cell.get("tool") != "regions" or run.get("status") != "done":
+            continue
+        for spec in run.get("outputs") or []:
+            kind, _, name = str(spec).partition(":")
+            if kind == "obs" and name:
+                out.add(name)
+    return out
+
+
 def summary(notebook_id, cell_id, refresh=False) -> dict:
+    """A step's result summary, with the guided post-run check line
+    (`check`, BEGINNER-R2-05) worked out from it, and its one
+    interpretation line (`interpretation`, C7), always a hypothesis."""
+    from plexora.plugins.scimap.server import reading, workflow
+
+    body = _summary(notebook_id, cell_id, refresh)
+    document = tool = None
+    try:
+        document = store.load(notebook_id)
+        shown = _find(document, cell_id) or {}
+        tool = shown.get("tool")
+        found = workflow.check_line(tool, body, document, shown)
+    except Exception:  # noqa: BLE001 -- a result never fails for want of its check line
+        found = None
+    if found:
+        body = {**body, "check": found}
+    warned = False
+    if tool == "cluster" and body.get("run_id"):
+        # QA-R5-08: the quick stability check that ran after the clustering, in its headline.
+        from plexora.plugins.scimap.server import headlines
+
+        kept = store.get_result(notebook_id, STABILITY_KEY.format(run_id=body["run_id"]))
+        if kept:
+            body = {**body, "stability": kept,
+                    "headline": headlines.with_cluster_checks(body.get("headline"), (), kept)}
+        warned = bool(body.get("warnings")) or (kept or {}).get("verdict") in ("unstable", "continuum")
+    try:
+        said = reading.line(tool, body, work_for(document, cell_id).get("data_mode")) if document else None
+    except Exception:  # noqa: BLE001 -- nor for want of its reading line
+        said = None
+    if said and warned:
+        # Not "each group is a different cell type" when the checks doubt it (QA-R5-08).
+        said = {"kind": "hypothesis", "text": "These clusters may not be distinct cell types: check them before "
+                                              "naming any."}
+    if tool == "markers" and body.get("shared_leader") and document:
+        said, body = _shared_leader(document, body, said)
+    if tool in ("cluster", "neighborhoods") and body.get("near_duplicates") and document:
+        said, body = _near_duplicates(document, tool, body, said)
+    return {**body, "interpretation": said} if said else body
+
+
+def _merge_offer(source, members, noun):
+    """A Name groups step that gives `members` one name, in a new column; `source` is kept (WP32)."""
+    from plexora.plugins.scimap.server import headlines
+
+    words = headlines.short_names(members)
+    joined = headlines.short_names(members, joiner="+")
+    return {"kind": "merge", "text": f"Adds a Name groups step that names {words} as one {noun}, in a new column; "
+                                     f"{source} is kept.",
+            "offer": {"label": f"Merge {words}", "tool": "name_groups",
+                      "params": {"source": source, "names": {str(m): joined for m in members}}}}
+
+
+def _near_duplicates(document, tool, body, said):
+    """WP32: near-duplicate neighborhoods (BIOLOGIST-13, BEGINNER-R5-09) or clusters that agree but for one
+    feature (BIOLOGIST-R5-06). The line "each neighborhood is a compartment" is not said; each set gets a
+    Merge offer, and clusters an offer to leave the feature out and cluster again (WP30's)."""
+    source = body.get("column") or body.get("label")
+    notes = list(body.get("notes") or ())
+    if tool == "neighborhoods":
+        said = {"kind": "hypothesis", "text": "Could mean: fewer compartments than neighborhoods. Merge the near "
+                                              "duplicates, or ask for fewer neighborhoods."}
+        for members in body["near_duplicates"]:
+            if source:
+                notes.append(_merge_offer(source, members, "neighborhood"))
+        return said, {**body, "notes": notes}
+    pairs = body["near_duplicates"][:3]
+    for pair in pairs:
+        if source:
+            notes.append(_merge_offer(source, pair["groups"], "cluster"))
+    genes = sorted({g.strip() for pair in pairs for g in str(pair.get("left_out") or "").split(",") if g.strip()
+                    and not pair.get("same_without")})
+    if genes and source:
+        from plexora.plugins.scimap.server import lexicon
+
+        word = lexicon.words((document.get("working") or {}).get("data_mode")).get("feature") or "marker"
+        notes.append({"kind": "leave_out",
+                      "text": f"Adds a Clustering step that reads every {word} but {', '.join(genes)}.",
+                      "offer": {"label": f"Leave {', '.join(genes)} out and cluster again", "tool": "cluster",
+                                "params": _recluster_params(document, source, genes)}})
+    return said, {**body, "notes": notes}
+
+
+def _recluster_params(document, source, features):
+    """The params of the Clustering step that made `source`, with `features` added to its leave_out (WP30)."""
+    for other in document.get("cells") or []:
+        eff = ((other.get("run") or {}).get("effective") or {})
+        if other.get("tool") == "cluster" and source and eff.get("label") == source:
+            params = {k: v for k, v in (other.get("params") or {}).items() if k not in ("label", "leave_out")}
+            params["leave_out"] = sorted({*((other.get("params") or {}).get("leave_out") or ()), *features})
+            return params
+    return {"leave_out": sorted(features)}
+
+
+def _shared_leader(document, body, said):
+    """Find markers where one feature leads more than 3 groups (WP30, BIOLOGIST-R5-06): the line "a group's
+    top genes name its cell type" is not said of those groups, and the result offers to leave the feature out
+    and cluster again (a new Clustering step with the clustering's own settings; offered, never a default)."""
+    shared = body["shared_leader"]
+    feature, led = shared["feature"], [str(g) for g in shared["groups"]]
+    n_groups = len(body.get("tops") or {})
+    if said:
+        if n_groups and len(led) >= n_groups:
+            said = None
+        else:
+            listed = ", ".join(led[:-1]) + " and " + led[-1] if len(led) > 1 else led[0]
+            said = {**said, "text": said["text"].rstrip(".") + f". Not {listed}: {feature} leads them all."}
+    params = _recluster_params(document, body.get("column"), [feature])
+    from plexora.plugins.scimap.server import lexicon
+
+    word = lexicon.words((document.get("working") or {}).get("data_mode")).get("feature") or "marker"
+    note = {"kind": "shared", "text": f"Adds a Clustering step that reads every {word} but {feature}.",
+            "offer": {"label": f"Leave {feature} out and cluster again", "tool": "cluster", "params": params}}
+    return said, {**body, "notes": [*(body.get("notes") or ()), note]}
+
+
+def _summary(notebook_id, cell_id, refresh=False) -> dict:
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
     run = _shown_run(cell)
     if run is None:
         raise RunError("invalid_input", "This step has no result yet.")
+    if run.get("imported"):
+        # A run of the exported notebook: its numbers as exported, never
+        # recomputed here (QA-STATE-09).
+        cached = store.get_result(notebook_id, run["run_id"])
+        if cached is None:
+            raise RunError("precondition_missing", IMPORTED_NO_RESULT)
+        return {**cached, "imported": True}
+    _in_file(document, cell, run)
+    stamps = lineage.writes_digest(run)
     if not refresh:
         cached = store.get_result(notebook_id, run["run_id"])
-        if cached is not None and cached.get("v") == SUMMARY_VERSION:
+        if cached is not None and cached.get("v") == SUMMARY_VERSION and cached.get("stamps", "") == stamps:
             return cached
+    _redraw_ok(document, cell)
     work = work_for(document, cell_id)
     if cell["tool"] == "prepare":
         body = {"working": _public_work({k: v for k, v in work.items() if k != "columns"}),
@@ -1541,19 +3063,28 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
         effective["experimental_unit"] = run.get("experimental_unit")
         if cell["tool"] == "umap":
             effective["display"] = {"color": _umap_color(cell, document, work)}
+        if cell["tool"] == "quality":
+            effective["types_column"] = _types_column(document, work, exclude=effective.get("label"))
         try:
-            body = results.summarize(cell["tool"], effective, work["path"], work)
+            # Under the file's lock, on whichever thread builds it (WP18 lock audit).
+            with working.reading(work["path"]):
+                body = results.summarize(cell["tool"], effective, work["path"], work, hand=hand_drawn(document))
         except KeyError as exc:
             raise RunError("precondition_missing",
                            f"The result {exc.args[0] if exc.args else ''} is no longer in the working file. "
                            "Run the step again.") from exc
     body["run_id"] = run["run_id"]
     body["v"] = SUMMARY_VERSION
+    body["stamps"] = stamps
     store.put_result(notebook_id, run["run_id"], body)
     return body
 
 
-# -- figures (Scimap Pro's own plots) ----------------------------------------
+# -- figures (SCIMAP Pro's own plots) ----------------------------------------
+
+
+#: An imported step whose result the .scimap file did not carry.
+IMPORTED_NO_RESULT = "From the exported notebook, exported without its result. Run the step to compute it here."
 
 
 def _figure_inputs(notebook_id, cell_id):
@@ -1562,22 +3093,49 @@ def _figure_inputs(notebook_id, cell_id):
     run = _shown_run(cell)
     if run is None or cell["tool"] == "prepare":
         raise RunError("invalid_input", "This step has no figures.")
+    if run.get("imported"):
+        raise RunError("precondition_missing", "From the exported notebook: run the step here to draw its plots.")
     work = work_for(document, cell_id)
     if not work.get("exists"):
         raise RunError("precondition_missing", "The working file is missing.")
+    _in_file(document, cell, run)
     effective = dict(run.get("effective") or {})
     display = {"color": _umap_color(cell, document, work)} if cell["tool"] == "umap" else {}
     return cell, run, work, effective, display
 
 
+def _in_file(document, cell, run):
+    """Refuse a view, figure or export of a result the file no longer holds
+    (its content stamps moved): say so and never recompute (ADVQA-R4-03)."""
+    if cell.get("tool") in ("prepare", "gate"):
+        return  # Prepare has no result; a gate step follows the viewer's gates by design
+    why = lineage.not_in_file(run, document)
+    if why:
+        raise RunError("precondition_missing", why, {"reason": "not_in_file"})
+
+
+def _redraw_ok(document, cell):
+    """Refuse a new drawing of a summary step whose inputs moved since it ran
+    (Cell composition after a recluster): it would show the new result under
+    this run's name. What was drawn before is still served from the cache
+    (ARCHITECTURE-R5-03)."""
+    why = lineage.redraw_refused(cell, document)
+    if why:
+        raise RunError("precondition_missing", why, {"reason": "inputs_changed"})
+
+
 def _set_key(run, cell, display):
     from plexora.plugins.scimap.server import views as _views
 
-    return figures.key(run["run_id"], {"display": display, "panels": _views.clean_panels(cell["tool"], cell.get("views"))})
+    return figures.key(run["run_id"], {"display": display, "stamps": lineage.writes_digest(run),
+                                       "panels": _views.clean_panels(cell["tool"], cell.get("views"))})
 
 
 def _view_key(run, view, opts, display):
-    return figures.key(run["run_id"], {"display": display, "view": view, "opts": opts or {}})
+    # The stamps the run wrote are part of the key (PRINCIPLES-04): a result
+    # rewritten under the same run never serves the figure drawn before.
+    return figures.key(run["run_id"], {"display": display, "view": view, "opts": opts or {},
+                                       "stamps": lineage.writes_digest(run)})
 
 
 def _catalogue(cell, effective, work, display):
@@ -1613,24 +3171,76 @@ def _drawn(notebook_id, cell, run, work, effective, display, view, opts, compute
     if cached is not None:
         return cached
     data = None
-    if compute:
-        data = figures.computed(run["run_id"], cell["tool"], effective, work["path"], work)
-    elif run["run_id"] in figures._computed:
-        data = figures._computed[run["run_id"]]
-    entry = figures.draw(cell["tool"], effective, work["path"], work, view, opts, display, data=data)
+    # Under the file's lock: a label written meanwhile waits for this read (WP18 lock audit).
+    with working.reading(work["path"]):
+        if compute:
+            data = figures.computed(run["run_id"], cell["tool"], effective, work["path"], work)
+        elif run["run_id"] in figures._computed:
+            data = figures._computed[run["run_id"]]
+        entry = figures.draw(cell["tool"], effective, work["path"], work, view, opts, display, data=data)
     if not entry.get("needs_compute") and not entry.get("error"):
+        entry["in_result"] = _in_result(notebook_id, cell, view, opts, entry, work)
         store.put_result(notebook_id, key, entry)
     return entry
 
 
+def _in_result(notebook_id, cell, view, opts, entry, work) -> list:
+    """WP19: "In your result", the sentences on the numbers behind this view, read from the step's summary and
+    what the figure shows; cached with the figure, so they follow its view, image and top-N."""
+    from plexora.plugins.scimap.server import reading
+
+    try:
+        body = _summary(notebook_id, cell["id"])
+    except Exception:  # noqa: BLE001 -- the figure never fails for want of its sentences
+        return []
+    return reading.in_result(cell["tool"], view, body, opts=opts, entry=entry, mode=work.get("data_mode"))
+
+
 def figures_for(notebook_id, cell_id, timeout=180) -> dict:
     """One step's figures, from the cache or drawn next on the runner."""
-    cell, run, _work, _eff, display = _figure_inputs(notebook_id, cell_id)
-    cached = store.get_result(notebook_id, _set_key(run, cell, display))
+    shown = _shown_run(_find(store.load(notebook_id), cell_id) or {})
+    if shown and shown.get("imported"):
+        # An imported result: its headline and tables show, its plots need a
+        # run here (QA-STATE-09).
+        return {"run_id": shown["run_id"], "display": {}, "catalogue": [], "figures": [], "imported": True}
+    cell, run, work, effective, display = _figure_inputs(notebook_id, cell_id)
+    key = _set_key(run, cell, display)
+    cached = store.get_result(notebook_id, key)
     if cached is not None:
-        return cached
-    return _on_runner("figures", lambda job: _build_figures(notebook_id, cell_id),
-                      notebook_id, cell_id, timeout)
+        return _with_reading(cached, cell, work)
+    # A new set of panels whose views were each drawn before (a panel taken
+    # out, the order changed, a view switched back) is put together from the
+    # run's stored figures, with no file read and never behind a running
+    # step (proposal A10).
+    catalogue, panels = _catalogue(cell, effective, work, display)
+    out = []
+    for panel in panels:
+        entry = store.get_result(notebook_id, _view_key(run, panel["view"], panel["opts"], display))
+        if entry is None:
+            out = None
+            break
+        out.append({"name": panel["id"], "opts": panel["opts"], **entry})
+    if out is not None:
+        body = {"run_id": run["run_id"], "display": display, "catalogue": catalogue, "figures": out}
+        store.put_result(notebook_id, key, body)
+        return _with_reading(body, cell, work)
+    _redraw_ok(store.load(notebook_id), cell)
+    return _with_reading(_on_runner("figures",lambda job: _build_figures(notebook_id, cell_id),
+                                    notebook_id, cell_id, timeout, key=f"{notebook_id}:{key}"), cell, work)
+
+
+def _with_reading(body, cell, work) -> dict:
+    """The figures body with each view's How to read this (C7). Added on the
+    way out, so the cached body and its key are unchanged."""
+    from plexora.plugins.scimap.server import reading, views as _views
+
+    if not isinstance(body, dict):
+        return body
+    try:
+        return {**body, "catalogue": reading.decorate(body.get("catalogue"), cell["tool"], work.get("data_mode"),
+                                                       _views.unit_of(work))}
+    except Exception:  # noqa: BLE001 -- the plots never fail for want of their reading help
+        return body
 
 
 def view_for(notebook_id, cell_id, view, opts=None, compute=False, timeout=180) -> dict:
@@ -1646,38 +3256,53 @@ def view_for(notebook_id, cell_id, view, opts=None, compute=False, timeout=180) 
     cached = store.get_result(notebook_id, _view_key(run, view, opts, display))
     if cached is not None:
         return cached
-    return _on_runner("view", lambda job: _drawn(notebook_id, cell, run, work, effective, display,
+    _redraw_ok(store.load(notebook_id), cell)
+    return _on_runner("view",lambda job: _drawn(notebook_id, cell, run, work, effective, display,
                                                  view, opts, compute=compute),
-                      notebook_id, cell_id, timeout)
+                      notebook_id, cell_id, timeout,
+                      key=f"{notebook_id}:{_view_key(run, view, opts, display)}:{bool(compute)}")
 
 
 def figure_file(notebook_id, cell_id, name, fmt, view=None, opts=None, timeout=180) -> tuple[bytes, str]:
-    """One figure for a paper: matplotlib through Scimap Pro, as PNG/PDF/SVG.
+    """One figure for a paper: matplotlib through SCIMAP Pro, as PNG/PDF/SVG.
     `view` and `opts` draw the view as the page shows it now."""
     from plexora.plugins.scimap.server import views as _views
 
     cell, run, work, effective, display = _figure_inputs(notebook_id, cell_id)
     opts = _views.clean_opts(opts)
+    _redraw_ok(store.load(notebook_id), cell)
 
     def draw(job):
         try:
-            data = figures._computed.get(run["run_id"]) if view == "radii" else None
-            if view == "radii" and data is None:
-                data = figures.computed(run["run_id"], cell["tool"], effective, work["path"], work)
-            return figures.export(cell["tool"], effective, work["path"], work, name, fmt, display,
-                                  cell=cell, view=view, opts=opts, data=data)
+            with working.reading(work["path"]):
+                data = figures._computed.get(run["run_id"]) if view == "radii" else None
+                if view == "radii" and data is None:
+                    data = figures.computed(run["run_id"], cell["tool"], effective, work["path"], work)
+                return figures.export(cell["tool"], effective, work["path"], work, name, fmt, display,
+                                      cell=cell, view=view, opts=opts, data=data)
         except KeyError as exc:
             raise RunError("invalid_input", f"This step has no figure {name!r}.") from exc
         except ValueError as exc:
             raise RunError("invalid_input", str(exc)) from exc
 
-    return _on_runner("figure_file", draw, notebook_id, cell_id, timeout)
+    import hashlib
+    import json
+
+    wanted =hashlib.sha1(json.dumps([name, fmt, view, opts or {}], sort_keys=True, default=str).encode()).hexdigest()[:12]
+    return _on_runner("figure_file", draw, notebook_id, cell_id, timeout,
+                      key=f"{notebook_id}:{figures.key(run['run_id'], display)}:file:{wanted}")
 
 
-def _on_runner(kind, work_fn, notebook_id, cell_id, timeout):
+def _on_runner(kind, work_fn, notebook_id, cell_id, timeout, key=None):
+    """Draw on the runner, next in line. With `key` (the figure's cache key),
+    a request for a figure already queued or drawing waits on that job, and a
+    queued job no request waits on any more is dropped (ARCHITECTURE-R5-07)."""
     job = runner.submit(runner.Job(kind, work_fn, notebook_id=notebook_id, cell_id=cell_id,
-                                   label="Drawing"), front=True)
-    state = runner.wait(job.id, timeout) or {}
+                                   label="Drawing", key=key), front=True)
+    try:
+        state = runner.wait(job.id, timeout) or {}
+    finally:
+        runner.release(job)
     if state.get("status") != "done":
         error = state.get("error") or {}
         if state.get("status") in ("queued", "running"):
@@ -1687,17 +3312,109 @@ def _on_runner(kind, work_fn, notebook_id, cell_id, timeout):
     return job.result
 
 
-def column_summary(notebook_id, name) -> dict:
-    """Sizes and highest markers of each group of one label column, for the
-    annotation and merge tables."""
+#: The cache key of a clustering's stability check, per run.
+STABILITY_KEY = "{run_id}:stability:1"
+
+
+def stability(notebook_id, cell_id, compute=False, timeout=900) -> dict | None:
+    """A clustering's stability check, on demand (QA-DATA-01, COMPUTATIONAL-R4-15):
+    reseeded runs against the stored clusters and the separation against
+    shuffled markers, on a sample read into memory. Nothing is written to the
+    data. Kept per run; `compute=False` returns what is kept, or None."""
     document = store.load(notebook_id)
-    work = work_of(document)
+    cell = _find(document, cell_id)
+    if cell.get("tool") not in ("cluster", "neighborhoods"):
+        # COMPUTATIONAL-R5-08 (WP32): Neighborhood detection has the check too.
+        raise RunError("invalid_input", "Only a Clustering or Neighborhood detection step has a stability check.")
+    run = _shown_run(cell)
+    if not run or run.get("status") != "done":
+        raise RunError("precondition_missing", "Run the clustering first.")
+    key = STABILITY_KEY.format(run_id=run["run_id"])
+    cached = store.get_result(notebook_id, key)
+    if cached is not None or not compute:
+        return _stability_read(cached, cell, document)
+    work = work_for(document, cell_id)
+    if not work.get("exists"):
+        raise RunError("precondition_missing", "The working file is missing.")
+    effective = dict(run.get("effective") or {})
+
+    def check(job):
+        with _reading(work["path"]):
+            body = results.stability_check(work["path"], effective, work)
+        store.put_result(notebook_id, key, body)
+        return body
+
+    return _stability_read(_on_runner("stability", check, notebook_id, cell_id, timeout), cell, document)
+
+
+def _stability_read(found, cell, document):
+    """The stability check with its "In your result" sentences (WP19), added on the way out."""
+    if not isinstance(found, dict):
+        return found
+    from plexora.plugins.scimap.server import reading
+
+    try:
+        mode = work_for(document, cell["id"]).get("data_mode")
+    except Exception:  # noqa: BLE001
+        mode = None
+    said = reading.stability(found, cell.get("tool"), mode)
+    return {**found, "in_result": said} if said else found
+
+
+def column_summary(notebook_id, name, cell_id=None) -> dict:
+    """Sizes and highest markers of each group of one label column, for the
+    annotation and merge tables. `cell_id`: read on the data that step works
+    on (BEGINNER-R5-01, BEGINNER-02: Name groups on a subset), else All cells."""
+    document = store.load(notebook_id)
+    if cell_id:
+        _find(document, cell_id)
+    work = work_for(document, cell_id) if cell_id else work_of(document)
     if not work.get("exists"):
         raise RunError("precondition_missing", "Prepare the data first.")
     if name not in {c["name"] for c in work.get("columns") or []}:
         raise RunError("invalid_input", f"The working file has no column {name!r}.")
     with _reading(work["path"]):
         return results.clean(results.labels_summary(work["path"], name, work))
+
+
+FLAGS_BY_TYPE_KEY = "{run_id}:flags_by_type:{types}:{stamp}"
+
+
+def flagged_by_type(notebook_id, cell_id, keep=None) -> dict | None:
+    """Check quality's "Flagged by cell type" (BIOLOGIST-R5-04, BIOLOGIST-R2-01):
+    the share of each cell type the leave-out would remove when the reasons
+    in `keep` stay (default `KEPT_FLAGS`), read on the step's data by SCIMAP
+    Pro (`results.flags_by_type`, kept per run, types column and file) and
+    worded by `results.by_type_report`. None when the data holds no labels."""
+    document = store.load(notebook_id)
+    cell = _find(document, cell_id)
+    run = _shown_run(cell) or {}
+    if cell.get("tool") != "quality" or run.get("status") != "done":
+        raise RunError("invalid_input", "Only a finished Check quality step reports flags by cell type.")
+    label = (run.get("effective") or {}).get("label")
+    work = work_for(document, cell_id)
+    if not label or not work.get("exists"):
+        return None
+    types = _types_column(document, work, exclude=label)
+    if not types:
+        return None
+    key = FLAGS_BY_TYPE_KEY.format(run_id=run.get("run_id"), types=types, stamp=work.get("mtime"))
+    counts = store.get_result(notebook_id, key)
+    if counts is None:
+        with _reading(work["path"]):
+            counts = results.flags_by_type(work["path"], label, types)
+        if counts is None:
+            return None
+        store.put_result(notebook_id, key, counts)
+    keep = list(KEPT_FLAGS) if keep is None else [str(k) for k in keep]
+    return results.clean(results.by_type_report(counts, types, keep))
+
+
+def _types_column(document, work, exclude=None):
+    """The latest cell-type labels of the data (cell types, names, clusters), or None."""
+    roles = tools.column_roles(document, work)
+    choices = [c for c, r in roles.items() if r in ("labels", "clusters") and c != exclude]
+    return tools._latest(choices, document) if choices else None  # noqa: SLF001
 
 
 def _umap_color(cell, document, work):
@@ -1719,7 +3436,8 @@ def color_codes(notebook_id, cell_id, column) -> dict:
     if run is None or not work.get("exists"):
         raise RunError("invalid_input", "This step has no result yet.")
     label = (run.get("effective") or {}).get("label")
-    scatter = results.scatter(work["path"], label)  # same sample, same order
+    with _reading(work["path"]):
+        scatter = results.scatter(work["path"], label)  # same sample, same order
     import numpy as np
 
     n = scatter["n_total"]
@@ -1790,6 +3508,10 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
 
         chosen = embedding.rows_from_bitmask(cells, int(work.get("n_cells") or 0))
         np.save(store.notebook_dir(notebook_id) / f"selection_{cell_id}.npy", np.flatnonzero(chosen))
+        with _reading(work["path"]):
+            overlay.save_selection(store.notebook_dir(notebook_id) / f"selection_{cell_id}.npz", work["path"],
+                                   work.get("image_column") or "imageid", work.get("cell_column"),
+                                   np.flatnonzero(chosen))
         selection = True
     context = document["context"]
     projects = list(context["projects"])
@@ -1801,13 +3523,20 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
               "images_by_project": shown_by_project,
               "cell_column": work.get("cell_column"), "projects": projects,
               "context": {"kind": context["kind"], "id": context["id"], "name": context["name"]},
-              "title": f"{tools.TOOLS[tool_id]['name']}" + (f" ({column})" if column else ""),
-              "column": column, "focus": [str(f) for f in focus] if focus else None, "kind": "labels"}
+              "title": f"{tools.TOOLS[tool_id]['name']}" + (f" v{run['version']}" if (run or {}).get("version")
+                                                             else "") + (f" ({column})" if column else ""),
+              "column": column, "focus": [str(f) for f in focus] if focus else None, "kind": "labels",
+              # Keyed to the file it was made on and the step's version
+              # (ARCHITECTURE-14): a record on another file is dropped.
+              "data_id": data_id_of(document, cell), "version": (run or {}).get("version"),
+              "workspace": _file_workspace(work["path"]), "colors": _column_colors(work, column)}
     if selection:
         path = store.notebook_dir(notebook_id) / f"selection_{cell_id}.npy"
         if not path.is_file():
             raise RunError("invalid_input", "Draw a selection first.")
-        record.update(kind="selection", selection=str(path), title="Selected cells")
+        ids = path.with_suffix(".npz")
+        record.update(kind="selection", selection=str(path), title="Selected cells",
+                      **({"selection_ids": str(ids)} if ids.is_file() else {}))
     if column is None and not selection:
         overlay.clear()
         record = None
@@ -1885,39 +3614,63 @@ def _version_dir(notebook_id, cell, version):
     return versions.version_dir(store.notebook_dir(notebook_id), folder, version)
 
 
-def _producer(document, label):
-    """The step whose current result is the column `label`, and that run."""
-    for cell in document["cells"]:
-        run = cell.get("run") or {}
-        if run.get("status") == "done" and (run.get("effective") or {}).get("label") == label:
-            return cell, run
-    return None, None
+_producer = lineage.producer
+_prepare_run = lineage.prepare_run
 
 
-def _prepare_run(document):
-    for cell in document["cells"]:
-        if cell["tool"] == "prepare" and (cell.get("run") or {}).get("status") == "done":
-            return cell["run"]
-    return {}
+def _identity(document, effective, data_id=None) -> str:
+    """What makes two runs the same (lineage.identity), with this notebook's
+    Prepare run and data facets, on the step's data object. Automatic cell
+    types also carry the version of SCIMAP Pro's assignment rules (D17): a
+    result kept from older rules is computed again. An older SCIMAP Pro gives
+    none, and the identity is the one it always was."""
+    facets = _facets_now(document, effective)
+    if effective.get("key") == "tl.autoPhenotype":
+        engine = install.engine_version()
+        if engine:
+            facets = {**facets, "engine": engine}
+        # A rule off on this machine (the direct match on a marker graph too old for it, WP37c): computed again
+        # once it is on.
+        off = install.engine_rules_off()
+        if off:
+            facets = {**facets, "engine_off": list(off)}
+    return lineage.identity(document, effective, prepared=_prepare_run(document),
+                            facets=facets, data_id=data_id)
 
 
-def _identity(document, effective) -> str:
-    """What makes two runs the same: the call, and exactly which results it
-    read (the prepared data, and the version behind each input column)."""
-    inputs = {}
-    for name in sorted(set((effective.get("inputs") or {}).values())):
-        _cell, run = _producer(document, name)
-        inputs[name] = (run or {}).get("result_of") or (run or {}).get("run_id")
-    body = {"key": effective.get("key"), "kwargs": effective.get("kwargs"), "inputs": inputs,
-            "advanced": effective.get("advanced"), "before": effective.get("before") or None,
-            "after": effective.get("after") or None,
-            "gates": effective.get("gates"),
-            "regions": (effective.get("regions") or {}).get("fingerprint"),
-            **({"qc": (effective.get("checks") or {}).get("qc_revision")}
-               if (effective.get("checks") or {}).get("qc_revision") else {}),
-            **({"facets": _facets_now(document, effective)} if _facets_now(document, effective) else {}),
-            "data": _prepare_run(document).get("run_id")}
-    return hashlib.sha1(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
+def _lineage_of(notebook_id, cell_id, effective, calls_made, outcome) -> dict | None:
+    """`run["lineage"]` for a run that just finished: what SCIMAP Pro reports
+    it read and wrote, with the bridge's content stamps (proposal A2). A
+    reused result keeps the tokens it was made with. None when nothing can
+    be recorded (the run is then judged by the stored marks alone)."""
+    if isinstance(outcome.get("lineage"), dict):
+        return outcome["lineage"]
+    try:
+        document = store.load(notebook_id)
+        cell = _find(document, cell_id)
+        work = work_for(document, cell)
+        file = next((r.get("workspace") for _c, r in calls_made if (r or {}).get("workspace")), None) \
+            or _workspace_of(document, data_id_of(document, cell))
+        with working.reading(work["path"]) if work.get("path") else contextlib.nullcontext():
+            return lineage.record(document, cell, effective, work, calls_made, file=file)
+    except Exception:  # noqa: BLE001 -- a run is never failed for its record
+        return None
+
+
+def _workspace_of(document, data_id):
+    """The bridge workspace a data object's runs were recorded in."""
+    for cell in document.get("cells") or []:
+        lin = ((cell.get("run") or {}).get("lineage") or {})
+        if lin.get("file") and (lin.get("data") or MAIN) == data_id:
+            return lin["file"]
+    return None
+
+
+def _file_workspace(path):
+    from plexora.plugins.scimap.server import sharing
+
+    with _reading(path):
+        return sharing.workspace_id(path)
 
 
 def _facets_now(document, effective) -> dict:
@@ -1952,38 +3705,67 @@ def _inputs_at(document, effective) -> dict:
 
 def _keep_current(notebook_id, cell, path, job=None):
     """Before a new version replaces the current one in the working file, copy
-    the current one's result into its folder (once)."""
+    the current one's result into its folder (once): phase 1 of the two-phase
+    commit. Returns the folder, or None when nothing restorable is kept.
+
+    The file must still hold what that run wrote: when a content stamp moved
+    (another notebook, the viewer, a tool), the version is recorded as "not
+    restorable - changed by ..." and nothing is copied (ARCHITECT-R4-06)."""
     current = cell.get("run") or {}
     if current.get("status") != "done":
         current = current.get("previous") or {}
     label = (current.get("effective") or {}).get("label")
     if current.get("status") != "done" or not label or not (current.get("effective") or {}).get("key"):
-        return
+        return None
     version = current.get("version") or _version_of(_versions(notebook_id, cell["id"]), current["run_id"])
     dest = _version_dir(notebook_id, cell, version)
     if versions.is_saved(dest):
-        return
+        return dest
+    if versions.refused(dest):
+        return None
     if job is not None:
         job.say(f"Keeping v{version}")
     if not (dest / versions.PARAMS).is_file():
         versions.write_params(dest, {**current, "version": version})
-    versions.save(path, versions.specs_of(current), label, dest)
+    moved = commit.changed(path, current)
+    if moved:
+        first = moved[0]
+        why = (f"{first['name']} is no longer in the file" if first["gone"] else
+               f"{first['name']} was changed by "
+               + lineage.describe_writer(first, store.load(notebook_id)))
+        versions.refuse(dest, label, f"Not restorable: {why}.")
+        return None
+    saved = versions.save(path, versions.specs_of(current), label, dest)
+    return None if saved.get("refused") else dest
 
 
 def _reuse(notebook_id, cell, record, job):
     """The outcome of a kept version with this run's identity, put back into
     the working file -- or None when there is none and the step must run."""
-    known = [r for r in _versions(notebook_id, cell["id"])
-             if r.get("status") == "done" and r.get("identity") == record["identity"]
-             and r["run_id"] != record["run_id"]]
-    if not known:
+    if not lineage.same_identity(_versions(notebook_id, cell["id"]), record):
         return None
     current = cell.get("run") or {}
     document = store.load(notebook_id)
     work = work_for(document, cell)
+    if work.get("path"):
+        # Writes that bypassed the bridge (a script, the viewer) count before
+        # anything is judged the same (QA-R5-01).
+        with _reading(work["path"]):
+            commit.observe(work["path"])
+    # Run on a step that is Out of date always computes (QA-R5-01,
+    # ARCHITECTURE-R5-01): the state the page shows and the reuse key agree.
+    if _shown_state(_find(document, cell["id"]) or cell, document, work)[0] in ("outdated", "needs_fixing"):
+        return None
+    # The same call is the same answer only on the same inputs: every read
+    # token's content stamp (or producer) still what the kept run read.
+    known = lineage.same_identity(_versions(notebook_id, cell["id"]), record, document)
+    if not known:
+        return None
     match = next((r for r in known if r["run_id"] == current.get("run_id")), None)
-    if match is not None and not cell.get("stale") and current.get("status") == "done":
-        source = match  # the working file already holds it
+    # "The working file already holds it" only when its content stamps say so
+    # (ARCHITECTURE-03): a result another writer changed is put back or computed.
+    if lineage.holds(cell, match) and not commit.changed(work["path"], match):
+        source = match
     else:
         source = None
         for run in reversed(known):
@@ -1996,14 +3778,21 @@ def _reuse(notebook_id, cell, record, job):
         job.say(f"Reusing v{source['version']}")
         with working.writing(work["path"]):
             _keep_current(notebook_id, cell, work["path"], job)
+            dest = _version_dir(notebook_id, cell, source["version"])
             try:
-                versions.restore(work["path"], _version_dir(notebook_id, cell, source["version"]))
+                # Committed under this run, the one the step now holds: the
+                # file names the notebook that put it back (QA-R5-04).
+                with commit.committed(work["path"], versions.sections_of(dest), run_id=record["run_id"],
+                                      what="reuse"):
+                    versions.restore(work["path"], dest)
             except versions.Mismatch:
                 return None
     return {"outputs": source.get("outputs"), "warnings": source.get("warnings") or [],
             "mode": source.get("mode"), "experimental_unit": source.get("experimental_unit"),
             "cache": {"kind": "reused", "from": source["version"]},
-            "result_of": source.get("result_of") or source["run_id"]}
+            "result_of": source.get("result_of") or source["run_id"],
+            # The reads and writes of the result put back (its tokens).
+            **({"lineage": source["lineage"]} if isinstance(source.get("lineage"), dict) else {})}
 
 
 def _describe_change(run, parent, work) -> str:
@@ -2021,15 +3810,26 @@ def _describe_change(run, parent, work) -> str:
 
 
 def _call_text(effective) -> str:
+    """The run's calls, one per line: the ones before the step's own (PCA's
+    scale and pca before neighbors), the step's, and the ones after, as the
+    exported script makes them (POWER-USER-10)."""
     key = effective.get("key")
     if not key:
         return ""
     def short(v):
+        if isinstance(v, dict) and "__frame__" in v:
+            return "<table>"
         if isinstance(v, list) and len(v) > 4:
             return f"[{len(v)} markers]" if all(isinstance(x, str) for x in v) else f"[{len(v)} items]"
         return repr(v)
-    args = ", ".join(f"{k}={short(v)}" for k, v in (effective.get("kwargs") or {}).items())
-    return f"sm.{key}(adata, {args})"
+
+    def line(call_key, kwargs):
+        args = ", ".join(f"{k}={short(v)}" for k, v in (kwargs or {}).items() if k != "peer")
+        return f"sm.{call_key}(adata, {args})"
+
+    calls = [*(effective.get("before") or []), {"key": key, "kwargs": effective.get("kwargs")},
+             *(effective.get("after") or [])]
+    return "\n".join(line(c["key"], c.get("kwargs")) for c in calls if c.get("key"))
 
 
 def history(notebook_id, cell_id) -> dict:
@@ -2049,7 +3849,7 @@ def history(notebook_id, cell_id) -> dict:
         status = run.get("status")
         cache = run.get("cache") or {}
         if status == "done" and cache.get("kind") == "reused":
-            how = f"Reused v{cache.get('from')}'s result"
+            how = f"Reused v{cache.get('from')} (same inputs)"
         elif status == "done":
             how = f"Computed in {_seconds(run.get('seconds'))}"
         elif status == "cancelled":
@@ -2060,6 +3860,7 @@ def history(notebook_id, cell_id) -> dict:
             how = "Running"
         is_current = run["run_id"] == current
         held = is_current or versions.is_saved(dest)
+        refused = None if is_current else versions.refused(dest)
         restorable = status == "done" and cell["tool"] != "prepare" and bool(
             (run.get("effective") or {}).get("key")) and (is_current or versions.is_saved(dest))
         rows.append({
@@ -2072,7 +3873,7 @@ def history(notebook_id, cell_id) -> dict:
             "inputs": run.get("inputs_at"), "params": run.get("params") or {},
             "kept": _relative(dest, document) if held and not is_current else None,
             "bytes": versions.size(dest) if versions.is_saved(dest) else None,
-            "in_file": is_current, "restorable": restorable,
+            "in_file": is_current, "restorable": restorable, "not_restorable": refused,
             "result": _result_line(notebook_id, run),
             "software": (run.get("software") or {}).get("scimappro"),
             "error": run.get("error"),
@@ -2110,17 +3911,29 @@ def _result_line(notebook_id, run) -> str | None:
         if sizes:
             return f"{len(groups)} groups · largest {sizes[0]:.1f}%, smallest {sizes[-1]:.1f}%"
         return f"{len(groups)} groups"
-    return cached.get("headline")
+    from plexora.plugins.scimap.server import headlines
+
+    return headlines.text(cached.get("headline"))
 
 
-def make_current(notebook_id, cell_id, version, timeout=600) -> dict:
+def make_current(notebook_id, cell_id, version, timeout=600, confirm=False) -> dict:
     """Put a kept version's result back into the working file and make it the
     step's current version. Nothing is recomputed; the steps that read the
-    step's column say Outdated, with their results kept."""
+    step's column say Outdated, with their results kept.
+
+    On a shared file, when another notebook wrote the step's column since,
+    it asks first (`confirm`, ADVQA-R4-05)."""
     document = store.load(notebook_id)
     cell = _find(document, cell_id)
     if _busy(notebook_id, cell):
         raise RunError("invalid_input", "Wait for the step to finish first.")
+    if not confirm:
+        other = _written_elsewhere(document, cell)
+        if other:
+            raise RunError("invalid_input",
+                           f"\u201c{other}\u201d changed this step's result after it ran. Making a kept version "
+                           "current puts it back over theirs.",
+                           {"reason": "shared", "notebooks": [other]})
     known = {r["version"]: r for r in _versions(notebook_id, cell_id)}
     run = known.get(int(version))
     if run is None or run.get("status") != "done":
@@ -2133,48 +3946,73 @@ def make_current(notebook_id, cell_id, version, timeout=600) -> dict:
         raise RunError("invalid_input", "This version's result is not kept. Branch from it and run it.")
     dest = _version_dir(notebook_id, cell, run["version"])
     if not versions.is_saved(dest):
-        raise RunError("invalid_input", "This version's result is not kept. Branch from it and run it.")
+        why = versions.refused(dest)
+        raise RunError("invalid_input", f"{why} Branch from it and run it." if why
+                       else "This version's result is not kept. Branch from it and run it.")
 
     def work_fn(job):
         doc = store.load(notebook_id)
         c = _find(doc, cell_id)
         work = work_for(doc, cell_id)
         with working.writing(work["path"]):
+            # The current result is kept first, checked against its stamps;
+            # the version goes back through the bridge, so its stamps are
+            # the ones the version's run wrote.
             _keep_current(notebook_id, c, work["path"], job)
             job.say(f"Putting back v{run['version']}")
             try:
-                versions.restore(work["path"], dest)
+                with commit.committed(work["path"], versions.sections_of(dest), run_id=run["run_id"],
+                                      what="make_current"):
+                    versions.restore(work["path"], dest)
             except versions.Mismatch as exc:
                 raise RunError("invalid_input", str(exc)) from exc
+            # The job records what it wrote itself: a request that stops
+            # waiting never leaves the file changed and the notebook not
+            # (ARCHITECTURE-R2-03).
+            store.mutate(notebook_id, change)
+        _notify(notebook_id, (run.get("effective") or {}).get("label"))
         return True
 
-    job = runner.submit(runner.Job("restore", work_fn, notebook_id=notebook_id, cell_id=cell_id,
-                                   label=f"Making v{run['version']} current"))
-    state = runner.wait(job.id, timeout) or {}
-    if state.get("status") != "done":
-        error = state.get("error") or {}
-        raise RunError(error.get("code") or "internal_error", error.get("message") or "That did not finish.")
     name = tools.TOOLS[cell["tool"]]["name"]
 
     def change(doc):
         c = _find(doc, cell_id)
         previous = c.get("run") or {}
         c["run"] = run
-        c["stale"] = None
         c["params"] = dict(run.get("params") or c.get("params") or {})
-        label = (run.get("effective") or {}).get("label")
-        old_label = (previous.get("effective") or {}).get("label")
-        for other in doc["cells"]:
-            if other["id"] == cell_id:
-                continue
-            eff = (other.get("run") or {}).get("effective") or {}
-            reads = set((eff.get("inputs") or {}).values()) | {(eff.get("display") or {}).get("color")}
-            if (label in reads or old_label in reads) and (other.get("run") or {}).get("status") == "done":
-                other["stale"] = {"reason": f"{name} v{run['version']} was made current.",
-                                  "at": time.time(), "input": label}
-    store.mutate(notebook_id, change)
-    _notify(notebook_id, (run.get("effective") or {}).get("label"))
+        lineage.after_make_current(doc, c, run, previous, name)
+
+    job = runner.submit(runner.Job("restore", work_fn, notebook_id=notebook_id, cell_id=cell_id,
+                                   label=f"Making v{run['version']} current"))
+    _await_write(job, timeout)
     return view(notebook_id)
+
+
+def _await_write(job, timeout):
+    """Wait for a write job that records its own result. Still queued or
+    running when the wait ends: the page follows it (it is in `running`);
+    failed: say why."""
+    state = runner.wait(job.id, timeout) or {}
+    if state.get("status") in ("done", "queued", "running"):
+        return state
+    error = state.get("error") or {}
+    raise RunError(error.get("code") or "internal_error", error.get("message") or "That did not finish.")
+
+
+def _written_elsewhere(document, cell) -> str | None:
+    """The other notebook on this file that rewrote the step's current
+    result since it ran, or None."""
+    from plexora.plugins.scimap.server import sharing
+
+    shown = _shown_run(cell)
+    path = work_for(document, cell).get("path")
+    if not shown or not path:
+        return None
+    for moved in commit.changed(path, shown):
+        other = sharing.writer_notebook(moved, document, path)
+        if other:
+            return other
+    return None
 
 
 def compare(notebook_id, cell_id, a, b) -> dict:
@@ -2304,7 +4142,7 @@ def _sample_metadata(document) -> dict | None:
 
 
 def reading(notebook_id, memory_choice=None) -> dict:
-    """Ask Scimap Pro again how it reads the working file (after the Memory
+    """Ask SCIMAP Pro again how it reads the working file (after the Memory
     setting changed). Nothing reruns."""
     from plexora.plugins.scimap.server import memory as _memory
 
@@ -2342,24 +4180,88 @@ def save_samples(notebook_id, table) -> dict:
     before = samples.get(document["context"])
     saved = samples.put(document["context"], table)
     work = work_of(document)
-    written = None
-    if work.get("exists"):
-        def write(job):
-            with working.writing(work["path"]):
-                return samples.write_into(work["path"], saved, work.get("image_column") or "imageid",
-                                          previous=before.get("columns") or [])
-        written = _on_runner("samples", write, notebook_id, None, 300)
-        changed = set(before.get("columns") or []) | set(saved["columns"])
+    changed = _changed_columns(before, saved)
+    # Sample details belong to the data, not to one notebook (proposal A4):
+    # every notebook on it gets them, and every data object of each, the
+    # subsets and Measured cells too (ARCHITECTURE-09); each file is written
+    # once, and only the steps reading a column whose values changed go out
+    # of date.
+    context = document["context"]
+    docs = [document]
+    for other in for_context(context["kind"], context["id"]):
+        if other["id"] != notebook_id:
+            try:
+                docs.append(store.load(other["id"]))
+            except Exception:  # noqa: BLE001
+                continue
+    targets, seen = [], set()
+    for doc in docs:
+        for obj in data_list(doc):
+            each = work_of(doc, obj["id"])
+            if not each.get("exists"):
+                continue
+            real = os.path.realpath(each["path"])
+            if real in seen:
+                continue
+            seen.add(real)
+            targets.append((doc["id"], obj["id"], each["path"], each.get("image_column") or "imageid"))
+    run_id = pseudo.new_run_id()
+    started = time.time()
+    written: dict = {}
+    # The call `samples.write_into` makes, as the export replays it (A9a).
+    effective = {"key": "tl.addMetadata", "label": None, "inputs": {},
+                 "kwargs": samples.call_kwargs(saved, work.get("image_column") or "imageid")}
 
-        def mark(doc):
-            for cell in doc["cells"]:
-                eff = (cell.get("run") or {}).get("effective") or {}
-                reads = set((eff.get("inputs") or {}).values()) | {(eff.get("display") or {}).get("color")}
-                if reads & changed and (cell.get("run") or {}).get("status") == "done":
-                    cell["stale"] = {"reason": "The sample metadata changed.", "at": time.time()}
-        store.mutate(notebook_id, mark)
+    def bookkeeping():
+        # A Sample details run in each notebook, and its marks (A6).
+        for doc in docs:
+            mine = doc["id"] == notebook_id
+            why = ("The sample metadata changed." if mine else
+                   f"Sample details changed in \u201c{document.get('title') or 'another notebook'}\u201d.")
+            if changed:
+                store.mutate(doc["id"], lambda d, why=why: lineage.mark_readers(d, changed, why, input=None))
+            pseudo.record(doc["id"], "sample_details", None, run_id=run_id if mine else pseudo.new_run_id(),
+                          params={"columns": list(saved["columns"]), "changed": sorted(changed),
+                                  **({} if mine else {"from": document.get("title")})},
+                          effective=effective, started=started,
+                          extra={"written": written.get(doc["id"], [])})
+
+    if not targets:
+        bookkeeping()
+        written_here = None
+    else:
+        def write(job):
+            for doc_id, data_id, path, image_column in targets:
+                job.say(f"Writing the sample details into {os.path.basename(path)}")
+                with working.writing(path):
+                    # Through adapter.execute: committed on the bridge, named
+                    # by this run.
+                    cols = samples.write_into(path, saved, image_column, previous=before.get("columns") or [],
+                                              run_id=run_id)
+                written.setdefault(doc_id, []).append({"data_id": data_id, "file": os.path.basename(path),
+                                                       "columns": cols})
+            bookkeeping()  # in the job (ARCHITECTURE-R2-03)
+            return written
+
+        job = runner.submit(runner.Job("samples", write, notebook_id=notebook_id,
+                                       label="Writing the sample details"))
+        state = _await_write(job, 300)
+        mine = written.get(notebook_id) or [] if state.get("status") == "done" else []
+        main = next((w for w in mine if w["data_id"] == MAIN), None)
+        written_here = main["columns"] if main else (mine[0]["columns"] if mine else None)
     images = work.get("images") if work.get("exists") else _images_before(document)
-    return {"samples": saved, "written": written, "match": samples.matched(saved, images)}
+    return {"samples": saved, "written": written_here, "match": samples.matched(saved, images)}
+
+
+def _changed_columns(before, after) -> set:
+    """The sample columns whose value changed for some image (added and
+    removed columns included): only their readers go out of date."""
+    rows_a, rows_b = (before or {}).get("rows") or {}, (after or {}).get("rows") or {}
+    columns = set((before or {}).get("columns") or []) | set((after or {}).get("columns") or [])
+    images = set(rows_a) | set(rows_b)
+    return {c for c in columns
+            if c not in set((before or {}).get("columns") or []) or c not in set((after or {}).get("columns") or [])
+            or any(((rows_a.get(i) or {}).get(c) or None) != ((rows_b.get(i) or {}).get(c) or None) for i in images)}
 
 
 def _images_before(document) -> list:
@@ -2371,21 +4273,29 @@ def _images_before(document) -> list:
 # -- the embedding: every cell, its identity in the viewer, labels ----------
 
 
-def _embedding_work(notebook_id):
+def _embedding_work(notebook_id, cell_id=None):
+    """The notebook and the data object to read: the step's own (`cell_id`,
+    BEGINNER-R5-01: a step run on a subset draws from the subset's file), else
+    the notebook's All cells."""
     document = store.load(notebook_id)
-    work = work_of(document)
+    if cell_id:
+        _find(document, cell_id)
+        work = work_for(document, cell_id)
+    else:
+        work = work_of(document)
     if not work.get("exists"):
         raise RunError("invalid_input", "Prepare the data first.")
     return document, work
 
 
-def embedding_info(notebook_id) -> dict:
+def embedding_info(notebook_id, cell_id=None) -> dict:
     """What the embedding view offers: the embeddings, the colour-by columns,
     the projects (in the order identity codes index), and which columns were
-    made by labelling (only those can be labelled into)."""
+    made by labelling (only those can be labelled into). `cell_id`: those of
+    the data the step ran on."""
     from plexora.plugins.scimap.server import embedding
 
-    document, work = _embedding_work(notebook_id)
+    document, work = _embedding_work(notebook_id, cell_id)
     with _reading(work["path"]):
         out = embedding.catalogue(work)
     context = document["context"]
@@ -2398,23 +4308,36 @@ def embedding_info(notebook_id) -> dict:
             "stamp": work.get("mtime")}
 
 
-def embedding_coords(notebook_id, key, dims=(0, 1)) -> bytes:
+def embedding_coords(notebook_id, key, dims=(0, 1), image=None, cell_id=None) -> bytes:
+    """Two coordinates per cell, every cell: an embedding's (`obsm[key]`,
+    two of its dimensions) or, for `key="spatial"`, the cells' positions in
+    the tissue, those of other images left out when `image` is named (C5)."""
     from plexora.plugins.scimap.server import embedding
 
-    _, work = _embedding_work(notebook_id)
+    _, work = _embedding_work(notebook_id, cell_id)
+    meta = {"key": key}
     try:
         with _reading(work["path"]):
-            xy, extent = embedding.coords(work["path"], key, dims)
+            if key == embedding.SPATIAL:
+                if not embedding.has_positions(work):
+                    raise KeyError(key)
+                xy, extent = embedding.positions(work, image)
+                meta.update(image=image, y_down=True, equal=True, **embedding.scale_of(work))
+            else:
+                xy, extent = embedding.coords(work["path"], key, dims)
+                meta["dims"] = [int(dims[0]), int(dims[1])]
     except KeyError as exc:
+        if key == embedding.SPATIAL and image:
+            raise RunError("invalid_input", f"The working file has no image {image}.") from exc
         raise RunError("invalid_input", f"The working file has no embedding {key}.") from exc
-    return embedding.pack({"key": key, "n": int(xy.size // 2), "extent": extent, "stamp": work.get("mtime")},
+    return embedding.pack({**meta, "n": int(xy.size // 2), "extent": extent, "stamp": work.get("mtime")},
                           [("xy", xy)])
 
 
-def embedding_identity(notebook_id) -> bytes:
+def embedding_identity(notebook_id, cell_id=None) -> bytes:
     from plexora.plugins.scimap.server import embedding
 
-    document, work = _embedding_work(notebook_id)
+    document, work = _embedding_work(notebook_id, cell_id)
     projects = list(document["context"].get("projects") or [])
     with _reading(work["path"]):
         names, codes, labels = embedding.identity(work, projects, store.notebook_dir(notebook_id) / "cache")
@@ -2424,13 +4347,13 @@ def embedding_identity(notebook_id) -> bytes:
                           [("codes", codes), ("labels", labels)])
 
 
-def embedding_color(notebook_id, column) -> bytes:
+def embedding_color(notebook_id, column, layer=None, cell_id=None) -> bytes:
     from plexora.plugins.scimap.server import embedding
 
-    _, work = _embedding_work(notebook_id)
+    _, work = _embedding_work(notebook_id, cell_id)
     try:
         with _reading(work["path"]):
-            meta, values = embedding.color(work, column)
+            meta, values = embedding.color(work, column, layer)
     except KeyError as exc:
         raise RunError("invalid_input", f"The working file has no column {column}.") from exc
     except ValueError as exc:
@@ -2457,12 +4380,13 @@ def gate_values(notebook_id, marker, layer=None) -> bytes:
     return embedding.pack(meta, [("values", values)])
 
 
-def label_cells(notebook_id, column, label, bitmask: bytes, *, overwrite=False, new=False) -> dict:
-    """Label the chosen cells (a bitmask over the working file's rows) in
-    `column`, in place, then tell everyone that reads it."""
+def label_cells(notebook_id, column, label, bitmask: bytes, *, overwrite=False, new=False, cell_id=None) -> dict:
+    """Label the chosen cells (a bitmask over the rows of the data `cell_id`
+    ran on, else the working file's) in `column`, in place, then tell
+    everyone that reads it."""
     from plexora.plugins.scimap.server import embedding
 
-    document, work = _embedding_work(notebook_id)
+    document, work = _embedding_work(notebook_id, cell_id)
     labelled = list(document.get("label_columns") or [])
     try:
         column = embedding.check_column(column, work, labelled)
@@ -2471,42 +4395,145 @@ def label_cells(notebook_id, column, label, bitmask: bytes, *, overwrite=False, 
         chosen = embedding.rows_from_bitmask(bitmask, int(work.get("n_cells") or 0))
         if not chosen.any():
             raise embedding.LabelError("Select some cells first.")
-        out = embedding.write_label(work["path"], column, label, chosen, overwrite=overwrite,
-                                    undo_path=store.notebook_dir(notebook_id) / "label_undo.npz")
     except embedding.LabelError as exc:
         raise RunError("invalid_input", str(exc)) from exc
+    # A Label cells run (A6): its own run id names it in the bridge, so
+    # "changed by Label cells v2" and history and export all see it.
+    run_id = pseudo.new_run_id()
 
-    def change(doc):
-        cols = list(doc.get("label_columns") or [])
-        if column not in cols:
-            cols.append(column)
-        doc["label_columns"] = cols
-        doc["label_undo"] = {"column": column, "label": out["label"], "labelled": out["labelled"],
-                             "at": time.time()}
-        _mark_dependents(doc, column, f"Labels in {column} changed.")
-    store.mutate(notebook_id, change)
-    _labels_changed(document, work, column)
-    return {**out, "file": os.path.basename(work["path"])}
+    def write(job):
+        started = time.time()
+        job.say(f"Labelling {int(chosen.sum()):,} cells in {column}")
+        try:
+            out = embedding.write_label(work["path"], column, label, chosen, overwrite=overwrite,
+                                        undo_path=store.notebook_dir(notebook_id) / "label_undo.npz",
+                                        run_id=run_id)
+        except embedding.LabelError as exc:
+            raise RunError("invalid_input", str(exc)) from exc
+        # The column's content stamp after this label: Undo puts the column back
+        # only while it still holds this (ADVQA-R4-05).
+        section = f"obs:{column}"
+        after = commit._stamps(work["path"], [section]).get(section)  # noqa: SLF001
+        _record_label(notebook_id, work, column, run_id, started, after,
+                      params={"column": column, "label": out["label"], "overwrite": bool(overwrite),
+                              "cells": int(chosen.sum()), "labelled": out["labelled"]},
+                      chosen=chosen)
+
+        def change(doc):
+            cols = list(doc.get("label_columns") or [])
+            if column not in cols:
+                cols.append(column)
+            doc["label_columns"] = cols
+            doc["label_undo"] = {"column": column, "label": out["label"], "labelled": out["labelled"],
+                                 "at": time.time(), "stamp": after, "run_id": run_id, "cell_id": cell_id}
+            _mark_dependents(doc, column, f"Labels in {column} changed.")
+        store.mutate(notebook_id, change)
+        _labels_changed(document, work, column)
+        return {**out, "file": os.path.basename(work["path"]), "run_id": run_id}
+
+    return _label_job(notebook_id, work, write, f"Labelling cells in {column}")
+
+
+#: How long a label request waits for its job on the runner.
+LABEL_WAIT = 300.0
+
+
+def _label_job(notebook_id, work, write, title):
+    """A label write runs on the one runner, like every other write (WP09
+    left): SCIMAP Pro is called on the runner thread, never beside a step.
+    While a step writes the working file the label is refused at once, as
+    before; otherwise it goes next in line and the request waits for it."""
+    if working.being_written(work["path"]):
+        raise RunError("invalid_input", "A step is writing the working file; label when it finishes.")
+    job = runner.submit(runner.Job("label", write, notebook_id=notebook_id, label=title), front=True)
+    state = runner.wait(job.id, LABEL_WAIT) or {}
+    if state.get("status") == "done":
+        return job.result
+    if state.get("status") in ("queued", "running"):
+        raise RunError("busy", "The label is still waiting for the step ahead of it; it is written when that ends.")
+    error = state.get("error") or {}
+    raise RunError(error.get("code") or "internal_error", error.get("message") or "The label was not written.")
+
+
+def _record_label(notebook_id, work, column, run_id, started, stamp, *, params, chosen=None, undoes=None):
+    """One Label cells run: the call SCIMAP Pro made, the chosen cells (kept
+    as `cells.npz`: row positions and the file's cell count), the stamp it
+    wrote, and `drawn_by_hand` (BEGINNER-R4-12)."""
+    import numpy as np
+
+    files = {}
+    if chosen is not None:
+        rows = np.flatnonzero(chosen).astype("int64")
+        files["cells.npz"] = lambda dest: np.savez_compressed(dest, rows=rows, n=np.int64(chosen.size))
+    effective = {"key": "tl.labelCells", "label": column, "inputs": {},
+                 "kwargs": {"cells": "cells.npz" if chosen is not None else None,
+                            "value": params.get("label"), "label": column,
+                            "overwrite": bool(params.get("overwrite"))},
+                 "drawn_by_hand": True}
+    if undoes:
+        effective = {"key": None, "label": column, "inputs": {}, "kwargs": {}, "undoes": undoes,
+                     "drawn_by_hand": True}
+    lineage_record = {"recorded": True, "file": work.get("path"),
+                      "writes": [{"slot": "obs", "name": column, "stamp": stamp}] if stamp else []}
+    return pseudo.record(notebook_id, "label_cells", column, run_id=run_id, params=params,
+                         effective=effective, started=started, files=files,
+                         extra={"drawn_by_hand": True, "lineage": lineage_record,
+                                **({"undoes": undoes} if undoes else {})})
 
 
 def undo_label(notebook_id) -> dict:
     from plexora.plugins.scimap.server import embedding
 
-    document, work = _embedding_work(notebook_id)
-    try:
-        out = embedding.undo_label(work["path"], store.notebook_dir(notebook_id) / "label_undo.npz")
-    except embedding.LabelError as exc:
-        raise RunError("invalid_input", str(exc)) from exc
-    column = out["column"]
+    # The last label is undone in the data it was written to (a step's subset).
+    document = store.load(notebook_id)
+    on = (document.get("label_undo") or {}).get("cell_id")
+    if on and not any(c["id"] == on for c in document.get("cells") or []):
+        on = None
+    document, work = _embedding_work(notebook_id, on)
+    last = document.get("label_undo") or {}
+    if last.get("stamp") and last.get("column"):
+        section = f"obs:{last['column']}"
+        if commit._stamps(work["path"], [section]).get(section) != last["stamp"]:  # noqa: SLF001
+            # Someone labelled since (another notebook on this file, the
+            # viewer, a tool): Undo would wipe their labels too.
+            commit.observe(work["path"])
+            ws = commit.workspace(work["path"], create=False)
+            record = ((ws.read().get("sections") or {}).get(section) if ws is not None else None) or {}
+            from plexora.plugins.scimap.server import sharing
 
-    def change(doc):
-        if out["removed"]:
-            doc["label_columns"] = [c for c in doc.get("label_columns") or [] if c != column]
-        doc["label_undo"] = None
-        _mark_dependents(doc, column, f"Labels in {column} changed.")
-    store.mutate(notebook_id, change)
-    _labels_changed(document, work, column)
-    return out
+            other = sharing.writer_notebook(record, document, work["path"])
+            who = f" in \u201c{other}\u201d" if other else ""
+            raise RunError("invalid_input",
+                           f"{last['column']} was changed{who} after your label. Undo would put back the "
+                           "column as it was before and lose that change.",
+                           {"reason": "changed_since", "by": other})
+    run_id = pseudo.new_run_id()
+
+    def write(job):
+        started = time.time()
+        job.say("Undoing the last label")
+        try:
+            out = embedding.undo_label(work["path"], store.notebook_dir(notebook_id) / "label_undo.npz",
+                                       run_id=run_id)
+        except embedding.LabelError as exc:
+            raise RunError("invalid_input", str(exc)) from exc
+        column = out["column"]
+        # The undo is a run too: a new version that puts the column back (A6).
+        section = f"obs:{column}"
+        _record_label(notebook_id, work, column, run_id, started,
+                      commit._stamps(work["path"], [section]).get(section),  # noqa: SLF001
+                      params={"column": column, "undo": True}, undoes=last.get("run_id"))
+
+        def change(doc):
+            if out["removed"]:
+                doc["label_columns"] = [c for c in doc.get("label_columns") or [] if c != column]
+            doc["label_undo"] = None
+            _mark_dependents(doc, column, f"Labels in {column} changed.")
+        store.mutate(notebook_id, change)
+        _labels_changed(document, work, column)
+        return out
+
+    return _label_job(notebook_id, work, write, "Undoing the last label")
 
 
 def _labels_changed(document, work, column):
@@ -2550,7 +4577,7 @@ def embedding_for_project(project) -> list:
     return out
 
 
-def save_selection(notebook_id, name, bitmask: bytes) -> list:
+def save_selection(notebook_id, name, bitmask: bytes, cell_id=None) -> list:
     """Keep the chosen cells (a bitmask over the working file's rows) as a
     saved selection named `name` on each image that has some -- Plexora's own
     selections (core `set_selection`), which later steps, the viewer and an
@@ -2569,7 +4596,7 @@ def save_selection(notebook_id, name, bitmask: bytes) -> list:
         raise RunError("invalid_input", "Name the selection first.")
     if len(name) > 64:
         raise RunError("invalid_input", "Keep the name to 64 characters.")
-    document, work = _embedding_work(notebook_id)
+    document, work = _embedding_work(notebook_id, cell_id)
     projects = list(document["context"].get("projects") or [])
     with _reading(work["path"]):
         names, codes, labels = embedding.identity(work, projects, store.notebook_dir(notebook_id) / "cache")
@@ -2607,10 +4634,11 @@ def save_selection(notebook_id, name, bitmask: bytes) -> list:
     return saved
 
 
-def overlay_column(notebook_id, column) -> dict:
-    """Colour the viewer by `column` of this notebook's working file (the
-    floating embedding's Color by, for a column Cell Explorer does not have)."""
-    document, work = _embedding_work(notebook_id)
+def overlay_column(notebook_id, column, cell_id=None) -> dict:
+    """Colour the viewer by `column` of this notebook's working file, or of
+    the data `cell_id` ran on (the floating embedding's Color by, for a
+    column Cell Explorer does not have)."""
+    document, work = _embedding_work(notebook_id, cell_id)
     if not any(c["name"] == column and c.get("kind") == "category" for c in work.get("columns") or []):
         raise RunError("invalid_input", f"{column} is not a label column.")
     context = document["context"]
@@ -2618,7 +4646,8 @@ def overlay_column(notebook_id, column) -> dict:
               "image_column": work.get("image_column") or "imageid",
               "cell_column": work.get("cell_column"), "projects": list(context["projects"]),
               "context": {"kind": context["kind"], "id": context["id"], "name": context["name"]},
-              "title": column, "column": column, "focus": None, "kind": "labels"}
+              "title": column, "column": column, "focus": None, "kind": "labels",
+              "data_id": MAIN, "workspace": _file_workspace(work["path"]), "colors": _column_colors(work, column)}
     overlay.put(record)
     for project in context["projects"]:
         try:

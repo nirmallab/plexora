@@ -12,10 +12,10 @@ from pathlib import Path
 
 #: Table formats the Prepare step can turn into a working AnnData.
 TABULAR = ("csv", "parquet")
-#: Read as they are by Scimap Pro's `io.init`: an AnnData file, or the table
+#: Read as they are by SCIMAP Pro's `io.init`: an AnnData file, or the table
 #: of a SpatialData store (an AnnData group inside the zarr).
 ANNDATA = ("anndata", "spatialdata")
-#: Vendor runs read by Scimap Pro's own reader for the platform, from the run
+#: Vendor runs read by SCIMAP Pro's own reader for the platform, from the run
 #: folder the project was imported from (`api.project_info`'s `bundles`): a
 #: Xenium project's table in Plexora is its cells.parquet (centroids and
 #: summary counts), while the genes are in the run's cell_feature_matrix.
@@ -45,6 +45,30 @@ def _info(name) -> dict:
         raise ContextError(f"There is no project called {name!r}.", "unknown_project") from exc
 
 
+def has_image(name) -> bool:
+    """Whether the project has a tissue image in Plexora: its own image, or an
+    image layer over a table's blank frame. Read from the record, nothing is
+    opened. An unknown project has none."""
+    try:
+        if _info(name).get("image") is not None:
+            return True
+    except ContextError:
+        return False
+    try:
+        from plexora.server.models.project import Project
+
+        project = Project.find(name)
+        return any(getattr(layer, "kind", None) == "image"
+                   for layer in (getattr(project, "spatial_layers", None) or ()))
+    except Exception:  # noqa: BLE001 -- no record, no image
+        return False
+
+
+def images_missing(projects) -> list:
+    """The projects of a notebook that have no tissue image (table-only), in order (D6)."""
+    return [str(p) for p in projects or () if not has_image(p)]
+
+
 def table_of(name) -> dict:
     """The project's cell table, as the Prepare step needs it, or a refusal
     that says what is missing. Read from Plexora's record (`api.project_info`),
@@ -71,6 +95,8 @@ def table_of(name) -> dict:
         "roles": {"cell_id": roles.get("cell_id"), "x": roles.get("x"), "y": roles.get("y"),
                   "image_id": roles.get("image_id"), "celltype": roles.get("celltype")},
         "markers": run_features(run) if run else list(info.get("markers") or ()),
+        # A run's control probes: not genes, set aside by the reader.
+        "controls": run_feature_roles(run)["controls"] if run else [],
         "run": run,
         "metadata": list(info.get("metadata_columns") or ()),
         "log_transformed": bool(info.get("log_transformed")),
@@ -101,9 +127,16 @@ _features: dict = {}
 
 
 def run_features(run) -> list:
-    """The features of a Xenium run's cell-feature matrix (genes and the
-    control probes), as Scimap Pro's readXenium keeps them; read from the
-    matrix's own index, cached on the file."""
+    """The genes of a Xenium run's cell-feature matrix: its features without
+    the control probes, which SCIMAP Pro's readXenium sets aside in
+    `obsm["controls"]` by one rule for every vendor (`run_feature_roles`)."""
+    return run_feature_roles(run)["genes"]
+
+
+def run_feature_roles(run) -> dict:
+    """`{genes, controls}` of a Xenium run's cell-feature matrix, split by
+    SCIMAP Pro's control rule (name prefix or the 10x feature type); read
+    from the matrix's own index, cached on the file."""
     import gzip
     import os
 
@@ -113,24 +146,37 @@ def run_features(run) -> list:
     try:
         stat = os.stat(target)
     except OSError:
-        return []
+        return {"genes": [], "controls": []}
     key = (str(target), stat.st_mtime_ns, stat.st_size)
     if key in _features:
         return _features[key]
-    names = []
+    names, kinds = [], None
+    text = lambda n: n.decode() if isinstance(n, bytes) else str(n)  # noqa: E731
     try:
         if target.suffix == ".h5":
             import h5py
 
             with h5py.File(target, "r") as root:
-                names = [n.decode() if isinstance(n, bytes) else str(n) for n in root["matrix/features/name"][:]]
+                names = [text(n) for n in root["matrix/features/name"][:]]
+                if "matrix/features/feature_type" in root:
+                    kinds = [text(n) for n in root["matrix/features/feature_type"][:]]
         else:
             with gzip.open(target, "rt") as handle:
-                names = [line.split("\t")[1] for line in handle if line.strip()]
+                rows = [line.rstrip("\n").split("\t") for line in handle if line.strip()]
+            names = [r[1] for r in rows]
+            kinds = [r[2] if len(r) > 2 else None for r in rows]
     except Exception:  # noqa: BLE001 -- unknown features are an empty list
-        names = []
-    _features[key] = names
-    return names
+        names, kinds = [], None
+    try:
+        from scimappro._controls import controlMask
+
+        mask = [bool(m) for m in controlMask(names, kinds)]
+    except ImportError:  # an older SCIMAP Pro: every feature is a gene, as it read them
+        mask = [False] * len(names)
+    found = {"genes": [n for n, m in zip(names, mask) if not m],
+             "controls": [n for n, m in zip(names, mask) if m]}
+    _features[key] = found
+    return found
 
 
 _values: dict = {}

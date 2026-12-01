@@ -1,0 +1,17 @@
+# Review scratch stays on disk, out of the repo: browser profiles, screenshots, exports, data.
+**/profiles/
+**/shots/
+**/exports/
+**/s[0-9][0-9]_*/
+*.png
+*.jpg
+*.pdf
+*.svg
+*.h5ad
+*.zarr/
+*.csv
+*.zip
+*.log
+# Per-agent scratch folders of round 1 (the findings are the review/r1/*.yaml files).
+review/r1/*/
+review/r5/*/

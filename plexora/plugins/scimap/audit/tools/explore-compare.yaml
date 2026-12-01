@@ -1,0 +1,245 @@
+# Audit: umap, composition, expression, compare, region_expression
+# Instance: audit-explore-compare, port 8783. Data: tonsil_LSP1 (60k cells, 13 markers), Tonsil cohort (3 images, 135k),
+# a 6-image dataset I built from tonsil_LSP1-6 (168,750 cells; 2 extra images are 25% subsamples), a 448k-cell CRC h5ad (38 markers).
+# "observed" = I ran it or read the code. "inferred" = reasoned from code.
+# Paths below are relative to plexora/plugins/scimap/.
+# Environmental note (observed): while sibling audit instances ran, runs failed 3 times with
+#   conflict "scimappro (pid N on this host) is writing this dataset (obs); it expires in 50 s" (title "Someone else changed it first").
+#   The pids were sibling instances (audit-celltypes, port 8782); the lock is not keyed by full path (inferred). Not a product bug in a single-user setting.
+
+- tool: umap
+  name: UMAP
+  purpose: Lays every cell out on a 2-D map so cells with alike marker values sit close together.
+  data_types:
+    imaging: "supported (observed: tonsil_LSP1 60k, cohort 135k, CRC 448k)"
+    st-cell: "untested (ANALYSIS['umap']='embed-umap' decides visibility, server/modes.py:30; registry modalities include spatialTranscriptomics)"
+    st-spot: "untested"
+    st-bin: "untested"
+  prerequisites:
+    required: ["prepared data (tools.availability: 'Requires prepared data' observed on a fresh notebook)"]
+    optional: ["PCA & neighbours: scimappro uses X_pca when present (useRep auto), else the log layer (observed: 22.8 s without PCA, 5.3 s after PCA on 60k cells)", "cell labels only for the Color-by"]
+    code_vs_registry:
+      - "Registry requires nothing (audit/skeleton.json tl.umap requires.notes). Plexora requires nothing beyond Prepare for imaging (tools.py:585-659). They agree. For RNA, tools.py:605 requires the log layer and :607 requires X_pca (READS_GRAPH); the registry does not (disagreement, inferred, RNA untested)."
+      - "Plexora lists PCA as hidden for imaging (availability pca.hidden=true), yet adding a pca cell by API worked (observed). The UI path to get X_pca on imaging data is unclear."
+  inputs: "layer (auto -> 'log'), neighbors=15, min_dist=0.1, seed (blank), fit auto, color (latest label column at run time)"
+  outputs: "obsm:umap only (observed run record outputs ['obsm:umap']; file had obsm umap, no obs umap_fit at 60k because fit used all cells). No uns written. No obsp written on a graph-less file."
+  defaults:
+    - {param: neighbors, label_shown: Neighbors, default: 15, adaptive: "none (not scaled to cell count)", verdict: "keep; but the chip says '15 neighbors' while the stored graph may have 30 (PCA neighbors=30 then UMAP 15 left graph at 30, observed via uns.scimappro connectivities nNeighbors=30). It is unclear which graph was laid out (inferred ambiguity)."}
+    - {param: min_dist, label_shown: Minimum distance, default: 0.1, adaptive: none, verdict: keep}
+    - {param: seed, label_shown: Seed, default: "blank", adaptive: none, verdict: "change -> default seed 0 like Clustering/PCA (observed warning 'No seed: the layout changes each run' on every default run, run.warnings; server/tools.py passes randomState only if a seed is set)."}
+    - {param: fit, label_shown: Fit on, default: auto, adaptive: "scimappro fits on all cells up to 200k, stratified sample above (CRC 448k: 48.6 s)", verdict: keep}
+    - {param: layer, label_shown: Matrix, default: "auto = log layer", adaptive: "log layer if present, else raw logged, else X (tools.py expression_layer)", verdict: keep}
+  primary_view: "Scatter coloured by the latest label column, with lasso/polygon tools and a legend with counts (screenshot single1.png). Answers 'do the labels hold together' (the guide's question, guides/modules/umap.yaml). A first run before any labels is an uncoloured grey cloud (figures catalogue then has no 'tissue' view, observed: views ['embedding'] only when color null)."
+  alternative_views:
+    - {id: tissue, question: "Where in the tissue do the cells of a UMAP colour sit (appears when a colour exists)"}
+  interpretation: "Good: guides/modules/umap.yaml says it is a picture, distances mean nothing, min distance only packs points. Result header 'Experimental unit: image · N replicates. Descriptive...'. Gap: the legend box sits over the lower-right clusters (single1.png). Gap: UMAP of several images together shows batch/image separation, but no hint to colour by image (the only per-image column offered is 'batch', which is hidden among labels)."
+  viewer_integration: "Open in viewer (POST /cells/{c}/view returned overlay with column + project list, observed), lasso to a selection to view in tissue (routes.py:604). Helpful addition: colour the viewer by a marker, not only by a label column."
+  next_steps:
+    today: "static NEXT map static/scimapCells.js:17-31: umap -> markers, name_groups, filtered by availability. Same in every mode and data state; server 'next' is null for imaging (view.next null observed)."
+    should: "If labels exist and the map is coloured: 'Compare labels with Marker expression'. If the file has no X_pca: say that adding PCA first gives a different (usually faster) layout. If several images: suggest colouring by image."
+  alternatives: ["pca (scatter of components)", "tl.cluster (partition, not picture)", "sc.diffusionMap (gradients)", "spatial scatter in tissue (View in tissue)"]
+  incompatible_with:
+    - "Data with non-finite values: scimappro raises NonFiniteError before embedding (source tl/umap.py); not exercised here."
+    - "Judging distances/areas: guide says no; nothing blocks it."
+  downstream_affected:
+    stale_today: "obs-only lineage (notebooks._reads/_readers, notebooks.py:671-692): UMAP reads only its Color column. Rerunning Normalize/PCA/neighbours or changing the graph does NOT mark UMAP outdated (observed: PCA run after UMAP left UMAP 'done'; PCA neighbors 30 also left it 'done')."
+    should_be: "UMAP should go out of date when X_pca, the neighbour graph or the matrix layer it embedded change; and nothing should depend on it (clusters do not read the embedding)."
+    false_stale: "UMAP is marked outdated whenever Composition or Expression runs on the same label column, reason text 'Cell composition was rerun at HH:MM' (observed twice, see composition record)."
+    identity_reuse_bug: "Run on UMAP after PCA with identical params returned cache {kind: reused, from: 2} in 0.0 s, i.e. the pre-PCA embedding, with no hint (observed). _identity (notebooks.py:1872) does not include obsm/obsp/layers state."
+  failure_modes:
+    - {scenario: "run before labels exist", what_happened: "works, uncoloured map (observed)", message_quality: n/a}
+    - {scenario: "unseeded run", what_happened: "completes with warning 'No seed...' in run.warnings (observed)", message_quality: "ok but warns on every default run"}
+    - {scenario: "another process holds the file", what_happened: "failed, code conflict, 'scimappro (pid ...) is writing this dataset (obs); it expires in 50 s', title 'Someone else changed it first' (observed)", message_quality: "does not say what to do; the pid is of a different Plexora instance"}
+  limits: "Picture only. Unit of replication not relevant. Unseeded layouts differ between runs; do not quote distances between islands."
+  timings: ["60,000 cells, no PCA: 22.8 s", "60,000 cells, with PCA (seeded): 5.3 s", "135,000 cells (3 images): 18.6 s", "448,649 cells x 38 markers: 48.6 s (fit on a 200k sample)"]
+  evidence:
+    - "HTTP: POST /plugins/scimap/api/notebooks/nb_489cc8381bdc/cells/c_0829837a/run; run records read via GET .../notebooks/{nb}"
+    - "server/tools.py:585-659, 605-607; server/notebooks.py:671-692, 1150-1200, 1872-1890, 1942-1975"
+    - "static/scimapCells.js:17-31; guides/modules/umap.yaml"
+    - "scimappro/tl/umap.py:435-700; audit/skeleton.json tools.umap"
+    - "screenshot shots/audit-explore-compare/single1.png"
+
+- tool: composition
+  name: Cell composition
+  purpose: Counts how many cells of each label each image has, as numbers and shares.
+  data_types:
+    imaging: "supported (observed)"
+    st-cell: "untested (ANALYSIS 'describe-composition', modes.py:34)"
+    st-spot: "untested"
+    st-bin: "untested"
+  prerequisites:
+    required: ["a categorical column offered as 'labels' (tools.availability 'Requires cell labels' observed before Clustering on tonsil_LSP1 with link to cluster)"]
+    optional: ["sample metadata for the grouped view (hidden with <2 images)"]
+    code_vs_registry:
+      - "Registry entry is empty (call null; skeleton registry {}). Runs as a Plexora-side computation: effective.key null, outputs [] (observed). Reading code results.composition (results.py:230) uses scimappro pl.barplot data."
+      - "DISAGREEMENT in practice: 'labels' is any categorical column (tools.column_roles, tools.py:456), so on the cohort the first-ever default was 'batch' (the image name; observed composition ran and showed a diagonal 100% table), and on the CRC file 25 QC flag columns (has_measurement, spatialOutlier, reg_link_status...) are offered as cell labels (observed roles)."
+  inputs: "source: label column (default: latest produced label, else first categorical column)"
+  outputs: "none written to the file (outputs [], observed). Result is computed from the file on demand."
+  defaults:
+    - {param: source, label_shown: Cell labels, default: "latest produced label", adaptive: "latest produced by a step (tools._latest); else first column", verdict: "change -> exclude image-name/batch and QC flag columns from the default and the list, or at least never default to them before labels exist"}
+  primary_view: "Stacked share bar per image + sortable table (observed). For one image it is a single 100% bar plus the table (screenshot text). Answers 'what is the tissue made of'. Counts view, similarity, grouped, where views appear only with several images (catalogue observed: 4 views for 1 image)."
+  alternative_views:
+    - {id: counts, question: "How many cells, not share"}
+    - {id: where, question: "Which images each kind comes from (several images)"}
+    - {id: grouped, question: "Images side by side within sample groups"}
+    - {id: similarity, question: "How alike the images' compositions are"}
+    - {id: pies, question: "One pie per image"}
+    - {id: table, question: "Exact numbers, pooled"}
+  interpretation: "Good: result line 'Experimental unit: image · N replicates. Descriptive for this sample', guides/modules/composition.yaml says shares sum to 100 so one kind's rise lowers others, pooled shares weigh large images more. Beginner misread: a gap between conditions seen here read as a finding; the guide says Compare groups tests it."
+  viewer_integration: "View in tissue colours the viewer by the label column (observed overlay response). Would help: highlight one category from a bar."
+  next_steps:
+    today: "NEXT composition -> compare, distance (static); compare is dropped when not enabled, silently (availability filter, scimapCells.js:1027-1032) so a 3 vs 3-short cohort is never told why."
+    should: "With >=2 images and a sample column but <3 per group: say 'Compare groups needs 3 per group (you have 2 and 1)' instead of omitting it."
+  alternatives: ["compare (tests groups)", "distance/neighborhoods (spatial)"]
+  incompatible_with:
+    - "Labels that are not cell types (batch, QC flags): runs without complaint (observed batch)."
+  downstream_affected:
+    stale_today: "Marked outdated when its source column is rewritten by a rerun (observed: Clustering rerun with same label -> 'Clustering was rerun at 20:20'). Correct."
+    bug_ping_pong: "Composition and Expression both set effective.label = source (tools.py:1053 'label = source'), and _finish (notebooks.py:1186-1192) treats label as a column the step made, so every non-cached run of one marks the other, and any UMAP coloured by that column, outdated with the reason '<Step> was rerun at HH:MM'. Observed: running Expression marked Composition and UMAP outdated; running Composition then marked Expression and UMAP outdated. Refreshing steps in turn never reaches a clean state."
+  failure_modes:
+    - {scenario: "run before labels via API", what_happened: "refused invalid_input 'Cell composition needs cell labels first.' (observed)", message_quality: good}
+    - {scenario: "label column is image name", what_happened: "runs, 100% diagonal (observed)", message_quality: "silent"}
+  limits: "Descriptive. Cells are not replicates; the image (or patient) is. Shares are compositional."
+  timings: ["60k cells: 0.0 s (cached read, 1.0 s wall incl. first figure)", "448k cells, 34 clusters: 3.1 s wall"]
+  evidence:
+    - "server/results.py:230-246; server/tools.py:1052-1056, 1233-1235; server/notebooks.py:1181-1194"
+    - "HTTP: POST .../cells/{c}/run on nb_489cc8381bdc, nb_7d8540a6b39b (cohort), nb_bddccfdd9b86 (CRC); stale reasons from GET .../notebooks/{nb}"
+    - "guides/modules/composition.yaml; static/scimapCells.js:17-31, 1027-1032"
+
+- tool: expression
+  name: Marker expression
+  purpose: Shows each marker's average level in each group of cells, to check that labels mean what they say.
+  data_types:
+    imaging: "supported (observed 13 and 38 markers)"
+    st-cell: "untested (no ANALYSIS entry, so never hidden by the roadmap, modes.py:30-37)"
+    st-spot: "untested"
+    st-bin: "untested"
+  prerequisites:
+    required: ["a label column (same rule as composition)"]
+    optional: ["marker selection (default all non-nuclear)"]
+    code_vs_registry:
+      - "Registry empty, call null. Plexora computes (results.labels_summary) and draws with scimappro pl.heatmap/dotplot (observed calls in figures)."
+      - "validate.EXPRESSION_TOOLS (validate.py:29) and facets.EXPRESSION list expression, so it goes out of date when markers/policy facets change (facets.py:22)."
+  inputs: "source (group column), markers (blank = all non-DNA)"
+  outputs: "none written (outputs [], observed)"
+  defaults:
+    - {param: source, label_shown: Group by, default: latest label, adaptive: "latest produced", verdict: "change, same as composition"}
+    - {param: markers, label_shown: Markers, default: "all except nuclear stains (tools._markers)", adaptive: "names matched by NUCLEAR regex; DNA1 dropped in Prepare", verdict: "keep; with 38 markers x 34 groups the heatmap is readable but dense (crc_heatmap.png), no cell counts per row, y-axis titled 'Categories'"}
+    - {param: "heatmap layer / dotplot layer", label_shown: "Matrix (plot sidebar)", default: "heatmap: layer X, log false; dotplot: layer raw, log true on tonsil (views catalogue defaults, observed); on the CRC file (no raw/log layer) dotplot used layer X, log=False (observed call text)", adaptive: "per file", verdict: "change -> one matrix for all views; heatmap and dotplot of one step read different layers on the tonsil data"}
+  primary_view: "Heatmap, per-marker z-score across groups (call standardScale='column'); then dotplot. Answers 'is each label high for its own markers'. Caveat: the z-score forces every marker to have a high group even if its means differ by 0.03 (tonsil means 3.65-3.72 in non-expressing groups); the guide explains z-scores (guides/modules/expression.yaml heatmap step) but the result page itself carries no flag."
+  alternative_views:
+    - {id: dotplot, question: "Mean and share expressing (share is near 100% for intensities, guide says so)"}
+    - {id: violin, question: "Spread of one marker per group"}
+    - {id: correlation, question: "Which markers co-vary"}
+    - {id: two, question: "One marker against another"}
+    - {id: histograms, question: "Each marker's distribution over all cells (useful to judge gate/threshold)"}
+  interpretation: "Guide text is good. Beginner misreads: strong colour read as 'positive' rather than 'relatively higher'; groups of a few hundred cells look as reliable as groups of thousands (no counts column on rows)."
+  viewer_integration: "View in tissue colours by the group column. Would help: colour the viewer by the clicked marker."
+  next_steps:
+    today: "NEXT expression -> name_groups, composition (static)."
+    should: "If a group has no marker above the rest: suggest Find markers; if labels came from clustering: suggest Name groups."
+  alternatives: ["markers (Find markers ranks markers per cluster)", "gate histograms"]
+  incompatible_with: ["Groups with very few cells: no minimum, no mark (inferred from labels_summary)."]
+  downstream_affected:
+    stale_today: "source column rewritten -> outdated (observed, correct). Facets markers/policy -> outdated (facets.py:22). Plus the ping-pong bug in the composition record."
+    should_be: "Also when the expression matrix it read (log layer, Normalize) is rebuilt; today Normalize/PCA do not mark it."
+  failure_modes:
+    - {scenario: "before labels", what_happened: "refused 'Marker expression needs cell labels first.' (observed)", message_quality: good}
+  limits: "Describes group means; not a test. Means of log intensities."
+  timings: ["60k: 0.0 s", "448k: 0.2 s wall (result computed from the file on view)"]
+  evidence:
+    - "HTTP: result GET .../cells/{c}/result and figures (nb_489..., nb_bddccfdd9b86); crc_heatmap.png in scratchpad/ec"
+    - "server/tools.py:1052-1056, 1161-1172; server/results.py:565-566; server/facets.py:22; guides/modules/expression.yaml"
+
+- tool: compare
+  name: Compare groups
+  purpose: Tests whether each cell type's share differs between groups of samples, counting each sample once.
+  data_types:
+    imaging: "supported with >=2 images and >=3 per group (observed on 6-image dataset)"
+    st-cell: "untested"
+    st-spot: "untested"
+    st-bin: "untested"
+  prerequisites:
+    required: ["Plexora: >=2 images (tools.py:638), a sample-metadata column with >=2 groups (columns_for samples, n>=2 values), >=3 images in every group (too_few_samples, tools.py:518-549, MIN_SAMPLES=3), a label column; ANALYSIS 'compare-composition' not_applicable hides it (observed 'hidden: true' on single-image notebooks)"]
+    optional: ["Count each (replicate column), Against (baseline group)"]
+    code_vs_registry:
+      - "Registry: requires obs imageid, required param groupBy; scimappro minReplicates=3 per group (compareGroups.py:87, 396). Plexora's 3-per-group gate agrees."
+      - "Order of checks: on a single image add_cell+run says 'Compare groups needs cell labels first.' not 'needs several samples' (observed); the sidebar (availability) says 'Requires a dataset of several samples' but the hidden flag removes it."
+      - "Plexora applies the 3-per-group rule on IMAGES per sample-column value only; the replicate choice (patient) is not considered in availability, so the sidebar enables Compare while the run then refuses (observed: 6 images, 2 per arm patients)."
+  inputs: "by (sample column), source (labels), replicate (default imageid), reference (free text), label"
+  outputs: "uns:compareGroups, compareGroups_params, compareGroups_samples (observed in h5ad, matches registry); no obs/obsm."
+  defaults:
+    - {param: by, label_shown: Compare, default: "first sample column in roles order", adaptive: "tools.default_choice -> _latest -> choices[0]; choices order comes from iterating a Python set (tools.column_roles, tools.py:456 'present - skip'), so it is unstable. Observed: default 'condition' on the cohort and 'patient' on the 6-image notebook after the file was rewritten, in the same process. A one-image-per-patient column as default leads to the refusal 'fewer than 3 replicates' (observed)", verdict: "change -> prefer a column whose groups each hold >=3 samples; sort choices deterministically; drop columns with one sample per value"}
+    - {param: replicate, label_shown: Count each, default: image column, adaptive: none, verdict: "change -> when a patient-like column has fewer values than images, default to it or warn (observed: patients P01 and P03 each had 2 images; run counted 6 'samples' once each, no warning)"}
+    - {param: reference, label_shown: Against, default: blank, adaptive: "scimappro uses the alphabetically first group as the baseline", verdict: "change -> show the baseline and direction on the page. Observed: Difference = non-baseline minus baseline (flipped sign when reference=reactive); the page says 'between hyperplasia and reactive' only"}
+  primary_view: "Headline sentence + forest plot of difference of medians (95% bootstrap CI) + table (screenshot six_compare4.png). Answers 'which types differ'. Defects: forest y-axis labels only every other type; table mixes 'Mean' columns with a median-based 'Difference' (sign can disagree); Test column truncated."
+  alternative_views:
+    - {id: samples, question: "The per-sample values behind one cell type (not in the figure list by default: default figures were forest, table)"}
+    - {id: table, question: "Exact numbers"}
+  interpretation: "Good: guides/modules/compare.yaml states unit-of-replication, 3-per-group rule and what <3 means; reading text on forest. Gaps: (1) headline '0 of 9 cell types differ ... at adjusted p below 0.05' at 3 vs 3 cannot read otherwise: smallest p in my table was 0.2 (exact rank test floor for 3 vs 3 is 0.1), so 'no difference' and 'cannot detect' look identical (scimappro has tl.cohortDesign to give the floor; Plexora never shows it; run.warnings empty). (2) Image-level replicate silently pseudoreplicates patients."
+  viewer_integration: "View in tissue colours by the label column; nothing links a row to cells or to the samples. Would help: from a row, open the per-sample dots and the images in the viewer."
+  next_steps:
+    today: "NEXT compare -> composition only."
+    should: "Leave-one-out robustness and cohort design (registry next: tl.leaveOneOut, tl.cohortDesign, not offered), and 'Count each' mismatch advice."
+  alternatives: ["tl.mixedModel / pseudobulk for repeated measures (registry alternatives)", "sc.differentialExpression for gene-level", "tl.foldChange for a descriptive ratio"]
+  incompatible_with:
+    - "Tonsil cohort (3 images: reactive 2, hyperplasia 1): sidebar disabled with 'Needs 3 samples per group (condition: hyperplasia 1, reactive 2)' (observed availability). Forced via add_cell + run: failed in 3.4 s with 'Some groups have fewer than 3 replicates of imageid: {reactive: 2, hyperplasia: 1}. That is a study-size problem, not a settings problem.' (observed). Same refusal for by=patient (1,1,1), replicate=patient, timepoint (blank values dropped hyperplasia entirely: {'reactive': 1}), replicate=condition. No test was ever run at a wrong unit; scimappro refuses, nothing computed (observed, 5 variants)."
+    - "Empty sample value (timepoint blank for LSP3) is silently excluded from group counts (too_few_samples skips blanks; observed)."
+  downstream_affected:
+    stale_today: "Cluster rerun on the same label -> outdated (reads source/by via _reads). Sample metadata edit -> outdated 'The sample metadata changed.' (observed)."
+    bug_stale_reuse: "After a metadata edit moved LSP3 to the other arm (arms 4 vs 2), pressing Run on the outdated Compare returned cache {kind: reused, from: 6} and displayed the old 3 vs 3 headline as current, state 'done', no error (observed). A fresh run (changed label) correctly refused 'hyperplasia 4, reactive 2'. Identity (notebooks._identity, :1872-1888) ignores sample-table values. This shows a wrong comparison as valid."
+    should_be: "Rerun of Compare must not reuse a version when sample values changed; Compare should be out of date for sample-table edits and for rerun of Prepare."
+  failure_modes:
+    - {scenario: "Tonsil cohort 2+1", what_happened: "see incompatible_with", message_quality: "good wording, but the sidebar message names only the condition column"}
+    - {scenario: "reference not a group", what_happened: "failed: reference='nonsense' is not one of the groups in 'condition': [...] (observed)", message_quality: good; free text could be a dropdown}
+    - {scenario: "metadata edited after run", what_happened: "reused stale result (above)", message_quality: "silent"}
+  limits: "Unit is the image unless Count each names a patient; per-arm n=3 cannot reach p<0.05 with the rank test (inferred floor 0.1); medians of shares, compositional; each cell type tested separately (BH across types)."
+  timings: ["6 images / 168,750 cells: 0.7 s run (2.1 s wall)", "refusals 1.0-3.4 s"]
+  evidence:
+    - "HTTP on nb_7d8540a6b39b (cohort, 5 variants) and nb_<six-image notebook> (3v3 default, reference, patient, metadata edit)"
+    - "server/tools.py:518-549, 636-647, 1135-1158; server/notebooks.py:1872-1888, 1942-1975, 2327; scimappro/tl/compareGroups.py:87, 380-452"
+    - "guides/modules/compare.yaml; screenshot six_compare4.png; h5ad uns compareGroups_params nPerGroup [3,3], nUnits 6"
+
+- tool: region_expression
+  name: Expression between regions
+  purpose: Finds markers that differ between two named regions, one profile per region.
+  data_types:
+    imaging: "listed; failed in every case I could build (observed)"
+    st-cell: "untested (no ANALYSIS entry, always listed; registry modalities imaging + spatialTranscriptomics)"
+    st-spot: "untested"
+    st-bin: "untested"
+  prerequisites:
+    required: ["a column with role 'regions' (tools.availability 'Requires regions', link regions; observed)", "Target and Against typed by hand (tools.py:957-961; run refused 'Name the region to test and the region to compare it with.' observed)"]
+    optional: ["Within each cell type (latest labels), Count each"]
+    code_vs_registry:
+      - "Registry: requires obs ROI, region AS A UNIT; scimappro roiPseudobulkDE wants one profile per ROI INSTANCE (roiColumn ids), target/reference as ROI names or groupBy values, replicateBy collapses ROIs into a sample (roiPseudobulkDE.py:222-260, 362-399)."
+      - "DISAGREEMENT: Plexora's Regions step labels cells by region category (names shared across images). It passes roiColumn=<that column>, target/reference single names, replicateBy=imageid. scimappro then needs each ROI to sit in one image."
+      - "Plexora passes layer 'log' (tools.py matrix_for) while the function sums the layer as counts (aggregate='sum'; docs: 'should hold counts'). For imaging this sums log intensities (inferred; semantic issue)."
+  inputs: "roi column, target, reference (free text), by_type, replicate, label"
+  outputs: "registry: uns:{label}, _params, _pseudobulk, _pseudobulk_obs. Nothing written in my runs because every run failed."
+  defaults:
+    - {param: target/reference, label_shown: "Region / Against", default: none, adaptive: none, verdict: "change -> dropdowns of the values in the chosen column"}
+    - {param: by_type, label_shown: "Within each cell type", default: true, adaptive: "uses _latest non-region label column, which can be a QC flag or image-name column (tools.py:975-981)", verdict: "change -> choose the label column explicitly"}
+    - {param: replicate, label_shown: "Count each", default: image column, adaptive: none, verdict: "change -> see failure: image as replicate cannot work when region names span images"}
+  primary_view: "Headline ('N of M markers differ ... each X counted once') plus a table of up to REGION_ROWS rows (results.region_table). No volcano although the registry's plot is pl.volcano; view_family null, views []. Not verified on screen (no successful run)."
+  alternative_views: []
+  interpretation: "Tool summary and field help exist; no guide module for it (guides/modules has no region_expression). Help says 'The region to test, as the Regions column names it' which leads to the failure below."
+  viewer_integration: "None found for this step. Would help: pick regions from the viewer's region list; show the cells of each region."
+  next_steps:
+    today: "NEXT has no entry for region_expression"
+    should: "Registry next: sc.geneSetEnrichment; not offered."
+  alternatives: ["region_enrichment (cell types by region)", "compare (whole-sample conditions)", "Expression of one region via Find markers on a region column (inferred)"]
+  incompatible_with:
+    - "Six images, regions 'left'/'right' present in all images (column added to the working file to mimic a region-type column), by_type on or off, replicate imageid or patient: all failed in 1-2.5 s with \"'imageid' takes more than one value within these samples: ['left', 'right']. A clinical variable belongs to a sample, so it has to be constant across that sample's cells -- or passed through `clinical=` instead.\" (observed x3). The message names neither the region column nor the fix."
+    - "One image, regions left/right: failed 'No comparison had at least 2 ROIs on each side. Check `roiColumn`, `groupBy`, `reference` and `target`.' (observed). Sidebar had it enabled (availability only needs a regions column)."
+    - "So the form as built cannot succeed with region categories shared across images (inferred from the function source; positive path not reachable through the form)."
+  downstream_affected:
+    stale_today: "regions changes in viewer mark readers of the region column outdated (_finish auto path, notebooks.py:1176-1183); facets markers/policy apply (facets.py:22). Not tested with a successful run."
+  failure_modes:
+    - {scenario: "no regions", what_happened: "run refused 'Expression between regions needs regions first: run Regions from the viewer.' (observed)", message_quality: good}
+    - {scenario: "see incompatible_with", what_happened: "cryptic scimappro messages", message_quality: poor}
+  limits: "One region per side is one observation; needs >=2 profiles per side (minReplicates=2, recommended >=3); log-summed profiles; Welch t-test default."
+  timings: ["failures 1.0-2.5 s on 168,750 cells; no successful run"]
+  evidence:
+    - "HTTP: nb_<six-image> region cell runs; nb_489cc8381bdc single-image run"
+    - "server/tools.py:266-280, 949-985; server/results.py:472-507, 576-579; scimappro/sp/roiPseudobulkDE.py:222-260, 362-399; server/regionstep.py:1-12"

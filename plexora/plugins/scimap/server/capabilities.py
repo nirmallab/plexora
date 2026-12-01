@@ -6,22 +6,22 @@ Two owners:
   its result, show it in the viewer. Same functions as the page's buttons
   (server/notebooks.py), so an agent's step is an ordinary step the user sees,
   can rerun and can export.
-* `scimappro` -- every Scimap Pro function by itself (`scimappro.<ns>.<fn>`,
+* `scimappro` -- every SCIMAP Pro function by itself (`scimappro.<ns>.<fn>`,
   tool name `scimappro_<ns>_<snake_fn>`), on a project's own AnnData table,
   plus `scimappro.search/describe/run/drop_result`. Moved here from the
   retired `scimappro_plexora` package with the same names, so MCP profiles
-  and task routing that name them keep working. Built from Scimap Pro's
+  and task routing that name them keep working. Built from SCIMAP Pro's
   `registry.json` without importing it.
 
 Every run, of either owner, goes through the one runner queue: an agent and a
-person never run two Scimap Pro analyses at once.
+person never run two SCIMAP Pro analyses at once.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from plexora.plugins.scimap.server import catalog
+from plexora.plugins.scimap.server import catalog, lexicon
 
 OWNER = "scimappro"
 NOTEBOOK_OWNER = "scimap"
@@ -154,6 +154,9 @@ def function_specs():
             out.append({**common, "permission": "read", "visual_output": True,
                         "egress": "aggregates", "reversible": True, "persistent": False})
         else:
+            # A11: the purpose says what the permission means for the person's data.
+            common["purpose"] = (common["purpose"].rstrip(". ") + ". Writes its result into the project's own "
+                                 "file (the table the project opens), not into a copy.")
             out.append({**common, "permission": "source_file_write", "source_file_write": True,
                         "persistent": True, "reversible": False, "egress": "aggregates",
                         "writes": ("table",)})
@@ -208,7 +211,7 @@ def meta_specs():
         if data.get("label"):
             params["label"] = data["label"]
         if data["function"] not in catalog.offered():
-            raise _error("invalid_input", f"Scimap Pro offers no function {data['function']!r} here")
+            raise _error("invalid_input", f"SCIMAP Pro offers no function {data['function']!r} here")
         return _handler_for(data["function"])(call, {"project": data["project"], **params})
 
     def drop(call, inp):
@@ -227,7 +230,7 @@ def meta_specs():
     return [
         {**meta, "name": "scimappro.search", "tool_name": "scimappro_search_functions",
          "purpose": "Find the SCIMAP Pro function for a question about the cell table "
-                    "(neighbourhoods, phenotypes, cohort statistics).",
+                    "(neighborhoods, phenotypes, cohort statistics).",
          "permission": "read", "input_model": SearchInput, "handler": search},
         {**meta, "name": "scimappro.describe", "tool_name": "scimappro_describe_function",
          "purpose": "What one SCIMAP Pro function is for, what it needs, its parameters and the "
@@ -253,7 +256,7 @@ def meta_specs():
 def notebook_specs():
     from pydantic import Field
 
-    from plexora.plugins.scimap.server import notebooks, store, tools
+    from plexora.plugins.scimap.server import lineage, notebooks, store, tools
 
     Base = _base()
 
@@ -264,6 +267,11 @@ def notebook_specs():
         kind: str = Field(description='"project" or "dataset".')
         ref: str = Field(description="The project name or the dataset id.")
         title: str | None = None
+        data: Literal["copy", "same"] | None = Field(
+            None, description='"copy": the notebook works on its own copy of the data (when another notebook '
+                              "already works on it, the file is copied now) and never on the project's own file; "
+                              "\"same\": it shares that file, so a change in one notebook can change the other. "
+                              "Left out: a copy when another notebook works on the data, else the notebook's rule.")
 
     class NotebookInput(Base):
         notebook_id: str
@@ -282,7 +290,15 @@ def notebook_specs():
         notebook_id: str
         cell_id: str
         wait: bool = True
-        confirm: bool = False
+        confirm: bool = Field(False, description="Confirm the pre-filled choices a step asks to be confirmed "
+                                                 "before its first run (Compare groups: what is compared and "
+                                                 "what counts as one sample), or Prepare again on data other "
+                                                 "notebooks share. Say them to the user first.")
+        on_clash: Literal["overwrite", "keep_both"] | None = Field(
+            None, description="When the step's result name is already in the data and is not its own (another "
+                              "step's, another notebook's, or a column of the imported file): \"overwrite\" "
+                              "(an imported column is kept as version 0) or \"keep_both\" (a new step writes "
+                              "<name>_<yymmdd>_<hhmmss>; later steps keep reading the original). Ask the user.")
 
     class ShowInput(Base):
         notebook_id: str
@@ -303,7 +319,14 @@ def notebook_specs():
     def create(call, inp):
         data = _data(inp)
         # An agent's notebook is Custom: every tool open, no chooser.
-        document = notebooks.create(data["kind"], data["ref"], data.get("title"), workflow_mode="custom")
+        document = notebooks.create(data["kind"], data["ref"], data.get("title"), workflow_mode="custom",
+                                    data=data.get("data") or "copy")
+        if data.get("data"):
+            # Copy or same (A11): Prepare's own setting, as the page sets it.
+            prepare = next((c for c in document.get("cells") or [] if c["tool"] == "prepare"), None)
+            if prepare is not None:
+                notebooks.apply_ops(document["id"], [{"op": "set_params", "id": prepare["id"],
+                                                      "params": {"file": data["data"]}}])
         return {"notebook_id": document["id"], "title": document["title"]}
 
     def get(call, inp):
@@ -311,9 +334,31 @@ def notebook_specs():
         nb = view["notebook"]
         return {"title": nb["title"], "context": nb["context"],
                 "working": {k: view["working"].get(k) for k in ("exists", "file", "n_cells", "markers", "images")},
-                "steps": [{"cell_id": c["id"], "tool": c["tool"], "state": c["state"],
-                           "settings": c.get("chips"), "stale": c.get("stale")} for c in nb["cells"]],
-                "available": {k: v for k, v in view["availability"].items() if v.get("enabled")}}
+                "steps": [_step_brief(c) for c in nb["cells"]],
+                "available": {k: v for k, v in view["availability"].items() if v.get("enabled")},
+                # What is not available yet, with the page's reason and the step that unlocks it.
+                "blocked": {k: {f: v.get(f) for f in ("reason", "link", "fix", "reasons") if v.get(f)}
+                            for k, v in view["availability"].items()
+                            if not v.get("enabled") and not v.get("hidden") and v.get("reason")}}
+
+    def _step_brief(c):
+        """One step as the page shows it (A11): its state (the page's values),
+        why (cause), what stops it running (invalid), what must be confirmed,
+        the inputs pinned at its first run, and the data it works on."""
+        derived = c.get("derived") or {}
+        cause = (c.get("stale") or {}).get("reason") or derived.get("cause") or \
+            ((c.get("run") or {}).get("error") or {}).get("message")
+        out = {"cell_id": c["id"], "tool": c["tool"], "state": c["state"],
+               "state_word": lexicon.state_word(c["state"], c.get("stale")),
+               "settings": c.get("chips"), "stale": lineage.stale(c),
+               "cause": cause or None, "invalid": c.get("invalid") or None,
+               "params": c.get("params") or {}, "pinned": c.get("pinned") or [],
+               "data_id": c.get("data_id") or "main"}
+        if c.get("confirm"):
+            out["confirm"] = c["confirm"]
+        if c.get("scope_note"):
+            out["note"] = c["scope_note"]["text"]
+        return out
 
     def add(call, inp):
         data = _data(inp)
@@ -327,7 +372,17 @@ def notebook_specs():
         from plexora.plugins.scimap.server import runner
 
         data = _data(inp)
-        queued = notebooks.run_cell(data["notebook_id"], data["cell_id"], initiated_by="agent")
+        if data.get("confirm"):
+            # The pre-filled choices become the agent's, said back in the answer.
+            document = store.load(data["notebook_id"])
+            cell = next((c for c in document["cells"] if c["id"] == data["cell_id"]), None)
+            asked = notebooks.compare_confirm(document, cell, notebooks.work_for(document, cell)) \
+                if cell and cell["tool"] == "compare" else None
+            if asked:
+                notebooks.apply_ops(data["notebook_id"], [{"op": "set_params", "id": cell["id"], "params": {
+                    "by": asked["by"], "replicate": asked["replicate"], "confirmed": True}}])
+        queued = notebooks.run_cell(data["notebook_id"], data["cell_id"], initiated_by="agent",
+                                    on_clash=data.get("on_clash"), confirm=bool(data.get("confirm")))
         if not data.get("wait", True):
             return queued
         answer = runner.wait(queued["job_id"], WAIT_SECONDS)
@@ -365,7 +420,7 @@ def notebook_specs():
          "purpose": "Add an analysis step to a notebook (it does not run until scimap.cell.run).",
          "permission": "reversible_write", "persistent": True, "input_model": AddInput, "handler": add},
         {**common, "name": "scimap.cell.run", "tool_name": "scimap_run_step",
-         "purpose": "Run one notebook step with Scimap Pro and return its summary. Writes the result "
+         "purpose": "Run one notebook step with SCIMAP Pro and return its summary. Writes the result "
                     "into the notebook's working file.",
          "permission": "source_file_write", "source_file_write": True, "persistent": True,
          "reversible": False, "execution": "job", "egress": "aggregates", "input_model": RunInput,

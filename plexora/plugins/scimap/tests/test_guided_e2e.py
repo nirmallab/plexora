@@ -49,7 +49,7 @@ def test_the_guided_route_runs_every_stage_in_order(tmp_path, monkeypatch):
     prepare = view["notebook"]["cells"][0]["id"]
     _ok(client.post(f"{API}/{nb}/cells/{prepare}/run", json={}))
     view, step = _wait(client, nb, prepare)
-    assert step["state"] == "done"
+    assert step["state"] == "done", (step.get("run") or {}).get("error")
 
     log = []
     for _ in range(20):

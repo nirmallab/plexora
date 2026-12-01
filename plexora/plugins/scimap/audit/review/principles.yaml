@@ -1,0 +1,119 @@
+# Usability principles generalised from the owner's reports (2026-11-29).
+# Each principle: the owner items it came from, round-1 findings that are already instances of it,
+# and suspected instances nobody has checked yet (hypotheses for the principle sweep to confirm or refute).
+# These become acceptance criteria for the redesign and its re-review.
+
+principles:
+  - id: PR-1
+    name: What you see is what you get
+    rule: >
+      Every other representation of a result matches the plot on screen: the exported figure, the exported
+      script, the recorded call, the viewer overlay, Figure Builder, the history entry. Same items, filters,
+      order, colours, scale and cell set. If a representation must differ (a subsample, a thinned violin),
+      it says so on the plot.
+    from_owner: [OWNER-01]
+    known_instances: [POWER-USER-01, POWER-USER-02, POWER-USER-04, POWER-USER-10, POWER-USER-11, QA-STATE-08,
+                      QA-STATE-09, QA-STATE-13, UX-28]
+    suspects:
+      - Tissue maps are capped at 40,000 cells (views.py TISSUE_POINTS) and violins are thinned to 2,500 values, but neither says so on the plot.
+      - Heatmap colour is a per-marker z-score while the title says "Mean expression by group".
+      - The Figure Builder hand-off may redraw at another size or palette than the page.
+      - Do viewer overlay colours match the notebook's category colours for the same column after a rename or merge?
+      - Can the figure cache (fig:<run>:<FIGURE_VERSION>:<digest>) serve a figure drawn before a data change?
+
+  - id: PR-2
+    name: The user drives
+    rule: >
+      Nothing moves, opens, runs, switches data or changes a choice unless the user asked. Where the software
+      decides for the user (a default column, an automatic rerun, a dropped channel), the decision is visible
+      on the step and reversible.
+    from_owner: [OWNER-02]
+    known_instances: [UX-04, BEGINNER-12, UX-10, QA-DATA-11, QA-STATE-16, BEGINNER-03, QA-DATA-24]
+    suspects:
+      - The default source column drifts to the "latest made" column (tools.default_choice), so a new step silently reads neighbourhoods or a rerun's new column.
+      - Regions sync auto-reruns after 3 s and replaces the current version (notebooks.sync_regions).
+      - Auto GMM is on for every ungated marker; are proposals ever saved without an explicit click?
+      - Prepare drops the DNA channel by default, which silently disables the faint-nucleus check (audit prepare).
+      - After "Leave flagged cells out", data_current switches, so new steps start on the subset without saying so.
+      - Does the inspector change which panel it follows on its own, so a card click edits the wrong panel?
+
+  - id: PR-3
+    name: The whole answer is visible by default
+    rule: >
+      A step's primary view answers its main question for every group, image and pair without a hidden
+      selector. A control that changes what a plot shows (which image, group or pair) sits on the plot.
+      Never default to an arbitrary first item.
+    from_owner: [OWNER-04, OWNER-05]
+    known_instances: [BEGINNER-14, UX-30, POWER-USER-14]
+    suspects:
+      - Every view declaring quick controls (views.py:283, 292, 308, 404, 438, 444, 450, 458, 462, 467, 502) shows only its first image, marker, pair or colour.
+      - In a dataset, tissue maps show one image with no visible way to see the others.
+      - The distance distribution defaults to the first from/to pair.
+      - The neighbourhood map shows one image ("Neighborhoods in <one image>").
+      - Composition groupby defaults to "batch" rather than the column the user would compare.
+      - Does the interaction matrix on a dataset pool, average or pick one image, and does it say which?
+
+  - id: PR-4
+    name: Same kind of thing, same capabilities and same words
+    rule: >
+      One component per kind of plot and control: every scatter has every scatter feature; every plot
+      family offers the same drill-down, selection and export. One name per state, per object and per action
+      across the page, and imaging and ST use the same words where the concept is the same.
+    from_owner: [OWNER-REQ-04, OWNER-05]
+    known_instances: [POWER-USER-05, UX-03, UX-12, UX-13, UX-14, UX-27, UX-29]
+    suspects:
+      - The drill menu ("Show X in the tissue") exists only on families whose axes declare a column.
+      - Category order is lexicographic (0, 1, 10, 2) in some plots and numeric in others; groups may sort differently on the heatmap, the sizes bars and the legend.
+      - The same category may get different colours between the UMAP WebGL legend and the plotly figures.
+      - The Gate step's own viewer hand-off, the head TV icon, the footer and the step menu are four routes to one place.
+      - Do numbers format differently across cards (0.0 vs 0, 12,345 vs 12345, % with or without decimals)?
+
+  - id: PR-5
+    name: Show only encodings that carry information for this data
+    rule: >
+      A visual channel (size, colour, gridlines, significance marks, a legend entry) is drawn only if it varies
+      meaningfully in this data. Defaults adapt to modality and size: units always, readable item counts, a
+      significance claim only at the right unit of replication.
+    from_owner: [OWNER-REQ-05, OWNER-06]
+    known_instances: [COMPUTATIONAL-01, COMPUTATIONAL-02, COMPUTATIONAL-10, QA-DATA-20, BEGINNER-09, BEGINNER-10,
+                      BEGINNER-20, UX-15, UX-16, UX-27, QA-DATA-19]
+    suspects:
+      - The markers table's "% of group" column reads 100.0 on every imaging row: another size-like encoding with no information.
+      - Legends with 30+ categories (ST clusters) and qualitative palettes that repeat colours past the palette length.
+      - Diverging colour scales may not be centred on the neutral value (0 or chance).
+      - Colour bars without units or meaning (distance, score, z), per view.
+      - Axis labels that are internal column names (imageid, leiden_r1) rather than words.
+      - Per-image views with one image in a single-image notebook (a "by image" plot of one bar).
+
+  - id: PR-6
+    name: Ask only what only the user knows; pre-fill everything else
+    rule: >
+      Present choices as routes with their consequence (time, what follows), pre-filled from what the data and
+      Plexora already know (marker graph matches, pixel size, sample columns, existing results). Never ask for
+      something the software can work out, and never silently guess something only the user knows (a unit of
+      replication, a pixel size that differs, a group meaning).
+    from_owner: [OWNER-REQ-01, OWNER-REQ-02, OWNER-REQ-03]
+    known_instances: [QA-DATA-10, QA-DATA-16, COMPUTATIONAL-09, BEGINNER-17, BEGINNER-19, BEGINNER-22, UX-20,
+                      QA-DATA-02, QA-DATA-18]
+    suspects:
+      - The nuclear-stain choice is offered when Prepare has dropped every nuclear channel.
+      - "Result name" is asked of everyone; notebooks are named "Analysis".
+      - The neighbourhood count (k) is asked with no guidance or data-driven default.
+      - The Compare grouping column defaults by set order.
+      - The pixel size is never asked when images differ, and the µm conversion is applied twice on Xenium (COMPUTATIONAL-05).
+      - Existing clusters, phenotypes and embeddings in an imported file are never offered for reuse.
+
+  - id: PR-7
+    name: Intentional, announced, continuous interaction
+    rule: >
+      Every transition is announced before it happens and grows from what the user touched. Nothing covers a
+      result the user is reading. An error or decision never lives only in a toast that disappears. Layout does
+      not jump when content changes, and no frame is ever blank.
+    from_owner: [OWNER-03, OWNER-05]
+    known_instances: [BEGINNER-01, UX-22, UX-25, UX-17, UX-18, UX-26, QA-STATE-12, UX-06]
+    suspects:
+      - Every toast that carries an error or a refusal (pickTool's toast branch, the guided lock toasts).
+      - Height jumps when a step folds or unfolds, a result redraws, or the inspector opens (round-1 rule: no jitter).
+      - The empty state while a figure draws, and while a compute view waits.
+      - Two modals stacked on first open; the intro modal opening over the mode chooser.
+      - Focus is lost after a dialog closes (keyboard users).

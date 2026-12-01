@@ -218,6 +218,12 @@ class Resolution(NamedTuple):
 #: clears it; the test suite calls that after repointing the environment.
 _cache: dict[str, object] = {}
 _cache_lock = threading.RLock()
+#: Bumped by every `reset()`. A resolution that began before a reset read the
+#: environment as it was then, so it must not land in the cache after it: a
+#: background job finishing late would otherwise pin the old root for
+#: everything that follows (a test's notebook then saw "no project called
+#: 'tonsil'" because a previous test's run cached that test's root).
+_generation = 0
 
 
 def reset() -> None:
@@ -227,8 +233,10 @@ def reset() -> None:
     for `plexora config set`, which changes the answer underneath a live
     process.
     """
+    global _generation
     with _cache_lock:
         _cache.clear()
+        _generation += 1
 
 
 # -- the settings file ---------------------------------------------------
@@ -567,9 +575,11 @@ def data_root_resolution() -> Resolution:
         cached = _cache.get("data_root")
         if cached is not None:
             return cached  # type: ignore[return-value]
+        started = _generation
     resolved = _prepare_data_root(_candidate_data_root())
     with _cache_lock:
-        _cache["data_root"] = resolved
+        if _generation == started:
+            _cache["data_root"] = resolved
     return resolved
 
 

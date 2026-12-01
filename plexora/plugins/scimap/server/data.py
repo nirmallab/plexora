@@ -17,7 +17,7 @@ import threading
 from pathlib import Path
 
 from plexora.plugins.scimap.server import context as ctx
-from plexora.plugins.scimap.server import licence, samples, store, working
+from plexora.plugins.scimap.server import licence, lineage, samples, store, working
 from plexora.plugins.scimap.server.adapter import RunError
 
 _counts: dict = {}
@@ -181,11 +181,8 @@ def sync(document) -> dict:
             before = list(doc["context"].get("projects") or [])
             doc["context"] = {**doc["context"], "projects": list(found["projects"]), "name": found["name"]}
             if set(before) != set(found["projects"]):
-                for cell in doc["cells"]:
-                    if cell["tool"] == "prepare" and (cell.get("run") or {}).get("status") == "done":
-                        import time
-
-                        cell["stale"] = {"reason": "The dataset's projects changed.", "at": time.time()}
+                lineage.mark_done([c for c in doc["cells"] if c["tool"] == "prepare"],
+                                  "The dataset's projects changed.")
         document = store.mutate(document["id"], change)
     return document
 
@@ -353,15 +350,11 @@ def rename_dataset(notebook_id, name) -> dict:
 
 
 def _set_context(notebook_id, made):
-    import time
-
     def change(doc):
         before = list(doc["context"].get("projects") or [])
         doc["context"] = made
         if set(before) != set(made["projects"]):
-            for cell in doc["cells"]:
-                if cell["tool"] == "prepare" and (cell.get("run") or {}).get("status") == "done":
-                    cell["stale"] = {"reason": "The dataset's projects changed.", "at": time.time()}
+            lineage.mark_done([c for c in doc["cells"] if c["tool"] == "prepare"], "The dataset's projects changed.")
     store.mutate(notebook_id, change)
 
 
@@ -405,14 +398,10 @@ def edit_project(notebook_id, name, edits) -> dict:
                                single_image=single or None)
         except (KeyError, ValueError) as exc:
             raise RunError("invalid_input", f"{each}: " + str(exc.args[0] if exc.args else exc)) from exc
-    import time
-
     edited = names[0] if len(names) == 1 else f"{len(names)} projects"
 
     def change(doc):
-        for cell in doc["cells"]:
-            if cell["tool"] == "prepare" and (cell.get("run") or {}).get("status") == "done":
-                cell["stale"] = {"reason": f"{edited}'s data was edited.", "at": time.time()}
+        lineage.mark_done([c for c in doc["cells"] if c["tool"] == "prepare"], f"{edited}'s data was edited.")
     store.mutate(notebook_id, change)
     return view(notebook_id)
 
@@ -473,3 +462,65 @@ def add_table(notebook_id, path, split_by=None) -> dict:
         if left and not next((d for d in api.list_datasets() if d["id"] == left), {}).get("projects", ["kept"]):
             api.delete_dataset(left)
     return {**out, "added": made["name"], "added_all": names}
+
+
+def link_image(notebook_id, project, image, mask=None, *, importer=None) -> dict:
+    """Link a tissue image, and optionally a segmentation mask, to one of the
+    notebook's table-only projects (D6), through the core's own re-import of a
+    sample (`import_sample(paths, replace=project)`, what the import dialog
+    does for an existing sample, named and replaced): the image becomes the project's reference,
+    the mask its segmentation, and the table is read again from where it is.
+    The column answers the person had confirmed are put back afterwards, so
+    the re-read table means what it meant. Returns the notebook view, with
+    `linked` the project."""
+    document = sync(store.load(notebook_id))
+    projects = list((document.get("context") or {}).get("projects") or [])
+    project = str(project or (projects[0] if len(projects) == 1 else "")).strip()
+    if project not in projects:
+        raise RunError("invalid_input", "Choose one of this notebook's projects to link the image to.",
+                       {"projects": projects})
+    paths = []
+    for what, value in (("image", image), ("mask", mask)):
+        value = str(value or "").strip().strip("'\"")
+        if not value:
+            if what == "image":
+                raise RunError("invalid_input", "Choose the image file.")
+            continue
+        resolved = Path(os.path.expanduser(value))
+        if not resolved.exists():
+            raise RunError("invalid_input", f"No such file: {value}")
+        paths.append(str(resolved))
+    info = ctx.table_of(project)
+    before = {}
+    try:
+        from plexora import api
+
+        record = api.project_info(project)
+        before = {"roles": {k: v for k, v in (record.get("roles") or {}).items() if v},
+                  "markers": list(record.get("markers") or ())}
+    except Exception:  # noqa: BLE001 -- nothing to put back
+        before = {}
+    if info.get("has_table") and info.get("src"):
+        paths.append(str(info["src"]))
+    answers = {}
+    if len(paths) > 1 and mask:
+        # The mask is a mask, not a second image: said, never guessed.
+        answers[f"mask-or-image:{paths[1]}"] = "mask"
+    if importer is None:
+        from plexora.server.models import import_sample as importer
+    try:
+        # Named as well as replaced: the importer files a re-import under the
+        # name it is given, and would otherwise make a new project of the image.
+        importer.import_sample(paths, answers=answers, name=project, replace=project)
+    except Exception as exc:  # noqa: BLE001 -- the importer's refusal, in its words
+        raise RunError("invalid_input", str(exc).splitlines()[0][:300] if str(exc) else
+                       "The image could not be linked.") from exc
+    if before.get("roles") or before.get("markers"):
+        try:
+            from plexora import api
+
+            api.update_project(project, roles=before.get("roles") or None,
+                               markers=before.get("markers") or None)
+        except Exception:  # noqa: BLE001 -- the image is linked; the answers can be set again in Setup
+            pass
+    return {**view(notebook_id), "linked": project}

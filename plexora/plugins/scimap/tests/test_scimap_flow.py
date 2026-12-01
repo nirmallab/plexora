@@ -1,8 +1,8 @@
-"""A notebook from start to finish with the real Scimap Pro: a CSV project is
+"""A notebook from start to finish with the real SCIMAP Pro: a CSV project is
 prepared, clustered, annotated, mapped, measured in space and exported -- over
 the HTTP routes the page uses, so the page's contract is what is tested.
 
-Skipped where Scimap Pro is not installed (the repo's .venv); the conda env
+Skipped where SCIMAP Pro is not installed (the repo's .venv); the conda env
 the server runs in has it. Synthetic data with planted structure: four kinds
 of cell, each bright in its own markers, so a k-means with k=4 must recover
 them and the numbers each step reports can be checked, not just their shape.
@@ -47,6 +47,13 @@ def _table(path, n=3000, seed=0):
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    # A run left over from the previous test must finish against its own root
+    # before this one is repointed (the WP11 verifier's "no project 'tonsil'").
+    from plexora.plugins.scimap.server import runner
+
+    deadline = time.time() + 120
+    while runner.active() and time.time() < deadline:
+        time.sleep(0.1)
     use_data_root(monkeypatch, tmp_path)
     table = tmp_path / "tables" / "cells.csv"
     table.parent.mkdir()
@@ -144,9 +151,9 @@ def test_a_csv_project_from_prepare_to_export(client, tmp_path):
     view, prepare = _run(client, nb, cells[0]["id"])
     work = view["working"]
     assert work["exists"] and work["n_cells"] == 3000 and work["markers"] == MARKERS
-    # Prepare ends with Scimap Pro's own answer to how it reads the file.
+    # Prepare ends with SCIMAP Pro's own answer to how it reads the file.
     assert work["reading"]["mode"] in ("memory", "stream") and work["reading"]["dataset"].startswith("3,000 cells")
-    # Sample metadata is written by Scimap Pro's tl.addMetadata; a release
+    # Sample metadata is written by SCIMAP Pro's tl.addMetadata; a release
     # without it prepares the data anyway and says why the column is missing.
     from plexora.plugins.scimap.server import install
 
@@ -173,15 +180,16 @@ def test_a_csv_project_from_prepare_to_export(client, tmp_path):
     tops = {tuple(sorted(t[:2])) for t in body["top_markers"]}
     assert ("CD20",) in {tuple(t[:1]) for t in body["top_markers"]} or any("CD20" in t for t in tops)
 
-    # The figures are Scimap Pro's own: plotly for the page, matplotlib for a paper.
+    # The figures are SCIMAP Pro's own: plotly for the page, matplotlib for a paper.
     figs = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/figures"))["figures"]
     names = [f["name"] for f in figs["figures"]]
-    assert names == ["heatmap", "sizes"] and not any(f.get("error") for f in figs["figures"])
+    # One primary view per step (OWNER-04/05); Sizes is a sidebar card away.
+    assert names == ["heatmap"] and not any(f.get("error") for f in figs["figures"])
     heat = figs["figures"][0]["figure"]
     assert heat["data"][0]["type"] == "heatmap" and heat["layout"]["yaxis"]["type"] == "category"
     pdf = client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/figures/heatmap.pdf")
     assert pdf.status_code == 200 and pdf.data[:4] == b"%PDF"
-    png = client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/figures/sizes.png")
+    png = client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/figures/sizes.png?view=sizes")
     assert png.status_code == 200 and png.data[:8] == b"\x89PNG\r\n\x1a\n"
     assert client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/figures/heatmap.exe").status_code == 400
     columns = {c["name"]: c for c in _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}"))["view"]["working"]["columns"]}
@@ -246,13 +254,13 @@ def test_a_csv_project_from_prepare_to_export(client, tmp_path):
     v1, v2 = history["versions"]
     assert (v1["version"], v2["version"], history["current"]) == (1, 2, 2)
     assert v2["parent"] == 1 and v2["change"] == "Seed 3" and v1["restorable"] and v1["kept"]
-    assert (results / "notebooks" / "analysis" / "02-clustering" / "v1" / "results.parquet").is_file()
+    assert (results / "notebooks" / "analysis" / "02-clustering" / "v1" / "elements.h5").is_file()
     # Back to seed 0: the kept v1 is put back, not computed again.
     _ok(client.patch(f"/plugins/scimap/api/notebooks/{nb}",
                      json={"ops": [{"op": "set_params", "id": cluster, "params": {"seed": 0}}]}))
     _run(client, nb, cluster)
     history = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/history"))["history"]
-    assert history["versions"][-1]["how"] == "Reused v1's result"
+    assert history["versions"][-1]["how"] == "Reused v1 (same inputs)"
     compared = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/compare?a=2&b=3"))["compare"]
     assert compared["agreement"]["cells"] == 3000 and 0 <= compared["agreement"]["ari"] <= 1
     assert compared["calls"] == [{"name": "randomState", "left": "3", "right": "0"}]
@@ -301,7 +309,9 @@ def test_a_csv_project_from_prepare_to_export(client, tmp_path):
     notebook = json.loads(client.get(f"/plugins/scimap/api/notebooks/{nb}/export?format=ipynb").data)
     assert notebook["nbformat"] == 4 and len(notebook["cells"]) > 6
     report = client.get(f"/plugins/scimap/api/notebooks/{nb}/export?format=html").data.decode()
-    assert "Experimental unit" in report and "not a workflow" in report
+    # The unit in words, never cells as replicates (A7, BIOLOGIST-05), and each step's headline.
+    assert "1 image, 3,000 cells – describes this image." in report and "not a workflow" in report
+    assert "replicate" not in report and "4 clusters" in report
     native = client.get(f"/plugins/scimap/api/notebooks/{nb}/export?format=scimap&include=results").data
     with zipfile.ZipFile(io.BytesIO(native)) as zf:
         names = set(zf.namelist())

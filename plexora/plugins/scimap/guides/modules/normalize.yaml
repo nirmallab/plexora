@@ -64,5 +64,5 @@ steps:
     target: {anchor: cell.next, cell: "@add"}
     text:
       next: >-
-        PCA & neighbours is next: it builds the graph that Clustering and UMAP read.
+        PCA & neighbors is next: it builds the graph that Clustering and UMAP read.
     advance: manual

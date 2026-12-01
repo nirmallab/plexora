@@ -26,12 +26,13 @@ import time
 import zipfile
 from pathlib import Path
 
-from plexora.plugins.scimap.server import notebooks, store, tools
+from plexora.plugins.scimap.server import lineage, notebooks, store, tools
 from plexora.plugins.scimap.server.adapter import RunError
 
 FORMAT = "plexora.scimap"
-FORMAT_VERSION = 1
-ALLOWED_MEMBERS = (".json", ".csv", ".parquet", ".png", ".h5ad")
+#: 2: Label cells runs and their cells (`labels/runs.json`, `labels/<step>/v<n>.npz`).
+FORMAT_VERSION = 2
+ALLOWED_MEMBERS = (".json", ".csv", ".parquet", ".png", ".h5ad", ".npz")
 
 
 def _done_cells(document):
@@ -43,13 +44,26 @@ def _done_cells(document):
     return out
 
 
+def _held(document, cell, run):
+    """`(summary body, why)`: the cached numbers of a result the file still
+    holds, or why it does not (its content stamps moved; ADVQA-R4-03). An
+    export never recomputes."""
+    why = None if cell.get("tool") in ("prepare", "gate") else lineage.not_in_file(run, document)
+    if why:
+        return None, why
+    body = store.get_result(document["id"], run["run_id"])
+    if body is not None and body.get("stamps", lineage.writes_digest(run)) != lineage.writes_digest(run):
+        body = None  # drawn from other content than the run wrote
+    return body, None
+
+
 def _slug(title):
     import re
 
     return re.sub(r"[^A-Za-z0-9._-]+", "_", title).strip("_") or "notebook"
 
 
-def _call_lines(cell, run, work):
+def _call_lines(cell, run, work, document=None):
     """The Python for one step."""
     tool_id = cell["tool"]
     effective = run.get("effective") or {}
@@ -59,11 +73,12 @@ def _call_lines(cell, run, work):
         made = run.get("working") or {}
         lines = []
         calls = made.get("calls") or []
-        if len(calls) == 1 and calls[0].get("function") == "io.readIntensityTable":
+        read = bool(calls) and all(c.get("function") == "io.readIntensityTable" for c in calls)
+        if len(calls) == 1 and read:
             call = calls[0]
             args = ", ".join(f"{k}={v!r}" for k, v in call["kwargs"].items())
             lines.append(f'adata = sm.io.readIntensityTable(str(DATA / {call["file"]!r}), {args})')
-        elif calls and all(c.get("function") == "io.readIntensityTable" for c in calls):
+        elif read:
             lines.append("parts = []")
             for call in calls:
                 args = ", ".join(f"{k}={v!r}" for k, v in call["kwargs"].items())
@@ -73,6 +88,10 @@ def _call_lines(cell, run, work):
         else:
             lines.append(f'adata = sm.io.init(str(DATA / {made.get("file", "working.h5ad")!r}), streamData=False)')
         lines.append(f'adata.obs["imageid"] = adata.obs["imageid"].astype(str).astype("category")')
+        if read:
+            lines += _cast_lines(made.get("dtype") or _file_dtype(work))
+        if document is not None:
+            lines += _sample_lines(document, made, work)
         if (made.get("left_out") or {}).get("cells"):
             left = made["left_out"]
             lines.append(f"# {left['cells']:,} cells hold unmeasured or invalid values: flagged, then left out.")
@@ -81,9 +100,14 @@ def _call_lines(cell, run, work):
                          f"['keep']}}, label='measured_cells')")
         return lines
     if tool_id == "subset":
-        from plexora.plugins.scimap.server import subsetstep
+        from plexora.plugins.scimap.server import labelbasis, subsetstep
 
-        return [subsetstep.script_line(effective, "adata", "__TARGET__")]
+        line = subsetstep.script_line(effective, "adata", "__TARGET__")
+        if labelbasis.is_leave_out((effective.get("kwargs") or {}).get("where")):
+            # WP36 (BIOLOGIST-R5-01): the leave-out, said; nothing is relabelled.
+            return ["# Leave out the cells whose label was decided partly by neighbors (spill, neighbors);",
+                    "# every other cell keeps its label.", line]
+        return [line]
     if tool_id == "regions":
         # Regions are read out of Plexora; outside it there is no viewer to
         # ask, so the script says so and keeps the calls for a run inside.
@@ -107,13 +131,29 @@ def _call_lines(cell, run, work):
                 continue
             if step["key"] == "hl.syncFromViewer":
                 # Run outside Plexora, the script has no viewer to read the
-                # gates from: it carries the ones the working file holds.
+                # gates from. A Cell types run carries the thresholds it named
+                # its cells with (WP09), so a gate moved since does not change
+                # the script (ARCHITECTURE-R5-09); other steps, and Cell types
+                # runs made before WP09, carry the working file's gates.
                 if not synced:
                     synced = True
-                    lines.append("# The gates were read out of Plexora by sm.hl.syncFromViewer; these are them.")
-                    lines.append(f"adata.uns['gates'] = {_gates_frame(work)}")
+                    stored = _run_gates_frame(effective) if tool_id == "celltypes" else None
+                    if stored is not None:
+                        lines.append("# The gates this run named its cells with, as Plexora stored them with the run.")
+                        lines.append(f"adata.uns['gates'] = {stored}")
+                    else:
+                        if tool_id == "celltypes":
+                            lines.append("# This run was made before Plexora kept its gates with the run: these are "
+                                         "the working file's gates at export time, which may have moved since.")
+                        else:
+                            lines.append("# The gates were read out of Plexora by sm.hl.syncFromViewer; these are them.")
+                        lines.append(f"adata.uns['gates'] = {_gates_frame(work)}")
                 continue
             lines.append(f"sm.{step['key']}(adata, {_args(kwargs, lines)})")
+        kwargs = effective.get("kwargs") or {}
+        if tool_id == "umap" and kwargs.get("randomState") is None:
+            # D10: the record says no seed was set, so a rerun lays the cells out anew.
+            lines.append("# No seed was set: the layout differs each run. Pass randomState=0 to fix it.")
         lines.append(f"sm.{key}(adata, {_args(kwargs, lines)})")
         for step in effective.get("after") or []:
             lines.append(f"sm.{step['key']}(adata, {_args(dict(step.get('kwargs') or {}), lines)})")
@@ -124,6 +164,13 @@ def _call_lines(cell, run, work):
                 f"shares = sm.pl.barplot(adata, xAxis={kwargs.get('imageId', 'imageid')!r}, "
                 f"yAxis={kwargs.get('groupBy')!r}, method='percent', returnData=True, show=False)",
                 "print(counts)", "print((shares * 100).round(1))"]
+    if tool_id == "compare" and not key and (effective.get("display") or {}).get("described"):
+        # Owner D14: added with fewer than 3 per group; the shares side by side, never a test.
+        by = (effective.get("inputs") or {}).get("by")
+        return ["# Describe only: fewer than 3 images per group, so no test, no p and no fold.",
+                f"shares = sm.pl.barplot(adata, xAxis={kwargs.get('imageId', 'imageid')!r}, "
+                f"yAxis={kwargs.get('groupBy')!r}, groupBy={by!r}, method='percent', returnData=True, show=False)",
+                "print((shares * 100).round(1))"]
     if tool_id == "expression":
         markers = kwargs.get("markers")
         return [f"means = sm.pl.heatmap(adata, groupBy={kwargs.get('groupBy')!r}, subsetMarkers={markers!r}, "
@@ -132,8 +179,141 @@ def _call_lines(cell, run, work):
     return []
 
 
+def _file_dtype(work) -> str:
+    """The working file's stored type, for a Prepare recorded before the
+    record kept it; float32 (what SCIMAP Pro writes) when it cannot be read."""
+    from plexora.plugins.scimap.server import working
+
+    found = working.stored_dtype(work["path"]) if work.get("exists") and work.get("path") else None
+    return found or "float32"
+
+
+def _cast_lines(dtype) -> list:
+    """Cast every matrix to the type the working file stores, right after
+    reading: the reader gives float64 in memory, and a clustering on float64
+    differs from the notebook's on float32 (POWER-USER-02)."""
+    return [f"# The notebook's working file stores the values as {dtype}: the same here, "
+            "so every step sees the same numbers.",
+            f"adata.X = adata.X.astype({dtype!r})",
+            "for _layer in list(adata.layers.keys()):",
+            f"    adata.layers[_layer] = adata.layers[_layer].astype({dtype!r})",
+            "if adata.raw is not None:",
+            "    _raw = adata.raw.to_adata()",
+            f"    _raw.X = _raw.X.astype({dtype!r})",
+            "    adata.raw = _raw"]
+
+
+def _sample_lines(document, made, work) -> list:
+    """The sample details (Sample details run, else the table Prepare wrote),
+    as the `tl.addMetadata` call that wrote them (POWER-USER-11)."""
+    from plexora.plugins.scimap.server import pseudo, samples
+
+    found = pseudo.find(document, pseudo.step_id("sample_details")) or {}
+    kwargs = dict(((found.get("run") or {}).get("effective") or {}).get("kwargs") or {})
+    on = (document.get("working") or {}).get("image_column") or work.get("image_column") or "imageid"
+    meta = kwargs.get("metadata")
+    if isinstance(meta, dict) and "rows" in meta and "__frame__" not in meta:
+        kwargs = samples.call_kwargs(meta, kwargs.get("on") or on)  # recorded before A9a
+    elif not kwargs and made.get("metadata"):
+        kwargs = samples.call_kwargs(samples.get(document["context"]), on)
+    if not kwargs.get("columns"):
+        return []
+    lines = ["# The sample details set in Plexora: one row per image, onto every cell of it."]
+    lines.append(f"sm.tl.addMetadata(adata, {_args(kwargs, lines)})")
+    return lines
+
+
+def _label_runs(document) -> list:
+    """`[(column, [runs])]`: each hand-label column's Label cells runs that
+    still count, oldest first (an undone run and its undo both left out)."""
+    out = []
+    for step in document.get("pseudo") or []:
+        if step.get("tool") != "label_cells" or not step.get("key"):
+            continue
+        runs = [r for r in notebooks._versions(document["id"], step["id"]) if r.get("status") == "done"]  # noqa: SLF001
+        undone = {r.get("undoes") for r in runs if r.get("undoes")}
+        kept = [r for r in runs if not r.get("undoes") and r["run_id"] not in undone]
+        if kept:
+            out.append((step["key"], step, kept))
+    return out
+
+
+def _cells_literal(path) -> tuple:
+    """`(packed, n, count)`: the chosen rows as a zlib-packed bitmask in
+    base64, the file's cell count, and how many were chosen."""
+    import base64
+    import zlib
+
+    import numpy as np
+
+    with np.load(path, allow_pickle=False) as saved:
+        rows, n = saved["rows"], int(saved["n"])
+    mask = np.zeros(n, dtype=bool)
+    mask[rows] = True
+    packed = base64.b64encode(zlib.compress(np.packbits(mask, bitorder="little").tobytes(), 9)).decode()
+    return packed, n, int(rows.size)
+
+
+#: Turns a packed selection back into a True/False mask over the rows.
+_CELLS_HELPER = (
+    "def _cells(packed, n):\n"
+    "    \"\"\"Cells drawn by hand in Plexora: a True/False mask over the rows of the prepared data.\"\"\"\n"
+    "    import base64, zlib\n"
+    "    import numpy as np\n"
+    "    bits = np.frombuffer(zlib.decompress(base64.b64decode(packed)), dtype=np.uint8)\n"
+    "    return np.unpackbits(bits, bitorder='little')[:n].astype(bool)"
+)
+
+
+def _label_lines(document, column, step, runs) -> list:
+    """One `tl.labelCells` call per Label cells run, with its cells."""
+    from plexora.plugins.scimap.server import versions
+
+    lines = []
+    for run in runs:
+        kwargs = dict((run.get("effective") or {}).get("kwargs") or {})
+        path = versions.version_dir(store.notebook_dir(document["id"]), step["folder"], run["version"]) / "cells.npz"
+        head = f"# Label cells v{run['version']}: drawn by hand in Plexora"
+        try:
+            packed, n, count = _cells_literal(path)
+        except (OSError, KeyError, ValueError):
+            lines.append(f"{head}; its cells were not kept, so this label cannot be replayed.")
+            lines.append(f"# sm.tl.labelCells(adata, cells=..., value={kwargs.get('value')!r}, label={column!r})")
+            continue
+        lines.append(f"{head}, {count:,} cells.")
+        kwargs = {**{k: v for k, v in kwargs.items() if k != "cells"}, "label": column}
+        call = _args(kwargs, lines)
+        lines.append(f"sm.tl.labelCells(adata, cells=_cells({packed!r}, {n}), {call})")
+    return lines
+
+
+def _reads_column(run, column) -> bool:
+    """Whether a run read `column`: one of its inputs, or a recorded read."""
+    effective = (run or {}).get("effective") or {}
+    if column in set((effective.get("inputs") or {}).values()):
+        return True
+    reads = ((run or {}).get("lineage") or {}).get("reads") or []
+    return any(t.get("slot") == "obs" and t.get("name") == column for t in reads)
+
+
+def _out_of_date(document, cell) -> str | None:
+    """Why a step's shown result is out of date on the page, or None: the
+    export comments it out and says so (BEGINNER-19)."""
+    if cell.get("tool") == "prepare":
+        return None
+    try:
+        shown = notebooks._cell_view(cell, document, notebooks.work_for(document, cell), {})  # noqa: SLF001
+    except Exception:  # noqa: BLE001 -- the page's own rule failed: fall back to the stored mark
+        return (lineage.stale(cell) or {}).get("reason")
+    derived = shown.get("derived") or {}
+    if shown.get("state") == "outdated" or derived.get("state") in ("outdated", "needs_fixing"):
+        return ((shown.get("stale") or {}).get("reason") or derived.get("cause")
+                or "its inputs changed since it ran")
+    return None
+
+
 #: What a table argument is called in the script, by the argument it fills.
-_FRAME_NAMES = {"gate": "gates", "phenotype": "rules"}
+_FRAME_NAMES = {"gate": "gates", "phenotype": "rules", "metadata": "samples"}
 
 
 def _args(kwargs, lines) -> str:
@@ -163,8 +343,38 @@ def _gates_frame(work) -> str:
         return "pd.DataFrame()  # no gates were stored"
     frame = frame.reset_index()
     first = str(frame.columns[0])
-    return (f"pd.DataFrame({frame.values.tolist()!r}, columns={[str(c) for c in frame.columns]!r})"
-            f".set_index({first!r})")
+    rows = [[None if isinstance(v, float) and v != v else v for v in row] for row in frame.values.tolist()]
+    return (f"pd.DataFrame({rows!r}, columns={[str(c) for c in frame.columns]!r})"
+            f".set_index({first!r}).astype(float)")
+
+
+def _run_gates_frame(effective) -> str | None:
+    """`uns["gates"]` as a Cell types run saw it, from the thresholds stored
+    with the run (`gate_thresholds`, `{project: {marker: [low, high]}}`): one
+    row per marker, one column per image, the lower bound as the gate (what
+    `hl.syncFromViewer` writes). None for a run made before they were stored."""
+    stored = effective.get("gate_thresholds")
+    if not isinstance(stored, dict):
+        return None
+    images = []  # (image, project), as the run read them
+    for step in effective.get("before") or []:
+        if step.get("key") != "hl.syncFromViewer":
+            continue
+        kwargs = step.get("kwargs") or {}
+        for image in kwargs.get("subset") or []:
+            images.append((str(image), str(kwargs.get("project"))))
+    if not images:
+        return None
+    markers = sorted({str(m) for project in stored.values() for m in (project or {})})
+    rows = []
+    for marker in markers:
+        row = [marker]
+        for _image, project in images:
+            gate = (stored.get(project) or {}).get(marker)
+            row.append(float(gate[0]) if gate else None)
+        rows.append(row)
+    columns = ["markers", *(image for image, _ in images)]
+    return f"pd.DataFrame({rows!r}, columns={columns!r}).set_index('markers').astype(float)"
 
 
 def _header(document):
@@ -179,6 +389,32 @@ def _header(document):
         "versions": versions,
         "exported": time.strftime("%Y-%m-%d %H:%M"),
     }
+
+
+def _unit_note(unit) -> str:
+    """The step's unit under its heading. Cells and neighbor pairs are never
+    called replicates (BIOLOGIST-05); with a cross-image test the test's unit
+    is named and the pairs describe (POWER-USER-R5-01)."""
+    unit = unit or {}
+    if not unit.get("unit"):
+        return ""
+    n = unit.get("nReplicates")
+    what = {"cell": "cells, each counted separately: describes, does not test",
+            "edge": "neighbor pairs, not independent: describes, does not test"}.get(
+        str(unit["unit"]), f"{unit['unit']}, each counted once")
+    described = unit.get("descriptive") or {}
+    if described.get("unit") == "edge":
+        what += f" in the test across images; {described.get('nReplicates')} neighbor pairs describe them"
+    return f"\n\nUnit: {n} {what}."
+
+
+def _script_colors(document, work) -> dict:
+    """The notebook's map (WP35) over the label columns the file holds."""
+    from plexora.plugins.scimap.server import palette
+
+    kept = palette.stored(document.get("id"))
+    names = {c.get("name") for c in work.get("columns") or () if c.get("kind") == "category"}
+    return {name: kept[name] for name in sorted(kept) if name in names and kept[name]}
 
 
 def _program(document, work):
@@ -198,16 +434,37 @@ def _program(document, work):
     versions = ", ".join(f"{k} {v}" for k, v in head["versions"].items())
     intro = (f"# {head['title']}\n\nExported from Plexora's SCIMAP notebook on {head['exported']}. "
              f"Context: {head['context']}" + (f" ({', '.join(head['projects'])})" if len(head['projects']) > 1 else "")
-             + f".\n\nRan with {versions}." if versions else "")
+             + "." + (f"\n\nRan with {versions}." if versions else ""))
+    taken = (document.get("adopted") or {}).get(notebooks.MAIN) or {}
+    if taken:
+        intro += ("\n\nUsed from the imported file, not made by a step here: "
+                  + ", ".join(f"{slot.partition(':')[2]} ({entry.get('label') or entry.get('role')})"
+                              for slot, entry in sorted(taken.items())) + ".")
+    done = _done_cells(document)
+    stale = {cell["id"]: why for _, cell, _ in done if (why := _out_of_date(document, cell))}
+    if stale:
+        # Out-of-date results are not replayed as if current (BEGINNER-19).
+        intro += ("\n\nOut of date in the notebook, so commented out below: "
+                  + "; ".join(f"{i:02d} {tools.TOOLS.get(c['tool'], {}).get('name', c['tool'])}"
+                              for i, c, _ in done if c["id"] in stale) + ".")
+    labels = _label_runs(document)
+    if labels:
+        preamble += "\n\n" + _CELLS_HELPER
+    colors = _script_colors(document, work)
+    if colors:
+        preamble += ("\n\n# The notebook's colour for each category (one per column, as in every plot there).\n"
+                     "# Pass COLORS['<column>'] to a plot (customColors=, or color= for barplot) to match it.\n"
+                     f"COLORS = {colors!r}")
     blocks = [(intro, preamble)]
     names = _variables(document)
-    for index, cell, run in _done_cells(document):
+    for index, cell, run in done:
+        # A hand label goes in before the first step that reads it.
+        for entry in [e for e in labels if _reads_column(run, e[0])]:
+            labels.remove(entry)
+            blocks.append((f"## Label cells: {entry[0]}", "\n".join(_label_lines(document, *entry))))
         name = tools.TOOLS.get(cell["tool"], {}).get("name", cell["tool"])
-        unit = run.get("experimental_unit") or {}
-        note = f"## {index:02d} {name}"
-        if unit.get("unit"):
-            note += f"\n\nExperimental unit: {unit['unit']} · {unit.get('nReplicates')} replicate(s)."
-        lines = _call_lines(cell, run, work)
+        note = f"## {index:02d} {name}" + _unit_note(run.get("experimental_unit"))
+        lines = _call_lines(cell, run, work, document)
         if cell["tool"] == "prepare":
             lines = [line.replace("__VALID__", names.get("d_valid", "adata_measured_cells")) for line in lines]
         if cell["tool"] != "prepare":
@@ -216,8 +473,14 @@ def _program(document, work):
             var = names.get(notebooks.data_id_of(document, cell), "adata")
             made = names.get(((run.get("effective") or {}).get("data") or {}).get("id"), "adata_subset")
             lines = [re.sub(r"\badata\b", var, line).replace("__TARGET__", made) for line in lines]
+        if lines and cell["id"] in stale:
+            note += (f"\n\nOut of date in the notebook: {str(stale[cell['id']]).rstrip('.')}. "
+                     "Not run here; rerun it in Plexora first.")
+            lines = [f"# {line}" for line in lines]
         if lines:
             blocks.append((note, "\n".join(lines)))
+    for entry in labels:  # read by no step
+        blocks.append((f"## Label cells: {entry[0]}", "\n".join(_label_lines(document, *entry))))
     saves = ["adata.write_h5ad(ROOT / 'results.h5ad')"]
     for data_id, var in names.items():
         if data_id != notebooks.MAIN:
@@ -268,11 +531,41 @@ def ipynb(document, work) -> str:
                        "cells": cells}, indent=1)
 
 
-def _table_html(head, rows):
-    th = "".join(f"<th>{html.escape(str(h))}</th>" for h in head)
-    body = "".join("<tr>" + "".join(f"<td>{html.escape('—' if v is None else str(v))}</td>" for v in r) + "</tr>"
-                   for r in rows)
+def _swatch(colors, name) -> str:
+    """A category's square in the notebook's colour (WP35), or nothing."""
+    colour = (colors or {}).get(str(name))
+    if not colour or not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(colour)):
+        return ""
+    return f"<span class='sw' style='background:{colour}'></span>"
+
+
+def _table_html(head, rows, colors=None, head_colors=None):
+    """A table; `colors` puts each row's category square before its first
+    cell, `head_colors` before each column heading (WP35)."""
+    th = "".join(f"<th>{_swatch(head_colors, h)}{html.escape(str(h))}</th>" for h in head)
+    body = "".join("<tr>" + "".join(f"<td>{_swatch(colors, v) if i == 0 else ''}"
+                                    f"{html.escape('—' if v is None else str(v))}</td>" for i, v in enumerate(r))
+                   + "</tr>" for r in rows)
     return f"<table><thead><tr>{th}</tr></thead><tbody>{body}</tbody></table>"
+
+
+def _colors_of(work, column) -> dict:
+    """A label column's colours as the notebook keeps them (WP35)."""
+    for info in work.get("columns") or ():
+        if info.get("name") == column and info.get("kind") == "category":
+            return dict(info.get("colors") or {})
+    return {}
+
+
+def _in_result(cell, body, work) -> list:
+    """WP19: "In your result" for the step's first view (its first panel, else the default view)."""
+    from plexora.plugins.scimap.server import reading, views
+
+    panels = cell.get("views") or []
+    first = panels[0] if panels and isinstance(panels[0], dict) else {}
+    view = first.get("view") or (views.DEFAULTS.get(views.FAMILY.get(cell.get("tool")) or "") or (None,))[0]
+    return reading.in_result(cell.get("tool"), view, body, opts=first.get("opts") or {},
+                             mode=(work or {}).get("data_mode"))
 
 
 def report(document, work) -> str:
@@ -288,20 +581,42 @@ def report(document, work) -> str:
         chips = tools.chips(cell["tool"], run.get("effective") or {}, work)
         if chips:
             parts.append("<p class='chips'>" + " · ".join(html.escape(c) for c in chips) + "</p>")
-        body = store.get_result(document["id"], run["run_id"]) or {}
+        body, why = _held(document, cell, run)
+        if why:
+            parts.append(f"<p class='note'>{html.escape(why)}</p></section>")
+            continue
+        body = body or {}
         unit = body.get("unit") or {}
+        from plexora.plugins.scimap.server import headlines
+
+        said = headlines.text(body.get("headline"))
+        if said:
+            parts.append(f"<p>{html.escape(said)}</p>")
         if unit.get("text"):
             parts.append(f"<p class='meta'>{html.escape(unit['text'])}</p>")
+        said = _in_result(cell, body, work)
+        if said:
+            # WP19: "In your result" for the step's first view, each sentence tagged as on the page.
+            parts.append("<div class='inres'><p class='meta'>In your result</p><ul>" + "".join(
+                f"<li><span class='tag {s['kind']}'>{'Computed' if s['kind'] == 'computed' else 'Could mean'}"
+                f"</span> {html.escape(s['text'])}</li>" for s in said) + "</ul></div>")
+        effective = run.get("effective") or {}
+        source = (effective.get("inputs") or {}).get("source")
         if body.get("groups"):
             parts.append(_table_html(["Group", "Cells", "%"],
-                                     [[g["id"], f"{g['count']:,}", f"{g['pct']:.1f}"] for g in body["groups"]]))
+                                     [[g["id"], f"{g['count']:,}", f"{g['pct']:.1f}"] for g in body["groups"]],
+                                     colors=_colors_of(work, effective.get("label") or body.get("column"))))
         if body.get("categories") and body.get("pcts") and body.get("images"):
             parts.append(_table_html(["Image"] + body["categories"],
-                                     [[img] + [f"{v:.1f}" for v in row] for img, row in zip(body["images"], body["pcts"])]))
+                                     [[img] + [f"{v:.1f}" for v in row] for img, row in zip(body["images"], body["pcts"])],
+                                     head_colors=_colors_of(work, source)))
         if body.get("matrices") and body.get("categories"):
             for image, matrix in body["matrices"].items():
-                grid = matrix["score"] if isinstance(matrix, dict) else matrix
-                parts.append(f"<p class='meta'>{html.escape(image)}: from row to column</p>")
+                # The interaction matrix is observed over expected (log2), as on
+                # the page; the row-scaled score is not (COMPUTATIONAL-01).
+                grid = (matrix.get("log_ratio") or matrix.get("score")) if isinstance(matrix, dict) else matrix
+                what = "log2 neighbors vs chance, " if isinstance(matrix, dict) and matrix.get("log_ratio") else ""
+                parts.append(f"<p class='meta'>{html.escape(image)}: {what}from row to column</p>")
                 parts.append(_table_html([""] + body["categories"],
                                          [[c] + [None if v is None else f"{v:.2f}" for v in row]
                                           for c, row in zip(body["categories"], grid)]))
@@ -312,7 +627,12 @@ def report(document, work) -> str:
              ".note{font-size:13px;background:#f4f5f8;border-radius:8px;padding:10px 12px}"
              ".chips{font-size:12px;color:#526075}table{border-collapse:collapse;font-size:12px;margin:8px 0}"
              "th,td{border-bottom:1px solid #eef0f4;padding:4px 10px;text-align:right}"
-             "th:first-child,td:first-child{text-align:left}th{color:#526075;font-weight:600}")
+             "th:first-child,td:first-child{text-align:left}th{color:#526075;font-weight:600}"
+             ".sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:0}"
+             ".inres ul{margin:4px 0 8px;padding-left:18px;font-size:13px}.inres li{margin:2px 0}"
+             ".tag{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;border-radius:4px;"
+             "padding:1px 5px;margin-right:4px}.tag.computed{background:#eef2f7;color:#344054}"
+             ".tag.hypothesis{background:#fdf3e4;color:#8a5a14}")
     return (f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>{html.escape(head['title'])}"
             f"</title><style>{style}</style></head><body>{''.join(parts)}</body></html>")
 
@@ -321,34 +641,86 @@ def _public_document(document):
     """The notebook without this computer's paths."""
     clean = json.loads(json.dumps(document))
     clean.pop("results_dir", None)
+    clean.pop("label_undo", None)
     if clean.get("working"):
         clean["working"] = {k: v for k, v in clean["working"].items() if k not in ("path", "results_dir")}
-    for cell in clean.get("cells") or []:
+    for entry in clean.get("data") or []:
+        if isinstance(entry, dict):
+            entry.pop("path", None)  # a data object's file is this computer's (ADVQA-R4-11)
+    for cell in [*(clean.get("cells") or []), *(clean.get("pseudo") or [])]:
         cell["job_id"] = None
         run = cell.get("run") or {}
-        if run.get("working"):
-            run["working"] = {k: v for k, v in run["working"].items() if k not in ("path", "results_dir")}
-        effective = run.get("effective") or {}
-        effective.pop("results_dir", None)
+        for each in (run, run.get("previous") or {}):
+            _public_run(each)
     return clean
+
+
+def _public_run(each) -> dict:
+    """One run record without this computer's paths (in place)."""
+    if each.get("working"):
+        each["working"] = {k: v for k, v in each["working"].items() if k not in ("path", "results_dir")}
+    effective = each.get("effective") or {}
+    effective.pop("results_dir", None)
+    (effective.get("data") or {}).pop("path", None)
+    (effective.get("kwargs") or {}).pop("outputDir", None)
+    if isinstance(each.get("lineage"), dict):
+        each["lineage"].pop("file", None)
+    return each
+
+
+def _label_history(document) -> dict:
+    """`{step id: [run]}`: every Label cells run, oldest first, without paths,
+    so an import keeps the whole history the script replays."""
+    out = {}
+    for step in document.get("pseudo") or []:
+        if step.get("tool") == "label_cells":
+            runs = [_public_run(json.loads(json.dumps(r))) for r in notebooks._versions(document["id"], step["id"])]  # noqa: SLF001
+            if runs:
+                out[step["id"]] = runs
+    return out
 
 
 def native(document, work, include) -> bytes:
     buffer = io.BytesIO()
+    # The cells of every Label cells run, so an imported notebook replays its
+    # hand-drawn labels (WP12 left, ARCHITECTURE-13). A file without them is
+    # still version 1, which an older Plexora opens.
+    history = _label_history(document)
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-        manifest = {"format": FORMAT, "version": FORMAT_VERSION, "contents": include,
+        manifest = {"format": FORMAT, "version": FORMAT_VERSION if history else 1, "contents": include,
                     "title": document.get("title"), "exported_at": time.time(),
                     "software": notebooks.software()}
         zf.writestr("manifest.json", json.dumps(manifest, indent=1))
-        zf.writestr("notebook.json", json.dumps(_public_document(document), indent=1))
-        summaries = {}
-        for _, _, run in _done_cells(document):
-            body = store.get_result(document["id"], run["run_id"])
-            if body is not None:
+        public = _public_document(document)
+        from plexora.plugins.scimap.server import palette
+
+        kept = palette.stored(document.get("id"))
+        if kept:
+            public["palette"] = kept  # the notebook's colours travel with it (WP35)
+        zf.writestr("notebook.json", json.dumps(public, indent=1))
+        summaries, gone = {}, {}
+        for _, cell, run in _done_cells(document):
+            body, why = _held(document, cell, run)
+            if why:
+                gone[run["run_id"]] = why
+            elif body is not None:
                 summaries[run["run_id"]] = body
         zf.writestr("results/summaries.json", json.dumps(summaries))
+        if history:
+            zf.writestr("labels/runs.json", json.dumps(history, indent=1))
+        for name, path in _label_files(document):
+            zf.write(path, name)
+        if gone:
+            # Results the file no longer holds are named, not exported.
+            zf.writestr("results/not_in_file.json", json.dumps(gone, indent=1))
         if include in ("results", "data") and work.get("exists"):
-            labels = [((run.get("effective") or {}).get("label")) for _, _, run in _done_cells(document)]
+            stale = {(run.get("effective") or {}).get("label") for _, _, run in _done_cells(document)
+                     if run["run_id"] in gone}
+            labels = [((run.get("effective") or {}).get("label")) for _, _, run in _done_cells(document)
+                      if run["run_id"] not in gone and (run.get("effective") or {}).get("label") not in stale]
+            # The hand-drawn label columns too (Label cells runs).
+            labels += [str(step["key"]) for step in document.get("pseudo") or []
+                       if step.get("tool") == "label_cells" and step.get("key") and step["key"] not in labels]
             columns = [c for c in labels if c and c in {x["name"] for x in work.get("columns") or []}]
             if columns:
                 import pandas as pd
@@ -363,6 +735,87 @@ def native(document, work, include) -> bytes:
         if include == "data" and work.get("exists"):
             zf.write(work["path"], f"data/{Path(work['path']).name}")
     return buffer.getvalue()
+
+
+def _label_member(step_id, version) -> str:
+    return f"labels/{step_id}/v{int(version)}.npz"
+
+
+def _label_files(document) -> list:
+    """`[(member, path)]`: the kept cells (`cells.npz`) of every Label cells run."""
+    from plexora.plugins.scimap.server import versions
+
+    out = []
+    for step in document.get("pseudo") or []:
+        if step.get("tool") != "label_cells" or not step.get("folder"):
+            continue
+        for run in notebooks._versions(document["id"], step["id"]):  # noqa: SLF001
+            path = versions.version_dir(store.notebook_dir(document["id"]), step["folder"], run["version"]) / "cells.npz"
+            if path.is_file():
+                out.append((_label_member(step["id"], run["version"]), path))
+    return out
+
+
+#: The largest cells file or columns table an import unpacks.
+_IMPORT_MAX_BYTES = 256 * 1024 * 1024
+
+
+def _label_folder(step) -> str:
+    """A Label cells step's folder, made here from its key, never taken from the file."""
+    from plexora.plugins.scimap.server import pseudo
+
+    return pseudo.folder_of("label_cells", step.get("key"))
+
+
+def _read_cells(raw: bytes):
+    """`(rows, n)` from a bundle's cells file, or None when it is not one."""
+    import numpy as np
+
+    try:
+        with np.load(io.BytesIO(raw), allow_pickle=False) as saved:
+            rows, n = np.asarray(saved["rows"]), int(saved["n"])
+    except (OSError, KeyError, ValueError, TypeError, zipfile.BadZipFile):
+        return None
+    if rows.ndim != 1 or rows.dtype.kind not in "iu" or n < 0 or (rows.size and (rows.min() < 0 or rows.max() >= n)):
+        return None
+    return rows.astype(np.int64), n
+
+
+def _save_cells(dest, rows, n) -> None:
+    import numpy as np
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(dest, rows=rows, n=np.int64(n))
+
+
+def _imported_labels(made_id, document, members, columns) -> list:
+    """Put each Label cells run's cells in the new notebook's version folders:
+    from the bundle's `labels/` member, else (a bundle written before they
+    were carried) from its column in `results/columns.csv`. Returns the
+    `(step id, version)` pairs whose cells came from the column."""
+    import numpy as np
+
+    from plexora.plugins.scimap.server import versions
+
+    rebuilt = []
+    root = store.notebook_dir(made_id)
+    for step in document.get("pseudo") or []:
+        if step.get("tool") != "label_cells" or not step.get("key"):
+            continue
+        for run in notebooks._versions(made_id, step["id"]):  # noqa: SLF001
+            dest = versions.version_dir(root, step["folder"], run["version"]) / "cells.npz"
+            found = members.get(_label_member(step["id"], run["version"]))
+            if found is not None:
+                _save_cells(dest, *found)
+                continue
+            value = ((run.get("effective") or {}).get("kwargs") or {}).get("value")
+            column = columns.get(str(step["key"])) if columns is not None else None
+            if run.get("undoes") or value is None or column is None:
+                continue
+            chosen = np.flatnonzero(column.astype(str).to_numpy() == str(value))
+            _save_cells(dest, chosen, len(column))
+            rebuilt.append((step["id"], run["version"]))
+    return rebuilt
 
 
 def build(notebook_id, fmt, include="workflow"):
@@ -405,20 +858,90 @@ def import_native(payload: bytes, kind=None, ref=None) -> dict:
             name = info.filename
             if name.startswith("/") or ".." in Path(name).parts or not name.endswith(ALLOWED_MEMBERS):
                 raise RunError("invalid_input", f"The file holds something unexpected: {name}")
+            if name.endswith(".npz") and not re.fullmatch(r"labels/c_[0-9a-f]{8}/v\d+\.npz", name):
+                raise RunError("invalid_input", f"The file holds something unexpected: {name}")
         try:
             manifest = json.loads(zf.read("manifest.json"))
             document = json.loads(zf.read("notebook.json"))
         except (KeyError, ValueError) as exc:
             raise RunError("invalid_input", "That .scimap file is incomplete.") from exc
+        try:
+            summaries = json.loads(zf.read("results/summaries.json"))
+        except (KeyError, ValueError):
+            summaries = {}
+        # The hand-drawn labels' cells, and the result columns (WP12 left).
+        cells_of = {}
+        for info in zf.infolist():
+            if not info.filename.endswith(".npz"):
+                continue
+            found = _read_cells(zf.read(info)) if info.file_size <= _IMPORT_MAX_BYTES else None
+            if found is None:
+                raise RunError("invalid_input", f"The file holds something unexpected: {info.filename}")
+            cells_of[info.filename] = found
+        columns_csv = None
+        try:
+            info = zf.getinfo("results/columns.csv")
+        except KeyError:
+            info = None
+        if info is not None and info.file_size <= _IMPORT_MAX_BYTES:
+            columns_csv = zf.read(info)
+        try:
+            history = json.loads(zf.read("labels/runs.json"))
+        except (KeyError, ValueError):
+            history = {}
     if manifest.get("format") != FORMAT or int(manifest.get("version", 0)) > FORMAT_VERSION:
         raise RunError("invalid_input", "That file was written by a newer Plexora.")
     for cell in document.get("cells") or []:
         if cell.get("tool") not in tools.TOOLS:
             raise RunError("invalid_input", f"The notebook uses an unknown tool: {cell.get('tool')}")
-        cell["id"] = store.new_cell_id()
+    # The Label cells history rides through the id remap with the notebook,
+    # so a label made on a subset still names the subset's new id.
+    labels = [p for p in document.get("pseudo") or [] if isinstance(p, dict) and p.get("tool") == "label_cells"]
+    document["__label_history__"] = {p["id"]: history.get(p["id"]) for p in labels
+                                     if isinstance(history, dict) and isinstance(history.get(p.get("id")), list)}
+    document = _remap_ids(document)
+    history = document.pop("__label_history__", None) or {}
+    for step in document.get("pseudo") or []:
+        # A pseudo-step's folder is made here from its tool and key, never
+        # taken from the file.
+        if isinstance(step, dict) and step.get("tool"):
+            from plexora.plugins.scimap.server import pseudo
+
+            step["folder"] = pseudo.folder_of(step["tool"], step.get("key"))
+    runs = []
+    for cell in [*(document.get("cells") or []), *(document.get("pseudo") or [])]:
         cell["job_id"] = None
-        if cell.get("run"):
-            cell["stale"] = {"reason": "Imported: run again to recompute here.", "at": time.time()}
+        run = cell.get("run") or {}
+        kept = [r for r in history.get(cell["id"]) or [] if isinstance(r, dict) and r.get("run_id")]
+        for each in [*kept, run, run.get("previous") or {}]:
+            if each.get("run_id"):
+                # Its tokens name the other notebook's file: none holds here.
+                each.pop("lineage", None)
+                each["imported"] = True
+                runs.append((cell["id"], each))
+        if cell.get("run") and not cell.get("pseudo"):
+            lineage.mark(cell, IMPORTED)
+            cell["stale"]["kind"] = "imported"  # the page says Imported and offers Run, not Keep
+    # The result columns the file carries (results/columns.csv): kept with the
+    # notebook, named on it, and read for any hand-drawn label whose cells the
+    # file does not carry (a file written before it carried them).
+    columns = None
+    if columns_csv is not None:
+        import pandas as pd
+
+        try:
+            columns = pd.read_csv(io.BytesIO(columns_csv), dtype=str, keep_default_na=False)
+        except (ValueError, pd.errors.ParserError):
+            columns = None
+    if columns is not None:
+        document["imported_columns"] = {"file": "imported/columns.csv", "cells": int(len(columns)),
+                                        "columns": [str(c) for c in columns.columns]}
+    # A data object's file is the other notebook's: each is made again here
+    # when its step runs (QA-STATE-09), never shared by a path.
+    for entry in document.get("data") or []:
+        if isinstance(entry, dict):
+            entry.update(path=None, saved=False)
+    document.pop("label_undo", None)
     if kind and ref:
         from plexora.plugins.scimap.server import context
 
@@ -430,4 +953,49 @@ def import_native(payload: bytes, kind=None, ref=None) -> dict:
     from plexora.plugins.scimap.server import context
 
     document["results_dir"] = context.default_results_dir(document["context"])
-    return store.create(document)
+    document.pop("data_choice", None)
+    # The data here, as for a new notebook: asked when another notebook
+    # works on it (owner D1), never the exported notebook's file.
+    notebooks.attach_working(document, "ask")
+    kept = document.pop("palette", None)
+    made = store.create(document)
+    if isinstance(kept, dict) and kept:
+        from plexora.plugins.scimap.server import palette
+
+        palette.put_stored(made["id"], kept)
+    for cell_id, run in runs:
+        record = {"cell_id": cell_id, **{k: v for k, v in run.items() if k != "previous"}}
+        store.put_run(made["id"], record)
+        body = summaries.get(run["run_id"])
+        if isinstance(body, dict):
+            # Shown as the exported notebook's, not recomputed here.
+            store.put_result(made["id"], run["run_id"], {**body, "imported": True,
+                                                         "stamps": lineage.writes_digest(record)})
+    if columns is not None:
+        dest = store.notebook_dir(made["id"]) / "imported" / "columns.csv"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(columns_csv)
+    _imported_labels(made["id"], made, cells_of, columns)
+    return made
+
+
+#: What an imported step says until it is run here.
+IMPORTED = "From the exported notebook (not recomputed here). Run it to recompute."
+
+
+def _remap_ids(document) -> dict:
+    """Every step gets a new id, and every place the old one is written (data
+    ids `d_<step>`, pinned inputs, per-step result names) follows it, so an
+    import never writes under the source notebook's names (ADVQA-R4-11). The
+    old id stays in `imported_id`."""
+    mapping = {}
+    for cell in document.get("cells") or []:
+        if cell.get("id"):
+            mapping[cell["id"]] = store.new_cell_id()
+    text = re.sub(r"c_[0-9a-f]{8}", lambda m: mapping.get(m.group(0), m.group(0)), json.dumps(document))
+    out = json.loads(text)
+    back = {new: old for old, new in mapping.items()}
+    for cell in out.get("cells") or []:
+        if cell.get("id") in back:
+            cell["imported_id"] = back[cell["id"]]
+    return out

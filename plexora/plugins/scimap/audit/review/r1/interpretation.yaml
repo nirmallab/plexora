@@ -1,0 +1,650 @@
+# Data-interpretation review, round 1. Reviewer: interpretation (own instance 127.0.0.1:8804, clone of the demo root).
+# Notebooks driven: nb_71f0ffbb318d "Cohort overview" (imaging, tonsil_LSP1/2/3, 135,000 cells, 14 markers; I added
+# markers c_f9369b9a, expression c_698fad62, quality c_9b0eb15f; compare c_1581debf refused: "needs a sample column")
+# and nb_e3f81ae57dae (new, Xenium ovarian, 247,636 cells x 541 features, every step with defaults: normalize c_7e6370c4,
+# pca c_e8a03a5c, cluster c_000d2a5e, markers c_3bbcd06e, expression c_50b75744, composition c_0b219a83, umap
+# c_6dfc02fa, distance c_66b9d307, interaction c_df0507cb, neighborhoods c_95d904d8, svg c_ca4d18e2, quality c_83f253bf).
+# Every offered view of every done step was drawn (POST cells/<id>/draw) and exported (GET cells/<id>/figures/<view>.png|svg
+# ?view=<id>&opts={}): page JSON + PNG + SVG + report.json under audit/review/r1/interpretation/exports/{xenium,imaging}/
+# (script parity.py). Result summaries: interpretation/xenium_results.json. Screenshots (CDP, 1440x1000):
+# scratchpad/review/shots/interpretation/{xen-c_50b75744,xendot-c_50b75744,imgdot-c_698fad62}.png.
+# Abbreviations: S = plexora/plugins/scimap/server, J = plexora/plugins/scimap/static, G = plexora/plugins/scimap/guides,
+# P = /Users/aj/softwares/biocognia/scimappro/scimappro (source; the plexora env runs the compiled 0.1.34 build, behaviour
+# confirmed on the outputs). X1..X7 = cross_cutting ids of audit/tools/spatial.yaml.
+status: complete
+
+findings:
+- id: INTERPRETATION-01
+  persona: beginner (ST)
+  area: Prepare / Name groups / Clustering (Xenium)
+  severity: P0
+  title: "Xenium negative-control probes are analysed as genes and are the 'Top markers' of 17 of 21 clusters"
+  evidence: >-
+    [observed] GET cells/c_000d2a5e/result: top_markers (the 'Top markers' column of Name groups, J/scimapCells.js:676,692)
+    lists NegControlCodeword_*/NegControlProbe_* first for 17 of 21 clusters, e.g. cluster 0
+    ['NegControlCodeword_0511','NegControlCodeword_0526','NegControlCodeword_0508']. Clustering chip '541 of 541 markers'
+    and PCA chip 'Every gene' include the 61 control features; the SVG table marks 5 control probes 'patterned' (NegControlProbe_00039
+    I=0.027, adj p 0); markers step rows rank NegControlProbe_00017 2nd for cluster 7; the exported dot plot's x axis ends in
+    NegControlProbe_00025...NegControlCodeword_0540 (exports/xenium/expression_c_50b75744_dotplot.png).
+    Cause: Prepare keeps every var as a marker (working record n_features 541); nothing filters control features.
+  verified: observed
+  proposal: >-
+    At Prepare for Xenium/CosMx/MERSCOPE, recognise control features by name (NegControlProbe_, NegControlCodeword_,
+    UnassignedCodeword_, BLANK_, DeprecatedCodeword_, SystemControl) and move them out of `markers` into per-cell QC columns
+    (control counts, control share of counts); list them on the Prepare card ('61 control probes kept out of the analysis').
+    Use them as the noise floor in Check quality and SVG (see INTERPRETATION-11).
+  cost: M
+  conflicts_with: ""
+- id: INTERPRETATION-02
+  persona: beginner
+  area: Name groups 'Top markers' (results.labels_summary)
+  severity: P1
+  title: "'Top markers' are ranked by z-score of group means with no effect floor, so noise tops the list"
+  evidence: >-
+    [observed+code] S/results.py:167-170 keeps the 3 markers with the highest per-marker z-score across groups (>0.5). A feature
+    with mean 0.001 in one group and 0 elsewhere reaches the maximum z (sqrt(k-1)=4.47 for 21 groups, the Xenium heatmap zmax
+    4.472). That is why control probes win (INTERPRETATION-01) and why clusters 17-20 (250/24/28/24 cells) show nonsense or
+    nothing. The tooltip says 'The markers highest in each cluster against the others' (J/scimapCells.js:706).
+  verified: observed
+  proposal: >-
+    When a Find markers step exists for the column, show its tops (rankFeatures score, already tested). Otherwise rank by
+    log fold change of the group mean against the rest, requiring mean above the 25th percentile of the marker and (counts)
+    >= 10% of the group detecting it. Show the fold change on hover: 'CD3E 4.1x the other groups'.
+  cost: S
+  conflicts_with: ""
+- id: INTERPRETATION-03
+  persona: all
+  area: Dot plot (page)
+  severity: P1
+  title: "The dot plot's size legend shows 25%, 50% and 100% as three identical dots"
+  evidence: >-
+    [observed] Page figure JSON: the three legend traces have marker.size 4.33/4.33/4.33 (Xenium) and 6.0/6.0/6.0 (imaging);
+    SCIMAP Pro sent 6.5/12/23 (P/pl/_interactive/_render.py:1105-1110). S/figures.py:428-436 overwrites every scalar marker
+    size of a scatter trace with the density-based point size; only array sizes are kept. Screenshots
+    xendot-c_50b75744.png and imgdot-c_698fad62.png show three equal grey dots.
+  verified: observed
+  proposal: >-
+    In restyle skip traces whose x is [None] (legend-only) or skip the size rewrite entirely when spec fn is 'dotplot'
+    (one line). Add a regression test on the dot plot's legend sizes.
+  cost: S
+  conflicts_with: ""
+- id: INTERPRETATION-04
+  persona: all
+  area: Dot plot (page vs export)
+  severity: P1
+  title: "On the page dot diameter, not area, is proportional to the share expressing, contradicting the plot's own note"
+  evidence: >-
+    [code+observed] Page: plotly marker.size is a diameter; SCIMAP Pro sets size = fraction*22+1 (P/pl/_interactive/_render.py:1093-1094),
+    so a 25%-expressing group draws 0.08x the area of a 100% group (6.5^2/23^2). Export: matplotlib s (area) = fraction*maxDotSize
+    (P/pl/dotplot.py:268), area proportional. The page note reads 'colour is the mean, area is the fraction expressing'
+    (observed note). Same data, two encodings: the page exaggerates prevalence differences about 3x at 25%.
+  verified: observed
+  proposal: >-
+    In SCIMAP Pro's interactive Dots use size = MAX_DOT*sqrt(fraction) (or marker.sizemode='area' with sizeref), and the
+    legend dots the same way, so page and PDF agree with the note.
+  cost: S
+  conflicts_with: ""
+- id: INTERPRETATION-05
+  persona: power-user (figure for a paper)
+  area: Export (dot plot, heatmap, correlation)
+  severity: P1
+  title: "Exported dot plot of a many-feature dataset has invisible dots; the page's point size never reaches the export"
+  evidence: >-
+    [observed] Default Xenium dot plot exports 541 genes x 21 groups at 7.2x4.7 in (PNG 2160x1421 at 300 dpi): every dot
+    is a speck and only every ~10th gene is labelled (exports/xenium/expression_c_50b75744_dotplot.png). Cause chain:
+    views._dotplot defaults markers to all markers (S/views.py:241); figures.export passes only outputDir/fileName/dpi=300
+    (S/figures.py:269) and verbose=False (S/figures.py:80) so SCIMAP Pro's cap notice is silent; matrixSize caps the figure
+    at MAX_WIDTH_IN 7.2 / MAX_HEIGHT_IN 9 (P/pl/_layout.py:195-213, P/pl/_theme.py:31-32), panel ~6.1 in / 541 = 0.011 in pitch,
+    maxDotSize=(0.8*pitch*72)^2 = 0.42 pt^2 (P/pl/dotplot.py:254-259): a 100% dot is 0.65 pt wide. The page draws the same
+    data with a fixed 22 px max dot (P/pl/_interactive/_render.py:1051). Point size: exports with opts points=1.0 and
+    points=2.5 are byte-identical PNGs (cmp, exports/xenium/dot12_p1.0.png vs dot12_p2.5.png); the slider is applied
+    client-side only (J/scimapViews.js:210-235) and _dotplot never reads o['points'].
+  verified: observed
+  proposal: >-
+    (1) Default markers for >30 features: the markers step's tops (5 per group, deduplicated) or the 30 most variable;
+    (2) pass maxDotSize = auto * points^2 to the export (compute auto as SCIMAP Pro does, or add a dotScale argument to
+    pl.dotplot); (3) when SCIMAP Pro caps a figure, surface it: export with verbose on and return the notice to the toast
+    ('541 genes do not fit a 7.2 in figure: narrow the genes or pass a size'); or pass figsize from the page panel's aspect.
+  cost: M
+  conflicts_with: ""
+- id: INTERPRETATION-06
+  persona: all
+  area: Dot plot ordering
+  severity: P1
+  title: "Dot plot orders groups as text (0,1,10,...,19,2,20,3) and the export flips it upside down"
+  evidence: >-
+    [observed] Page y ticks ['0','1','10','11',...,'19','2','20','3',...,'9'] with range [20.6,-0.6] (0 at top); the export
+    puts 0 at the bottom (dot12_p1.0.png). Cause: groups = sorted(pd.unique(labels)) on strings (P/pl/dotplot.py:297-298);
+    page reverses the axis (P/pl/_interactive/_render.py:1116-1118), matplotlib does not (P/pl/dotplot.py:274). The heatmap
+    beside it uses clustered order (Xenium rows 12,4,17,20,...), so two panels of one step show the same groups in different
+    orders (screenshot xendot-c_50b75744.png).
+  verified: observed
+  proposal: >-
+    Use the column's categorical order with natural sort (results.natural already exists, S/results.py:57) and the same
+    top-to-bottom orientation in both renderers; offer Order: By name / Clustered as on the heatmap, defaulting to the
+    heatmap's order when both are shown.
+  cost: S
+  conflicts_with: ""
+- id: INTERPRETATION-07
+  persona: beginner (imaging)
+  area: Dot plot on imaging data
+  severity: P1
+  title: "On imaging the dot plot's size channel is constant (every dot 100%), yet it is a default panel"
+  evidence: >-
+    [observed] imaging expression dotplot page sizes min=median=max=23 px (all fractions 1.0, intensities never 0);
+    screenshot imgdot-c_698fad62.png: a grid of equal discs. DEFAULTS expression = (heatmap, dotplot) (S/views.py:597);
+    dotplot also offered for cluster/celltypes/markers. The guide itself says the size 'says little' on intensities
+    (G/modules/expression.yaml:71-74). A beginner reads 'every type expresses every marker in 100% of cells'.
+  verified: observed
+  proposal: >-
+    On imaging, default the second panel to Violin; offer the dot plot only on a gated/rescaled layer where SCIMAP Pro's
+    'fraction > 0' becomes 'fraction above the gate' (pp.rescale puts the gate at 0.5: pass a threshold of 0.5 or add
+    `threshold` to pl.dotplot), titled 'Share of cells above the gate'. Without gates, drop the size legend and say
+    'all cells have a value above zero'.
+  cost: S
+  conflicts_with: ""
+- id: INTERPRETATION-08
+  persona: beginner
+  area: Heatmap labels
+  severity: P1
+  title: "Heatmap colour bar says 'Mean expression in group' over z-scores; y axis says 'Categories'; hover says 'value'"
+  evidence: >-
+    [observed] Page JSON imaging cluster heatmap: z range -1.56..2.45, zmid 0, colorbar 'Mean expression in group', y title
+    'Categories', hover 'value: %{customdata[0]}'; export SVG text identical ('Mean expression in group', 'Categories').
+    Source: P/pl/heatmap.py:310-311 and 409-413. A beginner reads '2' as an expression level and a negative number as
+    'not expressed'.
+  verified: observed
+  proposal: >-
+    colorbarLabel = 'z-score of the group mean (each marker)' when standardScale is 'column' ('each group' for 'row');
+    ylabel = groupBy; hover shows the raw mean, the z-score and the cell count. Plexora can relabel in restyle until
+    SCIMAP Pro changes.
+  cost: S
+  conflicts_with: ""
+- id: INTERPRETATION-09
+  persona: all (ST)
+  area: Expression views on Xenium
+  severity: P1
+  title: "Xenium raw counts are taken for log values, so every expression view reads raw, unnormalised counts"
+  evidence: >-
+    [observed] Working record x_logged True while its own checks say X integer True, looks_logged False, max 58. Heuristic
+    S/working.py:674-682 ('max <= 30 means logged', tuned for 16-bit intensities) misreads sparse counts. views.context then
+    sets log False (S/views.py:111); observed calls: sm.pl.violin(..., layer='X', log=False), sm.pl.heatmap(...) with no
+    layer, sm.pl.dotplot(... layer 'X'), densityPlot2D/distPlot on X. Means are dominated by cell size/library depth.
+    Meanwhile the Normalize headline says 'Clustering, markers and the other steps read it from here on' (S/results.py:530-532).
+  verified: observed
+  proposal: >-
+    Decide x_logged from checks.matrices.X (integer and not looks_logged means counts); for st-* modes default every
+    expression view's layer to the Normalize layer ('log') once it exists, as the normalized and svg families already do
+    (S/views.py:562, 573). Name the matrix in each figure's subtitle ('normalised log counts').
+  cost: S
+  conflicts_with: ""
+- id: INTERPRETATION-10
+  persona: all (ST)
+  area: Units of distance and radius (Xenium)
+  severity: P1
+  title: "Xenium centroids are recorded as microns but every chip and radius field says px"
+  evidence: >-
+    [observed] Working record coordinates 'um' (S/working.py:482-484, 'readXenium writes centroids in microns'); data type
+    coordinate_unit 'px', microns_per_unit 0.2125 (S/facts.py:29-31, 79). Chips: 'Radius 19.3 px' on interaction and
+    neighborhoods (S/tools.py:1198-1201); Check quality radius field unit 'px'. x range 22-9478 (a ~9.5 mm section in um, 2 mm
+    if px at 0.2125). A user converting with the stated pixel size gets distances 4.7x too small.
+  verified: observed (contradiction); inferred (which unit is true, from the range and the working.py comment)
+  proposal: >-
+    For a readXenium table set coordinate_unit 'um' and microns_per_unit 1 in facts.tenx_context; print the unit on every
+    distance colour bar, hover and CSV header ('median distance, um').
+  cost: S
+  conflicts_with: "X3 (spatial.yaml) covers missing units on imaging; this is the ST variant with a wrong unit"
+- id: INTERPRETATION-11
+  persona: beginner
+  area: Spatially variable genes headline
+  severity: P1
+  title: "SVG headline counts any adjusted p < 0.05 as 'patterned' at 247,636 cells, including I = 0.003 and control probes"
+  evidence: >-
+    [observed] Headline '476 of 541 gene–sample pairs patterned at an adjusted p below 0.05, by Moran's I' (S/results.py:451-458).
+    In the table CDH16 I=0.0027 (adj p 0.042), CSF3 I=0.0031 count as patterned; 5 negative-control probes are 'patterned'
+    (I up to 0.027). Unit line 'Experimental unit: cell · 247,636 replicates'.
+  verified: observed
+  proposal: >-
+    Headline on effect: 'Strongest spatial pattern: LUM (I 0.6), FN1, ... 38 genes with I >= 0.1, 120 between 0.02 and 0.1.
+    With 247,636 cells nearly every gene has a tiny p; the control probes reach I 0.03, so values below that are noise.'
+    Drop controls from the ranking, add a Moran's I bar view (ranked, control-probe band shaded).
+  cost: S
+  conflicts_with: ""
+- id: INTERPRETATION-12
+  persona: beginner
+  area: Compare groups headline
+  severity: P1
+  title: "'N of M cell types differ' equates an adjusted p below 0.05 with a difference and absence with sameness"
+  evidence: >-
+    [code] S/results.py:424-426: strong '{hits} of {n} cell types differ', rest '... at an adjusted p below 0.05, with each of
+    {n} samples counted once'. With 3 samples per arm (the minimum, S/tools availability) only very large effects can pass;
+    '0 of 8 cell types differ' reads as 'no difference'. n is nReplicates over both arms, not per arm. Could not run here
+    (c_1581debf refused: no sample column); the audit observed the headline (audit/tools/explore-compare.yaml:175).
+  verified: inferred
+  proposal: >-
+    '2 of 8 cell types have an adjusted p below 0.05 (B cells: +12 points, 95% CI 4 to 20). The others are not shown to
+    differ: with 3 samples per group only large differences can be detected. Read the intervals, not only the p.' Name n per arm.
+  cost: S
+  conflicts_with: ""
+- id: INTERPRETATION-13
+  persona: beginner
+  area: Experimental-unit line
+  severity: P2
+  title: "Cells are called 'replicates' ('Experimental unit: cell · 247,636 replicates')"
+  evidence: >-
+    [observed] markers and svg results unit text 'Experimental unit: cell · 247,636 replicates' (S/results.py:146); only
+    neighbour pairs get the 'not independent' caution (S/results.py:138-145).
+  verified: observed
+  proposal: >-
+    For unit cell: 'Each cell counted separately: 247,636 cells from 1 sample. The p-values rank features in this sample;
+    they do not generalise to other samples.' Same treatment as pairs.
+  cost: S
+  conflicts_with: "X4 (spatial.yaml) - same root (unit record), this is the wording"
+- id: INTERPRETATION-14
+  persona: all
+  area: Chips
+  severity: P2
+  title: "Gene expression chip says 'Per image' although the means are pooled over all cells"
+  evidence: >-
+    [observed] chips ['By leiden_r1', 'Per image'] on expression c_50b75744 and c_698fad62; S/tools.py:1233-1234 writes
+    'Per image' for composition and expression alike, but group_means/heatmap/dotplot pool every cell (no per-image split;
+    calls observed).
+  verified: observed
+  proposal: "Expression: 'Pooled over 3 images' (or 'One image'); composition: 'Share per image'."
+  cost: S
+  conflicts_with: ""
+- id: INTERPRETATION-15
+  persona: beginner
+  area: Histogram / two-marker views
+  severity: P2
+  title: "Histogram and two-marker views say 'drag the line to move the gate' where there is no gate"
+  evidence: >-
+    [observed] notes on normalize/expression/quality histograms: '247,636 cells, 1 image(s); drag the line to move the gate';
+    'two': 'drag a line to move its gate'. S/figures.py:156 copies SCIMAP Pro's subtitle; restyle removes the controls.
+  verified: observed
+  proposal: "Strip the gate clause in figures._subtitle unless the view belongs to the Gate step."
+  cost: S
+  conflicts_with: ""
+- id: INTERPRETATION-16
+  persona: power-user
+  area: Export (tissue map, PCA)
+  severity: P2
+  title: "Exported tissue maps and PCA are a 40,000-cell sample, and neither page nor file says so"
+  evidence: >-
+    [observed] Xenium cluster tissue SVG holds 40,021 <use> markers for 247,636 cells; imaging LSP1 40,007; PCA 40,022.
+    views._scatter passes maxPoints=TISSUE_POINTS (S/views.py:27, 211-212) and the graph view maxPoints too (S/views.py:566);
+    export reuses the spec (S/figures.py:262-269). Page tissue maps carry no note (draw entry note None). The violin note does
+    say 'the download uses every cell', which a reader generalises to all views.
+  verified: observed
+  proposal: >-
+    Export with maxPoints None and rasterised points (SCIMAP Pro keepVectorIfAsked); page subtitle '40,000 of 247,636 cells
+    shown, sampled within each group'.
+  cost: S
+  conflicts_with: ""
+- id: INTERPRETATION-17
+  persona: beginner (ST)
+  area: Default features of views
+  severity: P2
+  title: "Violins and histograms open on the first genes of the alphabet (A2M, ACE2, ACTA2, ...)"
+  evidence: >-
+    [observed] calls: sm.pl.violin(keys=['A2M','ACE2','ACTA2']), distPlot(markers=['A2M','ACE2','ACTA2','ACTB','ADAM28','ADH1C']);
+    S/views.py:247, 441, 514, 559-562 take markers[:3] / [:6].
+  verified: observed
+  proposal: "Default to the markers step's top genes for the chosen groups, else the most variable; say which in the subtitle."
+  cost: S
+  conflicts_with: ""
+- id: INTERPRETATION-18
+  persona: beginner
+  area: Cell composition 'Grouped by a sample column'
+  severity: P2
+  title: "'Grouped by a sample column' defaults to a QC flag column"
+  evidence: >-
+    [observed] imaging composition grouped view title 'Share of cells, grouped by spatialOutlier_size'. Ctx.splits takes any
+    category column with 2..n_images values (S/views.py:119-122); the flag columns written by Check quality qualify.
+  verified: observed
+  proposal: "Splits = sample-metadata columns only (role sample/condition from Prepare); hide the view when there are none."
+  cost: S
+  conflicts_with: ""
+- id: INTERPRETATION-19
+  persona: beginner
+  area: Cell composition 'Sample similarity'
+  severity: P2
+  title: "Sample similarity shows three images as identical (Pearson 0.9995-1.0 on a -1..1 scale)"
+  evidence: >-
+    [observed] composition similarity page z range 0.99951..1.0, colour scale -1..1 diverging: a solid dark-red 3x3.
+    Pearson across cell-type shares is driven by the largest types; any two tissues of one kind score ~1.
+  verified: observed
+  proposal: >-
+    Use a compositional distance (Aitchison on CLR shares, or Bray-Curtis), colour over the observed range, print values,
+    and say 'how different the mixes are; with 3 images this is descriptive'.
+  cost: M
+  conflicts_with: ""
+- id: INTERPRETATION-20
+  persona: all
+  area: Dot plot colour
+  severity: P2
+  title: "Dot plot uses the diverging RdBu map for an unsigned 0-1 scaled mean; 'Color scale: Marker' means different things on two plots"
+  evidence: >-
+    [observed] page colorscale #053061..#f7f6f6..#67001f with cmin 0 cmax 1 (white = 0.5); export identical. P/pl/dotplot.py:265
+    asks continuousMap(HEATMAP, 'sequential') but HEATMAP is RdBu. Low values are pale blue on white, read as 'down'.
+    The heatmap's 'Marker' scale is a z-score (diverging, right) while the dot plot's 'Marker' is min-max 0-1
+    (S/views.py:162-166; P/pl/dotplot.py:346-354).
+  verified: observed
+  proposal: "Sequential map (viridis or Reds) for the dot plot; label the control 'Scaled 0-1 per marker' vs 'z-score per marker'."
+  cost: S
+  conflicts_with: ""
+- id: INTERPRETATION-21
+  persona: all
+  area: Heatmap vs dot plot marker sets
+  severity: P2
+  title: "Side-by-side heatmap and dot plot show different markers (DNA1 only in the heatmap) in different orders"
+  evidence: >-
+    [observed] imaging expression: heatmap '5 group(s) x 14 marker(s)' with DNA1, dot plot '13 marker(s)'; screenshot
+    imgdot-c_698fad62.png. Ctx.markers drops nuclear channels (S/views.py:108) but _heatmap passes subsetMarkers None
+    (S/views.py:231-235).
+  verified: observed
+  proposal: "Heatmap subsetMarkers defaults to c.markers; dot plot follows the heatmap's column order."
+  cost: S
+  conflicts_with: ""
+- id: INTERPRETATION-22
+  persona: beginner (ST)
+  area: Clustering / Check quality on ST
+  severity: P2
+  title: "Near-empty Xenium clusters (24-250 cells, no marker expressed) are presented as groups with no warning"
+  evidence: >-
+    [observed] cluster sizes 17: 250, 18: 24, 19: 28, 20: 24; their dots are empty in every narrowed dot plot
+    (dot12_p1.0.png) and top_markers is [] for 18-20. Check quality on Xenium flagged size/edge/isolated/crowded only
+    (headline: '32 crowded, 4,900 edge, 510 isolated, 4,724 size'): no transcript-count, genes-detected or control-rate check.
+  verified: observed
+  proposal: >-
+    ST Check quality adds total counts, features detected and control share (flag below the 1st percentile / above 5% controls);
+    the cluster headline names groups under 0.1% of cells or with median counts below the dataset's 5th percentile:
+    'groups 18-20 hold 76 cells with almost no counts: likely failed cells; check them before naming'.
+  cost: M
+  conflicts_with: ""
+- id: INTERPRETATION-23
+  persona: all
+  area: Spatial distance (cross-step contamination, seen on the views)
+  severity: P0
+  title: "First Spatial distance step now draws a 7 x 5 matrix mixing cell types with another step's neighborhoods"
+  evidence: >-
+    [observed] nb_71f0ffbb318d c_ca3a41dd (From leiden_r0p6_annotated): matrix rows 5,6,B cells,...,Macrophages and columns
+    domain_0..domain_4 (from c_91ad14c7, From neighborhoods); its tissue view fails "'spatialDistance:5' is not a column in
+    obs"; export identical (distance_c_ca3a41dd_matrix.svg text). Both steps wrote uns['spatialDistance'].
+  verified: observed
+  proposal: "As X1: unique default label per step (spatialDistance_2), and a stale mark when a step's uns key was rewritten."
+  cost: S
+  conflicts_with: "X1 (spatial.yaml) - same defect, reproduced on Distance and on its export"
+- id: INTERPRETATION-24
+  persona: power-user
+  area: Axis labels (page and export)
+  severity: P3
+  title: "Marker labels collide on the dot plot (page and export)"
+  evidence: >-
+    [observed] export 'EPCAMPECAM1ACTA2' run together (dot12_p1.0.png); page imaging x axis 'CD8CD20CD45CD68CD163FOXP3...'
+    (imgdot-c_698fad62.png): SCIMAP Pro sets tickvals/ticktext so restyle's tickangle 'auto' (S/figures.py:291-292) is not
+    reached for scatter-based dot plots (cat_x checks heatmap/bar only, S/figures.py:390).
+  verified: observed
+  proposal: "Treat a dot plot's ticktext axis as categorical in restyle (tickangle auto); in matplotlib rotate when label width > pitch."
+  cost: S
+  conflicts_with: ""
+
+headline_audit:
+- {where: "S/results.py:347-349 markers", text: "Top markers of 21 groups in leiden_r1. Read them before naming the groups; they describe the groups, they do not test them.", verdict: missing caveat, why: "tops include NegControlProbe_00017 (cluster 7) and are cell-level tests; nothing says the effect size", rewrite: "Top markers of 21 groups in leiden_r1, by score against all other cells. They describe the groups; every cell is counted separately, so read the fold change and the share expressing, not the p."}
+- {where: "S/results.py:397-399 quality", text: "10,166 of 247,636 cells flagged (4.1%): 32 crowded, 4,900 edge, 510 isolated, 4,724 size. Nothing was deleted; the flags are in spatialOutlier. Also read: ...the extreme 1% of size (flagged by definition).", verdict: missing caveat, why: "flagged cells stay in every later step unless subset; 'flagged by definition' is good", rewrite: "... Nothing was deleted, and later steps still use these cells until you leave them out with Subset. The size flag always takes the extreme 1% (by definition), so it is not a sign of a problem by itself."}
+- {where: "S/results.py:424-426 compare", text: "{hits} of {n} cell types differ between A and B at an adjusted p below 0.05, with each of {n} samples counted once.", verdict: overstated, why: "significance as difference; absence as sameness; n not per arm", rewrite: "{hits} of {n} cell types have an adjusted p below 0.05 between A (n=3) and B (n=3); the others are not shown to differ - with this few samples only large differences can be detected. Read each interval."}
+- {where: "S/results.py:456-458 svg", text: "476 of 541 gene–sample pairs patterned at an adjusted p below 0.05, by Moran's I; most organised first: LUM, FN1, SPARC, VCAN, COL5A2.", verdict: overstated, why: "I=0.003 counts as patterned; controls included; p from 247,636 cells", rewrite: "Most organised: LUM, FN1, SPARC, VCAN, COL5A2. 38 genes have Moran's I of 0.1 or more; control probes reach 0.03, so lower values are noise. With 247,636 cells almost every gene has a small p."}
+- {where: "S/results.py:503-506 region_enrichment", text: "N of M region–cell type pairs over- or under-represented at an adjusted p below 0.05, in ROI, each image on its own.", verdict: overstated, why: "hypergeometric with cells as independent (P/sp/roiEnrichment.py:182-186 says p only ranks)", rewrite: "Largest over- and under-representation first (log2 ratio). The p treats cells as independent, so it ranks pairs; it is not a test across images."}
+- {where: "S/results.py:577-579 region_expression", text: "N of M markers differ between T and R at an adjusted p below 0.05, each image counted once.", verdict: overstated, why: "'differ' from p; small n", rewrite: "N of M markers have an adjusted p below 0.05 between T and R (each image counted once, n=..); the others are not shown to differ."}
+- {where: "S/results.py:515-517 pca", text: "20 principal components of every gene, from the layer log, and a graph of each cell's 15 nearest neighbours in them. Clustering and UMAP read the graph.", verdict: accurate, why: "but 'every gene' includes 61 control probes on Xenium", rewrite: "20 principal components of 480 genes (61 control probes left out), from normalised log counts; PC1 and PC2 explain 12%. Clustering and UMAP read the 15-neighbour graph built on them."}
+- {where: "S/results.py:530-532 normalize", text: "Counts scaled to 10,000 per cell and logged, from X into the layer log. Clustering, markers and the other steps read it from here on.", verdict: inaccurate, why: "expression views (heatmap, dot plot, violin, correlation, histograms) still read raw X on Xenium (INTERPRETATION-09)", rewrite: "Counts scaled to 10,000 per cell and logged, into the layer log. Clustering, markers and every expression plot read it from here on (raw counts stay in X)."}
+- {where: "J/scimapCells.js:775-776 label tools", text: "21 clusters across 247,636 cells. The largest holds 11.7% of cells, the smallest 0.0%.", verdict: missing caveat, why: "'0.0%' hides 24 cells; tiny groups are often artefacts", rewrite: "21 clusters across 247,636 cells. The largest holds 11.7%; 4 hold under 0.1% (24-250 cells) - check them before naming."}
+- {where: "J/scimapCells.js:778-779 composition", text: "21 groups in 1 image, 247,636 cells.", verdict: accurate, why: "", rewrite: ""}
+- {where: "S/results.py:143-146 + J/scimapCells.js:784 unit line", text: "Experimental unit: image · 1 replicate. Descriptive for this sample; no comparison across samples is implied. / Experimental unit: cell · 247,636 replicates", verdict: overstated (cell variant), why: "cells are not replicates", rewrite: "Each cell counted separately: 247,636 cells from 1 sample; p-values rank, they do not generalise."}
+- {where: "S/results.py:143-145 neighbor pairs", text: "Experimental unit: neighbor pair · 3,347,522 pairs in 1 image. Pairs are not independent samples, so with this many nearly any difference has a small p; compare images to generalize", verdict: accurate, why: "good model for the other unit lines", rewrite: ""}
+- {where: "S/tools.py:1233-1234 chips", text: "By leiden_r1 · Per image (expression)", verdict: inaccurate, why: "pooled", rewrite: "By leiden_r1 · Pooled over images"}
+- {where: "S/tools.py:1198-1201 chips", text: "Radius 19.3 px (Xenium)", verdict: inaccurate, why: "coordinates are microns (INTERPRETATION-10)", rewrite: "Radius 19.3 um"}
+- {where: "S/tools.py:1215 chips", text: "541 of 541 markers", verdict: missing caveat, why: "includes 61 control probes", rewrite: "480 genes (61 controls left out)"}
+- {where: "S/views.py:343-345 distance title", text: "Median distance to the nearest cell of each kind", verdict: missing caveat, why: "no unit; default is median per image then mean over images; a rare kind looks far from everything", rewrite: "Median distance (um) to the nearest cell of each kind, per image then averaged; rare kinds look far"}
+- {where: "S/views.py:470-471 interaction title", text: "Neighbors against chance", verdict: missing caveat, why: "score is row-max normalised and asymmetric, no significance marked (audit spatial.yaml:198)", rewrite: "Neighbours against shuffled labels (each row scaled to its largest value; + more, - fewer)"}
+- {where: "S/views.py:474-475 network", text: "Pairs that are neighbors more or less than chance / note 'an edge is a pair that passed the cut'", verdict: missing caveat, why: "cut not stated", rewrite: "Pairs with an adjusted p below 0.05 and |score| above X"}
+- {where: "S/views.py:532-534 compare forest", text: "Difference in the share of each cell type", verdict: missing caveat, why: "which direction and statistic", rewrite: "Difference in median share (B minus A, percentage points), 95% interval"}
+- {where: "S/figures.py:515 thinned note", text: "each spread drawn from 2,500 of up to 28,964 cells; the download uses every cell", verdict: accurate, why: "", rewrite: ""}
+- {where: "SCIMAP Pro dotplot note via S/figures.py:156", text: "21 group(s) x 541 marker(s); colour is the mean, area is the fraction expressing", verdict: inaccurate, why: "on the page diameter is proportional (INTERPRETATION-04); on imaging all fractions are 1", rewrite: "colour: mean scaled 0-1 per marker; area: share of cells with a value above zero"}
+- {where: "SCIMAP Pro distPlot note via S/figures.py:156", text: "247,636 cells, 1 image(s); drag the line to move the gate", verdict: inaccurate, why: "no gate here", rewrite: "247,636 cells, 1 image"}
+
+per_view:
+# question_it_answers / default_verdict / faults / misleading_risk / how_to_read_spec {annotated_schematic, pattern_tiles,
+# in_your_result_observations (field the server can compute it from), limits}
+- tool: cluster|celltypes|name_groups|expression|markers
+  view: heatmap
+  question_it_answers: "Which markers is each group relatively high in?"
+  default_verdict: "Right primary view for 'what are my groups' on imaging; on ST only with <=40 markers (default 541 is unreadable)."
+  faults: {labels: "colour bar 'Mean expression in group' over z-scores; y 'Categories' (INTERPRETATION-08)", legend: "diverging, centred 0, fine", units: "none stated (z)", ordering: "clustered rows/cols, good; differs from dot plot beside it", colour: "RdBu diverging - correct for z, colour-blind tolerable", scale: "z per marker not shown on the figure", scalability: "541 columns on a half panel, 61 labels; switch to top markers", export: "same call, square cells, labels thinned; matches", }
+  misleading_risk: "A 2.4 z for a marker whose means differ by 0.03 reads as 'positive' (audit explore-compare:129); tiny groups look as reliable as big ones."
+  how_to_read_spec:
+    annotated_schematic: "point at one row ('one group'), one column ('one marker'), the red cell ('higher than the other groups for this marker, not positive'), the colour bar zero ('the average of the groups')"
+    pattern_tiles: ["diagonal block: each group lights its own markers (good labels)", "a row red everywhere: a bright/large-cell or doublet group", "a column with one red cell and the rest pale: specific marker", "all pale row: group without a signature (noise or empty cells)"]
+    in_your_result_observations: ["for each group the top 2 markers with fold change (heat.means)", "groups whose max z < 1 ('no clear marker') (heat.scaled)", "markers whose range of means is < 5% of their max ('colour exaggerates a tiny difference') (heat.means)", "groups under 1% of cells (groups[].pct)"]
+    limits: "Relative within the plotted groups: adding or removing a group changes every colour. Means hide bimodal groups (use violins)."
+- tool: cluster|expression|markers
+  view: dotplot
+  question_it_answers: "How high is each marker in each group, and in what share of its cells?"
+  default_verdict: "Good second panel on ST with a narrowed gene list; wrong default on imaging (size constant, INTERPRETATION-07)."
+  faults: {labels: "x labels collide (INTERPRETATION-24)", legend: "size legend broken on page (INTERPRETATION-03)", units: "colour 'scaled mean' unexplained", ordering: "text sort 0,1,10..; page and export flipped (INTERPRETATION-06)", colour: "diverging RdBu for unsigned 0-1 (INTERPRETATION-20)", scale: "diameter on page vs area in export (INTERPRETATION-04)", scalability: "541 genes: overlap on page, invisible in export (INTERPRETATION-05)", export: "does not match (see export_parity)"}
+  misleading_risk: "Imaging: 'every type expresses every marker in 100% of cells'. ST: big pale dot vs small dark dot misread; size differences exaggerated on the page."
+  how_to_read_spec:
+    annotated_schematic: "a big dark dot ('most cells detect it, and the group has the most'), a small dark dot ('few cells, many counts each'), a big pale dot ('detected widely but low'), the size key"
+    pattern_tiles: ["specific marker: one big dark dot per column", "housekeeping: big dots everywhere, colour varies", "rare-cell marker: small dots, one dark"]
+    in_your_result_observations: ["per marker the group with the highest fraction and its value (frame.fraction)", "markers detected in <5% of every group ('too sparse to read here')", "imaging: 'all dots are full: size carries no information here'"]
+    limits: "Fraction counts values above zero; on intensities or scaled data it is meaningless; no cell counts shown."
+- tool: cluster|expression|celltypes
+  view: violin
+  question_it_answers: "How is one marker spread within each group (one population or two)?"
+  default_verdict: "Best view for imaging marker checking; should be the imaging default second panel. Defaults to alphabetical first markers on ST (INTERPRETATION-17)."
+  faults: {labels: "ok", legend: "none needed", units: "matrix not named (raw/log)", ordering: "group order follows SCIMAP Pro", colour: "categorical", scale: "Log toggle; ST reads raw counts unlogged (INTERPRETATION-09)", scalability: "21 groups x 3 markers ok; page thins to 2,500/violin (stated)", export: "matches; export uses every cell"}
+  misleading_risk: "Violin width implies density even for 24-cell groups; raw counts make zero-inflated spikes look like 'low expression'."
+  how_to_read_spec:
+    annotated_schematic: "the white bar median, the width ('many cells at this value'), a second bulge ('a subpopulation')"
+    pattern_tiles: ["single tall bulge high: uniformly positive", "two bulges: mixed group - split it", "flat at zero with a thin tail: few positive cells"]
+    in_your_result_observations: ["groups with bimodality coefficient > 0.55 per marker", "groups with < 50 cells ('shape unreliable')"]
+    limits: "Shape from a sample on the page; kernel smoothing invents tails for small n."
+- tool: cluster|name_groups|celltypes|neighborhoods|umap
+  view: tissue
+  question_it_answers: "Where are the cells of each group in the tissue?"
+  default_verdict: "Essential and missing from the opening panels (cluster opens on heatmap+sizes, neighborhoods on holds+sizes); should be a default panel for neighborhoods."
+  faults: {labels: "title names image and column", legend: "page uses UMAP legend with counts (good)", units: "axes in px/um unlabelled", ordering: "n/a", colour: "Okabe-Ito <=8 (CB-safe); Vega20/Zeileis for 21 groups not CB-safe", scale: "n/a", scalability: "40,000-cell sample, unstated (INTERPRETATION-16)", export: "40k sample, small figure (4.3x2.3 in Xenium)"}
+  misleading_risk: "Overplotting order hides small groups under big ones; a sample can lose a rare group."
+  how_to_read_spec:
+    annotated_schematic: "a compact patch ('a region'), salt-and-pepper ('mixed everywhere'), the edge ('cut tissue edge often has odd cells')"
+    pattern_tiles: ["layered bands (epithelium/stroma)", "follicles", "uniform speckle (no spatial structure)"]
+    in_your_result_observations: ["per group a spatial dispersion: nearest-neighbour self-fraction vs expected (from coordinates)", "groups concentrated within 50 um of the tissue edge"]
+    limits: "One image at a time; colour of 21 groups is ambiguous - highlight one group."
+- tool: cluster|neighborhoods
+  view: sizes
+  question_it_answers: "How many cells does each group hold, per image?"
+  default_verdict: "Right as the second default panel; should flag tiny groups."
+  faults: {labels: "'Cells per group, by image'", legend: "image series", units: "cells", ordering: "group order", colour: "categorical", scale: "absolute default, share optional", scalability: "21 bars fine", export: "matches"}
+  misleading_risk: "Pooled counts favour larger images; shares within image not across."
+  how_to_read_spec:
+    annotated_schematic: "a tall bar, a hairline bar ('fewer than 1% of cells')"
+    pattern_tiles: ["one group in one image only: batch or real biology - check", "even spread"]
+    in_your_result_observations: ["groups < 0.1% of cells (groups[].pct)", "groups where one image holds > 80% (counts_by_image)"]
+    limits: "Counts, no uncertainty."
+- tool: composition
+  view: stacked
+  question_it_answers: "What is each image made of?"
+  default_verdict: "Right default."
+  faults: {labels: "ok", legend: "21 categories hard to match by colour", units: "share", ordering: "category order", colour: "categorical", scale: "renormalises when hiding (stated in note)", scalability: ">12 kinds unreadable", export: "matches"}
+  misleading_risk: "Shares are compositional: one kind rising lowers the others (guide says so)."
+  how_to_read_spec:
+    annotated_schematic: "one bar = one image; one colour = one kind; band height = share"
+    pattern_tiles: ["similar bars: similar tissues", "one band much thicker in one image"]
+    in_your_result_observations: ["largest shift between images per kind (pcts)", "kinds absent from an image"]
+    limits: "Descriptive; differences between images need Compare groups with replicates."
+- tool: composition
+  view: counts|where|grouped|pies
+  question_it_answers: "Cells per kind per image / which images a kind comes from / grouped by sample column / one pie per image"
+  default_verdict: "Alternatives; 'grouped' defaults to a QC flag column (INTERPRETATION-18); pies are matplotlib pictures, hard to compare."
+  faults: {labels: "ok", legend: "ok", units: "ok", ordering: "ok", colour: "categorical", scale: "where = share of a kind across images, easy to confuse with stacked", scalability: "pies with 21 slices unreadable", export: "matches (pies 120 dpi on page, 300 dpi export)"}
+  misleading_risk: "'Where' read as composition; pies invite angle comparisons."
+  how_to_read_spec:
+    annotated_schematic: "where: one bar = one kind, bands = images it comes from"
+    pattern_tiles: ["a kind from one image only"]
+    in_your_result_observations: ["kinds with > 80% from one image"]
+    limits: "Image sizes differ; counts follow tissue size."
+- tool: composition
+  view: similarity
+  question_it_answers: "How alike are the images' mixes?"
+  default_verdict: "Misleading as built (INTERPRETATION-19)."
+  faults: {labels: "no axis titles", legend: "-1..1", units: "Pearson", ordering: "clustered", colour: "diverging on 0.9995-1.0 values", scale: "full range wastes contrast", scalability: "fine", export: "matches"}
+  misleading_risk: "All images 'identical'."
+  how_to_read_spec:
+    annotated_schematic: "diagonal = an image with itself"
+    pattern_tiles: ["block of similar images = shared design factor?"]
+    in_your_result_observations: ["most and least similar pair with the distance"]
+    limits: "3 images is descriptive."
+- tool: expression
+  view: correlation|two|histograms
+  question_it_answers: "Which markers co-vary / density of one marker vs another / each marker's distribution"
+  default_verdict: "Useful QC alternatives; 541x541 correlation is unreadable; histograms say 'drag the gate' (INTERPRETATION-15)."
+  faults: {labels: "no axis titles on correlation", legend: "ok", units: "matrix not named", ordering: "clustered", colour: "diverging for r, right", scale: "raw counts on ST", scalability: "541x541 export 7.1x8.9 in", export: "matches"}
+  misleading_risk: "Correlation across cells read as interaction; spillover/segmentation bleed creates correlation in imaging."
+  how_to_read_spec:
+    annotated_schematic: "red off-diagonal pair = rise together in the same cells"
+    pattern_tiles: ["lineage block (CD3/CD4/CD8)", "unexpected pair (CD20 with CD3): spillover"]
+    in_your_result_observations: ["top 5 correlated pairs that are not known co-markers (biocognia marker graph)"]
+    limits: "Cell-level correlation; driven by cell size and segmentation."
+- tool: umap
+  view: embedding
+  question_it_answers: "Do the labels form coherent islands?"
+  default_verdict: "Right; page draws every cell (good)."
+  faults: {labels: "ok", legend: "with counts", units: "none (arbitrary)", ordering: "n/a", colour: "palette shared with tissue (S/palette.py)", scale: "n/a", scalability: "every cell, WebGL", export: "rasterised pl.umap; matches colours"}
+  misleading_risk: "Distances between islands read as similarity; island size as abundance."
+  how_to_read_spec:
+    annotated_schematic: "an island, a bridge, a mixed island"
+    pattern_tiles: ["one colour per island (labels agree with expression)", "one island many colours (over-split)", "one colour across islands (lumped)"]
+    in_your_result_observations: ["share of each group's cells whose 15 neighbours share its label (from the kNN graph)"]
+    limits: "UMAP distorts global distances; no seed = not reproducible (chip 'No seed' on Xenium)."
+- tool: distance
+  view: matrix
+  question_it_answers: "Which kinds sit close to which?"
+  default_verdict: "Right default, but needs units and the count per kind."
+  faults: {labels: "'distance' with no unit (X3, INTERPRETATION-10)", legend: "viridis sequential (good, CB-safe)", units: "missing", ordering: "by name", colour: "good", scale: "median per image then mean (subtitle)", scalability: "21x21 fine", export: "matches; contaminated in nb_71f0 (INTERPRETATION-23)"}
+  misleading_risk: "Rare kinds look far from everything; close may only mean common; asymmetric."
+  how_to_read_spec:
+    annotated_schematic: "row = from, column = to; dark = close; diagonal = nearest other cell of the same kind"
+    pattern_tiles: ["dark column: an abundant kind near everyone", "light row: a rare kind"]
+    in_your_result_observations: ["each value against the distance expected if labels were shuffled (needs a permutation, or use Interaction)", "kinds with < 100 cells marked (cells of this phenotype in hover)"]
+    limits: "No null model; per image summaries averaged over few images."
+- tool: distance
+  view: distribution|byimage|tissue
+  question_it_answers: "Spread behind a median / one image's matrix / where cells are far from a kind"
+  default_verdict: "Good alternatives; tissue view breaks when the label is overwritten (X1)."
+  faults: {labels: "no unit", legend: "ok", units: "missing", ordering: "ok", colour: "continuous", scale: "log option", scalability: "sampled 2,500 per violin (stated); tissue 40k sample", export: "matches"}
+  misleading_risk: "Long tails from edge cells."
+  how_to_read_spec:
+    annotated_schematic: "the median line and the tail"
+    pattern_tiles: ["tight low distribution: always adjacent", "bimodal: two niches"]
+    in_your_result_observations: ["share of cells within 20 um of the target"]
+    limits: "Descriptive."
+- tool: interaction
+  view: matrix
+  question_it_answers: "Which kinds are neighbours more or less often than shuffled labels give?"
+  default_verdict: "Right default; must mark significance and explain row scaling."
+  faults: {labels: "colour bar 'co-occurrence', hover 'value'", legend: "-1..1 diverging (right)", units: "row-max normalised score, unstated", ordering: "by name", colour: "RdBu CB-tolerable", scale: "rows not comparable (audit spatial.yaml:198)", scalability: "21x21 fine; byimage 441 rows", export: "matches"}
+  misleading_risk: "Proximity read as interaction; every pair significant at 3.3M pairs; A->B and B->A look different."
+  how_to_read_spec:
+    annotated_schematic: "red cell = neighbours more often than chance in this image; blue = less; row = the kind whose neighbours are counted"
+    pattern_tiles: ["red diagonal: kinds cluster with themselves", "red off-diagonal pair: co-located", "blue pair: kept apart (boundary)"]
+    in_your_result_observations: ["pairs with log_ratio > 0.5 and consistent sign in every image (matrices.log_ratio, per image)", "pairs significant only because of n (|log_ratio| < 0.1 with p < 0.05)"]
+    limits: "Adjacency, not signalling; depends on radius; one image = no generalisation."
+- tool: interaction
+  view: network|byimage|binary|radii
+  question_it_answers: "Pairs passing a cut as a graph / per image / sign only / across radii"
+  default_verdict: "radii is the most useful robustness check; binary removes strength and should say the cut; network cut unstated."
+  faults: {labels: "network cut unstated", legend: "ok", units: "radii fixed 20/50/100/200 px regardless of unit", ordering: "ok", colour: "ok", scale: "ok", scalability: "radii 231 pairs on Xenium tall (export 5.4x8.8 in)", export: "matches"}
+  misleading_risk: "binary turns a 0.01 effect into a full red cell."
+  how_to_read_spec:
+    annotated_schematic: "radii: a line per pair, zero = shuffled"
+    pattern_tiles: ["holds across radii = robust", "only at 20 px = contact/segmentation artefact"]
+    in_your_result_observations: ["pairs whose sign flips between radii"]
+    limits: "Same null as the matrix."
+- tool: neighborhoods
+  view: holds|tissue|markers|sizes|voronoi
+  question_it_answers: "What each neighborhood holds / where it is / its markers / its size / its tiles"
+  default_verdict: "Opening on holds+sizes misses 'where'; make tissue the second default panel; holds should show enrichment vs the image mix."
+  faults: {labels: "domain_0.. arbitrary", legend: "21 kinds in stacked bars", units: "share", ordering: "domain number", colour: "categorical", scale: "share of the domain, not enrichment", scalability: "ok", export: "matches; voronoi picture 120 dpi page / 300 export"}
+  misleading_risk: "Near-identical domains read as distinct; domain numbers are not stable across seeds."
+  how_to_read_spec:
+    annotated_schematic: "one bar = one neighborhood; band = kind share"
+    pattern_tiles: ["one dominant kind: a homogeneous region", "two similar bars: merge them"]
+    in_your_result_observations: ["pairs of domains whose compositions differ by < 10% (composition.fractions)", "kind enrichment = domain share / overall share"]
+    limits: "k-means on neighbour counts; k chosen by the user."
+- tool: markers
+  view: ranked
+  question_it_answers: "Which markers set one group apart?"
+  default_verdict: "Right; one group at a time hides comparison; '% of group' is 100 for every imaging row (audit celltypes:283)."
+  faults: {labels: "score unexplained", legend: "n/a", units: "score / logFC", ordering: "by score", colour: "single", scale: "n/a", scalability: "fine", export: "matches"}
+  misleading_risk: "Control probes and negative-score rows ranked on ST (INTERPRETATION-01)."
+  how_to_read_spec:
+    annotated_schematic: "longest bar = most different from all other cells"
+    pattern_tiles: ["one clear leader", "flat scores: group without signature"]
+    in_your_result_observations: ["markers with logFC < 0.25 despite top rank"]
+    limits: "Cells as replicates."
+- tool: compare
+  view: forest|samples
+  question_it_answers: "Which cell types differ in share between groups, and how much?"
+  default_verdict: "Right (effect + interval); not run here (no sample column)."
+  faults: {labels: "every other type label (audit explore-compare:175)", legend: "n/a", units: "difference of medians, unstated", ordering: "?", colour: "?", scale: "?", scalability: "?", export: "not checked"}
+  misleading_risk: "Headline equates p with difference (INTERPRETATION-12)."
+  how_to_read_spec:
+    annotated_schematic: "dot = difference, bar = 95% interval, the zero line"
+    pattern_tiles: ["interval crosses zero: not shown to differ", "wide interval: too few samples"]
+    in_your_result_observations: ["smallest detectable difference given n per arm"]
+    limits: "3 per arm minimum; compositional."
+- tool: quality
+  view: perimage|tissue|histograms
+  question_it_answers: "How many cells were flagged and where; does each marker have a positive peak?"
+  default_verdict: "tissue is the most informative; perimage share bar is dominated by 'keep' (audit prepare:297)."
+  faults: {labels: "ok", legend: "reasons", units: "share", ordering: "ok", colour: "categorical", scale: "keep dominates", scalability: "ok", export: "matches; tissue 40k sample"}
+  misleading_risk: "'size' flags 1% by definition read as a problem (headline says so - good)."
+  how_to_read_spec:
+    annotated_schematic: "edge ring, crowded pile-up, isolated specks"
+    pattern_tiles: ["ring at the edge: cut cells", "patch: fold or bubble"]
+    in_your_result_observations: ["share flagged per image vs the median image"]
+    limits: "ST lacks count-based QC (INTERPRETATION-22)."
+- tool: normalize|pca|svg
+  view: histograms|pca|tissue
+  question_it_answers: "Distribution after normalising / PCs and variance / where one gene is expressed"
+  default_verdict: "pca with variance note is good; svg should open on a ranked I bar chart, then tissue of the top gene, not on A2M."
+  faults: {labels: "svg tissue defaults to the first marker (A2M), not the top SVG", legend: "continuous", units: "log counts", ordering: "n/a", colour: "sequential", scale: "ok", scalability: "40k samples", export: "matches (sampled)"}
+  misleading_risk: "A pattern seen on A2M is not what the step found."
+  how_to_read_spec:
+    annotated_schematic: "svg: bright region = high expression"
+    pattern_tiles: ["gradient", "patches", "speckle = no pattern"]
+    in_your_result_observations: ["top 5 genes by I with values; control-probe I as the noise floor"]
+    limits: "Moran's I depends on the neighbour graph (6 nearest)."
+
+export_parity:
+# Page = POST draw (plotly, S/figures.py restyle); export = GET figures/<view>.png|svg (matplotlib, S/figures.py:249-273,
+# dpi 300 only). Checked on Xenium and imaging for every view family (exports/*/report.json).
+- {view: "dotplot (groups/expression/markers)", matches_display: no, differences: "dot size encoding (diameter on page, area in export); page size legend broken, export correct; page point-size slider ignored by export; group order text-sorted and vertically flipped (0 top on page, bottom in export); with many markers export dots invisible (0.65 pt max at 541 genes) while page keeps 22 px; export 7.2 in wide fixed, page panel width; labels thinned/colliding differently", cause: "P/pl/_interactive/_render.py:1051,1093-1094,1116; P/pl/dotplot.py:254-259,268,274,297-298; P/pl/_layout.py:195-213; S/figures.py:269 (dpi only), :428-436 (legend overwrite); S/views.py:238-243 (no points, all markers)", fix: "area-true page sizes; skip legend traces in restyle; pass maxDotSize*points^2 (or figsize from panel aspect) to export; natural order and same orientation; default to top markers"}
+- {view: "heatmap (groups/expression/markers/neighborhoods markers)", matches_display: yes, differences: "same call, order and colours; export uses square cells (aspect differs from the page's full-width panel); 541-column export thins labels; mislabelled colour bar in both", cause: "P/pl/_layout.py:195-198 square pitch; P/pl/heatmap.py:310 label", fix: "relabel; narrow default markers"}
+- {view: violin, matches_display: yes, differences: "page draws 2,500 values per violin, export every cell (stated in note); same order and colours", cause: "S/figures.py:486-515", fix: "none needed"}
+- {view: "tissue / umap tissue / distance tissue / svg tissue / quality tissue", matches_display: partly, differences: "both 40,000-cell samples (unstated); page point size = 800/sqrt(n) and slider, export auto by panel area, slider ignored; page legend is Plexora's (with counts), export SCIMAP Pro's; export small (Xenium 4.3x2.3 in, imaging 3.9x3.0 in)", cause: "S/views.py:209-212 maxPoints=TISSUE_POINTS reused by export; S/figures.py:418-436; P/pl/_scatter.py:171-173", fix: "export maxPoints None + rasterised points, pass point scale, state sampling on page"}
+- {view: "pca", matches_display: yes, differences: "both 40k-point samples (export SVG 40,022 markers, 4.2 MB)", cause: "S/views.py:566", fix: "rasterise, all cells"}
+- {view: "umap embedding", matches_display: partly, differences: "page draws every cell (WebGL, scimapEmbed), export pl.umap rasterised; same palette (S/palette.py)", cause: "by design", fix: "none; note the difference"}
+- {view: "bars: sizes, stacked, counts, where, grouped, perimage, holds", matches_display: yes, differences: "page height capped 380 px; export 4.7x3.0 in; same order and colours", cause: "", fix: ""}
+- {view: "pies, voronoi (picture views)", matches_display: yes, differences: "page PNG at 120 dpi, export 300 dpi, same layout", cause: "S/figures.py:201 vs :269", fix: ""}
+- {view: "correlation (markers, similarity)", matches_display: yes, differences: "541x541 export 7.1x8.9 in, unreadable in both", cause: "matrixSize cap", fix: "narrow default"}
+- {view: "two (densityPlot2D), histograms (distPlot)", matches_display: yes, differences: "page shows 'drag the gate' note only on page; export 7.1x8 in for 6 histograms", cause: "S/figures.py:156", fix: "strip note"}
+- {view: "distance matrix/byimage/distribution", matches_display: yes, differences: "same; no unit in either; contaminated step shows the same wrong matrix in both", cause: "X1", fix: "units; unique labels"}
+- {view: "interaction matrix/network/binary/byimage/radii", matches_display: yes, differences: "same calls; radii export tall (Xenium 5.4x8.8 in) vs page 524 px; byimage 49 rows page 620 px vs export 2.0x8.9 in", cause: "matrixSize", fix: ""}
+- {view: "markers ranked", matches_display: yes, differences: "", cause: "", fix: ""}
+
+gaps: >-
+  Compare groups not run (no sample column in the cohort; synth notebooks not used) - its views come from code and the audit.
+  Region views (region_enrichment, region_expression) need drawn regions: code only. Visium HD not run. PDF exports not
+  checked (PNG/SVG only). Colour-blind safety judged from palettes, not simulated. Page screenshots: 3 (budget); other page
+  judgements come from the plotly JSON the page draws.

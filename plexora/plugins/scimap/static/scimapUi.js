@@ -259,7 +259,19 @@ window.ScimapUi = (function () {
                 paintRow(row);
                 return row;
             });
-            if (rows.length) list.append(...rows);
+            // Items that carry a `group` are shown under its heading (the Gate step's "Usually separate
+            // from CD3"); a search lists the matches without headings.
+            const shown = visible();
+            const grouped = !query && tab === "all" && shown.some((it) => it.group);
+            if (rows.length && grouped) {
+                let last = null;
+                rows.forEach((row, i) => {
+                    const group = shown[i].group || "";
+                    if (group !== last) list.append(h("div.sm-ui-pop-group", { role: "presentation" }, group));
+                    last = group;
+                    list.append(row);
+                });
+            } else if (rows.length) list.append(...rows);
             else list.append(h("div.sm-ui-pop-empty", null, tab === "selected" && !query ? "Nothing selected" : "No " + o.noun + " match"));
             if (active >= rows.length) active = rows.length - 1;
             if (!multiple && active < 0) active = Math.max(0, rows.findIndex((r) => r._value === o.value));
@@ -597,7 +609,7 @@ window.ScimapUi = (function () {
      * A combobox: type anything, or pick one of `suggest()`'s values. The list
      * opens as one types (or on the chevron, or Alt+Down) and filters as one
      * types; Down/Up move in it, Enter takes the highlighted value. With the
-     * list closed, Down/Up and Enter hand over to the neighbouring field
+     * list closed, Down/Up and Enter hand over to the neighboring field
      * (`onNav(+1 | -1)`), so a column of these is filled from the keyboard.
      */
     function combo(options) {

@@ -1,0 +1,487 @@
+# Audit of the five Spatial tools of the Analyze notebook.
+# Driven over HTTP on an isolated instance (port 8784, scimappro 0.1.34, plexora 0.0.60):
+#   LSP1 = project tonsil_LSP1 (60,000 cells, 1 image, 13 markers, coordinates in px, no pixel size)
+#   cohort = dataset "Tonsil cohort" (135,000 cells, 3 images; leiden clusters fit over all three)
+# Every fact is marked [observed] (ran it / read the code) or [inferred].
+# Paths: S = plexora/plugins/scimap/server, J = plexora/plugins/scimap/static,
+#        P = /Users/aj/softwares/biocognia/scimappro/scimappro (sp/ = sp/*.py, ai/ = ai/catalogue/analyses.yaml)
+# Not tested (no such data in the clone): st-cell, st-spot, st-bin. Their entries are [inferred] from the catalogue.
+
+cross_cutting:
+  - id: X1
+    severity: P0
+    note: >-
+      Two steps of one tool with the default label overwrite each other's uns key, and the older step then
+      draws wrong data. [observed] Distance and Cell-cell interaction labels default to "spatialDistance" /
+      "spatialCooccurrence" (S/tools.py:665 _unique, :827 `taken` holds obs columns only, never uns keys).
+      LSP1: interaction on leiden_r1 (c_181883d7) then a second interaction on neighborhoods (c_4675ffd5)
+      both wrote uns["spatialCooccurrence"]. The first step still showed its cached figure, but any view with
+      a new option redrew from the file with the new content: POST .../cells/c_6d31beaa/draw view=matrix
+      opts={scale:log} returned "9 x 6" with columns domain_0..domain_5 against rows 0..8 (rows from the first
+      run's phenotype, columns from the second run's table); POST draw view=matrix opts={order:cluster} on the
+      first interaction returned error "spatialCooccurrence" (a bare KeyError). No stale mark, no warning.
+  - id: X2
+    severity: P1
+    note: >-
+      "Cell labels" defaults to the latest label column of any kind, including neighborhoods. [observed]
+      S/tools.py:1135-1158 default_choice/_latest. After a Neighborhood step, a new Distance, Interaction,
+      Neighborhood or Cell types by region step opens on "neighborhoods" (chips "From neighborhoods"; result
+      categories domain_0..5). Interaction on domains built from the same radius-30 graph is circular. Cell
+      types by region (a tool named for cell types) ran "Of neighborhoods" with no cell type in the table.
+  - id: X3
+    severity: P1
+    note: >-
+      Distances and radii have no unit on screen, and the registry text says microns. [observed] The distance
+      colorbar title is "distance", the hover says "value" (figure of c_6d31beaa); results.py:281 hard-codes
+      distance_unit "px" and nothing in static/*.js reads it (grep distance_unit finds only results.py:281).
+      With a pixel size set, the radius field shows "px . N um" (J/scimapCells.js:482-487) but no distance
+      figure or CSV is converted. The SCIMAP Pro registry/catalogue say "in microns"
+      (P/ai/catalogue/analyses.yaml:1197, registry alternatives of sp.spatialCooccurrence) while the
+      docstring says "units of the coordinate columns - normally pixels". Radius field unit is the constant
+      "px" (S/tools.py:171) even for micron coordinates, while the chip does follow coordinate_unit
+      (S/tools.py:1199-1202). The form default 30 is not adapted for imaging: sm.ai.recipe returned
+      parameters null for this image, and S/tools.py:801-807 only reads the recipe's defaults on counts data.
+  - id: X4
+    severity: P1
+    note: >-
+      The run record's experimental unit disagrees with SCIMAP Pro's registry, and the page shows a caution
+      for one tool only. [observed] interaction run record unit "edge" n=448,686 (registry says per-image,
+      the p-values are per image); region_enrichment and svg run records say "cell" n=60,000 (registry:
+      imageid). results.unit_line (S/results.py:129-146) adds the "pairs are not independent" caution for
+      edges only. Cell types by region and Spatially variable genes print "Experimental unit: cell . 60,000
+      replicates" with no caution; scimappro docs (P/sp/roiEnrichment.py:182-186) say the hypergeometric
+      treats cells as independent and the p-values are only a ranking.
+  - id: X5
+    severity: P2
+    note: >-
+      "View in tissue" is a silent no-op for SVG and Cell types by region. [observed] POST
+      .../cells/{svg|re}/view returned success true with overlay null (S/notebooks.py:1744-1751 only names a
+      column for label tools, composition/expression/distance/interaction/markers/compare). For distance and
+      interaction it colours the cells by the label column, not by the distance or the pair score.
+  - id: X6
+    severity: P2
+    note: >-
+      Server-side range checks are missing; the form's min/max (S/tools.py:156-190) are client-side. [observed]
+      interaction radius -5 ran "done" with 12,682 edges; radius 0 failed "No objects to concatenate";
+      knn 0 failed "knn must be at least 1."; permutations 10 ran with no warning; neighborhoods n=1 ran done
+      (one neighborhood); a nonexistent / numeric / imageid `source` silently fell back to the latest labels
+      (chip showed "From neighborhoods").
+  - id: X7
+    severity: P2
+    note: >-
+      Cross-instance file lock error observed once. [observed] Runs on the LSP1 working file failed with
+      conflict "scimappro (pid 29703 ...) is writing this dataset (obs); it expires in 57 s" where pid 29703
+      was another review instance (audit-prepare, port 8781). Message quality is good (names writer,
+      pid, expiry). Probably only a review-harness artefact; not counted against the tools.
+
+tools:
+- tool: distance
+  name: Spatial distance
+  purpose: "Measures how far each kind of cell sits from the nearest cell of every other kind, per image."
+  data_types:
+    imaging: "supported [observed] LSP1 and cohort ran, 0.6-1.7 s."
+    st-cell: "supported [inferred] catalogue measure-distances applies_when coordinates (P/ai/catalogue/analyses.yaml:1162-1176); registry modalities list spatialTranscriptomics."
+    st-spot: "hidden [inferred] catalogue not_applicable_when resolution spot/bin; S/modes.py:225-233 hides tools whose analysis is not_applicable. Not run: no ST data in the clone."
+    st-bin: "hidden [inferred] same rule as st-spot."
+  prerequisites:
+    required:
+      - "Prepared data. tools.availability returns 'Requires prepared data' (S/tools.py:593-596); adding the step is allowed, running it says 'Prepare the data first.' [observed, HTTP 400 precondition_missing on LSP1 before Prepare]."
+      - "A label column (clusters, neighborhoods, cell types or, last, regions). S/tools.py:646-662 gives 'Requires cell labels' with link to cluster [observed in view.availability after Prepare]."
+      - "Coordinates and an image column (S/tools.py:824-826 xy defaults X_centroid/Y_centroid; no availability check, inferred from run call)."
+    optional:
+      - "Quality check (catalogue 'after: spatial-qc, validate-labels'). Not enforced and not suggested before Distance (NEXT.prepare = quality, cluster, celltypes, S/J scimapCells.js:17-30)."
+      - "Pixel size, to read distances in um. Not used (see X3)."
+    disagreements:
+      - "SCIMAP Pro registry requires obs phenotype and coords; Plexora accepts regions and neighborhoods columns as 'labels' (S/tools.py:555-560) and picks the latest by default (X2)."
+      - "Registry says output in microns; the code gives coordinate units (px). See X3."
+  inputs:
+    - "source: label column; chip 'From <column>'."
+    - "statistic: median | mean (summary of the per-image table only; the matrix plot has its own Average control)."
+    - "Coordinates and image column from the working file."
+  outputs:
+    obs: []
+    obsm: []
+    layers: []
+    uns: ["spatialDistance (a 60,000 x 9 per-cell table, rows aligned to cells) [observed in file]", "spatialDistance_samples (1 row per image, columns 'a::b')", "spatialDistance_params (unitOfReplication imageid, nReplicates 1/3)"]
+    note: "Run record outputs list exactly those three keys (c_6d31beaa). Rerunning with a different source overwrites them (X1)."
+  defaults:
+    - {param: source, label_shown: "Cell labels", default: "latest label column", adaptive: "default_choice picks the latest-made column, regions last (S/tools.py:1135)", verdict: "change -> prefer the named cell-type column (celltypes / name_groups), then clusters; never neighborhoods or regions; because Distance on a neighborhood column answered 'distance to domain_k' on LSP1 (c_dca6060f)."}
+    - {param: statistic, label_shown: "Summary", default: "median", adaptive: "none", verdict: "keep - nearest-neighbour distances are right-skewed (P/sp/spatialDistance.py docstring)."}
+    - {param: label, label_shown: "Result name", default: "spatialDistance", adaptive: "unique against obs columns only", verdict: "change -> make unique against uns keys too (X1)."}
+  primary_view: "Matrix: median per image then averaged over images, 'Every pair at once'. Opens with colorbar 'distance' and no unit. Answers 'which kinds are close'; the diagonal is the distance to the nearest OTHER cell of the same kind, which the page does not say. [observed figure c_6d31beaa, S/views.py:447-453]"
+  alternative_views:
+    - {id: distribution, question: "How spread are the distances behind a median (violin, 2,500-cell sample drawn, download uses all)."}
+    - {id: byimage, question: "One image's matrix at a time. Hidden with one image (c.many) [observed: 'This step does not offer that view']."}
+    - {id: tissue, question: "Where on the image the cells of one kind are far from a chosen kind."}
+  interpretation:
+    exists: "Guide module guides/modules/distance.yaml explains asymmetry, log scale, per-image average vs cells, and that a common kind is near everything. Good. No in-figure legend; hover says 'value'."
+    beginner_misreads:
+      - "Reading the numbers as microns (no unit shown; px when pixel size unknown)."
+      - "A tiny cluster looks 'far from everything': LSP1 median distance to cluster 4 = 1038 px for 8 of 9 kinds, while cluster 4 to itself = 20.6 px. Counts 'cells of this phenotype' appear only on hover."
+      - "No null model: 'close' may only mean 'common' (the guide says so; the figure does not)."
+  viewer_integration:
+    exists: "View in tissue colours cells by the SOURCE label column, not by distance (S/notebooks.py:1746-1751). Tissue map view colours by distance to one kind inside the page."
+    would_help: "A per-cell overlay of distance-to-kind X in the viewer (uns spatialDistance is per cell, so it exists), and click a matrix cell to show the two kinds in the viewer."
+  next_steps:
+    today: "All modes: Distance -> Cell-cell interaction, Neighborhood detection (J/scimapCells.js:27). Counts data: server order from the recipe (S/modes.py:304-321). Guided: scimapWorkflow."
+    should_be: "If one image: Interaction with the 'one image describes only that image' note; if >= 3 images and a sample column: Compare groups on the per-image table; if labels are clusters rather than named types: Name groups first."
+  alternatives: ["Cell-cell interaction (tests against shuffled labels)", "sp.spatialProximityScore, sp.spatialColocalization, sp.boundaryAnalysis, sp.spatialGradients (not in the notebook) per the registry"]
+  incompatible_with:
+    - "Spot/bin ST: not a cell distance (catalogue). Plexora hides it only if the roadmap says so [inferred]."
+    - "Labels with hundreds of categories: table nobody can read (docstring). No guard on the page; inferred."
+    - "Regions or neighborhood columns chosen as labels: allowed, answers a different question (observed run on ROI: 5.7 s, done, no warning)."
+  downstream_affected:
+    - "Reads obs label column recorded in effective.inputs.source (S/notebooks.py:671-676 _reads). Rerun of the step that made that column marks this step outdated only when the column name is rewritten (S/notebooks.py:1182-1191)."
+    - "Writes only uns, so no other step goes outdated when Distance is rerun (correct: nothing reads uns)."
+    - "Coordinates facet is read (S/facets.py:21): changing the position columns marks it 'Data changed'. [code read]"
+    - "Observed: cluster rerun at a new resolution makes a NEW column (leiden_r0p5, then leiden_r1_2 because leiden_r1 is taken), so Distance/Interaction/Neighborhoods on leiden_r1 stay 'done'. Correct in lineage terms but nothing tells the user their cell labels have since been replaced."
+    - "Rerun of Neighborhood detection with identical settings marked Distance(on neighborhoods), Interaction and Cell types by region outdated ('Neighborhood detection was rerun at 20:22.') even though the result is identical [observed]. Over-marking, harmless."
+  failure_modes:
+    - {scenario: "Run before Prepare", observed: "HTTP 400 'Prepare the data first.' title 'Something this step needs is missing'", message_quality: "good; the sidebar says 'Requires prepared data'"}
+    - {scenario: "Run before any labels", observed: "sidebar 'Requires cell labels' link cluster; interaction run via API: 400 'Cell-cell interaction needs cell labels first.'", message_quality: "good"}
+    - {scenario: "statistic 'bogus' (API only)", observed: "failed after 4.4 s: \"summary must be 'median' or 'mean', not 'bogus'.\"", message_quality: "ok"}
+    - {scenario: "Second Distance step with the default label", observed: "overwrites uns of the first; first step's new views draw mixed data (X1)", message_quality: "none - silent"}
+  limits:
+    unit_of_replication: "Image. _samples has one row per image; per-cell distances are not independent (registry note)."
+    cannot_claim: "Attraction or avoidance (no null); distances in um; anything about a condition from one image; with 3 images a cohort test has 3 observations."
+  timings:
+    - "LSP1 60,000 cells: 1.6 s first run (with warm-up), 0.6 s later; distance on ROI 5.7 s when queued behind another run."
+    - "cohort 135,000 cells 3 images: 1.7 s."
+  evidence:
+    - "S/tools.py:156-164 (definition), 976-978 (call), 1223-1224 (chips), 665 (_unique), 827 (taken)"
+    - "S/results.py:263-285 (distance result), 281 distance_unit px"
+    - "S/views.py:326-345, 447-468"
+    - "J/scimapCells.js:17-30 (NEXT), 984-993 (CSV header 'distance' without unit)"
+    - "P/sp/spatialDistance.py docstring ('normally pixels', 'There is no null model'); P/ai/catalogue/analyses.yaml:1162-1176"
+    - "HTTP (nb_1f879e41c37d): POST /notebooks/{nb}/cells/c_a574c5b9/run before Prepare -> 400; run c_6d31beaa -> done 1.6 s, uns keys listed; POST .../c_6d31beaa/draw view=matrix opts={scale:log} -> '9 x 6' mixed table after the second Distance step"
+    - "cohort nb_71f0ffbb318d clone: GET result unit 'Experimental unit: image . 3 replicates'"
+
+- tool: interaction
+  name: Cell-cell interaction
+  purpose: "Scores, for every pair of cell kinds, how often they are neighbours compared with the same image's labels shuffled."
+  data_types:
+    imaging: "supported [observed] LSP1 1.2 s, cohort 2.2 s with 1000 permutations."
+    st-cell: "supported [inferred] catalogue test-cooccurrence applies_when coordinates."
+    st-spot: "hidden [inferred] catalogue not_applicable_when resolution spot/bin ('Neighbouring spots are not neighbouring cells'); S/modes.py:225-233."
+    st-bin: "hidden [inferred] same."
+  prerequisites:
+    required:
+      - "Prepared data ('Prepare the data first.')."
+      - "Label column; 'Requires cell labels' otherwise [observed]."
+    optional:
+      - "Distance first (catalogue: 'a distance in um is easier to read before a z-score', analyses.yaml:1197) - only a suggestion."
+      - "Quality check, named cell types."
+    disagreements:
+      - "Registry wants obs phenotype; the page also offers neighborhoods and region columns, and defaults to the latest (X2). Domains built from a radius-30 graph tested with a radius-30 graph are circular."
+      - "Param names changed in SCIMAP Pro 0.1.29 (method -> graphMethod, permutation -> nPerms); the page resolves per installed release with _named (S/tools.py:979-984)."
+  inputs:
+    - "source (labels), graph (radius | knn), radius (px), knn, permutations (advanced), seed, label."
+    - "Radius field shows the constant unit 'px'; with a uniform known pixel size adds the um equivalent (J/scimapCells.js:482)."
+  outputs:
+    obs: []
+    obsm: []
+    layers: []
+    obsp: ["spatial_radius_30 (the neighbour graph, left in the file) [observed]"]
+    uns: ["spatialCooccurrence (long table: image, phenotype, neighbour_phenotype, score, z, observed, expected, logRatio, pval, pval_adj)", "spatialCooccurrence_pairs (the permutation itself)", "spatialCooccurrence_samples (image x pair logRatio)", "spatialCooccurrence_params"]
+    note: "Run record lists the four uns keys. Label collision hazard as X1."
+  defaults:
+    - {param: source, label_shown: "Cell labels", default: "latest label column", adaptive: "latest-made", verdict: "change -> cell-type column; exclude neighborhoods (X2)."}
+    - {param: graph, label_shown: "Neighbors", default: "radius", adaptive: "none", verdict: "keep (SCIMAP Pro recommends radius for imaging)."}
+    - {param: radius, label_shown: "Radius", default: "30 px", adaptive: "form default taken from sm.ai.recipe parameters.maxDistance when present (S/modes.py:56); recipe gave null for this imaging file and tools.effective() only reads it on counts data (S/tools.py:801-807)", verdict: "change -> derive from pixel size when known (e.g. 20-30 um in px) and say the value in um; 30 px = 10 um at 0.33 um/px, 20 um at 0.65 um/px. The guide itself says a cell is ~10 um and a signalling range ~30 um."}
+    - {param: knn, label_shown: "Nearest", default: 10, adaptive: "none", verdict: "keep. Note [inferred]: knn=10 produced 540,000 edges for 60,000 cells = 9 per cell, so the count is probably one lower than the label; unverified."}
+    - {param: permutations, label_shown: "Permutations", default: 1000, adaptive: "none", verdict: "keep; 1000 ran in about 1 s here. The page accepts 10 (smallest resolvable p 0.1) without a warning."}
+    - {param: seed, label_shown: "Seed", default: 0, adaptive: "none", verdict: "keep"}
+  null_model:
+    observed: "Labels shuffled within each image, nPerms times (results 'null_model' string '1000 label permutations within each image', S/results.py:316-317). Not a spatial null: shuffling keeps the density and loses all tissue structure, so in structured tissue every pair differs from it. LSP1: pval_adj < 0.05 for 81 of 81 pairs; cohort images the same pattern."
+  per_image_or_pooled: "Per image: uns table has one row set per image; 'Matrix' shows the mean of per-image scores over images (guide text, 'By image' shows each; [inferred] for the exact averaging, the figure note says only '8 x 8 pair(s)'). No cohort test; the guide says so."
+  primary_view: "Matrix, 'Every pair against chance': signed score -1..1, diverging blue (-1, fewer) to red (+1, more), colorbar title 'co-occurrence', hover 'value'. Does not mark significance and does not say enriched/depleted anywhere on the figure; the sign is the only label. [observed figure c_181883d7; guides/modules/interaction.yaml explains the sign]"
+  score_semantics: "score is the pair count divided by the row kind's cell count and rescaled so each row's largest |value| is 1 (P/sp/spatialCooccurrence.py docstring). So the matrix is asymmetric and rows are not comparable: LSP1 0->1 = -0.058 but 1->0 = -0.865 although observed/expected/z are identical (z -10.86 both ways) [observed in uns]. The table the CSV exports carries log_ratio and p_adjusted (J/scimapCells.js:993-997)."
+  alternative_views:
+    - {id: network, question: "Which pairs pass a cut, as a graph. Subtitle 'an edge is a pair that passed the cut' - the cut is not stated."}
+    - {id: byimage, question: "Each image's matrix (only with >= 2 images)."}
+    - {id: binary, question: "Only more or less than chance, no strength."}
+    - {id: radii, question: "Does it hold at 20/50/100/200 px (compute view, runs sp.spatialColocalization with 100 permutations, ~1.7 s; fixed radii in px, independent of the step's radius; S/figures.py:229-231)."}
+  interpretation:
+    exists: "guides/modules/interaction.yaml (Read the matrix, Choose the radius, Across radii) and the unit line on the result. The unit line is good: 'Experimental unit: neighbor pair . 448,686 pairs in 1 image. Pairs are not independent samples ... compare images to generalize'."
+    beginner_misreads:
+      - "All 81 pairs significant and the matrix does not mark significance: a 'finding' is a row that is dark red."
+      - "Rows are normalised separately, so 'A avoids B' and 'B avoids A' look different in size."
+      - "Diagonal is +1 for the biggest self-aggregating kind and the scale then compresses everything else (LSP1 row 0)."
+      - "Proximity read as interaction/communication (the guide warns)."
+      - "'Interaction' in the tool name suggests biology between cells; the step measures adjacency."
+      - "Default labels = neighborhoods in a notebook that has run Neighborhoods (X2)."
+  viewer_integration:
+    exists: "View in tissue colours by the label column only."
+    would_help: "Click a significant pair in the matrix -> highlight the A cells that have a B neighbour within the radius in the viewer; a 'pairs table' sorted by z with n cells per kind."
+  next_steps:
+    today: "NEXT.interaction = Neighborhood detection, Distance (J/scimapCells.js:28), filtered by availability and by 'a later step of that tool already exists'. Same for all modes."
+    should_be: "One image: nothing that implies a cohort claim, offer Neighborhoods and Across radii. >= 3 images with a sample column: Compare groups needs the interaction table (the guide says this notebook cannot test interaction scores across samples yet). Cell-cell communication is not offered although the registry names it as what proximity is mistaken for."
+  alternatives: ["Distance", "Neighborhood detection", "sp.spatialColocalization (Across radii view)", "sp.cellCellCommunication, sp.spatialProximityScore (not in the notebook)"]
+  incompatible_with:
+    - "One image and a claim about a condition (registry not_when). The page does not stop it; the unit line cautions."
+    - "Spot/bin ST (catalogue)."
+    - "Labels that are themselves neighbourhood columns computed on the same graph (circular)."
+    - "Huge radius: radius 1000 on 60,000 cells ran 68 s with 381,611,358 edges and no cost warning [observed]."
+    - "Radius <= 0: radius 0 fails 'No objects to concatenate' (cryptic), radius -5 runs 'done' on 12,682 edges [observed]."
+  downstream_affected:
+    - "Reads the label column in inputs.source; marked outdated when the step that wrote the column rewrites that name (S/notebooks.py:1182-1191). Observed: Neighborhood rerun -> this step outdated with reason 'Neighborhood detection was rerun at 20:22.' [observed on c_4675ffd5]."
+    - "Not marked when the labels column is replaced by a new column name (cluster at a new resolution) - the step keeps reading the old column."
+    - "Reads graph + coordinates; coords facet marks it (S/facets.py:21)."
+    - "Nothing reads its uns, so rerunning it makes nothing outdated."
+  failure_modes:
+    - {scenario: "Before labels exist", observed: "API 400 'Cell-cell interaction needs cell labels first.'; sidebar 'Requires cell labels'", message_quality: "good"}
+    - {scenario: "radius 0", observed: "failed: 'No objects to concatenate'", message_quality: "poor, no hint to raise the radius"}
+    - {scenario: "radius -5", observed: "done, 12,682 edges", message_quality: "none - silent wrong result"}
+    - {scenario: "knn 0", observed: "failed: 'knn must be at least 1.'", message_quality: "good"}
+    - {scenario: "unknown source column", observed: "done on the latest labels; chip 'From neighborhoods'", message_quality: "none (only the chip tells)"}
+    - {scenario: "radius 1000", observed: "done in 68 s; no cost estimate", message_quality: "none"}
+  limits:
+    unit_of_replication: "Image for p-values (each tested within its image, SCIMAP Pro docstring) although the run record says 'edge'. Cohort inference needs >= 3 images per group and tl.summarizeSamples; not offered here."
+    cannot_claim: "Signalling or interaction; a condition difference; significance of a pair on one image (all 81/81 are significant)."
+  timings:
+    - "LSP1 60,000 cells, 1000 permutations: 1.2 s (radius 30), 1.1 s (knn 10), 68.0 s (radius 1000)."
+    - "cohort 135,000 cells: 2.2 s. Across radii compute view: 1.7 s."
+  evidence:
+    - "S/tools.py:165-180, 979-984, 1225-1228 (chips); S/results.py:296-322 (matrix, null_model); S/results.py:129-146 (unit_line)"
+    - "S/views.py:348-360, 469-486; S/figures.py:214-231"
+    - "J/scimapCells.js:17-30, 994-997"
+    - "P/sp/spatialCooccurrence.py (docstring: radius 'normally pixels', 'Tip: 30 px is about one cell width at 20x', 'score ... each row's largest value is 1', 'Each p-value is about one image')"
+    - "guides/modules/interaction.yaml"
+    - "HTTP: run c_181883d7 (LSP1) done 1.2 s; h5ad uns read: 81 rows, pval_adj<0.05 for 100 percent; params unitOfReplication 'edge' nReplicates 448686; radius -5/0/1/1000, knn 0/10, permutations 10 batch on nb_1f879e41c37d"
+
+- tool: neighborhoods
+  name: Neighborhood detection
+  purpose: "Gives every cell a neighbourhood label from the mix of cell kinds around it, using k-means over the neighbour counts."
+  data_types:
+    imaging: "supported [observed] LSP1 1.1 s, cohort 2.0 s (pooled over the three images, one set of 6 domains)."
+    st-cell: "supported [inferred]."
+    st-spot: "supported but different [inferred] catalogue variant for spot/bin is method='expression' without labels (analyses.yaml:1273-1296 detect-domains); the tool hard-codes method='count' with a label column (S/tools.py:988-990)."
+    st-bin: "same as st-spot [inferred]."
+  prerequisites:
+    required:
+      - "Prepared data; a label column ('Requires cell labels' [observed])."
+    optional:
+      - "Named cell types (catalogue 'validate-labels': domains built from labels inherit their errors)."
+      - "Quality check."
+    disagreements:
+      - "Registry requires obs imageid + coordinates only (requires.obs [imageid]); Plexora additionally requires a label column because it always passes method='count' + phenotype. The catalogue says the expression method needs no labels."
+      - "Registry alternative sp.spatialAggregate / sp.defineRois (rule-based regions) is not in the notebook."
+  inputs: ["source (labels)", "graph radius|knn", "radius px", "knn", "n neighborhoods (2-40)", "seed", "label (result column)"]
+  outputs:
+    obs: ["neighborhoods (default label; categories 'domain_0'..'domain_N') [observed]"]
+    obsm: []
+    layers: []
+    uns: ["neighborhoods_params (clusterMethod kmeans, method count, nComponents 10, profileKey neighborhoods_count, assign cluster, scale true)"]
+    obsp: ["spatial_radius_30"]
+  defaults:
+    - {param: source, label_shown: "Cell labels", default: "latest label column", adaptive: "latest-made", verdict: "change -> never default to an earlier neighborhoods column (neighborhoods of neighborhoods) [X2]"}
+    - {param: graph, label_shown: "Neighbors", default: "radius", adaptive: "none", verdict: "keep"}
+    - {param: radius, label_shown: "Radius", default: "30 px", adaptive: "recipe maxDistance when present (S/modes.py:57), not for imaging here", verdict: "change -> neighbourhoods are broader than touching cells; the guide says a niche is ~100 um. 30 px (10-20 um) gives mixtures of immediate neighbours."}
+    - {param: knn, label_shown: "Nearest", default: 10, adaptive: none, verdict: keep}
+    - {param: n, label_shown: "Neighborhoods", default: 6, adaptive: "none", verdict: "change -> 6 is too many for this image: LSP1 domains 0,1,4,5 have nearly the global composition (e.g. cluster 6 share 0.247, 0.254, 0.249, 0.258) and only domain 2 (cluster 5 0.33) and 3 (cluster 0 0.50) differ [observed c_d2349db4 composition]. No warning that neighborhoods are near-duplicates. The guide says 'ask for more than you expect' and then merge in Name groups."}
+    - {param: seed, label_shown: "Seed", default: 0, adaptive: none, verdict: keep}
+  primary_view: "Two panels: 'What each holds' (stacked percent bars of cell kinds per neighborhood) and 'Sizes' (cells per neighborhood, by image when several). Answers 'what is in each domain' but shows composition as share of the domain, not enrichment against the image's overall mix, so near-duplicate domains read as separate. [observed figures; S/views.py:487-492, 598-600]. The first panel is a Scimap barplot; no tissue map on open although 'where are they' is the question people ask next."
+  alternative_views:
+    - {id: tissue, question: "Where each neighborhood is on one image."}
+    - {id: markers, question: "Mean marker expression per neighborhood (heatmap)."}
+    - {id: sizes, question: "How many cells per neighborhood, per image."}
+    - {id: voronoi, question: "Each cell's tile coloured by neighborhood (1.7 s, image)."}
+  interpretation:
+    exists: "guides/modules/neighborhoods.yaml (radius, how many, name them in Name groups). No in-result note on near-identical domains."
+    beginner_misreads:
+      - "Treating 'domain_3' as a biological compartment: domains are an unsupervised clustering; the registry says domain identity is not comparable between runs."
+      - "Seeing 6 bars as 6 findings when four are the same mix."
+      - "Domain order and numbering is arbitrary; a rerun with another seed renames."
+  viewer_integration:
+    exists: "View in tissue colours cells by the neighborhoods column [observed overlay column 'neighborhoods']. Tissue map and Voronoi in the page."
+    would_help: "Click a bar segment -> show those cells; offer 'Save as regions' (Regions tool) so the domain can feed Cell types by region and Compare."
+  next_steps:
+    today: "NEXT.neighborhoods = Name groups, Compare groups (J/scimapCells.js:29). No suggestion of Cell types by region or an enrichment view."
+    should_be: "Name groups (to merge duplicates) first, then Compare groups only when >= 3 images per group; Cell types by region needs regions, not domains."
+  alternatives: ["Cluster on expression (different question)", "Regions from the viewer + Cell types by region (named anatomy)", "sp.spatialAggregate, sp.defineRois, sp.boundaryAnalysis (registry, not in notebook)"]
+  incompatible_with:
+    - "A label column that is itself a neighborhood (circular) - allowed."
+    - "Spot/bin ST with labels hard-coded as 'count' [inferred]."
+    - "Heavily different images pooled: k-means is fit over all images (cohort run), so a batch-driven label shift becomes a domain; no warning [inferred from params]."
+  downstream_affected:
+    - "Writes obs neighborhoods; readers marked outdated on rerun (S/notebooks.py:1182-1191). Observed: rerun marked region_enrichment, interaction, distance (those on 'neighborhoods') outdated with reason 'Neighborhood detection was rerun at 20:22.'"
+    - "Name groups, Find markers, Compare groups that read neighborhoods are covered by the same obs lineage."
+    - "Rerun with the same settings still marks readers stale although the result is identical (cache kind 'computed', not 'reused')."
+  failure_modes:
+    - {scenario: "n=1", observed: "done, 4.5 s, one neighborhood", message_quality: "none"}
+    - {scenario: "n=40", observed: "done, 5.9 s", message_quality: "none"}
+    - {scenario: "Before labels", observed: "'Requires cell labels' in the sidebar", message_quality: "good"}
+    - {scenario: "unknown source", observed: "falls back to latest labels", message_quality: "none (X6)"}
+  limits:
+    unit_of_replication: "Image; run record experimental_unit null, the page prints 'image . 1 replicate' [observed]. Domains are a description, not a test."
+    cannot_claim: "That a domain is a biological niche, that domains are comparable between runs or datasets, or any condition effect from one image."
+  timings:
+    - "LSP1 60,000 cells: 1.1 s (0.7 s record), n=1 4.5 s, n=40 5.9 s."
+    - "cohort 135,000 cells: 2.0 s."
+  evidence:
+    - "S/tools.py:181-190, 985-990, 1229-1232"
+    - "S/results.py:325-340 (composition via pl.barplot percent)"
+    - "S/views.py:487-506, 579-581 (nbh_labels)"
+    - "J/scimapCells.js:29"
+    - "P/sp/spatialDomains.py; P/ai/catalogue/analyses.yaml:1273-1296"
+    - "guides/modules/neighborhoods.yaml"
+    - "HTTP: run c_d2349db4 (LSP1) done; result composition fractions; cohort Tonsil_cohort.h5ad obs neighborhoods x imageid table; n=1/n=40 runs on nb_1f879e41c37d"
+
+- tool: region_enrichment
+  name: Cell types by region
+  purpose: "Tests which cell types are over or under-represented inside each drawn region, compared with the whole image."
+  data_types:
+    imaging: "supported [observed] LSP1 1.1 s; cohort 1.1 s."
+    st-cell: "supported [inferred] catalogue roi-enrichment applies_when coordinates."
+    st-spot: "listed [inferred] ANALYSIS has no entry for it (S/modes.py:28-37) so the roadmap never hides it; catalogue only a caveat 'spot-not-cell'."
+    st-bin: "same."
+  prerequisites:
+    required:
+      - "Prepared data."
+      - "A regions column (role regions): produced by the 'Regions from the viewer' step; 'Requires regions' link regions [observed]. Via API: run before Regions -> 400 'Cell types by region needs regions first: run Regions from the viewer.' (S/tools.py:953)."
+      - "Regions from the viewer needs at least one region drawn: otherwise 400 'No regions are drawn in the viewer yet. Draw some with Regions in the viewer, then run this step.' [observed]."
+      - "A label column for the cell types (role labels)."
+    optional:
+      - "min cells per region (advanced, 10)."
+    disagreements:
+      - "Registry requires obs ROI, phenotype, imageid; the page also accepts neighborhoods/clusters as the 'cell labels' and chose neighborhoods by default (X2). Page text says 'Cell types' while the run was 'Of neighborhoods'."
+      - "Regions role includes both ROI and ROI_name columns (roles {'ROI': regions, 'ROI_name': regions}); the second is a name copy and is not documented in the picker."
+  inputs: ["roi (regions column)", "source (labels)", "min_cells (advanced, 10)", "label"]
+  outputs:
+    obs: []
+    obsm: []
+    layers: []
+    uns: ["roiEnrichment (image, roi, feature, observed, expected, log2Ratio, pval, nRegion, nBackground, pval_adj)", "roiEnrichment_samples", "roiEnrichment_params"]
+  defaults:
+    - {param: roi, label_shown: "Regions", default: "latest regions column", adaptive: "latest-made", verdict: keep}
+    - {param: source, label_shown: "Cell labels", default: "latest label column = neighborhoods when one exists", adaptive: "latest-made", verdict: "change -> cell types (named) first; the tool's name and summary promise cell types [observed: effective.kwargs.feature = 'neighborhoods' on LSP1 and cohort]."}
+    - {param: min_cells, label_shown: "Fewest cells", default: 10, adaptive: none, verdict: "keep"}
+    - {param: exclude, label_shown: "(hidden)", default: "['Outside','No regions']", adaptive: "fixed in the call (S/tools.py:956-958)", verdict: "keep, but say it: 'Outside' cells stay in the background."}
+  null_model: "Hypergeometric per region and cell type against that image's whole composition, region cells included in the background; two-sided by doubling the smaller tail; log2((obs+0.5)/(exp+0.5)); BH adjusted within image (P/sp/roiEnrichment.py:233-262). Cells treated as independent; the docstring says read p as a ranking and log2Ratio as the finding."
+  per_image_or_pooled: "Per image (perImage true is hard-coded); a pooled background is not offered. Result table has one row per image x region x type."
+  primary_view: "No figures at all (view_family null, views []; GET .../figures returned figures [] [observed]). It opens with a headline '12 of 12 region-cell type pairs over- or under-represented at an adjusted p below 0.05, in ROI, each image on its own.' and a sortable table (S/results.py:573-576, 472+). The headline lumps over and under together, and 100 percent pass because cells are the unit; the direction is only the sign of log2Ratio in the table. Does not answer 'which types are enriched where' at a glance."
+  alternative_views:
+    - {id: none, question: "No alternative views exist; a heatmap of log2Ratio (regions x types) with significance dots, or bars per region, is the missing view."}
+  interpretation:
+    exists: "No guide module (guides/modules has no region_enrichment). The unit line prints 'Experimental unit: cell . 60,000 replicates' without the caution that cells are not independent."
+    beginner_misreads:
+      - "'12 of 12 significant' as proof; p is 0.0 for every row because tens of thousands of cells are treated as independent."
+      - "Reading 'Follicle domain_3 +1.18' as the follicle containing more of that cell type when the labels are neighborhoods."
+      - "Enrichment is against the whole image including the region itself and the 'Outside' cells, not against 'the rest'."
+      - "log2Ratio of -5.06 for 238 observed vs 7958 expected looks like absence; with 0.5 pseudo-count it is capped."
+  viewer_integration:
+    exists: "None: View in tissue returns success with overlay null [observed], the button is enabled (J canView only checks a run exists)."
+    would_help: "Show the region and the enriched type's cells in the viewer from a table row (drill)."
+  next_steps:
+    today: "No NEXT entry for region_enrichment (J/scimapCells.js:17-30): the step ends with no suggestion."
+    should_be: "Compare groups on the per-image log2Ratios when >= 3 images per group and a sample column; Expression between regions (region_expression) for markers; Name groups if labels are still cluster numbers."
+  alternatives: ["Expression between regions (region_expression, pseudobulk per sample, replicate-aware)", "Composition (cells per label per image, no region)", "Compare groups", "sp.nicheDifferential (registry)"]
+  incompatible_with:
+    - "Overlapping regions: Regions step overlap 'combine' makes combined-name regions (e.g. 'Follicle, Mantle') that are tested as their own region [inferred from regionOptions; not run]."
+    - "A region with fewer than min_cells cells is skipped silently: LSP2 in the cohort dropped out entirely (see failure_modes) with a headline that counts only the surviving rows."
+    - "Spot/bin ST (caveat)."
+    - "One image and a claim about the region's biology."
+  downstream_affected:
+    - "Reads two obs columns (inputs.source and inputs.roi) [observed effective.inputs]. Marked outdated when Regions changes in the viewer: 'The regions changed in the viewer.' with input ROI [observed after deleting a region in the viewer and polling /api/stamp; the Regions step followed the viewer and this step went outdated]. Marked outdated on Neighborhood rerun [observed]."
+    - "Not in facets.SPATIAL/IMAGE_SCOPE (S/facets.py:21-23), so a change of image matching or coordinates is not flagged on this step even though its ROI column depends on both [inferred]."
+    - "Writes only uns; nothing downstream."
+  failure_modes:
+    - {scenario: "Add and run before Regions exist", observed: "sidebar 'Requires regions' link regions; API 400 'Cell types by region needs regions first: run Regions from the viewer.'", message_quality: "good"}
+    - {scenario: "Regions step with no regions drawn", observed: "400 'No regions are drawn in the viewer yet. Draw some with Regions in the viewer, then run this step.'", message_quality: "good"}
+    - {scenario: "Cohort dataset where regions were drawn on every image", observed: "Regions step done ('5 regions') but in Tonsil_cohort.h5ad every one of tonsil_LSP2's 40,000 cells is 'Outside' (obs ROI value_counts), while a one-image notebook of tonsil_LSP2 labelled the same ROIs correctly (Mantle 20,761, Follicle 14,578, Outside 4,661). Rerun gave the same. LSP1's Mantle was deleted by me, so 0 there is expected. Cell types by region then silently has rows for LSP1 and LSP3 only: headline '18 of 18 ...' names no missing image.", message_quality: "none - silent. Cause of the LSP2 labelling not determined [inferred: the multi-project chain of hl.syncFromViewer calls in effective.before]; this belongs to the Regions step but surfaces here."}
+    - {scenario: "Default labels", observed: "ran 'Of neighborhoods', chips 'Regions ROI', 'Of neighborhoods', 'Per image'", message_quality: "the chip is accurate; nothing flags the mismatch with the tool name"}
+  limits:
+    unit_of_replication: "Image for what to generalise; the test itself uses cells. Per-image log2Ratios are the finding; the cohort test is tl.summarizeSamples (registry), not offered on this step."
+    cannot_claim: "That a type is truly enriched (cells autocorrelated; regions were drawn by eye), or that a region differs between conditions."
+  timings:
+    - "LSP1 60,000 cells, 2 regions x 6 labels: 1.1 s (0.34 s run record)."
+    - "cohort 135,000 cells: 1.1 s. Regions step in the cohort: 3.8 s."
+  evidence:
+    - "S/tools.py:257-265 (definition), 949-961 (call), 1271-1272 (chips), 646-662 (roles)"
+    - "S/results.py:472-... region_table, 573-576"
+    - "J/scimapCells.js:17-30 (no entry), 312-317 canView"
+    - "S/notebooks.py:1744-1751 (no column for this tool)"
+    - "P/sp/roiEnrichment.py:85-94 (exclude stays in background), 182-186 (cells independent), 233-262"
+    - "HTTP: add+run region_enrichment c_26eeee3f before regions -> 400; Regions run with no ROI -> 400; after drawing ROIs via POST /plugins/roi/api/operations: Regions done, region_enrichment c_10fdd89d done, figures [] ; POST /api/stamp poll -> region_enrichment 'outdated'."
+    - "h5ad read: Tonsil_cohort.h5ad obs.groupby(imageid).ROI value_counts"
+
+- tool: svg
+  name: Spatially variable genes (markers on imaging data)
+  purpose: "Ranks genes or markers by how patterned their expression is across the tissue, one image at a time, using Moran's I or Geary's C."
+  data_types:
+    imaging: "supported but not recommended [observed] hidden before Prepare (no roadmap: modes.hidden returns COUNTS_ONLY, S/modes.py:62, 232-233), shown after Prepare because the roadmap marks it applicable (catalogue priority 'optional' for imaging, 'foundational' for ST; analyses.yaml:1322-1337). Ran on LSP1 (13 markers) in 1.1 s."
+    st-cell: "supported [inferred] counts tools need Normalize and PCA first (S/tools.py:600-607, READS_LOG)."
+    st-spot: "supported [inferred] foundational priority in the catalogue."
+    st-bin: "supported [inferred]."
+  prerequisites:
+    required:
+      - "Prepared data ('Requires prepared data')."
+      - "SCIMAP Pro 'advice' + 'svg_plot' support (S/tools.py:597-605): else 'Needs a newer Scimap Pro'."
+      - "Counts data: a 'log' layer ('Requires normalized counts', link normalize, S/tools.py:608-609). Imaging: none; Prepare's log layer is used."
+    optional:
+      - "Panel size. Registry not_when says 'Not when the panel is small; ranking twenty markers by spatial structure says very little.' The page enables it on 13 markers with no warning."
+    disagreements:
+      - "Registry sp.spatiallyVariableFeatures lists no required inputs; code requires the log layer on counts."
+      - "Registry outputs: three uns keys; the run wrote four (adds spatiallyVariableFeatures_scores) [observed run outputs]."
+      - "The tool is hidden or shown by the roadmap on imaging, so a notebook can show it before Prepare = hidden, after = visible (view.availability.svg: hidden true, then enabled true) [observed]."
+  inputs: ["method moran|geary", "graph knn|radius", "knn 6", "radius 30 px", "markers (empty = every marker except nuclear stains)", "label"]
+  outputs:
+    obs: []
+    obsm: []
+    layers: []
+    obsp: ["spatial_knn_6"]
+    uns: ["spatiallyVariableFeatures (index gene; image, I, I_z, pval, pval_adj)", "spatiallyVariableFeatures_samples (image x gene + nCells)", "spatiallyVariableFeatures_scores (image, gene, score, expected, variance)", "spatiallyVariableFeatures_params (unitOfReplication 'cell', nPerms 0)"]
+  defaults:
+    - {param: method, label_shown: "Statistic", default: "moran", adaptive: "recipe argument on counts data (S/modes.py:53)", verdict: keep}
+    - {param: graph, label_shown: "Neighbors", default: "knn", adaptive: "recipe argument", verdict: "keep. Note: Interaction and Neighborhoods default to radius, SVG to knn - different defaults for the same neighbour idea."}
+    - {param: knn, label_shown: "Nearest", default: 6, adaptive: "recipe", verdict: keep}
+    - {param: radius, label_shown: "Radius", default: "30 px (only with graph=radius)", adaptive: "recipe maxDistance when present", verdict: "same as Interaction (X3)"}
+    - {param: markers, label_shown: "Genes / Markers", default: "every marker (chip 'Every gene')", adaptive: "nuclear channels dropped by _markers when the channel is among the markers", verdict: "change -> chip should read 'Every marker' on imaging (cosmetic); results header says 'gene-sample pairs', column 'Gene' (S/results.py:456-461) while the tool is renamed 'markers' on imaging."}
+  primary_view: "Two panels: Table (Gene, Sample, Rank, Moran's I, z-score, adjusted p; most organised first) and Tissue map of one gene. Headline '7 of 13 gene-sample pairs patterned at an adjusted p below 0.05, by Moran's I; most organised first: PANCK, CD45, CD20, CD3, KI67.' Answers the question; the table is sortable. [observed c_fd821501]"
+  alternative_views:
+    - {id: tissue, question: "Where is one gene or marker high (markerA control)."}
+  interpretation:
+    exists: "guides/modules/svg.yaml exists; no read-out of what Moran's I of 0.19 means (only 'patterned' vs not). [read, not opened in full]"
+    beginner_misreads:
+      - "On imaging markers, 'spatially variable' mostly restates cell-type composition: PANCK (0.19) and CD45 (0.12) lead because epithelium and lymphocytes occupy different areas, not because of a new finding."
+      - "p = 0.0 for the top rows (z = 75); the magnitude of I, not the p-value, is the information."
+      - "Order of 13 markers is not 'genes'; the wording says gene."
+  viewer_integration:
+    exists: "None: View in tissue returns overlay null [observed]. The Tissue map is inside the page."
+    would_help: "Colour the viewer by the chosen marker's expression for that image; link a table row to the viewer."
+  next_steps:
+    today: "No NEXT entry for svg (J/scimapCells.js:17-30): nothing suggested; counts data gets a server order (S/modes.py:304-321)."
+    should_be: "On ST: Hotspots / Gradients (registry next: tl.summarizeSamples, sp.spatialHotspots; not in the notebook) and Find markers; on imaging: usually nothing, or Interaction."
+  alternatives: ["Find markers (between groups, no position)", "Neighborhood detection", "Expression between regions", "sp.spatialHotspots, sp.spatialGradients (registry)"]
+  incompatible_with:
+    - "Small panels (registry not_when). Not blocked on 13 markers."
+    - "Imaging: the page's Prepare log layer is read; if markers are not logged the step logs them first (matrix_for)."
+    - "Counts data without Normalize: 'Requires normalized counts'."
+  downstream_affected:
+    - "Lineage is obs-only: effective.inputs is empty ({} observed), so nothing about the log layer, markers or graph is tracked in _reads (S/notebooks.py:671-676). Facets cover it instead: coords, markers, policy (run facets {'coords','markers','policy'} observed; S/facets.py:21-23)."
+    - "Rerunning Normalize on counts data does not mark this step outdated [inferred: no layer lineage; not run since the clone has no counts data]."
+    - "Writes only uns; nothing reads it."
+  failure_modes:
+    - {scenario: "Before Prepare", observed: "availability hidden true (imaging, no roadmap yet); not offered", message_quality: "no explanation"}
+    - {scenario: "Run on imaging with defaults", observed: "done 1.1 s, 7 of 13 'patterned'", message_quality: "wording says gene and gene-sample"}
+    - {scenario: "Counts data without log layer", observed: "'Requires normalized counts' link normalize [code read, S/tools.py:608-609; not run]", message_quality: "good"}
+  limits:
+    unit_of_replication: "Per image; run record says 'cell . 60,000' (registry: imageid). Moran's I per image; p-values use cells and are all 0.0 at this n."
+    cannot_claim: "That a marker is spatially variable in the condition sense; with three images there is no cohort test here."
+  timings:
+    - "LSP1 60,000 cells, 13 markers: 1.1 s (0.6 s record)."
+    - "cohort 135,000 cells: 1.3 s, 23 of 39 gene-sample pairs patterned."
+  evidence:
+    - "S/tools.py:231-243, 1043-1051, 1255-1257; S/results.py:440-469 (svg_summary, 'gene-sample')"
+    - "S/modes.py:62, 225-233; S/facets.py:21-23; S/views.py:569-577"
+    - "P/ai/catalogue/analyses.yaml:1322-1337; registry sp.spatiallyVariableFeatures not_when"
+    - "HTTP: nb_1f879e41c37d view.availability.svg hidden:true before Prepare, enabled after; run c_fd821501 -> done 1.1 s, outputs 4 uns keys; GET result headline; h5ad uns tables read"
+    - "cohort run: 23 of 39 pairs patterned"
+
+# Summary of observed stale behaviour (all five tools)
+stale_check:
+  - "Rerun Prepare: all done steps get 'The data was prepared again.' (S/notebooks.py:1170-1172) [code read]."
+  - "Cluster rerun at resolution 0.5: new column leiden_r0p5; Distance, Interaction, Neighborhoods on leiden_r1 stayed 'done' [observed]. Rerun back at 1.0: new column leiden_r1_2 (leiden_r1 is still in the file so the name is taken); readers still 'done' [observed]."
+  - "Neighborhood rerun with the same settings: Cell types by region, Interaction and Distance on 'neighborhoods' went 'outdated' [observed]."
+  - "Regions deleted in the viewer: Regions step followed after /api/stamp polling; Cell types by region went 'outdated' with reason 'The regions changed in the viewer.' [observed]."
+  - "Dependents map (notebooks.dependents) exists but returned null in the view dict; not used by the page's own view JSON [observed key absent]."

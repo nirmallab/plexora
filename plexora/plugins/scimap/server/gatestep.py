@@ -5,11 +5,11 @@ module answers the step's reads; nothing here converts or counts:
 
 * `setup`: the markers, the layers to gate on, the images and the project
   each one is in the viewer, and the viewer's gates *on the step's values*
-  (a layer, logged or not). The conversion is Scimap Pro's own:
+  (a layer, logged or not). The conversion is SCIMAP Pro's own:
   `hl.syncFromViewer(layer=, log=)` on a copy of the working file held in
   memory, so the file is not written by looking. Whether gates set on those
-  values can go back to the viewer is Scimap Pro's answer too.
-* `draw`: the step's two plots, Scimap Pro's `pl.distPlot` and
+  values can go back to the viewer is SCIMAP Pro's answer too.
+* `draw`: the step's two plots, SCIMAP Pro's `pl.distPlot` and
   `pl.densityPlot2D` (the page puts the gate lines on them).
 * `plan`: the run, which is the save: `hl.syncToViewer` writes the unsaved
   gates through the viewer's store, `hl.syncFromViewer` brings `uns["gates"]`
@@ -74,7 +74,7 @@ def _viewer_state(project) -> dict:
 
 def _stored(adata, images, layer, log, image_column):
     """`({marker: {image: value}}, savable, reason)`: the viewer's gates on the
-    step's values, through Scimap Pro's hl.syncFromViewer."""
+    step's values, through SCIMAP Pro's hl.syncFromViewer."""
     import math
 
     from plexora.plugins.scimap.server.adapter import scimappro
@@ -108,10 +108,36 @@ def _stored(adata, images, layer, log, image_column):
     return out, reason
 
 
+def _matches(document) -> dict | None:
+    """The Cell types step's confirmed marker matches (`{channel: marker}`, "" or "not" set aside), or None."""
+    cells = [c for c in (document or {}).get("cells") or [] if c.get("tool") == "celltypes"]
+    matches = (cells[-1].get("params") or {}).get("matches") if cells else None
+    return {str(k): v for k, v in matches.items()} if isinstance(matches, dict) and matches else None
+
+
+def pairs(document, markers) -> dict:
+    """`{channel: [{a, b, why, source, confidence}]}`: the marker graph's partners for the biplot
+    (SCIMAP Pro's `sm.ai.gatePairs`), with the Cell types step's matches when it has them. Empty when
+    the installed SCIMAP Pro has no `gatePairs` or the graph cannot be read: the page keeps its own
+    default then."""
+    from plexora.plugins.scimap.server import install
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    if not markers or not install.supports("gate_pairs"):
+        return {}
+    try:
+        out = scimappro().ai.gatePairs([str(m) for m in markers], matches=_matches(document))
+    except Exception:  # noqa: BLE001 -- a suggestion only; the step works without it
+        return {}
+    wanted = {str(m) for m in markers}
+    return {str(ch): [dict(row) for row in rows if str(row.get("b")) in wanted]
+            for ch, rows in (out.get("pairs") or {}).items() if str(ch) in wanted and rows}
+
+
 def _savable(work, layer) -> tuple[bool, str]:
     """Whether gates on `layer` can be turned back into the viewer's values.
 
-    Scimap Pro decides when it writes (hl.syncToViewer reports a layer it
+    SCIMAP Pro decides when it writes (hl.syncToViewer reports a layer it
     cannot convert); here only the layers that are plainly not a transform
     of the intensities are named before the user works on them."""
     if layer in (None, "", "X", "raw"):
@@ -148,7 +174,9 @@ def setup(notebook_id, layer=None, log=None) -> dict:
     savable, why = _savable(work, layer)
     with notebooks._reading(work["path"]):
         adata = _copy(work["path"])
-    with _GMM_LOCK:  # the same copy tl.gmmGate works on
+    # SCIMAP Pro's sync reads the working file again: under its lock (WP18 lock audit). The GMM lock is
+    # never held while the file's is taken, so the order cannot deadlock.
+    with notebooks._reading(work["path"]), _GMM_LOCK:  # the same copy tl.gmmGate works on
         stored, reason = _stored(adata, images, layer, log, image_column)
     if reason and savable and not stored:
         savable, why = False, reason
@@ -162,8 +190,10 @@ def setup(notebook_id, layer=None, log=None) -> dict:
 
     names = {"raw": "raw", "X": "X"}
     hints = {"raw": "intensities", "X": "the matrix the steps read"}
+    markers = list(work.get("markers") or [])
     return {
-        "markers": list(work.get("markers") or []),
+        "markers": markers,
+        "pairs": pairs(document, markers),
         "layer": layer, "log": log, "scale_label": scale_label(layer, log),
         "layers": [{"name": name, "label": names.get(name, name), "hint": hints.get(name, ""),
                     "savable": _savable(work, name)[0]} for name in layers],
@@ -180,12 +210,12 @@ def setup(notebook_id, layer=None, log=None) -> dict:
 
 # -- gates proposed by a mixture ------------------------------------------------
 
-#: One Scimap Pro call at a time on the shared copy (setup reads it too).
+#: One SCIMAP Pro call at a time on the shared copy (setup reads it too).
 _GMM_LOCK = threading.Lock()
 
 
 def gmm(notebook_id, markers, layer=None, log=None) -> dict:
-    """`{marker: {image: gate}}`: Scimap Pro's `tl.gmmGate` on the step's
+    """`{marker: {image: gate}}`: SCIMAP Pro's `tl.gmmGate` on the step's
     values, per image, on the copy held in memory (the file is not written).
     A proposal only: the page shows it to accept; nothing is saved here."""
     import math
@@ -195,7 +225,7 @@ def gmm(notebook_id, markers, layer=None, log=None) -> dict:
 
     sm = scimappro()
     if not hasattr(sm.tl, "gmmGate"):
-        raise ValueError("This Scimap Pro has no tl.gmmGate; update Scimap Pro to propose gates.")
+        raise ValueError("This SCIMAP Pro has no tl.gmmGate; update SCIMAP Pro to propose gates.")
     document, work = notebooks._embedding_work(notebook_id)
     known = set(work.get("markers") or [])
     wanted = [m for m in markers if m in known]
@@ -228,7 +258,7 @@ def gmm(notebook_id, markers, layer=None, log=None) -> dict:
 
 
 def spec(which, opts, work) -> dict:
-    """The Scimap Pro call one plot makes."""
+    """The SCIMAP Pro call one plot makes."""
     layer = opts.get("layer")
     layer = None if layer in (None, "", "X") else str(layer)
     image_column = work.get("image_column") or "imageid"

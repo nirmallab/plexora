@@ -92,7 +92,7 @@ window.ScimapHistory = (function () {
                     const prev = versions.find((x) => x.version === v.version - 1);
                     if (v.parent && prev && v.parent !== prev.version) change.append(" ", h("span.sm-muted", null, "from v" + v.parent));
                     if (v.current) change.append(" ", h("span.sm-badge", null, "Current"));
-                    const status = { done: "Done", failed: "Failed", cancelled: "Cancelled", running: "Running" }[v.status] || v.status;
+                    const status = (window.ScimapKit.STATES[v.status] || {}).word || v.status;
                     const reused = v.how.indexOf("Reused") === 0;
                     const row = h("div.sm-history-row" + (v.version === st.selected ? ".is-selected" : ""),
                         { role: "listitem", "aria-current": String(!!v.current), tabindex: "0",
@@ -136,12 +136,13 @@ window.ScimapHistory = (function () {
         if (!v.current) {
             actions.push(button("Make current", { kind: "primary", disabled: !v.restorable || null,
                 title: v.restorable ? "Put this version's result back; nothing is recomputed"
-                    : (v.status === "done" ? "Its result is not kept. Branch from it and run it." : "Only a finished version can be made current"),
+                    : (v.not_restorable ? v.not_restorable + " Branch from it and run it."
+                        : v.status === "done" ? "Its result is not kept. Branch from it and run it." : "Only a finished version can be made current"),
                 onclick: async () => {
                     try {
                         await ctx.makeCurrent(cell.id, v.version);
                         ctx.toast(tool.name + " v" + v.version + " is current.");
-                    } catch (err) { ctx.toast(err.message); }
+                    } catch (err) { ctx.refusal(err, { cell: cell.id }); }
                 } }));
         }
         actions.push(button("Branch from here", { onclick: async () => {
@@ -182,11 +183,12 @@ window.ScimapHistory = (function () {
         if (v.error && v.status !== "done") add("Why", h("span", null, v.error.message || ""));
         if (v.current) add("Kept in", h("span", null, "the working file, as the current version"));
         else if (v.kept) add("Kept at", h("span.sm-kv-code", null, tildePath(v.kept) + (v.bytes ? " · " + size(v.bytes) : "")));
+        else if (v.not_restorable) add("Kept", h("span.sm-muted", null, v.not_restorable + " Settings only."));
         else if (v.status === "done") add("Kept", h("span.sm-muted", null, "Settings only; its result was not kept"));
         return h("div.sm-history-detail", null,
             h("div.sm-history-detail-head", null,
                 h("span.sm-history-detail-v", null, "v" + v.version),
-                h("span.sm-adv-note", null, when(v.started_at) + " · ran on this computer" + (v.software ? " · Scimap Pro " + v.software : "")),
+                h("span.sm-adv-note", null, when(v.started_at) + " · ran on this computer" + (v.software ? " · SCIMAP Pro " + v.software : "")),
                 h("span.sm-spacer"), ...actions),
             grid);
     }

@@ -1,7 +1,7 @@
 """Data objects: the prepared data and each subset a Subset step makes, which
 steps can be switched onto, Save data keeps, and a reopened notebook finds.
 
-No Scimap Pro run here: the plan, the bookkeeping and the export."""
+No SCIMAP Pro run here: the plan, the bookkeeping and the export."""
 
 from __future__ import annotations
 
@@ -122,7 +122,8 @@ def test_check_quality_offers_to_leave_the_flagged_cells_out():
     offer = notebooks._followups(quality, doc)
     assert offer == [{"label": "Leave flagged cells out", "tool": "subset",
                       "params": {"where": {"spatialOutlier": ["keep"]}, "name": "Passed quality"},
-                      "count": {"spatialOutlier": ["keep"]}, "run": True}]
+                      "count": {"spatialOutlier": ["keep"]}, "column": "spatialOutlier", "run": True,
+                      "kept_by_default": ["isolated", "crowded"]}]
     doc["cells"].append({"id": "s", "tool": "subset", "params": {"where": {"spatialOutlier": ["keep"]}}})
     assert notebooks._followups(quality, doc) == [], "offered once"
 

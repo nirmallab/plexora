@@ -152,7 +152,7 @@ def unresolved_error(project, values, column) -> RunError:
 def check_subset(document, work, subset) -> list:
     """`subset` (image values a call is limited to), refused when one is not
     a value of the image column: the call would otherwise match no cell, or
-    fail inside Scimap Pro with a column's name the person never chose."""
+    fail inside SCIMAP Pro with a column's name the person never chose."""
     known = set(str(v) for v in work.get("images") or [])
     asked = [str(v) for v in subset or []]
     unknown = [v for v in asked if v not in known]

@@ -1,0 +1,462 @@
+# Round 4 attack on proposal.md - software architect lens: feasibility, migration, build order (A2-A4, A9, F).
+# Code paths: S = plexora/plugins/scimap/server, P = /Users/aj/softwares/biocognia/scimappro/scimappro,
+# B = site-packages/spatialbridge (core dependency, pyproject.toml:167 "spatialbridge>=0.2.1,<0.3").
+# Read-only review: no Plexora, no browser, no pytest.
+
+attacks:
+- id: ARCHITECT-R4-01
+  section: A3
+  severity: P0
+  claim: >
+    A3 builds a second stamp system (uns["plexora_stamps"], keyed by run_id) beside two that already exist and already
+    run on every step: spatialbridge's workspace (content stamp per section, an integer revision, a "pending" marker
+    while a write is in flight, external-write detection, a cross-process lease) and SCIMAP Pro's result ledger
+    (uns["scimappro"]["results"][label], with content fingerprints of what each stage read and wrote). A third record
+    keyed by run_id sees only writers that cooperate with it, which the other two already go beyond.
+  evidence: |
+    - S/adapter.py:378-401 wraps every SCIMAP Pro call in spatialbridge `workspace.writing("all", "scimappro", scope="obs",
+      execution_id=f"ex_scimap_{run_id}")` and returns `revision`. B/workspace.py:19-23: "One integer revision orders
+      writes; content stamps decide correctness... A write that bypassed the bridge ... changes a stamp, and the next
+      observe() records it as external". B/workspace.py:413-445 commit() stores {stamp, writer, execution_id, revision}
+      per section (obs:<col>, uns:<key>, X...). B/workspace.py:455-470 writes data["pending"] before the write and clears
+      it on commit. A crash therefore leaves `pending` behind, which is the QA-STATE-03 detector A3 asks for.
+    - P/_incremental.py:30-33: the ledger "lives in the dataset, at uns["scimappro"]["results"][label], so it survives a
+      write ... a different Python process"; _stamp (P/_incremental.py:370-387) fingerprints obs/uns/obsm/obsp/layer
+      products. S/versions.py:204-211 already saves and restores this ledger with each kept version.
+    - Writers a run_id stamp misses: the agent's direct scimappro.* tools write the project's source table outside any
+      notebook (S/capabilities.py:70-95, path = info["src"]). That is the in-place working file
+      (S/working.py:217-227). Others are versions.restore (raw h5py "r+", S/versions.py:172-211), adapter.drop_result
+      (S/adapter.py:508) and Regions "auto" reruns (next attack).
+  consequence: >
+    Stamps saying "run_X" over data that an agent call or a restore changed would make reuse, views and export trust
+    stale bytes, which is the ARCHITECTURE-03 failure again on a new key. Three records of "what is in this file" will
+    drift apart, the same multiple-implementation problem as ARCHITECTURE-R2-05.
+  counter_proposal: >
+    Make the bridge section stamp the token. Store write token = {section, data_id, bridge stamp, bridge revision,
+    producer run_id} and read token = the same tuple observed when the run started. Route every Plexora writer through
+    workspace.writing/commit: versions.restore, drop_result, drop_elements, working.write_record, samples, label writes.
+    Derived state then compares a stored read stamp with the section's current stamp in workspace.json, a lock-free
+    JSON read with no HDF5 open on the view() poll. QA-STATE-03 reconcile = "workspace.pending names a writer whose
+    process is gone": restore from the version _keep_current saved, or mark Needs fixing. Keep uns["plexora_stamps"]
+    out of the design.
+
+- id: ARCHITECT-R4-02
+  section: A2
+  severity: P0
+  claim: >
+    A token of {name, data_id, run_id} does not change on at least two real writes, so a reader shows Done over changed
+    data. (1) A Regions-from-the-viewer auto rerun reuses the shown run_id. (2) Reuse and identical reruns keep result_of
+    while the run_id changes, so a run_id token outdates readers that are still correct.
+  evidence: |
+    - S/notebooks.py:816-820: `if auto and shown.get("run_id"): run_id = shown["run_id"]` ... "the run replaces the current
+      version instead of adding one". New region columns get written under the old run_id, so a run_id read token still
+      matches.
+    - S/notebooks.py:1145 `"result_of": outcome.get("result_of") or run_id` and _reuse (S/notebooks.py:2001-2004)
+      return the reused version's result_of. _finish's `same` test (S/notebooks.py:1213) exists so that an identical
+      rerun does NOT outdate readers. A token on run_id loses that.
+  consequence: >
+    (1) A test on regions the user has since redrawn shows Done. That is a silent wrong result, P0 under PR "never
+    mislead silently". (2) Every Reuse and every identical rerun marks all readers Out of date. This is the alarm fatigue
+    QA-STATE-10 warns teaches users to press "Keep as is" on real ones.
+  counter_proposal: >
+    Token identity = content (bridge section stamp, ARCHITECT-R4-01) plus result_of for display ("made by Clustering
+    v3"). Never use the run_id. Add a test: a Regions auto rerun must outdate a reader, and a reused rerun must not.
+
+- id: ARCHITECT-R4-03
+  section: A2
+  severity: P1
+  claim: >
+    "Nothing is stored except the tokens; reverting clears the mark" leaves out stored state that the product relies on
+    and the keep list protects: the user's "Keep as is" (op keep, with gates_kept for Cell types), Prepare's "every other
+    step outdated", set_data's "now on other data", and legacy notebooks whose runs have no tokens. The proposal gives no
+    migration for any of them.
+  evidence: |
+    - S/notebooks.py:608-614 op "keep" clears stale and stores gates_kept. _gates_changed (S/notebooks.py:479-492) reads
+      it. The keep list says "Conservative outdating on any gate change until per-marker digests exist", so a gate token
+      plus a stored acceptance is needed.
+    - Stored `stale` is written in 17 places in S/notebooks.py, read by guide.py (2), data.py (3), export.py,
+      capabilities.py:315 (agent API returns `"stale": c.get("stale")`), and 16 client sites (scimapCells.js 13). Tests pin
+      its shape and wording: tests/test_regions_flow.py:144 (reason == "The regions changed in the viewer."),
+      test_data_objects.py:82,96, test_guide_engine_server.py:168-174,447-514 (documents built with a stored stale).
+    - Runs made before A2 have effective.inputs and inputs_at only (S/notebooks.py:1938-1948). They have no layer or obsp
+      reads and no data stamps.
+    - A migration hook exists: store.load -> tools.migrate (S/store.py:226, S/tools.py:410). SCHEMA_VERSION = 1
+      (S/store.py:44).
+  consequence: >
+    Built as written, an upgrade either shows every legacy step Out of date (no tokens means no match) or Done
+    (no tokens means nothing to compare). The user's Keep decisions are lost. The agent API's `stale` key disappears.
+  counter_proposal: >
+    (a) Store an accepted-token set per cell. Keep = "accept the current read tokens", and derived state compares
+    against the accepted set when present. (b) Bump SCHEMA_VERSION and in tools.migrate synthesise read tokens for
+    legacy runs from inputs_at plus the producers' result_of. Mark reads that cannot be known (layer, obsp) as
+    `unknown`, shown as "Made before lineage was tracked - rerun to check", never as Out of date. (c) view() keeps
+    emitting `stale: {reason, input}` and state "outdated" on the wire. Add "invalid" as a new value and change only the
+    words (C1), so run_all (S/notebooks.py:995), guide.py, capabilities and the client keep working between F step 2 and
+    step 5.
+
+- id: ARCHITECT-R4-04
+  section: A4
+  severity: P0
+  claim: >
+    A "Make a copy of the data" copy of the working file is the same spatialbridge workspace as its original. The two
+    files then fight over one workspace record. Every write in one file shows in the other as an external change, and
+    the bridge's single location for this host flips between the two paths. A4's cross-notebook tokens would be built
+    on a broken identity.
+  evidence: |
+    - B/workspace.py:12-15 identity is a UUID stored in uns["spatialbridge"], copied with the file.
+      B/workspace.py:665-668: a table with no stored id but known content gets the known workspace id from the content
+      index. Stripping the uns key is therefore not enough, because an unchanged copy has the same content_id.
+    - B/workspace.py:254-276 location(): one path per host. ensure() calls add_location(path) every time
+      (B/workspace.py:719), replacing this host's path with whichever copy was opened last. commit() and observe() stamp
+      that path.
+    - The adapter calls workspace.ensure(str(path)) on every execute (S/adapter.py:382).
+    - The same hazard exists today in "copy" mode: Prepare copies a project AnnData that may already carry
+      uns["spatialbridge"] (S/working.py:228, 448-458).
+  consequence: >
+    With copies, notebook A's derived state reads notebook B's stamps. Steps flip between Done and Out of date with the
+    cause "changed outside Plexora". The viewer's dataset.changed notifications point at the wrong file. This is a new
+    misleading result that A4 itself introduces.
+  counter_proposal: >
+    Any copy (A4 copy, Prepare copy mode, subset) writes a fresh uns["spatialbridge"].workspace_id into the new file
+    before its first ensure(). Add a test: two copies on one host must have different workspace ids and independent
+    revisions. Put this before A4 in F.
+
+- id: ARCHITECT-R4-05
+  section: A4
+  severity: P1
+  claim: >
+    "Copy = copy-on-first-write from the prepared file" is the costliest variant. It opens a window in which notebook
+    B's runs read A's file, and then every B token has to move to a new file identity when the copy happens. Almost
+    every step writes, so the deferral saves nothing.
+  evidence: |
+    - Every non-pl step writes (S/notebooks.py:1073-1117; versions are kept in the file by label). A read-only step
+      (Composition, Expression) writes nothing, but it is never the only step.
+    - The working path is per context, not per notebook: `<results_dir>/<safe_name(context name)>.h5ad`
+      (S/working.py:228-230). create() adopts it ("reused": True, S/notebooks.py:58-64). Every reader goes through
+      document["working"]["path"] (S/notebooks.py:96-125, data_list 132-143).
+  consequence: >
+    B's tokens recorded against A's file before the copy are either wrongly kept (B reads A's later overwrites as its
+    own) or all marked Out of date at the moment of the copy.
+  counter_proposal: >
+    Copy eagerly when the radio is answered (or at B's Prepare), to `<results_dir>/<notebook slug>/<context>.h5ad`, with
+    the disk cost shown on the radio (D1's "disk use shown"). Change working.target to take the notebook id. data_list
+    then needs no change because MAIN already reads document["working"]["path"].
+
+- id: ARCHITECT-R4-06
+  section: A4
+  severity: P0
+  claim: >
+    On a shared file, _keep_current saves "the current version" of A's step by copying whatever is in the file under
+    A's label. After B overwrites that label (the owner's default radio is Overwrite), A's kept version holds B's data.
+    A later Make current or Reuse in A writes B's result back as A's vN, with no warning.
+  evidence: |
+    - S/notebooks.py:1951-1968 _keep_current -> versions.save(path, specs_of(current), label, dest). versions.save
+      (S/versions.py:115-154) copies obs/obsm/uns and the ledger by name and checks only the cell index fingerprint.
+    - _reuse (S/notebooks.py:1983-1984) treats "match is current and not stale" as "the working file already holds it".
+  consequence: >
+    The user loses data with no visible sign: a restored version is a different notebook's result. A2 and A3 make
+    readers Out of date but do not stop the copy-out.
+  counter_proposal: >
+    Before versions.save, check that the section stamps for the label equal the stamps the run wrote (ARCHITECT-R4-01).
+    On a mismatch, write the manifest with "not restorable: changed by <writer>" and copy nothing. Make current and
+    Reuse refuse such versions and offer a rerun.
+
+- id: ARCHITECT-R4-07
+  section: A4
+  severity: P1
+  claim: >
+    A4 says nothing about the context-level state that every notebook on a project shares: sample details, gates,
+    regions, the global overlay and the agent's direct function tools. With per-notebook copies, these either diverge
+    silently or reach only one copy.
+  evidence: |
+    - samples.put(document["context"], ...) stores sample metadata per context, but writes it only into the calling
+      notebook's file (S/notebooks.py:2334-2357). With copies, notebook B's file keeps the old groups while the shared
+      record says new, and B's Compare uses the old ones.
+    - overlay.json is one global file (S/overlay.py:43-62). Selections are row indices into a working file (ARCHITECTURE-14).
+      Copies make "which file is the overlay's rows" ambiguous.
+    - Agent scimappro.* tools write info["src"] (S/capabilities.py:75-95). With "copy" as the default, an agent mixing
+      direct functions and notebook steps writes to one file and reads from another.
+    - The agent's create (S/capabilities.py:303-307) has no copy/same parameter, so the owner's radio has no API
+      equivalent. A Prepare on a shared file in B "asks first", but scimap_run_step has no dialog (RunInput.confirm
+      exists, S/capabilities.py:281-285, but is unused).
+  consequence: >
+    A Compare or Cell types result on the wrong groups shows Done. The agent can no longer reproduce what the notebook
+    shows.
+  counter_proposal: >
+    Model sample details and gates as context-level sources with their own revision. Each notebook's Sample-details run
+    (A6) reads the revision, so B shows Out of date, "Sample details changed in <A>", with a one-click rerun. Give
+    scimap_create_notebook a `data: "copy"|"same"` argument. A shared-file Prepare from the API refuses with
+    `confirm_required` naming the notebooks it would reset, and runs with confirm=true. Overlay records carry the bridge
+    workspace id and drop on mismatch.
+
+- id: ARCHITECT-R4-08
+  section: A4
+  severity: P2
+  claim: >
+    The "Overwrite / Keep both" radio conflicts with the step's own version model when the clash is the step's own
+    previous output. A "Keep both" rerun forks the output column. Readers pinned by A5 stay on the old name, the step's
+    History and Make current then describe a column nobody reads, and the label `_yymmdd_hhmm` can repeat within a
+    minute.
+  evidence: |
+    S/tools.py:827-833: the step's own label is removed from `taken`, so a rerun overwrites by design and versions keep
+    the old one (S/versions.py:1-17). default_label already makes a unique name against other columns
+    (S/tools.py:672-706, _unique).
+  consequence: >
+    Two mechanisms for "keep the old result" (versions and name forks) give the user two answers to "which one is
+    current".
+  counter_proposal: >
+    Show the radio only when the name belongs to another producer: another step, another notebook on the same file, or
+    a column already in the user's file. Never show it on the step's own rerun, which is what versions are for. Use a
+    _2/_3 suffix on a collision within the same minute.
+
+- id: ARCHITECT-R4-09
+  section: A3
+  severity: P1
+  claim: >
+    "All calls of one step run on one handle and flush once" cannot be done in streaming mode. There, SCIMAP Pro writes
+    to disk inside each call, and B does not ask SCIMAP Pro for a transaction. Starter's in-memory mode refuses obsp and X
+    writes element by element, so one handle does not give a single flush there either.
+  evidence: |
+    - Each before/main/after call is a separate adapter.execute -> sm.io.init -> handle.close (S/notebooks.py:1085-1117,
+      S/adapter.py:357-419).
+    - Streaming: isLazy(handle). There is no write_back and the function writes as it runs (S/adapter.py:365-372). Cancel
+      during streaming drops only the label (S/notebooks.py:1120-1122).
+    - In memory: write_back refuses "all"/X and skips obsp on older releases (S/adapter.py:242-262).
+  consequence: >
+    A3 promises atomicity that the streaming path, the licensed and large-data case, cannot provide. Without the pending
+    marker and restore below, QA-STATE-03 and ARCHITECTURE-07 stay open where they matter most.
+  counter_proposal: >
+    Two-phase commit instead of one flush. (1) _keep_current saves the previous outputs, as it already does for labels;
+    extend it to the layers and graphs the step writes, or mark them not restorable. (2) The bridge `pending` record
+    (or a per-run "writing" record in the store) is set for the whole step, not per call. (3) The token and stamp are
+    committed after the last call. (4) Reconcile restores from (1) when it finds a pending record with no process. The
+    in-memory path may still merge calls onto one handle as an optimisation. Add sm.io transaction support to B only if
+    measurements show the restore is too slow.
+
+- id: ARCHITECT-R4-10
+  section: A1
+  severity: P1
+  claim: >
+    A1 starts a new server/contract.py and uns["plexora_contract"] beside facts.py, modes.work_facts, the
+    uns["plexora_analysis"] record and SCIMAP Pro's sm.ai.facts. That makes three or four sources for the same facts,
+    which is RC-8's own cause. Moving controls out of X in Plexora breaks the owner rule that every read, analysis and
+    write is a SCIMAP Pro function.
+  evidence: |
+    - S/facts.py:1-30: "The notebook never decides on its own whether an analysis fits the data: SCIMAP Pro does
+      (sm.ai.facts, sm.ai.roadmap)". It says "Coordinates in a Plexora table are image pixels (Xenium's micrometres are
+      converted at import)", yet S/working.py:480-482 sets coordinates="um" for readXenium. This is the BIOLOGIST-02
+      disagreement between two sources today.
+    - S/working.py:512-527 RECORD_KEY "plexora_analysis" already holds Prepare's record in the file.
+    - Owner rule (memory scimap-scimappro-only, 2026-11-27): "Where Scimap Pro lacks something, add it to scimappro
+      rather than writing it in Plexora."
+    - P/io/readXenium.py:171-174 reads the whole cell_feature_matrix (controls included). B in the proposal lists no
+      reader or SVG change for controls, yet A7 says "control-probe null for SVG".
+  consequence: >
+    The contract and the facts will disagree, and the export script (A9) cannot reproduce a Plexora-side var/obsm move.
+    In in-place mode, moving controls means rewriting X of the user's own .h5ad (shape change), which the viewer also
+    reads.
+  counter_proposal: >
+    Make the contract SCIMAP Pro's: extend sm.ai.facts to return coords unit + NN-vs-area check, matrix kind and feature
+    roles, and have Prepare write them into the existing plexora_analysis record. Add to B: io.readXenium/readMerscope
+    record var["feature_role"] (or a `controls="obsm"` option), and sp.spatiallyVariableFeatures takes the control null.
+    In place: never reshape X. Pass subsetMarkers/genes without controls instead.
+
+- id: ARCHITECT-R4-11
+  section: A2
+  severity: P2
+  claim: >
+    The per-step uns key (spatialDistance__<cell>) fixes INTERPRETATION-23 with a naming scheme that makes uns names
+    opaque. It would also apply to existing steps on rerun, orphaning their saved versions. Folding uns, layers and obsm
+    keys into `taken` gives the same uniqueness for less work.
+  evidence: |
+    - S/tools.py:827 `taken = {c["name"] for c in work.get("columns")}` covers obs columns only, so uns-result tools
+      (distance, interaction, svg, compare, markers) collide. S/tools.py:672-706 _unique already exists.
+    - Every Plexora view passes label=c.label to pl.* (S/views.py:329,350). SCIMAP Pro's pl functions take `label`, with
+      legacyLabel only for pre-0.6 names (P/pl/_utils.py:891-906). Per-step keys therefore work technically, see G4.
+    - versions.specs_of keys on effective.label (S/versions.py:75-82). A rerun under a new key leaves the old one in the
+      file and the kept versions under it.
+  consequence: >
+    Renaming on rerun breaks Make current for existing steps, and the export script carries generated keys.
+  counter_proposal: >
+    taken = obs ∪ uns results (ledger labels) ∪ layers ∪ obsm. Give new steps only (NEW_STEP_PARAMS rule) readable
+    unique names ("spatialDistance_2"). An existing step keeps its label.
+
+- id: ARCHITECT-R4-12
+  section: A9
+  severity: P1
+  claim: >
+    "Figure export = the resolved spec the page draws" has no renderer that can do it. The page draws SCIMAP Pro's plotly
+    output, reworked by Plexora's restyle, and after C5 a client WebGL scatter. The export calls SCIMAP Pro's matplotlib
+    path. F puts A9 at step 4 and C5 at step 5, so A9 would serialise a page component that does not exist yet.
+  evidence: |
+    - Page: figures.draw + figures.restyle changes layout, height, axes and categories on the plotly JSON
+      (S/figures.py:363-400). Export: figures.export -> _call(spec, outputDir=..., dpi=300), the matplotlib path
+      (S/figures.py:249-273). restyle's changes never reach the export.
+    - The script half already exists: export._call_lines builds lines from run.effective, before and after
+      (S/export.py:52-120). What is missing is PCA's before calls in the recorded call (POWER-USER-10), the dtype cast,
+      label and sample writes, and import remapping (QA-STATE-09).
+  consequence: >
+    A round-trip "figure equals page" test cannot pass at step 4. It either gets skipped, which is OWNER-01 again, or it
+    blocks F.
+  counter_proposal: >
+    Split A9. A9a, the script (S, step 3): add the missing calls, the dtype cast, Label-cells and Sample-details runs,
+    Out-of-date comments, and the round-trip test. A9b, figures (step 5, after C5 and the B renderer args): one resolved
+    spec from the A8 resolver feeds plotly, WebGL and matplotlib. Point size goes in data units. Points are rasterised
+    in vector formats above about 50k cells, so a 250k-cell PDF stays openable. The acceptance check is a
+    numeric-content test on the spec (items, order, sizes), not an image diff.
+
+- id: ARCHITECT-R4-13
+  section: F
+  severity: P1
+  claim: >
+    The build order does not leave the suite green at each step, and two dependencies run backwards. (1) A2 changes
+    states and reasons that tests and the client pin, before the C1 client work at step 5. (2) A2's token schema needs
+    file identity (A4) and content stamps (A3) from its first commit, or every run recorded in step 2 needs a second
+    migration in step 3. (3) B is "independent", but each Plexora use of it needs an install.supports gate, because the
+    test machine runs the installed SCIMAP Pro (compiled .so modules shadow the .py sources).
+  evidence: |
+    - Tests pinning stored stale or reason text: test_regions_flow.py:144, test_data_objects.py:82,96,
+      test_guide_engine_server.py:447-514, test_views.py:253. Client: scimapCells.js has 13 `stale` sites.
+    - Feature gating exists (S/install.py:95-114 supports/why_not) and is used for gated_layer (S/tools.py:896).
+  consequence: >
+    Step 2 will either be red, or the tests get rewritten to the new behaviour in a single PR that also changes 17
+    server sites. That is the riskiest PR, and it would have no safety net.
+  counter_proposal: |
+    Reorder:
+    1. B (gated) + bridge identity fix (ARCHITECT-R4-04) + lineage.py seam (ARCHITECTURE-R2-05): move _reads/_readers/
+       _columns_made/dependents/_producer/_identity/make_current/save_samples outdating behind one module with today's
+       behaviour. The suite stays green unchanged.
+    2. A3-on-bridge: all writers commit to the bridge; tokens recorded on new runs (stored only, not yet used).
+    3. A2 derived state behind a per-notebook flag, legacy migration (ARCHITECT-R4-03), wire format unchanged; tests
+       updated per behaviour change with each finding id in the test name.
+    4. A4 (eager copy, path per notebook), A5, A6, A10, A9a.
+    5. A1 via sm.ai.facts, A7, A8.
+    6. C with A9b; D.
+
+- id: ARCHITECT-R4-14
+  section: A3
+  severity: P1
+  claim: >
+    "Startup reconcile ... fixes QA-STATE-05" is wrong. QA-STATE-05 is a process that does not exit and keeps the HDF5
+    file open. Nothing done at the next startup frees a lock held by a live zombie. "Outputs whose stamp names a run the
+    document does not show are reported" also flags every output of the other notebooks on a shared file.
+  evidence: |
+    QA-STATE-05 evidence: pid 70046 alive 25 min after SIGTERM, in _Py_Finalize holding the .h5ad (lsof). Its fix is a
+    stop flag plus os._exit on shutdown, and an honest "another program has this file open". Runner thread:
+    S/runner.py:188-200 (daemon).
+  consequence: >
+    QA-STATE-05 ships unfixed while marked fixed. On shared files, reconcile reports false orphans on every start.
+  counter_proposal: >
+    Move QA-STATE-05 to A10: shutdown sets cancel_requested, waits a bounded time, then calls os._exit. The busy message
+    checks runner.active() before blaming a step. Reconcile reports only stamps whose writer execution_id belongs to
+    this notebook and whose run is missing.
+
+- id: ARCHITECT-R4-15
+  section: A2
+  severity: P2
+  claim: >
+    A hand-written graph.yaml per Plexora tool (needs/uses/reads/gives/next/alternatives/not_for) would be the sixth
+    description of the same dependencies, after tools.availability, validate.check_run, workflow.py, guide.py and
+    SCIMAP Pro's sm.ai.roadmap/recipe/prerequisites. "Downstream effects computed, never written by hand" contradicts a
+    hand-written `reads` list.
+  evidence: |
+    S/modes.py:1-30 (roadmap and recipe decide what fits), S/tools.py:573 availability, S/validate.py, S/workflow.py,
+    S/guide.py (1359 lines). B already asks SCIMAP Pro for registry `reads`.
+  consequence: >
+    These descriptions will drift apart, as the four copies of the reader rule already have (ARCHITECTURE-R2-05).
+  counter_proposal: >
+    Generate the reads and gives from the SCIMAP Pro registry plus tools.effective's call list. Keep in graph.yaml only
+    the edges SCIMAP Pro cannot know (gates, regions, samples, viewer, route order, next and alternatives). Add a test
+    that fails when a registry function's declared reads are not covered.
+
+uncovered:
+- finding_or_requirement: QA-STATE-09 (P1, exported "with results" imports with no results; imported subset keeps reading the original's file)
+  why: A9 covers only the export direction. Import (S/export.py:396 import_native) must remap data ids and now also tokens and file ids, and the proposal says nothing about it.
+  what_would: Add to A9a an import that remaps d_<cell> ids and data paths, drops tokens whose file id is foreign (so those steps show "from the exported notebook"), and a round-trip test from export to import to view().
+- finding_or_requirement: QA-STATE-06 / QA-STATE-11 (P1, second tab never sees edits; edits made offline are dropped)
+  why: Not in A or C. Derived state does not help a client that runs settings it never saved.
+  what_would: Under C, send the document revision with every op (store.save already takes expected_revision) and with Run. A ConflictError reloads the form. Failed ops stay pending and Run is disabled while anything is unsaved.
+- finding_or_requirement: QA-STATE-05 (P1)
+  why: Mapped to A3's startup reconcile, which cannot fix it (ARCHITECT-R4-14).
+  what_would: A10 shutdown path (stop flag, bounded wait, os._exit) and an honest busy message.
+- finding_or_requirement: ARCHITECTURE-14 (P2, global overlay and row-index selections)
+  why: A4 multiplies working files, but overlay.json stays global and keyed by row position.
+  what_would: Selections by cell identity, and the overlay record carries the bridge workspace id and revision.
+- finding_or_requirement: QA-STATE-10 (P1, summary steps record the column they read as their output)
+  why: Listed under RC-1, but A2's write tokens are not said to come from the written sections. Composition and Expression set label = source (S/tools.py:1052-1058) with no call. Deriving writes from effective.label repeats the bug.
+  what_would: Write tokens come only from the bridge commit or the adapter's `written` list. Tools with no key write nothing.
+- finding_or_requirement: Agent API compatibility (capabilities.py and the MCP scimap_* tools)
+  why: The proposal does not mention the agent API. The get() wire format (state, stale), create (no copy/same), run (no confirm for a shared Prepare) and the direct scimappro.* tools that write the source table all change meaning under A2 and A4.
+  what_would: An "Agent API" item in A with versioned wire fields (keep state values, add invalid and cause), the create and confirm parameters, and a note in the scimappro.* purposes that they write the project's table and not a notebook's copy.
+
+answers_to_G:
+- question: Is A4's "use the same data" safe enough with A2/A3, or does it need a lock while another notebook runs?
+  answer: >
+    No new lock is needed for concurrent writes. There is one runner thread for all notebooks, and in-process writers
+    share working._file_lock. Cross-process SCIMAP Pro writes already take the bridge's obs lease. What is not safe is
+    ordering and copying without a check. (a) A's _keep_current and _reuse trust the file and can save or restore B's
+    data as A's version (ARCHITECT-R4-06). This needs stamp checks, not a lock. (b) B's Prepare os.replace's the file
+    under A's queued jobs. Refuse a shared-file Prepare while any notebook on that file has an active or queued job, and
+    ask first otherwise, as the proposal says. (c) Writers outside the bridge (versions.restore, drop_result) must
+    commit to it, or A's derived state cannot see them. With content tokens (ARCHITECT-R4-01/02), "same data" is safe.
+    With run_id tokens it is not.
+  evidence: S/runner.py:188-200 (single thread); S/working.py:42-81; S/embedding.py:432-446 (same lock); S/adapter.py:387-390 (scope="obs" lease); S/notebooks.py:1951-2004; S/working.py:493 os.replace.
+- question: Does moving controls out of X break readers that expect all features in var (viewer, exports)?
+  answer: >
+    Yes in in-place mode: it rewrites X of the user's own file, which the viewer reads, and changes n_vars and therefore
+    the bridge content id. In copy mode it breaks script parity unless SCIMAP Pro's reader does the move: the export
+    replays io.readXenium (S/export.py:58-75), which would bring the controls back. Gating keys on marker names and is
+    unaffected. Do the move in SCIMAP Pro's reader (option, or var feature_role) and never reshape an in-place file. On
+    in-place data, exclude controls through subsetMarkers/genes.
+  evidence: S/working.py:217-227, 400-425; S/export.py:58-75; P/io/readXenium.py:171-174; B/workspace.py:168-190 (content id includes n_vars and the var hash).
+- question: Can A2's reads be computed for every tool from tools.effective, or do some SCIMAP Pro calls read slots implicitly?
+  answer: >
+    Not from tools.effective alone. tl.cluster and tl.umap with useGraph=True read an obsp graph that PCA & neighbours
+    wrote, and the call does not name it (S/tools.py:861-879). The Advanced box can add any kwarg
+    (S/tools.py:1063-1067), including slot-naming ones. Cell types reads gates from the viewer store through
+    hl.syncFromViewer (S/tools.py:914-917). SCIMAP Pro's incremental ledger already records the stage reads with content
+    fingerprints for the roughly 90 modules that use it (P/_incremental.py:200-240). Take reads from the ledger, plus B's
+    registry `reads` for the modules that do not use it, plus tools.effective for Plexora-only inputs (gates, regions,
+    samples). The computational review lists the run-time-dependent cases.
+  evidence: S/tools.py:861-879, 914-925, 1063-1067; P/_incremental.py:1-60, 200-240; grep shows `incremental(` in 90 files under P/{tl,sp,pp,sc,cl,pl,hl}.
+- question: Is the per-step uns key compatible with SCIMAP Pro plotting functions that look up fixed uns keys?
+  answer: >
+    Yes technically. Every Plexora view passes label= to pl.* (S/views.py:329,350). The fixed keys in pl.* are defaults
+    (P/pl/spatialDistance.py:77 label="spatialDistance"), and legacyLabel maps only pre-0.6 names. Two places do need
+    care. SCIMAP Pro's own sp.spatiallyVariableFeatures and _spatialAutocorr read fixed uns keys in their verbose
+    summaries (P/sp/spatiallyVariableFeatures.py:214, P/sp/_spatialAutocorr.py:250). The incremental ledger copies
+    products across labels with equal fingerprints. Prefer readable unique names for new steps (ARCHITECT-R4-11).
+  evidence: S/views.py:329,350,362; P/pl/_utils.py:891-906; P/sp/spatiallyVariableFeatures.py:214; P/sp/_spatialAutocorr.py:250.
+
+sizes:
+  A1: M on sm.ai.facts with a B reader option; L as a new contract.py
+  A2: L (17 stale sites in notebooks.py, guide.py, data.py, capabilities, 16 client sites, tests, migration)
+  A3: M on the spatialbridge workspace; L with a new uns stamp and a single-flush SCIMAP Pro transaction
+  A4: L (working.target per notebook, create, data_list, bridge identity, samples and overlay, agent create and confirm)
+  A5: M
+  A6: M (Label cells moves from the request thread to the runner; Regions-first calls become a chained run)
+  A7: M in Plexora, L across SCIMAP Pro
+  A8: L
+  A9: S for the script half (mostly exists in export._call_lines); L for figures, after C5
+  A10: S-M
+  B: L
+  C: L
+  D: M
+riskiest_seam: >
+  The point where a run's write meets the file's identity: adapter.execute, the spatialbridge workspace and
+  versions.save/restore. Tokens, stamps, copies (A4), kept versions and reconcile all depend on "which bytes in which
+  file did this run write". Today three records answer that (bridge sections, the SCIMAP Pro ledger, the notebook's
+  run record), and a copied file breaks the first one. Build A2-A4 on one record, and fix the bridge identity before
+  any copy exists.
+
+verdict: >
+  Build with changes. The direction is right (derived state, transactional bookkeeping, per-notebook files, one
+  export path), but A2/A3 as written rebuild in Plexora what spatialbridge and the SCIMAP Pro ledger already do. They
+  also key on run_id, which misses the Regions auto rerun and false-outdates on reuse. A4's copies would break the
+  bridge's identity. Changes: (1) tokens are bridge content stamps plus result_of, and every Plexora writer commits to
+  the bridge (R4-01/02). (2) Accepted-token Keep, legacy migration in tools.migrate, wire format unchanged (R4-03).
+  (3) Eager copies with a fresh bridge id, and stamp-checked _keep_current/_reuse (R4-04/05/06). (4) Context-level
+  sample and gate revisions and agent API parameters (R4-07). (5) Two-phase commit with restore instead of "flush once"
+  (R4-09). (6) The contract via sm.ai.facts and SCIMAP Pro readers (R4-10). (7) Split A9: script early, figures after
+  C5 (R4-12). (8) Reorder F around a lineage.py seam that lands first with unchanged behaviour (R4-13). (9) Move
+  QA-STATE-05 to A10 (R4-14). Rethink only A3's storage choice (uns["plexora_stamps"]).

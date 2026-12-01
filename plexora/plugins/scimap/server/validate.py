@@ -5,7 +5,7 @@ Two kinds of check, one report:
 * **cheap** checks, made on every view from what the notebook already knows
   (the image registry, the working record's columns, the pixel sizes);
 * **deep** checks, made once when Prepare finishes (and on "Check again"),
-  from one chunked pass Scimap Pro makes over the file (`io.checkData`):
+  from one chunked pass SCIMAP Pro makes over the file (`io.checkData`):
   duplicate ids, missing or infinite values, sentinels, negative values, the
   share of cells that land on each image. Their answer is kept in the
   working record (`working["checks"]`), with the file's shape; a file whose
@@ -81,6 +81,20 @@ def cheap(document, work) -> list:
         out.append(_issue("coords.missing", "error", "No columns hold the cell positions",
                           f"The data has no number columns {x} and {y}. Choose the columns that hold "
                           "each cell's position.", fix={"kind": "coords"}, blocks=SPATIAL_TOOLS))
+    # WP29 (QA-DATA-16, D12): images in different units are converted per image, or the spatial steps are
+    # refused until each has its pixel size. An image with no pixel size is asked for on the card's positions
+    # row and on the spatial step (D12: once, never blocked), not again here.
+    from plexora.plugins.scimap.server import units
+
+    found = units.scale(document, work)
+    if found["refuse"]:
+        out.append(_issue("coords.units_differ", "error", "The images seem to be in different units",
+                          found["refuse"], fix={"kind": "pixel_size"}, blocks=units.SPATIAL))
+    n = units.unplaced(document, work)
+    if n:
+        out.append(_issue("coords.unplaced", "info", f"{n:,} cells have no position",
+                          "They are left out of the spatial steps; every other step uses them.",
+                          counts={"cells": n}))
     if work.get("coordinates") == "um":
         pixel = work.get("pixel_size") or {}
         missing = [p for p, v in (pixel.items() if isinstance(pixel, dict) else []) if not v]
@@ -186,7 +200,7 @@ def check_run(document, work, tool_id) -> None:
 
 
 def deep(document, work, say=None) -> dict:
-    """The deep checks, through Scimap Pro: `{ids, matrices, on_image, at,
+    """The deep checks, through SCIMAP Pro: `{ids, matrices, on_image, at,
     mtime}`, or `{}` when the installed release cannot make them."""
     from plexora.plugins.scimap.server import install, settings
 
@@ -250,7 +264,7 @@ def flagged_cells(checks) -> int:
 
 
 def leave_out(notebook_id, document, made, say=None) -> dict | None:
-    """Prepare's last calls under the default policy, all through Scimap Pro:
+    """Prepare's last calls under the default policy, all through SCIMAP Pro:
     flag each cell (`pp.flagInvalid`, one obs column, no value changed), then
     keep the measured ones as data of their own (`tl.subset`), which new
     steps start on. All cells stays as it is. Returns `{data, left_out}` or

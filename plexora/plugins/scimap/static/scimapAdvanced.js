@@ -1,4 +1,4 @@
-// The Advanced box in a step's Settings: any other parameter a Scimap Pro
+// The Advanced box in a step's Settings: any other parameter a SCIMAP Pro
 // function takes, as `name = value` lines, one box per function the step calls
 // (its analysis, and the pl.* functions that draw its figures).
 //
@@ -13,11 +13,13 @@ window.ScimapAdvanced = (function () {
     const API = window.ScimapApi;
     const functionsCache = new Map();
 
-    function functionsFor(tool) {
-        if (!functionsCache.has(tool)) {
-            functionsCache.set(tool, API.functions(tool).then((a) => a.functions).catch(() => []));
+    // Per tool and engine: a Cell types step on strict rules runs tl.autoPhenotype, not sc.phenotype.
+    function functionsFor(tool, engine) {
+        const key = tool + "|" + (engine || "");
+        if (!functionsCache.has(key)) {
+            functionsCache.set(key, API.functions(tool, engine).then((a) => a.functions).catch(() => []));
         }
-        return functionsCache.get(tool);
+        return functionsCache.get(key);
     }
 
     function lines(text) {
@@ -70,7 +72,7 @@ window.ScimapAdvanced = (function () {
                 "aria-expanded": String(st.open), onclick: () => { st.open = !st.open; window.ScimapDom.morph(root, paint); } },
             icon(st.open ? "chevD" : "chevR", "xs"), "Advanced");
             root.append(h("div.sm-adv-head", null, pill,
-                h("span.sm-adv-note", null, "Any other parameter Scimap Pro takes, by name." +
+                h("span.sm-adv-note", null, "Any other parameter SCIMAP Pro takes, by name." +
                     (count ? " " + (words[count] || count) + " set." : ""))));
             if (!st.open) return;
             if (!functions.length) {
@@ -137,7 +139,7 @@ window.ScimapAdvanced = (function () {
             messages.append(h("span.sm-adv-help", null, "One ", h("code", null, "name = value"), " per line, in Python: ",
                 h("code", null, "30"), ", ", h("code", null, "\"text\""), ", ", h("code", null, "True"), ", ",
                 h("code", null, "None"), ", ", h("code", null, "[\"CD3\", \"CD8\"]"),
-                ". Checked against " + st.key + " as you type; values outside a parameter's range are reported by Scimap Pro when it runs. Saved with the version, and written into exported scripts."));
+                ". Checked against " + st.key + " as you type; values outside a parameter's range are reported by SCIMAP Pro when it runs. Saved with the version, and written into exported scripts."));
             root.append(messages);
         };
 
@@ -170,7 +172,7 @@ window.ScimapAdvanced = (function () {
                 .catch((err) => done({ errors: [{ line: 1, message: err.message }], notes: [] }));
         };
 
-        functionsFor(cell.tool).then((list) => {
+        functionsFor(cell.tool, cell.params && cell.params.engine).then((list) => {
             functions = list;
             paint();
             // Saved text is checked once on open, so a stale line is caught.

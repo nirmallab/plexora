@@ -1,0 +1,36 @@
+# How to read this: Cell types by region (BIOLOGIST-R5-12, WP31).
+# `see`, `question`, `cannot_conclude`, `mistakes` and `next` describe the plot (Observed); `may_mean`, `or` and
+# `note.hypothesis` are readings of it (Hypothesis). `line` is the one interpretation line on the step.
+family: regions
+line: 'Could mean: a cell type over-represented in a region lives or gathers there, or the region was drawn around it.'
+views:
+  bars:
+    question: Which cell types are over- or under-represented in each region, against the whole image?
+    note:
+      observed: Bar = log2 of the cells of that type observed in the region over the number expected from the
+        image's mix; the median over images. Grey bars rest on fewer than 3 expected cells.
+      hypothesis: A type well above 0 in a region in every image is a candidate for that region's make-up.
+    patterns:
+    - see: A long bar above 0.
+      may_mean: That cell type is concentrated in the region (an immune aggregate, a tumour nest).
+      or: The region was drawn around what the eye already saw, so the result restates how it was drawn.
+    - see: A long bar below 0.
+      may_mean: That cell type is kept out of the region.
+      or: The region is small, and a few cells move the ratio.
+    - see: Grey bars.
+      may_mean: Too few cells expected to read.
+      or: The type is rare everywhere.
+    cannot_conclude: A test of the region (it was chosen by eye, and its cells are not independent observations;
+      p ranks pairs within an image); a difference between conditions.
+    mistakes: Reading a grey bar; reading a region drawn around a structure as evidence for that structure.
+    next: Expression between regions; Cell-cell interaction within the region; regions drawn blind to the stain.
+  table:
+    question: What are the numbers behind each bar, image by image?
+    patterns:
+    - see: A region-cell type pair high in one image only.
+      may_mean: A local feature of that image.
+      or: A region drawn differently in that image.
+    cannot_conclude: Significance across images; the p columns rank pairs within an image only.
+    mistakes: Sorting by p and reading the top as findings.
+    next: Bars for the median over images.
+look_next: 'Expression between regions, to see what the cell types do differently inside the region.'

@@ -1,0 +1,64 @@
+# How to read this: the quality views (proposal C7, WP16).
+# Seeded from audit/review/r1/biologist.yaml reading_drafts. `see`, `question`, `cannot_conclude`,
+# `mistakes` and `next` describe the plot (Observed); `may_mean`, `or` and `note.hypothesis` are
+# readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
+# the other braces are the lexicon's words for the data's mode.
+family: quality
+line: 'Could mean: flags in one patch are a local artefact (a fold, an edge). Flags spread evenly are cells far from their image''s usual size or stain.'
+views:
+  tissue:
+    # UX-R5-16: the flag map's own reading, not the generic tissue-map text about cell types.
+    question: Where in the tissue are the flagged {units}, and for what reason?
+    note:
+      observed: Color = flag reason.
+      hypothesis: Flags in a cluster (fold, edge, bubble) mean a local artefact; flags scattered evenly are {units}
+        far from their image's usual size or stain.
+    patterns:
+    - see: Flagged {units} fill a patch.
+      may_mean: A local artefact (a fold, a bubble, debris or an out-of-focus area); check the image there.
+      or: A real region of crowded, very large or very small {units} (a germinal centre, necrosis).
+    - see: Flagged {units} line the tissue edge.
+      may_mean: Edge {units}, cut through or poorly stained.
+      or: A real border compartment (capsule, invasive margin).
+    - see: Flagged {units} are scattered evenly.
+      may_mean: Single {units} far from their image's usual size or stain (doublets, debris, segmentation errors).
+      or: A rare kind of {unit} that is naturally larger, smaller or brighter.
+    cannot_conclude: That each flagged {unit} is wrong; a flag says it is unusual, not that it is an artefact.
+    mistakes: Leaving out a whole patch without looking at the image; it may be real tissue.
+    next: View in tissue, then Leave flagged {units} out or keep them.
+  table:
+    question: The exact numbers behind the plot.
+    patterns:
+    - see: Many rows with tiny adjusted p.
+      may_mean: Large differences.
+      or: 'Cells were the unit: with thousands of cells nearly everything passes; sort by effect instead.'
+    cannot_conclude: Importance from p alone.
+    mistakes: Sorting by p and calling the top rows findings.
+    next: Sort by effect size; check the top rows on the tissue.
+  histograms:
+    question: How is each {feature} (or gene) distributed over cells?
+    patterns:
+    - see: Two peaks.
+      may_mean: Negative and positive populations; a gate goes in the valley.
+      or: Two images with different staining.
+    - see: One peak with a long tail.
+      may_mean: A small positive population.
+      or: Bright artefacts (debris, edges).
+    - see: (normalized ST) a spike at zero and few non-zero cells.
+      may_mean: A gene expressed in a rare type.
+      or: A lowly detected or control feature.
+    cannot_conclude: Which cells are positive or where they are.
+    mistakes: Gating on the pooled histogram of images that stain differently.
+    next: Split by image; gate in the viewer.
+  perimage:
+    question: What share of each image was flagged, and why?
+    patterns:
+    - see: One image far above the others.
+      may_mean: A section with damage, folds, poor focus or a weak stain (an image flagged as a whole is an
+        "odd image").
+      or: A different tissue type with naturally crowded, larger or smaller cells.
+    cannot_conclude: That flagged cells are wrong one by one.
+    mistakes: Leaving a whole image out without looking at it; it may be the patient that differs.
+    next: Tissue map; Subset to unflagged cells before analysis.
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'View the flagged {units} in the tissue, then leave them out or keep them.'

@@ -30,7 +30,6 @@ window.ScimapCells = (function () {
         compare: ["composition"],
     };
 
-    const LABEL_TOOLS = new Set(["cluster", "name_groups", "neighborhoods", "celltypes"]);
     const NAMES_TOOL = "name_groups";
 
     // A label column wide enough for the longest name, within reason: an id
@@ -44,20 +43,17 @@ window.ScimapCells = (function () {
         return String(i).padStart(2, "0");
     }
 
+    // C1: the words are the one table in scimapKit.js; the cause is the tooltip.
     function statePill(state, cell) {
-        const map = {
-            done: ["Completed", "done", true],
-            running: ["Running", "running", true],
-            queued: ["Queued", "queued", true],
-            failed: ["Failed", "failed", true],
-            outdated: ["Input changed", "outdated", true],
-            cancelled: ["Cancelled", "cancelled", false],
-            idle: ["Not run", "idle", false],
-        };
-        const [text, kind, dot] = map[state] || map.idle;
-        let label = text;
+        const Kit = window.ScimapKit;
+        const key = Kit.stateOf(state, cell);
+        const kind = key === "needs_fixing" ? "failed" : key;
+        const dot = !["cancelled", "idle"].includes(key);
+        let label = Kit.STATES[key].word;
         if (state === "idle" && cell && cell.draftText) label = cell.draftText;
-        return h("span.sm-state.sm-state-" + kind + (dot ? "" : ".is-plain"), null,
+        if (state === "outdated" && cell && cell.imported) label = "Imported";
+        const cause = cell && ["outdated", "needs_fixing"].includes(key) && cell.stale && cell.stale.reason;
+        return h("span.sm-state.sm-state-" + kind + (dot ? "" : ".is-plain"), cause ? { "data-tooltip": cause } : null,
             dot ? h("span.sm-dot") : null, label === "Draft" ? icon("file", "xs") : null, label);
     }
 
@@ -67,7 +63,7 @@ window.ScimapCells = (function () {
         return Object.assign(image ? { image } : {}, extra || {});
     }
 
-    // "Data changed": a done step whose data setting changed since it ran
+    // "Data setting changed": a done step whose data setting changed since it ran
     // (`stale.kind == "data"`, server/facets.py). Keep as is hides the pill
     // for this session only: the result was made under the old setting, and
     // the next visit says so again.
@@ -95,15 +91,15 @@ window.ScimapCells = (function () {
             "data-tooltip": cell.stale.reason || "A data setting changed after this step ran",
             onclick: (e) => {
                 e.stopPropagation();
-                const pop = h("div.sm-dc-pop", { role: "dialog", "aria-label": "Data changed" },
-                    h("strong", null, "Data changed"),
+                const pop = h("div.sm-dc-pop", { role: "dialog", "aria-label": "Data setting changed" },
+                    h("strong", null, "Data setting changed"),
                     h("p", null, (cell.stale.reason || "A data setting this step reads changed after it ran.") +
                         " The result below was made with the old setting. Nothing is rerun until you choose to."),
                     h("div.sm-dc-actions", null,
                         button("Keep as is", { onclick: () => { window.ScimapUi.close(); keep(cell); ctx.rerender(cell.id); } }),
                         button("Run again", { kind: "primary", icon: "refresh", onclick: () => { window.ScimapUi.close(); ctx.run(cell.id); } })));
                 window.ScimapUi.float(e.currentTarget, pop, { width: 300, align: "end" });
-            } }, h("span.sm-dot"), "Data changed");
+            } }, h("span.sm-dot"), "Data setting changed");
     }
 
     // -- the head ------------------------------------------------------------
@@ -144,6 +140,8 @@ window.ScimapCells = (function () {
                 title: "History", onclick: (e) => { e.stopPropagation(); local.history = !local.history; if (local.history && cell.collapsed) ctx.op({ op: "set_collapsed", id: cell.id, collapsed: false }); ctx.rerender(cell.id, true); } },
             "v" + current, icon(local.history ? "chevD" : "history", "xs")));
         }
+        // "Showing v2 (v3 was cancelled)": never cut off like the settings beside it.
+        if (opts.showing) parts.push(h("span.sm-cell-showing", null, opts.showing));
         // The settings in short; where the head has no room it gives way, and
         // the title still says it on hover.
         parts.push(h("span.sm-cell-sub", { "data-tooltip": opts.sub && opts.sub.length > 30 ? opts.sub : null }, opts.sub || ""));
@@ -154,8 +152,8 @@ window.ScimapCells = (function () {
         const hasFoot = Boolean(run) && cell.tool !== "prepare" && ["done", "outdated"].includes(cell.state);
         const tv = hasFoot ? null : h("button.sm-icon-btn.sm-tv", {
             type: "button",
-            "aria-label": "View in the image viewer",
-            title: viewable.ok ? "View in the image viewer" : viewable.why,
+            "aria-label": "View in tissue",
+            title: viewable.ok ? "View in tissue" : viewable.why,
             disabled: !viewable.ok || null,
             onclick: () => ctx.viewInViewer(cell.id, imageBody()),
         }, icon("tv"));
@@ -167,7 +165,11 @@ window.ScimapCells = (function () {
             cog.classList.add("sm-cog");
             parts.push(cog);
         }
-        let pill = statePill(cell.state, opts);
+        // The step's own stale mark goes with the head's options, so a result
+        // that needs fixing says so in the head (ARCHITECTURE-R5-06).
+        let pill = statePill(cell.state, Object.assign({ stale: cell.stale }, opts));
+        // A result that came with an imported .scimap file (QA-STATE-09).
+        if (cell.state === "outdated" && cell.stale && cell.stale.kind === "imported") pill = statePill("outdated", { imported: true });
         const changed = dataChanged(cell, ctx);
         if (changed) pill = changed;
         // Gate cells: what is not saved yet, not whether it "ran".
@@ -235,26 +237,110 @@ window.ScimapCells = (function () {
         // On a current result only: flags that are out of date would build a stale subset.
         if (!offers.length || cell.state !== "done") return null;
         return offers.map((offer) => {
-            const text = h("span.sm-banner-text", null, "Leave the flagged cells out of the steps that follow.");
+            if (offer.applied) {
+                // UX-R5-04: done, in the past tense, with the data the next steps use.
+                return h("div.sm-followups.is-applied", null, icon("filter"),
+                    h("span.sm-banner-text", null, offer.text),
+                    h("span.sm-data-chip.is-subset.is-static", { "data-tooltip": "The data the next steps use" },
+                        icon("filter", "xs"), h("span", null, offer.name + " · " + n(offer.kept) + " cells")));
+            }
+            const text = h("span.sm-banner-text", null, "Leave the flagged cells out of the steps that follow?");
+            // D: the reasons to leave out; an unticked reason's cells stay (its
+            // value joins "keep" in the condition). BIOLOGIST-R5-04: isolated
+            // and crowded start unticked ("kept, flagged").
+            const kept = new Set();
+            const byDefault = new Set(offer.kept_by_default || []);
+            const whereOf = () => {
+                if (!offer.column) return offer.count;
+                return { [offer.column]: ["keep"].concat(Array.from(kept)) };
+            };
             const act = button(offer.label, { class: "sm-btn-sm", onclick: async () => {
-                const id = await ctx.addTool(offer.tool, offer.params, cell.id);
+                const params = Object.assign({}, offer.params, { where: whereOf() });
+                const id = await ctx.addTool(offer.tool, params, cell.id);
                 if (id && offer.run) ctx.run(id);
             } });
-            if (offer.count && window.ScimapSubset) {
-                window.ScimapSubset.count(ctx, cell.id, offer.count).then((a) => {
+            const chips = h("div.sm-followup-reasons", { role: "group", "aria-label": "Reasons to leave out" });
+            const types = h("div.sm-followup-types", { hidden: true });
+            const recount = () => {
+                if (!offer.count || !window.ScimapSubset) return;
+                window.ScimapSubset.count(ctx, cell.id, whereOf()).then((a) => {
                     const left = a.of - a.count;
-                    if (!left) {
+                    if (!left && !kept.size) {
                         // A subset of every cell would only copy the data.
                         text.textContent = "No cells were flagged.";
                         act.remove();
+                        chips.remove();
+                        types.remove();
                         return;
                     }
-                    text.textContent = n(left) + " of " + n(a.of) + " cells flagged. Leave them out of the steps that follow; "
-                        + n(a.count) + " stay. Nothing is deleted.";
+                    act.disabled = !left;
+                    text.textContent = left ? leaveOutWords(left, a.of) : "Nothing left out: tick a reason.";
                 }).catch(() => null);
+                retype();
+            };
+            // "Flagged by cell type": SCIMAP Pro's count per type for the
+            // ticked reasons, read again when a reason is ticked or unticked.
+            let asked = 0;
+            const retype = () => {
+                if (!offer.column || !ctx.flaggedByType) return;
+                const mine = ++asked;
+                ctx.flaggedByType(cell.id, Array.from(kept)).then((report) => {
+                    if (mine !== asked) return;
+                    types.textContent = "";
+                    types.hidden = !(report && report.rows && report.rows.length);
+                    if (types.hidden) return;
+                    types.append(flaggedByTypeList(report));
+                }).catch(() => { types.hidden = true; });
+            };
+            if (offer.column) {
+                ctx.result(cell.id, (cell.run || {}).run_id).then((body) => {
+                    const reasons = (body && body.reasons) || [];
+                    reasons.forEach((r) => { if (byDefault.has(r.value)) kept.add(r.value); });
+                    if (reasons.length >= 2 || kept.size) {
+                        chips.append(h("span.sm-followup-label", null, "Leave out"));
+                        reasons.forEach((r) => {
+                            const off = byDefault.has(r.value);
+                            const note = h("span.sm-followup-kept", null, "kept, flagged");
+                            note.hidden = !off;
+                            const box = h("input", { type: "checkbox", checked: !off, onchange: () => {
+                                if (box.checked) kept.delete(r.value); else kept.add(r.value);
+                                note.hidden = box.checked || !byDefault.has(r.value);
+                                recount();
+                            } });
+                            chips.append(h("label.sm-followup-reason" + (off ? ".is-kept" : ""), null, box,
+                                h("span", null, r.label), h("span.sm-followup-n", null, n(r.n)), note));
+                        });
+                    }
+                    recount();
+                }).catch(() => recount());
+            } else {
+                recount();
             }
-            return h("div.sm-followups", null, icon(offer.tool === "subset" ? "filter" : "plus"), text, act);
+            return h("div.sm-followups", null, icon(offer.tool === "subset" ? "filter" : "plus"), text, act, chips, types);
         });
+    }
+
+    /** UX-R5-04: the leave-out bar is a proposal until it is applied
+     *  (notebooks.leave_out_words says the same on the server). */
+    function leaveOutWords(left, of) {
+        return "Leave out " + n(left) + " flagged cells? " + n(of - left) + " would stay. Nothing is deleted.";
+    }
+
+    /** BIOLOGIST-R5-04: the share of each cell type the leave-out removes, as
+     *  bars, with the warning when one type loses far more than the rest. */
+    function flaggedByTypeList(report) {
+        const rows = report.rows || [];
+        const top = Math.max(1, ...rows.map((r) => r.pct || 0));
+        const list = h("div.sm-flag-types-rows", { role: "list" }, rows.map((r) => h("div.sm-flag-type", { role: "listitem" },
+            h("span.sm-flag-type-name", { title: r.type }, r.type),
+            h("span.sm-flag-type-bar", { "aria-hidden": "true" },
+                h("span", { style: "width:" + Math.max(0, Math.min(100, 100 * (r.pct || 0) / top)).toFixed(1) + "%" })),
+            h("span.sm-flag-type-pct", null, (r.pct || 0) + "%"))));
+        return h("div.sm-flag-types", null,
+            h("div.sm-flag-types-head", null, h("span", null, "Flagged by cell type"),
+                h("span.sm-flag-types-of", null, report.column + " · " + (report.overall || 0) + "% of all cells")),
+            list,
+            report.warn ? h("p.sm-flag-types-warn", { role: "note" }, report.warn) : null);
     }
 
     /** When, where and with what a run ran: behind the (i) in the head, not
@@ -268,7 +354,7 @@ window.ScimapCells = (function () {
             ["Ran", (when ? new Date(when * (when < 1e12 ? 1000 : 1)).toLocaleString("en-US", { month: "short", day: "numeric",
                 hour: "2-digit", minute: "2-digit" }) + " · " : "") + seconds(run.seconds)],
             ["Where", run.node ? "data node " + run.node : "this computer"],
-            sw.scimappro ? ["Scimap Pro", sw.scimappro] : null,
+            sw.scimappro ? ["SCIMAP Pro", sw.scimappro] : null,
             sw.plexora ? ["Plexora", sw.plexora] : null,
             sw.python ? ["Python", sw.python] : null,
             run.effective && run.effective.seed !== undefined && run.effective.seed !== null ? ["Seed", String(run.effective.seed)] : null,
@@ -335,7 +421,7 @@ window.ScimapCells = (function () {
         if (cell.versions && cell.tool !== "prepare") {
             items.push({ label: "History", icon: "history", onSelect: () => { ctx.local(cell.id).history = true; ctx.rerender(cell.id, true); } });
         }
-        items.push({ label: "View in the image viewer", icon: "tv", disabled: !canView(cell, ctx).ok,
+        items.push({ label: "View in tissue", icon: "tv", disabled: !canView(cell, ctx).ok,
                      onSelect: () => ctx.viewInViewer(cell.id, imageBody()) });
         // A guided step's introduction, again.
         const about = ctx.aboutStep ? ctx.aboutStep(cell) : null;
@@ -416,9 +502,14 @@ window.ScimapCells = (function () {
             const input = h("input.sm-input.is-number", { type: "number", "aria-label": field.label,
                 value: String(value ?? ""), min: field.min ?? null, max: field.max ?? null, step: field.step ?? 1,
                 placeholder: field.placeholder || null, style: { width: field.kind === "seed" ? "80px" : "96px" } });
-            input.addEventListener("change", () => set(input.value === "" ? null : Number(input.value), true));
+            // D10: a UMAP with no seed says so, quietly, beside the field.
+            const warn = field.warn_empty ? h("span.sm-form-help.sm-seed-warn", { hidden: value !== null && value !== undefined && value !== "" }, field.warn_empty) : null;
+            input.addEventListener("change", () => {
+                if (warn) warn.hidden = input.value !== "";
+                set(input.value === "" ? null : Number(input.value), true);
+            });
             return h("div.sm-form-control", null, input,
-                field.unit ? h("span.sm-form-unit", null, unitText(field, ctx, Number(input.value))) : null);
+                field.unit ? h("span.sm-form-unit", null, unitText(field, ctx, Number(input.value))) : null, warn);
         }
         case "label": {
             // Filled with the name the run will use (unique among the data's
@@ -438,11 +529,24 @@ window.ScimapCells = (function () {
         }
         case "column": {
             const choices = (cell.choices && cell.choices[field.name]) || [];
-            if (!choices.length) return h("span.sm-form-help", null, "Nothing to choose yet");
+            // A chosen or pinned column the data no longer holds is shown as
+            // it is, never swapped for another (QA-DATA-11).
+            const bad = (cell.invalid || []).find((i) => i.field === field.name);
+            if (!choices.length && !bad) return h("span.sm-form-help", null, field.empty || "Nothing to choose yet");
             const fallback = (cell.choice_defaults && cell.choice_defaults[field.name]) || choices[choices.length - 1];
-            const current = value && choices.includes(value) ? value : (field.optional ? "" : fallback);
-            const items = (field.optional ? [{ value: "", label: "Automatic" }] : []).concat(choices.map((c) => ({ value: c, label: c })));
-            return pickField(field.label, items, current, (v) => set(v || null, true));
+            const current = bad ? bad.value : value && choices.includes(value) ? value
+                : (field.optional ? ((cell.confirm && cell.confirm[field.name]) || "") : fallback);
+            const items = (field.optional ? [{ value: "", label: "Automatic" }] : [])
+                .concat(bad ? [{ value: bad.value, label: bad.value + " (gone)" }] : [])
+                .concat(choices.map((c) => ({ value: c, label: (cell.from_file || []).includes(c) ? c + " · from the file" : c })));
+            const pick = pickField(field.label, items, current, (v) => set(v || null, true));
+            const pinned = (cell.pinned || []).includes(field.name) && !bad;
+            if (!bad && !pinned) return pick;
+            // Beside the picker in the field's own row (an extra wrapper would
+            // drop the picker below the label's first line).
+            return [pick,
+                bad ? h("span.sm-form-help.is-bad.sm-field-error", { role: "alert" }, bad.reason)
+                    : h("span.sm-form-help.sm-pin-note", { "data-tooltip": "Chosen at the first run; later columns do not change it" }, "Default")];
         }
         case "layer": {
             const layers = (ctx.work && ctx.work.layers) || [];
@@ -478,20 +582,29 @@ window.ScimapCells = (function () {
         return field.node;
     }
 
+    /** A distance field's unit: the coordinates' recorded unit, never the field's static "px"
+     *  (BEGINNER-R5-02). Micrometres need no conversion; pixels say what they are in µm when the
+     *  pixel size is known, and a µm per-image scale (images in different units) is µm too. */
     function unitText(field, ctx, value) {
-        const sizes = Object.values((ctx.work && ctx.work.pixel_size) || {}).filter(Boolean);
-        if (field.unit === "px" && sizes.length && sizes.every((s) => s === sizes[0]) && value) {
+        if (field.unit !== "px") return field.unit;
+        const work = ctx.work || {};
+        if ((work.coordinate_unit || work.coordinates) === "um" || (work.spatial_scale || {}).unit === "um") return "µm";
+        const sizes = Object.values(work.pixel_size || {}).filter(Boolean);
+        if (sizes.length && sizes.every((s) => s === sizes[0]) && value) {
             return "px · " + (value * sizes[0]).toFixed(1) + " µm at " + window.ScimapFormat.pixel(sizes[0]);
         }
-        return field.unit;
+        return "px";
     }
 
-    const NUCLEAR = /(dna|dapi|hoechst|nucle|^h3$|draq|sytox)/i;
+    // The nuclear stains a step leaves out by default: the server's list (whole names, imaging only), so a
+    // gene such as DNAAF1 is never one (BEGINNER-R5-07).
+    const stainsOf = (ctx) => new Set(((ctx && ctx.work) || {}).stains || []);
 
     function markersControl(field, cell, ctx, values, set) {
         const all = (ctx.work && ctx.work.markers) || [];
+        const stains = stainsOf(ctx);
         const chosen = values[field.name] && values[field.name].length ? values[field.name]
-            : all.filter((m) => !NUCLEAR.test(m));
+            : all.filter((m) => !stains.has(m));
         const left = all.length - chosen.length;
         const summary = h("span", { style: { fontSize: "13px", color: "var(--sm-ink)" } }, chosen.length + " of " + all.length);
         const out = all.filter((m) => !chosen.includes(m));
@@ -504,12 +617,38 @@ window.ScimapCells = (function () {
         const choose = button("Choose", {
             onclick: (e) => ctx.chooseMarkers(e.currentTarget, all, chosen, (picked) => {
                 changed = true;
-                set(picked.length === all.filter((m) => !NUCLEAR.test(m)).length &&
-                    picked.every((m) => !NUCLEAR.test(m)) ? null : picked, true);
+                set(picked.length === all.filter((m) => !stains.has(m)).length &&
+                    picked.every((m) => !stains.has(m)) ? null : picked, true);
                 summary.textContent = picked.length + " of " + all.length;
             }, () => { if (changed) ctx.rerender(cell.id); }),
         });
         return h("div.sm-form-control", null, summary, note, choose);
+    }
+
+    // C8 (UX-R2-03): every field's help is drawn, segmented ones included,
+    // and tied to its control (aria-describedby). C9: an automatic value says
+    // what it resolves to and where that comes from (`cell.auto`).
+    function faceValue(f, v) {
+        if (f.kind === "toggle") return v ? "on" : "off";
+        if (f.kind === "segmented") { const c = (f.choices || []).find((x) => x[0] === v); return c ? c[1] : String(v); }
+        return String(v);
+    }
+
+    function fieldRow(f, cell, ctx, values, refresh) {
+        const id = "sm-help-" + cell.id + "-" + f.name;
+        const auto = cell.auto && cell.auto[f.name] && (values[f.name] === undefined || values[f.name] === null || values[f.name] === "")
+            ? h("span.sm-form-help.sm-auto-note", { "data-auto": f.name }, cell.auto[f.name]) : null;
+        // What the value means in this data (a radius in cells), else the field's own help (PR-6).
+        const said = (cell.field_notes && cell.field_notes[f.name]) || f.help;
+        const help = said ? h("span.sm-form-help", { id }, said) : null;
+        const control = fieldControl(f, cell, ctx, values, refresh);
+        if (help) [].concat(control).forEach((n) => {
+            if (!n || !n.setAttribute) return;
+            const target = n.matches && n.matches("[role=radiogroup], input, button") ? n : n.querySelector && n.querySelector("[role=radiogroup], input, button");
+            if (target) target.setAttribute("aria-describedby", id);
+        });
+        return [h("span.sm-form-label", null, f.label),
+            h("div.sm-form-control", { "data-guide": "field:" + f.name }, control, auto, help)];
     }
 
     function form(cell, ctx, opts) {
@@ -525,24 +664,25 @@ window.ScimapCells = (function () {
             const common = tool.fields.filter((f) => !f.group && !["mapping", "groups", "rules"].includes(f.kind) && visible(f, values, tool.fields));
             const advanced = tool.fields.filter((f) => f.group === "advanced" && visible(f, values, tool.fields));
             const out = [];
+            if (cell.confirm) out.push(confirmStrip(cell, ctx));
+            // WP29 (D12, QA-R5-09): an image with no pixel size is asked for here, once; cells without a
+            // position are said to be left out of this step.
+            if (cell.pixel_ask || cell.unplaced) {
+                out.push(h("div.sm-units-note", { role: "note" },
+                    cell.pixel_ask ? h("span", null, cell.pixel_ask) : null,
+                    cell.pixel_ask ? h("button.sm-ui-link", { type: "button", onclick: () => ctx.ws && ctx.ws.openSetup && ctx.ws.openSetup("columns") }, "Set pixel size") : null,
+                    cell.unplaced ? h("span", null, (cell.pixel_ask ? " · " : "") + cell.unplaced + ".") : null));
+            }
             if (tool.fields.some((f) => f.kind === "rules")) out.push(rulesEditor(cell, ctx, values));
             if (common.length) {
-                out.push(h("div.sm-form", null, common.map((f) => [
-                    h("span.sm-form-label", null, f.label),
-                    h("div.sm-form-control", { "data-guide": "field:" + f.name }, fieldControl(f, cell, ctx, values, refresh),
-                        f.help && f.kind !== "segmented" ? h("span.sm-form-help", null, f.help) : null),
-                ])));
+                out.push(h("div.sm-form", null, common.map((f) => fieldRow(f, cell, ctx, values, refresh))));
             }
             if (advanced.length) {
                 // The less-used fields fold under "More settings", closed until
                 // opened (and open again on a redraw once opened): a beginner
                 // sees the few that matter. "Advanced" is still the free-form
                 // box below, for anything the form does not ask.
-                const body = h("div.sm-form.sm-more-body", { hidden: !local.more }, advanced.map((f) => [
-                    h("span.sm-form-label", null, f.label),
-                    h("div.sm-form-control", { "data-guide": "field:" + f.name }, fieldControl(f, cell, ctx, values, refresh),
-                        f.help && f.kind !== "segmented" ? h("span.sm-form-help", null, f.help) : null),
-                ]));
+                const body = h("div.sm-form.sm-more-body", { hidden: !local.more }, advanced.map((f) => fieldRow(f, cell, ctx, values, refresh)));
                 const toggle = h("button.sm-more", { type: "button", "aria-expanded": String(Boolean(local.more)),
                     onclick: () => {
                         local.more = !local.more;
@@ -550,24 +690,98 @@ window.ScimapCells = (function () {
                         toggle.setAttribute("aria-expanded", String(local.more));
                     } }, icon("chevR", "xs"), h("span", null, "More settings"),
                 h("span.sm-more-count", null, advanced.length + (advanced.length === 1 ? " setting" : " settings")));
-                out.push(h("div.sm-more-wrap", null, toggle, body));
+                // C9 (PRINCIPLES-25): a folded setting that differs from its
+                // own default (a new-step default such as flagging edge
+                // cells, or 20 distance shuffles) is said on the card face.
+                const set = advanced.filter((f) => !["label", "markers", "layer"].includes(f.kind) &&
+                    values[f.name] !== undefined && values[f.name] !== null && values[f.name] !== "" && values[f.name] !== f.default);
+                const face = set.length && !local.more ? h("div.sm-face-set", { role: "note" },
+                    h("span", null, set.map((f) => f.label + ": " + faceValue(f, values[f.name])).join(" · ")),
+                    h("button.sm-ui-link", { type: "button", onclick: () => toggle.click() }, "Change")) : null;
+                out.push(h("div.sm-more-wrap", null, face, toggle, body));
             }
             return out;
         };
         refresh();
         const row = runRow(cell, ctx, Object.assign({ runLabel: cell.run ? "Run as v" + (cell.next_version || 2) : "Run" }, opts));
-        const blocked = (text) => {
+        const blocked = (said) => {
+            // Compare groups waits for its pre-filled choices to be confirmed (RC-5).
+            const text = said || (cell.confirm ? "Confirm the comparison first" : null)
+                || ((cell.invalid || []).length ? "Choose another column first" : null);
             const btn = row.querySelector(".sm-btn-primary");
             const hint = row.querySelector(".sm-hint");
             if (btn) btn.disabled = !!text;
             if (hint) {
-                hint.textContent = text || (opts && opts.hint) || "Runs on this computer, one step at a time";
+                hint.textContent = text || (opts && opts.hint) || costText(cell);
                 hint.classList.toggle("is-bad", !!text);
             }
         };
         const adv = window.ScimapAdvanced ? window.ScimapAdvanced.box(cell, ctx, blocked) : null;
         if (window.ScimapAdvanced) setTimeout(() => blocked(window.ScimapAdvanced.blockedText(cell, ctx)), 0);
+        else if (cell.confirm || (cell.invalid || []).length) blocked(null);
         return [wrap, adv, row];
+    }
+
+    /** Compare groups' pre-filled choices, confirmed once before the first
+     *  run: what is compared and what counts as one sample (PRINCIPLES-24). */
+    function confirmStrip(cell, ctx) {
+        const c = cell.confirm;
+        return h("div.sm-confirm", { role: "group", "aria-label": "Confirm the comparison" },
+            icon("compare", "xs"),
+            h("span.sm-confirm-text", null, "Compare ", h("b", null, c.by), ", counting each ",
+                h("b", null, c.replicate), " once."),
+            h("span.sm-spacer"),
+            button("Confirm", { class: "sm-btn-sm", onclick: () => ctx.op({ op: "set_params", id: cell.id,
+                params: { by: c.by, replicate: c.replicate, confirmed: true } }) }));
+    }
+
+    /** BEGINNER-03: a step on wider data than the latest filter says so, with
+     *  the way onto the filtered data. A step with a result on show says it
+     *  in its unit line instead (QA-R5-12, `scopeInUnit`). */
+    function scopeNote(cell, ctx) {
+        const note = cell.scope_note;
+        if (!note || shownResult(cell)) return null;
+        return h("div.sm-scope-note", { role: "note" }, h("span.sm-dot"),
+            h("span.sm-banner-text", null, note.text), scopeSwitch(cell, ctx, note));
+    }
+
+    /** The one click onto the filtered data: switch to it, or (QA-R5-12, no
+     *  leave-out yet) add Check quality's leave-out, run it, and move this
+     *  step onto what it makes. */
+    function scopeSwitch(cell, ctx, note) {
+        return button("Use " + (note.name || "the filtered data"), { class: "sm-btn-sm", onclick: async () => {
+            if (note.data_id) {
+                ctx.op({ op: "set_data", id: cell.id, data_id: note.data_id });
+                return;
+            }
+            const made = note.leave_out;
+            if (!made) return;
+            const answer = await ctx.op({ op: "add_cell", tool: made.tool, params: made.params,
+                                          after: made.after, switch: [cell.id] });
+            const id = answer && answer.created && answer.created[0];
+            if (id) ctx.run(id);
+        } });
+    }
+
+    /** The scope note as the unit line says it: "includes 7,352 flagged cells". */
+    function scopeWords(note) {
+        const text = String((note && note.text) || "").replace(/\.$/, "");
+        return text ? text.charAt(0).toLowerCase() + text.slice(1) : "";
+    }
+
+    /** A step whose result is on show (its unit line carries the scope note). */
+    function shownResult(cell) {
+        return !!(cell.run && cell.run.status === "done" && ["done", "outdated", "not_verified"].includes(cell.state));
+    }
+
+    /** QA-STATE-03: a run Plexora was closed during, and what was put back. */
+    function interruptedNote(cell, ctx) {
+        const note = cell.interrupted;
+        if (!note) return null;
+        return h("div.sm-scope-note", { role: "note" }, h("span.sm-dot"),
+            h("span.sm-banner-text", null, note.message),
+            button("OK", { class: "sm-btn-sm",
+                onclick: () => ctx.op({ op: "dismiss_interrupted", id: cell.id }) }));
     }
 
     function runRow(cell, ctx, opts) {
@@ -578,7 +792,13 @@ window.ScimapCells = (function () {
             o.secondary || button("Reset to defaults", { kind: "quiet", onclick: () => ctx.op({ op: "reset_params", id: cell.id }) }),
             null,
             h("span.sm-spacer"),
-            h("span.sm-hint", null, o.hint || "Runs on this computer, one step at a time"));
+            h("span.sm-hint", null, o.hint || costText(cell)));
+    }
+
+    // UX-20: no "where it runs" line for everyone. A run SCIMAP Pro expects
+    // to take long says so before it starts (`cell.cost`, WP10 left).
+    function costText(cell) {
+        return (cell && cell.cost && cell.cost.text) || "";
     }
 
     // -- annotate / merge -------------------------------------------------------
@@ -631,7 +851,7 @@ window.ScimapCells = (function () {
             table.textContent = "";
             return [box];
         }
-        ctx.column(source).then((summary) => {
+        ctx.column(source, cell.id).then((summary) => {
             table.textContent = "";
             table.append(nameTable(cell, ctx, summary, local, source));
         }).catch((err) => { table.textContent = err.message; });
@@ -690,7 +910,11 @@ window.ScimapCells = (function () {
                 h("span.sm-annot-id", { role: "cell" }, h("span.sm-annot-dot", { style: { background: colorOf(g.id, groups.indexOf(g)) } }), h("b", null, g.id)),
                 h("span.sm-annot-n", { role: "cell" }, n(g.count)),
                 h("span.sm-annot-markers", { role: "cell" }, markers.slice(0, 3).map((m) => h("span.sm-marker-chip", null, m)),
-                    markers.length ? null : h("span.sm-muted", null, "—")),
+                    markers.length ? null : h("span.sm-muted", null, "—"),
+                    // WP30 (INTERPRETATION-R5-13): fewer than three set it apart, said rather than filled.
+                    (summary.top_notes || [])[groups.indexOf(g)]
+                        ? h("span.sm-annot-few.sm-muted", { "data-tooltip": summary.top_notes[groups.indexOf(g)] },
+                            markers.length ? "only " + markers.length : "none") : null),
                 h("span.sm-annot-label", { role: "cell" }, combo.node),
                 h("span.sm-annot-preview", { role: "cell" }, eye),
                 h("span.sm-annot-status", { role: "cell" }, h("i", { "aria-hidden": "true" }, icon("check", "xs")), h("span")));
@@ -765,31 +989,154 @@ window.ScimapCells = (function () {
 
     // -- results ---------------------------------------------------------------
 
+    // The headline and the unit line are the server's (headlines.py, A7):
+    // effect first, p only as a gate, the unit in words. The page prints them.
     function headline(cell, body, ctx) {
-        const tool = cell.tool;
         const parts = [];
         if (body.headline) {
             parts.push(h("p", null, h("strong", null, body.headline.strong), body.headline.rest || ""));
-        } else if (body.groups && LABEL_TOOLS.has(tool)) {
-            const noun = tool === "neighborhoods" ? "neighborhoods" : tool === "cluster" ? "clusters" : tool === "celltypes" ? "cell types" : "groups";
-            parts.push(h("p", null, h("strong", null, body.groups.length + " " + noun), " across " + n(body.n_cells) +
-                " cells. The largest holds " + pct(body.largest_pct) + " of cells, the smallest " + pct(body.smallest_pct) + "."));
-        } else if (tool === "composition") {
-            parts.push(h("p", null, h("strong", null, body.categories.length + " groups"), " in " +
-                body.images.length + (body.images.length === 1 ? " image" : " images") + ", " + n(body.n_cells) + " cells."));
         }
-        // What a plot shows is its own title's to say, not a paragraph over
-        // every view of the step.
-        if (body.unit && body.unit.text) {
-            const descriptive = body.unit.n === 1 ? " Descriptive for this sample; no comparison across samples is implied." : "";
-            parts.push(h("p.sm-unit", null, body.unit.text + "." + descriptive));
+        const scope = cell.scope_note && shownResult(cell) ? cell.scope_note : null;
+        if ((body.unit && body.unit.text) || scope) {
+            // QA-R5-12, BEGINNER-03: the cells it puts back are said with the unit, one click from the filtered data.
+            const unit = (body.unit && body.unit.text) || "";
+            parts.push(h("p.sm-unit" + (body.unit && body.unit.hand ? ".is-hand" : "") + (scope ? ".has-scope" : ""), null,
+                unit, scope ? h("span.sm-unit-scope", null, (unit ? " · " : "") + scopeWords(scope)) : null,
+                scope ? scopeSwitch(cell, ctx, scope) : null));
         }
+        // WP36 (BIOLOGIST-R5-02): what the labels rest on, under the headline; nothing when the report is clean.
+        if ((body.check_these || []).length) parts.push(checkThese(cell, ctx, body.check_these));
+        // D: what a result says beside its headline (clusters that follow images).
+        (body.notes || []).forEach((note) => {
+            if (!note || !note.text) return;
+            if (note.leave_out) {
+                // WP36 (BIOLOGIST-R5-01): labels a neighbor decided, and the offer to leave those cells out.
+                parts.push(basisNote(cell, ctx, note));
+                return;
+            }
+            if (note.offer) {
+                // WP30 (BIOLOGIST-R5-06): an offer, never a default. It adds a step; the user runs it.
+                const offer = note.offer;
+                parts.push(h("p.sm-result-note.sm-result-offer", null,
+                    button(offer.label, { class: "sm-btn-sm", icon: "plus",
+                        onclick: () => ctx.addTool(offer.tool, offer.params || {}, cell.id) }),
+                    h("span.sm-muted", null, note.text)));
+                return;
+            }
+            parts.push(h("p.sm-result-note" + (note.kind === "follows" ? ".is-warn" : ""), null, note.text));
+        });
+        // COMPUTATIONAL-R5-08 (WP32): Neighborhood detection has the check too.
+        if ((cell.tool === "cluster" || cell.tool === "neighborhoods") && ctx.stability) parts.push(stabilityRow(cell, ctx));
+        // C7: one interpretation line, labelled Hypothesis, and the way to the
+        // step's reading help in the sidebar (scimapReading.js).
+        const said = window.ScimapReading && ctx.readHelp
+            ? window.ScimapReading.line(body.interpretation, () => ctx.readHelp(cell.id)) : null;
+        if (said) parts.push(said);
+        // UX-R5-07 (M3): the guided Next, one line under the headline, so it is on screen when the step finishes.
+        const next = ctx.nextLine ? ctx.nextLine(cell) : null;
+        if (next) parts.push(next);
         return parts.length ? h("div.sm-headline", null, parts) : null;
+    }
+
+    /** A Computed tag: a number the run counted, not a reading of it. */
+    function computedPill() {
+        return h("span.sm-read-pill.is-observed", null, "Computed");
+    }
+
+    /** WP36 (BIOLOGIST-R5-02, D16): Cell types from gates' "Check these" list, each line counted by SCIMAP Pro;
+     *  a marker read as unmeasured links to its gate. */
+    function checkThese(cell, ctx, lines) {
+        return h("div.sm-check-these", null, h("span.sm-check-title", null, "Check these"),
+            h("ul", null, lines.map((line) => h("li", null, computedPill(), h("span", null, line.text),
+                line.marker ? h("button.sm-btn-link.sm-check-gate", { type: "button",
+                    onclick: () => openGate(cell, ctx, line.marker) }, "Open the " + line.marker + " gate") : null))));
+    }
+
+    /** The notebook's gate step on `marker`; with none yet, a gate step is added on it, on this step's data. */
+    async function openGate(cell, ctx, marker) {
+        const nb = ctx.notebook ? ctx.notebook() : ctx.nb;
+        const gate = ((nb && nb.cells) || []).find((c) => c.tool === "gate");
+        if (!gate) {
+            const answer = await ctx.op({ op: "add_cell", tool: "gate", params: { marker }, after: cell.id,
+                                          data_id: cell.data_id || "main" });
+            const id = answer && answer.created && answer.created[0];
+            if (id) ctx.goStep(id);
+            return;
+        }
+        const local = ctx.local(gate.id);
+        if (local.gate) {
+            local.gate.p.marker = marker;
+            local.gate.p.quadrant = null;
+        }
+        ctx.setParams(gate.id, { marker, quadrant: null }, true);
+        ctx.goStep(gate.id);
+        if (ctx.rerender) ctx.rerender(gate.id);
+    }
+
+    /** WP36 (BIOLOGIST-R5-01): the share of a spatial step's labels a neighbor decided, and "Leave
+     *  neighbor-decided cells out": a Subset before the step (tl.subset, nothing relabelled) that the step moves
+     *  onto and runs on. A subset made so already is reused. */
+    function basisNote(cell, ctx, note) {
+        const offer = note.leave_out;
+        const column = Object.keys(offer.params.where || {})[0];
+        const go = button(offer.label, { class: "sm-btn-sm", onclick: async () => {
+            go.disabled = true;
+            try {
+                const made = ((ctx.view && ctx.view.data) || []).find((d) => d.source === offer.data_id && !d.missing
+                    && d.where && d.where[column] && JSON.stringify(d.where[column]) === JSON.stringify(offer.params.where[column]));
+                if (made) {
+                    await ctx.op({ op: "set_data", id: cell.id, data_id: made.id });
+                    ctx.run(cell.id);
+                    return;
+                }
+                const nb = ctx.notebook ? ctx.notebook() : ctx.nb;
+                const cells = (nb && nb.cells) || [];
+                const at = cells.findIndex((c) => c.id === cell.id);
+                const answer = await ctx.op({ op: "add_cell", tool: offer.tool, params: offer.params,
+                    after: at > 0 ? cells[at - 1].id : null, data_id: offer.data_id, switch: [cell.id] });
+                const id = answer && answer.created && answer.created[0];
+                if (!id) return;
+                await ctx.run(id);
+                ctx.run(cell.id);
+            } catch (e) {
+                go.disabled = false;
+                ctx.toast((e && e.message) || "The cells could not be left out.");
+            }
+        } });
+        return h("p.sm-result-note.is-warn.sm-basis-note", null, computedPill(), h("span", null, note.text), go);
+    }
+
+    /** A clustering's stability check, on demand (QA-DATA-01): reseeds and
+     *  shuffled markers on a sample, nothing written. The line once it ran. */
+    function stabilityRow(cell, ctx) {
+        const row = h("p.sm-stability");
+        const show = (found) => {
+            row.innerHTML = "";
+            if (found && found.text) {
+                row.classList.toggle("is-warn", found.verdict === "continuum" || found.verdict === "unstable");
+                row.append(h("span", null, found.text));
+                return;
+            }
+            const go = button("Check stability", { class: "sm-btn-sm", icon: "shield", onclick: () => {
+                go.disabled = true;
+                go.textContent = "Checking…";
+                ctx.stability(cell.id, true).then(show).catch((e) => {
+                    go.disabled = false;
+                    go.textContent = "Check stability";
+                    row.append(h("span.sm-stability-err", null, " " + ((e && e.message) || "The check failed.")));
+                });
+            } });
+            row.append(go, h("span.sm-stability-hint", null, cell.tool === "neighborhoods"
+                ? "Regroups the neighborhoods with other seeds and against shuffled neighbor mixes, on a sample. Nothing is written."
+                : "Reclusters with other seeds and against shuffled markers, on a sample. About a minute; nothing is written."));
+        };
+        ctx.stability(cell.id, false).then(show).catch(() => show(null));
+        return row;
     }
 
     // -- results: the views of the step's result -------------------------------
 
-    // Every plot is one of Scimap Pro's, drawn from what the run stored; the
+    // Every plot is one of SCIMAP Pro's, drawn from what the run stored; the
     // bar on each switches and narrows it without running the step again
     // (scimapViews.js). A composition's table and a UMAP's embedding are views
     // the page draws itself, so they come in as hooks.
@@ -832,7 +1179,7 @@ window.ScimapCells = (function () {
             instance: () => embed,
             embedding: (host, extras) => {
                 embed = window.ScimapEmbed.mount(host, cell.id + ":" + run.run_id, {
-                    notebookId: ctx.nb.id, theme: "light", key: (run.effective || {}).label || "X_umap", color,
+                    notebookId: ctx.nb.id, cell: cell.id, theme: "light", key: (run.effective || {}).label || "X_umap", color,
                     leading: extras.leading, trailing: extras.trailing,
                     onAnnotate: () => {
                         const panel = window.ScimapViews.firstPanel(cell.id);
@@ -914,221 +1261,20 @@ window.ScimapCells = (function () {
     }
 
     // -- Strict rules (SCIMAP Pro's tl.autoPhenotype(workflow=)) -------------------------------------------
+    // The Cell Type Builder draws this step (scimapBuilder.js): Match markers, Automatic or Custom, and the
+    // builder on the sheet. The table below is the sc.phenotype engine's, for notebooks made before strict rules
+    // and for a SCIMAP Pro without tl.autoPhenotype(workflow=).
 
     function strictWhyNot(ctx) {
         return (ctx.status && ctx.status.needs && ctx.status.needs.strict_rules) || (window.ScimapApi.needs || {}).strict_rules || "";
     }
 
-    async function phenoCall(ctx, rest, body) {
-        const API = window.ScimapApi;
-        const path = "/api/notebooks/" + encodeURIComponent(ctx.nb.id) + "/celltypes/" + rest;
-        const response = await fetch(API.url(path), body === undefined ? {} : { method: "POST",
-            headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-        let answer = null;
-        try { answer = await response.json(); } catch (err) { answer = null; }
-        if (!response.ok || !answer || answer.success === false) {
-            throw new Error((answer && (answer.message || (answer.error && answer.error.message))) || "SCIMAP Pro could not read the rules.");
-        }
-        return answer;
-    }
-
-    const ROLES = [
-        { key: "pos", title: "Has", hint: "Must be positive" },
-        { key: "any", title: "Any of", hint: "At least one positive" },
-        { key: "neg", title: "Lacks", hint: "Must be negative (a brighter neighbour's spill is discounted)" },
-        { key: "may", title: "May also have", hint: "Allowed; never required, never held against the cell" },
-    ];
-
-    function strictRow(r) {
-        return { parent: r.parent || "all", name: r.name || "", pos: (r.pos || []).slice(),
-            any: (r.any || []).map((g) => (Array.isArray(g) ? g.slice() : [g])), neg: (r.neg || []).slice(),
-            may: (r.may || []).slice(), ifm: (r.ifm || []).slice() };
-    }
-
-    function strictEditor(cell, ctx, values) {
-        const U = window.ScimapUi;
-        const local = ctx.local(cell.id);
-        const markers = ((ctx.work && ctx.work.markers) || []).filter((m) => !NUCLEAR.test(m));
-        const gated = new Set(cell.gated || []);
-        const rules = (values.rules || []).map(strictRow);
-        const states = (values.states || []).map((s) => ({ name: s.name || "", pos: (s.pos || []).slice(),
-            neg: (s.neg || []).slice(), on: (s.on || []).slice() }));
-        const params = () => ({ rules: rules.map((r) => ({ ...r })), states: states.map((s) => ({ ...s })),
-            engine: "strict", tissue: values.tissue || null });
-        const recheck = () => {
-            clearTimeout(local.checkTimer);
-            local.checkTimer = setTimeout(async () => {
-                try { local.check = await phenoCall(ctx, "check", { params: params() }); }
-                catch (err) { local.check = { ok: false, problems: [{ row: null, severity: "error", message: err.message }] }; }
-                local.version = (local.version || 0) + 1;
-                ctx.rerender(cell.id, true);
-            }, 500);
-        };
-        const save = (soon) => {
-            values.rules = rules; values.states = states;
-            ctx.setParams(cell.id, { rules: params().rules, states: params().states, engine: "strict" }, soon);
-            recheck();
-        };
-        const repaint = () => { save(true); ctx.rerender(cell.id, true); };
-        const replace = (found) => {
-            rules.splice(0, rules.length, ...(found.rules || []).map(strictRow));
-            states.splice(0, states.length, ...(found.states || []));
-            local.text = null;
-            repaint();
-        };
-        const busy = (what, fn) => async () => {
-            local.busy = what; local.error = null; ctx.rerender(cell.id, true);
-            try { await fn(); } catch (err) { local.error = err.message; }
-            local.busy = null; local.version = (local.version || 0) + 1; ctx.rerender(cell.id, true);
-        };
-        const word = (rule, m) => m + ((rule.ifm || []).includes(m) ? "?" : "");
-        const shown = (rule, key) => key === "any" ? (rule.any[0] || []) : rule[key];
-        const pickField = (rule, role, list, gatedOnly) => {
-            const f = U.field({ label: role.title, onOpen: (anchor) => U.pickList(anchor, {
-                title: role.title + " · " + role.hint, noun: "markers", multiple: true, allowEmpty: true,
-                value: shown(rule, role.key).slice(),
-                items: list.map((m) => ({ value: m, label: m + (gatedOnly && !gated.has(m) ? " · no gate" : "") })),
-                onChange: (v) => {
-                    if (role.key === "any") rule.any = v.length ? [v.slice()].concat(rule.any.slice(1)) : rule.any.slice(1);
-                    else rule[role.key] = v.slice();
-                    repaint();
-                } }) });
-            const now = shown(rule, role.key);
-            const kb = rule.pos && !rule.pos.length && !rule.any.length && !rule.neg.length;
-            f.set(now.length ? now.map((m) => word(rule, m)).join(role.key === "any" ? " or " : ", ")
-                : (kb && role.key === "pos" ? "Knowledge base" : "None"), now.length > 1 ? now.length : null);
-            if (kb && role.key === "pos") f.node.classList.add("is-kb");
-            else if (!now.length) f.node.classList.add("is-empty");
-            return f.node;
-        };
-        const check = local.check || null;
-        const problemsAt = (i) => ((check && check.problems) || []).filter((p) => p.row === i);
-        const uncallable = new Set(((check && check.types) || []).filter((t) => !t.callable).map((t) => t.row));
-        const rows = rules.map((rule, i) => {
-            const parents = ["all"].concat(rules.slice(0, i).map((r) => r.name).filter(Boolean));
-            const parentField = U.field({ label: "Inside", onOpen: (anchor) => U.pickList(anchor, {
-                title: "Inside", noun: "cell types", value: rule.parent,
-                items: parents.map((p) => ({ value: p, label: p === "all" ? "All cells" : p })),
-                onChange: (v) => { rule.parent = v; repaint(); } }) });
-            parentField.set(rule.parent === "all" ? "All cells" : rule.parent);
-            const name = h("input.sm-ui-text-input", { type: "text", value: rule.name, placeholder: "Cell type",
-                "aria-label": "Cell type name", spellcheck: "false", autocomplete: "off" });
-            name.addEventListener("change", () => { rule.name = name.value.trim(); repaint(); });
-            const named = rule.pos.concat(...rule.any, rule.neg);
-            const missing = named.concat(rule.may).filter((m) => !gated.has(m));
-            const found = problemsAt(i);
-            const worst = found.some((p) => p.severity === "error") ? "error" : found.length ? "warning" : null;
-            const measured = named.length ? iconButton("eye", "Only where measured" + (rule.ifm.length ? ": " + rule.ifm.join(", ") : ""), (ev) => {
-                U.pickList(ev.currentTarget, { title: "Only where measured · skipped where the marker has no value",
-                    noun: "markers", multiple: true, allowEmpty: true, value: rule.ifm.slice(),
-                    items: named.map((m) => ({ value: m, label: m })),
-                    onChange: (v) => { rule.ifm = v.slice(); repaint(); } });
-            }) : null;
-            if (measured && rule.ifm.length) measured.classList.add("is-on");
-            return h("div.sm-rule-row.is-strict" + (worst ? ".is-" + worst : "") + (uncallable.has(i) ? ".is-off" : ""), { role: "row" },
-                h("span.sm-rule-cell", { role: "cell", "data-label": "Inside" }, parentField.node),
-                h("span.sm-rule-cell", { role: "cell", "data-label": "Cell type" }, h("label.sm-ui-text", null, name)),
-                ...ROLES.map((role) => h("span.sm-rule-cell", { role: "cell", "data-label": role.title }, pickField(rule, role, markers, true))),
-                h("span.sm-rule-cell.sm-rule-tools", { role: "cell" },
-                    worst ? h("span.sm-rule-warn.is-" + worst, { "data-tooltip": found.map((p) => p.message).join(" ") }, icon("warning", "xs"))
-                        : uncallable.has(i) ? h("span.sm-rule-warn", { "data-tooltip": "A marker it needs is not on this panel: its cells stay at the type above." }, icon("warning", "xs"))
-                            : missing.length ? h("span.sm-rule-warn", { "data-tooltip": "No gate yet for " + missing.join(", ") + ". Set it in Gating." }, icon("warning", "xs")) : null,
-                    measured,
-                    iconButton("x", "Remove this row", () => { rules.splice(i, 1); repaint(); })));
-        });
-        const head = h("div.sm-rule-row.is-strict.is-head", { role: "row" },
-            h("span", { role: "columnheader" }, "Inside"), h("span", { role: "columnheader" }, "Cell type"),
-            ...ROLES.map((r) => h("span", { role: "columnheader", "data-tooltip": r.hint }, r.title)), h("span"));
-        const typeNames = rules.map((r) => r.name).filter(Boolean);
-        const stateRows = states.map((st, i) => {
-            const name = h("input.sm-ui-text-input", { type: "text", value: st.name, placeholder: "State",
-                "aria-label": "State name", spellcheck: "false", autocomplete: "off" });
-            name.addEventListener("change", () => { st.name = name.value.trim(); repaint(); });
-            const field = (key, title) => {
-                const f = U.field({ label: title, onOpen: (anchor) => U.pickList(anchor, {
-                    title, noun: key === "on" ? "cell types" : "markers", multiple: true, allowEmpty: true, value: st[key].slice(),
-                    items: (key === "on" ? typeNames : markers).map((m) => ({ value: m, label: m })),
-                    onChange: (v) => { st[key] = v.slice(); repaint(); } }) });
-                f.set(st[key].length ? st[key].join(", ") : (key === "on" ? "Any type" : "None"), st[key].length > 1 ? st[key].length : null);
-                if (!st[key].length) f.node.classList.add("is-empty");
-                return f.node;
-            };
-            return h("div.sm-rule-row.is-state", { role: "row" },
-                h("span.sm-rule-cell", { role: "cell", "data-label": "State" }, h("label.sm-ui-text", null, name)),
-                h("span.sm-rule-cell", { role: "cell", "data-label": "Has" }, field("pos", "Has")),
-                h("span.sm-rule-cell", { role: "cell", "data-label": "Lacks" }, field("neg", "Lacks")),
-                h("span.sm-rule-cell", { role: "cell", "data-label": "On" }, field("on", "On")),
-                h("span.sm-rule-cell.sm-rule-tools", { role: "cell" },
-                    // Like a cell type's row: Run refuses a marker without a gate, so say it here first.
-                    (() => { const missing = st.pos.concat(st.neg).filter((m) => !gated.has(m));
-                        return missing.length ? h("span.sm-rule-warn", { "data-tooltip": "No gate yet for " + missing.join(", ") + ". Set it in Gating." }, icon("warning", "xs")) : null; })(),
-                    iconButton("x", "Remove this state", () => { states.splice(i, 1); repaint(); })));
-        });
-        const stateHead = h("div.sm-rule-row.is-state.is-head", { role: "row" },
-            h("span", { role: "columnheader" }, "State"), h("span", { role: "columnheader" }, "Has"),
-            h("span", { role: "columnheader" }, "Lacks"), h("span", { role: "columnheader" }, "On"), h("span"));
-        const fileInput = h("input", { type: "file", accept: ".txt,.csv,text/plain,text/csv", hidden: true });
-        fileInput.addEventListener("change", busy("import", async () => {
-            const file = fileInput.files && fileInput.files[0];
-            if (file) replace(await phenoCall(ctx, "read", { text: await file.text() }));
-        }));
-        const actions = h("div.sm-rules-actions", null,
-            button("Add a cell type", { icon: "plus", onclick: () => { rules.push(strictRow({})); repaint(); } }),
-            button("Add a state", { kind: "quiet", icon: "plus", onclick: () => { states.push({ name: "", pos: [], neg: [], on: [] }); repaint(); } }),
-            rules.length ? null : button("Suggest from my markers", { kind: "quiet", icon: "tag",
-                onclick: busy("suggest", async () => replace(await phenoCall(ctx, "suggest"))) }),
-            button("Import", { kind: "quiet", icon: "upload", onclick: () => fileInput.click() }),
-            button("Library", { kind: "quiet", icon: "book", onclick: busy("library", async () => {
-                local.library = (await phenoCall(ctx, "library")).saved || []; local.libraryOpen = !local.libraryOpen; }) }),
-            rules.length ? button(local.text != null ? "Table" : "Text", { kind: "quiet", icon: local.text != null ? "table" : "file",
-                onclick: local.text != null ? () => { local.text = null; ctx.rerender(cell.id, true); }
-                    : busy("text", async () => { local.text = (await phenoCall(ctx, "text", { params: params() })).text; }) }) : null,
-            fileInput,
-            local.busy ? h("span.sm-rules-note", null, "Working…") : null);
-        let library = null;
-        if (local.libraryOpen) {
-            const nameInput = h("input.sm-ui-text-input", { type: "text", placeholder: "Name", "aria-label": "Save as", spellcheck: "false" });
-            library = h("div.sm-rules-library", null,
-                (local.library || []).length ? h("div.sm-rules-saved", null, ...(local.library || []).map((x) =>
-                    h("button.sm-rules-saved-item", { type: "button", onclick: busy("load", async () => replace(await phenoCall(ctx, "read", { name: x.name }))) },
-                        x.name, h("span.sm-rules-note", null, " · " + x.types + " types"))))
-                    : h("span.sm-rules-note", null, "Nothing saved yet."),
-                rules.length ? h("div.sm-rules-save", null, nameInput, button("Save", { kind: "quiet", icon: "save",
-                    onclick: busy("save", async () => {
-                        local.library = (await phenoCall(ctx, "library", { params: params(), name: nameInput.value.trim() })).saved || [];
-                    }) })) : null);
-        }
-        let textView = null;
-        if (local.text != null) {
-            const area = h("textarea.sm-rules-text", { spellcheck: "false", "aria-label": "Rules as text", rows: 12 });
-            area.value = local.text;
-            textView = h("div.sm-rules-textview", null, area, h("div.sm-rules-actions", null,
-                button("Apply", { icon: "check", onclick: busy("apply", async () => replace(await phenoCall(ctx, "read", { text: area.value }))) }),
-                button("Copy", { kind: "quiet", icon: "copy", onclick: () => navigator.clipboard && navigator.clipboard.writeText(area.value) })));
-        }
-        const summary = [];
-        if (check && check.mode) summary.push(check.mode === "hybrid" ? "Knowledge base with your edits" : "Your rules only");
-        const errors = ((check && check.problems) || []).filter((p) => p.severity === "error");
-        const general = (check && check.problems) || [];
-        if (rules.length && local.check === undefined) recheck();
-        return h("div.sm-rules", null,
-            h("p.sm-rules-intro", null, "Each row is a cell type. A row with markers is held strictly; a suggested row with none is the knowledge base's. ",
-                "A row inside another must also meet that one."),
-            gated.size ? null : h("p.sm-rules-warn", null, icon("warning", "xs"), " No gates are set yet. Set them in Gating, then come back."),
-            summary.length || errors.length ? h("p.sm-rules-status" + (errors.length ? ".is-error" : ""), null,
-                errors.length ? (errors.length + (errors.length === 1 ? " problem" : " problems") + " to fix before running") : summary.join(" · ")) : null,
-            general.length ? h("ul.sm-rules-problems", null, ...general.map((p) => h("li.is-" + p.severity, null, p.message))) : null,
-            local.error ? h("p.sm-rules-warn", null, icon("warning", "xs"), " " + local.error) : null,
-            textView || (rules.length ? h("div.sm-rule-table", { role: "table", "aria-label": "Cell types" }, head, rows) : null),
-            !textView && states.length ? h("div.sm-rule-table", { role: "table", "aria-label": "States" }, stateHead, stateRows) : null,
-            actions, library);
-    }
-
     // Cell types from gates: one row per cell type, read top to bottom.
     function rulesEditor(cell, ctx, values) {
-        if (values.engine === "strict" && !strictWhyNot(ctx)) return strictEditor(cell, ctx, values);
+        if (values.engine === "strict" && !strictWhyNot(ctx)) return window.ScimapBuilder.step(cell, ctx, values);
         const U = window.ScimapUi;
-        const markers = ((ctx.work && ctx.work.markers) || []).filter((m) => !NUCLEAR.test(m));
+        const stains = stainsOf(ctx);
+        const markers = ((ctx.work && ctx.work.markers) || []).filter((m) => !stains.has(m));
         const gated = new Set(cell.gated || []);
         const rules = (values.rules || []).map((r) => ({ parent: r.parent || "all", name: r.name || "",
             pos: (r.pos || []).slice(), neg: (r.neg || []).slice() }));
@@ -1214,10 +1360,11 @@ window.ScimapCells = (function () {
             local.csv = () => P().csv("spatial_distance.csv", ["image", "from", "to", "distance"],
                 body.images.flatMap((img) => body.categories.flatMap((a, i) => body.categories.map((b, j) => [img, a, b, body.matrices[img][i][j]]))));
         } else if (cell.tool === "interaction" && body.matrices) {
-            local.csv = () => P().csv("interaction.csv", ["image", "cell", "neighbor", "score", "log_ratio", "p_adjusted"],
+            const at = (img, key, i, j) => ((body.matrices[img][key] || [])[i] || [])[j] ?? null;
+            local.csv = () => P().csv("interaction.csv", ["image", "cell", "neighbor", "log_ratio", "observed", "expected", "score", "p_adjusted"],
                 body.images.flatMap((img) => body.categories.flatMap((a, i) => body.categories.map((b, j) =>
-                    [img, a, b, body.matrices[img].score[i][j], (body.matrices[img].log_ratio || [])[i]?.[j] ?? null,
-                     body.matrices[img].p[i][j]]))));
+                    [img, a, b, at(img, "log_ratio", i, j), at(img, "observed", i, j), at(img, "expected", i, j),
+                     at(img, "score", i, j), at(img, "p", i, j)]))));
         } else if (body.composition && body.groups) {
             local.csv = () => P().csv("neighborhoods.csv", ["neighborhood"].concat(body.composition.kinds),
                 body.groups.map((g, i) => [g.id].concat(body.composition.fractions[i])));
@@ -1294,6 +1441,8 @@ window.ScimapCells = (function () {
     function failure(cell, ctx) {
         const err = (cell.run && cell.run.error) || {};
         const local = ctx.local(cell.id);
+        if (err.detail && err.detail.reason === "clash") return clashChoice(cell, ctx, err.detail.clash || {});
+        if (err.detail && err.detail.reason === "shared" && cell.tool === "prepare") return sharedPrepare(cell, ctx, err);
         if (err.code === "license_required" && err.detail && err.detail.reason === "limit_exceeded") {
             const cap = err.detail.max_cells || 100000;
             return h("div.sm-failure", null,
@@ -1317,23 +1466,25 @@ window.ScimapCells = (function () {
                 }[err.code] || window.ScimapError.TITLES[err.code] || "The step did not finish",
             });
             return h("div.sm-failure.has-err", null, window.ScimapError.node(shown, {
-                ws: ctx.ws, where: "step", retry: () => ctx.run(cell.id),
-                extra: [button(cell.tool === "prepare" ? "Edit the setup" : "Settings", { icon: "cog",
-                    onclick: () => openSettings(cell, ctx) })],
+                // A study-size refusal: running again changes nothing, so its way forward leads.
+                ws: ctx.ws, where: "step", retry: err.code === "too_few_samples" ? null : () => ctx.run(cell.id),
+                // POWER-USER-R5-06: a refused comparison offers another grouping, not a bare "Settings".
+                extra: [button(cell.tool === "prepare" ? "Edit the setup" : err.code === "too_few_samples" ? "Change the grouping" : "Settings",
+                    { icon: "cog", onclick: () => openSettings(cell, ctx) })],
                 note: shownRun(cell) ? "Nothing was written. The previous result is still shown below." : "Nothing was written.",
             }));
         }
         const title = {
-            license_required: "Scimap Pro's license does not allow this run.",
+            license_required: "SCIMAP Pro's license does not allow this run.",
             precondition_missing: "Something this step reads is missing.",
             interrupted: "Plexora was closed while this step ran.",
-            not_installed: "Scimap Pro is not installed here.",
+            not_installed: "SCIMAP Pro is not installed here.",
         }[err.code] || "The step did not finish.";
         return h("div.sm-failure", null,
             h("p", null, h("strong", null, title + " "), err.message && err.message !== title ? err.message : ""),
             err.detail && err.detail.traceback ? h("button.sm-advanced", { type: "button", style: { margin: 0 },
                 "aria-expanded": String(!!local.details), onclick: () => { local.details = !local.details; ctx.rerender(cell.id); } },
-            icon("chevR"), "Details from Scimap Pro") : null,
+            icon("chevR"), "Details from SCIMAP Pro") : null,
             local.details && err.detail && err.detail.traceback ? h("pre.sm-details", null, err.detail.traceback) : null,
             h("div.sm-failure-actions", null,
                 button("Retry", { kind: "primary", icon: "refresh", onclick: () => ctx.run(cell.id) }),
@@ -1342,13 +1493,91 @@ window.ScimapCells = (function () {
                     : "Nothing was written.")));
     }
 
+    /** Owner D1 (mock-up M7): the step's result name is already in the data
+     *  and is not its own. Overwrite (default) or Keep both as a new step. */
+    function clashChoice(cell, ctx, clash) {
+        const local = ctx.local(cell.id);
+        const pick = local.clash || "overwrite";
+        const over = clash.kind === "imported" ? "The imported column is kept as version 0 and can be restored."
+            : clash.kind === "notebook" ? "“" + clash.source + "” reads the new values too."
+                : "The " + clash.source + " step's column is replaced.";
+        const opts = [["overwrite", "Overwrite", over],
+            ["keep_both", "Keep both", h("span", null, "Save as ", h("code", null, clash.keep_both))]];
+        return h("div.sm-failure.sm-clash", null,
+            h("p", null, h("strong", null, "The column "), h("code", null, clash.name),
+                h("strong", null, " already exists"), " (" + (clash.from || "") + ")."),
+            h("div.sm-set-options", { role: "radiogroup", "aria-label": "Column already present" },
+                opts.map(([id, title, sub]) => h("button.sm-set-option" + (pick === id ? ".is-on" : ""), {
+                    type: "button", role: "radio", "aria-checked": String(pick === id), "data-choice": id,
+                    onclick: () => { local.clash = id; ctx.rerender(cell.id); } },
+                h("span.sm-set-radio" + (pick === id ? ".is-on" : ""), { "aria-hidden": "true" }),
+                h("span.sm-set-option-text", null, h("strong.sm-set-option-title", null, title),
+                    h("span.sm-set-option-facts", null, sub))))),
+            h("div.sm-failure-actions", null,
+                button("Run", { kind: "primary", icon: "play", onclick: () => { delete local.clash; ctx.run(cell.id, pick === "keep_both" ? { on_clash: pick, keep_as: clash.keep_both } : { on_clash: pick }); } }),
+                h("span", null, "Nothing was written yet.")));
+    }
+
+    /** Prepare again on data other notebooks share resets their results too. */
+    function sharedPrepare(cell, ctx, err) {
+        return h("div.sm-failure", null,
+            h("p", null, h("strong", null, "Shared data. "), err.message || ""),
+            h("div.sm-failure-actions", null,
+                button("Make own copy", { kind: "primary", onclick: () => ctx.ownCopy() }),
+                button("Prepare again anyway", { kind: "warn", onclick: () => ctx.run(cell.id, { confirm: true }) }),
+                h("span", null, "Nothing was written.")));
+    }
+
+    /** Keep both (BEGINNER-R4-01): this step writes a new column; the steps
+     *  that read the original keep reading it. */
+    function keptBothNote(cell) {
+        const kept = cell.kept_both;
+        if (!kept) return null;
+        const n = (kept.readers || []).length;
+        return h("div.sm-scope-note", { role: "note" }, h("span.sm-dot"),
+            h("span.sm-banner-text", null, "Kept both: " + (n ? (n === 1 ? "1 later step still reads " : n + " later steps still read ") :
+                "the original stays as ") + kept.name + "."));
+    }
+
+    /** BEGINNER-R4-02: the imported column this step overwrote is kept as version 0. */
+    function importedNote(cell, ctx) {
+        const kept = cell.imported;
+        if (!kept) return null;
+        return h("div.sm-scope-note", { role: "note" }, h("span.sm-dot"),
+            h("span.sm-banner-text", null, "The imported " + kept.name + " is kept as version 0."),
+            button("Put it back", { class: "sm-btn-sm", onclick: () => ctx.restoreImported(cell.id) }));
+    }
+
     function staleBanner(cell, ctx) {
         // A data setting that changed is the head's small pill, not a banner.
         if (cell.stale && cell.stale.kind === "data") return null;
         const text = h("span.sm-stale-text", { "data-tooltip": "This result was computed before; nothing is recomputed until you choose to." },
             cell.stale.reason || "An input changed.");
+        // The step it reads from now writes another name (server/lineage.py derive).
+        const moved = cell.derived && cell.derived.switch;
+        if (moved) {
+            return h("div.sm-stale", { role: "status" }, icon("warning"), text,
+                button("Keep " + moved.from, { onclick: () => ctx.op({ op: "keep", id: cell.id }) }),
+                button("Switch to " + moved.to, { kind: "warn", onclick: () =>
+                    ctx.op({ op: "switch", id: cell.id, from: moved.from, to: moved.to }) }));
+        }
+        // Another notebook on this shared file changed it: a rerun would change
+        // theirs back, so the action is this notebook's own copy (BEGINNER-R4-03).
+        // From an imported .scimap file: only a run here makes it this data's.
+        if (cell.stale.kind === "imported") {
+            return h("div.sm-stale", { role: "status" }, icon("warning"), text,
+                button("Run", { kind: "warn", icon: "play", onclick: () => ctx.run(cell.id) }));
+        }
+        if (cell.derived && cell.derived.elsewhere) {
+            return h("div.sm-stale", { role: "status" }, icon("warning"), text,
+                button("Keep as is", { onclick: () => ctx.op({ op: "keep", id: cell.id }) }),
+                button("Make own copy", { kind: "warn", onclick: () => ctx.ownCopy() }));
+        }
+        // No Keep where nothing is stored to keep: a summary step whose input
+        // moved (ARCHITECTURE-R5-03), or an old result another step wrote over.
+        const keep = !(cell.derived && cell.derived.keep === false);
         return h("div.sm-stale", { role: "status" }, icon("warning"), text,
-            button("Keep as is", { onclick: () => ctx.op({ op: "keep", id: cell.id }) }),
+            keep ? button("Keep as is", { onclick: () => ctx.op({ op: "keep", id: cell.id }) }) : null,
             button("Run again", { kind: "warn", icon: "refresh", onclick: () => ctx.run(cell.id) }));
     }
 
@@ -1372,6 +1601,19 @@ window.ScimapCells = (function () {
 
     /** A step, with its native selects swapped for the plugin's searchable
      *  menu (scimapPicker.js): the select stays as the value. */
+    /** C8 (PRINCIPLES-21, UX-R2-02): a refusal of this step (a run, Run all,
+     *  an edit) stays on it, role alert, until dismissed or the step runs. */
+    function stepNotice(cell, ctx) {
+        const local = ctx.local(cell.id);
+        if (!local.notice || !ctx.ws || !ctx.ws.noticeNode) return null;
+        const dismiss = () => { local.notice = null; ctx.rerender(cell.id); };
+        // POWER-USER-R5-06: a comparison refused for too few samples offers another grouping beside the
+        // descriptive route its action adds.
+        const more = local.notice.code === "too_few_samples"
+            ? [button("Change the grouping", { icon: "cog", class: "sm-btn-sm", onclick: () => { dismiss(); openSettings(cell, ctx); } })] : [];
+        return ctx.ws.noticeNode(local.notice, dismiss, more);
+    }
+
     function render(...args) {
         const section = renderStep(...args);
         const [cell, ctx] = args;
@@ -1405,6 +1647,8 @@ window.ScimapCells = (function () {
             // Settings take the whole step until they close; the step's
             // results fold away and come back as they were.
             section.append(head(cell, ctx, { settings: true }));
+            const said = stepNotice(cell, ctx);
+            if (said) section.append(said);
             if (cell.tool === "prepare") section.append(window.ScimapPrepare.manager(cell, ctx));
             else if (cell.tool === NAMES_TOOL) section.append(...mappingBody(cell, ctx));
             else if (cell.tool === "regions") section.append(window.ScimapRegions.form(cell, ctx));
@@ -1426,6 +1670,8 @@ window.ScimapCells = (function () {
         else if (run && cell.chips && cell.chips.length) {
             sub = cell.chips.join(" · ") + (cell.tool === "umap" && run.effective && run.effective.kwargs && run.effective.kwargs.useGraph ? " · reuses the neighbor graph" : "");
         }
+        // QA-R5-07: after a failed or cancelled attempt the head names the result on show.
+        if (cell.showing && run && !configure && cell.state !== "queued") opts.showing = cell.showing;
         opts.sub = sub;
         const top = head(cell, ctx, opts);
         // The whole head folds and unfolds the step; its own controls keep theirs.
@@ -1439,6 +1685,8 @@ window.ScimapCells = (function () {
             });
         }
         section.append(top);
+        const said = stepNotice(cell, ctx);
+        if (said) section.append(said);
         if (cell.collapsed && cell.state !== "queued") {
             // A folded step opens from anywhere on it; its own buttons keep theirs.
             section.classList.add("is-folded");
@@ -1449,6 +1697,14 @@ window.ScimapCells = (function () {
         }
         if (!open) return section;
         if (local.history && cell.versions && cell.tool !== "prepare") section.append(...window.ScimapHistory.panel(cell, ctx));
+        const scope = scopeNote(cell, ctx);
+        if (scope) section.append(scope);
+        const stopped = interruptedNote(cell, ctx);
+        if (stopped) section.append(stopped);
+        const both = keptBothNote(cell);
+        if (both) section.append(both);
+        const imported = importedNote(cell, ctx);
+        if (imported) section.append(imported);
 
         if (cell.state === "running") {
             section.append(progress(cell, ctx));
@@ -1472,6 +1728,14 @@ window.ScimapCells = (function () {
         if (cell.state === "outdated" && cell.stale) {
             const banner = staleBanner(cell, ctx);
             if (banner) section.append(banner);
+        }
+        // A result an older Plexora made, which nothing could check: never
+        // plain Done (ARCHITECTURE-R5-06). Under the head, so the head keeps
+        // its settings; the title bar offers Re-run the notebook.
+        if (cell.state === "done" && cell.derived && cell.derived.verified === false) {
+            section.append(h("div.sm-legacy-row", null, h("span.sm-legacy-chip",
+                { "data-tooltip": "Made before Plexora recorded what each step read, so it cannot tell whether this result is current." },
+                icon("history", "xs"), "Made by an older Plexora · run again to check")));
         }
         if (cell.tool === "regions") {
             const pending = window.ScimapRegions.pendingBanner(cell, ctx);
@@ -1524,5 +1788,5 @@ window.ScimapCells = (function () {
         return section;
     }
 
-    return { render, shownRun, NEXT, statePill, canDelete, openSettings, failure, rulesEditor };
+    return { render, shownRun, NEXT, statePill, canDelete, openSettings, failure, rulesEditor, leaveOutWords, scopeWords };
 })();

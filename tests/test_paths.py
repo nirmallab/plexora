@@ -494,3 +494,24 @@ def test_state_always_belongs_to_the_user(clean_env, tmp_path, monkeypatch):
 
     assert paths.project_state_dir("shared_project") == mine.resolve() / "shared_project"
     assert paths.figures_root() == mine.resolve() / ".figures"
+
+
+def test_a_resolution_begun_before_a_reset_never_lands_in_the_cache(clean_env, tmp_path, monkeypatch):
+    """WP11 verifier flake: a background run from an earlier test resolved the
+    root, a reset repointed it, and the late write pinned the old root, so the
+    next test saw "There is no project called 'tonsil'"."""
+    old, new = tmp_path / "old", tmp_path / "new"
+    monkeypatch.setenv("PLEXORA_DATA_PATH", str(old))
+    paths.reset()
+    real = paths._prepare_data_root  # noqa: SLF001
+
+    def slow(candidate):
+        # The reset happens while this (stale) resolution is still in flight.
+        monkeypatch.setenv("PLEXORA_DATA_PATH", str(new))
+        paths.reset()
+        return real(candidate)
+
+    monkeypatch.setattr(paths, "_prepare_data_root", slow)
+    assert paths.data_root() == old.resolve()
+    monkeypatch.setattr(paths, "_prepare_data_root", real)
+    assert paths.data_root() == new.resolve()

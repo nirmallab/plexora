@@ -1,0 +1,582 @@
+# The notebook's dependency graph (proposal A2, plan 4.1-4.3).
+#
+# `tools.TOOLS` keeps each step's form and call; this file keeps the relations between steps. Per tool:
+#   calls         every SCIMAP Pro function the step may call (its own and the ones before and after it);
+#                 `only: counts|imaging` when a call is made on that kind of data alone
+#   needs         what must hold before it can run, in the order the sidebar says it:
+#                 {id, when, if, covers, reason, fix, link}. `when` limits a need to some data; `if` is the
+#                 condition; `reason: null` takes the condition's own words; `fix` is the tool that unlocks it
+#                 (or {text}); `link` is the step the sidebar links to (null: none; default: the fix tool);
+#                 `covers` names the registry slots of the calls this need stands for.
+#   uses          optional slots it reads when present (a stored graph)
+#   (reads)       the data facets its answer depends on come from facets.reads, the one place they are kept
+#   gives         [{slot, role}]: what it writes; `external: why` when SCIMAP Pro's outputs do not list it
+#   waives        {registry slot: why}: required slots that are passed as arguments, not needed from a step
+#   next          [{tool, when, why}]: what to do after it
+#   alternatives  [{tool, why}]
+#   not_for       [{when, reason, instead}]: the data it does not fit
+# Downstream effects are computed from gives x needs/uses (graph.downstream), never written here.
+#
+# Conditions: all / any / not; prepared; valid; function (installed); supports (install feature); rna;
+# layer; obsm; obsp; uns; coords; role (a column of that role exists); markers; gates; images {min};
+# replicates (enough samples per group); fact {name: value}; mode. The `tool` kind is not allowed here.
+
+version: 1
+
+# Every tool except the standalone ones starts with these, in this order.
+common:
+  - id: prepared
+    if: {prepared: true}
+    reason: Requires prepared data
+    fix: prepare
+    link: null
+  - id: valid
+    if: {valid: true}
+    reason: null
+    fix: prepare
+  - id: installed
+    if: {function: "@call"}
+    reason: Needs a newer SCIMAP Pro
+    fix: {text: Update SCIMAP Pro}
+    link: null
+
+tools:
+  prepare:
+    standalone: true
+    calls: [io.init, io.readIntensityTable, io.readXenium, io.checkData, pp.flagInvalid, tl.subset]
+    needs: []
+    waives:
+      "uns:measurement": the reader writes the measurement record in the same step
+    gives:
+      - {slot: data, role: working, external: the working file is the step's product}
+    next:
+      - {tool: quality, why: Flag cells that are unlikely to be real before reading anything else.}
+      - {tool: normalize, when: {rna: true}, why: Counts are normalised and logged before PCA and clustering.}
+    alternatives: []
+    not_for: []
+
+  gating:
+    standalone: true
+    calls: []
+    needs: []
+    gives:
+      - {slot: gates, role: gates, external: set by hand in the viewer}
+    next:
+      - {tool: celltypes, why: Name cell types from the gates.}
+    alternatives:
+      - {tool: gate, why: Set the gates from the notebook.}
+    not_for:
+      - {when: {rna: true}, reason: Gates are thresholds on marker intensities, instead: cluster}
+
+  quality:
+    calls: [sp.filterSpatialOutliers, sp.spatialQcMetrics, pp.qcMetrics, pp.filterCells, tl.labelCells, hl.syncFromViewer, pp.micronCoordinates]
+    needs: []
+    gives:
+      - {slot: "obs:{label}", role: flags}
+    waives:
+      "obs:imageid": imageId is passed from the working record
+      "coords:X_centroid": the positions are passed from the working record
+      "coords:Y_centroid": the positions are passed from the working record
+    next:
+      - {tool: subset, why: Leave the flagged cells out.}
+      - {tool: cluster, why: Group the cells by expression.}
+    alternatives: []
+    not_for: []
+
+  subset:
+    calls: [tl.subset]
+    needs:
+      - id: subset_installed
+        if: {supports: subset}
+        reason: null
+        fix: {text: Update SCIMAP Pro}
+        link: null
+    uses:
+      - {role: flags}
+      - {role: regions}
+    gives:
+      - {slot: data, role: data, external: a new data object (file)}
+    next: []
+    alternatives: []
+    not_for: []
+
+  regions:
+    calls: [hl.syncFromViewer]
+    needs:
+      - id: regions_installed
+        if: {supports: regions}
+        reason: null
+        fix: {text: Update SCIMAP Pro}
+        link: null
+    gives:
+      - {slot: "obs:ROI", role: regions, external: written from the viewer's ROIs (writes_columns)}
+    waives:
+      "mode:spatialTranscriptomics": the regions are the viewer's drawn ROIs, read on any data with a linked image
+    next:
+      - {tool: region_enrichment, why: Which cell types each region holds more of.}
+      - {tool: subset, why: Keep the cells of one region.}
+    alternatives: []
+    not_for: []
+
+  gate:
+    calls: [hl.syncToViewer, tl.gateSummary, hl.syncFromViewer]
+    needs:
+      - id: gate_installed
+        if: {function: [hl.syncToViewer, tl.gateSummary]}
+        reason: Needs a newer SCIMAP Pro
+        fix: {text: Update SCIMAP Pro}
+        link: null
+      - id: markers
+        if: {markers: true}
+        reason: Requires markers
+        fix: {text: Prepare data with marker columns}
+        link: null
+    gives:
+      - {slot: gates, role: gates, external: written to the viewer's gate store}
+    waives:
+      "obs:imageid": imageId is passed from the working record
+    next:
+      - {tool: celltypes, why: Name cell types from the gates.}
+    alternatives:
+      - {tool: gating, why: Gate in the viewer, on the image.}
+      - {tool: cluster, why: Group cells without thresholds.}
+    not_for:
+      - {when: {rna: true}, reason: Gates are thresholds on marker intensities, instead: cluster}
+
+  celltypes:
+    calls: [sc.phenotype, hl.syncFromViewer, pp.rescale]
+    needs:
+      - id: gated_layer
+        if: {supports: gated_layer}
+        reason: Needs a newer SCIMAP Pro
+        fix: {text: Update SCIMAP Pro}
+        link: null
+      - id: gates
+        if: {gates: {min: 1}}
+        reason: "Requires gates: set some in Gating first"
+        fix: gating
+        covers: ["uns:gates"]
+    gives:
+      - {slot: "obs:{label}", role: labels}
+      - {slot: "layers:gated", role: matrix, external: "pp.rescale's targetLayer (the registry names it targetName)"}
+    waives:
+      "obs:imageid": imageId is passed from the working record
+      "layer:raw": the raw layer is passed by name; Prepare keeps it
+    next:
+      - {tool: composition, why: How many of each cell type each image holds.}
+      - {tool: expression, why: Check each type's markers.}
+    alternatives:
+      - {tool: cluster, why: Group cells without gates, then name the groups.}
+    not_for:
+      - {when: {rna: true}, reason: Rules on gated markers are for marker intensities, instead: cluster}
+
+  normalize:
+    calls: [pp.normalizeTotal, pp.transform]
+    needs:
+      - id: advice
+        if: {supports: advice}
+        reason: Needs a newer SCIMAP Pro
+        fix: {text: Update SCIMAP Pro}
+        link: null
+    gives:
+      - {slot: "layers:log", role: log}
+      - {slot: "layers:normalized", role: matrix}
+    waives:
+      "layer:raw": the counts layer is passed by name
+    next:
+      - {tool: pca, why: Reduce the logged counts before clustering.}
+    alternatives: []
+    not_for:
+      - {when: {rna: false}, reason: Intensities are not counts, instead: pca}
+
+  pca:
+    calls: [pp.neighbors, pp.pca, pp.scale, pp.transform, {key: pp.highlyVariableGenes, only: counts}]
+    needs:
+      - id: advice
+        if: {supports: advice}
+        reason: Needs a newer SCIMAP Pro
+        fix: {text: Update SCIMAP Pro}
+        link: null
+      - id: log
+        when: {rna: true}
+        if: {layer: log}
+        reason: Requires normalized counts
+        fix: normalize
+    gives:
+      - {slot: "obsm:X_pca", role: pca}
+      - {slot: "obsp:connectivities", role: graph}
+    waives:
+      "obsm:X_pca": made by pp.pca in the same step
+      "layer:raw": the layer is passed by name (logged first by pp.transform when needed)
+    next:
+      - {tool: cluster, why: Group the cells on the graph.}
+      - {tool: umap, why: Draw the cells in two dimensions.}
+    alternatives: []
+    not_for:
+      - {when: {rna: false}, reason: Imaging data needs no separate PCA step, instead: cluster}
+
+  cluster:
+    calls: [tl.cluster, tl.groupDistinctness]
+    needs:
+      - id: log
+        when: {rna: true}
+        if: {layer: log}
+        reason: Requires normalized counts
+        fix: normalize
+        covers: ["layer:raw"]
+      - id: graph
+        when: {rna: true}
+        if: {obsm: X_pca}
+        reason: Requires PCA & neighbors
+        fix: pca
+    uses:
+      - {slot: "obsp:connectivities", when: {rna: true}}
+      - {slot: "obsm:X_pca"}
+    gives:
+      - {slot: "obs:{label}", role: clusters}
+    waives:
+      "layer:raw": on imaging the layer is passed by name (expression_layer)
+    next:
+      - {tool: markers, why: Read what sets each group apart before naming it.}
+      - {tool: umap, why: See the groups on a two-dimensional map.}
+    alternatives:
+      - {tool: celltypes, when: {rna: false}, why: Name cells from gates instead.}
+    not_for: []
+
+  umap:
+    calls: [tl.umap]
+    needs:
+      - id: log
+        when: {rna: true}
+        if: {layer: log}
+        reason: Requires normalized counts
+        fix: normalize
+      - id: graph
+        when: {rna: true}
+        if: {obsm: X_pca}
+        reason: Requires PCA & neighbors
+        fix: pca
+    uses:
+      - {slot: "obsp:connectivities"}
+      - {slot: "obsm:X_pca"}
+      - {role: labels}
+    gives:
+      - {slot: "obsm:{label}", role: embedding}
+    next:
+      - {tool: name_groups, why: Name the groups you see.}
+    alternatives: []
+    not_for: []
+
+  markers:
+    calls: [sc.rankFeatures, pp.transform]
+    needs:
+      - id: log
+        when: {rna: true}
+        if: {layer: log}
+        reason: Requires normalized counts
+        fix: normalize
+      - id: groups
+        if: {role: clusters_first}
+        reason: Requires clusters or neighborhoods
+        fix: cluster
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "layer:raw": the layer is passed by name (logged first by pp.transform when needed)
+    next:
+      - {tool: name_groups, why: Name each group from its top markers.}
+    alternatives:
+      - {tool: expression, why: Look at chosen markers in each group.}
+    not_for: []
+
+  name_groups:
+    calls: [tl.rename]
+    needs:
+      - id: groups
+        if: {role: clusters_first}
+        reason: Requires clusters or neighborhoods
+        fix: cluster
+        covers: ["obs:phenotype"]
+    gives:
+      - {slot: "obs:{label}", role: labels}
+    next:
+      - {tool: composition, why: How many of each kind each image holds.}
+      - {tool: distance, why: How near each kind sits to the others.}
+    alternatives: []
+    not_for: []
+
+  composition:
+    calls: []
+    needs:
+      - id: labels
+        if: {role: labels}
+        reason: Requires cell labels
+        fix: cluster
+    uses:
+      - {role: samples}
+      - {role: regions}
+    gives: []
+    next:
+      - {tool: compare, when: {images: {min: 2}}, why: Test the shares between groups of samples.}
+    alternatives: []
+    not_for: []
+
+  expression:
+    calls: []
+    needs:
+      - id: log
+        when: {rna: true}
+        if: {layer: log}
+        reason: Requires normalized counts
+        fix: normalize
+      - id: labels
+        if: {role: labels}
+        reason: Requires cell labels
+        fix: cluster
+    gives: []
+    next:
+      - {tool: name_groups, why: Name the groups from what they express.}
+    alternatives:
+      - {tool: markers, why: Rank every marker per group.}
+    not_for: []
+
+  distance:
+    calls: [sp.spatialDistance, pp.micronCoordinates]
+    needs:
+      - id: labels
+        if: {role: labels}
+        reason: Requires cell labels
+        fix: cluster
+        covers: ["obs:phenotype"]
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "coords:X_centroid": the positions are passed from the working record
+      "coords:Y_centroid": the positions are passed from the working record
+      "obs:imageid": the image column is passed from the working record
+    next:
+      - {tool: interaction, why: Test which kinds sit together more than chance.}
+    alternatives:
+      - {tool: interaction, why: Pairs within a radius rather than distances.}
+    not_for: []
+
+  interaction:
+    calls: [sp.spatialCooccurrence, tl.summarizeSamples, pp.micronCoordinates]
+    needs:
+      - id: labels
+        if: {role: labels}
+        reason: Requires cell labels
+        fix: cluster
+        covers: ["obs:phenotype"]
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "coords:X_centroid": the positions are passed from the working record
+      "coords:Y_centroid": the positions are passed from the working record
+      "obs:imageid": the replicate column of the test across images is passed by name
+    next:
+      - {tool: neighborhoods, why: Find the recurring mixes of cell types.}
+    alternatives:
+      - {tool: distance, why: Distances rather than pairs within a radius.}
+    not_for: []
+
+  neighborhoods:
+    calls: [sp.spatialDomains, sp.domainEnrichment, pp.micronCoordinates]
+    needs:
+      - id: labels
+        if: {role: labels}
+        reason: Requires cell labels
+        fix: cluster
+    gives:
+      - {slot: "obs:{label}", role: neighborhoods}
+    waives:
+      "obs:spatialDomains": sp.domainEnrichment reads the domains the step's own call just wrote (WP32)
+      "obs:phenotype": the cell labels are passed by name, the column the labels need names
+      "obs:imageid": imageId is passed from the working record
+      "coords:X_centroid": the positions are passed from the working record
+      "coords:Y_centroid": the positions are passed from the working record
+    next:
+      - {tool: name_groups, why: Name each neighborhood.}
+      - {tool: composition, why: What each neighborhood holds.}
+    alternatives: []
+    not_for: []
+
+  compare:
+    calls: [tl.compareGroups]
+    needs:
+      - id: images
+        if: {images: {min: 2}}
+        reason: Requires a dataset of several samples
+        fix: {text: Prepare a dataset with several images}
+        link: null
+      - id: samples
+        if: {role: samples}
+        reason: Requires a sample column, such as condition, in Prepare data
+        fix: prepare
+      - id: replicates
+        if: {replicates: true}
+        reason: null
+        fix: {text: Add samples to each group}
+        link: null
+      - id: labels
+        if: {role: labels}
+        reason: Requires cell labels
+        fix: cluster
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "obs:imageid": the replicate column is passed by name
+    next:
+      - {tool: composition, why: Look at the shares behind the test.}
+    alternatives:
+      - {tool: composition, why: Describe the shares without a test.}
+    not_for:
+      - {when: {images: {max: 1}}, reason: One image cannot be compared, instead: composition}
+
+  svg:
+    calls: [sp.spatiallyVariableFeatures, pp.transform, pp.micronCoordinates]
+    needs:
+      - id: advice
+        if: {supports: advice}
+        reason: Needs a newer SCIMAP Pro
+        fix: {text: Update SCIMAP Pro}
+        link: null
+      - id: svg_plot
+        if: {supports: svg_plot}
+        reason: Needs a newer SCIMAP Pro
+        fix: {text: Update SCIMAP Pro}
+        link: null
+      - id: log
+        when: {rna: true}
+        if: {layer: log}
+        reason: Requires normalized counts
+        fix: normalize
+    gives:
+      - {slot: "uns:{label}_params", role: table}
+    waives:
+      "layer:raw": the layer is passed by name
+      "coords:X_centroid": the positions are passed from the working record
+      "coords:Y_centroid": the positions are passed from the working record
+      "obs:imageid": the image column is passed from the working record
+    next:
+      - {tool: expression, why: Look at the genes it found.}
+    alternatives: []
+    not_for:
+      - {when: {rna: false}, reason: For counts data, instead: expression}
+
+  region_enrichment:
+    calls: [sp.roiEnrichment]
+    needs:
+      - id: regions
+        if: {role: regions}
+        reason: Requires regions
+        fix: regions
+        covers: ["obs:ROI"]
+    uses:
+      - {role: labels}
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "obs:imageid": imageId is passed from the working record
+      "obs:phenotype": the cell-label column is chosen in the step's form, from any labels or regions
+    next:
+      - {tool: region_expression, why: Test what differs in expression between two regions.}
+    alternatives:
+      - {tool: composition, why: Shares per region without a test.}
+    not_for: []
+
+  region_expression:
+    calls: [sp.roiPseudobulkDE, pp.transform]
+    needs:
+      - id: regions
+        if: {role: regions}
+        reason: Requires regions
+        fix: regions
+        covers: ["obs:ROI"]
+    uses:
+      - {role: labels}
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "layer:raw": the layer is passed by name
+    next: []
+    alternatives:
+      - {tool: markers, why: Rank markers between groups of cells.}
+    not_for: []
+
+# Every SCIMAP Pro function, classified once (tests/test_graph_registry.py).
+functions:
+  # Called by a notebook step (its own call, or one made before or after it).
+  steps:
+    tl.cluster: cluster
+    tl.umap: umap
+    sc.rankFeatures: markers
+    tl.rename: name_groups
+    sc.phenotype: celltypes
+    sp.spatialDistance: distance
+    sp.spatialCooccurrence: interaction
+    sp.spatialDomains: neighborhoods
+    sp.domainEnrichment: neighborhoods
+    tl.groupDistinctness: cluster
+    tl.compareGroups: compare
+    pp.normalizeTotal: normalize
+    pp.transform: normalize
+    pp.pca: pca
+    pp.neighbors: pca
+    pp.highlyVariableGenes: pca
+    pp.scale: pca
+    sp.spatiallyVariableFeatures: svg
+    hl.syncFromViewer: regions
+    tl.subset: subset
+    sp.roiEnrichment: region_enrichment
+    sp.roiPseudobulkDE: region_expression
+    sp.filterSpatialOutliers: quality
+    sp.spatialQcMetrics: quality
+    pp.filterCells: quality
+    tl.labelCells: quality
+    pp.rescale: celltypes
+    hl.syncToViewer: gate
+    tl.gateSummary: gate
+  # Used by the notebook outside a step: reading and checking the data, sample details, drawing.
+  support:
+    io.init: opens the working file (working.py)
+    io.readIntensityTable: Prepare reads a cell table
+    io.readXenium: Prepare reads a Xenium run
+    io.checkData: Prepare's deep checks (validate.py)
+    io.describeData: the data view (dataview.py)
+    io.readWindow: the data view (dataview.py)
+    io.writeH5ad: Save data
+    pp.flagInvalid: Prepare leaves invalid cells out (validate.py)
+    pp.coordinatesFromObsm: positions held in obsm (settings.py)
+    pp.micronCoordinates: spatial steps on images in pixels of different sizes (units.py, WP29)
+    tl.addMetadata: Sample details (samples.py)
+    tl.cellDensity: Cell composition's cells per mm² view, on an in-memory copy of four obs columns (results.py, WP33)
+  # Drawn by a step's views (views.py, figures.py).
+  views: [pl.barplot, pl.correlation, pl.densityPlot2D, pl.distPlot, pl.dotplot, pl.heatmap, pl.pie,
+          pl.spatialCooccurrence, pl.spatialDistance, pl.spatialScatterPlot, pl.umap, pl.violin, pl.voronoi,
+          pl.spatiallyVariableFeatures, pl.rankFeatures, pl.compareGroups, pl.pca, pl.domainEnrichment]
+  # Not offered in the notebook yet ("does not do yet"), with the reason.
+  not_offered:
+    other readers, the notebook reads cell tables, AnnData and Xenium: [io.readCosmx, io.readMerscope, io.readSparse,
+      io.readVisium, io.stackObs, io.toSpatialData, io.toZarr, io.repackH5ad, io.checkIntegrity, io.describeColumns,
+      io.exportCells, io.exportObs, io.exportResults]
+    viewer tools outside a step: [hl.addExternalROI, hl.autoGate, hl.viewImage]
+    survival and response need clinical outcomes per sample: [cl.responseAssociation, cl.survivalAnalysis,
+      pl.responseAssociation, pl.survivalAnalysis]
+    plots of analyses the notebook does not offer: [pl.boundary, pl.cohortDesign, pl.featureAssociation,
+      pl.foldChange, pl.leaveOneOut, pl.paga, pl.qc, pl.report, pl.spatialCommunication, pl.spatialProximityScore,
+      pl.trajectory, pl.volcano]
+    preprocessing the notebook does not offer: [pp.batchMetrics, pp.calculateQcThresholds, pp.detectDoublets,
+      pp.dropFeatures, pp.filterGenes, pp.imageQcMetrics, pp.integrate, pp.qcMetrics, pp.regressOut,
+      pp.scoreCellCycle, pp.subsample]
+    annotation and trajectories not offered yet: [sc.annotateCells, sc.classify, sc.consensusAnnotation,
+      sc.differentialExpression, sc.diffusionMap, sc.findRarePopulations, sc.geneSetEnrichment,
+      sc.harmonizeAnnotations, sc.labelTransfer, sc.lineageDrivers, sc.markerScore, sc.nmfPrograms, sc.paga,
+      sc.pathwayActivity, sc.pseudotime, tl.autoPhenotype]
+    spatial analyses not offered yet: [sp.boundaryAnalysis, sp.cellCellCommunication, sp.communicationDifferential,
+      sp.communicationPathways, sp.defineRois, sp.detectSections, sp.neighborhoodComposition, sp.nicheDifferential,
+      sp.normalizeSpatialDensity, sp.spatialAggregate, sp.spatialColocalization, sp.spatialGradients,
+      sp.spatialHotspots, sp.spatialNeighbors, sp.spatialProximityScore, sp.spatialSimilarityLookup, sp.tileTissue]
+    statistics not offered yet: [tl.clusterQuality, tl.cohortDesign, tl.concatenate, tl.featureAssociation,
+      tl.foldChange, tl.gmmGate, tl.leaveOneOut, tl.mixedModel, tl.populationArea, tl.pseudobulk,
+      tl.summarizeSamples]

@@ -1,0 +1,105 @@
+# How to read this: the expression views (proposal C7, WP16).
+# Seeded from audit/review/r1/biologist.yaml reading_drafts. `see`, `question`, `cannot_conclude`,
+# `mistakes` and `next` describe the plot (Observed); `may_mean`, `or` and `note.hypothesis` are
+# readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
+# the other braces are the lexicon's words for the data's mode.
+family: expression
+line: 'Could mean: a {feature} high in one group marks that group. Check its spread before naming the group.'
+views:
+  heatmap:
+    question: Which {features} are higher in which group?
+    patterns:
+    - see: Each group lights a different block of {features}.
+      may_mean: The groups are distinct cell types defined by those {features}.
+      or: Colors are scaled per {feature}, so a small absolute difference can look like a block.
+    - see: Two groups have nearly the same row.
+      may_mean: They are the same cell type split by clustering.
+      or: They differ in a {feature} not shown, or in location rather than expression.
+    - see: A group lights {features} of two lineages (e.g. CD3 and PanCK).
+      may_mean: Segmentation merged neighboring cells or signal spilled over from a neighbor.
+      or: A genuine rare double-positive state; check on the tissue.
+    - see: A {feature} column is bright in one group and dark elsewhere, but its raw means are close.
+      may_mean: Z-scoring exaggerates it; the {feature} barely differs.
+      or: A real but small shift worth a violin.
+    cannot_conclude: 'Group means only: not how many cells express a {feature}, not whether the difference holds
+      across images.'
+    mistakes: Reading color as absolute level; naming a group from one bright cell of the heatmap; ignoring that
+      each column is rescaled.
+    next: Switch to Dot plot (share expressing) or Violin (spread); view the group on the tissue.
+  dotplot:
+    question: How strongly and in what share of cells is each {feature} expressed in each group?
+    patterns:
+    - see: Large dark dot.
+      may_mean: 'Most cells of the group express the {feature} strongly: a defining {feature}.'
+      or: On imaging, intensities are never zero, so 'share expressing' depends on the threshold used.
+    - see: Small dark dot.
+      may_mean: A sub-population of the group expresses it strongly (a state, e.g. Ki67+ cycling cells).
+      or: A few mis-assigned or doublet cells.
+    cannot_conclude: Whether the subset is spatially organised or consistent across samples.
+    mistakes: Comparing dot sizes across imaging {features} with different backgrounds.
+    next: Violin for the {feature}; gate the {feature} and check positivity within the group on the tissue.
+  above_gate:
+    question: What share of each group is at or above each gate, in each image?
+    patterns:
+    - see: One image's share of a group is far from the others'.
+      may_mean: That image differs in this state (more cycling or more PD-1+ cells of the type).
+      or: The gate sits differently against that image's background; check the gate on that image.
+    - see: A share near 100% for a {feature} the group should lack.
+      may_mean: The gate is too low for this {feature}.
+      or: Spill from neighbors that carry it.
+    cannot_conclude: A difference between conditions; each row is one image, not a test.
+    mistakes: Comparing images with a handful of cells of the group.
+    next: The gated dot plot for the pooled picture; the gate in Gating for the image that stands out.
+  violin:
+    question: How is one {feature} spread within each group?
+    patterns:
+    - see: Two humps within one group.
+      may_mean: Two sub-populations (e.g. PD-1+ and PD-1- CD8 T cells).
+      or: Two images with different staining or background.
+    - see: Groups overlap almost entirely.
+      may_mean: The {feature} does not separate these groups.
+      or: The difference is real but small; whether it matters biologically is a separate question.
+    cannot_conclude: Significance or a condition effect; it pools every cell of every image.
+    mistakes: Treating the tail of a violin as a population; ignoring image-to-image batch.
+    next: Split by image; gate the {feature}; subset and recluster if two humps.
+  correlation:
+    question: Which {features} rise and fall together across cells?
+    patterns:
+    - see: A block of positively correlated {features}.
+      may_mean: '{Features} of one lineage (CD3/CD8/CD4).'
+      or: Spill-over or segmentation bleed between neighboring cells; or cell size driving every intensity.
+    - see: Two {features} of different lineages correlate.
+      may_mean: Spatial mixing creates signal bleed.
+      or: A real co-expressing population.
+    cannot_conclude: Co-expression in the same cell (correlation pools all cells).
+    mistakes: Reading correlation as regulation.
+    next: Two {features} density plot; check double-positives on the tissue.
+  two:
+    question: How do two {features} relate cell by cell?
+    patterns:
+    - see: Separate clouds in the quadrants.
+      may_mean: Distinct populations (e.g. CD4+ vs CD8+).
+      or: Gates could be placed between them.
+    - see: A diagonal smear.
+      may_mean: Both scale with cell size or background.
+      or: Spill-over between channels.
+    cannot_conclude: Where these cells are; whether a double-positive population is real without the image.
+    mistakes: Taking the diagonal as co-expression.
+    next: Gate on the data; check double-positive cells in the viewer.
+  histograms:
+    question: How is each {feature} (or gene) distributed over cells?
+    patterns:
+    - see: Two peaks.
+      may_mean: Negative and positive populations; a gate goes in the valley.
+      or: Two images with different staining.
+    - see: One peak with a long tail.
+      may_mean: A small positive population.
+      or: Bright artefacts (debris, edges).
+    - see: (normalized ST) a spike at zero and few non-zero cells.
+      may_mean: A gene expressed in a rare type.
+      or: A lowly detected or control feature.
+    cannot_conclude: Which cells are positive or where they are.
+    mistakes: Gating on the pooled histogram of images that stain differently.
+    next: Split by image; gate in the viewer.
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'Check the {feature} on the tissue, in the group it marks.'

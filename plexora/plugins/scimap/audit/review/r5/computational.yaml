@@ -1,0 +1,470 @@
+# R5 re-review, computational scientist lens (statistics, scanpy/squidpy/SCIMAP). 2026-11-30.
+# Method: code reading (plexora-nbreview server/*.py, graph.yaml, scimappro-nbreview) plus synthetic AnnData runs of the
+# exact SCIMAP Pro calls Plexora makes, fed through Plexora's own results/headlines functions.
+# Scripts and outputs: r5/computational/c01..c07_*.py (run with
+# PYTHONPATH=/Users/aj/softwares/biocognia/plexora-nbreview:/Users/aj/softwares/biocognia/scimappro-nbreview
+# /Users/aj/miniconda3/envs/plexora/bin/python <script>). No app server was started; no code was changed.
+# S = plexora-nbreview/plexora/plugins/scimap/server, P = scimappro-nbreview/scimappro, R5 = audit/review/r5/computational
+persona: computational
+
+rechecked:
+- id: COMPUTATIONAL-01
+  status: partly
+  evidence: >-
+    Fixed: the matrix now colours by the median over images of log2((o+1)/(e+1)) (S/views.py:663-664 "Neighbors against
+    chance (log2 ratio)", S/results.py:478,492-502), pairs with expected or observed < 3 are not read
+    (S/headlines.py:318-355), the null is said in words. Not fixed: the floor is applied to the OBSERVED count too, and
+    SCIMAP Pro writes no row for a pair never observed (P/sp/spatialCooccurrence.py:665-666 keeps only observed > 0), so
+    the strongest avoidance disappears. R5/c02_cooc_exclusion.py: A and B never neighbours (expected about 2,500 per
+    image, observed 0 in 6 of 6 images); result has no A-B row and the headline says "least: A next to C, 0.83x".
+    See COMPUTATIONAL-R5-01. verified: observed.
+- id: COMPUTATIONAL-03
+  status: fixed
+  evidence: >-
+    S/tools.py:1050-1056: chosen markers or a chosen matrix set useGraph=False and drop graphKey/useRep, so tl.cluster
+    builds its own kNN over the choice; the chip says "On the PCA & neighbors graph" when a stored graph was read
+    (S/tools.py:1588,1596). verified: inferred (code).
+- id: BEGINNER-06
+  status: fixed
+  evidence: >-
+    Vendor readers set control probes aside (P/_controls.py, P/io/readXenium.py write obsm['controls'] and
+    obs['control_counts']); WP02 reports 480 genes not 541 on the walk-C Xenium file. Not re-run on the real Xenium
+    data here. verified: inferred (code + WP02.md:53-90).
+- id: BIOLOGIST-02
+  status: partly
+  evidence: >-
+    Chips and field notes use the recorded unit (S/tools.py:1576-1579 _radius_chip, S/tools.py:412-431 via
+    views.unit_of); distance headline converts with microns_per_unit (S/results.py:411-418). The form's unit text
+    still keys on the static field unit "px" and the pixel_size map only (S/../static/scimapCells.js:527-532), never on
+    coordinate_unit. Not seen on a live Xenium notebook. verified: inferred.
+- id: INTERPRETATION-23
+  status: fixed
+  evidence: >-
+    S/tools.py:975-989: a new label must differ from every obs column, every uns key and every other step's label
+    (current and previous runs), so two Distance steps no longer share uns['spatialDistance']. verified: inferred (code).
+- id: ARCHITECTURE-01
+  status: fixed
+  evidence: >-
+    Lineage now records reads from SCIMAP Pro's ledger including obsp (S/lineage.py:407-460 _ledger_reads/record;
+    S/tools.py:1588 chips read the obsp token from run lineage), and graph.yaml lists obsp:connectivities as a use of
+    cluster/umap and a give of pca (S/graph.yaml:205-207,232-234,259-261). UMAP/Clustering with another neighbour
+    count write their own graphKey instead of overwriting the shared one (S/tools.py:1057-1061,1070-1075).
+    verified: inferred (code; no live rerun).
+- id: BIOLOGIST-03
+  status: fixed
+  evidence: >-
+    R5/c03_compare.py 3 v 3 images: minP 0.1, canReachAlpha False, headline "T: 1.7x the share in trt vs ctrl (+15.2
+    points; the design cannot bound this at 95%) ... With 3 samples per group the test cannot reach p < 0.05
+    (smallest possible p 0.1): this describes, and does not show the groups are alike." Exact enumeration with ties
+    (P/_exact.py). verified: observed.
+- id: BIOLOGIST-04
+  status: partly
+  evidence: >-
+    Headlines no longer count cell-level p: SVG ranks by the statistic against the control-probe floor
+    (S/headlines.py:277-301), region enrichment says "p ranks pairs within an image and does not generalise"
+    (S/headlines.py:451-452). The tables still carry cell-level "Adjusted p" columns with no caveat in the column
+    (S/results.py:856-867 SVG, S/results.py:890-906 region table passes SCIMAP Pro's pval/pval_adj through).
+    See COMPUTATIONAL-R5-07. verified: inferred (code).
+- id: BIOLOGIST-05
+  status: fixed
+  evidence: >-
+    S/headlines.py:140-144: the cell case reads "1 image, 247,636 cells, each counted separately - describes this
+    image"; cells are never called replicates. verified: inferred (code).
+- id: BIOLOGIST-13
+  status: not_fixed
+  evidence: >-
+    Neighborhoods still show raw shares only: "What each holds" is pl.barplot method=percent (S/views.py:681-686,
+    S/results.py:551-563); no enrichment over the tissue-wide mix and no between-domain distinctness measure.
+    verified: inferred (code).
+- id: BIOLOGIST-14
+  status: not_fixed
+  evidence: >-
+    SVG fields are method, graph, knn, radius, genes, label (S/tools.py:250-263); no within-cell-type option, so it
+    still ranks lineage geography. verified: inferred (code).
+- id: BIOLOGIST-15
+  status: fixed
+  evidence: >-
+    On spatial RNA, Check quality runs pp.qcMetrics and per-image MAD bounds on total_counts and pct_counts_control
+    (S/tools.py:517-563). verified: inferred (code).
+- id: COMPUTATIONAL-07
+  status: not_fixed
+  evidence: >-
+    S/tools.py:1193 still builds Expression between regions with matrix_for(work, takes_log=False), which returns the
+    log layer (S/tools.py:877-882); P/sp/roiPseudobulkDE.py:143-146 still says the layer "should hold counts, which
+    are what a pseudobulk sum means" and sums it (P/sp/roiPseudobulkDE.py:389-392). No pairing argument exists in
+    roiPseudobulkDE (grep "pair" finds none), so target and reference regions of one image are still tested as
+    independent samples. verified: inferred (code).
+- id: COMPUTATIONAL-09
+  status: partly
+  evidence: >-
+    Compare groups proposes a nested patient column as the replicate (S/tools.py:1493-1536 compare_prefill;
+    R5/c03_compare.py 6 v 6 images in 3 v 3 patients: unitOfReplication patient, nPerGroup [3,3], minP 0.1). Cell-cell
+    interaction's new cross-image test and Expression between regions still default to the image
+    (S/tools.py:1220 and :1192 call _replicate(..., image), S/tools.py:1424-1428). See COMPUTATIONAL-R5-03.
+    verified: observed (Compare) / inferred (others).
+- id: COMPUTATIONAL-15
+  status: partly
+  evidence: >-
+    The views now read the log layer by default (S/views.py:188-198 default_reading). The step summary that feeds
+    the Name groups table still calls pl.heatmap with no layer, i.e. X (S/results.py:110-122, 168-176), and X holds raw
+    counts on spatial RNA (Normalize writes layers 'normalized' and 'log', S/tools.py:1236-1252). The Name groups
+    "top markers" chips (S/../static/scimapCells.js:793) therefore still come from raw-count means. verified: inferred.
+- id: COMPUTATIONAL-R2-01
+  status: fixed
+  evidence: >-
+    Per-image MAD bounds (S/tools.py:516-565; P/pp/filterCells.py sampleBy, minMads/maxMads). R5/c04_qc.py: 4 images
+    x 5,000 log-normal cell areas, Standard (5 MADs): 0 of 20,000 cells flagged (the old 1% tails flagged 2% by
+    definition). New side effect in COMPUTATIONAL-R5-05. verified: observed.
+- id: COMPUTATIONAL-R2-02
+  status: partly
+  evidence: >-
+    A description was added: results.follows_images says when clusters follow images and warns it can be biology or
+    staining (S/results.py:189-244, shown under Clustering S/results.py:975-978). No batch metric (pp.batchMetrics) and
+    no integration offered; that is a stated choice in the docstring. verified: inferred (code).
+- id: INTERPRETATION-02
+  status: not_fixed
+  evidence: >-
+    S/results.py:173-176 still keeps the 3 markers with the highest z-score of group means above 0.5, no effect or
+    prevalence floor. R5/c05_top_markers.py: 6 clusters x 2,000 cells; a control probe with ONE count in ONE cell of
+    cluster 3 is cluster 3's first "top marker" (['NegControlProbe_1', 'G3', 'G15']); a gene with 2 counts in cluster 4
+    is its first (['rare1', 'G4', 'G8']); the 2nd/3rd chips of every cluster are Poisson noise genes. These chips are what
+    Name groups shows beside each cluster. verified: observed.
+- id: INTERPRETATION-R2-01
+  status: fixed
+  evidence: >-
+    The bootstrap interval is gone from cohort paths: Hodges-Lehmann shift with the interval from inverting the exact
+    test; at 3 v 3 it is NaN with ci_note "the design cannot bound this at 95%" (R5/c03_compare.py output; 6 v 6 gives
+    ci_level 0.959, "96% interval 1.3x to 1.6x"). verified: observed.
+- id: POWER-USER-02
+  status: fixed
+  evidence: >-
+    WP12.md:8-13: Prepare records X's dtype and the exported script casts X, layers and raw.X to it. Not re-run here
+    (no live notebook export in this lens). verified: inferred (build report only).
+- id: PRINCIPLES-03
+  status: fixed
+  evidence: >-
+    P/pl/violin.py:348-352: the spec is built with log=False and logAxis=not log, so log1p values never get a log axis.
+    verified: inferred (code).
+- id: QA-DATA-01
+  status: fixed
+  evidence: >-
+    Per the resolution (offered as a check, not run by default): "Check stability" runs tl.clusterQuality with reseeds
+    and a shuffled-marker null (S/results.py:256-304). R5/c06_stability.py: one Gaussian population -> 14 Leiden
+    clusters, check says "Not reproducible ... ARI 0.16 ... separation is 0.4x what shuffled markers give, so these
+    groups may be a continuum or one population cut into pieces"; three real types -> ARI 1, separation 3.2x,
+    "separated". The default headline still reads "14 clusters" until the button is pressed. verified: observed.
+- id: QA-DATA-16
+  status: not_fixed
+  evidence: >-
+    WP04.md:150-151 states it is not done: one radius and one coordinate pair for images in different units; spatial
+    calls still pass one xCoordinate/yCoordinate (S/tools.py:972-973). verified: inferred.
+- id: QA-DATA-20
+  status: partly
+  evidence: >-
+    The headline no longer counts within-image p and names regions dropped for size (S/headlines.py:420-453). The
+    region table still lists SCIMAP Pro's pval/pval_adj (e.g. 0.0 with cells as observations) unlabelled
+    (S/results.py:890-906). verified: inferred (code).
+- id: QA-R2-02
+  status: partly
+  evidence: >-
+    UMAP on imaging with no PCA step now builds its own graph (S/tools.py:1070-1075). Clustering does not: on imaging
+    it still passes useGraph=True whatever the document holds (S/tools.py:1027-1030), and P/tl/cluster.py:1458-1462 with
+    _graphReady (P/tl/cluster.py:571-582) partitions any readable obsp['connectivities'] the user's file arrived with;
+    the matrix and D7 log layer are then not read. The chip now says "On the PCA & neighbors graph" although no such
+    step exists in the notebook. verified: inferred (code).
+- id: BEGINNER-09
+  status: partly
+  evidence: >-
+    Unit on every title (S/views.py:530-532), a closest/farthest sentence and "rare types look far partly because
+    there are few of them. Add shuffles ..." (S/headlines.py:402-412); with shuffles the label-shuffle expectation is
+    used (S/results.py:442-459). The default is still 0 shuffles (S/tools.py:174), so the default matrix is raw
+    distances. verified: inferred (code).
+- id: PRINCIPLES-24
+  status: fixed
+  evidence: >-
+    compare_prefill never proposes an identifier column (one image per value) or a column named like a unit
+    (patient/donor/...) as the grouping (S/tools.py:1511-1532). verified: inferred (code).
+
+findings:
+- id: COMPUTATIONAL-R5-01
+  persona: computational
+  area: interaction (sp.spatialCooccurrence) / headline, matrix and cross-image test
+  severity: P0
+  title: Complete avoidance between two cell types vanishes; the headline names a weaker pair as "least" together
+  evidence: >-
+    R5/c02_cooc_exclusion.py (6 images, A on the left, B on the right, a 100-unit gap, C mixed; radius 30):
+    uns['cooc'] for image i1 has rows A-A, A-C, B-B, B-C, C-A, C-B, C-C and NO A-B row although about 2,500 A-B
+    neighbours are expected per image. Plexora's pairs list (results.interaction) therefore has no A-B, the cross-image
+    test never sees it, and the headline reads "B next to B: 2.2x chance; least: A next to C, 0.83x". Causes:
+    P/sp/spatialCooccurrence.py:664-666 keeps only pairs with observed > 0; and S/headlines.py:415-417 /
+    S/results.py:501-502 also floor a pair whose OBSERVED count is < 3, so near-total exclusion (observed 1-2, expected
+    hundreds) is "not read" either. In R5/c01_cooc_avoid.py (48 contacts against 2,938 expected) the pair is shown,
+    so only the strongest exclusions are lost. Tumour-immune exclusion is the textbook result this tool exists to find.
+  verified: observed
+  proposal: >-
+    SCIMAP Pro: write a row for every pair with expected > 0, observed 0 included (logRatio = log2(1/(e+1))).
+    Plexora: floor on the expected count only (e < 3), never on the observed; name a pair never seen together
+    explicitly ("A and B never neighbours in 6 of 6 images; about 2,500 expected"); keep it in the cross-image test.
+  cost: S
+  conflicts_with: resolved conflict COMPUTATIONAL-01/BIOLOGIST-07 wording "count floor derived from the expected count"
+    (this implements that wording; the observed floor departs from it)
+- id: COMPUTATIONAL-R5-02
+  persona: computational
+  area: compare (tl.compareGroups) / effect size
+  severity: P1
+  title: A cell type absent from one arm is reported as "189x the share" with a 97% interval of 183x to 209x
+  evidence: >-
+    R5/c07_compare_zero.py: 4 v 4 images of 2,000 cells; Treg 0% in every control image, 5% in treated. Headline:
+    "Treg: 189x the share in trt vs ctrl (+4.7 points; 97% interval 183x to 209x)". The ratio is log2(share + half a
+    cell) (P/tl/compareGroups.py:268, 405-408), so its size is 0.05 / (0.5 / 2,000): it depends on how many cells an image
+    has, not on biology, and the interval is tight because every control sits on the pseudocount. A beginner will
+    quote a 189-fold increase. In the same headline a 5-cell type in one image is reported on another scale
+    ("then Rare +1.35, T 0.82x").
+  verified: observed
+  proposal: >-
+    When an arm's shares are zero in most replicates, lead with the point difference and say "absent in ctrl
+    (0 of 4 images), 4.7% in trt"; never print a fold or its interval for a ratio against the pseudocount (flag rows
+    where the reference median share is below one cell per image). Keep one effect scale per sentence.
+  cost: S
+  conflicts_with: D9 (effect-first headline) - consistent with it; refines which effect leads
+- id: COMPUTATIONAL-R5-03
+  persona: computational
+  area: interaction cross-image test (tl.summarizeSamples) and region_expression / unit of replication
+  severity: P1
+  title: The new cross-image interaction test counts images as replicates even when a patient column groups them
+  evidence: >-
+    S/tools.py:1220 replicate = _replicate(p, roles, work, image): the optional "Count each" field, else the image
+    column. compare_prefill's nested-patient detection (S/tools.py:1493-1536) is used by Compare only. With 2 images
+    per patient x 3 patients the signed-rank test runs on n = 6 (min p 0.031, "can reach") instead of n = 3
+    (min p 0.25, cannot). SCIMAP Pro itself warns in R5/c01_cooc_avoid.py's log: "If several images come from one
+    patient, pass replicateBy='patient'". Same default at S/tools.py:1192 for Expression between regions.
+  verified: inferred
+  proposal: >-
+    Use compare_prefill's replicate (or one shared resolver) as the default for every tool with a replicate field;
+    show the resolved unit in the chip ("Across 3 patients"), and pin it like Compare's.
+  cost: S
+  conflicts_with: none
+- id: COMPUTATIONAL-R5-04
+  persona: computational
+  area: interaction cross-image test / multiple testing
+  severity: P2
+  title: The cross-image test adjusts over every ordered pair, so A-B and B-A are two tests on a symmetric graph
+  evidence: >-
+    R5/c01_cooc_avoid.py, 3 types, radius graph: summarizeSamples logs "0 of 9 feature(s) differ" (K^2 = 9, not the
+    K(K+1)/2 = 6 unordered pairs WP17 fixed within images); A-B shifted the same way in 6 of 6 images has p 0.031 and
+    adjusted p 0.0703, headline "no pair differs from chance". R5/c02 tests A::C and C::A separately (7 features for
+    5 pairs). headlines.gate reads the unadjusted minP (S/results.py:540-547) for "can reach", although after BH over
+    many pairs few designs can.
+  verified: observed
+  proposal: >-
+    Pass only the unordered pairs (upper triangle incl. diagonal) to tl.summarizeSamples on radius/Delaunay graphs;
+    say "can reach" from minPAdjusted at the number of pairs tested.
+  cost: S
+  conflicts_with: none
+- id: COMPUTATIONAL-R5-05
+  persona: computational
+  area: quality (pp.filterCells whole-image check)
+  severity: P2
+  title: At Standard, an image whose cells are 25% larger is flagged whole, and every one of its cells reads "odd image"
+  evidence: >-
+    R5/c04_qc.py: 4 images x 5,000 cells, three with median area 80, one with median 100 (same spread): groupFail True
+    for img3, nFail 5,000; 40% larger likewise. With three agreeing images the 5%-of-centre MAD floor times 3.5
+    (IMAGE_MADS standard, S/tools.py:343) flags any image more than about 17.5% off. The fold order names the whole
+    image first, so these cells' own reasons are hidden (S/tools.py:541-553). The text says "look at it before leaving it
+    out" (S/results.py:711-713), but a tumour image among normal ones, or a different tissue, is biology.
+  verified: observed
+  proposal: >-
+    Leave the whole-image verdict out of the flag column (report it as a card line with the ratio and a Look link),
+    or raise the floor to about 25% of the centre; never let "Leave flagged cells out" drop an image without a separate
+    tick.
+  cost: S
+  conflicts_with: none
+- id: COMPUTATIONAL-R5-06
+  persona: computational
+  area: markers (sc.rankFeatures) headline vs default plot
+  severity: P2
+  title: Find markers' headline ranks by a binormal AUROC described as an empirical probability; the plot ranks by t
+  evidence: >-
+    Default method ttest (S/tools.py:145); SCIMAP Pro then fills auroc from means and variances under normality
+    (P/sc/rankFeatures.py:286 aurocMethod "binormal", :360), while the headline explains it as "the chance a cell of
+    the group is higher than a cell of the rest" (S/headlines.py:268). The "Top markers" view sorts by score (Welch t,
+    S/views.py:716-722, default rank "score"), so the headline and the plot below it can name different top markers.
+    Zero-inflated spatial RNA counts are far from binormal.
+  verified: inferred
+  proposal: >-
+    Rank both by the same measure; compute AUROC from ranks (cheap per group) or say "estimated AUROC (normal
+    approximation)"; default the plot's sort to the headline's measure.
+  cost: S
+  conflicts_with: none
+- id: COMPUTATIONAL-R5-07
+  persona: computational
+  area: svg, region_enrichment tables
+  severity: P2
+  title: Tables print cell-level adjusted p (2e-98, 0.0) under headlines that say p is not read
+  evidence: >-
+    S/results.py:856-867 (SVG table column "Adjusted p" from cells as observations) and S/results.py:890-906 (region
+    table passes SCIMAP Pro's pval / pval_adj columns through, raw names). A sortable p column is what an advanced
+    user and a beginner both read first.
+  verified: inferred
+  proposal: >-
+    Drop these p columns from the default table (keep them in the CSV), or head them "p (cells as observations; ranks
+    only)".
+  cost: S
+  conflicts_with: none
+- id: COMPUTATIONAL-R5-08
+  persona: computational
+  area: neighborhoods (sp.spatialDomains)
+  severity: P2
+  title: Neighborhood detection always returns 6 domains and offers no stability or separation check
+  evidence: >-
+    nDomains fixed at 6 by default (S/tools.py:211,1232-1235); the stability check exists for Clustering only
+    (S/results.py:256-304). Together with BIOLOGIST-13 (raw shares), near-identical domains still read as niches.
+  verified: inferred
+  proposal: >-
+    Offer the same "Check stability" (reseed ARI + shuffled-label null) for neighborhoods, and show each domain's
+    enrichment over the tissue-wide mix.
+  cost: M
+  conflicts_with: none
+- id: COMPUTATIONAL-R5-09
+  persona: computational
+  area: cluster chip (D7)
+  severity: P3
+  title: The clustering chip names a matrix that was not read when a stored graph was partitioned
+  evidence: >-
+    S/tools.py:1596-1602 appends "Matrix log, logged from raw" (or the matrix chip) even when the graph chip says "On the
+    PCA & neighbors graph"; the D7 pp.transform before-call (S/tools.py:1031-1039) still writes a log layer that
+    tl.cluster then does not read (P/tl/cluster.py:1458-1466 "no layer is read").
+  verified: inferred
+  proposal: Show the matrix chip only when no graph was read; skip the D7 log call when the graph path will be taken.
+  cost: S
+  conflicts_with: D7
+
+stats_audit:
+- tool: cluster (tl.cluster)
+  unit_of_replication: none (description of cells)
+  test: none; on-demand stability (tl.clusterQuality reseeds + column-shuffle null)
+  min_p_handling: n/a
+  effect: cluster sizes; separation vs shuffled null; reseed ARI
+  multiple_testing: n/a
+  verdict: >-
+    Sound by default on RNA (PCA graph, seed 0 recorded) and on imaging (log values per D7, seed 0). Two gaps: a foreign
+    obsp graph in an imported imaging file is partitioned silently (QA-R2-02), and the Name groups "top markers" come from
+    z-scored means of X with no effect floor (INTERPRETATION-02, COMPUTATIONAL-15).
+  evidence: S/tools.py:1026-1061; R5/c05_top_markers.py; R5/c06_stability.py
+- tool: umap (tl.umap)
+  unit_of_replication: none
+  test: none
+  min_p_handling: n/a
+  effect: n/a
+  multiple_testing: n/a
+  verdict: >-
+    OK. Reuses the PCA graph only when the neighbour count matches, else its own graphKey; seedless by default with the
+    D10 warning. On imaging it builds its own graph, so clusters and the map use different graphs (acceptable).
+  evidence: S/tools.py:1062-1075, 51-52
+- tool: markers (sc.rankFeatures)
+  unit_of_replication: cell (describes)
+  test: Welch t (default) or Wilcoxon, p not read
+  min_p_handling: n/a (p not read)
+  effect: AUROC (binormal under t-test), logFC shown
+  multiple_testing: n/a for the headline
+  verdict: Honest framing ("describes, does not test"); AUROC label and plot sort disagree (COMPUTATIONAL-R5-06).
+  evidence: S/headlines.py:257-274; P/sc/rankFeatures.py:286
+- tool: compare (tl.compareGroups, what=proportion)
+  unit_of_replication: image, or a patient column nested in the groups (compare_prefill)
+  test: exact Mann-Whitney / Kruskal-Wallis by enumeration with ties (<= 100,000 arrangements)
+  min_p_handling: minP and canReachAlpha in _params; headline says "cannot reach p < 0.05 (smallest possible p 0.1)"
+  effect: Hodges-Lehmann shift of log2(share + half a cell), interval by test inversion, NaN with a note when 95% is unreachable; points difference
+  multiple_testing: BH over cell types
+  verdict: >-
+    Good: exact, honest about the floor, no bootstrap at n = 3, replicate nested correctly. Fix the absent-in-one-arm
+    fold (COMPUTATIONAL-R5-02) and mixed effect scales in one sentence.
+  evidence: R5/c03_compare.py; R5/c07_compare_zero.py; S/headlines.py:155-254
+- tool: distance (sp.spatialDistance)
+  unit_of_replication: image (median per image, then over images); describes
+  test: optional label-shuffle null (nPerms, seed 0); p not read
+  min_p_handling: n/a
+  effect: distance in the coordinate unit; with shuffles log2 observed/expected
+  multiple_testing: n/a
+  verdict: Honest; the null is off by default (0 shuffles), so the default matrix still conflates abundance with distance.
+  evidence: S/tools.py:1202-1209; S/headlines.py:382-412; P/sp/spatialDistance.py:83-84
+- tool: interaction (sp.spatialCooccurrence + tl.summarizeSamples)
+  unit_of_replication: within image neighbour pairs (describes); across images the image (or a chosen column)
+  test: within image z from the permutation mean/sd (normal approximation, not read); across images exact signed-rank of per-image log ratios against 0 (>= 3 images)
+  min_p_handling: 2/2^n stated; "cannot reach" from the unadjusted floor
+  effect: median over images of log2((o+1)/(e+1)); count floor 3 on expected AND observed
+  multiple_testing: within image BH over unordered pairs (fixed); across images BH over ordered pairs (mirror counted twice)
+  verdict: >-
+    Much improved (effect is a ratio, p only across replicates), but not yet safe: pairs never seen together are
+    dropped (P0, COMPUTATIONAL-R5-01), the replicate defaults to the image (COMPUTATIONAL-R5-03), and the cross-image
+    family double-counts mirrors (COMPUTATIONAL-R5-04).
+  evidence: R5/c01_cooc_avoid.py; R5/c02_cooc_exclusion.py; P/sp/spatialCooccurrence.py:631-706
+- tool: neighborhoods (sp.spatialDomains)
+  unit_of_replication: none (k-means over neighbour counts across images)
+  test: none
+  min_p_handling: n/a
+  effect: shares per domain
+  multiple_testing: n/a
+  verdict: Descriptive and labelled as such; fixed k = 6, no stability or enrichment view (COMPUTATIONAL-R5-08, BIOLOGIST-13).
+  evidence: S/tools.py:1231-1235; S/results.py:551-563
+- tool: region_enrichment (sp.roiEnrichment)
+  unit_of_replication: cell within each image (describes)
+  test: SCIMAP Pro's within-image test; p not read in the headline
+  min_p_handling: n/a
+  effect: log2 observed/expected with count floor; small regions named
+  multiple_testing: SCIMAP Pro's within image (not read)
+  verdict: Headline honest; the table still shows the cell-level p columns (COMPUTATIONAL-R5-07).
+  evidence: S/headlines.py:420-453; S/results.py:875-917
+- tool: region_expression (sp.roiPseudobulkDE)
+  unit_of_replication: image (default) or chosen column
+  test: Welch t on log-CPM of pseudobulk sums
+  min_p_handling: none recorded (parametric)
+  effect: logFC
+  multiple_testing: BH over markers (x cell types)
+  verdict: >-
+    Not fit: sums the log layer although the function needs counts, ignores that target and reference come from the same
+    image (unpaired), and defaults the replicate to the image (COMPUTATIONAL-07, COMPUTATIONAL-R5-03).
+  evidence: S/tools.py:1185-1201; P/sp/roiPseudobulkDE.py:143-146, 389-392
+- tool: svg (sp.spatiallyVariableFeatures)
+  unit_of_replication: cell (describes)
+  test: Moran's I / Geary's C; p not read in the headline
+  min_p_handling: n/a
+  effect: the statistic, against the most patterned control probe as a floor
+  multiple_testing: SCIMAP Pro BH over genes (not read)
+  verdict: Honest headline; table p column remains; no within-cell-type option (BIOLOGIST-14).
+  evidence: S/headlines.py:277-301; S/results.py:839-868
+- tool: quality (sp.filterSpatialOutliers + pp.filterCells per image)
+  unit_of_replication: image for bounds (MADs within each image; images < 300 cells pooled)
+  test: none (thresholds)
+  min_p_handling: n/a
+  effect: counts flagged per reason
+  multiple_testing: n/a
+  verdict: >-
+    Per-cell bounds now right (no fixed tail, per image, log scale for sizes and counts; ST transcripts and control
+    share). The whole-image check is too eager at Standard (COMPUTATIONAL-R5-05).
+  evidence: R5/c04_qc.py; S/tools.py:499-565
+- tool: pca / normalize (pp.pca, pp.neighbors, pp.normalizeTotal + log1p)
+  unit_of_replication: n/a
+  test: n/a
+  min_p_handling: n/a
+  effect: n/a
+  multiple_testing: n/a
+  verdict: >-
+    OK. Counts: normalize to 10,000 then log1p into 'log'; HVG + PCA from the recipe; seed 0. Imaging: logged then
+    scaled per marker (max 10), components capped at markers - 1. PCA is not offered on imaging (graph.yaml not_for).
+  evidence: S/tools.py:1236-1287; S/graph.yaml:192-216
+
+verdict: >-
+  From the statistics lens the rebuilt notebook is much closer to its goal. The cohort tools now speak honestly: Compare
+  uses exact rank tests with ties, states the smallest attainable p, never prints a bootstrap interval at n = 3, and nests
+  patients correctly; headlines no longer count cell- or pair-level p as findings; QC thresholds are per image by MAD;
+  seeds are recorded (UMAP seedless by owner decision, with a warning); clustering on chosen markers no longer partitions
+  the whole graph; a stability check catches noise clustered into 14 groups. It is not yet safe to hand to a beginner
+  without supervision, because a few defaults still produce a confident, wrong sentence. The three changes that matter
+  most: (1) Cell-cell interaction must keep pairs never (or almost never) seen together, flooring on the expected count
+  only. Today the strongest exclusion disappears and a weaker pair is named "least" (COMPUTATIONAL-R5-01, P0). (2) Use one
+  replicate resolver (patient when it groups images) for every tool with a replicate, including the new cross-image
+  interaction test and Expression between regions. At the same time, make Expression between regions sum counts and pair
+  the regions within each image (COMPUTATIONAL-R5-03, COMPUTATIONAL-07). (3) Fix the effects a beginner will quote:
+  never a fold against the pseudocount for a type absent from one arm (COMPUTATIONAL-R5-02), and give Name groups' top
+  markers an effect and prevalence floor on the log layer (INTERPRETATION-02, COMPUTATIONAL-15). These are the chips
+  people name clusters by.

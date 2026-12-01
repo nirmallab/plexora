@@ -32,9 +32,15 @@ OTHER_COLOR = "#c9ced8"
 
 #: The notebook's categorical palette, shared with the page (sent with the page
 #: data) so a cluster is the same colour in a plot and on the tissue.
-PALETTE = ("#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc948", "#b07aa1",
-           "#ff9da7", "#9c755f", "#79706e", "#86bcb6", "#d37295", "#8cd17d", "#b6992d",
-           "#499894", "#fabfd2", "#a0cbe8", "#ffbe7d", "#f1ce63", "#d4a6c8")
+#: SCIMAP Pro's readable palettes (palette.pool: 3:1 on white and on dark, WP35);
+#: only a category the notebook's map does not name falls back to it.
+def _fallback():
+    from plexora.plugins.scimap.server import palette
+
+    return tuple(palette.pool()[:40])
+
+
+PALETTE = _fallback()
 
 _lock = threading.Lock()
 _cache: dict = {}
@@ -79,7 +85,7 @@ def public(record) -> dict | None:
     if not record:
         return None
     return {k: record.get(k) for k in ("notebook_id", "cell_id", "title", "column", "projects",
-                                       "context", "focus", "kind", "set_at", "selected")}
+                                       "context", "focus", "kind", "set_at", "selected", "data_id", "version")}
 
 
 def colors_for(categories) -> dict:
@@ -130,11 +136,16 @@ def _build(ds, record, stamp):
     # record written before it falls back to the old rule, value = name.
     shown = (record.get("images_by_project") or {}).get(ds.name) or [ds.name]
     mine = np.isin(images, [str(v) for v in shown])
+    if record.get("workspace"):
+        # A record made on another file (a copy, a file prepared again) is
+        # dropped, never drawn over cells it was not made on (ARCHITECTURE-14).
+        from plexora.plugins.scimap.server import sharing
+
+        if sharing.workspace_id(path) != record["workspace"]:
+            return {}
     if record.get("kind") == "selection":
-        chosen = np.zeros(len(images), dtype=bool)
-        try:
-            chosen[np.load(record["selection"])] = True
-        except (OSError, KeyError, IndexError, ValueError):
+        chosen = selected_rows(record, path, image_col, cell_col, len(images))
+        if chosen is None:
             return {}
         values = np.where(chosen, "Selected", OTHER)
         categories = ["Selected", OTHER]
@@ -144,7 +155,10 @@ def _build(ds, record, stamp):
         categories = results.natural(np.unique(values).tolist())
         from plexora.plugins.scimap.server import palette
 
-        colors = {**colors_for(categories), **palette.colors(path, record["column"])}
+        # The notebook's map, as the record carries it (WP35): the viewer shows a
+        # category in the colour every plot of the notebook gives it.
+        colors = {**colors_for(categories), **palette.colors(path, record["column"]),
+                  **{str(k): str(v) for k, v in (record.get("colors") or {}).items()}}
         focus = [str(f) for f in record.get("focus") or []]
         if focus:
             values = np.where(np.isin(values, focus), values, OTHER)
@@ -166,6 +180,53 @@ def _build(ds, record, stamp):
         "colors": {c: colors[c] for c in present},
         "fingerprint": f"{record.get('set_at')}|{stamp}",
         "description": "the result of a SCIMAP notebook step"}}
+
+
+def identity_keys(images, ids) -> np.ndarray:
+    """One text key per cell: its image and its cell id."""
+    return np.char.add(np.char.add(np.asarray(_as_text(np.asarray(images)), dtype=str), "\x1f"),
+                       np.asarray(_as_text(np.asarray(ids)), dtype=str))
+
+
+def save_selection(dest, path, image_col, cell_col, rows) -> str:
+    """Keep a selection by cell identity (image + cell id), not by row: a
+    file prepared again, or another notebook's copy, may order its rows
+    differently (ARCHITECTURE-14, QA-STATE-13). Returns the file written."""
+    from plexora.plugins.scimap.server import results
+
+    rows = np.asarray(rows, dtype=int)
+    images = results.obs_column(path, image_col)[rows] if rows.size else np.asarray([], dtype=str)
+    ids = (results.obs_column(path, cell_col)[rows] if cell_col and rows.size else
+           (rows.astype(str) if not cell_col else np.asarray([], dtype=str)))
+    np.savez(dest, images=np.asarray(_as_text(np.asarray(images)), dtype=str),
+             ids=np.asarray(_as_text(np.asarray(ids)), dtype=str), by="identity" if cell_col else "row")
+    return str(dest)
+
+
+def selected_rows(record, path, image_col, cell_col, n):
+    """The rows of the file at `path` a selection record chose, or None."""
+    from plexora.plugins.scimap.server import results
+
+    chosen = np.zeros(n, dtype=bool)
+    if record.get("selection_ids"):
+        try:
+            saved = np.load(record["selection_ids"], allow_pickle=False)
+        except (OSError, ValueError):
+            return None
+        if str(saved["by"]) == "identity" and cell_col:
+            here = identity_keys(results.obs_column(path, image_col), results.obs_column(path, cell_col))
+            return np.isin(here, identity_keys(saved["images"], saved["ids"]))
+        rows = saved["ids"].astype(int)
+    else:
+        try:
+            rows = np.load(record["selection"])
+        except (OSError, KeyError, ValueError):
+            return None
+    try:
+        chosen[rows] = True
+    except IndexError:
+        return None
+    return chosen
 
 
 def _rows(ds, path, cell_col, mine):

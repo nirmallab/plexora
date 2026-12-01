@@ -1,10 +1,10 @@
-"""Regions and Subset from start to finish, with the real Scimap Pro, over the
+"""Regions and Subset from start to finish, with the real SCIMAP Pro, over the
 routes the page uses.
 
 Regions are drawn through the ROI plugin's own route (as the panel saves
 them), brought in by Regions from the viewer, followed when one is deleted
 (the notebook notes it on the poll and reruns when idle), and used to make a
-subset that a step is switched onto. Skipped where the installed Scimap Pro
+subset that a step is switched onto. Skipped where the installed SCIMAP Pro
 has no regionOptions / tl.subset (0.1.31).
 """
 
@@ -23,7 +23,7 @@ from tests.helpers import ALL_CONFIRMED, csv_spec, image_spec, project, use_data
 
 sm = pytest.importorskip("scimappro")
 if not hasattr(sm.tl, "subset"):  # pragma: no cover - the installed release is older
-    pytest.skip("needs Scimap Pro 0.1.31 (tl.subset, regionOptions)", allow_module_level=True)
+    pytest.skip("needs SCIMAP Pro 0.1.31 (tl.subset, regionOptions)", allow_module_level=True)
 
 MARKERS = ["CD3", "CD8", "PANCK"]
 

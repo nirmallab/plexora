@@ -1,0 +1,422 @@
+persona: power-user
+round: 2
+lens: >
+  Speed, visible and overridable parameters, reproducibility (record = export = page). I accept every fix that makes a
+  result honest; I dispute fixes that hide data or parameters behind fixed cut-offs, add unconditional compute to every
+  run, or refuse runs an expert has a reason to make.
+
+rebuttals:
+  - id: BIOLOGIST-03
+    verdict: wrong_severity
+    argument: >
+      The defect is real (the headline "0 of N cell types differ" reads as sameness when the design cannot reach
+      p < 0.05), but it is not a P0: nothing computed is wrong, the headline already qualifies "at an adjusted p below
+      0.05, with each of n samples counted once", and the table under it gives the effect and its 95% interval per cell
+      type, which is the honest answer. It is the same defect as COMPUTATIONAL-08 and INTERPRETATION-12, both P1.
+      The fix is cheap and should use SCIMAP Pro's own helper rather than a new computation in Plexora:
+      _stats.attainableFloor(nA, nB) already returns the smallest attainable two-sided Mann-Whitney / Fisher p.
+    evidence: >
+      server/results.py:424-428 (headline + "with each of {n} samples counted once"; table columns effect, 95% low,
+      95% high); scimappro/_stats.py:636-688 attainableFloor ("three against three gives 2 / 20 = 0.1, which no
+      correction survives").
+    proposed_severity: P1
+
+  - id: QA-DATA-01
+    verdict: wrong_severity
+    argument: >
+      Leiden partitions any kNN graph, noise included; every clustering tool does this, and the result is a correct
+      partition of the graph. The misleading part is the absence of a separation signal, which is a P1 "never mislead
+      silently" item, not a P0 correctness bug. The proposed fix ("after every clustering run compute silhouette")
+      must not be unconditional: silhouette is O(n^2) and on 247,636 Xenium cells it would cost more than the
+      clustering itself (clustering reruns take 1.5-4 s today; round-1 power-user task log). Compute it on a fixed,
+      seeded subsample (e.g. 5,000 cells, recorded in the run) or use tl.clusterQuality's cheap mode, and cache it per run.
+    evidence: >
+      r1/qa-data.yaml QA-DATA-01 proposal and its own conflicts_with ("Adds seconds to large clustering runs");
+      r1/power-user.yaml task 1 ("first run 11 s (graph build), later runs 1.5 s").
+    proposed_severity: P1
+
+  - id: COMPUTATIONAL-13
+    verdict: wrong_fix
+    argument: >
+      The UMAP seed half is right (duplicate of POWER-USER-03). The stability half proposes running 3-5 extra seeds after
+      every Cluster/Neighborhoods run. On the single FIFO runner (ARCHITECTURE-11, QA-DATA-09) that multiplies every
+      clustering's wall time by 4-6 and queues every draw behind it. Stability is a check an expert asks for, not a tax on
+      every run: offer "Check stability" (n seeds, on the fit sample, recorded as its own run and exportable), and show its
+      ARI on the card once it exists. A beginner route may run it automatically in Guided mode only.
+    evidence: >
+      server/tools.py:861-874 (one tl.cluster call per run); runner.py:1-20 (one FIFO thread); ARCHITECTURE-11 evidence
+      (an uncached view switch took 19.1 s during a UMAP).
+    proposed_severity: P2
+
+  - id: COMPUTATIONAL-11
+    verdict: wrong_fix
+    argument: >
+      The observation (log layer, unscaled, markers weigh by spread) is right; the fix (make per-marker z-scoring the
+      imaging default) is not obviously better and must not be imposed silently. The markers with low spread in the
+      evidence (PD1, FOXP3, CD31) are rare-positive markers whose spread is mostly background; z-scoring gives that
+      background the same weight as CD3/CD45, which is the classic way imaging clusters split on noise. SCIMAP's own
+      imaging convention is gate-anchored rescaling (pp.rescale, 0.5 at the gate), which Plexora already builds for Cell
+      types from gates. Changing a default also changes what a rerun of an existing step computes. Resolution: expose the
+      Matrix choice as Log | Scaled (z) | Gated (0.5 at gate) on the card face with the resolved value in the chip, apply
+      any new default only to steps added after the change, and let the owner choose the default.
+    evidence: >
+      r1/computational.yaml COMPUTATIONAL-11 evidence ("PD1, SD 0.76 ... CD3, SD 1.35"); server/tools.py:861-864, 893-925
+      (gated layer for Cell types from gates); scimappro tl/cluster.py docstring "scale ... off for mode='expression' ...
+      For an expression matrix run sm.pp.scale and cluster the scaled layer instead" (an option, not a mandate).
+    proposed_severity: P2
+
+  - id: BIOLOGIST-04
+    verdict: wrong_fix
+    argument: >
+      Same objection to BIOLOGIST-04, COMPUTATIONAL-10, INTERPRETATION-11 (SVG "Moran's I above 0.1") and COMPUTATIONAL-02
+      ("differ from chance by more than 25%"): replacing a p cut-off by a fixed effect cut-off in the headline swaps one
+      arbitrary threshold for another and hides it. Moran's I depends on the weight matrix (knn 6 vs a radius graph gives
+      different magnitudes) and on gene sparsity, so 0.1 is not portable. Better and data-driven on ST: the 61 negative-
+      control probes are an empirical null that the data already carries; report genes whose I exceeds the 99th percentile
+      of the control probes' I (INTERPRETATION-11 found controls up to I 0.027). Whatever threshold is used must be a
+      visible, editable setting recorded in the run and printed in the headline ("I > 0.1 (editable)").
+    evidence: >
+      r1 INTERPRETATION-11 ("5 negative-control probes are 'patterned' (I up to 0.027)"); COMPUTATIONAL-10 ("knn 6");
+      server/results.py:445-462 (headline built in Plexora, so a threshold there would be invisible to the record).
+    proposed_severity: P1
+
+  - id: BIOLOGIST-07
+    verdict: wrong_fix
+    argument: >
+      Points (2)-(5) are right. Point (1), "grey out rows/columns for kinds under 50 cells or 0.5%", hides data by a fixed
+      rule. Rare populations are exactly what experts look for (a 24-cell cluster next to cluster 8 is either an artefact
+      or the finding). Keep the values; put n beside each label (point 2), hatch or outline cells below a minimum count
+      the user can change, and say the rule on the plot. PR-3 (the whole answer visible) and PR-5 (encodings) both point
+      to annotate, not remove.
+    evidence: r1/biologist.yaml BIOLOGIST-07 proposal (1); principles.yaml PR-3.
+    proposed_severity: P1
+
+  - id: QA-DATA-12
+    verdict: wrong_fix
+    argument: >
+      Hard minimums ("PCA/cluster/UMAP >= 20 cells, spatial >= 10 cells per type") would refuse legitimate expert runs
+      on small ROIs and rare subsets (distance from 15 rare cells to their neighbours is a valid descriptive question).
+      Refuse only where the call is mathematically impossible (PCA with n <= nComps, Leiden on fewer cells than
+      neighbours, interaction with no pair inside the radius) with that reason; below a soft floor, run and put a
+      warning on the card. The reporter already noted this in conflicts_with.
+    evidence: r1/qa-data.yaml QA-DATA-12 conflicts_with ("Thresholds may block legitimate exploratory runs on small ROIs").
+    proposed_severity: P2
+
+  - id: UX-20
+    verdict: wrong_fix
+    argument: >
+      Moving "Result name" into More settings hides the one thing that tells an expert which column a step writes, at the
+      moment the review shows name collisions are a real data-corruption path (PRINCIPLES-01: a second Spatial distance
+      overwrites the first; POWER-USER-15: leiden_r1, leiden_r1_2, leiden_r1_3 for different settings). Keep the resolved
+      column name visible on the card face as a read-only chip ("writes leiden_r1"), editable in More settings. Dropping
+      "Runs on this computer" is fine.
+    evidence: server/tools.py:694-705 (default_label/_unique), PRINCIPLES-01, POWER-USER-15.
+    proposed_severity: P3
+
+  - id: BIOLOGIST-18
+    verdict: overstated
+    argument: >
+      "Never neighborhoods or regions" is too broad. The circularity is real for Cell-cell interaction and Neighborhoods on
+      domains built from the same radius graph. It is not circular for Spatial distance to a domain or region (BIOLOGIST-11
+      itself asks for distance to a region border) or for Cell types by region. Default to the named cell-type column
+      (then clusters) everywhere; keep domains and regions selectable; warn about circularity only on the two tools where
+      it applies. The default-on-add part also shares its root with PRINCIPLES-02 / QA-DATA-11 (tools.default_choice).
+    evidence: server/tools.py:834-840 and 1135-1158 (default_choice/_latest); r1 BIOLOGIST-11 proposal ("Distance to a border").
+    proposed_severity: P1
+
+  - id: BEGINNER-21
+    verdict: wrong_fix
+    argument: >
+      "Heatmap: default to top 5 marker genes per cluster" is right for 541-gene ST panels but wrong for a 14-marker imaging
+      panel, where the full heatmap is readable and is the whole answer (PR-3). Apply the reduction only above a feature
+      count (UX-27 says >40; OWNER-06 ties gaps to cell size), and say on the plot "top 5 per cluster of 541; all in
+      Customize". Same for the dot plot.
+    evidence: r1 UX-27 proposal ("For >40 features show the top 3-5 markers per cluster"); principles.yaml PR-3.
+    proposed_severity: P2
+
+  - id: BEGINNER-07
+    verdict: duplicate_of:UX-09
+    argument: UX-09 already reports the DNAAF1 drop ("Genes 540 of 541 / DNAAF1 left out") together with the control-probe defect; same code path (working.non_marker_channels name patterns applied to gene symbols).
+    evidence: r1 UX-09 evidence; BEGINNER-07 evidence identical text.
+    proposed_severity: P2
+
+  - id: INTERPRETATION-23
+    verdict: duplicate_of:PRINCIPLES-01
+    argument: Both are the uns key "spatialDistance" reused by a second step (tools.py:694-705 _unique checks only obs columns); INTERPRETATION-23 is the visible symptom of PRINCIPLES-01, and its own fix says "As X1".
+    evidence: server/tools.py:694-705, 827-828 (taken = obs columns only).
+    proposed_severity: P0
+
+top_ten:
+  - rank: 1
+    id: ARCHITECTURE-02
+    why: Two notebooks share one working .h5ad; one Prepare silently wipes the other's results, still shown done (dup QA-DATA-06, QA-STATE-02).
+  - rank: 2
+    id: ARCHITECTURE-03
+    why: Reuse trusts the record, not the file, so a card labelled resolution 1.0 shows the 2.0 clustering (dup QA-STATE-04); the record stops being proof.
+  - rank: 3
+    id: ARCHITECTURE-01
+    why: Rebuilding the graph or a layer never outdates Clustering/UMAP/PCA readers (dup COMPUTATIONAL-04, ARCHITECTURE-05); results silently describe old inputs.
+  - rank: 4
+    id: COMPUTATIONAL-03
+    why: Clustering on chosen genes ignores the choice while the chip claims it; with useGraph locked in Advanced (POWER-USER-R2-04) an expert cannot even work around it.
+  - rank: 5
+    id: QA-DATA-11
+    why: A missing input column silently falls back to another (Name groups applies names to a different clustering); same root as PRINCIPLES-02 drift.
+  - rank: 6
+    id: PRINCIPLES-01
+    why: A second Spatial distance / interaction / compare step overwrites the first's uns result while both stay done (dup INTERPRETATION-23).
+  - rank: 7
+    id: BIOLOGIST-01
+    why: Xenium negative-control probes analysed as genes and top markers of 17 of 21 clusters (dup BEGINNER-06, INTERPRETATION-01, UX-09).
+  - rank: 8
+    id: COMPUTATIONAL-05
+    why: Xenium micrometres treated as pixels and converted again; every radius is 4.7x off (dup BIOLOGIST-02, INTERPRETATION-10, BEGINNER-08).
+  - rank: 9
+    id: COMPUTATIONAL-01
+    why: The interaction matrix colours neighbour abundance, not enrichment over chance; the headline statistic of the spatial section is the wrong quantity.
+  - rank: 10
+    id: ARCHITECTURE-13
+    why: The exported script cannot reproduce the notebook (labels, sample metadata, outdated runs, UMAP seed; with POWER-USER-01/QA-STATE-08 it crashes); reproducibility is the expert's contract.
+
+conflicts:
+  - ids: [BIOLOGIST-01, BEGINNER-06, INTERPRETATION-01, UX-09, BIOLOGIST-15, COMPUTATIONAL-06, INTERPRETATION-22]
+    tension: >
+      The control-probe fixes remove NegControl*/BLANK*/Unassigned* features from the matrix; the ST QC fixes need them to
+      compute a control-probe fraction per cell.
+    recommended_resolution: >
+      Move controls out of the feature matrix into per-cell obs counts (control_probe_counts, control_fraction) or an obsm
+      block at Prepare, never delete them; QC reads those columns, analysis never sees them. Record the moved names in the
+      Prepare record and the export.
+    needs_owner: false
+  - ids: [BIOLOGIST-04, COMPUTATIONAL-10, INTERPRETATION-11, COMPUTATIONAL-02, POWER-USER-08]
+    tension: >
+      Effect-size headlines need a cut-off; fixed cut-offs (I >= 0.1, |logRatio| > 25%) hidden in a Plexora headline are an
+      unrecorded, non-editable parameter.
+    recommended_resolution: >
+      Effect first (scientific correctness wins), with the threshold a visible setting stored in the run, printed in the
+      headline and exported; on ST derive the default from the control probes' distribution.
+    needs_owner: false
+  - ids: [BIOLOGIST-07, PRINCIPLES-27, BIOLOGIST-16]
+    tension: Grey out / hide kinds below a minimum count vs show every group with its count (rare groups are the finding or the artefact).
+    recommended_resolution: Annotate (n beside each label, hatch below an editable minimum, rule stated on the plot); never drop.
+    needs_owner: false
+  - ids: [COMPUTATIONAL-13, QA-DATA-01, ARCHITECTURE-11, QA-DATA-09]
+    tension: Stability/separation checks after every clustering add compute to the single FIFO runner that already blocks draws and other notebooks.
+    recommended_resolution: >
+      Separation metric on a seeded subsample (cheap, always on, recorded); multi-seed stability as an on-demand run (automatic
+      only in Guided). Split the read-only draw queue as ARCHITECTURE-11 proposes.
+    needs_owner: false
+  - ids: [ARCHITECTURE-11, ARCHITECTURE-07, QA-STATE-05]
+    tension: A second worker for draws reads the working file while the analysis worker writes it (multi-call steps flush in parts; HDF5 lock), so draws can see a half-written result.
+    recommended_resolution: Draw workers read only committed generations (snapshot or the file after the step's single flush); make step writes transactional first.
+    needs_owner: false
+  - ids: [ARCHITECTURE-02, QA-DATA-06, QA-STATE-02, QA-DATA-24, QA-DATA-09]
+    tension: One working file per notebook fixes the shared-file wipe but doubles disk and Prepare time on large data (448,649-cell CRC); the in-place mode writes into the user's own file.
+    recommended_resolution: >
+      Per-notebook working file by default (copy-on-first-write from a shared prepared base where possible); in-place only
+      as an explicit opt-in that locks the file to one notebook and says so on the Prepare card.
+    needs_owner: true
+  - ids: [COMPUTATIONAL-11, POWER-USER-02]
+    tension: Changing the imaging clustering default (z-score) changes what reruns of existing steps compute and diverges from the exported script of earlier runs.
+    recommended_resolution: Matrix choice visible on the card; any new default applies only to new steps and is recorded in the call; owner picks the default.
+    needs_owner: true
+  - ids: [UX-20, PRINCIPLES-01, POWER-USER-15]
+    tension: Hide the Result name to declutter vs collisions of result names silently overwrite results.
+    recommended_resolution: Read-only chip of the resolved column on the card face; editing in More settings; refuse duplicates across uns and obs (PRINCIPLES-01).
+    needs_owner: false
+  - ids: [PRINCIPLES-24, POWER-USER-07]
+    tension: My round-1 fix defaulted Compare's group column to the first sample column with >= 2 levels; PRINCIPLES-24 says never default it (group meaning is user-only).
+    recommended_resolution: PRINCIPLES-24 wins; pre-sort candidates (columns with >= 2 images per group first, replicate column excluded) so it is one click.
+    needs_owner: false
+  - ids: [BIOLOGIST-18, BIOLOGIST-11]
+    tension: Never offer domains/regions as the label of spatial steps vs distance to a region/border is itself a requested analysis.
+    recommended_resolution: Default to cell types; keep domains/regions selectable; circularity warning only on interaction and neighborhoods built from the same graph.
+    needs_owner: false
+  - ids: [QA-DATA-12, PR-2]
+    tension: Hard minimum cell counts per tool vs the user drives (an expert may analyse a small ROI on purpose).
+    recommended_resolution: Refuse only mathematically impossible runs; warn below soft floors.
+    needs_owner: false
+  - ids: [OWNER-05, UX-07]
+    tension: >
+      OWNER-05 makes right-sidebar view cards the way to switch a step's plot; UX-07 closes that sidebar by default, so the
+      only switcher is hidden.
+    recommended_resolution: Put the view switcher on the plot itself (PR-3); the sidebar opens on Customize and its cards mirror the on-plot switcher.
+    needs_owner: true
+  - ids: [OWNER-REQ-01, QA-DATA-21]
+    tension: The preferred cell-type route is Gate in the image viewer, but table-only projects cannot gate at all (no image, gate step cannot save).
+    recommended_resolution: The route chooser shows gating routes locked with the reason on table-only projects and makes Clustering the offered route there.
+    needs_owner: true
+  - ids: [ARCHITECTURE-08, PR-2, QA-STATE-16]
+    tension: ARCHITECTURE-08 wants a stale Regions step auto-run before a reader; PR-2 says nothing runs unless asked; QA-STATE-16 wants each follow to be a new version.
+    recommended_resolution: Queue the Regions run visibly as its own step run (announced on the reader's card, cancellable), recorded as a new minor version.
+    needs_owner: false
+  - ids: [BEGINNER-21, UX-27, PR-3]
+    tension: Top-N marker default for readability vs whole answer visible for small imaging panels.
+    recommended_resolution: Reduce only above ~40 features, say so on the plot, full matrix one click away.
+    needs_owner: false
+
+duplicates:
+  - ids: [ARCHITECTURE-02, QA-DATA-06, QA-STATE-02]
+    canonical_title: Notebooks on one project share one working file; a Prepare in one wipes the others' results
+  - ids: [ARCHITECTURE-01, COMPUTATIONAL-04, ARCHITECTURE-05]
+    canonical_title: Layer, graph and embedding writes never outdate the steps that read them (versions also skip layers/obsp)
+  - ids: [ARCHITECTURE-03, QA-STATE-04]
+    canonical_title: Version reuse trusts the record without checking the file
+  - ids: [ARCHITECTURE-10, QA-STATE-03]
+    canonical_title: Interrupted runs leave orphan Running versions and written columns with no notice
+  - ids: [ARCHITECTURE-12, QA-STATE-09]
+    canonical_title: .scimap import drops results and breaks subset links
+  - ids: [ARCHITECTURE-13, POWER-USER-04, POWER-USER-11]
+    canonical_title: Exported script misses manual labels and sample metadata, and exports outdated runs as current
+  - ids: [POWER-USER-01, QA-STATE-08]
+    canonical_title: Export writes the main call with the preparatory call's kwargs (pp.neighbors(nComps=...)) and crashes
+  - ids: [POWER-USER-03, COMPUTATIONAL-13]
+    canonical_title: UMAP has no seed by default
+  - ids: [ARCHITECTURE-09, QA-STATE-07]
+    canonical_title: Sample metadata edits do not reach the data or outdate readers
+  - ids: [ARCHITECTURE-14, QA-STATE-13]
+    canonical_title: One global viewer overlay with row-position selections
+  - ids: [ARCHITECTURE-15, QA-DATA-14]
+    canonical_title: Removed or re-pointed data objects leave their steps done
+  - ids: [ARCHITECTURE-16, QA-STATE-06]
+    canonical_title: Page never sends expected_revision; other tabs' edits are invisible and overwritten
+  - ids: [PRINCIPLES-01, INTERPRETATION-23]
+    canonical_title: A second step of the same tool overwrites the first's uns result
+  - ids: [PRINCIPLES-02, QA-DATA-11]
+    canonical_title: A step's input column is not pinned; it drifts to the latest or falls back when missing
+  - ids: [BIOLOGIST-01, BEGINNER-06, INTERPRETATION-01, UX-09, BEGINNER-07]
+    canonical_title: Xenium control probes analysed as genes; real gene DNAAF1 dropped as a DNA channel
+  - ids: [COMPUTATIONAL-05, BIOLOGIST-02, INTERPRETATION-10, BEGINNER-08]
+    canonical_title: Xenium micrometre coordinates labelled and converted as pixels
+  - ids: [BIOLOGIST-04, COMPUTATIONAL-10, INTERPRETATION-11]
+    canonical_title: SVG headline counts p < 0.05 with cells as replicates
+  - ids: [BIOLOGIST-05, INTERPRETATION-13, BEGINNER-20]
+    canonical_title: Cells of one image called replicates in the unit line
+  - ids: [BIOLOGIST-03, COMPUTATIONAL-08, INTERPRETATION-12]
+    canonical_title: Compare groups headline at a design whose attainable p floor is above 0.05
+  - ids: [COMPUTATIONAL-02, BIOLOGIST-07]
+    canonical_title: Interaction pairs all significant with edges as the unit
+  - ids: [BEGINNER-10, UX-16]
+    canonical_title: Interaction result has no reading sentence or direction key
+  - ids: [COMPUTATIONAL-06, BIOLOGIST-15, INTERPRETATION-22]
+    canonical_title: ST quality check ignores counts, genes detected and control fraction
+  - ids: [COMPUTATIONAL-15, INTERPRETATION-09]
+    canonical_title: Expression views on counts data read raw counts
+  - ids: [BIOLOGIST-16, PRINCIPLES-27]
+    canonical_title: Tiny or one-gene clusters presented without warning
+  - ids: [UX-04, OWNER-02, BEGINNER-12]
+    canonical_title: Guided auto-advance covers the finished step's result
+  - ids: [UX-01, UX-02, BEGINNER-11]
+    canonical_title: Guided progress counts blocked or pre-chosen steps as done
+  - ids: [BEGINNER-04, QA-DATA-08]
+    canonical_title: Guided analysis declares itself Complete with required steps not done
+  - ids: [UX-22, PRINCIPLES-23]
+    canonical_title: Mode chooser modal stacks over Prepare or a finished notebook
+  - ids: [BEGINNER-23, UX-21]
+    canonical_title: Full internal results path shown under the notebook title
+  - ids: [UX-06, QA-DATA-22, QA-STATE-17]
+    canonical_title: Raw library exceptions shown as the error
+  - ids: [INTERPRETATION-08, PRINCIPLES-06]
+    canonical_title: Heatmap of z-scores labelled Mean expression
+  - ids: [INTERPRETATION-15, PRINCIPLES-15]
+    canonical_title: Histograms say drag the line to move the gate where there is no gate
+  - ids: [INTERPRETATION-16, PRINCIPLES-05]
+    canonical_title: Tissue maps and PCA silently show a 40,000-cell sample
+  - ids: [INTERPRETATION-17, PRINCIPLES-09]
+    canonical_title: Views open on alphabetically first genes
+  - ids: [INTERPRETATION-18, PRINCIPLES-08]
+    canonical_title: Grouped by a sample column picks a QC flag column
+  - ids: [INTERPRETATION-21, PRINCIPLES-13]
+    canonical_title: Panels of one step read different markers and layers
+  - ids: [INTERPRETATION-24, PRINCIPLES-28]
+    canonical_title: Dot plot marker labels run together
+  - ids: [INTERPRETATION-06, PRINCIPLES-12]
+    canonical_title: Categories ordered lexicographically in some plots and numerically in others
+  - ids: [INTERPRETATION-07, OWNER-REQ-05]
+    canonical_title: Dot plot on imaging has a constant size channel
+  - ids: [INTERPRETATION-05, OWNER-01]
+    canonical_title: Exported dot plot differs from the page (invisible dots)
+  - ids: [BEGINNER-14, QA-DATA-13, POWER-USER-07, UX-30]
+    canonical_title: Compare groups blocked with jargon, inconsistent client/server checks and no descriptive fallback
+  - ids: [QA-DATA-09, ARCHITECTURE-11]
+    canonical_title: One FIFO runner blocks every notebook and every draw behind a long job
+
+missed:
+  - id: POWER-USER-R2-01
+    persona: power-user
+    area: Cell types from gates / export / history
+    severity: P1
+    title: The gate thresholds a Cell types run used are not kept with the run; the export writes whatever gates the working file holds at export time
+    evidence: >
+      tools.py:925 and :1073 store only gates.revision(document), a digest, in the run's effective record. export.py:108-114
+      writes `adata.uns['gates'] = _gates_frame(work)`, and _gates_frame (export.py:156-167) reads uns["gates"] from the
+      current working file, not from the shown run. When gates move after the run (QA-STATE-15 shows the step going
+      outdated) or the run shown is an older version restored with Make current, the script pairs that run's rules with
+      different thresholds while its comment says "these are them". The digest also cannot tell a user which thresholds
+      an earlier version used.
+    verified: code
+    proposal: >
+      Store the gate table the run read (per marker x image value + who set it) in the run record (small), show it in Run
+      details, compare per used marker for staleness (ARCHITECTURE-17), and have the export write that table, not the file's.
+    cost: S
+    conflicts_with: none
+  - id: POWER-USER-R2-02
+    persona: power-user
+    area: export (Regions)
+    severity: P2
+    title: An exported script with a Regions step cannot run outside Plexora; the ROI polygons are not in the bundle
+    evidence: >
+      export.py:87-95: for a Regions step the script writes "These calls need Plexora running; elsewhere, export the regions
+      as GeoJSON and use sm.hl.addExternalROI" and emits the hl.syncFromViewer calls. The polygons are in Plexora's store,
+      but the export neither writes the GeoJSON nor the addExternalROI call, so every region reader (Cell types by region,
+      Expression between regions) fails in a standalone run.
+    verified: code
+    proposal: Write each Regions run's polygons (as they were at that version) to regions_<step>.geojson in the export bundle and emit sm.hl.addExternalROI on it; keep the syncFromViewer line as a comment.
+    cost: S
+    conflicts_with: none
+  - id: POWER-USER-R2-03
+    persona: power-user
+    area: export (in-place .h5ad notebooks)
+    severity: P2
+    title: Export of a notebook on the user's own .h5ad hard-codes obs["imageid"] and starts from the already-modified file
+    evidence: >
+      working.py:412-418: in-place mode records image_column = the user's image column when "imageid" is absent.
+      export.py:73-75: for any non-readIntensityTable Prepare the script does sm.io.init(DATA/<file>) and then
+      adata.obs["imageid"] = adata.obs["imageid"]..., a KeyError on such a file. And because in-place mode writes results
+      into that same file (QA-DATA-24), the file the script starts from already holds the notebook's outputs, so the script
+      does not reproduce from the original data.
+    verified: code
+    proposal: Use work["image_column"] in the export; for in-place notebooks record a fingerprint of the file at Prepare and warn in the script header when the file has since been written to (or export from the copy).
+    cost: S
+    conflicts_with: none
+  - id: POWER-USER-R2-04
+    persona: power-user
+    area: Advanced box (cluster, umap, every tool with field-less fixed arguments)
+    severity: P1
+    title: The Advanced box refuses arguments Plexora fixes with no field (useGraph, coordinates, gate layer) and tells the user to change a field that does not exist
+    evidence: >
+      advanced.py:44 and :47 list useGraph with field None for cluster and umap; advanced.py:151-157 refuses any name in
+      FIELD_ARGS or in the step's kwargs with "<name> is set by the form above (True). Change it there." tools.py:862 and
+      :878 always pass useGraph=True. So `useGraph = False`, the only expert workaround for COMPUTATIONAL-03 (chosen genes
+      ignored because the stored graph is clustered), is refused, and the message points at no control. The same applies
+      to recipe-injected kwargs on counts data (tools.py:872-874), which have no field either.
+    verified: code
+    proposal: >
+      Arguments set by Plexora without a field are overridable in Advanced (with a note of what Plexora would have used),
+      or get a real field (Graph: Use PCA & neighbours graph | Build from the chosen markers). Messages name an existing
+      control or say "fixed by the notebook because ...".
+    cost: S
+    conflicts_with: none
+  - id: POWER-USER-R2-05
+    persona: power-user
+    area: Advanced box coverage (preparatory calls)
+    severity: P3
+    title: Preparatory calls a step runs (pp.scale, pp.pca, pp.rescale, hl.syncFromViewer) have no Advanced box and are absent from the shown call
+    evidence: >
+      advanced.functions (advanced.py:73-90) offers boxes only for the step's main call and its pl.* views; effective.before
+      calls (e.g. pp.scale maxValue 10 and pp.pca inside PCA & neighbours, POWER-USER-10) cannot be tuned, and
+      effective["advanced"] for other keys is read only by figures (figures.py:41).
+    verified: code
+    proposal: One Advanced box per call in effective.before/after, same signature check, and the History Call row lists the full sequence.
+    cost: M
+    conflicts_with: none

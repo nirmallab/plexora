@@ -60,7 +60,7 @@ def coordinate_pairs(work) -> list:
 
 
 def _measure(document, work, pairs) -> None:
-    """Add `{range, on_image}` to each pair, read through Scimap Pro."""
+    """Add `{range, on_image}` to each pair, read through SCIMAP Pro."""
     import numpy as np
     from scimappro._store import openTable
 
@@ -127,7 +127,7 @@ def points(document, work, *, x_column=None, y_column=None, obsm=None, axes=(0, 
 
     `{image, project, width, height, unit, pixel_size, n, of, on_image,
     x: [...], y: [...]}`; `x`/`y` are None where the position is missing.
-    Read through Scimap Pro's table reader; nothing is written.
+    Read through SCIMAP Pro's table reader; nothing is written.
     """
     import numpy as np
     from scimappro._store import openTable
@@ -322,13 +322,13 @@ def obsm_columns(key, taken) -> tuple:
 
 
 def _queue_obsm(notebook_id, coords):
-    """Positions from obsm: Scimap Pro copies two of its columns into two
+    """Positions from obsm: SCIMAP Pro copies two of its columns into two
     new obs columns (`pp.coordinatesFromObsm`, nothing overwritten), then
     the record points at them."""
     from plexora.plugins.scimap.server import adapter, install, notebooks, runner, store, working
 
     if not install.has_function("pp.coordinatesFromObsm"):
-        raise RunError("not_available", "Positions from obsm need Scimap Pro 0.1.31 or newer.")
+        raise RunError("not_available", "Positions from obsm need SCIMAP Pro 0.1.31 or newer.")
     key = str(coords["obsm"])
     axes = [int(a) for a in (coords.get("axes") or (0, 1))][:2]
     unit = coords.get("unit") or _unit_of(key) or "px"

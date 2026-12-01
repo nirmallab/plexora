@@ -1,19 +1,19 @@
-"""SCIMAP: a notebook of single-cell and spatial analyses, run by Scimap Pro.
+"""SCIMAP: a notebook of single-cell and spatial analyses, run by SCIMAP Pro.
 
 A full page of its own, like Figure Builder's figure page: a sidebar of tools,
 a column of steps ("cells"), and each step's result drawn under it. A step
-runs one Scimap Pro function on the project's (or the dataset's) cell table
+runs one SCIMAP Pro function on the project's (or the dataset's) cell table
 and writes its result into a working AnnData file in the results folder the
 user picked. Every step can be looked at in the image viewer: its labels
 colour the cells there, and the viewer offers the way back.
 
 Three things shape this plugin.
 
-**Scimap Pro does the analysis; this plugin never re-implements it.** Every
+**SCIMAP Pro does the analysis; this plugin never re-implements it.** Every
 number on the page comes out of a `scimappro` call whose arguments are stored
 with the step, so a notebook exports as a script that reruns without Plexora.
 
-**Scimap Pro runs one analysis at a time.** Its kernels are numba
+**SCIMAP Pro runs one analysis at a time.** Its kernels are numba
 `parallel=True`, and numba's thread pool is not re-entrant: two runs in one
 process corrupt each other. So every run, from a button or from an agent, goes
 through one queue (server/runner.py) and the page says what it is waiting for.
@@ -22,7 +22,7 @@ through one queue (server/runner.py) and the page says what it is waiting for.
 routes never import it; only a run, the data preparation and the licence
 activation do, inside a function. Whether it is installed is answered with the
 import system's finder, and the licence with `biocognia` reading the same file
-Scimap Pro reads -- so the page opens in milliseconds, and opens to an honest
+SCIMAP Pro reads -- so the page opens in milliseconds, and opens to an honest
 "not installed" state where it is missing.
 
 Desktop only: on the website the page renders the desktop-app notice and runs
@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261129_strict_rules4"
+VERSION = "20261201_premerge1"
 
 
 def _blueprint():
@@ -85,6 +85,8 @@ PLUGIN = Plugin(
         "scimapImagePick.js",
         "scimapProgress.js",
         "scimapViews.js",
+        # How to read this (C7), drawn in the plot sidebar.
+        "scimapReading.js",
         "scimapInspector.js",
         "scimapGate.js",
         "scimapRegions.js",
@@ -97,6 +99,10 @@ PLUGIN = Plugin(
         # View data, a virtualised table over the AnnData's blocks.
         "scimapChecks.js",
         "scimapTable.js",
+        # The sheet over the notebook (View data, the Cell Type Builder).
+        "scimapSheet.js",
+        # The Cell Type Builder: the Cell types step's body and the builder on the sheet.
+        "scimapBuilder.js",
         "scimapData.js",
         "scimapColumns.js",
         "scimapSetup.js",
@@ -105,7 +111,7 @@ PLUGIN = Plugin(
         "scimapWorkflow.js",
         "scimapWorkspace.js",
     ),
-    styles=("scimap.css", "scimapEmbed.css"),
+    styles=("scimap.css", "scimapEmbed.css", "scimapBuilder.css"),
     # On every viewer page: re-applies the overlay a step put on the image
     # (it persists across the projects of a dataset) and offers the way back
     # to the notebook. Asks the server nothing until a step has been viewed.

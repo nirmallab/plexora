@@ -1,0 +1,538 @@
+# Principle sweep (round 1). Reviewer: principles. Instance: http://127.0.0.1:8805 (own data root, stopped after).
+# Notebooks: nb_a35b56793f16 "PR sweep LSP1" (tonsil_LSP1, one image, made and run here: prepare, quality, cluster,
+# markers, umap, composition, distance, interaction, neighborhoods, a second distance);
+# nb_30e2f7d8b156 "PR sweep Xenium" (247,636 cells: prepare, normalize, pca, cluster, markers, composition,
+# interaction, svg, umap); nb_71f0ffbb318d "Cohort overview" (Tonsil cohort, 3 images, pre-existing; only read and
+# drawn -- its working file lives in another session's scratch, so nothing was run on it).
+# Scripts and raw output: audit/review/r1/principles/ (probe.py draws every offered view and summarises its encodings;
+# drive.py adds/runs steps; colors.py compares category colours; shots.mjs screenshots; *_probe.txt raw output).
+# Screenshots: /private/tmp/claude-503/-Users-aj-softwares-biocognia-plexora/d8a75abf-34d6-4c3d-84b1-865d67705d12/scratchpad/review/shots/principles/
+findings:
+  - id: PRINCIPLES-01
+    principle: PR-1
+    persona: any scientist who runs a second Spatial distance (or interaction / compare) step
+    area: tools.default_label, result storage, staleness
+    severity: P0
+    title: A second Spatial distance step overwrites the first one's result; the first stays "done" and its plots then mix the two
+    evidence: >
+      tools.py:694-697 names every distance result "spatialDistance" (interaction "spatialCooccurrence", compare
+      "compareGroups") and _unique(base, taken) (tools.py:705) avoids only names in `taken` = obs columns
+      (tools.py:828); these results live in uns, so the name is never taken. Observed in nb_a35b56793f16: c_0e17a254
+      (distance on leiden_r1, 9 kinds) ran, then c_d04a65ec (distance on neighborhoods); both label spatialDistance,
+      both state=done, stale=None. The first step's cached Matrix panel and GET .../c_0e17a254/result still show
+      9x9, but POST .../c_0e17a254/draw {"view":"matrix","opts":{"order":"cluster"}} returns note "9 x 6", rows 0..8
+      against columns domain_0..domain_5 (the other step's neighborhoods); its Tissue map errors "'spatialDistance:0'
+      is not a column in obs". The pre-existing Cohort overview carries the same damage: c_ca3a41dd (distance on
+      cell types) draws "7 x 5" with columns domain_0..domain_4 (principles/cohort_probe.txt line 39).
+    verified: observed
+    proposal: >
+      Treat uns keys and every label recorded by a cell of the notebook as taken, so the second step becomes
+      spatialDistance_2. Refuse a run whose label another cell records. When a run writes a label, mark every other
+      step that recorded that label outdated.
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-02
+    principle: PR-2
+    persona: anyone who reopens or reruns a finished step after adding a later one
+    area: notebooks.py choice_defaults, scimapCells.js column field and Name groups mapping, tools.plan
+    severity: P0
+    title: A finished step's form switches its input to the newest column on its own; a rerun silently analyses something else (Neighborhoods would read its own output)
+    evidence: >
+      notebooks.py:447 recomputes choice_defaults on every view with tools.default_choice -> _latest
+      (tools.py:1135-1158); scimapCells.js:442 shows that fallback as the selected value of a non-optional column
+      field; tools.py:836-840 uses the same default at run time when params has no source. Observed GET
+      /api/notebooks/nb_a35b56793f16 after Neighborhoods ran: composition c_802376f8, distance c_0e17a254 and
+      interaction c_84cb8bbd ran on leiden_r1 but now show source 'neighborhoods'; Neighborhoods c_31036cbd ran on
+      leiden_r1 and now defaults to its own output 'neighborhoods'. None is outdated. Cohort overview: Name groups
+      c_ff856a35 ran on leiden_r0p6 but its default source is its own output leiden_r0p6_annotated, and mappingBody
+      (scimapCells.js:624) reads that fallback, so reopening the step lists the named column to be named again; a
+      Compare step added to the cohort defaults Cell labels to 'neighborhoods' (choice_defaults, HTTP PATCH add_cell).
+    verified: observed
+    proposal: >
+      Store the resolved input in cell.params when a step is added or first run; for a done step show the run's
+      effective input. Never offer a step's own output as its input. A new step may pre-fill with the latest labels
+      but says so ("Using neighborhoods, the latest labels") and the choice is stored at once.
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-03
+    principle: PR-1
+    persona: scientist reading or exporting a violin of marker intensity
+    area: views.VIOLIN (imaging default log=True), scimappro pl.violin interactive vs static
+    severity: P1
+    title: The on-screen violin puts log1p values on a log axis (logged twice, zeros dropped); the export draws them on a linear axis
+    evidence: >
+      Default imaging violin is layer raw, log=True (views.py:252-253, defaults :284). scimappro pl/violin.py:247
+      applies log1p to the values and :337 passes log=log to the spec, and _interactive/_render.py:1269-1270 sets
+      yaxis type "log" when spec.log; the static path (violin.py:303) only relabels the axis, no log scale. Observed
+      POST .../c_6b77b6df/draw violin: yaxis {"title":"CD3 · log1p value","type":"log"}; screenshot
+      lsp-01-c_56bbc8de.png shows ticks "4 5 6 7 8 9 1 2 3 ... 9" on a log1p axis. Cells with 0 (log1p=0) cannot be
+      drawn on a log axis, so the zero mass of a marker vanishes from the screen and the download differs.
+    verified: observed
+    proposal: >
+      One switch, one transform: when the values are log1p-transformed, draw a linear axis (fix in scimappro's
+      Distribution render: type="linear" when values were already logged). Add a test that the interactive and
+      static violin share axis type and value range.
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-04
+    principle: PR-1
+    persona: anyone whose working file changes under a finished step (another step, Data settings, a second notebook)
+    area: figures.key / notebooks._set_key and _view_key, store result cache
+    severity: P1
+    title: Figures are cached by run id only, so a plot drawn before the data changed keeps being served as current
+    evidence: >
+      figures.py:66-68 key = fig:<run_id>:<FIGURE_VERSION>:<digest of display opts>; notebooks.py:1571-1578 builds it
+      without the working file's stamp; drop_result_cache is called only on set_display, auto rerun and memory
+      change (notebooks.py:685, 820, 2330). Observed with PRINCIPLES-01: after the second distance step overwrote
+      the uns table, the first step's default Matrix panel still returned the cached 9x9 figure while any new
+      setting drew 9x6 from the file -- two different answers on one step depending on whether a setting was
+      touched. The same applies after Data settings removes markers or another notebook re-prepares the shared file.
+    verified: observed
+    proposal: Add the working file's mtime_ns (work["mtime"]) and the cell's input digest to the figure and summary cache keys.
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-05
+    principle: PR-1
+    persona: ST user looking at a 247k-cell tissue map or PCA
+    area: views.TISSUE_POINTS, _scatter, CATALOGUE graph
+    severity: P2
+    title: Tissue maps and the PCA draw 40,000 cells with no word on the plot; on Xenium that is 16% of the cells
+    evidence: >
+      views.py:27 TISSUE_POINTS=40_000 passed as maxPoints (views.py:211, :566). scimappro pl/spatialScatterPlot.py:254
+      samples to maxPoints before the frame is built, and _interactive/_prepare.py:83-110 writes "drawing N of M
+      cells" only when the frame exceeds the render budget, with M = the 40,000 sample. Observed nb_30e2f7d8b156
+      c_59708baa tissue: call maxPoints=40000, note "" for 247,636 cells; PCA c_10d9af1d note "PC1: 9.0%, PC2: 2.7%"
+      with no sample mentioned (principles/xen_probe.txt lines 10, 18). The map legend beside it counts all cells.
+    verified: observed
+    proposal: Put "40,000 of 247,636 cells shown (stratified sample)" in the plot note whenever maxPoints < cells in the image; offer "Draw all" (density layer).
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-06
+    principle: PR-1
+    persona: beginner reading the default cluster heatmap
+    area: views.HEATMAP title, scimappro heatmap colour bar
+    severity: P2
+    title: The heatmap shows per-marker z-scores (-2.4..2.4) under the title "Mean expression by group" and colour bar "Mean expression in group"
+    evidence: >
+      views.py:270-271 title "Mean expression by group", standardScale column by default (views.py:222, :231).
+      Observed cohort c_6b77b6df heatmap: cbar "Mean expression in group", zmin -2.449, zmax 2.449, zmid 0
+      (cohort_probe.txt line 6); same on Xenium ±4.47. Overlaps BEGINNER "Several default plots are unreadable"
+      (noted there in passing), not filed as its own finding.
+    verified: observed
+    proposal: Title and colour bar follow the scale - "Marker level relative to other groups (z-score per marker)"; "Mean expression" only when Color scale = None.
+    cost: S
+    conflicts_with: BEGINNER (several default plots unreadable)
+  - id: PRINCIPLES-07
+    principle: PR-2 / PR-6
+    persona: imaging user who keeps the default Prepare and runs Check quality
+    area: Prepare marker drop, tools._quality_checks / nuclear_marker / nuclear_choices
+    severity: P1
+    title: Prepare's default drop of DNA1 silently switches off the faint-nucleus check; the Nuclear stain field then offers CD3...PD1
+    evidence: >
+      After default Prepare on tonsil_LSP1 the markers are 13 protein markers, no DNA1, while markers_dropped is []
+      (drive.py prepare result). tools.py:338-344 nuclear_marker finds no DNA-like marker -> None, so the dna
+      filter (tools.py:400-405) is skipped. Observed quality c_34ca062a: checks {"dna": null}; headline "3,016 of
+      60,000 cells flagged ... 336 crowded, 1,180 edge, 341 isolated, 1,159 size" with no word that the nuclear check
+      did not run, while the card's help still says it flags "those with the faintest nuclear stain" (tools.py:283,
+      295). choices.nuclear = ["CD3","CD4",...,"PD1"] (tools.py:330-334 appends every non-DNA marker).
+    verified: observed
+    proposal: >
+      Keep nuclear channels available to QC even when dropped from analysis markers; when no nuclear channel exists,
+      say "Faint-nucleus check skipped: no DNA channel" in the headline and hide the field; offer only channels that
+      look nuclear. Report dropped channels in markers_dropped.
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-08
+    principle: PR-3 / PR-6
+    persona: single-image user opening Cell composition
+    area: views.context splits, composition "grouped" view
+    severity: P1
+    title: '"Grouped by a sample column" appears on a one-image notebook and groups by a QC intermediate (spatialOutlier_size)'
+    evidence: >
+      views.py:120-122 treats any category column with 1 < n <= max(2, n_images) as a sample column, so with one image
+      every two-valued column qualifies; views.py:401 defaults to splits[0]. Observed nb_a35b56793f16 composition
+      c_802376f8: views offered ['stacked','counts','grouped','pies','table']; grouped title "Share of cells, grouped
+      by spatialOutlier_size", x values 0.0 and 2.0 (lsp1_probe.txt line 23). Suspect "groupby defaults to batch"
+      holds in this form.
+    verified: observed
+    proposal: Sample columns come from the notebook's sample table (samples.py) only, never from step outputs or QC columns; offer the view only with >= 2 images per group, and pre-select the column the user marked as the comparison.
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-09
+    principle: PR-3
+    persona: ST user (541 genes) and imaging user opening a gene/marker view
+    area: views VIOLIN, histograms, Two markers, SVG tissue, distance tissue
+    severity: P2
+    title: Gene and marker views open on the alphabetically first items (A2M, ACE2, ACTA2); the SVG map is titled "A gene in ..." and does not show the top-ranked gene
+    evidence: >
+      views.py:247 violin c.markers[:3]; :441/:513 histograms [:6]; :432-433 Two markers [0],[1]; :572-574 SVG
+      tissue markers[0] with title fallback "A gene"; :465 distance tissue c.kinds[0]. Observed Xenium: violin
+      "Spread of A2M, ACE2, ACTA2 by group", normalize histograms A2M..ADH1C, SVG tissue title "A gene in
+      Xenium_V1_..." with colorBy=['A2M'] (xen_probe.txt lines 4, 17, 49); cohort distance tissue defaults to "5"
+      (an unnamed cluster). None of these is a result of the step.
+    verified: observed
+    proposal: Default to what the step found - the top spatially variable gene, each group's top markers, the most variable markers, the kind with the strongest distance signal - and name the item in the title.
+    cost: M
+    conflicts_with: none
+  - id: PRINCIPLES-10
+    principle: PR-3
+    persona: cohort user reading the interaction matrix
+    area: views interaction matrix, scimappro pl.spatialCooccurrence summarizePlot
+    severity: P2
+    title: On a dataset the interaction matrix is an unweighted average of the images' scores, and nothing on the plot says so
+    evidence: >
+      scimappro pl/spatialCooccurrence.py:41, :112-113 summarizePlot=True averages per-image scores. Observed cohort
+      c_99961e88 matrix: title "Neighbors against chance", note "7 x 7 pair(s)" for 3 images (cohort_probe.txt line
+      47); the distance matrix beside it does say "median per image, then averaged over images" (line 39).
+    verified: observed
+    proposal: Note "mean of 3 images (unweighted); see By image" and show the spread (e.g. hatch cells where images disagree in sign).
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-11
+    principle: PR-4
+    persona: scientist following one population across steps
+    area: palette assignment per column
+    severity: P2
+    title: Naming the clusters reshuffles every colour; the same cells change colour between Clustering and Name groups
+    evidence: >
+      Observed colors.py on Cohort overview: Clustering leiden_r0p6 cluster 0 (10,764 cells) = #0072B2; after Name
+      groups that population is "CD4 T cells" = #CC79A7, and #0072B2 goes to the unnamed "5" (palette assigned by
+      sorted category name). Within one column the colours agree across tissue map, violin, bars (refutes the
+      plotly-vs-WebGL suspect).
+    verified: observed
+    proposal: Carry colours through renames and merges (Name groups writes <column>_colors mapped from its source's colours).
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-12
+    principle: PR-4
+    persona: ST user with more than 10 clusters
+    area: category order across scimappro plots
+    severity: P3
+    title: Within one Clustering step the tissue-map legend and Sizes order clusters 0,1,2...; the violin, stacked bars and interaction matrix order 0,1,10,11...
+    evidence: >
+      Observed Xenium c_59708baa: sizes x 0..11 numeric; violin traces 0,1,10,11..; tissue legend 0,1,2,3
+      (screenshot xen2-01-c_59708baa.png shows both orders in one step); interaction c_7297251c axes 0,1,10,11.
+      The lexicographic order itself is UX's finding; the inconsistency inside one step is new.
+    verified: observed
+    proposal: One category order function (natural sort, or cluster size) applied by restyle to every categorical axis and legend.
+    cost: S
+    conflicts_with: UX (lexicographic cluster order)
+  - id: PRINCIPLES-13
+    principle: PR-4
+    persona: imaging user comparing the heatmap and dot plot of one step
+    area: views HEATMAP vs DOTPLOT/VIOLIN markers and layer
+    severity: P2
+    title: Two panels of one step read different markers and layers - the heatmap includes the DNA channel and reads X, the dot plot and violin drop it and read raw+log1p
+    evidence: >
+      views.py:231-235 heatmap passes no markers (all var) and layer X by default; views.py:108 drops nuclear names from
+      c.markers used by dotplot/violin (:241, :247) whose layer defaults to c.layer=raw with log (:278, :284).
+      Observed cohort c_6b77b6df: heatmap "7 group(s) x 14 marker(s)" with DNA1 a column, dot plot "13 marker(s)"
+      (cohort_probe.txt lines 6-7).
+    verified: observed
+    proposal: One resolver for the markers and layer a step's expression views read, shared by every panel; the layer named on the plot.
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-14
+    principle: PR-4
+    persona: cohort user clicking the per-image interaction heatmap
+    area: views interaction byimage axes and drill menu
+    severity: P2
+    title: The per-image interaction heatmap labels the image axis "Neighbour phenotype", and its drill entry "Only <image>" draws an error
+    evidence: >
+      views.py:477-479 declares axes {"x":"to","y":"from"} for a figure whose x is the image and y the pair
+      ("5-5", "5-6"...). Observed cohort c_99961e88 byimage: xaxis title "Neighbour phenotype" over x tonsil_LSP1..3,
+      yaxis "Phenotype" over pairs (cohort_probe.txt line 49; screenshot coh-02-c_99961e88.png). The drill menu
+      (scimapViews.js:678-700) offers "Only" by axis role; POST draw byimage {"from":["5-B cells"],"to":["tonsil_LSP1"]}
+      returns error "other must be a MultiIndex or a list of tuples".
+    verified: observed
+    proposal: Declare axes {"x":"image","y":"pair"} and map a pair click to from/to; retitle axes Image and Pair.
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-15
+    principle: PR-4
+    persona: anyone reading a Check quality, Gene expression or Normalize histogram
+    area: scimappro pl.distPlot note, page plotly config
+    severity: P2
+    title: Every histogram says "drag the line to move the gate" although it has no line and cannot be dragged
+    evidence: >
+      scimappro pl/distPlot.py:352-353 always appends "drag the line to move the gate"; the page's plotly CONFIG
+      (scimapFigures.js:41-47) has no editable/edits, and outside Gate no threshold is passed. Observed notes on
+      quality c_34ca062a histograms and Xenium normalize c_b8b9f5b3 ("247,636 cells, 1 image(s); drag the line to move
+      the gate"), and in the page text of the Normalize step (shots.mjs TEXT0).
+    verified: observed
+    proposal: Write the gate hint only when thresholds are drawn and the plot is the Gate step; elsewhere state what the histogram shows (layer, cells).
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-16
+    principle: PR-5
+    persona: single-image user (most Xenium and single-slide imaging projects)
+    area: quality perimage, composition stacked/counts/pies, Sizes, distance notes
+    severity: P2
+    title: Per-image views are the defaults on a one-image notebook - a single bar, a single pie, "averaged over images" of one image
+    evidence: >
+      Observed nb_a35b56793f16: quality default panel "Flagged cells per image", note "1 bar(s), 5 categories"; composition
+      default "Share of cells", "1 bar(s), 9 categories"; neighborhoods Sizes "1 categories"; distance matrix note
+      "median per image, then averaged over images" with the Average Images/Cells control offered (views.py:157-159,
+      :449) (lsp1_probe.txt lines 5, 21, 41). Xenium composition: one stacked bar of 21 slices (xen_probe.txt line 32).
+    verified: observed
+    proposal: With one image, default to a sorted bar of each category's share (with counts), drop image series and the Average control, and say "one image - descriptive only".
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-17
+    principle: PR-5
+    persona: ST user with more than 20 clusters
+    area: category palette for > 20 categories
+    severity: P2
+    title: Past 20 categories the palette switches to near-white pastels that disappear on the white tissue map
+    evidence: >
+      Observed Xenium c_59708baa (21 clusters) legend colours include #d5eae7 (9), #c6dec7 (3), #ead3c6 (4), #bec1d4 (10),
+      #d6bcc0 (11), #9cded6 (8) (principles/xen_colors.txt); contrast against #ffffff is about 1.2-1.6:1. Screenshot
+      xen2-01-c_59708baa.png: those clusters read as holes in the tissue. Colours do not repeat (refutes the repeat suspect).
+    verified: observed
+    proposal: Use a palette whose every entry passes 3:1 against the plot background; past ~12 categories, highlight-one-and-grey-the-rest or a darker background for maps.
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-18
+    principle: PR-5
+    persona: anyone reading a colour or distance scale
+    area: distance tissue map, SVG tissue map, Across radii, dot plot colour scale
+    severity: P2
+    title: Colour bars and axes without meaning or unit - "spatialDistance:domain_0", "A2M", "Radius"; a diverging scale centred at 0.5 of a min-max value
+    evidence: >
+      Observed: cohort distance tissue colour bar "spatialDistance:domain_0" (cohort_probe.txt line 59); Xenium SVG map
+      colour bar "A2M" (log layer not said, xen_probe.txt line 49); Across radii x axis "Radius" with no px/µm and 45
+      pair lines named "0::1" (POST draw radii compute=true, note "45 pair(s) over 4 radii"); dot plot colour bar
+      "scaled mean" 0..1 drawn blue-white-red (screenshot lsp-01-c_56bbc8de.png), so white marks 0.5 of each marker's
+      range, which has no meaning. Distance heatmap unit is BEGINNER's finding and not repeated here.
+    verified: observed
+    proposal: Every colour bar names quantity and unit ("Distance to nearest domain_0 (px)", "A2M, log1p normalized counts"); min-max scales use a sequential palette; Across radii shows the top pairs only with a unit on the axis.
+    cost: S
+    conflicts_with: BEGINNER (distance heatmap has no unit)
+  - id: PRINCIPLES-19
+    principle: PR-1
+    persona: power user reproducing the Across radii view
+    area: figures.computed, views radii
+    severity: P2
+    title: Across radii runs an analysis no record holds - fixed radii 20/50/100/200 and 100 permutations - and shows a call that cannot be rerun
+    evidence: >
+      figures.py:229-231 calls sp.spatialColocalization(radii=(20,50,100,200), nPerms=100, randomState=0) in memory,
+      ignoring the step's permutations and coordinate unit; the panel's call text is only
+      "sm.pl.spatialCooccurrence(adata, kind='scale', label='spatialColocalization')" (observed draw response), a label no
+      exported script creates; export.py has no reference to it (grep).
+    verified: observed
+    proposal: Record the compute call with the view (call text = both lines), use the step's permutations and the dataset's unit, and include it in the export when the view is kept.
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-20
+    principle: PR-5
+    persona: beginner naming clusters from "Top markers"
+    area: views markers "ranked", results markers table
+    severity: P1
+    title: '"Top markers of 0" lists markers that are lower in the group (negative scores) as its 3rd-5th top markers; "% of group" is 100.0 on every row'
+    evidence: >
+      Observed POST .../c_84c2db05/draw {"view":"ranked","opts":{"group":"0"}}: CD20 274.59, CD45 102.93, PD1 -0.73,
+      FOXP3 -12.64, CD31 -13.72 under the title "Top markers of 0". GET .../c_84c2db05/result: table column "% of group"
+      = 100.0 in all 117 rows (imaging intensities are never 0). The register has the stuck-on-cluster-0 problem, not this.
+    verified: observed
+    proposal: Show only positively enriched markers (score > 0 and logFC > 0), with "n of 5 markers are higher in this group"; drop "% of group" on intensity data or compute it above a background threshold.
+    cost: S
+    conflicts_with: OWNER (markers plot stuck on cluster 0) -- different defect, same plot
+  - id: PRINCIPLES-21
+    principle: PR-7
+    persona: anyone whose action fails (export, Run all, Compute, cancel, restore)
+    area: scimapWorkspace.toast and its ~40 error call sites
+    severity: P1
+    title: Errors and refusals live only in a 4-second toast; Run all shows only the first refused step
+    evidence: >
+      scimapWorkspace.js:2368-2378 toast: role="status", removed after 4,200 ms. Error-only toasts include figure
+      download failure (:1367), Run all refusal (:1565 shows only the first q.error), cancel failure (:1576), Across
+      radii Compute failure (scimapViews.js:574), history restore failure (scimapHistory.js:144), Prepare errors
+      (scimapPrepare.js:61, 91, 166, 243), guided "This step cannot run on this data." (scimapWorkflow.js:146).
+      42 toast( calls carry err.message. BEGINNER-01 covers only the guided step-4 case.
+    verified: observed
+    proposal: Errors attach to the step or panel they belong to (inline message that stays until dismissed or fixed), role="alert"; Run all lists every refused step on the steps themselves.
+    cost: M
+    conflicts_with: none
+  - id: PRINCIPLES-22
+    principle: PR-7
+    persona: anyone reading a tissue map
+    area: map legend card (embedding.legend on spatialScatterPlot)
+    severity: P2
+    title: The tissue-map legend card floats over the tissue and hides the cells beneath it
+    evidence: >
+      Screenshots xen2-01-c_59708baa.png (Xenium, legend covers the right end of the section) and coh-01-c_6b77b6df.png
+      (cohort, legend covers the top-right corner of tonsil_LSP1). figures.py:161-162 attaches the legend; the plot
+      area is not inset for it.
+    verified: observed
+    proposal: Reserve a legend column beside the map (or collapse the legend to a chip by default) so no data sits under it.
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-23
+    principle: PR-7
+    persona: user opening a notebook made by an agent or the API
+    area: notebooks.create workflow mode, routes.create_notebook, mode chooser modal
+    severity: P2
+    title: The "How would you like to work?" modal opens over a notebook with nine completed steps and covers its results
+    evidence: >
+      notebooks.py:48-57 says an agent's notebook starts Custom, but routes.py:155-160 passes no workflow_mode, so mode is
+      None. Screenshot xen-01-c_59708baa.png: modal over the Clustering result of a 9-step finished notebook. UX already
+      has the two-modals-on-a-new-notebook case; this is the finished-notebook case.
+    verified: observed
+    proposal: Ask for the mode only on a notebook with nothing but Prepare; a notebook with results opens in Custom with a non-blocking "Switch to guided" control.
+    cost: S
+    conflicts_with: UX (two modals on a new notebook)
+  - id: PRINCIPLES-24
+    principle: PR-6
+    persona: cohort user adding Compare groups
+    area: tools.columns_for("samples"), default_choice
+    severity: P1
+    title: Compare groups pre-selects the first sample column in table order - "patient" in the Tonsil cohort - i.e. it proposes comparing patients
+    evidence: >
+      tools.py:563-566 lists sample columns in the sample table's column order; default_choice (tools.py:1135-1158) has no
+      produced column to prefer, so it returns choices[0]. /api/places shows the Tonsil cohort columns ["patient",
+      "condition","timepoint"], so "patient" (3 values, one image each) is the default grouping. In the pre-existing
+      cohort notebook the column list was empty (its working file lacks the columns), so this was inferred, not seen.
+      The same add showed Cell labels defaulting to 'neighborhoods'.
+    verified: inferred
+    proposal: Never default the comparison column; ask "What do you want to compare?" listing columns with >= 2 images per group first, and exclude the replicate column (patient) from the choices for "Compare".
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-25
+    principle: PR-6
+    persona: imaging user running Check quality
+    area: notebooks.NEW_STEP_PARAMS, quality field "edge"
+    severity: P3
+    title: New Check quality steps flag edge cells (2% of cells here) through a hidden Advanced setting whose own default is off; Reset settings silently changes the result
+    evidence: >
+      notebooks.py:81 NEW_STEP_PARAMS {"quality": {"edge": True}} while tools.py:296 declares edge default False in group
+      advanced; reset_params (notebooks.py:601-602) empties params. Observed c_34ca062a params {'edge': True}, kwargs
+      dropEdge true, 1,180 edge cells flagged of 60,000.
+    verified: observed
+    proposal: One default in one place (the tool definition), shown on the card face with its count ("1,180 edge cells flagged - keep them").
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-26
+    principle: PR-2
+    persona: anyone with several tissue maps in a notebook
+    area: scimapViews.js notebook-wide image pick
+    severity: P3
+    title: Changing the image on one tissue map changes every tissue map in the notebook, including ones off screen
+    evidence: >
+      scimapViews.js:91-101 and :186-190 route every view's image control through window.ScimapImagePick ("One image for
+      the whole notebook: every tissue plot follows"); nothing on the other plots says they changed.
+    verified: inferred
+    proposal: Keep the image per panel; offer an explicit "Use this image everywhere" action, or show a "following notebook image" badge on followers.
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-27
+    principle: PR-5
+    persona: ST user reading the Clustering summary
+    area: cluster result headline
+    severity: P3
+    title: '"The smallest 0.0%" hides a 24-cell cluster'
+    evidence: >
+      Observed Xenium c_59708baa headline "21 clusters across 247,636 cells. The largest holds 11.7% of cells, the smallest
+      0.0%." while clusters 18 and 20 hold 24 cells each (GET result groups). Screenshot xen2-01-c_59708baa.png.
+    verified: observed
+    proposal: Give counts for small groups ("the smallest, 18 and 20, hold 24 cells each - likely noise; consider merging").
+    cost: S
+    conflicts_with: none
+  - id: PRINCIPLES-28
+    principle: PR-4
+    persona: anyone reading the default dot plot
+    area: dot plot x axis
+    severity: P3
+    title: Dot plot marker labels run together at the default width ("CD20CD45CD68CD163FOXP3KI67PANCKSMA")
+    evidence: Screenshot lsp-01-c_56bbc8de.png (13 markers, default half-width panel); upright labels, no tilt (figures.py:285-292 tilts only axes it declares categorical; the dot plot's x axis type is null in the probe).
+    verified: observed
+    proposal: Apply the categorical-axis treatment (auto tilt, automargin) to every axis carrying names.
+    cost: S
+    conflicts_with: UX (text collisions, other places)
+
+suspects_checked:
+  - {principle: PR-1, suspect: "Tissue maps capped at 40,000 cells, violins thinned to 2,500, neither says so", verdict: confirmed, evidence: "Tissue/PCA: confirmed silent (PRINCIPLES-05). Violin/distance spreads: refuted - note 'each spread drawn from 2,500 of up to 31,733 cells; the download uses every cell' (figures.py:486-514, observed cohort violin)."}
+  - {principle: PR-1, suspect: "Heatmap colour is a per-marker z-score while titled Mean expression by group", verdict: confirmed, evidence: "PRINCIPLES-06: zmin -2.449, zmax 2.449, zmid 0, cbar 'Mean expression in group'."}
+  - {principle: PR-1, suspect: "Figure Builder hand-off may redraw at another size or palette", verdict: confirmed, evidence: "inferred: scimapWorkspace.js:2330-2342 sends figureBlob(...,'png') - the static export, not the screen figure - so FB inherits every export difference (PRINCIPLES-03); with no panel chosen it sends the first figure without error, not the selected panel."}
+  - {principle: PR-1, suspect: "Viewer overlay colours match the notebook's after a rename or merge", verdict: refuted, evidence: "overlay.py:141-152 overrides its fallback PALETTE with palette.colors(path, column), the same assignment the plots use (inferred, viewer not driven). The colours do change across steps after naming (PRINCIPLES-11)."}
+  - {principle: PR-1, suspect: "Figure cache can serve a figure drawn before a data change", verdict: confirmed, evidence: "PRINCIPLES-04: key fig:<run>:<version>:<display digest>, no file stamp; observed stale 9x9 vs current 9x6."}
+  - {principle: PR-2, suspect: "Default source column drifts to the latest made column", verdict: confirmed, evidence: "PRINCIPLES-02 (observed on 4 done steps, Name groups and Compare)."}
+  - {principle: PR-2, suspect: "Regions sync auto-reruns after 3 s and replaces the current version", verdict: confirmed, evidence: "notebooks.py:930-985 SETTLE_SECONDS=3.0, run_cell(..., initiated_by='sync', auto=True) reuses the version id (notebooks.py:815-820). Already QA-STATE-16; not refiled."}
+  - {principle: PR-2, suspect: "Auto GMM proposals saved without a click", verdict: refuted, evidence: "gatestep.py:187-190 'A proposal only ... nothing is saved here'; scimapGate.js:1264-1272 acceptGmm is the only path that calls setGate+commit. Auto GMM does start tl.gmmGate on every ungated marker in the background (scimapGate.js:161-185, default on at :207)."}
+  - {principle: PR-2, suspect: "Prepare drops the DNA channel by default, silently disabling the faint-nucleus check", verdict: confirmed, evidence: "PRINCIPLES-07 (observed checks.dna null, no headline mention)."}
+  - {principle: PR-2, suspect: "After Leave flagged cells out, new steps start on the subset without saying so", verdict: refuted, evidence: "notebooks.py:551-553 does start new steps on data_current, but every step then shows a data chip naming the data and cell count (scimapCells.js:208-230). The switch itself is not announced."}
+  - {principle: PR-2, suspect: "Inspector changes which panel it follows on its own", verdict: could_not_check, evidence: "Not driven in the UI. scimapViews.js:426 re-targets the inspector on any pointerdown on a plot block (also when the user only pans or hovers-clicks to read a value), so the sidebar can switch panels without Customize."}
+  - {principle: PR-3, suspect: "Every view with quick controls shows only its first image, marker, pair or colour", verdict: confirmed, evidence: "views.py:202-206 _one -> images[0]; markers[:3]/[:6]/[0],[1]; kinds[0]; groups[0] (PRINCIPLES-09)."}
+  - {principle: PR-3, suspect: "In a dataset, tissue maps show one image with no visible way to see the others", verdict: refuted, evidence: "Screenshot coh-01-c_6b77b6df.png: image picker 'tonsil_LSP1 ▾' sits on the plot bar. Default is still the first image and there is no all-images view."}
+  - {principle: PR-3, suspect: "Distance distribution defaults to the first from/to pair", verdict: refuted, evidence: "Observed cohort distribution: 'Distance from each cell to the nearest cell of each kind', '5 target(s)' - every target, all source cells pooled (cohort_probe.txt line 40)."}
+  - {principle: PR-3, suspect: "The neighbourhood map shows one image", verdict: confirmed, evidence: "Voronoi 'Neighborhoods in tonsil_LSP1' (views.py:499-503), tissue map likewise; picker on the bar, first image by default."}
+  - {principle: PR-3, suspect: "Composition groupby defaults to batch", verdict: confirmed, evidence: "PRINCIPLES-08: defaults to the first <=n_images-valued column - spatialOutlier_size on one image."}
+  - {principle: PR-3, suspect: "Interaction matrix on a dataset pools, averages or picks one image without saying which", verdict: confirmed, evidence: "PRINCIPLES-10: averages (summarizePlot=True), note '7 x 7 pair(s)'."}
+  - {principle: PR-4, suspect: "Drill menu exists only on families whose axes declare a column", verdict: confirmed, evidence: "views.py: no axes on tissue maps, pies, network, similarity, Top markers, Differences, PCA, SVG views, quality bars; where axes exist they can be wrong (PRINCIPLES-14)."}
+  - {principle: PR-4, suspect: "Category order lexicographic in some plots, numeric in others", verdict: confirmed, evidence: "PRINCIPLES-12 (one step, two orders)."}
+  - {principle: PR-4, suspect: "Same category gets different colours between the UMAP WebGL legend and plotly figures", verdict: refuted, evidence: "colors.py: identical maps for tissue legend, violin, stacked, holds, and /colors codes use the same palette (nb_a35b56793f16 and cohort). Across steps they change after naming (PRINCIPLES-11)."}
+  - {principle: PR-4, suspect: "Gate hand-off, head TV icon, footer and step menu are four routes to one place", verdict: confirmed, evidence: "Already UX 'Five names for opening the image viewer'; the Gate step adds a quadrant box tooltip 'These cells go to the viewer with View in viewer' (scimapGate.js:1290). Not refiled."}
+  - {principle: PR-4, suspect: "Numbers format differently across cards", verdict: confirmed, evidence: "Top bar '248K cells' vs card '247,636 cells' (screenshot xen-01); legend '5.1%' vs headline '0.0%' for a 24-cell group (PRINCIPLES-27); '1 categories', '21 group(s)' plurals (UX already)."}
+  - {principle: PR-5, suspect: "Markers table '% of group' reads 100.0 on every imaging row", verdict: confirmed, evidence: "PRINCIPLES-20: 117 of 117 rows = 100.0."}
+  - {principle: PR-5, suspect: "Legends with 30+ categories and palettes that repeat colours", verdict: confirmed, evidence: "21 clusters: no repeats, but near-white entries (PRINCIPLES-17); overlay.py PALETTE wraps at 20 (i % len) for categories without a stored colour."}
+  - {principle: PR-5, suspect: "Diverging colour scales not centred on the neutral value", verdict: confirmed, evidence: "Heatmap and co-occurrence are centred (zmid 0, observed). Dot plot uses a diverging scale on a 0..1 min-max value, white at 0.5 (PRINCIPLES-18)."}
+  - {principle: PR-5, suspect: "Colour bars without units or meaning", verdict: confirmed, evidence: "PRINCIPLES-18."}
+  - {principle: PR-5, suspect: "Axis labels that are internal column names", verdict: confirmed, evidence: "Observed: heatmap y 'Categories', dot plot y 'leiden_r1', bars x 'imageid'/'neighborhoods', interaction 'Neighbour phenotype' vs title 'Neighbors'. Already UX; not refiled."}
+  - {principle: PR-5, suspect: "Per-image views with one image", verdict: confirmed, evidence: "PRINCIPLES-16."}
+  - {principle: PR-6, suspect: "Nuclear-stain choice offered when Prepare dropped every nuclear channel", verdict: confirmed, evidence: "PRINCIPLES-07: choices CD3..PD1, default 'Automatic' = none."}
+  - {principle: PR-6, suspect: "'Result name' asked of everyone; notebooks named 'Analysis'", verdict: confirmed, evidence: "tools.py:94-302 label field on every tool; notebooks.py:69-74 'Analysis'/'Analysis 2'. Already UX/BEGINNER; not refiled."}
+  - {principle: PR-6, suspect: "Neighbourhood count k asked with no guidance or data-driven default", verdict: confirmed, evidence: "tools.py:192 _f('n','Neighborhoods','number',6) has no help and no data-derived default. Overlaps BEGINNER 'Neighborhoods come out as domain_0...'; not refiled."}
+  - {principle: PR-6, suspect: "Compare grouping column defaults by set order", verdict: confirmed, evidence: "PRINCIPLES-24 (code + /api/places; inferred)."}
+  - {principle: PR-6, suspect: "Pixel size never asked when images differ; µm conversion applied twice on Xenium", verdict: confirmed, evidence: "Prepare on tonsil_LSP1 records pixel_size {tonsil_LSP1: null}, coordinates 'px' with no question; radius stays 30 px. Covered by COMPUTATIONAL-05 and QA-DATA; not refiled."}
+  - {principle: PR-6, suspect: "Existing clusters, phenotypes and embeddings in an imported file are never offered for reuse", verdict: refuted, evidence: "tools.py:451-457 column_roles gives every category column already in the file the 'labels' role, so they appear in Cell labels pickers (inferred; visium HD not run). Embeddings were not checked."}
+  - {principle: PR-7, suspect: "Every toast that carries an error or a refusal", verdict: confirmed, evidence: "PRINCIPLES-21."}
+  - {principle: PR-7, suspect: "Height jumps when a step folds, a result redraws, or the inspector opens", verdict: could_not_check, evidence: "Needs frame-timed screenshots. scimapViews.js:745-756 keeps a placeholder of the old height during a panel move, which suggests redraws are covered; fold/unfold not checked."}
+  - {principle: PR-7, suspect: "Empty state while a figure draws, and while a compute view waits", verdict: refuted, evidence: "scimapViews.js:550 'Drawing…' placeholder; compute views show a Compute button with cost (scimapViews.js:565-581). Not blank, though the frame height may change when the figure lands."}
+  - {principle: PR-7, suspect: "Two modals stacked on first open; intro over the mode chooser", verdict: confirmed, evidence: "UX has the new-notebook case; new case PRINCIPLES-23 (mode chooser over a finished notebook)."}
+  - {principle: PR-7, suspect: "Focus is lost after a dialog closes", verdict: could_not_check, evidence: "No focus-return code found: grep for activeElement/returnFocus in static/*.js finds only form fields (scimapAdvanced.js:156, scimapSubset.js:140), none in modal/dialog code. Inferred likely, not driven with a keyboard."}
+
+acceptance_checks:
+  PR-1:
+    - "For every view of every tool, the exported PNG/SVG and the on-screen figure use the same items, order, colours, axis type (linear/log) and value range (automated: compare plotly layout from /draw with the matplotlib axes of /figures/<panel>.svg)."
+    - "Two steps of the same tool in one notebook never share a result label; running the second leaves the first's /draw output unchanged byte for byte."
+    - "Any change to the working file (mtime) makes every cached figure and summary of the steps that read it redraw or show Outdated; no cached figure older than the file is served."
+    - "Whenever a plot draws fewer cells than exist (maxPoints, thinning), its note states 'N of M cells shown'."
+    - "Every view's call text, run together with the step's recorded calls in a clean kernel, reproduces the figure (including compute views such as Across radii)."
+    - "Title and colour bar name the statistic actually drawn (z-score, scaled 0-1, mean, log1p)."
+  PR-2:
+    - "Adding or running any later step never changes the displayed inputs (source, color, groupby) of a step that has already run; GET view before/after shows identical choice values for done steps."
+    - "No step's input default is its own output."
+    - "Prepare's marker drop never disables a QC check silently: a skipped check is named in the step headline."
+    - "No step reruns without a user action unless the step shows, before it happens, that it will (and the old version stays in history)."
+    - "Defaults that differ from the tool's own declared default (e.g. edge flagging) appear on the step face."
+  PR-3:
+    - "No view's default selects items by list position: violin, histograms, Two markers, SVG map and distance map default to items chosen from the step's own result (top-ranked), and the title names them."
+    - "On a dataset, every view that summarises several images says how (pooled, mean of images, one image) in its note."
+    - "Every control that changes what a plot shows (image, group, pair, gene) is on the plot's own bar."
+    - "Views that need sample groups are offered only with groups taken from the sample table, never from step outputs or QC columns."
+    - "Top markers opens on all groups (or a group the user picked), never silently on the first group."
+  PR-4:
+    - "One category order (natural sort) on every axis and legend of every plot; automated check over all /draw outputs of a 21-cluster dataset."
+    - "A category keeps its colour through Name groups / merge (same cells, same colour before and after)."
+    - "All panels of one step read the same markers and layer, and say which."
+    - "Every heatmap and bar view whose marks are categories offers the same drill menu (Show in tissue, Only, Compare), and every drill action renders without error (automated: click each action of each view via /draw)."
+    - "Notes and hints describe what the plot can actually do (no 'drag the line' without a draggable line)."
+    - "Axis titles match the axis contents (no 'Neighbour phenotype' over images)."
+  PR-5:
+    - "With one image, no default panel has an image axis or image series of length one."
+    - "Every colour bar and distance axis carries quantity and unit (px or µm)."
+    - "Every categorical palette entry has >= 3:1 contrast against the plot background."
+    - "Top markers lists only markers higher in the group; columns that are constant across all rows (e.g. '% of group' = 100) are not shown."
+    - "Min-max scaled colours use a sequential palette; diverging palettes are centred on 0 (or chance)."
+    - "Percentages that round to 0.0% are shown with counts."
+  PR-6:
+    - "Compare groups never pre-selects the comparison column; the replicate column (patient) is not offered as the thing to compare."
+    - "The Nuclear stain field lists only nuclear-looking channels (or is hidden with a note when there are none)."
+    - "Pre-existing label columns in an imported file appear in Cell labels pickers, marked 'from the file'."
+    - "Neighbourhood count and radius come with a data-derived default and a one-line consequence."
+    - "Images with different or unknown pixel sizes trigger one question before any distance-based step."
+  PR-7:
+    - "No error or refusal appears only in a transient toast: each is attached to its step or panel and stays until dismissed (automated: force a failing export, Run all with a blocked step, Compute failure)."
+    - "No overlay (legend card, modal, popover) covers plotted data by default; tissue legends sit beside the map."
+    - "A notebook with results never opens with a blocking modal."
+    - "Closing any dialog returns keyboard focus to the control that opened it."
+    - "Folding/unfolding a step or redrawing a panel shifts content below it by 0 px except for the step itself (frame-timed screenshot test)."

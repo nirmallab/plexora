@@ -1,6 +1,6 @@
 """The numbers a step's plots are drawn from, read from the working file.
 
-Scimap Pro writes results into the working AnnData; this module reads back
+SCIMAP Pro writes results into the working AnnData; this module reads back
 only what a plot needs -- one obs column, one obsm key, one uns table, and the
 expression matrix in row chunks for group means -- with h5py, never loading
 the whole file. Each summary is computed once per run and cached in the
@@ -9,7 +9,7 @@ notebook (store.put_result), so reopening a notebook draws at once.
 Two things are kept honest here rather than in the page:
 
 * **absent stays absent.** A distance to a cell type an image does not have
-  is NaN in Scimap Pro's table and `null` here, drawn as a dash, never 0;
+  is NaN in SCIMAP Pro's table and `null` here, drawn as a dash, never 0;
 * **the unit is stated.** Every summary carries its experimental unit and the
   number of replicates, so "12 clusters across 184,112 cells" is never read as
   a cohort claim from one image.
@@ -17,7 +17,10 @@ Two things are kept honest here rather than in the page:
 
 from __future__ import annotations
 
+import json
+
 import math
+import re
 
 import numpy as np
 
@@ -54,13 +57,22 @@ def _read(group, key):
     return read_elem(group[key])
 
 
+#: A row note SCIMAP Pro appends to a matrix label ("10 (n=12,576)").
+_ROW_NOTE = re.compile(r"\s*\(n=[\d,]+\)$")
+_DIGITS = re.compile(r"(\d+)")
+
+
 def natural(values):
+    """Natural order, as SCIMAP Pro's `naturalOrder`: 0, 1, 2, ..., 10, and CD8
+    before CD10. A label's "(n=...)" note is not part of its name, so rows
+    with counts sort as their labels do (INTERPRETATION-R5-04)."""
     def key(v):
-        text = str(v)
+        text = _ROW_NOTE.sub("", str(v))
         try:
-            return (0, float(text), "")
+            return (0, float(text), ())
         except ValueError:
-            return (1, 0.0, text.lower())
+            return (1, 0.0, tuple((0, int(part), "") if part.isdigit() else (1, 0, part.lower())
+                                  for part in _DIGITS.split(text) if part != ""))
     return sorted(values, key=key)
 
 
@@ -86,8 +98,8 @@ def _var_names(f):
 
 
 def scimappro_data(fn, path, **kwargs):
-    """The table one of Scimap Pro's `pl` functions draws (`returnData=True`):
-    every number a summary shows comes from Scimap Pro, not from Plexora."""
+    """The table one of SCIMAP Pro's `pl` functions draws (`returnData=True`):
+    every number a summary shows comes from SCIMAP Pro, not from Plexora."""
     from plexora.plugins.scimap.server.adapter import scimappro
 
     sm = scimappro()
@@ -105,13 +117,24 @@ def counts_by_image(path, column, work):
     return table
 
 
-def group_means(path, column, markers=None):
+def summary_layer(work):
+    """The layer a step summary's group means read (COMPUTATIONAL-15): on counts data the log layer (or the
+    normalized one), never raw counts in X; on imaging the main matrix, as before."""
+    from plexora.plugins.scimap.server import tools
+
+    if not tools._rna(work):  # noqa: SLF001
+        return None
+    layers = [str(v) for v in (work or {}).get("layers") or []]
+    return next((name for name in ("log", "normalized") if name in layers), None)
+
+
+def group_means(path, column, markers=None, layer=None):
     """Mean expression of each group, and each marker z-scored across the
     groups: `pl.heatmap`'s own numbers. `(means, scaled)` as DataFrames."""
     from plexora.plugins.scimap.server import install
 
     common = dict(groupBy=column, subsetMarkers=list(markers) if markers else None,
-                  clusterRows=False, clusterColumns=False)
+                  clusterRows=False, clusterColumns=False, layer=layer)
     means = scimappro_data("heatmap", path, standardScale=None, **common)
     scaled = scimappro_data("heatmap", path, standardScale=install.heatmap_scale("marker"), **common)
     for frame in (means, scaled):
@@ -126,24 +149,13 @@ def _codes(values):
     return np.asarray([index[v] for v in values.astype(str)], dtype=np.int64), cats
 
 
-def unit_line(unit, n_images):
-    unit = unit or {}
-    name = unit.get("unit") or "imageid"
-    n = unit.get("nReplicates")
-    if n is None:
-        n = n_images
-    word = {"imageid": "image", "edge": "neighbor pair", "cell": "cell"}.get(str(name), str(name))
-    plural = "" if n == 1 else "s"
-    count = f"{n:,}" if isinstance(n, int) else str(n)
-    if word == "neighbor pair":
-        # Scimap Pro tests pairs of neighbors, which are not independent
-        # samples: with this many, nearly any difference is "significant".
-        images = "image" if n_images == 1 else "images"
-        return {"unit": word, "n": n, "pairs": True,
-                "text": f"Experimental unit: neighbor pair · {count} pairs in {n_images} {images}. "
-                        "Pairs are not independent samples, so with this many nearly any difference "
-                        "has a small p; compare images to generalize"}
-    return {"unit": word, "n": n, "text": f"Experimental unit: {word} · {count} replicate{plural}"}
+def unit_line(unit, n_images, work=None, **kw):
+    """The unit line in words (`headlines.unit_line`)."""
+    from plexora.plugins.scimap.server import headlines
+
+    work = dict(work or {})
+    work.setdefault("images", list(range(max(1, int(n_images or 1)))))
+    return headlines.unit_line(unit, work, **kw)
 
 
 # -- per tool -------------------------------------------------------------
@@ -162,7 +174,7 @@ def _strict_report(path, label) -> dict:
             "read_as_spill": req.get("read_as_spill") or {}}
 
 
-def labels_summary(path, column, work, *, heat=True, markers=None):
+def labels_summary(path, column, work, *, heat=True, markers=None, by_image=False):
     """Sizes, mean expression and highest markers of each group of `column`,
     from `pl.barplot` and `pl.heatmap`."""
     table = counts_by_image(path, column, work)
@@ -172,20 +184,276 @@ def labels_summary(path, column, work, *, heat=True, markers=None):
     sizes = [{"id": c, "count": int(pooled[c]), "pct": (100.0 * pooled[c] / total) if total else 0.0}
              for c in cats]
     out = {"column": column, "n_cells": total, "groups": sizes}
+    if by_image:
+        out["_by_image"] = table[cats]
     if heat:
-        means, scaled = group_means(path, column, markers)
+        layer = summary_layer(work)
+        means, scaled = group_means(path, column, markers, layer=layer)
         means, scaled = means.reindex(cats), scaled.reindex(cats)
         out["heat"] = {"markers": list(means.columns), "scaled": np.round(scaled.to_numpy(float), 3).tolist(),
-                       "means": np.round(means.to_numpy(float), 4).tolist()}
-        # Each marker z-scored across the groups: a group's top markers are the
-        # ones it has more of than the other groups, half a deviation or more.
-        out["top_markers"] = [[m for m in row.sort_values(ascending=False).index[:3] if row[m] > 0.5]
-                              for _, row in scaled.iterrows()]
+                       "means": np.round(means.to_numpy(float), 4).tolist(), "layer": layer or "X"}
+        # The one picker (WP30, INTERPRETATION-02): a positive effect, a prevalence floor, never a stain or a
+        # control probe; the D4 top-N of the heatmap and dot plot reads the same rule.
+        out["top_markers"], out["top_notes"] = top_of_groups(path, column, list(means.columns), cats, work, layer)
     if total:
         biggest = max(sizes, key=lambda s: s["count"])
         smallest = min(sizes, key=lambda s: s["count"])
         out["largest_pct"], out["smallest_pct"] = biggest["pct"], smallest["pct"]
     return out
+
+
+def top_of_groups(path, column, markers, cats, work, layer=None, n=3):
+    """Each group's top `n` markers by `topmarkers.pick` from SCIMAP Pro's dot plot numbers (each group's
+    mean and share expressing), and a note for a group where fewer pass."""
+    from plexora.plugins.scimap.server import lexicon, topmarkers
+
+    frame = scimappro_data("dotplot", path, markers=list(markers), groupBy=column, layer=layer)
+    frame = frame.assign(group=frame["group"].astype(str), marker=frame["marker"].astype(str))
+    logged = layer == "log" or (layer is None and bool((work or {}).get("x_logged")))
+    tops = topmarkers.pick(frame, n=n, work=work, order=list(cats), logged=logged)
+    word = lexicon.words((work or {}).get("data_mode")).get("features") or "markers"
+    lists = [tops.get(str(c), []) for c in cats]
+    return lists, [topmarkers.note(found, n, word) for found in lists]
+
+
+#: A cluster "comes from one image" when this share of its cells does, and at
+#: least twice that image's share of all cells.
+FROM_ONE_IMAGE = 0.8
+
+
+def follows_images(table, work=None) -> dict | None:
+    """Clusters against images, as a description (COMPUTATIONAL-R4-14).
+
+    Each cluster's largest image share against that image's share of all
+    cells. When most images' cells sit mostly in clusters of their own, the
+    clusters follow the images; when only some clusters do, the images differ
+    in what they hold. Either can be biology (one patient's tumour cells) or
+    staining, which this cannot tell apart; no integration is offered, since
+    it would also erase the differences Compare reads.
+    `{kind, text, clusters}` or None with one image."""
+    if table is None or getattr(table, "shape", (0, 0))[0] < 2:
+        return None
+    from plexora.plugins.scimap.server import lexicon
+
+    table = table.astype(float)
+    total = float(table.values.sum())
+    if not total:
+        return None
+    image_share = table.sum(axis=1) / total
+    rows = []
+    for cluster in table.columns:
+        col = table[cluster]
+        n = float(col.sum())
+        if n < 10:
+            continue
+        top = col.idxmax()
+        share = float(col[top]) / n
+        if share >= FROM_ONE_IMAGE and share >= 2 * float(image_share[top]):
+            rows.append({"cluster": str(cluster), "image": str(top), "share": round(100 * share, 1),
+                         "image_share": round(100 * float(image_share[top]), 1)})
+    image = lexicon.words((work or {}).get("data_mode")).get("sample") or "image"
+    if not rows:
+        return {"kind": "shared", "clusters": [],
+                "text": f"Every cluster draws on several {image}s."}
+    own = {}
+    for row in rows:
+        own.setdefault(row["image"], set()).add(row["cluster"])
+    mostly_own = 0
+    for img in table.index:
+        cells = float(table.loc[img].sum())
+        mine = float(table.loc[img, [c for c in table.columns if str(c) in own.get(str(img), ())]].sum()) \
+            if own.get(str(img)) else 0.0
+        if cells and mine / cells >= 0.5:
+            mostly_own += 1
+    first = rows[0] if len(rows) == 1 else max(rows, key=lambda r: r["share"] - r["image_share"])
+    example = (f"cluster {first['cluster']}: {first['share']:g}% from {first['image']}, which holds "
+               f"{first['image_share']:g}% of the cells")
+    caution = (f"This can be biology (one patient's tumour cells) or staining and focus; compare a population "
+               f"every {image} should share, such as immune cells, across {image}s before naming these.")
+    if mostly_own >= max(2, (len(table.index) + 1) // 2):
+        return {"kind": "follows", "clusters": rows,
+                "text": f"Clusters follow {image}s: most {image}s' cells sit in clusters of their own ({example}). "
+                        + caution}
+    return {"kind": "composition", "clusters": rows,
+            "text": f"{len(rows)} of {len(table.columns)} clusters come mostly from one {image} ({example}); "
+                    f"the rest are shared, so the {image}s differ in what they hold. " + caution}
+
+
+#: The cells a stability check samples, stratified by image, and its runs.
+STABILITY_CELLS, STABILITY_SEEDS, STABILITY_NULLS = 5000, 3, 3
+#: Below this separation over shuffled markers the groups may be a continuum
+#: or one population (COMPUTATIONAL-R4-15).
+SEPARATION_FLOOR = 1.5
+#: Below this reseed agreement the clusters are not reproducible.
+REPRODUCIBLE_ARI = 0.5
+
+
+#: What a stability check that could not run says (INTERPRETATION-R5-02): a plain sentence, no developer error.
+STABILITY_FAILED = ("The stability check could not recluster a sample of these cells, so there is no verdict. "
+                    "The clusters themselves are unchanged.")
+#: The sample's own log layer, when the run logged its matrix on the fly.
+_STABILITY_LOG = "_stability_log"
+
+
+def _stability_recipe(sm, sample, eff, work) -> tuple[dict, dict]:
+    """`(rerun, space)`: the step's own `tl.cluster` call as it can run on an
+    in-memory sample, and where `tl.clusterQuality` measures the silhouette
+    (INTERPRETATION-R5-02). The run's own layer and log; a graph the step
+    partitioned is rebuilt the way it was made (kNN over the sample's rows of
+    X_pca, or over the matrix, reduced first on counts), since a sample keeps
+    no graph."""
+    from plexora.plugins.scimap.server import tools
+
+    kwargs = {k: v for k, v in (eff.get("kwargs") or {}).items() if k not in ("label", "recompute")}
+    if "layer" not in kwargs:
+        # A run made before the step named its matrix: the one it would read now.
+        kwargs.update(tools.expression_layer(work))
+    layer = kwargs.get("layer")
+    if layer == "raw" and sample.raw is None and "raw" not in sample.layers:
+        raise ValueError("the sample has no raw values")
+    if kwargs.get("log"):
+        sm.pp.transform(sample, method="log1p", layer=layer, targetLayer=_STABILITY_LOG,
+                        recompute=True, verbose=False, progress=False)
+        kwargs.update(layer=_STABILITY_LOG, log=False)
+    graph = eff.get("graph") or {}
+    leiden = kwargs.get("method") == "leiden"
+    partitioned = leiden and bool(kwargs.get("useGraph")) and not kwargs.get("subsetMarkers")
+    kwargs["useGraph"] = False
+    kwargs.pop("graphKey", None)
+    space = {"useRep": None, "layer": kwargs.get("layer")}
+    if partitioned and graph.get("from") != "file" and "X_pca" in sample.obsm:
+        kwargs.update(useRep="X_pca", leidenNearestNeighbors=int(
+            graph.get("neighbors") or kwargs.get("leidenNearestNeighbors") or tools.CLUSTER_NEIGHBORS))
+        kwargs.pop("nPcs", None)
+        space = {"useRep": "X_pca", "layer": None}
+    elif leiden:
+        kwargs["useRep"] = None
+        kwargs.setdefault("leidenNearestNeighbors", tools.CLUSTER_NEIGHBORS)
+        if tools._rna(work) and not kwargs.get("nPcs"):  # noqa: SLF001
+            kwargs["nPcs"] = max(1, min(tools.CLUSTER_PCS, sample.n_vars - 1))
+    return kwargs, space
+
+
+def stability_check(path, eff, work) -> dict:
+    """Reseeds and a shuffled-marker null for a clustering, by SCIMAP Pro's
+    `tl.clusterQuality` on a stratified sample read into memory (`pp.subsample`):
+    nothing is written to the data. The call is the step's own `tl.cluster`
+    arguments (`rerun=`), since a sample carries the labels but not the
+    record of the call. `{seed_ari, separation, silhouette, null_silhouette,
+    n, text, verdict}`; a check that cannot run is `verdict: "failed"` with a
+    plain sentence (INTERPRETATION-R5-02)."""
+    import logging
+
+    from plexora.plugins.scimap.server import install
+
+    if not (install.supports("stability") and install.has_param("tl.clusterQuality", "nullRuns")):
+        # An older SCIMAP Pro cannot rerun the step's call: say so, not "could not recluster".
+        text = install.NEEDS["stability"][1]
+        if eff.get("key") == "sp.spatialDomains":
+            text = text.replace("clusters", "neighborhoods")
+        return {"verdict": "failed", "text": text, "n": 0, "needs_newer": True}
+    try:
+        if eff.get("key") == "sp.spatialDomains":
+            return _stability_domains(path, eff, work)
+        return _stability(path, eff, work)
+    except Exception:  # noqa: BLE001 -- said in words on the step, never as a traceback
+        logging.getLogger(__name__).warning("stability check failed", exc_info=True)
+        text = STABILITY_FAILED if eff.get("key") != "sp.spatialDomains" else \
+            STABILITY_FAILED.replace("recluster", "regroup").replace("clusters", "neighborhoods")
+        return {"verdict": "failed", "text": text, "n": 0}
+
+
+def _stability(path, eff, work) -> dict:
+    from plexora.plugins.scimap.server.adapter import scimappro, stream_mode
+
+    sm = scimappro()
+    label = eff.get("label")
+    image = work.get("image_column") or "imageid"
+    n_cells = int(work.get("n_cells") or 0)
+    take = min(n_cells, STABILITY_CELLS + 1) if n_cells else STABILITY_CELLS + 1
+    sample = sm.pp.subsample(str(path), n=take, method="stratified", groupBy=image, layers=True,
+                             streamData=stream_mode(), verbose=False, progress=False)
+    kwargs, space = _stability_recipe(sm, sample, eff, work)
+    # One fewer than the sample, so the reseeds always draw (and rebuild the
+    # neighbor graph on) a sample of their own rather than reuse a graph the
+    # sample did not keep.
+    sm.tl.clusterQuality(sample, labels=label, rerun=kwargs, seeds=STABILITY_SEEDS, nullRuns=STABILITY_NULLS,
+                         sampleSize=max(2, sample.n_obs - 1), imageId=image, label="_stability",
+                         verbose=False, progress=False, **space)
+    return _stability_verdict(dict(sample.uns.get("_stability_summary") or {}))
+
+
+#: The profile column a neighborhoods stability check clusters, on the in-memory sample.
+_DOMAIN_PROFILE = "_domain_profile"
+
+
+def _stability_domains(path, eff, work) -> dict:
+    """Check stability for Neighborhood detection (WP32, COMPUTATIONAL-R5-08): the neighborhood profiles
+    `sp.spatialDomains` kept (each cell's mix of neighbor kinds), standardised as it clustered them, are
+    re-clustered with other seeds on a stratified sample, and their separation is measured against shuffled
+    kinds, by SCIMAP Pro's `tl.clusterQuality`. Nothing is written to the data."""
+    import pandas as pd
+
+    from plexora.plugins.scimap.server.adapter import scimappro, stream_mode
+
+    sm = scimappro()
+    from scimappro.tl.cluster import standardiseColumns
+
+    label = eff.get("label")
+    params = _uns_dict(path, f"{label}_params")
+    key = params.get("profileKey") or f"{label}_{params.get('method') or 'count'}"
+    image = work.get("image_column") or "imageid"
+    n_cells = int(work.get("n_cells") or 0)
+    take = min(n_cells, STABILITY_CELLS + 1) if n_cells else STABILITY_CELLS + 1
+    sample = sm.pp.subsample(str(path), n=take, method="stratified", groupBy=image, layers=None,
+                             streamData=stream_mode(), verbose=False, progress=False)
+    if key in sample.obsm:
+        profile = np.asarray(sample.obsm[key], dtype=float)
+    else:
+        stored = sample.uns.get(key) if key in sample.uns else _uns_frame(path, key)
+        stored = pd.DataFrame(stored)
+        stored.index = stored.index.astype(str)
+        profile = stored.reindex(sample.obs_names.astype(str)).fillna(0.0).to_numpy(float)
+    if params.get("log"):
+        profile = np.log1p(profile)
+    sample.obsm[_DOMAIN_PROFILE] = standardiseColumns(profile) if params.get("scale", True) else profile
+    method = params.get("clusterMethod") or "kmeans"
+    rerun = {"mode": "expression", "useRep": _DOMAIN_PROFILE, "method": method,
+             "k": int(params.get("nDomains") or (eff.get("kwargs") or {}).get("nDomains") or 6)}
+    sm.tl.clusterQuality(sample, labels=label, useRep=_DOMAIN_PROFILE, rerun=rerun, seeds=STABILITY_SEEDS,
+                         nullRuns=STABILITY_NULLS, sampleSize=max(2, sample.n_obs - 1), imageId=image,
+                         label="_stability", verbose=False, progress=False)
+    return _stability_verdict(dict(sample.uns.get("_stability_summary") or {}), groups="neighborhoods",
+                              shuffled="shuffled neighbor mixes")
+
+
+def _stability_verdict(summary, groups="clusters", shuffled="shuffled markers") -> dict:
+    """The verdict and its sentence, from `tl.clusterQuality`'s summary."""
+    ari = _num(summary.get("seedAri"), 2)
+    sep = _num(summary.get("separation"), 1)
+    out = {"seed_ari": ari, "separation": sep, "silhouette": _num(summary.get("silhouette"), 3),
+           "null_silhouette": _num(summary.get("nullSilhouette"), 3), "n": int(summary.get("nSampled") or 0),
+           "seeds": STABILITY_SEEDS, "null_runs": STABILITY_NULLS}
+    parts = []
+    if ari is None:
+        parts.append(f"The {groups} could not be re-found with other seeds")
+    elif ari >= REPRODUCIBLE_ARI:
+        parts.append(f"Reproducible: reseeded runs agree with these {groups} (ARI {ari:g}; 1 is identical)")
+    else:
+        parts.append(f"Not reproducible: a reseed regroups many cells (ARI {ari:g}; 1 is identical)")
+    if sep is None:
+        out["verdict"] = "unknown"
+        parts.append(f"separation could not be measured against {shuffled}")
+    elif sep < SEPARATION_FLOOR:
+        out["verdict"] = "continuum"
+        parts.append(f"separation is {sep:g}x what {shuffled} give, so these groups may be a continuum or "
+                     "one population cut into pieces")
+    else:
+        out["verdict"] = "separated" if (ari or 0) >= REPRODUCIBLE_ARI else "unstable"
+        parts.append(f"separation is {sep:g}x what {shuffled} give")
+    out["text"] = "; ".join(parts) + (f". On {out['n']:,} cells sampled across images, "
+                                      f"{STABILITY_SEEDS} reseeds and {STABILITY_NULLS} shuffles.")
+    return clean(out)
 
 
 def scatter(path, key, color=None, limit=SCATTER_MAX):
@@ -240,24 +508,97 @@ def lasso(path, key, polygon, color=None):
     return out, inside
 
 
-def composition(path, column, work):
-    """Cells of each kind per image (`pl.barplot`, counts and shares)."""
+def image_values(path, work, column):
+    """`{image: value}` of a per-image obs column (a sample column Prepare wrote: patient, condition); blanks
+    left out."""
+    if not column:
+        return {}
+    try:
+        values = obs_column(path, column)
+        images = obs_column(path, work.get("image_column") or "imageid")
+    except KeyError:
+        return {}
+    out = {}
+    for image, value in zip(images.astype(str), values.astype(str)):
+        if image not in out and value not in ("", "nan", "None"):
+            out[image] = value
+    return out
+
+
+def composition(path, column, work, by=None, name_by=None, density=None):
+    """Cells of each kind per image (`pl.barplot`, counts and shares). With `by` (the confirmed condition
+    column) the images are ordered by it and labelled "P01 · reactive" by `name_by` (BIOLOGIST-R5-11);
+    `density` (`{microns, bin}`) adds cells per mm² from SCIMAP Pro's `tl.cellDensity` (BIOLOGIST-10)."""
     table = counts_by_image(path, column, work)
     cats = natural(table.columns.tolist())
     rows = natural(table.index.tolist())
+    groups = image_values(path, work, by)
+    names = image_values(path, work, name_by)
+    if groups:
+        order = natural(sorted(set(groups.values())))
+        rows = sorted(rows, key=lambda i: (order.index(groups[i]) if i in groups else len(order), rows.index(i)))
     table = table.loc[rows, cats]
     pct = scimappro_data("barplot", path, xAxis=work.get("image_column") or "imageid", yAxis=column,
                          method="percent")
     pct.columns = [str(c) for c in pct.columns]
     pct.index = [str(i) for i in pct.index]
-    # Scimap Pro's shares are fractions of each image.
+    # SCIMAP Pro's shares are fractions of each image.
     pct = pct.reindex(index=rows, columns=cats).fillna(0.0) * 100.0
     pooled = table.sum(axis=0)
-    return {"column": column, "categories": cats, "images": rows,
-            "counts": table.values.tolist(), "pcts": pct.to_numpy(float).tolist(),
-            "pooled_counts": pooled.values.tolist(),
-            "pooled_pcts": np.round(100.0 * pooled.values / max(1, pooled.sum()), 3).tolist(),
-            "n_cells": int(pooled.sum())}
+    out = {"column": column, "categories": cats, "images": rows,
+           "counts": table.values.tolist(), "pcts": pct.to_numpy(float).tolist(),
+           "pooled_counts": pooled.values.tolist(),
+           "pooled_pcts": np.round(100.0 * pooled.values / max(1, pooled.sum()), 3).tolist(),
+           "n_cells": int(pooled.sum())}
+    if groups:
+        out["by"] = by
+        out["image_groups"] = {i: groups[i] for i in rows if i in groups}
+        out["image_labels"] = {i: f"{names.get(i, i)} · {groups[i]}" if i in groups else names.get(i, i)
+                               for i in rows}
+    if density:
+        from plexora.plugins.scimap.server import install
+
+        if install.supports("cell_density"):
+            out["density"] = cell_density(path, column, work, density)
+        else:
+            # A run made on a newer SCIMAP Pro, opened on an older one: the ask, never an AttributeError.
+            out["density_ask"] = install.why_not("cell_density")
+    return out
+
+
+def cell_density(path, column, work, density):
+    """Cells per mm² of each kind in each image, by SCIMAP Pro's `tl.cellDensity` on the cells' positions (the
+    tissue area is the squares of `bin` µm holding a cell). Run on an in-memory table of the four obs columns
+    it reads, so the working file is not written (BIOLOGIST-10)."""
+    import anndata
+    import pandas as pd
+
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    image = work.get("image_column") or "imageid"
+    x, y = work.get("x_column") or "X_centroid", work.get("y_column") or "Y_centroid"
+    obs = pd.DataFrame({name: obs_column(path, name) for name in (image, column, x, y)})
+    for name in (image, column):
+        obs[name] = pd.Categorical(obs[name].astype(str))
+    obs.index = [str(i) for i in range(len(obs))]
+    adata = anndata.AnnData(obs=obs)
+    scimappro().tl.cellDensity(adata, phenotype=column, imageId=image, xCoordinate=x, yCoordinate=y,
+                               micronsPerUnit=density["microns"], binSize=float(density.get("bin") or 50.0),
+                               label="density", verbose=False, progress=False)
+    samples = adata.uns["density_samples"]
+    params = adata.uns["density_params"]
+    import json
+
+    area = json.loads(params["tissueAreaMm2"]) if isinstance(params.get("tissueAreaMm2"), str) else {}
+    kinds = [c for c in samples.columns if c not in ("nCells",)]
+    images = [str(i) for i in samples.index]
+    return {"kinds": kinds, "images": images,
+            # Whole cells per mm²: a decimal would claim a precision the area estimate does not have.
+            "per_mm2": [[int(round(v)) if np.isfinite(v) else None for v in row]
+                        for row in samples[kinds].to_numpy(float)],
+            "area_mm2": [round(float(area.get(i, float("nan"))), 3) for i in images],
+            "bin_um": float(params.get("binSize") or 50.0),
+            "method": str(params.get("areaMethod") or "")}
 
 
 def _uns_frame(path, key):
@@ -275,7 +616,10 @@ def _uns_dict(path, key):
     return value if isinstance(value, dict) else {}
 
 
-def distance(path, label, source, work):
+def distance(path, label, source, work, floor=None):
+    """Spatial distance per image and per pair; with shuffles, each pair
+    against chance. `floor`: the headline's kind size floor, as Cell-cell
+    interaction's (INTERPRETATION-R5-01)."""
     frame = _uns_frame(path, f"{label}_samples")
     frame = frame.drop(columns=[c for c in frame.columns if "::" not in str(c)], errors="ignore")
     pairs = [str(c).split("::", 1) for c in frame.columns]
@@ -290,35 +634,208 @@ def distance(path, label, source, work):
     params = _uns_dict(path, f"{label}_params")
     pixel = (work.get("pixel_size") or {})
     one = list(pixel.values())[0] if len(set(pixel.values())) == 1 and pixel else None
-    return {"categories": cats, "images": images, "matrices": per,
+    # Distances are in the coordinates' own unit; with a scale on record
+    # they are said in micrometres (WP04's unit from the reader record).
+    # A run on the per-image µm columns (`pp.micronCoordinates`, WP29) is in micrometres already.
+    from plexora.plugins.scimap.server import units
+
+    converted = str(params.get("xCoordinate") or "") == units.X_UM
+    scale = 1.0 if (work.get("coordinate_unit") == "um" or converted) else _float(work.get("microns_per_unit"))
+    unit = "µm" if scale else "px"
+    pooled = []
+    for i, a in enumerate(cats):
+        for j, b in enumerate(cats):
+            vals = [per[img][i][j] for img in images if per[img][i][j] is not None]
+            pooled.append({"from": a, "to": b,
+                           "distance": float(np.median(vals)) * (scale or 1.0) if vals else None})
+    null = _distance_null(path, label)
+    from plexora.plugins.scimap.server import headlines
+
+    floor = {**headlines.KIND_FLOOR, **(floor or {})}
+    kinds = _kind_sizes(path, str(params.get("phenotype") or source or ""),
+                        str(params.get("imageId") or (work or {}).get("image_column") or "imageid"),
+                        images, floor)
+    made = headlines.distance(null or pooled, unit=unit, null=bool(null), hand=_hand(work), kinds=kinds,
+                              floor=floor)
+    return {**made, "categories": cats, "images": images, "matrices": per, "kinds": kinds, "kind_floor": floor,
             "statistic": params.get("summary", "median"), "distance_unit": "px", "pixel_size": one,
+            "unit_scale": scale, "null": null,
             "experimental_unit": {"unit": params.get("unitOfReplication"),
                                   "nReplicates": params.get("nReplicates")}}
 
 
-def interaction(path, label, source, work):
+def _float(value):
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) and v > 0 else None
+
+
+def _hand(work):
+    return bool((work or {}).get("_hand"))
+
+
+def _distance_null(path, label):
+    """SCIMAP Pro's label-shuffle expectation (`uns[label_null]`, written
+    when the step ran with shuffles): per pair, the median over images of
+    log2(observed / expected) nearest distance."""
+    try:
+        frame = _uns_frame(path, f"{label}_null")
+    except KeyError:
+        return None
+    if not hasattr(frame, "columns") or not len(frame):
+        return None
+    out = []
+    for (a, b), sub in frame.groupby([frame["source"].astype(str), frame["target"].astype(str)], sort=False):
+        ratio = sub["log2Ratio"].astype(float).dropna()
+        out.append({"from": a, "to": b, "log_ratio": float(ratio.median()) if len(ratio) else None,
+                    "observed": _num(sub["observed"].astype(float).median(), 4),
+                    "expected": _num(sub["expected"].astype(float).median(), 4),
+                    "n_images": int(len(ratio)), "n_perms": int(sub["nPerms"].iloc[0]) if "nPerms" in sub else None})
+    return out
+
+
+def interaction(path, label, source, work, floor=None):
+    """Cell-cell interaction per image, and per pair the median over images
+    of SCIMAP Pro's stored log2((o+1)/(e+1)) with the count floor (A7): on the
+    expected count only (COMPUTATIONAL-R5-01). `floor` is the headline's kind
+    size floor (`{cells, share}`, INTERPRETATION-R5-01)."""
+    from plexora.plugins.scimap.server import headlines
+
     frame = _uns_frame(path, label)
     cats = natural(sorted(set(frame["phenotype"].astype(str)) | set(frame["neighbour_phenotype"].astype(str))))
     images = natural(sorted(set(frame["image"].astype(str))))
     per = {}
+    has = {c: c in frame.columns for c in ("logRatio", "observed", "expected")}
     for image in images:
         sub = frame[frame["image"].astype(str) == image]
-        score = [[None] * len(cats) for _ in cats]
-        ratio = [[None] * len(cats) for _ in cats]
-        sig = [[None] * len(cats) for _ in cats]
+        grids = {k: [[None] * len(cats) for _ in cats] for k in ("score", "log_ratio", "p", "observed", "expected")}
         for row in sub.itertuples(index=False):
             i, j = cats.index(str(row.phenotype)), cats.index(str(row.neighbour_phenotype))
-            # `score` is what the matrix draws (signed, row-max normalised);
-            # `logRatio` is observed over expected, kept for the CSV.
-            score[i][j] = clean(float(row.score))
-            ratio[i][j] = clean(float(row.logRatio)) if hasattr(row, "logRatio") else None
-            sig[i][j] = clean(float(row.pval_adj))
-        per[image] = {"score": score, "log_ratio": ratio, "p": sig}
+            grids["score"][i][j] = clean(float(row.score))
+            grids["log_ratio"][i][j] = clean(float(row.logRatio)) if has["logRatio"] else None
+            grids["p"][i][j] = clean(float(row.pval_adj))
+            grids["observed"][i][j] = clean(float(row.observed)) if has["observed"] else None
+            grids["expected"][i][j] = clean(float(row.expected)) if has["expected"] else None
+        per[image] = grids
     params = _uns_dict(path, f"{label}_params")
-    return {"categories": cats, "images": images, "matrices": per, "statistic": "score",
-            "null_model": f"{params.get('nPerms', params.get('permutation', '?'))} label permutations within each image",
-            "experimental_unit": {"unit": params.get("unitOfReplication"),
-                                  "nReplicates": params.get("nReplicates")}}
+    # Radius and Delaunay graphs are symmetric: (A, B) and (B, A) are one
+    # pair, counted once (COMPUTATIONAL-R4-05). kNN keeps both directions.
+    symmetric = str(params.get("graphMethod", params.get("method", "radius"))) in ("radius", "delaunay")
+    pairs = []
+    for i, a in enumerate(cats):
+        for j, b in enumerate(cats):
+            if symmetric and j < i:
+                continue
+            ratios = [per[img]["log_ratio"][i][j] for img in images if per[img]["log_ratio"][i][j] is not None]
+            obs = [per[img]["observed"][i][j] for img in images if per[img]["observed"][i][j] is not None]
+            exp = [per[img]["expected"][i][j] for img in images if per[img]["expected"][i][j] is not None]
+            if not ratios:
+                continue
+            o = float(np.median(obs)) if obs else None
+            e = float(np.median(exp)) if exp else None
+            pairs.append({"from": a, "to": b, "log_ratio": float(np.median(ratios)), "observed": o, "expected": e,
+                          "n_images": len(ratios), "above": int(sum(1 for r in ratios if r > 0)),
+                          # Images where chance expected the pair and none was seen: SCIMAP Pro
+                          # writes those rows (observed 0) since WP25.
+                          "absent": int(sum(1 for v in obs if v == 0)),
+                          "floored": bool(e is not None and e < headlines.COUNT_FLOOR)})
+    across = _across_images(path, f"{label}_across", pairs, symmetric, work)
+    floor = {**headlines.KIND_FLOOR, **(floor or {})}
+    kinds = _kind_sizes(path, str(params.get("phenotype") or source or ""),
+                        str(params.get("imageId") or (work or {}).get("image_column") or "imageid"),
+                        images, floor)
+    made = headlines.interaction(pairs, n_images=len(images), symmetric=symmetric, hand=_hand(work),
+                                 across=across, kinds=kinds, floor=floor)
+    perms = params.get("nPerms", params.get("permutation", "?"))
+    return {**made, "categories": cats, "images": images, "matrices": per, "statistic": "log_ratio",
+            "aggregate": INTERACTION_AGGREGATE,
+            "pairs": pairs, "symmetric": symmetric, "count_floor": headlines.COUNT_FLOOR,
+            "kinds": kinds, "kind_floor": floor,
+            "null_model": f"Labels shuffled over the whole image, positions kept ({perms} label permutations per image)",
+            "experimental_unit": interaction_unit(params, across)}
+
+
+#: How the interaction matrix summarises its images, in the subtitle and on the
+#: colour bar alike: SCIMAP Pro's `pl.spatialCooccurrence(value="logRatio")`
+#: takes the median of the stored per-image log ratios (INTERPRETATION-R5-11).
+INTERACTION_AGGREGATE = "median"
+
+
+def interaction_unit(params, across) -> dict:
+    """The interaction run's unit: the cross-image test's replicate and n when
+    the step ran one, the neighbor-pair count kept as the descriptive n
+    (POWER-USER-R5-01). Without the test, the pairs describe."""
+    edges = {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")}
+    if not across or not across.get("column"):
+        return edges
+    return {"unit": across["column"], "nReplicates": int(across.get("n") or 0), "descriptive": edges}
+
+
+def _kind_sizes(path, column, image_column, images, floor) -> dict:
+    """`{kind: {cells, large}}`: each kind's cells over the images read, and
+    whether it reaches the headline floor in a typical image (the median over
+    images of its count and of its percent of the image's cells)."""
+    import pandas as pd
+
+    try:
+        labels = obs_column(path, column)
+        where = obs_column(path, image_column)
+    except (KeyError, OSError):
+        return {}
+    frame = pd.DataFrame({"kind": np.asarray(labels).astype(str), "image": np.asarray(where).astype(str)})
+    frame = frame[frame["image"].isin([str(i) for i in images])] if images else frame
+    if not len(frame):
+        return {}
+    table = pd.crosstab(frame["kind"], frame["image"])
+    share = table / table.sum(axis=0).replace(0, 1) * 100.0
+    out = {}
+    for kind in table.index:
+        if kind in ("nan", "None", ""):
+            continue
+        out[str(kind)] = {"cells": int(table.loc[kind].sum()),
+                          "large": bool(float(np.median(table.loc[kind])) >= float(floor["cells"])
+                                        and float(np.median(share.loc[kind])) >= float(floor["share"]))}
+    return out
+
+
+def _across_images(path, key, pairs, symmetric, work=None) -> dict | None:
+    """Each pair's per-image log ratio tested against 0 across the replicates
+    (SCIMAP Pro `tl.summarizeSamples`, signed-rank): `{n, unit, min_p,
+    can_reach_alpha, adjusted_over}`, and `p`, `p_adjusted` and `n` set on
+    each pair it tested. None when the step made no such test."""
+    try:
+        table = _uns_frame(path, key)
+    except KeyError:
+        return None
+    params = _uns_dict(path, f"{key}_params")
+    rows = {}
+    for name, row in table.iterrows():
+        a, _, b = str(name).partition("::")
+        rows[(a, b)] = row
+    tested = []
+    for pair in pairs:
+        row = rows.get((pair["from"], pair["to"]))
+        if row is None and symmetric:
+            row = rows.get((pair["to"], pair["from"]))
+        if row is None or str(row.get("test", "")) == "insufficient":
+            continue
+        pair.update(p=_num(row.get("pval"), 4), p_adjusted=_num(row.get("pval_adj"), 4),
+                    n_replicates=int(row.get("n") or 0))
+        tested.append(pair)
+    n = int(params.get("nReplicates") or params.get("nSamples") or (max((p["n_replicates"] for p in tested),
+                                                                        default=0)))
+    min_p = _num(params.get("minP"), 4)
+    from plexora.plugins.scimap.server import lexicon
+
+    column = str(params.get("unitOfReplication") or params.get("sampleBy") or "")
+    unit = column
+    if not unit or unit == (work or {}).get("image_column", "imageid"):
+        unit = lexicon.words((work or {}).get("data_mode")).get("sample") or "image"
+    return {"n": n, "unit": unit, "column": column or None,
+            "min_p": min_p, "can_reach_alpha": bool(params.get("canReachAlpha")),
+            "n_tested": len(tested), "test": "signed-rank, each pair's log ratio against 0"}
 
 
 def neighborhoods(path, label, source, work):
@@ -334,6 +851,42 @@ def neighborhoods(path, label, source, work):
     cats = [g["id"] for g in out["groups"]]
     table = table.reindex(index=cats, columns=kinds).fillna(0.0)  # fractions
     out["composition"] = {"kinds": kinds, "fractions": np.round(table.to_numpy(float), 4).tolist()}
+    # WP32 (BIOLOGIST-13, BEGINNER-R5-09): SCIMAP Pro's sp.domainEnrichment, when the run made it.
+    params = _uns_dict(path, f"{label}_enrichment_params")
+    if params:
+        found = params.get("nearDuplicates")
+        # SCIMAP Pro stores the sets as {"0": [...], "1": [...]}.
+        sets = [found[k] for k in sorted(found, key=int)] if isinstance(found, dict) else (
+            found if found is not None else ())
+        out["near_duplicates"] = [[str(m) for m in members] for members in sets]
+        out["enrichment"] = {"threshold": params.get("threshold"), "reference": params.get("reference")}
+    return out
+
+
+def near_duplicate_clusters(path, label) -> list:
+    """The pairs of clusters SCIMAP Pro's tl.groupDistinctness found alike (WP32, BIOLOGIST-R5-06):
+    `[{groups: [a, b], left_out, r, same_without}]`, the closest first. `same_without`: they agree even with
+    the left-out feature in."""
+    params = _uns_dict(path, f"{label}_distinctness_params")
+    if not params:
+        return []
+    import pandas as pd
+
+    try:
+        pairs = _uns_frame(path, f"{label}_distinctness")
+    except KeyError:
+        return []
+    pairs = pd.DataFrame(pairs)
+    if pairs.empty or "similar" not in pairs:
+        return []
+    alike = pairs[pairs["similar"].astype(bool)].sort_values("r", ascending=False)
+    threshold = float(params.get("threshold") or 0.95)
+    out = []
+    for row in alike.to_dict("records"):
+        r_all = _num(row.get("rAll"), 3)
+        out.append({"groups": natural([str(row["groupA"]), str(row["groupB"])]),
+                    "left_out": str(row.get("leftOut") or "") or None, "r": _num(row.get("r"), 3),
+                    "same_without": r_all is not None and r_all >= threshold})
     return out
 
 
@@ -345,27 +898,97 @@ def _num(value, digits=3):
     return None if math.isnan(v) else round(v, digits)
 
 
-def markers_summary(path, label, source, work, top=5):
-    """Find markers: each group's top markers by score, and the full table."""
+def markers_summary(path, label, source, work, top=5, method=None):
+    """Find markers: each group's top markers by AUROC (the chance a cell of
+    the group is higher than one of the rest), and the full table. logFC is
+    shown, never ranked on (COMPUTATIONAL-R4-08). A SCIMAP Pro without AUROC
+    ranks by its score, as before."""
+    from plexora.plugins.scimap.server import headlines
+
+    from plexora.plugins.scimap.server import topmarkers
+
     frame = _uns_frame(path, label)
     frame = frame.assign(group=frame["group"].astype(str), feature=frame["feature"].astype(str))
     groups = natural(sorted(set(frame["group"])))
-    tops, rows = {}, []
+    by = "auroc" if "auroc" in frame.columns and frame["auroc"].notna().any() else "score"
+    # The one rule (WP30, INTERPRETATION-R5-13): never a stain or a control probe, a positive effect, and
+    # a feature most of the group does not express never leads it.
+    drop = topmarkers.excluded(set(frame["feature"]), work)
+    share = "pctGroup" if "pctGroup" in frame.columns else None
+    tops, rows, scores, best = {}, [], {}, {}
     for g in groups:
-        sub = frame[frame["group"] == g].sort_values("score", ascending=False)
-        tops[g] = [f for f, sc in zip(sub["feature"], sub["score"]) if float(sc) > 0][:top]
+        sub = frame[frame["group"] == g].sort_values(by, ascending=False, na_position="last")
+        floor = 0.5 if by == "auroc" else 0.0
+        kept = sub[~sub["feature"].isin(drop)]
+        if share:
+            kept = kept[kept[share].fillna(0.0).astype(float) >= topmarkers.PREVALENCE]
+        tops[g] = [f for f, sc in zip(kept["feature"], kept[by]) if _num(sc) is not None and float(sc) > floor][:top]
+        if by == "auroc" and len(kept):
+            best[g] = _num(kept["auroc"].max(), 3)
         for rank, row in enumerate(sub.itertuples(index=False), start=1):
-            rows.append([g, rank, row.feature, _num(row.score, 2), _num(getattr(row, "logFC", None), 2),
-                         _num(100 * float(getattr(row, "pctGroup", float("nan"))), 1)])
-    return {"headline": {"strong": f"Top markers of {len(groups)} groups",
-                         "rest": f" in {source}. Read them before naming the groups; they describe the "
-                                 "groups, they do not test them."},
-            "tops": tops, "column": source,
-            "table": {"columns": [{"key": "group", "label": "Group"}, {"key": "rank", "label": "Rank", "num": True},
-                                  {"key": "marker", "label": "Marker"}, {"key": "score", "label": "Score", "num": True},
-                                  {"key": "fc", "label": "log fold change", "num": True},
-                                  {"key": "pct", "label": "% of group", "num": True}],
-                      "rows": rows}}
+            scores[(g, row.feature)] = _num(getattr(row, by), 2)
+            rows.append([g, rank, row.feature, _num(getattr(row, "auroc", None), 3), _num(row.score, 2),
+                         _num(getattr(row, "logFC", None), 2),
+                         _num(100 * float(getattr(row, "pctGroup", float("nan"))), 1),
+                         _num(100 * float(getattr(row, "pctDifference", float("nan"))), 1)])
+    words = _words(work)
+    weak = [g for g in groups if best.get(g) is not None and best[g] < WEAK_AUROC]
+    shared = shared_leader(tops)
+    made = headlines.markers(tops, scores, len(groups), source, measure="AUROC" if by == "auroc" else "score",
+                             hand=_hand(work), weak=weak, shared=shared, word=words.get("feature") or "marker",
+                             method={"wilcoxon": "Wilcoxon"}.get(str(method), "t-test"))
+    columns = [{"key": "group", "label": "Group"}, {"key": "rank", "label": "Rank", "num": True},
+               {"key": "marker", "label": "Marker"},
+               {"key": "auroc", "label": "AUROC", "num": True},
+               {"key": "score", "label": "Score", "num": True},
+               {"key": "fc", "label": "log fold change", "num": True},
+               {"key": "pct", "label": "% of group", "num": True},
+               {"key": "pctdiff", "label": "% difference", "num": True}]
+    columns, rows = _drop_constant(columns, rows, keep=3)
+    out = {**made, "tops": tops, "column": source, "ranked_by": by, "table": {"columns": columns, "rows": rows}}
+    if weak:
+        out["weak"] = weak
+    if shared:
+        out["shared_leader"] = shared
+    return out
+
+
+#: A group whose best AUROC is under this has no feature that sets it apart (BEGINNER-R5-13).
+WEAK_AUROC = 0.6
+#: One feature leading more groups than this is a technical feature or one population split (BIOLOGIST-R5-06).
+SHARED_LEADS = 3
+
+
+def shared_leader(tops) -> dict | None:
+    """`{feature, groups}` when one feature is the top of more than `SHARED_LEADS` groups, else None."""
+    led = {}
+    for g, found in tops.items():
+        if found:
+            led.setdefault(found[0], []).append(g)
+    feature, groups = max(led.items(), key=lambda kv: len(kv[1]), default=(None, []))
+    if len(groups) <= SHARED_LEADS:
+        return None
+    return {"feature": feature, "groups": groups}
+
+
+def _words(work):
+    from plexora.plugins.scimap.server import lexicon
+
+    return lexicon.words((work or {}).get("data_mode"))
+
+
+
+def _drop_constant(columns, rows, keep=0):
+    """A number column with one value on every row says nothing (PR-5: "% of group" read 100.0 on every
+    imaging row): left out. The first `keep` columns always stay."""
+    if len(rows) < 2:
+        return columns, rows
+    drop = {i for i in range(keep, len(columns))
+            if len({json.dumps(row[i]) for row in rows if i < len(row)}) <= 1}
+    if not drop:
+        return columns, rows
+    return ([c for i, c in enumerate(columns) if i not in drop],
+            [[v for i, v in enumerate(row) if i not in drop] for row in rows])
 
 
 def _reason_word(reason) -> str:
@@ -374,9 +997,10 @@ def _reason_word(reason) -> str:
     return text[:1].upper() + text[1:]
 
 
-def _quality_checks_note(eff) -> str:
+def _quality_checks_note(eff, images=None) -> str:
     """What Check quality's other checks did, in a sentence: which images had
-    Plexora QC to bring back, and what the size and stain cut-offs read."""
+    Plexora QC to bring back, what the size, stain and (spatial RNA) transcript
+    checks read, and which images failed as a whole."""
     checks = (eff or {}).get("checks") or {}
     if checks.get("missing"):
         return f" {checks['missing']}"
@@ -386,17 +1010,147 @@ def _quality_checks_note(eff) -> str:
         parts.append(f"Plexora's image QC for {n} image" + ("" if n == 1 else "s") if n
                      else "no image QC in Plexora yet (run QC in the viewer to add it)")
     measured = [w for w in ("size" if checks.get("size") else None,
-                            f"{checks['dna']} stain" if checks.get("dna") else None) if w]
-    if measured:
+                            f"{checks['dna']} stain" if checks.get("dna") else None,
+                            "transcript count" if checks.get("transcripts") else None,
+                            "control-probe share" if checks.get("controls") else None) if w]
+    if measured and checks.get("per_image"):
+        parts.append(" and ".join(measured) + f", each against its own image ({checks.get('mads', 5.0):g} MADs "
+                     "from the image's median)")
+    elif measured:
         parts.append(f"the extreme {checks.get('tail', 1.0):g}% of " + " and ".join(measured)
                      + " (flagged by definition)")
-    elif "tail" in checks:
+    elif "tail" in checks or checks.get("per_image"):
         parts.append("no area column or nuclear stain to check size and stain")
-    return f" Also read: {'; '.join(parts)}." if parts else ""
+    if checks.get("no_stain") and not checks.get("dna"):
+        parts.append(f"no faint-nucleus check: {checks['no_stain']}")
+    out = f" Also read: {'; '.join(parts)}." if parts else ""
+    images = images or {}
+    if images.get("failed"):
+        out += " " + images["text"]
+    elif images.get("text"):
+        out += " " + images["text"]
+    return out
+
+
+def _image_check(path, eff) -> dict:
+    """The whole-image check's verdict (COMPUTATIONAL-R4-13): `{failed: [..],
+    rows, text, pooled}` from `pp.filterCells`' per-image table."""
+    checks = (eff or {}).get("checks") or {}
+    out = {}
+    pooled = 0
+    for key in ("size", "dna", "transcripts"):
+        params = _uns_dict(path, f"{eff.get('label')}_{key}_params")
+        if params:
+            pooled = max(pooled, int(params.get("nPooled") or 0))
+    if pooled:
+        from plexora.plugins.scimap.server.tools import MIN_IMAGE_CELLS
+
+        out["pooled"] = pooled
+        out["text"] = (f"{pooled} image{'' if pooled == 1 else 's'} with fewer than {MIN_IMAGE_CELLS} cells "
+                       "were judged together.")
+    column = checks.get("images")
+    if not column:
+        n = int(checks.get("n_images") or 0)
+        if checks.get("per_image") and 0 < n < 3:
+            out["text"] = (out.get("text", "") + " Whole images were not compared: that needs 3 images "
+                           "or more.").strip()
+        return out
+    try:
+        table = _uns_frame(path, f"{column}_groups")
+    except KeyError:
+        return out
+    if not len(table):
+        return out
+    failed = []
+    for group, rows in table.groupby("group", sort=False):
+        bad = rows[rows["groupFail"].astype(bool)]
+        if not len(bad):
+            continue
+        what = []
+        for _, row in bad.iterrows():
+            others = table[(table["name"] == row["name"]) & ~table["pooled"].astype(bool)
+                           & (table["group"] != group)]["median"]
+            ref = float(np.median(others)) if len(others) else float("nan")
+            ratio = float(row["median"]) / ref if ref and np.isfinite(ref) and ref != 0 else float("nan")
+            word = "transcripts" if row["name"] == "total_counts" else str(row["name"])
+            what.append(f"{word} median {_num(ratio, 2)}x the other images'" if np.isfinite(ratio)
+                        else f"{word} median far from the other images'")
+        failed.append({"image": str(group), "why": what})
+    out["failed"] = failed
+    if failed:
+        names = "; ".join(f"{f['image']} ({', '.join(f['why'])})" for f in failed[:4])
+        more = f" and {len(failed) - 4} more" if len(failed) > 4 else ""
+        whole = (f"Flagged as a whole: {names}{more}. A whole image this different is usually staining, "
+                 "focus or a different tissue; look at it before leaving it out.")
+        out["text"] = (whole + " " + out.get("text", "")).strip()
+    else:
+        out["text"] = ("No image stands out from the others as a whole. " + out.get("text", "")).strip()
+    return out
+
+
+def flags_by_type(path, label, types):
+    """SCIMAP Pro's count of each flag value (`keep` and every reason) per cell
+    type, as `{type: {value: n}}`, or None when it cannot be read."""
+    if not types or types == label:
+        return None
+    try:
+        table = scimappro_data("barplot", path, xAxis=types, yAxis=label, method="absolute")
+    except Exception:  # noqa: BLE001 -- a column that cannot be read gives no per-type report
+        return None
+    table.columns = [str(c) for c in table.columns]
+    table.index = [str(i) for i in table.index]
+    return {name: {col: int(table.loc[name, col]) for col in table.columns} for name in table.index}
+
+
+def _flagged_by_type(path, label, types, work, keep=()) -> dict | None:
+    """Flagged share per cell type (COMPUTATIONAL-R2-01): a check that removes
+    one type more than the rest changes composition before any analysis.
+    `keep`: reasons whose cells stay (BIOLOGIST-R5-04)."""
+    counts = flags_by_type(path, label, types)
+    return by_type_report(counts, types, keep) if counts is not None else None
+
+
+def by_type_report(counts, types, keep=()) -> dict | None:
+    """The per-type report from SCIMAP Pro's counts (`flags_by_type`): the share
+    each type would lose when the cells flagged for a reason not in `keep`
+    are left out. `text` (the headline's sentence) and `warn` (the leave-out
+    panel's: "Leaving these out removes 16.3% of T cell and 6.4% of
+    Epithelial") speak only when one type loses at least twice the average."""
+    import pandas as pd
+
+    if not counts:
+        return None
+    table = pd.DataFrame.from_dict(counts, orient="index").fillna(0)
+    kept_cols = [c for c in table.columns if c == "keep" or c in set(keep or ())]
+    kept = table[kept_cols].sum(axis=1) if kept_cols else 0
+    n = table.sum(axis=1)
+    flagged = n - kept
+    total, all_flagged = float(n.sum()), float(flagged.sum())
+    if not total or (not all_flagged and not keep):
+        return None
+    overall = 100.0 * all_flagged / total
+    rows = []
+    for name in natural(table.index.tolist()):
+        pct = 100.0 * float(flagged[name]) / float(n[name]) if n[name] else 0.0
+        rows.append({"type": name, "n": int(n[name]), "flagged": int(flagged[name]), "pct": _num(pct, 1)})
+    worst = max(rows, key=lambda r: (r["pct"] or 0) if r["n"] >= 20 else -1)
+    line = warn = ""
+    if worst["n"] >= 20 and (worst["pct"] or 0) >= 2 * overall and (worst["pct"] or 0) - overall >= 1:
+        line = (f"Leaving the flagged cells out would remove {worst['pct']:g}% of {worst['type']}, against "
+                f"{overall:.1f}% of all cells: the share of {worst['type']} would drop.")
+        others = [r for r in rows if r["n"] >= 20 and r is not worst]
+        least = min(others, key=lambda r: r["pct"] or 0) if others else None
+        warn = f"Leaving these out removes {worst['pct']:g}% of {worst['type']}" + (
+            f" and {least['pct'] or 0:g}% of {least['type']}." if least else ".")
+    return {"column": types, "overall": _num(overall, 1), "rows": rows, "text": line, "warn": warn,
+            "kept": sorted(set(keep or ()))}
 
 
 def quality_summary(path, label, work, eff=None):
-    """Check quality: how many cells were flagged, and why, per image."""
+    """Check quality: how many cells were flagged, and why, per image; which
+    images failed as a whole; and, when cell types exist, the share flagged
+    in each (COMPUTATIONAL-R2-01, COMPUTATIONAL-R4-13)."""
+    eff = eff or {}
     table = counts_by_image(path, label, work)
     kinds = [k for k in table.columns if k != "keep"]
     rows = []
@@ -407,10 +1161,19 @@ def quality_summary(path, label, work, eff=None):
     total = int(table.values.sum())
     flagged = int(sum(table[k].sum() for k in kinds))
     why = ", ".join(f"{int(table[k].sum()):,} {k}" for k in kinds) if kinds else "none"
-    return {"headline": {"strong": f"{flagged:,} of {total:,} cells flagged",
-                         "rest": f" ({100 * flagged / max(total, 1):.1f}%): {why}. Nothing was deleted; the "
-                                 f"flags are in {label}." + _quality_checks_note(eff)},
+    images = _image_check(path, eff) if (eff.get("checks") or {}).get("per_image") else {}
+    by_type = _flagged_by_type(path, label, eff.get("types_column"), work)
+    rest = (f" ({100 * flagged / max(total, 1):.1f}%): {why}. Nothing was deleted; the flags are in {label}."
+            + _quality_checks_note(eff, images))
+    if by_type and by_type.get("text"):
+        rest += " " + by_type["text"]
+    return {"headline": {"strong": f"{flagged:,} of {total:,} cells flagged", "rest": rest},
             "flagged": flagged, "n_cells": total, "column": label,
+            # The reasons a "Leave flagged out" can choose from, largest first.
+            "reasons": sorted(({"value": str(k), "label": _reason_word(k), "n": int(table[k].sum())}
+                               for k in kinds if int(table[k].sum())), key=lambda r: -r["n"]),
+            "images_failed": [f["image"] for f in images.get("failed") or []],
+            "by_type": by_type,
             "table": {"columns": [{"key": "image", "label": "Image"}, {"key": "n", "label": "Cells", "num": True},
                                   {"key": "flagged", "label": "Flagged", "num": True}]
                       + [{"key": k, "label": _reason_word(k), "num": True} for k in kinds]
@@ -418,76 +1181,205 @@ def quality_summary(path, label, work, eff=None):
                       "rows": rows}}
 
 
+#: The effect column's heading for each of SCIMAP Pro's effect measures.
+EFFECT_LABELS = {"log2ShareRatio": "Share ratio (log2)", "hodgesLehmann": "Shift",
+                 "hodgesLehmannPaired": "Paired shift", "meanPairedDifference": "Mean paired difference"}
+
+
 def compare_summary(path, label, work):
-    """Compare groups: one row per cell type, its difference and interval."""
+    """Compare groups: one row per cell type, the largest effect first, with
+    its interval, and the p-values only where they may be read (A7)."""
+    from plexora.plugins.scimap.server import headlines
+
     frame = _uns_frame(path, label)
     params = _uns_dict(path, f"{label}_params")
     groups = [str(g) for g in (params.get("groups") if params.get("groups") is not None else [])]
     frame = frame.reset_index()
     feature = "feature" if "feature" in frame.columns else frame.columns[0]
+    records = [{**r, "feature": str(r.get(feature))} for r in frame.to_dict("records")]
+    hand = _hand(work)
+    result = str(params.get("what") or "") == "result"
+    noun = "pairs" if result else "cell types"
+    sample = (headlines._words(work).get("sample") or "image")  # noqa: SLF001
+    made = headlines.compare(records, params, hand=hand, noun=noun, sample_word=sample)
+    # The headline's order: a type absent from one arm first, never a fold against the pseudocount
+    # (COMPUTATIONAL-R5-02).
+    records = headlines.rank_compare(records)
     means = [c for c in frame.columns if str(c).startswith("mean_")]
+    kind = str(params.get("effectMeasure") or (records[0].get("effectType") if records else "") or "")
+    shares = "share_difference" in frame.columns
+    floors = any(headlines.floored(r) for r in records)
     rows = []
-    for row in frame.to_dict("records"):
-        rows.append([str(row.get(feature)), _num(row.get("effect"), 4), _num(row.get("ci_low"), 4),
-                     _num(row.get("ci_high"), 4)] + [_num(row.get(m), 4) for m in means]
-                    + [_num(row.get("pval"), 4), _num(row.get("pval_adj"), 4), str(row.get("test") or "")])
-    adj = [r[-2] for r in rows if r[-2] is not None]
-    hits = sum(1 for v in adj if v < 0.05)
+    for row in records:
+        rows.append([row["feature"], _num(row.get("effect"), 4), _num(row.get("ci_low"), 4),
+                     _num(row.get("ci_high"), 4)]
+                    + ([_num(row.get("share_difference"), 2)] if shares else [])
+                    + [_num(row.get(m), 4) for m in means]
+                    + ([] if hand else [_num(row.get("pval"), 4), _num(row.get("pval_adj"), 4)])
+                    + [str(row.get("test") or "")]
+                    + ([_no_fold(row, groups, params, sample)] if floors else []))
     n = params.get("nReplicates")
-    return {"headline": {"strong": f"{hits} of {len(rows)} cell types differ",
-                         "rest": f" between {' and '.join(groups) if groups else 'the groups'} at an adjusted "
-                                 f"p below 0.05, with each of {n} samples counted once."},
-            "groups": groups,
+    level = _num(params.get("ciLevel"), 2) or 0.95
+    columns = ([{"key": "type", "label": "Pair" if result else "Cell type"},
+                {"key": "effect", "label": EFFECT_LABELS.get(kind, "Effect"), "num": True},
+                {"key": "lo", "label": f"{round(100 * level)}% low", "num": True},
+                {"key": "hi", "label": f"{round(100 * level)}% high", "num": True}]
+               + ([{"key": "points", "label": "Difference (points)", "num": True}] if shares else [])
+               + [{"key": m, "label": "Mean " + str(m)[5:], "num": True} for m in means]
+               + ([] if hand else [{"key": "p", "label": "p", "num": True},
+                                   {"key": "padj", "label": "Adjusted p", "num": True}])
+               + [{"key": "test", "label": "Test"}]
+               + ([{"key": "note", "label": "Note"}] if floors else []))
+    per = params.get("nPerGroup")
+    return {**made, "groups": groups,
             "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": n},
-            "table": {"columns": [{"key": "type", "label": "Cell type"},
-                                  {"key": "effect", "label": "Difference", "num": True},
-                                  {"key": "lo", "label": "95% low", "num": True},
-                                  {"key": "hi", "label": "95% high", "num": True}]
-                      + [{"key": m, "label": "Mean " + str(m)[5:], "num": True} for m in means]
-                      + [{"key": "p", "label": "p", "num": True}, {"key": "padj", "label": "Adjusted p", "num": True},
-                         {"key": "test", "label": "Test"}],
-                      "rows": rows}}
+            "per_group": [int(v) for v in per] if per is not None and len(per) else None,
+            "table": {"columns": columns, "rows": rows}}
+
+
+def _no_fold(row, groups, params, sample):
+    """The table's note on a row SCIMAP Pro gave no fold (COMPUTATIONAL-R5-02)."""
+    from plexora.plugins.scimap.server import headlines
+
+    if not headlines.floored(row):
+        return ""
+    reference = str(params.get("reference") or "") or str(row.get("effect_reference") or "")
+    replicate = str(params.get("unitOfReplication") or params.get("replicateBy") or "")
+    _one, many = headlines._replicate_word(replicate, sample)  # noqa: SLF001
+    return "No fold: " + headlines._absent(row, groups, reference, many)  # noqa: SLF001
+
+
+def compare_described(path, eff, work):
+    """Compare groups added with fewer than 3 samples per group (owner D14, UX-R5-19): each image's shares side
+    by side by the group column, from SCIMAP Pro's `pl.barplot` numbers; no test, no p, no fold."""
+    from plexora.plugins.scimap.server import headlines
+
+    inputs = eff.get("inputs") or {}
+    source, by = inputs.get("source"), inputs.get("by")
+    body = composition(path, source, work, by=by, name_by=inputs.get("name_by"))
+    groups = {}
+    for image in body["images"]:
+        g = (body.get("image_groups") or {}).get(image)
+        if g:
+            groups[g] = groups.get(g, 0) + 1
+    # The gap between the group medians of each type, largest first: a description, not an effect.
+    gaps = []
+    if len(groups) >= 2:
+        names = list(groups)
+        for k, kind in enumerate(body["categories"]):
+            medians = []
+            for g in names:
+                vals = [body["pcts"][i][k] for i, image in enumerate(body["images"])
+                        if (body.get("image_groups") or {}).get(image) == g]
+                medians.append(float(np.median(vals)) if vals else 0.0)
+            gaps.append({"type": kind, "gap": max(medians) - min(medians)})
+        gaps.sort(key=lambda r: -abs(r["gap"]))
+    sample = headlines._words(work).get("sample") or "image"  # noqa: SLF001
+    body.update(headlines.compare_described(gaps, by, groups, sample_word=sample, hand=_hand(work)))
+    body["described"] = True
+    return body
 
 
 #: Most rows a ranked-gene table sends; the rest stay in the working file.
 SVG_ROWS = 2000
-#: The adjusted p below which Scimap Pro's plot marks a gene as patterned (its own default).
+#: The adjusted p below which SCIMAP Pro's plot marks a gene as patterned (its own default).
 SVG_P = 0.05
 
 
-def svg_summary(path, label, work):
-    """Spatially variable genes: Scimap Pro's ranked table (`pl.spatiallyVariableFeatures`, `returnData`), most
-    organised first in each sample, with what it marks as patterned (adjusted p below `pVal`)."""
+_SVG_TOP = {}
+
+
+def svg_top(path, label, work):
+    """The step's most patterned feature, never a control probe: what the headline names first and the
+    tissue map opens on (INTERPRETATION-R5-15). Cached on the file's mtime."""
+    import os
+
+    if not path or not label:
+        return None
+    key = (str(path), label, os.path.getmtime(path))
+    if key not in _SVG_TOP:
+        tops = _svg_ranked(path, label, work)[2]
+        _SVG_TOP.clear()
+        _SVG_TOP[key] = tops[0] if tops else None
+    return _SVG_TOP[key]
+
+
+def _svg_ranked(path, label, work):
+    """`(frame, params, tops, ranked)` of a Spatially variable genes run."""
     n = len(work.get("markers") or ()) or SVG_ROWS
     frame = scimappro_data("spatiallyVariableFeatures", path, label=label, nFeatures=n, pVal=SVG_P)
+    params = _uns_dict(path, f"{label}_params")
+    # Control probes are background, never a top gene (INTERPRETATION-11).
+    controls = {str(c) for c in (params.get("controls") if params.get("controls") is not None else [])}
+    ranked = frame.sort_values("rank")
+    ranked = ranked[~ranked["feature"].astype(str).isin(controls)]
+    tops = [str(f) for f in ranked["feature"].astype(str).drop_duplicates().head(10)]
+    return frame, params, tops, ranked
+
+
+def svg_summary(path, label, work):
+    """Spatially variable genes: SCIMAP Pro's ranked table (`pl.spatiallyVariableFeatures`, `returnData`), most
+    organised first in each sample, with what it marks as patterned (adjusted p below `pVal`)."""
+    from plexora.plugins.scimap.server import headlines
+
+    frame, params, tops, ranked = _svg_ranked(path, label, work)
     word = {"I": "Moran's I", "C": "Geary's C"}.get(str(frame["statistic"].iloc[0]) if len(frame) else "", "Statistic")
-    hits = frame[frame["pval_adj"] < SVG_P]
-    tops = [str(f) for f in frame.sort_values("rank")["feature"].astype(str).drop_duplicates().head(10)]
+    values = {}
+    for r in ranked.to_dict("records"):
+        values.setdefault(str(r["feature"]), _num(r["value"], 4))
     rows = [[str(r["feature"]), str(r["image"]), int(r["rank"]), _num(r["value"], 4), _num(r["zscore"], 3),
              _num(r["pval_adj"], 4)] for r in frame.head(SVG_ROWS).to_dict("records")]
     more = f" Showing the first {SVG_ROWS:,} rows." if len(frame) > SVG_ROWS else ""
-    return {"headline": {"strong": f"{len(hits):,} of {len(frame):,} gene–sample pairs patterned",
-                         "rest": f" at an adjusted p below {SVG_P:g}, by {word}; most organised first: "
-                                 f"{', '.join(tops[:5])}.{more}"},
+    made = headlines.svg(tops, values, word, params, len(set(ranked["feature"].astype(str))))
+    made["headline"]["rest"] += more
+    return {**made,
             "tops": tops, "column": None,
             "table": {"columns": [{"key": "gene", "label": "Gene"}, {"key": "image", "label": "Sample"},
                                   {"key": "rank", "label": "Rank", "num": True},
                                   {"key": "stat", "label": word, "num": True},
                                   {"key": "z", "label": "z-score", "num": True},
-                                  {"key": "padj", "label": "Adjusted p", "num": True}],
+                                  {"key": "padj", "label": "Adjusted " + RANKS_ONLY, "num": True}],
                       "rows": rows}}
 
 
 #: Rows a region analysis shows; the CSV of the table has them all.
 REGION_ROWS = 500
+#: How a p computed with cells as the observations is headed in a table (COMPUTATIONAL-R5-07): it orders the
+#: rows and is not a finding.
+RANKS_ONLY = "p (cells as observations; ranks only)"
 
 
-def region_table(path, label, effect, noun, rest, p=0.05):
-    """A region analysis' table (`uns[label]`, Scimap Pro's own columns), the
-    largest effects first, and how many pass an adjusted p below `p`."""
+def pooled_names(path, roi) -> dict:
+    """`{category: [names]}` for the categories of a Regions column that hold
+    several named regions (`<roi>_name` beside it): pooled when compared by
+    category (BIOLOGIST-R5-12)."""
+    if not roi or str(roi).endswith("_name"):
+        return {}
+    try:
+        cats = np.asarray(obs_column(path, roi)).astype(str)
+        names = np.asarray(obs_column(path, f"{roi}_name")).astype(str)
+    except (KeyError, OSError):
+        return {}
+    out = {}
+    for cat, name in set(zip(cats.tolist(), names.tolist())):
+        if name in ("", "nan", "None") or cat in ("Outside", "No regions", "nan", ""):
+            continue
+        out.setdefault(cat, set()).add(name)
+    return {cat: natural(sorted(v)) for cat, v in sorted(out.items()) if len(v) > 1}
+
+
+def region_table(path, label, effect, noun, rest, p=0.05, headline=None, ranks_only=False):
+    """A region analysis' table (`uns[label]`, SCIMAP Pro's own columns), the
+    largest effects first. `headline(records, params)` writes the headline
+    (`headlines.region_*`); without it, how many pass an adjusted p below `p`."""
     frame = _uns_frame(path, label)
     if not hasattr(frame, "columns"):
         return {"headline": {"strong": "No table", "rest": " was written."}}
+    import pandas as pd
+
+    # SCIMAP Pro indexes a pseudobulk table by gene: keep the names as `feature`, the headline reads them.
+    if not isinstance(frame.index, pd.RangeIndex) and "feature" not in frame.columns:
+        frame = frame.rename_axis("feature").reset_index()
     frame = frame.reset_index(drop=True)
     import pandas as pd
 
@@ -500,7 +1392,9 @@ def region_table(path, label, effect, noun, rest, p=0.05):
     if effect in frame.columns:
         frame = frame.iloc[(-frame[effect].abs()).argsort(kind="stable")]
     hits = int((frame[padj] < p).sum()) if padj else None
-    columns = [{"key": str(c), "label": str(c), "num": bool(str(frame[c].dtype)[0] in "fiu")} for c in frame.columns]
+    names = {"pval": RANKS_ONLY, "pval_adj": "Adjusted " + RANKS_ONLY} if ranks_only else {}
+    columns = [{"key": str(c), "label": names.get(str(c), str(c)), "num": bool(str(frame[c].dtype)[0] in "fiu")}
+               for c in frame.columns]
     import numpy as np
 
     def cell(v):
@@ -513,21 +1407,29 @@ def region_table(path, label, effect, noun, rest, p=0.05):
         return str(v)
 
     rows = [[cell(v) for v in record] for record in frame.head(REGION_ROWS).itertuples(index=False)]
-    strong = (f"{hits:,} of {len(frame):,} {noun}" if hits is not None else f"{len(frame):,} rows")
     more = f" Showing the {REGION_ROWS:,} largest effects." if len(frame) > REGION_ROWS else ""
+    if headline is not None:
+        records = [{k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in r.items()}
+                   for r in frame.to_dict("records")]
+        made = headline(records, _uns_dict(path, f"{label}_params"))
+        made["headline"]["rest"] += more
+        return {**made, "table": {"columns": columns, "rows": rows}}
+    strong = (f"{hits:,} of {len(frame):,} {noun}" if hits is not None else f"{len(frame):,} rows")
     return {"headline": {"strong": strong, "rest": f" at an adjusted p below {p:g}, {rest}.{more}"
                          if hits is not None else f", {rest}.{more}"},
             "table": {"columns": columns, "rows": rows}}
 
 
 def pca_summary(eff, work):
-    """PCA & neighbours: what was run, as it was called."""
+    """PCA & neighbors: what was run, as it was called."""
     pca = next((s.get("kwargs") or {} for s in eff.get("before") or () if s.get("key") == "pp.pca"), {})
     genes = "the most variable genes" if pca.get("useHighlyVariable") else "every gene"
     k = (eff.get("kwargs") or {}).get("nNeighbors")
-    return {"headline": {"strong": f"{pca.get('nComps')} principal components of {genes}",
+    # WP19: the numbers "In your result" reads.
+    return {"n_comps": pca.get("nComps"), "k": k, "layer": pca.get("layer") or "X", "genes": genes,
+            "headline": {"strong": f"{pca.get('nComps')} principal components of {genes}",
                          "rest": f", from the layer {pca.get('layer') or 'X'}, and a graph of each cell's {k} "
-                                 "nearest neighbours in them. Clustering and UMAP read the graph."}}
+                                 "nearest neighbors in them. Clustering and UMAP read the graph."}}
 
 
 def normalize_summary(eff, work):
@@ -540,27 +1442,77 @@ def normalize_summary(eff, work):
     from plexora.plugins.scimap.server import lexicon
 
     unit = lexicon.words(work.get("data_mode"))["unit"]
-    return {"headline": {"strong": f"Counts scaled to {target:,.0f} per {unit} and logged",
+    return {"target_sum": target, "source": source, "layer": layer,
+            "headline": {"strong": f"Counts scaled to {target:,.0f} per {unit} and logged",
                          "rest": f", from {source} into the layer {layer}. Clustering, markers and the other "
                                  "steps read it from here on."}}
 
 
-def summarize(tool_id, eff, path, work) -> dict:
-    """The summary of one completed step, ready to cache and send."""
+#: Tools whose result is a test across replicates: the unit line names them.
+TESTED = frozenset({"compare", "region_expression"})
+
+
+def hand_used(eff, hand) -> bool:
+    """Whether a step reads a label drawn by hand: any column it was given."""
+    if not hand:
+        return False
+    inputs = [v for v in (eff.get("inputs") or {}).values() if isinstance(v, str)]
+    kwargs = eff.get("kwargs") or {}
+    inputs += [kwargs.get(k) for k in ("groupBy", "values", "phenotype", "roiColumn", "cellType")
+               if isinstance(kwargs.get(k), str)]
+    return any(c in hand for c in inputs)
+
+
+def summarize(tool_id, eff, path, work, hand=()) -> dict:
+    """The summary of one completed step, ready to cache and send. `hand`:
+    the columns labelled by hand in this notebook (Label cells runs with
+    `drawn_by_hand`); a step grouped by one describes (BEGINNER-R4-12)."""
+    from plexora.plugins.scimap.server import headlines
+
+    drawn = hand_used(eff, set(hand or ()))
+    work = {**work, "_hand": drawn}
     label = eff.get("label")
     source = (eff.get("inputs") or {}).get("source")
     n_images = max(1, len(work.get("images") or []))
     kwargs = eff.get("kwargs") or {}
     if tool_id in ("cluster", "celltypes", "name_groups"):
-        body = labels_summary(path, label, work)
+        body = labels_summary(path, label, work, by_image=tool_id == "cluster")
+        body.update(headlines.labels(body, tool_id))
+        if tool_id == "cluster":
+            note = follows_images(body.get("_by_image"), work)
+            if note:
+                body["notes"] = [note]
+            # QA-R5-08: an over-split clustering says so in its headline.
+            from plexora.plugins.scimap.server import tools
+
+            used = len(kwargs.get("subsetMarkers") or []) or len(work.get("markers") or [])
+            body["warnings"] = headlines.cluster_warnings(
+                body.get("groups"), body.get("n_cells"), used,
+                "genes" if tools._rna(work) else "markers")  # noqa: SLF001
+            # WP32 (BIOLOGIST-R5-06): after the over-splitting warnings, the pairs that agree but for one feature.
+            near = near_duplicate_clusters(path, label)
+            if near:
+                body["near_duplicates"] = near
+                body["warnings"] = body["warnings"] + headlines.near_duplicate_clusters(near)
+            body["headline"] = headlines.with_cluster_checks(body.get("headline"), body["warnings"], None)
         if tool_id == "name_groups" and source:
             body["mapping"] = kwargs.get("rename")
         if tool_id == "celltypes" and eff.get("key") == "tl.autoPhenotype":
             body["sure"] = _strict_report(path, label)
+        if tool_id == "celltypes":
+            # WP36 (BIOLOGIST-R5-02, BIOLOGIST-R5-10): what the labels rest on, from SCIMAP Pro's counts; the
+            # labels are unchanged.
+            from plexora.plugins.scimap.server import labelbasis
+
+            found = labelbasis.read(path, label) if eff.get("key") == "tl.autoPhenotype" else None
+            lines = labelbasis.check_these(found, body.get("groups"), n_images)
+            if lines:
+                body["check_these"] = lines
     elif tool_id == "markers":
-        body = markers_summary(path, label, source, work)
+        body = markers_summary(path, label, source, work, method=kwargs.get("method"))
     elif tool_id == "compare":
-        body = compare_summary(path, label, work)
+        described = bool((eff.get("display") or {}).get("described"))
+        body = compare_described(path, eff, work) if described else compare_summary(path, label, work)
     elif tool_id == "quality":
         body = quality_summary(path, label, work, eff)
     elif tool_id == "svg":
@@ -570,30 +1522,75 @@ def summarize(tool_id, eff, path, work) -> dict:
     elif tool_id == "pca":
         body = pca_summary(eff, work)
     elif tool_id == "umap":
-        # The points are in Scimap Pro's figure (figures.py); the summary
+        # The points are in SCIMAP Pro's figure (figures.py); the summary
         # carries only what the page prints.
         with _open(path) as f:
             n = int(f["obsm"][label].shape[0])
         body = {"n_total": n, "color": (eff.get("display") or {}).get("color")}
+        cats = {str(c.get("name")): int(c.get("n") or 0) for c in work.get("columns") or []
+                if isinstance(c, dict) and c.get("kind") == "category"}
+        if body["color"] and str(body["color"]) in cats and cats[str(body["color"])] <= 200:
+            # WP19: the sizes of the colouring groups, for "In your result"; a marker or number column has none.
+            try:
+                body["color_groups"] = labels_summary(path, body["color"], work, heat=False)["groups"][:200]
+            except Exception:  # noqa: BLE001 -- a continuous or missing colour has no groups
+                pass
     elif tool_id == "composition":
-        body = composition(path, source, work)
+        inputs = eff.get("inputs") or {}
+        display = eff.get("display") or {}
+        body = composition(path, source, work, by=inputs.get("by"), name_by=inputs.get("name_by"),
+                           density=display.get("density"))
+        if display.get("density_ask"):
+            body["density_ask"] = display["density_ask"]
+        body.update(headlines.composition(body, sample_word=headlines._words(work).get("sample") or "image"))  # noqa: SLF001
     elif tool_id == "expression":
         body = labels_summary(path, source, work, markers=kwargs.get("markers"))
     elif tool_id == "distance":
-        body = distance(path, label, source, work)
+        body = distance(path, label, source, work, floor=(eff.get("display") or {}).get("headline_floor"))
     elif tool_id == "interaction":
-        body = interaction(path, label, source, work)
+        body = interaction(path, label, source, work, floor=(eff.get("display") or {}).get("headline_floor"))
     elif tool_id == "neighborhoods":
         body = neighborhoods(path, label, source, work)
+        body.update(headlines.labels(body, tool_id))
+        said = headlines.near_duplicate_domains(body.get("near_duplicates"))
+        if said:
+            body["warnings"] = said
+            body["headline"] = {**body["headline"],
+                                "rest": body["headline"]["rest"].rstrip() + " " + " ".join(said)}
     elif tool_id == "region_enrichment":
+        roi = kwargs.get("roiColumn") or kwargs.get("roi") or (eff.get("inputs") or {}).get("roi")
         body = region_table(path, label, "log2Ratio", "region–cell type pairs over- or under-represented",
-                            f"in {kwargs.get('roi')}, each image on its own")
+                            f"in {roi}, each image on its own",
+                            headline=lambda rows, params: headlines.region_enrichment(
+                                rows, roi, hand=drawn, too_small=(params or {}).get("tooSmall"),
+                                min_cells=(params or {}).get("minCells"),
+                                pooled=pooled_names(path, roi)),
+                            ranks_only=True)
     elif tool_id == "region_expression":
+        target, reference = kwargs.get("target"), kwargs.get("reference")
         body = region_table(path, label, "logFC", "markers differ",
-                            f"between {kwargs.get('target')} and {kwargs.get('reference')}, each "
-                            f"{kwargs.get('replicateBy') or 'image'} counted once")
+                            f"between {target} and {reference}, each "
+                            f"{kwargs.get('replicateBy') or 'image'} counted once"
+                            + (f", paired by {kwargs['pairBy']}" if kwargs.get("pairBy") else ""),
+                            headline=lambda rows, params: headlines.region_expression(rows, target, reference,
+                                                                                    params, hand=drawn))
     else:
         body = {}
+    from plexora.plugins.scimap.server import labelbasis
+
+    if tool_id in labelbasis.SPATIAL:
+        # WP36 (BIOLOGIST-R5-01): labels a neighbor decided, said on the headline, with the offer to leave them out.
+        labelbasis.annotate(body, tool_id, eff, path, work)
+    body.pop("_by_image", None)
     unit = body.pop("experimental_unit", None) or eff.get("experimental_unit")
-    body["unit"] = unit_line(unit, n_images)
+    described = bool(body.get("described"))
+    groups = body.get("groups") if tool_id == "compare" and not described else None
+    per = body.pop("per_group", None)
+    body["unit"] = headlines.unit_line(unit, work, n_cells=body.get("n_cells"), tested=tool_id in TESTED and not described,
+                                       groups=groups, per_group=per, hand=drawn)
+    contract = body.get("contract")
+    if isinstance(contract, dict):
+        contract.setdefault("unit", body["unit"]["unit"])
+        contract.setdefault("n", body["unit"]["n"])
+        contract["unit_text"] = body["unit"]["text"]
     return clean(body)

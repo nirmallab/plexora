@@ -1,0 +1,358 @@
+# WP37c for plexora-2a: SCIMAP Pro (scimappro-nbreview, feature/notebook-graph) working tree against WP37b's commit c69f3ff,
+# then the biocognia-markers commit 4bc38e9 (feature/broad-markers). registry.json did not change.
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 21e12b0..7668c22 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -117,7 +117,11 @@ only the cells it names.
+   alone, CD11c alone and CD45+ CD68+ all read "Macrophage (likely)" or
+   "Dendritic cells (likely)"). A marker the marker graph marks too broad to
+   name a type alone (`specific: false`, vimentin) names none: Vimentin alone
+-  stays "Fibroblast (likely)". A fibre marker never outweighs a
++  stays "Fibroblast (likely)"; Vimentin with FAP or PDGFRA is a Fibroblast.
++  This needs biocognia-markers graph 2026-11-30: on an older graph, where no
++  marker says whether it is specific, the direct match is off (labels as
++  before it), the log says the marker graph is too old, and the record has
++  `direct_match.off`. A fibre marker never outweighs a
+   lineage: a cell with competing identities, one carried only by fibrous
+   cytoplasmic markers (SMA, desmin, calponin, MYH11, vimentin; the marker
+   graph's `morphology`) and one by a lineage's own markers, is that lineage
+diff --git a/scimappro/hl/markerGraph.py b/scimappro/hl/markerGraph.py
+index 5f951e5..e92d640 100644
+--- a/scimappro/hl/markerGraph.py
++++ b/scimappro/hl/markerGraph.py
+@@ -444,12 +444,19 @@ def engine():
+     version was made by other rules (version 6: a direct marker match before a "likely" fill, and no fibre marker
+     over a lineage; owner decision D17; version 7: the direct match keeps "(likely)" where a type of its lineage is
+     open (D19) and names no type from a broad marker, and a failed parent marker reads as unmeasured, not its
+-    children (D20)). Reads nothing. Added in 0.1.35."""
++    children (D20)). `"off"`: the rules that do not run on this machine, `["direct_match"]` when the installed
++    marker graph is too old for it (no marker says whether it can name a type alone, biocognia-markers before
++    graph 2026-11-30); a caller that keeps results computes such a result again once it runs. Reads only the
++    marker graph. Added in 0.1.35."""
+     import importlib
+ 
++    from ..tl._autopheno import direct as _direct
++
+     module = importlib.import_module("scimappro.tl.autoPhenotype")
+     version = next(s.version for s in module.STAGES if s.name == "assign")
+-    return {"version": str(version), "rules": ["direct_match", "fibre_not_over_lineage", "failed_parent"]}
++    off = [] if _direct.judgesBreadth() else ["direct_match"]
++    return {"version": str(version), "rules": ["direct_match", "fibre_not_over_lineage", "failed_parent"],
++            "off": off}
+ 
+ 
+ #: The reasons a label was settled by who sits next to the cell: a brighter neighbour's spill, or the
+diff --git a/scimappro/tl/_autopheno/direct.py b/scimappro/tl/_autopheno/direct.py
+index 3373a05..de8a17a 100644
+--- a/scimappro/tl/_autopheno/direct.py
++++ b/scimappro/tl/_autopheno/direct.py
+@@ -15,7 +15,9 @@ Two rules on top of the decision (`biocognia_markers.inference`), each changing
+    lineage, owner 2026-11-20). Two named types that both match change nothing. A decision that already names the
+    matching type with "(likely)" (`LIKELY_ALTERNATIVE_OPEN`: CD45+ CD68+, a plasma cell not excluded) is no fill
+    and is kept. A type is never named from a marker the graph marks too broad to name it alone (`specific:
+-   false`): Vimentin alone stays "Fibroblast (likely)". A cell whose lineage's parent marker reads negative is
++   false`): Vimentin alone stays "Fibroblast (likely)". On a marker graph that says this of no marker (a
++   biocognia-markers install from before graph 2026-11-30) rule 1 is off, as before D17, with one log line and
++   `direct_match.off` in the record: a missing field is never read as "specific". A cell whose lineage's parent marker reads negative is
+    still named (owner D20: CD56 alone is NK cells, a failed CD45 must not hide it), flagged `LINEAGE_INFERRED`.
+ 2. **A fibre marker never outweighs a lineage** (`fibre`, on the final labels, after the merge of stray labels).
+    A cell with competing identities that the ladder, credibility or the merge named after a competitor carrying
+@@ -83,19 +85,51 @@ def fibrous(inf, document, graph=None):
+     return out
+ 
+ 
++#: Logged (once per run) when the installed marker graph judges no marker's breadth: rule 1 is then off.
++STALE = ("Direct match off: the marker graph {version} is too old (no marker says whether it can name a type "
++         "alone); update biocognia-markers.")
++#: The record's `direct_match.off` then.
++OFF_STALE = "rule 1: marker graph too old"
++
++
++def stale(graph=None):
++    """The line to log when rule 1 is off for the marker graph (`judgesBreadth` false), else None."""
++    graph = _graph(graph)
++    if judgesBreadth(graph):
++        return None
++    return STALE.format(version=getattr(graph, "version", "") or "installed")
++
++
++def _graph(graph=None):
++    """The marker graph, or None when none can be loaded."""
++    if graph is not None:
++        return graph
++    try:
++        from .panel import graph as load
++
++        return load()
++    except Exception:  # noqa: BLE001 -- no graph
++        return None
++
++
++def judgesBreadth(graph=None):
++    """Whether the marker graph says of any marker whether it can name a type alone (the `specific` field,
++    biocognia-markers graph 2026-11-30 on). An older graph (a stale 0.2.6 install), or none, does not: rule 1 is
++    then off, as before D17, since a missing field must never read as "specific" (Vimentin alone would be named
++    Fibroblast)."""
++    known = getattr(_graph(graph), "markers", None) or {}
++    return any(isinstance(m, dict) and m.get("specific") is not None for m in known.values())
++
++
+ def broadMarkers(inf, graph=None):
+     """`(lineage columns,)` bool: the markers the marker graph marks too broad to name a type alone (`specific:
+     false`, vimentin: on fibroblasts, endothelium, leukocytes, smooth muscle and melanoma, graded). Such a marker
+     still anchors its family for coverage; rule 1 names no type from it. A marker the graph does not know, or
+-    does not mark, is specific."""
++    does not mark, is specific. Rule 1 runs only on a graph that `judgesBreadth`."""
+     out = np.zeros(len(inf.lineage), dtype=bool)
++    graph = _graph(graph)
+     if graph is None:
+-        try:
+-            from .panel import graph as _graph
+-
+-            graph = _graph()
+-        except Exception:  # noqa: BLE001 -- no graph, every marker specific
+-            return out
++        return out
+     known = getattr(graph, "markers", None) or {}
+     M = len(inf.markers)
+     for i, c in enumerate(inf.lineage):
+@@ -115,12 +149,16 @@ def written(inf):
+ 
+ def apply(inf, first, document=None, graph=None):
+     """Rule 1. `(first, rows)`: `first` with the decisions it changes (a copy; the original is untouched, so the
+-    populations, proportions and ladder references stay those of the first pass), and the record's lines."""
++    populations, proportions and ladder references stay those of the first pass), and the record's lines. On a
++    marker graph that does not `judgesBreadth`, nothing (the caller logs `stale`)."""
+     from biocognia_markers import inference as I
+ 
+     ids = np.asarray(first["decision"])
+     if not ids.size:
+         return first, []
++    graph = _graph(graph)
++    if not judgesBreadth(graph):
++        return first, []
+     D = inf.patterns.decisions
+     mine = written(inf)
+     fills = {I.REASON[r] for r in FILLS}
+@@ -183,8 +221,10 @@ def fibre(inf, result, document=None, graph=None):
+         j = int(inf.patterns.ids((d["_positive"] & ~fibreOf)[None, :], d["_negative"][None, :])[0])
+         if fills is None:
+             fills = {I.REASON[r] for r in FILLS}
+-            broad = broadMarkers(inf, graph)
+-        base = _direct(inf, D[j], mine, fills, broad) or D[j]
++            graph = _graph(graph)
++            # Rule 1 only on a graph that judges breadth (a stale one: the pattern's own decision).
++            broad = broadMarkers(inf, graph) if judgesBreadth(graph) else None
++        base = (_direct(inf, D[j], mine, fills, broad) if broad is not None else None) or D[j]
+         # Its own copy: the rationale lists every positive marker and names the fibre ones as unexplained.
+         new = dict(base, _positive=d["_positive"].copy(),
+                    unexplained=tuple(base.get("unexplained") or ()) + tuple(
+diff --git a/scimappro/tl/_autopheno/infer.py b/scimappro/tl/_autopheno/infer.py
+index 3a733d5..c9b4b0f 100644
+--- a/scimappro/tl/_autopheno/infer.py
++++ b/scimappro/tl/_autopheno/infer.py
+@@ -176,6 +176,9 @@ def assign(table, document, stored, *, label, mode, scoreSettings, unknown, conf
+     # A direct marker match before any "(likely)" fill, and no fibre marker over a lineage (D17, owner
+     # 2026-11-30): new decisions for the patterns it changes; the references above stay the first pass's.
+     nDecisions = len(inf.patterns.decisions)
++    directOff = _direct.stale()
++    if directOff:
++        log(directOff, verbose)
+     named, directRows = _direct.apply(inf, first, document)
+     result = I.resolve(inf, Z, named, held, counts, images=imageCodes, linear=L, spill=spill, states=states,
+                        local=local, neighbours=nbZ, votes=votes, calibration=ladderCal)
+@@ -202,6 +205,9 @@ def assign(table, document, stored, *, label, mode, scoreSettings, unknown, conf
+         _direct.resolveRows(inf, result, cells, sub)
+         fibreRows = _direct.fibreRows(inf, result, cells, groups, unknown=unknown, conflict=conflict)
+     directNote = _direct.note(directRows + fibreRows)
++    if directOff:
++        # A marker graph that judges no marker's breadth: rule 1 was off (the record says so).
++        directNote = dict(directNote or {"cells": 0, "patterns": 0, "moved": []}, off=_direct.OFF_STALE)
+     if directNote is not None:
+         # The rules' own decisions, and the patterns decided without fibre markers, are no patterns of the data.
+         directNote["decisions"] = len(inf.patterns.decisions) - nDecisions
+diff --git a/tests/test_autophenotype_direct_match.py b/tests/test_autophenotype_direct_match.py
+index d8eae89..8c5d866 100644
+--- a/tests/test_autophenotype_direct_match.py
++++ b/tests/test_autophenotype_direct_match.py
+@@ -296,12 +296,91 @@ def test_biologist_r5_08_vimentin_alone_stays_fibroblast_likely(monkeypatch):
+     assert set(after.obs.loc[sma, LABEL].astype(str)) == {"Smooth muscle cell"}
+ 
+ 
+-@pytest.mark.xfail(reason="needs `specific: false` on m:vim in biocognia-markers (WP37b left: no write access)",
+-                   strict=False)
+ def test_biologist_r5_08_the_marker_graph_marks_vimentin_broad():
++    """biocognia-markers graph 2026-11-30 marks vimentin `specific: false` (WP37c: was xfail in WP37b)."""
+     from scimappro.tl._autopheno import panel as _panel
+ 
+-    assert _panel.graph().markers["m:vim"].get("specific") is False
++    g = _panel.graph()
++    assert g.markers["m:vim"].get("specific") is False
++    assert _direct.judgesBreadth(g)
++
++
++def test_biologist_r5_08_wp37c_shipped_graph_vimentin_alone_likely_with_fap_or_pdgfra_fibroblast():
++    """On the shipped graph (no stub): Vimentin alone stays "Fibroblast (likely)", while Vimentin with FAP, or with
++    PDGFRA, names a fibroblast's own specific marker and is plain "Fibroblast"."""
++    markers = MARKERS + ("Vimentin", "FAP", "PDGFRA")
++    pops = {**POPS, "Vim_only": (("Vimentin",), 150), "Vim_FAP": (("Vimentin", "FAP"), 150),
++            "Vim_PDGFRA": (("Vimentin", "PDGFRA"), 150)}
++    a = run(swapped(markers, pops, 4))
++    rationale = a.obs[f"{LABEL}_rationale"].astype(str)
++
++    def labels(name, lead):
++        rows = (a.obs["truth"] == name).values & rationale.str.startswith(lead).values
++        assert rows.sum() > 100, (name, rows.sum())
++        return set(a.obs.loc[rows, LABEL].astype(str))
++
++    assert labels("Vim_only", "Vimentin+ →") == {"Fibroblast (likely)"}
++    assert labels("Vim_FAP", "FAP+ Vimentin+ →") == {"Fibroblast"}
++    assert labels("Vim_PDGFRA", "PDGFRA+ Vimentin+ →") == {"Fibroblast"}
++
++
++class _StaleGraph:
++    """The shipped graph as a biocognia-markers 0.2.6 install from before graph 2026-11-30 has it: no marker
++    carries the `specific` field."""
++
++    def __init__(self, graph):
++        self._g = graph
++        self.markers = {k: {f: v for f, v in m.items() if f != "specific"} for k, m in graph.markers.items()}
++
++    def __getattr__(self, name):
++        return getattr(self._g, name)
++
++
++def test_biologist_r5_08_wp37c_a_stale_graph_turns_rule_1_off_and_never_reads_a_missing_field_as_specific(
++        monkeypatch, capsys):
++    """plexora-2a: on a marker graph without the `specific` field anywhere, rule 1 names no type plainly. It behaves
++    as before D17 (the rule switched off), with one log line saying the graph is too old: Vimentin alone stays
++    "Fibroblast (likely)" (never Fibroblast through a missing field read as specific), and SMA alone is the first
++    pass's call again, not a rule-1 Smooth muscle cell."""
++    from scimappro.tl._autopheno import panel as _panel
++
++    stale = _StaleGraph(_panel.graph())
++    assert not _direct.judgesBreadth(stale)
++    assert not _direct.broadMarkers(_Inf(["m:vim"]), stale).any()  # the field is simply absent
++    markers = MARKERS + ("Vimentin",)
++    pops = {**POPS, "Vim_only": (("Vimentin",), 150)}
++    monkeypatch.setattr(_panel, "graph", lambda: stale)
++    with warnings.catch_warnings():
++        warnings.simplefilter("ignore")
++        got = sm.tl.autoPhenotype(swapped(markers, pops, 4), imageId="imageid", verbose=True, progress=False,
++                                  maxWorkers=1)
++    out = capsys.readouterr().out
++    assert sum("marker graph" in line and "too old" in line for line in out.splitlines()) == 1
++    record = json.loads(got.uns[f"{LABEL}_params"]["record"])
++    assert record["direct_match"]["off"] == _direct.OFF_STALE
++    assert not any(r["rule"] == "direct" for r in record["direct_match"]["moved"])
++    # The same as the rule switched off: every cell's label equals that run's.
++    monkeypatch.setattr(_direct, "apply", lambda inf, first, *a, **k: (first, []))
++    off = run(swapped(markers, pops, 4))
++    assert (got.obs[LABEL].astype(str).values == off.obs[LABEL].astype(str).values).all()
++    rationale = got.obs[f"{LABEL}_rationale"].astype(str)
++    vim = (got.obs["truth"] == "Vim_only").values & rationale.str.startswith("Vimentin+ →").values
++    assert vim.sum() > 100 and set(got.obs.loc[vim, LABEL].astype(str)) == {"Fibroblast (likely)"}
++    sma = (got.obs["truth"] == "SMA_only").values & rationale.str.startswith("SMA+ →").values
++    assert "Smooth muscle cell" not in set(got.obs.loc[sma, LABEL].astype(str))
++
++
++def test_biologist_r5_08_wp37c_engine_says_the_direct_match_is_off_on_a_stale_graph(monkeypatch):
++    """`hl.markerGraph.engine()["off"]` names the direct match on a graph too old for it, so a caller that keeps
++    results (Plexora's notebook) computes such a result again once biocognia-markers is updated."""
++    from scimappro.tl._autopheno import panel as _panel
++
++    assert sm.hl.markerGraph.engine()["off"] == []
++    real = _panel.graph()
++    monkeypatch.setattr(_panel, "graph", lambda: _StaleGraph(real))
++    info = sm.hl.markerGraph.engine()
++    assert info["off"] == ["direct_match"] and info["version"] == "7"
++    assert _direct.stale() is not None and "too old" in _direct.stale()
+ 
+ 
+ WORKFLOW_SMA = """Immune: CD45+
+
+commit 4bc38e98a5e17ac2be5ecfa933a0f9e74786b6cb
+Author: Ajit Johnson Nirmal <ajitjohnson.n@gmail.com>
+Date:   Mon Nov 30 23:38:04 2026 -0500
+
+    Marker field 'specific': vimentin is too broad to name a type alone
+    
+    New optional marker field (false: on too many cell types to name one by
+    itself), set on m:vim. SCIMAP Pro's direct-match rule reads it so vimentin
+    alone stays 'Fibroblast (likely)'. Graph version 2026-11-30; package stays
+    0.2.6 (unreleased).
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/src/biocognia_markers/data/graph.json b/src/biocognia_markers/data/graph.json
+index 0a9f5d8..66f68ea 100644
+--- a/src/biocognia_markers/data/graph.json
++++ b/src/biocognia_markers/data/graph.json
+@@ -1,6 +1,6 @@
+ {
+  "schema_version": 2,
+- "version": "2026-11-23.2",
++ "version": "2026-11-30",
+  "about": "The BioCognia marker graph: markers and cell families as nodes, the relations between them as edges (also_on, exclusive, subset, subset_any, coexpressed), tissue and disease contexts, and the evidence behind each. Built from SCIMAP Pro's verified rule library and marker registry and Plexora's vocabulary and biology; an item is verified (source citation:<ref>) when a machine has found every part of it in its source (`biocognia-markers verify`).",
+  "changelog": [
+   {
+@@ -2683,6 +2683,11 @@
+    "version": "2026-11-23.2",
+    "date": "2026-11-23",
+    "change": "Names a fresh P193 run could not resolve (owner, 2026-11-23): the intestine context takes colon, colorectum, large intestine, large bowel, rectum, caecum, cecum, small intestine and small bowel as synonyms ('colon' was read as an unknown tissue); 'HH3' is a synonym of phospho-Histone H3 (Ser10), with a caveat that it is the LSP CyCIF panel's name and a panel whose HH3 is total histone H3 says so in its panel context."
++  },
++  {
++   "version": "2026-11-30",
++   "date": "2026-11-30",
++   "change": "New marker field `specific` (false: on too many cell types to name one by itself). Set on vimentin, whose note already says it is on essentially all fibroblasts but also on endothelium, leukocytes, melanoma, some carcinomas and vascular smooth muscle (FAP and PDGFRA are the specific fibroblast anchors). SCIMAP Pro's direct-match rule (D17) reads it so vimentin alone stays 'Fibroblast (likely)'."
+   }
+  ],
+  "markers": {
+@@ -5776,7 +5781,8 @@
+    "expression": "mesenchymal cells (fibroblasts, endothelium, smooth muscle), immune cells and some tumours: broad",
+    "caveats": [
+     "broadly and gradedly expressed"
+-   ]
++   ],
++   "specific": false
+   },
+   "m:ncr1": {
+    "canonical": "NKp46",
+diff --git a/src/biocognia_markers/graph.py b/src/biocognia_markers/graph.py
+index 174e85b..781162b 100644
+--- a/src/biocognia_markers/graph.py
++++ b/src/biocognia_markers/graph.py
+@@ -9,6 +9,8 @@
+     reliable, other, tumour_stromal).
+   - How it stains: `compartment`, `binary`, `morphology`, `expected_fraction`, `spillover_prone`.
+   - What is known in words: `lineage_text`, `expression`, `caveats`.
++  - `specific`: false when the marker is on too many cell types to name one by itself (vimentin). A reader
++    that names a type from one positive marker skips it; absent means not judged, not specific.
+   - `products`: what one product calls the marker and how it gates it, where that differs from
+     `canonical` and from what `class` and `tier` give (`{"plexora": {"name": "PanCK"}}`,
+     `{"plexora": {"role": "state"}}` for FOXP3, a lineage marker Plexora gates through its carriers).
+@@ -133,7 +135,7 @@ SECTIONS = ("markers", "families", "edges", "contexts", "evidence", "states")
+ #: The fields each kind of item may have (`check`); `schema.json` says the same.
+ MARKER_FIELDS = ("canonical", "synonyms", "protein", "gene", "class", "family", "tier", "compartment", "binary",
+                  "morphology", "lineage_text", "expression", "caveats", "expected_fraction", "spillover_prone",
+-                 "registry", "products", "source", "confidence", "note", "support", "origin", "rna", "reagent_status")
++                 "specific", "registry", "products", "source", "confidence", "note", "support", "origin", "rna", "reagent_status")
+ #: What a marker's `products` entry may say, and the gating roles a product may name.
+ PRODUCT_FIELDS = ("name", "role")
+ ROLES = ("context", "lineage_reliable", "lineage_other", "tumour_stromal", "state", "signalling")
+diff --git a/src/biocognia_markers/schema.json b/src/biocognia_markers/schema.json
+index 1202ac8..696829d 100644
+--- a/src/biocognia_markers/schema.json
++++ b/src/biocognia_markers/schema.json
+@@ -115,6 +115,9 @@
+               "null"
+             ]
+           },
++          "specific": {
++            "type": "boolean"
++          },
+           "spillover_prone": {
+             "type": "boolean"
+           },

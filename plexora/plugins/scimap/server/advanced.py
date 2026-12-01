@@ -1,11 +1,11 @@
-"""Advanced parameters: anything else a Scimap Pro function takes, by name.
+"""Advanced parameters: anything else a SCIMAP Pro function takes, by name.
 
 A step's form sets the arguments that matter most; the Advanced box takes the
 rest as `name = value` lines in Python, one per line, for each function the
 step calls (its analysis, and the `pl.*` functions that draw its figures).
 
-Checked against the function's own signature, from Scimap Pro's catalogue
-(`ai/registry.json`, read without importing Scimap Pro), so a typo is caught
+Checked against the function's own signature, from SCIMAP Pro's catalogue
+(`ai/registry.json`, read without importing SCIMAP Pro), so a typo is caught
 as it is typed and never reaches a run:
 
 * a name the function does not take is refused, with the closest name it
@@ -16,7 +16,7 @@ as it is typed and never reaches a run:
 * a name the notebook supplies itself (the data, the image column, output
   switches) is refused;
 * a value must be a Python literal (`30`, `"text"`, `True`, `None`,
-  `["CD3", "CD8"]`); ranges are left to Scimap Pro, which says what it
+  `["CD3", "CD8"]`); ranges are left to SCIMAP Pro, which says what it
   refuses when the step runs.
 
 The text is saved with the step's version and the parsed values are passed in
@@ -37,14 +37,13 @@ DOCS = "https://pro.scimap.xyz/api/{ns}/{fn}/"
 NOTEBOOK = frozenset(catalog.SUPPLIED) | {"adata", "data", "maxWorkers", "recompute",
                                            "fileName", "saveDir", "dpi"}
 
-#: The form's fields, by the Scimap Pro argument each one sets.
+#: The form's fields, by the SCIMAP Pro argument each one sets.
 FIELD_ARGS = {
     "cluster": {"method": "method", "leidenResolution": "resolution", "k": "k",
                 "subsetMarkers": "markers", "label": "label", "randomState": "seed",
-                "fitSample": "fit", "layer": "layer", "log": "layer", "useGraph": None},
+                "fitSample": "fit", "layer": "layer", "log": "layer"},
     "umap": {"nNeighbors": "neighbors", "minDist": "min_dist", "label": "label",
-             "randomState": "seed", "fitSample": "fit", "layer": "layer", "log": "layer",
-             "useGraph": None},
+             "randomState": "seed", "fitSample": "fit", "layer": "layer", "log": "layer"},
     "name_groups": {"rename": "names", "fromColumn": "source", "toColumn": "label"},
     "markers": {"groupBy": "source", "method": "method", "label": "label", "layer": None},
     "celltypes": {"phenotype": "rules", "gate": None, "label": "label", "layer": None,
@@ -63,6 +62,12 @@ FIELD_ARGS = {
                       "method": None, "xCoordinate": None, "yCoordinate": None},
 }
 
+#: Arguments the notebook passes itself but no form field holds: the box may
+#: set them (POWER-USER-R2-04). Clustering reads them when it decides which
+#: graph to partition or build (tools.effective).
+OPEN = {"cluster": frozenset({"useGraph", "leidenNearestNeighbors", "nPcs"}),
+        "umap": frozenset({"useGraph"})}
+
 _LINE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+?)\s*$")
 
 
@@ -71,14 +76,29 @@ def docs_url(key) -> str:
     return DOCS.format(ns=ns, fn=fn)
 
 
-def functions(tool_id) -> list:
-    """`[{key, role, docs}]`: the functions a step calls, analysis first."""
-    from plexora.plugins.scimap.server import tools, views
+def analysis(tool_id, params=None):
+    """The function a step's run calls: the tool's own, except a Cell types step on strict rules, which runs
+    `tl.autoPhenotype` (tools.effective)."""
+    from plexora.plugins.scimap.server import tools
 
-    tool = tools.TOOLS.get(tool_id) or {}
+    if tool_id == "celltypes" and (params or {}).get("engine") == "strict":
+        return "tl.autoPhenotype"
+    return (tools.TOOLS.get(tool_id) or {}).get("call")
+
+
+def _analyses(tool_id) -> set:
+    """Every function a step's run may call (the form's fields set their arguments)."""
+    return {analysis(tool_id), analysis(tool_id, {"engine": "strict"})} - {None}
+
+
+def functions(tool_id, params=None) -> list:
+    """`[{key, role, docs}]`: the functions a step calls, analysis first."""
+    from plexora.plugins.scimap.server import views
+
     out = []
-    if tool.get("call"):
-        out.append({"key": tool["call"], "role": "Runs the analysis", "docs": docs_url(tool["call"])})
+    call = analysis(tool_id, params)
+    if call:
+        out.append({"key": call, "role": "Runs the analysis", "docs": docs_url(call)})
     # Every plotting function a view of this step can call, so a line for
     # pl.violin applies when the plot is switched to its violins.
     seen = {}
@@ -139,7 +159,7 @@ def check(tool_id, key, text, form=None) -> dict:
     rows, errors = parse(text)
     names, extra = signature(key)
     known = set(names)
-    field_of = FIELD_ARGS.get(tool_id, {}) if key == (tools.TOOLS.get(tool_id) or {}).get("call") else {}
+    field_of = FIELD_ARGS.get(tool_id, {}) if key in _analyses(tool_id) else {}
     labels = {f["name"]: f["label"] for f in (tools.TOOLS.get(tool_id) or {}).get("fields", [])}
     form = form or {}
     params, notes, seen = {}, [], {}
@@ -149,9 +169,9 @@ def check(tool_id, key, text, form=None) -> dict:
                            "message": f"{name} is already set on line {seen[name]}."})
             continue
         seen[name] = number
-        if name in field_of or name in form:
+        if name in field_of or (name in form and name not in OPEN.get(tool_id, ())):
             field = labels.get(field_of.get(name) or "", "")
-            where = f"the {field} field above" if field else "the form above"
+            where = f"the {field} field above" if field else ("the Cell types step" if tool_id == "celltypes" else "the form above")
             shown = _shown(field, form.get(name))
             errors.append({"line": number, "name": name,
                            "message": f"{name} is set by {where}{shown}. Change it there."})
@@ -194,7 +214,7 @@ def for_step(tool_id, advanced, form=None) -> dict:
     for key, text in (advanced or {}).items():
         if not str(text or "").strip():
             continue
-        result = check(tool_id, key, text, form if key == _call(tool_id) else None)
+        result = check(tool_id, key, text, form if key in _analyses(tool_id) else None)
         if not result["ok"]:
             first = result["errors"][0]
             raise ValueError(f"Advanced parameters for {key}, line {first['line']}: {first['message']}")
@@ -210,7 +230,4 @@ def _shown(field, value):
     return f" ({field} {text})" if field else f" ({text})"
 
 
-def _call(tool_id):
-    from plexora.plugins.scimap.server import tools
 
-    return (tools.TOOLS.get(tool_id) or {}).get("call")

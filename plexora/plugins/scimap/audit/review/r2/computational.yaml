@@ -1,0 +1,492 @@
+reviewer: computational
+persona: computational scientist (statistics, scanpy/squidpy/SCIMAP)
+round: 2
+lens: >-
+  Attack wrong statistics or methods, and fixes that are methodologically unsound or that hard-code one
+  method or one threshold where the data should decide. Code read only; nothing run.
+
+rebuttals:
+  - id: BIOLOGIST-07
+    verdict: overstated
+    argument: >-
+      The finding blames rare kinds for "every pair significant". Rare kinds do the opposite: they have
+      fewer edges, so less power. Two separate defects explain what was seen. (1) Edges are the unit, so
+      common pairs reach tiny p at small effects (COMPUTATIONAL-02). (2) The colour is the row-max
+      normalised neighbour share times the sign of (obs - exp) (COMPUTATIONAL-01), so a 24-cell row is
+      drawn at +1.0 whatever its effect. The 24-cell example is a real effect: 150 observed vs 8.9 expected
+      is log2 4.1. It is not a null artefact. Most likely it is a compact sub-population or a segmentation
+      artefact inside cluster 8, which the user should look at, not grey out. A fixed "50 cells or 0.5%"
+      cut hard-codes a sample size where the data can give the uncertainty: the permutation already gives
+      a null spread per pair. Show log2(obs/exp) with a pseudo-count shrink (obs+1)/(exp+1), and an interval
+      from the permutation quantiles, so a rare kind shows as wide, not hidden. Proposal parts (2)-(5) are
+      sound. (4)-(5), compartments and a restricted null, are the most important point in the finding and
+      should be the headline.
+    evidence: >-
+      r1 evidence "observed 150 vs expected 8.9 pairs"; P/sp/spatialCooccurrence.py:646-662 (score = row-max
+      normalised observed share x sign); P/sp/spatialCooccurrence.py:585 (labels "shuffled inside the image").
+    proposed_severity: P1 (merge its proposal into COMPUTATIONAL-01/02; keep (4)-(5) as the null-model item)
+
+  - id: BIOLOGIST-03
+    verdict: wrong_severity
+    argument: >-
+      Correct for the test now used: tl.compareGroups 'auto' always picks Mann-Whitney or Kruskal
+      (_stats.py:495-503). For 3 vs 3 its smallest exact two-sided p is 2/20 = 0.1. But that limit belongs
+      to the test, not to "the design". A t-test or limma-style test on logit or arcsine shares (propeller)
+      can reach p < 0.05 at 3 vs 3 when the effect is large and consistent. So the floor depends on the
+      method, and the fix should not tie the product to "3 per group is useless". The headline already
+      qualifies itself ("at an adjusted p below 0.05, with each of n samples counted once"), so the user is
+      not misled silently. It is a misleading framing, P1, the same as COMPUTATIONAL-08 and INTERPRETATION-12.
+      Better fix: compute the smallest p the selected method can reach and print it. Lead with effects and
+      intervals. Ask SCIMAP Pro for a parametric option on transformed shares, chosen by n, rather than only
+      warning.
+    evidence: >-
+      scimappro/_stats.py:495-503 (auto -> mannwhitney/kruskal), scimappro/tl/compareGroups.py:597-605 (one rank
+      test per share column); S/results.py:424-426 headline text includes the p qualifier.
+    proposed_severity: P1
+
+  - id: QA-DATA-01
+    verdict: wrong_fix
+    argument: >-
+      The finding is right that Leiden partitions any kNN graph and that nothing says how separated the
+      groups are. The proposed check is wrong in two ways. (a) "Silhouette on the PCA space": imaging
+      notebooks have no PCA space (PCA & neighbours is hidden on imaging, and cluster builds a private kNN
+      on log intensities). (b) Silhouette measures Euclidean compactness, but Leiden optimises graph
+      modularity. Real continuous biology, such as T-cell activation states or an EMT gradient, gives
+      silhouette near 0 while being real structure, so a fixed "silhouette 0.02 means noise" line would
+      tell users that real states are noise. Use a data-calibrated null instead. Cluster a copy with each
+      marker permuted independently across cells, which keeps the marginals and destroys the
+      co-expression, at the same resolution. Report the real modularity and cluster count against the
+      null's. Add subsample/seed ARI (tl.clusterQuality) as the stability line. "Indistinguishable from
+      shuffled data" is a claim the data supports. P0 is too high: the 3-population to 13-cluster case is
+      ordinary over-clustering at resolution 1, which a user controls, and the result already shows the
+      sizes. The pure-noise input is contrived.
+    evidence: >-
+      COMPUTATIONAL-11 evidence (GET notebook availability pca hidden:true; P/tl/cluster.py:1217-1223 private kNN);
+      QA-DATA-01 proposal "silhouette on the PCA space".
+    proposed_severity: P1
+
+  - id: BIOLOGIST-13
+    verdict: wrong_fix
+    argument: >-
+      The default view is right: log2(share in domain / share in image). The near-duplicate rule
+      "compositions correlate > 0.95" is not. Pearson on shares is dominated by the largest kinds, and
+      INTERPRETATION-19 showed three different tissue images at r = 0.9995-1.0. With this rule almost every
+      domain pair would be flagged, or none would be, depending on whether one kind dominates. Use a
+      compositional distance (Aitchison on CLR shares with a pseudo-count, the same metric INTERPRETATION-19
+      proposes for sample similarity). Call two domains near-duplicates when their centroid distance is
+      inside the within-domain spread of per-cell neighbourhood profiles: a ratio the data sets, not 0.95.
+      That also answers BEGINNER-19's "how many" with a data-driven merge suggestion.
+    evidence: >-
+      INTERPRETATION-19 r1 evidence "Pearson 0.9995-1.0 ... driven by the largest types"; BIOLOGIST-13 proposal text.
+    proposed_severity: P1 (finding stands; fix replaced)
+
+  - id: INTERPRETATION-11
+    verdict: wrong_fix
+    argument: >-
+      Leading with effect is right. The fixed bands "I >= 0.1 strong, 0.02-0.1 weak" hard-code one scale
+      that does not carry across data. Moran's I depends on the weight matrix (knn 6 vs radius), on cell
+      density, and on sparsity. A low-count gene with a strongly patterned rate has I shrunk by Poisson
+      noise, so a fixed 0.1 drops real low-expression patterning on ST. Dense continuous imaging intensities
+      give much higher I for the same biology. The data carries its own null: the negative-control probes,
+      today analysed as genes, have I up to 0.027 with padj 2e-98 (BIOLOGIST-04). Rank by I, and call a gene
+      patterned when its I exceeds the 99th percentile of the control probes' I (ST). On imaging, use a
+      permutation or label-free spatial-shuffle quantile. Show that floor and let an expert edit it. The
+      same objection applies to the fixed 0.1 in BIOLOGIST-04 and COMPUTATIONAL-10.
+    evidence: >-
+      BIOLOGIST-04 r1 evidence (control probe Moran's I 0.027, padj 2e-98); INTERPRETATION-11 proposal bands;
+      S/results.py:441-458 headline.
+    proposed_severity: P1
+
+  - id: BEGINNER-09
+    verdict: wrong_fix
+    argument: >-
+      The unit and the plain reading are right. The "<5% of cells" caveat is a crude stand-in for the null
+      the analysis lacks. Under random labelling, the expected nearest distance to a target type goes as
+      about 1/sqrt(its density), so abundance explains the distance at every abundance, not only below 5%.
+      A 6% type is still mostly "far because rare", and a 4% type packed into one niche is not. The fix is
+      COMPUTATIONAL-14: the expected distance under label permutation within each image (same positions),
+      drawn as log2(observed/expected), with the raw distance as a secondary view. The caveat then follows
+      from the data, not from a threshold.
+    evidence: >-
+      BEGINNER-09 proposal "caveat when a target type is <5%"; COMPUTATIONAL-14 evidence (P/sp/spatialDistance.py
+      "There is no null model"; 1,038 px to a small cluster vs 20.6 px to itself).
+    proposed_severity: P1
+
+  - id: BEGINNER-08
+    verdict: duplicate_of:BIOLOGIST-02
+    argument: >-
+      This is the same root cause as BIOLOGIST-02, COMPUTATIONAL-05 and INTERPRETATION-10: Xenium centroids
+      are in µm, and the facts record px with 0.2125 µm/px. The neighbour count (~13 within 19.3 units) is a
+      good symptom check and should be kept as the cross-check in the shared fix: median NN distance vs
+      median cell diameter.
+    evidence: >-
+      S/working.py:482-484 (readXenium coordinates 'um') vs facts coordinate_unit 'px', microns_per_unit 0.2125
+      (COMPUTATIONAL-05/INTERPRETATION-10 evidence).
+    proposed_severity: P0 (as part of the canonical unit finding)
+
+  - id: POWER-USER-02
+    verdict: wrong_fix
+    argument: >-
+      The cause is misattributed. A largest input change of 2.2e-4 moved 22% of the partition (ARI 0.78).
+      The dtype only revealed the problem: the clustering is unstable at that resolution with those 7
+      markers. With matching dtypes the export becomes bit-reproducible, and the user gets an unstable
+      partition shown as a fact, with nothing saying so. Keep the dtype parity (float32 in the script:
+      memory, not float64 in the file), but make the stability measure the main fix. Report seed/subsample
+      ARI and the cluster-count range on every clustering (COMPUTATIONAL-13). On a run like this one,
+      flag "groups change under tiny perturbations". The finding's "ideally ..." clause should be the
+      fix, not an aside.
+    evidence: >-
+      POWER-USER-02 r1 evidence "max abs raw diff 2.2e-4 ... ARI 0.7842 ... the result is fragile".
+    proposed_severity: P1
+
+  - id: UX-16
+    verdict: wrong_fix
+    argument: >-
+      The proposed lead sentence, "Strongest together: CD4 T cells with CD4 T cells; most apart: B cells with
+      Epithelium", ranks pairs by today's score. That score is the row-max normalised neighbour share with
+      the sign of the null (COMPUTATIONAL-01), so the "strongest" pair is the most common neighbour, not the
+      most enriched one. Self-pairs top the list almost always, because a whole-image label shuffle ignores
+      compartments: homotypic enrichment is expected in any tissue with follicles or epithelium. The
+      sentence needs four things: rank by log2(obs/exp) among pairs with enough expected contacts; show
+      self-pairs separately ("cells of a kind cluster together: expected in compartmentalised tissue");
+      say "found next to each other", never "interact"; and name the permutation count actually used.
+      The same applies to BEGINNER-10's top-3 line and BEGINNER-13's "strongest neighbour pairs".
+    evidence: >-
+      P/sp/spatialCooccurrence.py:646-662 (score construction); P/sp/spatialCooccurrence.py:585 (shuffle inside
+      image); UX-16 proposal text.
+    proposed_severity: P1
+
+  - id: BIOLOGIST-15
+    verdict: wrong_fix
+    argument: >-
+      The finding is right; COMPUTATIONAL-06 and INTERPRETATION-22 say the same. The fixed floors are
+      unsound. "<10 counts" is panel-dependent: a 541-gene Xenium panel with median 56 is not a 5,000-gene
+      panel with median 400. "Control fraction above ~5%" is discrete at low depth: one control count in a
+      15-count cell is 6.7%, so the rule flags the low-count cells a second time and misses high-depth cells
+      with real background. Make it data-driven, per image. Flag cells more than k MADs below the image
+      median of log total counts and log genes detected (scater isOutlier), with the recipe's minCounts as
+      a hard floor. Test control excess as a binomial against the image's pooled control rate, not a fixed
+      fraction. Show the cut-off chosen on the histogram.
+    evidence: >-
+      BIOLOGIST-15 proposal "< 10 or the lower 1% ... control fraction above ~5%"; COMPUTATIONAL-06 evidence (Xenium
+      total_counts median 56, 1st percentile 4).
+    proposed_severity: P1
+
+top_ten:
+  - rank: 1
+    id: ARCHITECTURE-02
+    why: "Shared working .h5ad: one notebook's Prepare replaces the data under another's 'done' results; every downstream number can be from data it never saw (dup QA-DATA-06, QA-STATE-02)."
+  - rank: 2
+    id: COMPUTATIONAL-04
+    why: "Layer/graph/embedding writes are outside the lineage, so PCA/Normalize reruns leave clusters, UMAP and markers shown current on stale inputs (dup ARCHITECTURE-01, ARCHITECTURE-05)."
+  - rank: 3
+    id: QA-DATA-11
+    why: "A step whose chosen column vanished silently runs on another column: names applied to a different clustering, which is a wrong result with no signal."
+  - rank: 4
+    id: QA-STATE-04
+    why: "Reuse without verification labels a resolution-2.0 partition as resolution 1.0; the run record, the basis of reproducibility, is false (dup ARCHITECTURE-03)."
+  - rank: 5
+    id: BIOLOGIST-01
+    why: "Xenium negative-control probes enter normalisation, PCA, clustering and SVG as genes and become top markers of 17/21 clusters; the analysis of ST is contaminated at the root."
+  - rank: 6
+    id: COMPUTATIONAL-03
+    why: "Clustering on chosen markers/layer silently partitions the full PCA graph; the recorded parameters do not describe the computation."
+  - rank: 7
+    id: COMPUTATIONAL-01
+    why: "The interaction matrix colours neighbour abundance, not enrichment over chance; its primary encoding is the wrong statistic."
+  - rank: 8
+    id: COMPUTATIONAL-02
+    why: "Cells/edges as the unit make every pair, gene and region 'significant' and the headlines count p < 0.05; this directly breaks the significance-is-not-importance goal (dup COMPUTATIONAL-10, BIOLOGIST-04, INTERPRETATION-11, QA-DATA-20)."
+  - rank: 9
+    id: PRINCIPLES-01
+    why: "A second distance/interaction/compare step overwrites the first's uns result; the first then plots a mix of two analyses as one (dup INTERPRETATION-23)."
+  - rank: 10
+    id: INTERPRETATION-09
+    why: "The 'max <= 30 means logged' heuristic misreads Xenium raw counts as log, so every ST expression view, heatmap and Top markers summary reads unnormalised counts (dup COMPUTATIONAL-15)."
+
+conflicts:
+  - ids: [BIOLOGIST-01, BEGINNER-06, INTERPRETATION-01, UX-09, BIOLOGIST-15, COMPUTATIONAL-06, INTERPRETATION-11]
+    tension: >-
+      The control-probe fix proposals say "leave out" or "mark as metadata" and would delete the control
+      features. The QC proposals need per-cell control counts and fraction. The SVG rebuttal needs the
+      controls' Moran's I as an empirical null.
+    recommended_resolution: >-
+      At Prepare, move the controls out of X into their own matrix (obsm['controls'] or a separate var
+      block that every feature step excludes). Write obs control_counts / control_fraction for QC. Keep
+      them available as a null for SVG and for marker-score calibration. Never drop them from the file.
+    needs_owner: false
+  - ids: [BIOLOGIST-13, INTERPRETATION-19]
+    tension: >-
+      BIOLOGIST-13 flags near-duplicate domains by Pearson r > 0.95 of compositions. INTERPRETATION-19 shows
+      Pearson on shares is about 1 for any two tissues of one kind, so it cannot separate them.
+    recommended_resolution: >-
+      One compositional metric for both: Aitchison distance on CLR shares with a pseudo-count. Judge
+      duplicates against within-group spread, not a fixed r.
+    needs_owner: false
+  - ids: [COMPUTATIONAL-09, PRINCIPLES-24, PR-6]
+    tension: >-
+      COMPUTATIONAL-09 sets the replicate to the nesting patient column automatically. PR-6 and
+      PRINCIPLES-24 say never to guess silently what only the user knows, such as the unit of replication
+      or the comparison column.
+    recommended_resolution: >-
+      Detect nesting and pre-fill the patient column as the proposed unit, with the reason ("3 images
+      share patient P01"). Require an explicit confirm, as a decision on the step, before Compare runs.
+      Never run on the image unit silently when a nesting column exists.
+    needs_owner: false
+  - ids: [COMPUTATIONAL-13, QA-DATA-01, POWER-USER-02, ARCHITECTURE-11, QA-DATA-09]
+    tension: >-
+      Stability and separation checks (extra seeds, subsamples, a permuted-feature null) after every
+      clustering add work on the one FIFO runner, which already blocks draws for 19 s on large data.
+    recommended_resolution: >-
+      Show the clustering at once, then run the checks on the fit sample (<= 50k cells) as a separate,
+      cancellable low-priority job that fills in the quality line. Skip them only when the user turns them
+      off. Correctness over efficiency, but without blocking the result.
+    needs_owner: false
+  - ids: [ARCHITECTURE-02, QA-DATA-06, QA-STATE-02, QA-DATA-24]
+    tension: >-
+      One working file per notebook fixes the cross-notebook wipe. On Xenium-scale data, where each
+      working copy holds layers for 250k x 541, it multiplies disk use, and it does not match the in-place
+      mode on the user's own .h5ad.
+    recommended_resolution: >-
+      Make a per-notebook copy the default, with copy-on-first-write or hard links for unchanged blocks.
+      Allow in-place only as an explicit opt-in that holds an exclusive owner lock. The disk budget is a
+      product decision.
+    needs_owner: true
+  - ids: [BIOLOGIST-03, COMPUTATIONAL-08, INTERPRETATION-12]
+    tension: >-
+      The proposals only warn that 3 vs 3 rank tests cannot reach p < 0.05. A real fix is a method chosen by
+      n, such as a parametric test on logit shares or a compositional model. Under the scimappro-only rule
+      that needs a SCIMAP Pro change, so it costs build time against a warning-only fix.
+    recommended_resolution: >-
+      Ship the min-achievable-p statement and effect-first headline now. Ask SCIMAP Pro for a
+      transformed-share parametric option in tl.compareGroups ('auto' by n), then let the data size choose.
+    needs_owner: true
+  - ids: [OWNER-REQ-05, INTERPRETATION-07]
+    tension: >-
+      OWNER-REQ-05 hides imaging dot plots. INTERPRETATION-07 proposes keeping them on a gated layer, where
+      size = share above the gate, which is informative.
+    recommended_resolution: >-
+      Follow REQ-05 by default. Offer the gated variant only when gates exist and the size range across dots
+      is more than a few points. The owner is to confirm, as REQ-05 itself says.
+    needs_owner: true
+  - ids: [COMPUTATIONAL-02, COMPUTATIONAL-10, BIOLOGIST-04, INTERPRETATION-11, BIOLOGIST-07, BEGINNER-09]
+    tension: >-
+      Effect-first headlines are proposed with fixed floors: |logRatio| > 25%, I > 0.1, 50 cells, 5%
+      abundance. That hard-codes one method's scale where the data should decide (PR-5 "only encodings
+      that carry information for this data").
+    recommended_resolution: >-
+      Derive each floor from a null the data carries: control-probe I quantile, permutation spread of
+      log2(obs/exp), expected distance under label shuffle. Print the floor used and let an expert edit it.
+    needs_owner: false
+  - ids: [BIOLOGIST-12, BEGINNER-13, UX-16, BEGINNER-10]
+    tension: >-
+      Generated summary and "what this could mean" sentences help beginners. Built on today's interaction
+      score and p-counts, they would spread proximity-as-interaction and significance-as-importance claims
+      in plain language.
+    recommended_resolution: >-
+      Generate them only from effect sizes after COMPUTATIONAL-01/02/10 land. Tag each line computed or
+      hypothesis. Use a fixed verb list ("found next to", "higher share in"), never "interact", "drives"
+      or "causes". Keep them user-editable.
+    needs_owner: false
+  - ids: [COMPUTATIONAL-12, PRINCIPLES-19, POWER-USER-02]
+    tension: >-
+      A data-derived radius (2 x median cell diameter) changes when the data changes, for example after a
+      subset or Leave flagged cells out. Two notebooks or two reruns on the same tissue then use different
+      radii, which works against reproducibility and comparability.
+    recommended_resolution: >-
+      Derive the radius once at Prepare from all measured cells. Store it in each step's params as a number
+      with its unit and provenance ("2 x median diameter at Prepare"). Never recompute it silently on rerun.
+    needs_owner: false
+  - ids: [POWER-USER-03, COMPUTATIONAL-13]
+    tension: >-
+      A default UMAP seed makes runs reproducible. POWER-USER-03 notes that a fixed seed disables numba
+      parallelism (slower).
+    recommended_resolution: >-
+      Seed 0 by default: reproducibility over speed. Say "seeded: single-threaded" in Run details, and keep
+      None selectable for speed.
+    needs_owner: false
+
+duplicates:
+  - ids: [BIOLOGIST-01, BEGINNER-06, INTERPRETATION-01, UX-09]
+    canonical_title: "Xenium negative-control probes analysed as genes (clustering, markers, SVG)"
+  - ids: [BEGINNER-07, UX-09]
+    canonical_title: "DNA-stain name filter drops the real gene DNAAF1 on ST (part of UX-09)"
+  - ids: [BIOLOGIST-02, COMPUTATIONAL-05, INTERPRETATION-10, BEGINNER-08]
+    canonical_title: "Xenium coordinates are µm but recorded as px with 0.2125 µm/px"
+  - ids: [ARCHITECTURE-02, QA-DATA-06, QA-STATE-02]
+    canonical_title: "Notebooks on one project share one working file; one Prepare wipes another's results"
+  - ids: [COMPUTATIONAL-04, ARCHITECTURE-01, ARCHITECTURE-05]
+    canonical_title: "Layers, graphs and embeddings are outside the dependency lineage; their rewrites never outdate readers"
+  - ids: [ARCHITECTURE-03, QA-STATE-04]
+    canonical_title: "Version reuse trusts the record, not the file"
+  - ids: [ARCHITECTURE-10, QA-STATE-03]
+    canonical_title: "Interrupted runs leave orphan versions/columns and no notice"
+  - ids: [QA-STATE-01, QA-DATA-07]
+    canonical_title: "A rerun that changes or refreshes a step's output does not outdate its readers"
+  - ids: [PRINCIPLES-01, INTERPRETATION-23]
+    canonical_title: "Fixed uns result names: a second distance/interaction step overwrites the first"
+  - ids: [PRINCIPLES-02, BIOLOGIST-18, QA-DATA-11]
+    canonical_title: "Input column resolved at view/run time ('latest'), not stored; steps drift to another column"
+  - ids: [COMPUTATIONAL-02, COMPUTATIONAL-10, BIOLOGIST-04, INTERPRETATION-11, QA-DATA-20]
+    canonical_title: "Headlines count p < 0.05 with cells/edges as the unit (significance read as importance)"
+  - ids: [BIOLOGIST-07, COMPUTATIONAL-01]
+    canonical_title: "Interaction matrix encodes neighbour share, not enrichment; rare rows at full strength"
+  - ids: [BEGINNER-10, UX-16]
+    canonical_title: "Interaction result has no reading sentence or direction key"
+  - ids: [BIOLOGIST-03, COMPUTATIONAL-08, INTERPRETATION-12]
+    canonical_title: "Compare groups headline at n=3/arm cannot reach p<0.05 with the rank test; absence read as sameness"
+  - ids: [QA-DATA-13, BEGINNER-14, POWER-USER-07, UX-30]
+    canonical_title: "Compare groups blocked/refused with jargon and no descriptive fallback"
+  - ids: [BIOLOGIST-05, BEGINNER-20, INTERPRETATION-13]
+    canonical_title: "Unit line calls cells of one image 'replicates'"
+  - ids: [COMPUTATIONAL-06, BIOLOGIST-15, INTERPRETATION-22]
+    canonical_title: "No count-depth / control-fraction QC on ST before normalisation"
+  - ids: [BIOLOGIST-16, INTERPRETATION-22, PRINCIPLES-27]
+    canonical_title: "Tiny or single-gene clusters presented without warning"
+  - ids: [INTERPRETATION-09, COMPUTATIONAL-15]
+    canonical_title: "ST expression views and summaries read raw counts"
+  - ids: [INTERPRETATION-08, PRINCIPLES-06]
+    canonical_title: "Heatmap shows per-marker z-scores labelled 'Mean expression'"
+  - ids: [INTERPRETATION-06, PRINCIPLES-12, UX-27]
+    canonical_title: "Lexicographic cluster order (0,1,10,...) and inconsistent order across plots"
+  - ids: [INTERPRETATION-15, PRINCIPLES-15]
+    canonical_title: "'Drag the line to move the gate' on plots with no gate"
+  - ids: [INTERPRETATION-17, PRINCIPLES-09]
+    canonical_title: "Views default to the alphabetically first genes/markers"
+  - ids: [INTERPRETATION-18, PRINCIPLES-08]
+    canonical_title: "'Grouped by a sample column' offers QC flag columns"
+  - ids: [INTERPRETATION-21, PRINCIPLES-13]
+    canonical_title: "Panels of one step read different markers and layers"
+  - ids: [INTERPRETATION-24, PRINCIPLES-28]
+    canonical_title: "Dot-plot marker labels collide"
+  - ids: [INTERPRETATION-16, PRINCIPLES-05]
+    canonical_title: "Tissue maps/PCA draw a 40,000-cell sample without saying so"
+  - ids: [INTERPRETATION-05, OWNER-01]
+    canonical_title: "Exported figures differ from the page (speck dots on many-feature dot plots)"
+  - ids: [INTERPRETATION-07, OWNER-REQ-05]
+    canonical_title: "Dot plots on imaging carry no size information"
+  - ids: [OWNER-02, UX-04, BEGINNER-12]
+    canonical_title: "Guided auto-advance covers the result just produced"
+  - ids: [UX-01, UX-02, BEGINNER-11, QA-DATA-08, BEGINNER-04]
+    canonical_title: "Guided progress counts blocked/choice stages as done; guide 'Complete' prematurely"
+  - ids: [POWER-USER-03, COMPUTATIONAL-13]
+    canonical_title: "UMAP has no default seed; stability never measured"
+  - ids: [POWER-USER-01, QA-STATE-08]
+    canonical_title: "Exported script calls pp.neighbors with the preparatory call's kwargs (nComps) and crashes"
+  - ids: [ARCHITECTURE-13, POWER-USER-04, POWER-USER-11]
+    canonical_title: "Exported script omits manual labels and sample metadata"
+  - ids: [ARCHITECTURE-09, QA-STATE-07]
+    canonical_title: "Sample metadata edits never reach the data or outdate readers"
+  - ids: [ARCHITECTURE-12, QA-STATE-09]
+    canonical_title: ".scimap import drops results and breaks data-object links"
+  - ids: [ARCHITECTURE-14, QA-STATE-13]
+    canonical_title: "One global viewer overlay; selections stored as row positions"
+  - ids: [ARCHITECTURE-16, QA-STATE-06]
+    canonical_title: "Client never sends expected_revision; tabs do not see each other's edits"
+  - ids: [ARCHITECTURE-15, QA-DATA-14]
+    canonical_title: "Removed or re-pointed data objects leave their steps 'done'"
+  - ids: [ARCHITECTURE-11, QA-DATA-09]
+    canonical_title: "One FIFO runner: a long job blocks every draw and every notebook"
+  - ids: [PRINCIPLES-21, UX-06, QA-DATA-22, QA-STATE-17, BEGINNER-01]
+    canonical_title: "Errors live in a 4-second toast and carry raw library text"
+  - ids: [UX-21, BEGINNER-23]
+    canonical_title: "Full internal results path shown under every notebook title"
+  - ids: [COMPUTATIONAL-14, BEGINNER-09]
+    canonical_title: "Spatial distance has no null; nearest distance mostly reflects abundance"
+
+missed:
+  - id: COMPUTATIONAL-R2-01
+    persona: computational scientist
+    area: quality (Check quality size and faint-nucleus checks)
+    severity: P1
+    title: "Check quality flags a fixed 1% tail of cell size and DNA pooled over all images, so it always removes cells by definition and removes more from the dimmer or differently scaled image"
+    evidence: >-
+      S/tools.py:395-405 adds pp.filterCells with ranges {area: {minPercentile: tail, maxPercentile:
+      100 - tail}} and markers {dna: {minPercentile: tail}}, tail = TAILS 1.0 by default (tools.py:315,
+      :365), with no imageId and no per-image loop. SCIMAP Pro says that call is not per image:
+      P/pp/filterCells.py:252-255 "Nothing here is per image ... A percentile is likewise taken over every
+      cell in the object". The headline admits "the extreme 1% of size and DNA stain (flagged by
+      definition)" (S/results.py:378-379), and "Leave flagged cells out" then removes them. Consequences.
+      (1) A clean dataset loses about 2% by size and 1% by stain whatever its quality. (2) In a cohort,
+      an image with a dimmer DNA stain or another pixel size loses most of the flagged cells (Xenium: 4,724
+      'size'). (3) Size tails are cell-type-specific: the largest 1% are tumour cells and macrophages, the
+      smallest are lymphocytes and granulocytes. The flagged set changes composition and Compare groups
+      before any analysis.
+    verified: code read (not run)
+    proposal: >-
+      Per image and data-driven: flag cells more than k MADs from the image median of log area and of log
+      DNA intensity (k from the strictness setting). Use the percentile rule only as an explicit expert
+      option. Report flagged cells per image and per cell type (once types exist), so a type-biased
+      removal is visible. Needs pp.filterCells to accept imageId and a MAD bound in SCIMAP Pro, or one call
+      per image from Plexora.
+    cost: S
+    conflicts_with: none
+
+  - id: COMPUTATIONAL-R2-02
+    persona: computational scientist
+    area: cluster / umap / neighborhoods on several images (batch)
+    severity: P1
+    title: "Multi-image clustering pools raw log intensities with no check that clusters are not images; no batch metric or integration is offered"
+    evidence: >-
+      grep of S/tools.py and S/results.py for batch|integrat|harmony|combat: no match. Clustering and UMAP
+      on imaging read the log layer of all images jointly (tools.py:861-878), and neighborhoods find
+      domains "across every image at once" (P/sp/spatialDomains.py imageId doc). SCIMAP Pro ships
+      pp.batchMetrics (P/pp/batchMetrics.py:40, batch='imageid', groupBy) and pp.integrate. In multiplexed
+      imaging, per-image stain intensity shifts are the norm, so a cluster can be "image 2's CD3 cells".
+      Composition per image then shows that cluster as a biological difference between samples, and
+      Compare groups tests it. Nothing reports the image mix per cluster.
+    verified: code read (not run)
+    proposal: >-
+      After a clustering on more than one image, run pp.batchMetrics (image mixing per cluster, e.g. entropy
+      or kBET-style) and put one line in the result: "Cluster 7 is 92% from tonsil_LSP3: check for a stain
+      or batch difference before reading it as biology". Offer per-image normalisation (pp.rescale per
+      image) or pp.integrate as a step, chosen by the metric, not by default.
+    cost: M
+    conflicts_with: >-
+      Integration can remove real between-condition biology when conditions are confounded with images;
+      only offer it, say so, and never apply it before a Compare.
+
+  - id: COMPUTATIONAL-R2-03
+    persona: computational scientist
+    area: compare (tl.compareGroups what='proportion')
+    severity: P2
+    title: "Compare groups tests each cell type's share on its own: compositional closure turns one change into several 'differences', and a 200-cell image weighs like a 60,000-cell one"
+    evidence: >-
+      S/tools.py:933 what='proportion'; P/tl/compareGroups.py:597-605 runs associationTable on each share
+      column separately (rank test, _stats.py:495-503), then BH over all of them (:631-636). Shares sum to 1
+      per replicate, so a tumour expansion lowers every immune share. The headline "{hits} of {n} cell types
+      differ" (S/results.py:424-426) counts these knock-on effects as separate findings. No replicate is
+      weighted by its cell count or flagged for a small total, so the share of a rare type from a small
+      image is as noisy as you like and counts fully. The biologist's own claim ceiling notes "shares are
+      compositional" (r1 biologist.yaml:435), but no finding or on-page text does.
+    verified: code read (not run)
+    proposal: >-
+      In the result, say "shares are linked: a rise in one lowers the others". Offer CLR or a reference-type
+      log-ratio (or density, BIOLOGIST-10) as the compared value. Show cells per replicate beside each dot,
+      and flag replicates under a minimum total for the type. Longer term, ask SCIMAP Pro for a
+      compositional model (propeller-style logit with count weights, or a Dirichlet-multinomial) as a method
+      option, chosen by the data.
+    cost: M
+    conflicts_with: none
+
+  - id: COMPUTATIONAL-R2-04
+    persona: computational scientist
+    area: distance matrix on a dataset (pl.spatialDistance unit='sample')
+    severity: P2
+    title: "Distance matrix averages per-image medians over only the images that contain the type, so cells of one matrix average over different numbers of images, unsaid"
+    evidence: >-
+      P/sp/spatialDistance.py:38 and :199: distance is NaN where the phenotype is absent from an image.
+      P/pl/spatialDistance.py:325-327 takes the per-image median and then
+      perImage.groupby(level=0).mean(); pandas mean skips NaN. A type present in 1 of 3 images gets that
+      single image's median in a matrix whose other cells are 3-image means. The note says only "median per
+      image, then averaged over images" (S/views.py:409). A type nearly absent in one image (present but
+      rare) also contributes a huge distance there and pulls the mean, while a fully absent one contributes
+      nothing. Both are abundance effects, read as distance.
+    verified: code read (not run)
+    proposal: >-
+      Carry the number of images behind each matrix cell and print it in hover, hatching cells under the
+      image count. Show the per-image spread (By image) beside the mean. With the permutation-expected
+      distance (COMPUTATIONAL-14), average log2(observed/expected) per image instead of raw medians, so
+      abundance differences between images cancel.
+    cost: S
+    conflicts_with: none

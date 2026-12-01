@@ -96,8 +96,13 @@ def catalogue(work) -> dict:
     meta = meta.get("columns") or [] if isinstance(meta, dict) else meta
     meta = {m if isinstance(m, str) else str((m or {}).get("name", "")) for m in meta}
     metadata = [c for c in labels if c in meta]
+    positions_entry = None
+    if has_positions(work):
+        positions_entry = {"key": SPATIAL, "label": "Tissue", "images": images_of(work),
+                           "y_down": True, "equal": True, **scale_of(work)}
     return {
         "embeddings": out,
+        "positions": positions_entry,
         "n_cells": int(work.get("n_cells") or 0),
         "image_column": image_column,
         "columns": {
@@ -109,7 +114,7 @@ def catalogue(work) -> dict:
     }
 
 
-#: obsm entries that are not embeddings: positions, gate calls, neighbour
+#: obsm entries that are not embeddings: positions, gate calls, neighbor
 #: counts, graphs.
 NOT_EMBEDDING = re.compile(r"spatial|gate|calls|count|connectiv|distance|neighbo", re.I)
 
@@ -153,6 +158,77 @@ def coords(path, key, dims=(0, 1)) -> tuple[np.ndarray, list]:
         extent = [0.0, 1.0, 0.0, 1.0]
     xy[~finite] = np.nan
     return xy.reshape(-1), extent
+
+
+# -- positions: the tissue as one more coordinate pair (C5, OWNER-REQ-04) ----
+
+#: The coordinate key the page asks for to draw cells where they are.
+SPATIAL = "spatial"
+
+
+def scale_of(work) -> dict:
+    """`{unit, microns_per_unit}` of the cell positions: the data facts'
+    unit, then the one pixel size every project shares. `microns_per_unit`
+    None when the size of a unit is not known (no scale bar in µm then)."""
+    work = work or {}
+    unit = work.get("coordinate_unit") or work.get("coordinates")
+    per = work.get("microns_per_unit")
+    if not per and unit == "um":
+        per = 1.0
+    if not per:
+        sizes = {float(v) for v in (work.get("pixel_size") or {}).values() if v}
+        per = sizes.pop() if len(sizes) == 1 else None
+    try:
+        per = float(per) if per else None
+    except (TypeError, ValueError):
+        per = None
+    return {"unit": "µm" if unit == "um" else "px", "microns_per_unit": per}
+
+
+def images_of(work) -> list:
+    """The image names of the working file, in natural order ([] with no image column)."""
+    column = work.get("image_column") or "imageid"
+    if not any(c["name"] == column for c in work.get("columns") or []):
+        return []
+    try:
+        names, codes = categorical_codes(work["path"], column)
+    except KeyError:
+        return []
+    present = set(np.unique(codes[codes != MISSING]).tolist())
+    return [n for i, n in enumerate(names) if i in present]
+
+
+def positions(work, image=None) -> tuple[np.ndarray, list]:
+    """Every cell's position, `(float32 [n*2] interleaved x,y, extent)`, rows
+    as in the working file so a selection is the same bitmask as on the
+    UMAP. With `image`, cells of other images are NaN (the page draws and
+    selects none of them) and the extent is that image's."""
+    from plexora.plugins.scimap.server import results
+
+    path = work["path"]
+    x = np.asarray(results.obs_column(path, work.get("x_column") or "X_centroid"), dtype=np.float32)
+    y = np.asarray(results.obs_column(path, work.get("y_column") or "Y_centroid"), dtype=np.float32)
+    xy = np.stack([x, y], axis=1)
+    if image not in (None, ""):
+        column = work.get("image_column") or "imageid"
+        names, codes = categorical_codes(path, column)
+        if str(image) not in names:
+            raise KeyError(image)
+        xy[codes != names.index(str(image))] = np.nan
+    finite = np.isfinite(xy).all(axis=1)
+    if finite.any():
+        lo = xy[finite].min(axis=0)
+        hi = xy[finite].max(axis=0)
+        extent = [float(lo[0]), float(hi[0]), float(lo[1]), float(hi[1])]
+    else:
+        extent = [0.0, 1.0, 0.0, 1.0]
+    xy[~finite] = np.nan
+    return np.ascontiguousarray(xy).reshape(-1), extent
+
+
+def has_positions(work) -> bool:
+    names = {c["name"] for c in work.get("columns") or []}
+    return (work.get("x_column") or "X_centroid") in names and (work.get("y_column") or "Y_centroid") in names
 
 
 # -- identity: working-file row -> (project, mask label) --------------------
@@ -250,17 +326,44 @@ def _number(value):
 # -- colour ---------------------------------------------------------------
 
 
-def color(work, column) -> tuple[dict, np.ndarray]:
+def _result_values(work, key) -> np.ndarray:
+    """A per-cell column of a stored result, `'<result>:<column>'` (a
+    distance to one kind of cell), read by SCIMAP Pro the way its tissue map
+    reads it: every cell, in row order."""
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    sm = scimappro()
+    frame = sm.pl.spatialScatterPlot(str(work["path"]), colorBy=[key], returnData=True, maxPoints=None,
+                                     xCoordinate=work.get("x_column") or "X_centroid",
+                                     yCoordinate=work.get("y_column") or "Y_centroid",
+                                     show=False, verbose=False)
+    if isinstance(frame, tuple):
+        frame = frame[0]
+    values = np.asarray(frame[key], dtype=np.float32)
+    if values.size != int(work.get("n_cells") or values.size):
+        raise ValueError(f"{key} has no value per cell.")
+    return values
+
+
+def color(work, column, layer=None) -> tuple[dict, np.ndarray]:
     """`(meta, values)`: uint16 codes and categories for a label column, or
-    float32 values and a display range for a number or a marker."""
+    float32 values and a display range for a number or a marker (read from
+    `layer` when one is named), or a stored result's per-cell column."""
     path = work["path"]
     kinds = {c["name"]: c.get("kind") for c in work.get("columns") or []}
     if column in kinds and kinds[column] in ("category", "id"):
         cats, codes = categorical_codes(path, column)
         if len(cats) >= MISSING:
             raise ValueError(f"{column} has too many groups to color by")
-        return _category_meta(path, column, cats, codes), codes
-    values = _numbers(work, column)
+        return _category_meta(path, column, cats, codes, work), codes
+    markers = set(work.get("markers") or [])
+    if column not in kinds and column not in markers and ":" in str(column):
+        values = _result_values(work, column)
+    else:
+        if layer not in (None, "", "X") and (column not in markers
+                                             or layer not in (work.get("layers") or []) + ["raw"]):
+            layer = None
+        values = _numbers(work, column, layer if column in markers else None)
     finite = values[np.isfinite(values)]
     if finite.size:
         lo, hi = np.percentile(finite, [1, 99])
@@ -269,20 +372,22 @@ def color(work, column) -> tuple[dict, np.ndarray]:
     else:
         lo, hi = 0.0, 1.0
     return ({"column": column, "kind": "number", "range": [float(lo), float(hi)],
-             "marker": column in set(work.get("markers") or [])}, values)
+             "marker": column in markers, "layer": layer if column in markers else None}, values)
 
 
-def _category_meta(path, column, cats, codes) -> dict:
+def _category_meta(path, column, cats, codes, work=None) -> dict:
     """A label column's legend: its groups in order, each one's colour (the
-    palette the figures use) and count."""
+    notebook's map, which the figures are drawn in too: WP35) and count."""
     from plexora.plugins.scimap.server import overlay, palette
 
     missing = codes == MISSING
     counts = np.bincount(codes[~missing], minlength=len(cats)) if len(cats) else np.zeros(0)
+    colors = next((dict(c.get("colors") or {}) for c in (work or {}).get("columns") or ()
+                   if c.get("name") == column), None)
     try:
-        colors = palette.colors(path, column)
+        colors = {**palette.colors(path, column), **(colors or {})}
     except Exception:  # noqa: BLE001
-        colors = {}
+        colors = colors or {}
     fallback = overlay.colors_for(cats)
     return {"column": column, "kind": "category", "categories": cats,
             "colors": [colors.get(c) or fallback[c] for c in cats],
@@ -305,7 +410,7 @@ def legend(work, column, image=None) -> dict | None:
         names, where = categorical_codes(path, image_column)
         if str(image) in names:
             codes = codes[where == names.index(str(image))]
-    return _category_meta(path, column, cats, codes)
+    return _category_meta(path, column, cats, codes, work)
 
 
 NOT_A_VALUE = {"nan", "none", "", "<na>"}
@@ -431,15 +536,26 @@ class LabelError(ValueError):
 
 class _write_lock:
     """The working file's lock, refused rather than waited on: a label typed
-    while a step runs should say so, not hang the request for minutes."""
+    while a step runs should say so, not hang the request for minutes. A lock
+    held only by a reader (a finished step's summary, QA-STATE-05) is waited
+    on, since that read ends in seconds."""
+
+    #: How long a label waits on any holder, then on a reader, before it says the file is busy.
+    WAIT = 3.0
+    READER_WAIT = 60.0
 
     def __init__(self, path):
         from plexora.plugins.scimap.server import working
 
+        self._path = path
         self._lock = working._file_lock(path)
 
     def __enter__(self):
-        if not self._lock.acquire(timeout=3):
+        from plexora.plugins.scimap.server import working
+
+        if self._lock.acquire(timeout=self.WAIT):
+            return self
+        if working.being_written(self._path) or not self._lock.acquire(timeout=self.READER_WAIT):
             raise LabelError("A step is writing the working file; label when it finishes.")
         return self
 
@@ -482,7 +598,7 @@ def _column_codes(path, column, n):
     return True, [str(c) for c in series.categories], np.asarray(series.codes, dtype=np.int32)
 
 
-def _label_with_scimappro(path, column, value, cells, overwrite):
+def _label_with_scimappro(path, column, value, cells, overwrite, run_id=None):
     """One `tl.labelCells` call through the notebook's run path (it opens the
     file the way every step does and writes the column back)."""
     from plexora.plugins.scimap.server import adapter, install
@@ -492,11 +608,11 @@ def _label_with_scimappro(path, column, value, cells, overwrite):
     adapter.execute(path, "tl.labelCells",
                     {"cells": np.asarray(cells, dtype=bool), "value": value, "label": column,
                      "overwrite": bool(overwrite)},
-                    label=None, writes=[f"obs:{column}"])
+                    label=None, writes=[f"obs:{column}"], run_id=run_id)
 
 
-def write_label(path, column, label, chosen, *, overwrite, undo_path) -> dict:
-    """Label the `chosen` rows (a bool mask) of `column` with Scimap Pro's
+def write_label(path, column, label, chosen, *, overwrite, undo_path, run_id=None) -> dict:
+    """Label the `chosen` rows (a bool mask) of `column` with SCIMAP Pro's
     `tl.labelCells`. Returns `{column, label, labelled, kept, counts}`; the
     column before is kept at `undo_path` for one Undo."""
     label = str(label or "").strip()
@@ -513,7 +629,7 @@ def write_label(path, column, label, chosen, *, overwrite, undo_path) -> dict:
                  codes=codes, categories=np.asarray(categories, dtype=str))
         empty = codes < 0
         target = chosen if overwrite else (chosen & empty)
-        _label_with_scimappro(path, column, label, chosen, overwrite)
+        _label_with_scimappro(path, column, label, chosen, overwrite, run_id)
         _existed, after_cats, after = _column_codes(path, column, n)
     used = np.bincount(after[after >= 0], minlength=len(after_cats))
     return {"column": column, "label": label, "labelled": int(target.sum()),
@@ -521,7 +637,7 @@ def write_label(path, column, label, chosen, *, overwrite, undo_path) -> dict:
             "counts": {c: int(k) for c, k in zip(after_cats, used) if k}}
 
 
-def undo_label(path, undo_path) -> dict:
+def undo_label(path, undo_path, run_id=None) -> dict:
     """Put the column back as it was before the last label, one
     `tl.labelCells` call per earlier label (and one clearing the rest)."""
     try:
@@ -532,13 +648,13 @@ def undo_label(path, undo_path) -> dict:
     codes = saved["codes"]
     categories = [str(c) for c in saved["categories"].tolist()]
     with _write_lock(path):
-        _label_with_scimappro(path, column, None, np.ones(codes.size, dtype=bool), True)
+        _label_with_scimappro(path, column, None, np.ones(codes.size, dtype=bool), True, run_id)
         if bool(saved["existed"]):
             for k, category in enumerate(categories):
                 cells = codes == k
                 if cells.any():
-                    _label_with_scimappro(path, column, category, cells, True)
+                    _label_with_scimappro(path, column, category, cells, True, run_id)
     os.remove(undo_path)
-    # A column the label made stays, emptied: Scimap Pro writes columns, it
+    # A column the label made stays, emptied: SCIMAP Pro writes columns, it
     # does not delete them.
     return {"column": column, "removed": False, "emptied": not bool(saved["existed"])}

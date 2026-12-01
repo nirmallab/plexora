@@ -1,0 +1,555 @@
+reviewer: architecture
+round: 2
+lens: >
+  Software architect. Attacks fixes that are infeasible, that duplicate state, or that patch one symptom where one
+  structural change fixes the class. Code read at /Users/aj/softwares/biocognia/plexora-nbreview (04e1fb23); no
+  instance started. S/ = plexora/plugins/scimap/server.
+
+rebuttals:
+  - id: PRINCIPLES-04
+    verdict: wrong_fix
+    argument: >
+      The cache is the one part that was right. A run's result is immutable; caching its figure by run id is the
+      correct semantics. In the observed case the cached 9x9 matrix was the true picture of step 1's run, and the
+      9x6 drawn "fresh" from the file was step 2's table shown under step 1's name (PRINCIPLES-01's label
+      collision). Adding the working file's mtime_ns to the key would throw away the correct figure and redraw the
+      wrong one every time, consistently, and on a shared file it would invalidate every figure of every step after
+      any write by any step or notebook, so all views redraw on the single FIFO runner (ARCHITECTURE-11 measured
+      19 s per uncached view during a run). The defect is that non-default views, refreshes and exports read the
+      live file without checking that it still holds the shown run's outputs (ARCHITECTURE-R2-04), plus the label
+      collision itself.
+    evidence: >
+      S/notebooks.py:1152-1158 computes the summary and default figures eagerly at finish, so the cached default
+      panel is the run's own answer; S/figures.py:249-270 export() and S/notebooks.py:1634-1672 view_for /
+      figure_file draw from the live path every time. Round-1 evidence: "the first step's default Matrix panel
+      still returned the cached 9x9 figure while any new setting drew 9x6 from the file".
+    proposed_severity: P2 (a symptom; fix via PRINCIPLES-01 + ARCHITECTURE-R2-04)
+  - id: QA-STATE-01
+    verdict: wrong_fix
+    argument: >
+      The finding is right (P0), the fix patches one ordering of one event. "Compare against the last good result"
+      in _finish still leaves every other path that writes cell.stale by event: make_current (its own copy of the
+      reads rule), save_samples (another copy), auto Regions, Prepare, and readers that are queued, failed or
+      cancelled when the event fires (ARCHITECTURE-R2-02), and it does not propagate (QA-STATE-15). Staleness
+      should be derived, not stored: each run records the generation (result_of) of every token it read
+      (inputs_at already records step+version for obs inputs, S/notebooks.py:1938-1948); a step is outdated iff
+      any recorded generation differs from the producer's current shown result, evaluated transitively in view().
+      Then a failed attempt in between cannot matter, because nothing depends on event order.
+    evidence: >
+      S/notebooks.py:1186 previous = cell.get("run") (the failed attempt), :1216 marks readers only if
+      previous.get("status") == "done"; :1224-1226 failed runs nest the good one under "previous"; the same rule is
+      re-implemented at :2165-2172 (make_current) and :2352-2356 (save_samples).
+    proposed_severity: P0
+  - id: COMPUTATIONAL-04
+    verdict: wrong_fix
+    argument: >
+      Right finding, but the fix overstates what the registry gives. SCIMAP Pro's registry declares typed OUTPUTS
+      per function (obs:{label}, obsp:{label}, layer:normalized, uns:{label}_pairs, shared "~" slots), so the write
+      set can come from it. It does NOT declare kwargs-dependent READS: tl.cluster's record requires only
+      {layer: [raw]} although with useGraph=True it partitions obsp connectivities and ignores the matrix;
+      pp.neighbors requires obsm X_pca only. A reads set taken from `requires` would miss exactly the graph edge
+      that ARCHITECTURE-01 is about. Reads must be computed in tools.effective from the resolved call (layer=,
+      useGraph=, imageId=, phenotype=) and the before/after calls, on Plexora's side. Also: shared outputs ("~")
+      are filtered out of versions.specs_of, so even a complete write set would not be kept or restored.
+    evidence: >
+      Registry (catalog.load()): tl.cluster requires {'layer': ['raw']} outputs obs:{label}, uns:{label}_params;
+      pp.neighbors requires {'obsm': ['X_pca']} outputs obsp:{label}, ~obsp:distances, ~uns:neighbors;
+      S/versions.py:79 drops specs starting with "~"; S/tools.py:857-859 cluster useGraph=True.
+    proposed_severity: P0 (duplicate_of ARCHITECTURE-01 for the defect itself)
+  - id: INTERPRETATION-23
+    verdict: duplicate_of:PRINCIPLES-01
+    argument: >
+      Same mechanism and same fix (its own text says "As X1: unique default label per step"): tools.default_label
+      names every distance result spatialDistance and _unique only avoids obs columns of that data object, so the
+      uns table is overwritten and the first step's views mix both. Keep PRINCIPLES-01 as canonical (it has the
+      code path); INTERPRETATION-23 is the observed consequence on the views.
+    evidence: S/tools.py:700-712 (base names), :827 taken = obs columns of this work only.
+    proposed_severity: P0 (as PRINCIPLES-01)
+  - id: BEGINNER-08
+    verdict: duplicate_of:COMPUTATIONAL-05
+    argument: >
+      The "4.1 µm yet 13 neighbours" symptom is the Xenium unit defect: centroids are already µm, the facts call
+      them px and multiply by 0.2125 again. Its useful extra ("≈ N neighbours per cell" beside a radius as a
+      self-check) should be folded into the canonical fix, not tracked separately.
+    evidence: Round-1 COMPUTATIONAL-05 / INTERPRETATION-10 (S/working.py:482-484 records "um"; S/facts.py:29-31,79 'px', 0.2125).
+    proposed_severity: P0 (as COMPUTATIONAL-05)
+  - id: QA-DATA-01
+    verdict: wrong_severity
+    argument: >
+      Every partitioning method splits homogeneous data; Leiden at resolution 1 on 1,500 iid cells returning 14
+      groups is the method's contract, not a Plexora computation error, and the round-1 input is synthetic. What
+      is wrong is the absence of a separation/stability statement next to a cluster count a beginner will read as
+      populations, which is a P1 "do not mislead by omission". Ranking it P0 alongside defects that show another
+      step's result as this one's (PRINCIPLES-01, QA-STATE-04) distorts the build order. The proposed cheap check
+      (silhouette or half-split ARI on the fit sample) is the right fix.
+    evidence: Round-1 evidence "inputs/homogeneous.csv = 1,500 cells, every marker iid Normal(100,1)"; S/tools.py:855-869 (Leiden default resolution 1.0).
+    proposed_severity: P1
+  - id: QA-STATE-10
+    verdict: wrong_severity
+    argument: >
+      False outdated marks fail safe: nothing wrong is shown as current, and the user is told to rerun. That is a
+      trust/annoyance cost (P2), not a P1 correctness defect. It also does not need its own fix: it is the label
+      field being used both as "the column I read" (summary tools) and "the column I made"; once runs carry a
+      typed write set (registry outputs, RC1), _columns_made returns nothing for composition/expression and the
+      ping-pong disappears. Patching _finish separately would add a fifth variant of the reads/writes rule.
+    evidence: S/notebooks.py:690-698 (_columns_made = label), :1219 marks readers of _columns_made(run) | {label}; S/notebooks.py:1886-1892 _producer also matches on effective.label, so a summary step can even be found as a "producer".
+    proposed_severity: P2
+  - id: POWER-USER-02
+    verdict: wrong_fix
+    argument: >
+      "Keep float64 in the saved file" doubles X, raw and every layer of every working file (Xenium 247,636 x 541
+      per layer) and cannot apply to in-place mode on the user's own .h5ad. The export must reproduce the file the
+      notebook used, so the script casts to the stored dtype (float32) right after reading; the dtype belongs in
+      the run record. More important, the round-1 evidence itself shows a 2.2e-4 perturbation moving ARI to 0.78:
+      that is a stability fact about the clustering, which belongs in COMPUTATIONAL-13's stability check, not an
+      export bug.
+    evidence: Round-1 "max abs raw diff 2.2e-4 ... the result is fragile, not the export wholly broken"; conflicts_with "File size if float64 stored."
+    proposed_severity: P2
+  - id: QA-DATA-04
+    verdict: wrong_severity
+    argument: >
+      The refusal is explicit and correct ("no_coords has no column marked as the cell x, y") - nothing misleads.
+      Allowing coordinate-free notebooks is a scope extension, not a defect fix, and it is not cheap: the image
+      fingerprint (images.build), QC spatial outliers, regions, the overlay/view-in-tissue round trip, the facts
+      unit and every spatial tool assume x/y. It needs a "coordinates: absent" capability in the data contract
+      (RC8) that every tool and view checks, not a Prepare relaxation. Better wording of the refusal is the P2
+      part.
+    evidence: Round-1 "POST .../cells/<prepare>/run -> 400 ... no_coords has no column marked as the cell x, y"; S/notebooks.py:1933 images.build fingerprint in run identity; S/tools.py:824-825 xy defaults for every tool.
+    proposed_severity: P2
+  - id: BIOLOGIST-11
+    verdict: wrong_severity
+    argument: >
+      A missing analysis (infiltration/boundary distance) is a roadmap item: nothing the notebook shows today is
+      wrong because of it. Scoring feature gaps P1 next to defects that show wrong results as current (the P0/P1
+      state and unit defects) inverts the stated resolution order (scientific correctness > never mislead >
+      clarity > efficiency). The same applies to BIOLOGIST-09 and BIOLOGIST-10.
+    evidence: Round-1 "No tool measures distance of cells to a region edge ... sp.boundaryAnalysis ... exist in scimappro".
+    proposed_severity: P2
+
+top_ten:
+  - rank: 1
+    id: ARCHITECTURE-02
+    why: One shared working file per project lets a second notebook's Prepare wipe the first's results while they still show Completed (also QA-DATA-06, QA-STATE-02); every other state guarantee is void until each file has one owner.
+  - rank: 2
+    id: BIOLOGIST-01
+    why: On the default Xenium path negative-control probes are clustered on and become the top markers of 17/21 clusters - wrong science on the first result an ST user sees (BEGINNER-06, INTERPRETATION-01, UX-09).
+  - rank: 3
+    id: COMPUTATIONAL-05
+    why: Xenium µm coordinates are treated as px and rescaled, so every radius and distance is 4.7x off and labelled confidently - a data-contract defect that poisons every spatial step.
+  - rank: 4
+    id: ARCHITECTURE-01
+    why: Lineage sees only obs labels, so a rebuilt graph, layer or embedding never outdates its readers and reuse returns results computed on the old graph (COMPUTATIONAL-04, ARCHITECTURE-05).
+  - rank: 5
+    id: QA-STATE-04
+    why: Reuse trusts the document over the file, so a card labelled resolution 1.0 shows the resolution 2.0 clustering after an interrupted run (ARCHITECTURE-03).
+  - rank: 6
+    id: PRINCIPLES-01
+    why: Default result names collide in uns, so a second distance/interaction step overwrites the first while it stays Completed and its views mix the two (INTERPRETATION-23).
+  - rank: 7
+    id: QA-DATA-11
+    why: A step whose chosen column is gone silently runs on another column - Name groups applies cluster names to a different clustering (PRINCIPLES-02, BIOLOGIST-18 share the run-time default resolver).
+  - rank: 8
+    id: COMPUTATIONAL-01
+    why: The default interaction matrix colours neighbour abundance with only the sign from the null, so its strongest colours do not mean enrichment - the headline spatial plot misleads at a glance.
+  - rank: 9
+    id: COMPUTATIONAL-03
+    why: Clustering on chosen genes silently clusters the whole PCA graph while the chip claims the subset - the record and the computation disagree.
+  - rank: 10
+    id: QA-STATE-01
+    why: A good rerun after a failed attempt never outdates its readers; together with ARCHITECTURE-R2-02 it shows the event-based stale marking cannot be patched case by case.
+
+conflicts:
+  - ids: [ARCHITECTURE-02, QA-DATA-06, QA-STATE-02, QA-DATA-24]
+    tension: >
+      Per-notebook working files fix the cross-notebook wipe but multiply disk (a Xenium working file with
+      X/raw/log layers per notebook) and cannot apply to in-place mode, where the user's own .h5ad is the working
+      file and QA-DATA-24 already wants copies by default.
+    recommended_resolution: >
+      Per-notebook file by default (copy-on-first-write of the prepared file); in-place mode becomes exclusive -
+      one owning notebook per in-place file, others refused with the owner's name. Correctness first; disk shown
+      in Data settings with a "clean up old notebooks" action.
+    needs_owner: true
+  - ids: [ARCHITECTURE-05, ARCHITECTURE-03]
+    tension: >
+      Making kept versions complete (layers, obsp graphs) fixes false reuse but a Normalize/PCA version is hundreds
+      of MB on ST (247,636 x 541 float32 = ~535 MB per layer version).
+    recommended_resolution: >
+      Do not keep layers/graphs. is_saved means "every spec of specs_of(run) is in the folder"; a run whose outputs
+      include a layer/obsp is "settings only - rerun to restore" and is never reused or made current from a folder.
+      Recompute is the honest path; disk stays bounded.
+    needs_owner: false
+  - ids: [PRINCIPLES-04, ARCHITECTURE-11]
+    tension: >
+      Keying figure caches on the working file's mtime invalidates every figure after any write, pushing all views
+      back onto the single runner that ARCHITECTURE-11 wants to unload; it also replaces correct cached figures by
+      draws from an overwritten file.
+    recommended_resolution: >
+      Keep run-id caches; add a per-output generation stamp written in the same flush (ARCHITECTURE-R2-04) and
+      refuse/flag any draw or export when the file's stamp for the shown run's specs differs.
+    needs_owner: false
+  - ids: [ARCHITECTURE-11, QA-DATA-09, QA-STATE-05]
+    tension: >
+      A second lane for read-only draws (ARCHITECTURE-11) or small jobs beside a big Prepare (QA-DATA-09) competes
+      with the single-writer HDF5 lock and numba's process-wide thread pool; in-process threads also make a kill
+      leave a deadlocked HDF5 handle (QA-STATE-05).
+    recommended_resolution: >
+      Analysis jobs in a killable worker subprocess, serialised per working file (not globally); draws read only
+      immutable per-run artefacts saved at finish, or the file under the reading lock between jobs. Request
+      handlers never block on write jobs.
+    needs_owner: false
+  - ids: [OWNER-05, INTERPRETATION-07, BIOLOGIST-21, COMPUTATIONAL-14]
+    tension: >
+      The owner wants one plot per step, with sidebar cards replacing it; several fixes add a second default
+      panel ("default the second panel to Violin", "heatmap with one dot per image beside it", "raw distance as a
+      secondary view").
+    recommended_resolution: >
+      Owner wins: one primary plot per step; those alternatives become sidebar cards. Where a second encoding is
+      needed for honesty (per-image spread), put it inside the primary figure (dots over the heatmap cell, error
+      bars), not as a second panel.
+    needs_owner: false
+  - ids: [UX-07, OWNER-05]
+    tension: >
+      UX-07 starts the right sidebar closed; OWNER-05 makes the sidebar's view cards the way a user changes the
+      step's plot. Closed by default hides the chooser.
+    recommended_resolution: >
+      Keep the view cards reachable without opening the full inspector (a compact card strip under the plot, or
+      the sidebar opened to "Views" only); drop the duplicate Steps list from it as UX-07 asks.
+    needs_owner: true
+  - ids: [OWNER-REQ-05, INTERPRETATION-07, BIOLOGIST-09]
+    tension: >
+      OWNER-REQ-05 hides imaging dot plots whose size channel is constant; INTERPRETATION-07 and BIOLOGIST-09 want
+      a gated variant where size = % gate-positive per group, which is the "marker positivity by group" analysis
+      biologists ask for.
+    recommended_resolution: >
+      Hide the ungated imaging dot plot always (owner rule, checked at draw time); offer the gated variant only
+      when every plotted marker has a gate, titled "% of cells above the gate". Owner to confirm the variant, as
+      OWNER-REQ-05 itself asks.
+    needs_owner: true
+  - ids: [BEGINNER-21, UX-27, INTERPRETATION-05, OWNER-06]
+    tension: >
+      Defaulting heatmaps/dot plots to the top 5 markers per cluster makes ST plots readable but hides the rest
+      of the answer (PR-3 "the whole answer is visible by default"); OWNER-06 keeps every feature and only drops
+      the gaps.
+    recommended_resolution: >
+      Over ~40 features, default to top-N per group with a visible statement on the plot ("5 per cluster of 541
+      genes, from Find markers - Show all"); never truncate silently; full matrix one click away, without gaps
+      per OWNER-06.
+    needs_owner: true
+  - ids: [POWER-USER-03, COMPUTATIONAL-13]
+    tension: >
+      A fixed UMAP seed makes the layout reproducible but disables umap-learn's parallel path and slows large
+      embeddings (POWER-USER-03's own conflicts_with).
+    recommended_resolution: Reproducibility wins (seed 0 default, "None" selectable in More settings with the speed note).
+    needs_owner: false
+  - ids: [COMPUTATIONAL-13, QA-DATA-01, ARCHITECTURE-11]
+    tension: >
+      Stability (3-5 extra seeds) and separation checks after every clustering add runner time, which already
+      blocks every draw.
+    recommended_resolution: >
+      Always run the cheap check (silhouette / one half-split ARI on the fit sample, capped at ~20k cells) in the
+      same job; multi-seed ARI on demand ("Check stability"), stored as a run of its own.
+    needs_owner: false
+  - ids: [PRINCIPLES-24, COMPUTATIONAL-09]
+    tension: >
+      PRINCIPLES-24 says never default the comparison column; COMPUTATIONAL-09 and PR-6 want defaults pre-filled
+      (replicate = patient when it nests images).
+    recommended_resolution: >
+      The group column is a question only the scientist can answer: ask it, listing columns with >= 2 units per
+      group first. The replicate unit is derivable from nesting: pre-fill it with the reason shown.
+    needs_owner: false
+  - ids: [PRINCIPLES-02, QA-DATA-11, BEGINNER-04]
+    tension: >
+      PRINCIPLES-02 pins the resolved input "when a step is added or first run"; guided routes add steps before
+      their producer exists, so pinning at add time would fix the wrong (or a QC flag) column, and QA-DATA-11's
+      refusal would then fire on a default the user never chose.
+    recommended_resolution: >
+      Pin at first run, never at add; until then the form says "will use: the newest cell labels". After the pin,
+      a missing column refuses (QA-DATA-11) and a done step shows its run's effective input.
+    needs_owner: false
+  - ids: [BEGINNER-02, BEGINNER-03]
+    tension: >
+      BEGINNER-02 wants Name groups to inherit the grouping step's data scope automatically; BEGINNER-03 shows that
+      steps silently changing data scope is itself the mislead (flagged cells back in every result).
+    recommended_resolution: >
+      Scope follows lineage: a step reading a column runs on the data object that made it (ARCHITECTURE-R2-01),
+      and the step says which data it is on; any scope that differs from the notebook's latest filter carries the
+      BEGINNER-03 note.
+    needs_owner: false
+  - ids: [OWNER-REQ-04, OWNER-01, INTERPRETATION-05, INTERPRETATION-16]
+    tension: >
+      Every scatter becoming Plexora's WebGL plot over all cells (client-side) widens the gap between page and
+      export, which is SCIMAP Pro matplotlib fed from a different spec (OWNER-01 wants them identical).
+    recommended_resolution: >
+      One figure spec (cells, colours, order, point size, view box) produced on the server and consumed by both
+      renderers; export draws all cells rasterised from the same spec; the 40k-sampling notes become moot once the
+      page draws every cell.
+    needs_owner: false
+  - ids: [UX-20, PRINCIPLES-01, POWER-USER-15]
+    tension: >
+      Hiding "Result name" in More settings (UX-20) makes collisions and meaningless suffixes (POWER-USER-15)
+      invisible, while PRINCIPLES-01 needs names to be unique.
+    recommended_resolution: >
+      Names unique notebook-wide over all slots and data objects and derived from the distinguishing setting
+      (leiden_r1_k30); then the field can move to More settings safely.
+    needs_owner: false
+  - ids: [BIOLOGIST-06, BEGINNER-14]
+    tension: >
+      Renaming "Cell-cell interaction" to "Neighbor enrichment" stops equating proximity with interaction, but
+      beginners search in their own words and BEGINNER-14 already shows tool search failing on natural phrasing.
+    recommended_resolution: Rename (correctness wins) and keep "interaction", "crosstalk", "who is next to whom" as search aliases.
+    needs_owner: false
+
+duplicates:
+  - ids: [BIOLOGIST-01, BEGINNER-06, INTERPRETATION-01, UX-09]
+    canonical_title: Xenium negative-control probes/codewords are kept as genes in Prepare and drive clustering, markers and SVG
+  - ids: [COMPUTATIONAL-05, BIOLOGIST-02, INTERPRETATION-10, BEGINNER-08]
+    canonical_title: Xenium coordinates are micrometres but recorded and labelled as pixels (radius and distances 4.7x off)
+  - ids: [ARCHITECTURE-02, QA-DATA-06, QA-STATE-02]
+    canonical_title: Notebooks on one project share one working .h5ad; one notebook's Prepare wipes another's results shown as done
+  - ids: [ARCHITECTURE-03, QA-STATE-04]
+    canonical_title: Reuse and summaries trust the document over the working file
+  - ids: [ARCHITECTURE-10, QA-STATE-03]
+    canonical_title: A run interrupted by a restart leaves a "running" version / partial write with no notice on the card
+  - ids: [ARCHITECTURE-01, COMPUTATIONAL-04]
+    canonical_title: Layers, embeddings and graphs are not in the lineage; rewriting them never outdates readers
+  - ids: [PRINCIPLES-01, INTERPRETATION-23]
+    canonical_title: Default uns result names collide; a second distance/interaction step overwrites the first
+  - ids: [PRINCIPLES-02, QA-DATA-11, BIOLOGIST-18]
+    canonical_title: A step's input is re-resolved at run time from the newest column instead of being pinned
+  - ids: [UX-01, UX-02, BEGINNER-11, QA-DATA-08]
+    canonical_title: Guided progress counts blocked or chosen-but-unrun stages as done
+  - ids: [OWNER-02, UX-04, BEGINNER-12]
+    canonical_title: Guided auto-advance opens the next step's card over the result just produced
+  - ids: [ARCHITECTURE-12, QA-STATE-09]
+    canonical_title: .scimap import ignores the results it carries and keeps links to the original notebook's data
+  - ids: [QA-STATE-08, POWER-USER-01]
+    canonical_title: Exported script passes the last preparatory call's kwargs to the main call (pp.neighbors nComps crash)
+  - ids: [ARCHITECTURE-13, POWER-USER-04, POWER-USER-11]
+    canonical_title: Manual labels and sample metadata are not runs, so the exported script cannot reproduce them
+  - ids: [POWER-USER-03, COMPUTATIONAL-13]
+    canonical_title: UMAP has no default seed (COMPUTATIONAL-13's stability part stays separate)
+  - ids: [ARCHITECTURE-09, QA-STATE-07]
+    canonical_title: Sample-metadata edits do not reach every data object or outdate the steps that use them
+  - ids: [ARCHITECTURE-14, QA-STATE-13]
+    canonical_title: One global viewer overlay for every notebook and tab; selections stored as row positions
+  - ids: [ARCHITECTURE-15, QA-DATA-14]
+    canonical_title: Removing or re-pointing a data object leaves its steps shown as done
+  - ids: [ARCHITECTURE-16, QA-STATE-06]
+    canonical_title: The page never reconciles with the server revision; other tabs' edits are invisible and overwritten
+  - ids: [QA-STATE-15, QA-DATA-23]
+    canonical_title: Outdated marks do not propagate to steps built on an outdated step
+  - ids: [INTERPRETATION-15, PRINCIPLES-15]
+    canonical_title: Histograms say "drag the line to move the gate" where there is no gate
+  - ids: [INTERPRETATION-16, PRINCIPLES-05]
+    canonical_title: Tissue maps and PCA draw a 40,000-cell sample without saying so
+  - ids: [INTERPRETATION-08, PRINCIPLES-06]
+    canonical_title: Heatmap shows per-marker z-scores under "Mean expression"
+  - ids: [INTERPRETATION-21, PRINCIPLES-13]
+    canonical_title: Panels of one step read different marker sets and layers
+  - ids: [INTERPRETATION-17, PRINCIPLES-09]
+    canonical_title: Marker views open on the alphabetically first features
+  - ids: [INTERPRETATION-18, PRINCIPLES-08]
+    canonical_title: '"Grouped by a sample column" picks QC flag columns'
+  - ids: [INTERPRETATION-24, PRINCIPLES-28]
+    canonical_title: Dot plot axis labels collide
+  - ids: [INTERPRETATION-06, PRINCIPLES-12, UX-27]
+    canonical_title: Categories sorted as text (0,1,10,...) and inconsistently across plots of one step
+  - ids: [BIOLOGIST-05, INTERPRETATION-13, BEGINNER-20]
+    canonical_title: Cells of one image are called replicates in the unit line
+  - ids: [BIOLOGIST-03, COMPUTATIONAL-08, INTERPRETATION-12]
+    canonical_title: Compare groups runs at n=3 where p < 0.05 is unreachable and reports "0 of N differ"
+  - ids: [BIOLOGIST-04, COMPUTATIONAL-10, INTERPRETATION-11]
+    canonical_title: SVG headline counts p < 0.05 with cells as unit as "patterned"
+  - ids: [COMPUTATIONAL-02, BIOLOGIST-07]
+    canonical_title: Every interaction pair is "significant" because edges are the unit
+  - ids: [BIOLOGIST-15, COMPUTATIONAL-06, INTERPRETATION-22]
+    canonical_title: ST quality check ignores transcript counts and control fraction
+  - ids: [INTERPRETATION-07, OWNER-REQ-05]
+    canonical_title: Imaging dot plots have a constant size channel
+  - ids: [INTERPRETATION-09, COMPUTATIONAL-15]
+    canonical_title: ST expression views read raw counts (x_logged heuristic misreads counts)
+  - ids: [BIOLOGIST-16, PRINCIPLES-27]
+    canonical_title: Tiny or single-gene clusters presented without a warning
+  - ids: [BEGINNER-14, POWER-USER-07, QA-DATA-13]
+    canonical_title: Blocked Compare groups gives jargon and no descriptive fallback
+  - ids: [PRINCIPLES-21, UX-06, QA-DATA-22, QA-STATE-17]
+    canonical_title: Errors are raw library text in a 4-second toast instead of a plain message on the step
+  - ids: [UX-22, PRINCIPLES-23]
+    canonical_title: The Guided/Custom modal opens over existing content
+  - ids: [UX-21, BEGINNER-23]
+    canonical_title: Full results paths shown under every notebook title
+  - ids: [OWNER-01, INTERPRETATION-05]
+    canonical_title: Exported figures do not match the page (size, markers, dot sizes)
+  - ids: [BEGINNER-10, UX-16]
+    canonical_title: Interaction result has no reading sentence or colour key
+
+missed:
+  - id: ARCHITECTURE-R2-01
+    persona: architect
+    area: lineage across data objects (notebooks._producer, tools default label)
+    severity: P1
+    title: Lineage is keyed by bare column name across data objects, so a step on one data object is tied to (and reuses results by) a producer on another
+    evidence: >
+      S/notebooks.py:1886-1892 _producer returns the FIRST done cell anywhere in the notebook whose effective.label
+      equals the name, whatever its data object; _identity (1902-1918) and _inputs_at (1938-1948) key every input
+      through it, and the identity has no data_id. S/tools.py:827 `taken` is the columns of this step's own data
+      object only, so Clustering on "Measured cells" and Clustering on "All cells" (or a subset made before
+      clustering) both get leiden_r1. A Composition on the subset then records the main-file clustering as its
+      producer: rerunning the subset's clustering does not change the reader's identity, so _reuse finds the old
+      version, versions.restore accepts it (same cells, fingerprint matches, S/versions.py:174) and the card shows
+      a result computed on the previous clustering as current. _readers (715-716) is name-only too, so a rerun on
+      one data object outdates same-named readers on the other (false marks) - the over/under pair that
+      BEGINNER-02/03 hit from the UI.
+    verified: code
+    proposal: >
+      Read tokens carry the data object: obs:leiden_r1@d_main. _producer matches (name, data_id); identity includes
+      the data object and the producer's result_of; result names unique notebook-wide (all data objects, all slots).
+    cost: M
+    conflicts_with: none
+  - id: ARCHITECTURE-R2-02
+    persona: architect
+    area: staleness (notebooks._readers, run_all, _shown_run)
+    severity: P1
+    title: Outdated marks reach only readers whose latest attempt is done; queued, failed and cancelled readers escape and keep showing results on the old input
+    evidence: >
+      S/notebooks.py:715-716 _readers requires cell.run.status == "done"; make_current (2170) and save_samples
+      (2356) repeat the condition. A failed or cancelled attempt nests the good result under run.previous and
+      _shown_run (1513-1518) keeps showing it, but status is "failed", so a later producer rerun never marks it:
+      the step shows its old result with a "Failed" pill and no word that its input changed. Run all
+      (990-1001) queues readers together with their producer; a reader queued behind a producer is "queued" when
+      the producer finishes, is not marked, and runs with whatever source its params name - with an explicit
+      params.source of the old label (still in the file after a label-changing rerun, QA-DATA-07) it finishes
+      "done" on the old clustering, and _inputs_at records no producer for it.
+    verified: code
+    proposal: >
+      Derive state instead of marking it: in view(), a step is outdated when any token in its shown run's
+      inputs_at no longer matches the producer's current shown result (transitively). Run all builds its order
+      from the dependency graph and resolves each reader's inputs when it starts, after its producers.
+    cost: M
+    conflicts_with: none
+  - id: ARCHITECTURE-R2-03
+    persona: architect
+    area: request threads waiting on the runner (make_current, save_samples)
+    severity: P1
+    title: A write job whose HTTP wait times out still runs later, but the document update that belongs to it is skipped
+    evidence: >
+      runner.wait (S/runner.py:282-286) only waits; it never cancels. make_current submits the restore at the back
+      of the queue (S/notebooks.py:2149) and waits 600 s; on timeout it raises (2152-2154) and the change() that
+      sets cell.run to the restored version and outdates readers (2157-2173) never runs - but the queued restore
+      executes later and rewrites the file. The card keeps showing the old version as current over the restored
+      data. save_samples does the same with a 300 s wait (2349): samples.put has already saved the table, the
+      write into the file runs later, and the mark() that outdates readers of the changed columns (2351-2357) is
+      skipped. A Prepare or ST run longer than the timeout (QA-DATA-09 saw >13 min) triggers it.
+    verified: code
+    proposal: >
+      A write job commits its own document change inside the job (store.mutate at the end of work_fn), so the
+      request only reports "queued"; or cancel the job when the wait gives up. Never split a file write and its
+      bookkeeping across two threads.
+    cost: S
+    conflicts_with: none
+  - id: ARCHITECTURE-R2-04
+    persona: architect
+    area: views, refreshes and exports (figures.export, view_for, figure_file, summary refresh)
+    severity: P1
+    title: Every non-default view, refresh and export is drawn from the live working file under the shown run's name, with no check that the file still holds that run's outputs
+    evidence: >
+      Only the summary and default panels are computed at finish (S/notebooks.py:1152-1158). view_for, figure_file
+      (1634-1672) and figures.export (S/figures.py:249-270) call SCIMAP Pro on work["path"] every time and label
+      the result with the shown run. After a label collision (PRINCIPLES-01), a failed partial rerun
+      (ARCHITECTURE-07; _shown_run then returns the previous run), a reuse that trusted the document
+      (QA-STATE-04), another notebook's Prepare (ARCHITECTURE-02) or a late restore (ARCHITECTURE-R2-03), a
+      paper figure exported from that step shows another result, with nothing on it to say so. Nothing in the
+      file records which run wrote an output: versions._ledger keys SCIMAP Pro's ledger by label, not run.
+    verified: code
+    proposal: >
+      Write a generation stamp per output in the same flush (uns['plexora']['written'][spec] = run_id); every
+      reader - reuse, summary refresh, view, export, make_current - compares it with the shown run's result_of and
+      refuses with "this step's result is no longer in the working file - run it again" on mismatch. One check
+      closes ARCHITECTURE-03, QA-STATE-04 and PRINCIPLES-04 without cache-key churn.
+    cost: M
+    conflicts_with: PRINCIPLES-04 (its mtime cache key; see rebuttal)
+  - id: ARCHITECTURE-R2-05
+    persona: architect
+    area: dependency rule duplication (notebooks.py)
+    severity: P2
+    title: The "who reads this" rule is implemented four times and the copies already disagree
+    evidence: >
+      _readers/_mark_dependents (S/notebooks.py:701-721) use inputs + display colour; _finish adds _columns_made
+      (1219); make_current re-implements the read set inline and also matches the OLD label (2165-2172);
+      save_samples re-implements it against a changed-column set (2352-2357); dependents() (724+) is a fifth
+      reader of the same rule for the UI. Any fix to the read set (ARCHITECTURE-01's typed tokens,
+      ARCHITECTURE-R2-01's data scope, ARCHITECTURE-R2-02's status) must be made in every copy, and a missed copy
+      reproduces the bug on one path only.
+    verified: code
+    proposal: >
+      One module (lineage.py) owning reads(run), writes(run), producer(token) and state(cell, document); every
+      caller asks it. This is the seam for the declarative dependency graph that OWNER-REQ-01's mapping already
+      asks for ("put this into the analysis graph").
+    cost: S
+    conflicts_with: none
+
+root_causes:
+  - cause: Lineage sees only obs label names - no typed slots (layers, obsm, obsp, uns), no data object, and the label field doubles as "what I read" for summary tools
+    ids: [ARCHITECTURE-01, ARCHITECTURE-05, COMPUTATIONAL-04, COMPUTATIONAL-03, PRINCIPLES-01, INTERPRETATION-23, QA-STATE-10, QA-DATA-07, ARCHITECTURE-17, POWER-USER-08, ARCHITECTURE-R2-01, ARCHITECTURE-R2-05]
+    structural_fix: >
+      Per-run read and write token sets ({slot}:{name}@{data_id}), writes from the registry's typed outputs plus
+      tool declarations, reads computed from the resolved call in tools.effective (layer=, useGraph=, before/after
+      calls, gates per marker). Result names unique notebook-wide over all slots. One lineage module owns the rule.
+  - cause: Staleness is stored by events (cell.stale written at chosen moments, only on done cells) instead of derived from what each run read
+    ids: [QA-STATE-01, QA-STATE-15, QA-DATA-23, ARCHITECTURE-04, ARCHITECTURE-08, ARCHITECTURE-09, QA-STATE-07, ARCHITECTURE-15, QA-DATA-14, QA-STATE-16, ARCHITECTURE-R2-02]
+    structural_fix: >
+      state(cell) computed in view(): outdated iff any token's recorded generation (inputs_at) differs from its
+      producer's current shown result, evaluated transitively, plus data-object fingerprints and a meta:<column>
+      token for sample metadata. The only stored flag left is the user's "keep as is".
+  - cause: The document is trusted over the file - no per-output generation stamp, so reuse, views, exports and restores cannot tell whether the file still holds the shown run
+    ids: [ARCHITECTURE-03, QA-STATE-04, ARCHITECTURE-07, QA-STATE-03, ARCHITECTURE-10, PRINCIPLES-04, ARCHITECTURE-R2-03, ARCHITECTURE-R2-04]
+    structural_fix: >
+      Stamp {spec: run_id} in the same flush as the data; one transactional flush per step (all calls on one
+      handle); every reader verifies the stamp; startup reconcile marks orphaned runs interrupted and checks stamps.
+  - cause: One shared mutable working file per project, and one global viewer overlay
+    ids: [ARCHITECTURE-02, QA-DATA-06, QA-STATE-02, ARCHITECTURE-14, QA-STATE-13, QA-DATA-24]
+    structural_fix: >
+      Per-notebook working files (copy-on-first-write; exclusive owner for in-place files); overlays keyed by
+      notebook and viewer tab, selections stored by cell identity plus file generation.
+  - cause: Inputs and defaults are resolved at run time from mutable state and never pinned; defaults live in several places
+    ids: [PRINCIPLES-02, QA-DATA-11, BIOLOGIST-18, PRINCIPLES-24, PRINCIPLES-25, PRINCIPLES-08, INTERPRETATION-18, COMPUTATIONAL-13, POWER-USER-03]
+    structural_fix: >
+      Defaults defined once in the tool definition; resolved at first run and pinned in params (marked
+      "default"); a pinned input that disappears refuses; scientific choices (group column) are never defaulted.
+  - cause: Data-changing actions outside the run model (labels, sample metadata, regions-first, Across radii compute)
+    ids: [ARCHITECTURE-13, POWER-USER-04, POWER-USER-11, ARCHITECTURE-08, PRINCIPLES-19, QA-STATE-07]
+    structural_fix: >
+      Every write to the working file is a run of some step (pseudo-steps for Label cells and Sample details),
+      so versions, lineage, history and export cover it for free.
+  - cause: Export is a second hand-written code path rather than a serialisation of what ran
+    ids: [QA-STATE-08, POWER-USER-01, POWER-USER-10, POWER-USER-02, ARCHITECTURE-12, QA-STATE-09, OWNER-01, INTERPRETATION-05]
+    structural_fix: >
+      The script is the stored effective call list (before + main + after, per run, with dtype cast) and the
+      figure export is the same server-built spec the page draws; a round-trip test executes every tool's export
+      and compares outputs with the working file.
+  - cause: Modality facts (unit, counts vs logged, feature roles, image column, nuclear channels) are guessed by heuristics instead of read from the reader's record into one data contract
+    ids: [COMPUTATIONAL-05, BIOLOGIST-02, INTERPRETATION-10, BEGINNER-08, INTERPRETATION-09, COMPUTATIONAL-15, BIOLOGIST-01, BEGINNER-06, INTERPRETATION-01, UX-09, BEGINNER-07, QA-DATA-10, QA-DATA-16, PRINCIPLES-07, QA-DATA-04, UX-12]
+    structural_fix: >
+      Prepare writes one data contract (coordinate unit and scale, matrix kind, feature roles incl. controls and
+      nuclear channels, image/sample columns, noun genes/markers) from the reader's own record, cross-checked
+      (NN spacing vs cell area, integer check); every tool, view and label reads it through one accessor.
+  - cause: Result headlines and unit lines are written per tool around p-values with cells or edges as the unit
+    ids: [BIOLOGIST-03, BIOLOGIST-04, BIOLOGIST-05, BIOLOGIST-07, COMPUTATIONAL-01, COMPUTATIONAL-02, COMPUTATIONAL-08, COMPUTATIONAL-10, INTERPRETATION-11, INTERPRETATION-12, INTERPRETATION-13, QA-DATA-20, BEGINNER-20]
+    structural_fix: >
+      One results contract: each tool declares its effect measure, unit and n, and the smallest attainable p;
+      one headline generator ranks by effect, uses p as a gate, and writes the unit line.
+  - cause: One in-process FIFO runner thread with request threads blocking on it
+    ids: [ARCHITECTURE-06, ARCHITECTURE-11, QA-DATA-09, QA-STATE-05, ARCHITECTURE-R2-03]
+    structural_fix: >
+      Killable worker subprocesses serialised per working file, atomic enqueue under the notebook lock, write jobs
+      that commit their own bookkeeping, draws from immutable per-run artefacts.
+  - cause: Views chosen from a catalogue without applicability rules or one shared resolver for markers, layer, order and palette
+    ids: [INTERPRETATION-07, OWNER-REQ-05, PRINCIPLES-16, PRINCIPLES-13, INTERPRETATION-21, INTERPRETATION-06, PRINCIPLES-12, PRINCIPLES-11, PRINCIPLES-09, OWNER-04, OWNER-05]
+    structural_fix: >
+      Declarative view catalogue with predicates over the data contract (n images, modality, size-channel
+      variance) and one resolver for markers/layer/order/colours shared by every panel and the export.
+  - cause: Guided progress is a separate state machine instead of a path over the dependency graph
+    ids: [UX-01, UX-02, BEGINNER-04, BEGINNER-11, QA-DATA-08, BEGINNER-13, OWNER-REQ-01]
+    structural_fix: >
+      Guides are routes (with choose-nodes, OWNER-REQ-01) over the same declarative step graph; progress and
+      completion derive from step states, never from stage flags.

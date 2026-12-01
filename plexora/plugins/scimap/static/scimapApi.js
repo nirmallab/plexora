@@ -61,7 +61,7 @@ window.ScimapApi = (function () {
         setBase,
         url,
         // The answer is kept: `ScimapApi.needs` says which features wait for a
-        // newer Scimap Pro, for views that have no status of their own.
+        // newer SCIMAP Pro, for views that have no status of their own.
         status: () => request("GET", "/api/status").then((a) => {
             if (a && a.status) window.ScimapApi.needs = a.status.needs || {};
             return a;
@@ -72,23 +72,33 @@ window.ScimapApi = (function () {
         notebooks: (kind, ref) => request("GET", "/api/notebooks" +
             (kind ? "?kind=" + encodeURIComponent(kind) + "&ref=" + encodeURIComponent(ref) : "")),
         create: (kind, ref, title) => request("POST", "/api/notebooks", { kind, ref, title }),
-        view: (id) => request("GET", nb(id)),
+        // Owner D1: copy or share data another notebook already works on.
+        chooseData: (id, data) => request("POST", nb(id) + "/data_choice", { data }),
+        ownCopy: (id) => request("POST", nb(id) + "/own_copy", {}),
+        // `check`: the page opened or came back into focus; the server looks
+        // for writes made to the working file outside Plexora first.
+        view: (id, check) => request("GET", nb(id) + (check ? "?check=1" : "")),
         patch: (id, ops, revision) => request("PATCH", nb(id), { ops, revision }),
         remove: (id) => request("DELETE", nb(id)),
         duplicate: (id) => request("POST", nb(id) + "/duplicate", {}),
         plan: (id, folder) => request("GET", nb(id) + "/plan" + (folder ? "?folder=" + encodeURIComponent(folder) : "")),
-        runAll: (id) => request("POST", nb(id) + "/run_all", {}),
+        // `unverified`: "Re-run the notebook" also runs what an older Plexora made.
+        runAll: (id, unverified) => request("POST", nb(id) + "/run_all", unverified ? { unverified: true } : {}),
         run: (id, cid, body) => request("POST", cell(id, cid) + "/run", body || {}),
         cancel: (id, cid) => request("POST", cell(id, cid) + "/cancel", {}),
         result: (id, cid, refresh) => request("GET", cell(id, cid) + "/result" + (refresh ? "?refresh=1" : "")),
         colors: (id, cid, column) => request("GET", cell(id, cid) + "/colors?column=" + encodeURIComponent(column)),
+        stability: (id, cid, compute) => request(compute ? "POST" : "GET", cell(id, cid) + "/stability", compute ? {} : undefined),
+        flaggedByType: (id, cid, keep) => request("GET", cell(id, cid) + "/flagged_by_type?keep="
+            + encodeURIComponent((keep || []).join(","))),
         figures: (id, cid) => request("GET", cell(id, cid) + "/figures"),
         figureUrl: (id, cid, name, fmt, view, opts) => url(cell(id, cid) + "/figures/" + encodeURIComponent(name) + "." + fmt +
             (view ? "?view=" + encodeURIComponent(view) + "&opts=" + encodeURIComponent(JSON.stringify(opts || {})) : "")),
         drawView: (id, cid, view, opts, compute) => request("POST", cell(id, cid) + "/draw", { view, opts: opts || {}, compute: Boolean(compute) }),
         lasso: (id, cid, polygon, color) => request("POST", cell(id, cid) + "/lasso", { polygon, color }),
         show: (id, cid, body) => request("POST", cell(id, cid) + "/view", body || {}),
-        column: (id, name) => request("GET", nb(id) + "/column?name=" + encodeURIComponent(name)),
+        column: (id, name, cell) => request("GET", nb(id) + "/column?name=" + encodeURIComponent(name)
+            + (cell ? "&cell=" + encodeURIComponent(cell) : "")),
         estimate: (id) => request("GET", nb(id) + "/export/estimate"),
         exportUrl: (id, format, include) => url(nb(id) + "/export?format=" + encodeURIComponent(format) +
             "&include=" + encodeURIComponent(include || "workflow")),
@@ -110,15 +120,20 @@ window.ScimapApi = (function () {
         connectPoll: (code) => request("POST", "/api/licence/connect/poll", { code }),
         history: (id, cid) => request("GET", cell(id, cid) + "/history"),
         compare: (id, cid, a, b) => request("GET", cell(id, cid) + "/compare?a=" + a + "&b=" + b),
-        makeCurrent: (id, cid, version) => request("POST", cell(id, cid) + "/current", { version }),
+        makeCurrent: (id, cid, version, confirm) => request("POST", cell(id, cid) + "/current", confirm ? { version, confirm } : { version }),
+        restoreImported: (id, cid) => request("POST", cell(id, cid) + "/imported", {}),
         checkAdvanced: (id, cid, key, text, params) => request("POST", cell(id, cid) + "/advanced", { key, text, params }),
-        functions: (tool) => request("GET", "/api/tools/" + encodeURIComponent(tool) + "/functions"),
+        functions: (tool, engine) => request("GET", "/api/tools/" + encodeURIComponent(tool) + "/functions" +
+            (engine ? "?engine=" + encodeURIComponent(engine) : "")),
         reading: (id, memory) => request("POST", nb(id) + "/reading", memory ? { memory } : {}),
+        // The "Here is your data" card (server/datacard.py): confirm, unit, adopt, unadopt.
+        dataCard: (id, body) => request("POST", nb(id) + "/data-card", body || {}),
         data: (id) => request("GET", nb(id) + "/data"),
         editData: (id, body) => request("POST", nb(id) + "/data", body),
         projectColumns: (id, name) => request("GET", nb(id) + "/data/projects/" + encodeURIComponent(name)),
         editProject: (id, name, edits) => request("POST", nb(id) + "/data/projects/" + encodeURIComponent(name), { edits }),
         addTable: (id, path, splitBy) => request("POST", nb(id) + "/data/tables", { path, split_by: splitBy || null }),
+        linkImage: (id, project, image, mask) => request("POST", nb(id) + "/data/image", { project, image, mask: mask || null }),
         newTable: (path, splitBy) => request("POST", "/api/tables", { path, split_by: splitBy || null }),
         samples: (id) => request("GET", nb(id) + "/samples"),
         saveSamples: (id, samples) => request("PUT", nb(id) + "/samples", { samples }),
@@ -213,6 +228,8 @@ window.ScimapDom = (function () {
     function pct(value, digits) {
         if (value === null || value === undefined) return "—";
         const d = digits === undefined ? (value >= 10 ? 1 : 1) : digits;
+        // A share above zero never reads 0.0% (PR-5).
+        if (value > 0 && value < 0.5 * Math.pow(10, -d)) return "<" + Math.pow(10, -d).toFixed(d) + "%";
         return value.toFixed(d) + "%";
     }
 

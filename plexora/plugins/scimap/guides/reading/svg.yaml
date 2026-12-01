@@ -1,0 +1,43 @@
+# How to read this: the svg views (proposal C7, WP16).
+# Seeded from audit/review/r1/biologist.yaml reading_drafts. `see`, `question`, `cannot_conclude`,
+# `mistakes` and `next` describe the plot (Observed); `may_mean`, `or` and `note.hypothesis` are
+# readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
+# the other braces are the lexicon's words for the data's mode.
+family: svg
+line: 'Could mean: a {feature} with a strong pattern marks a structure. If it follows one {identity}, it marks that type, not a separate programme.'
+views:
+  tissue:
+    question: Where in the tissue are the cells of each label (or with this value)?
+    note:
+      observed: Color = one gene's log expression.
+      hypothesis: A pattern matching one cell type means the gene marks that type, not an independent spatial programme.
+    patterns:
+    - see: A label forms compact patches or bands.
+      may_mean: A tissue compartment (tumour nests, follicles, stroma).
+      or: A staining or segmentation artefact limited to a region (check the image).
+    - see: A label is scattered evenly.
+      may_mean: A dispersed cell type (e.g. macrophages in stroma).
+      or: 'Noise labels: a cluster with no tissue structure is worth checking.'
+    - see: A label lines the tissue edge or a fold.
+      may_mean: Edge or damage artefact.
+      or: A real border compartment (capsule, invasive margin).
+    cannot_conclude: Statistics; this is one image.
+    mistakes: Over-reading color overlap at low zoom.
+    next: Open the viewer on the same cells; run Spatial distance or Cell-cell interaction for the pair you suspect.
+  table:
+    question: Which genes are most spatially organised in each sample?
+    patterns:
+    - see: Top genes are lineage {features}.
+      may_mean: They mark cell types that cluster in space.
+      or: Nothing beyond cell-type geography; test within a type.
+    - see: A non-lineage gene ranks high.
+      may_mean: A spatial programme (hypoxia, interferon response, EMT) worth following.
+      or: It tracks a rare cell type or a region artefact.
+    - see: Almost every gene passes the p cut.
+      may_mean: Tissue is strongly organised.
+      or: Cells were the unit; p is a ranking at this n (even control probes pass).
+    cannot_conclude: That a gene is patterned in the condition sense; differences between samples without a test.
+    mistakes: Calling 'adjusted p 0' importance; ignoring Moran's I size.
+    next: Tissue map of the gene; check in other samples; within-type analysis.
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'Map the {feature} on the tissue and check whether it follows one {identity}.'

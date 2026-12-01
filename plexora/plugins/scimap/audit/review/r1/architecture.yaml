@@ -1,0 +1,514 @@
+reviewer: architecture
+persona: software architect (state, sync, efficiency, persistence, reproducibility, viewer integration)
+instance: http://127.0.0.1:8803 (isolated clone, code /Users/aj/softwares/biocognia/plexora-nbreview at 04e1fb23)
+scratch: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r1/architecture/ (nb.py driver, expA*.py, exp*.json raw responses)
+findings:
+- id: ARCHITECTURE-01
+  persona: architect
+  area: staleness / reuse (non-obs dependencies)
+  severity: P0
+  title: Rebuilding the neighbour graph (PCA & neighbours) never outdates Clustering/UMAP, and a rerun of Clustering silently "reuses" a result computed on the old graph
+  evidence: |
+    Code: tools.effective gives pca label=None and inputs={} (tools.py:1030,1042); cluster/umap read the graph (useGraph=True) but
+    record no input (tools.py:861-879, inputs only {"source"} at 851). _reads() only sees obs column names in effective.inputs
+    plus display.color (notebooks.py:701-706); _columns_made(pca run) is empty (notebooks.py:690-698) so dependents() and
+    _finish() mark nothing (notebooks.py:740-741, 1211-1222). _identity() hashes call+kwargs+obs-input producers+prepare run_id
+    only (notebooks.py:1902-1918) -- not the graph/PCA/layer that produced it -- so _reuse() matches (notebooks.py:1971-2004).
+    Observed (tonsil_LSP1, 60k cells, expA2.json): PCA v1 (13 markers, k=15) -> Clustering leiden seed0 = 9 clusters.
+    PATCH set_params PCA {markers:[CD3,CD20,PANCK,SMA], neighbors:5}; POST run -> PCA v2 done.
+    GET view: Clustering state "done", stale null; view.dependents for PCA cell absent (only Prepare listed).
+    POST run Clustering (same params) -> cache {"kind":"reused","from":1}, result_of run_50aef3dcf2a3, 0.02 s; labels still 9 clusters.
+    Changing seed to 7 forces a real compute on the new graph -> 91 clusters; setting seed back to 0 -> cache reused from v2 -> 9 clusters
+    (the old-graph answer) presented as v4 "done".
+  verified: observed
+  proposal: |
+    Give every run a read set of typed tokens, not just obs labels: obs:<col>, layers:<name>, obsm:<key>, obsp:<key>, uns:<key>.
+    Tools declare reads/gives (tools.TOOLS[...]["reads"/"gives"], or derive from Scimap Pro's registry lineage
+    `_lineage.declaredOutputs` + kwargs layer/useGraph). At run start record for each read token the run_id of its current
+    producer (a "producers" map per data object kept in the document, updated in _finish from the run's written sections,
+    which adapter.execute already computes as `written`). _identity must hash those producer run_ids; _readers/dependents
+    must match on tokens. Minimum stop-gap: PCA writes tokens obsm:X_pca + obsp:connectivities/distances; cluster/umap read
+    obsp:connectivities and the expression layer; add the PCA run_id to cluster/umap identity.
+  cost: M
+  conflicts_with: none
+- id: ARCHITECTURE-02
+  persona: architect
+  area: shared working file across notebooks
+  severity: P0
+  title: Two notebooks on one project share one working .h5ad; the second notebook's Prepare wipes the first notebook's results while the first still shows them as done
+  evidence: |
+    Code: working.target() names the file <results_dir>/<context name>.h5ad (working.py:211-230); create() picks the same default
+    results_dir and adopts an existing file ("reused": True, notebooks.py:54-64); working.prepare() replaces it with os.replace
+    (working.py:444-493). No notebook is told: _notify only pings viewers (notebooks.py:1478-1490); staleness is per document.
+    Observed (expB.json): notebook B created on tonsil_LSP1 -> working {path: .../scimap_analysis/tonsil_LSP1.h5ad, reused: true}
+    (same path as notebook A). POST run B Prepare (0.6 s). obs keys now [Area, CellID, DNA1, X_centroid, Y_centroid, _index, imageid]
+    -- A's leiden_r1 (and PCA graph) gone. GET A view: Clustering state "done", stale null. GET A .../result returned the cached
+    summary (success, 2 ms) for a column that no longer exists.
+  verified: observed
+  proposal: |
+    One owner per working file. Either (a) give each notebook its own file (<results_dir>/<notebook slug>/<context>.h5ad; the
+    in-place AnnData mode can stay shared only read-only) or (b) keep sharing but register owners: a file-level manifest
+    (uns/plexora/owners or a sidecar <file>.owners.json) that lists notebook ids and a file generation counter bumped on every
+    Prepare/os.replace; view() compares the generation each run recorded with the file's and marks every run "invalid: data
+    replaced" (not merely outdated). Refuse a Prepare that would replace a file another notebook owns unless the user confirms.
+  cost: M
+  conflicts_with: none
+- id: ARCHITECTURE-03
+  persona: architect
+  area: reuse / caches trust the document, not the file
+  severity: P0
+  title: _reuse answers "the working file already holds it" without looking; summaries are cached by run_id forever -> loop of "Run the step again" that never recomputes
+  evidence: |
+    Code: _reuse(): if the matching kept version is the current run and the cell is not stale, source=match and nothing is
+    checked or restored (notebooks.py:1982-1984). summary() returns store.get_result(run_id) whenever cached (notebooks.py:1527-1530);
+    figures are cached by run+view key (notebooks.py:1571-1580). Nothing invalidates either when the file changes underneath.
+    Observed (expB.json + follow-up): after B's Prepare removed leiden_r1, POST run A Clustering -> 0.03 s, cache
+    {"kind":"reused","from":4}, state done; leiden_r1 still absent from obs. GET .../result on the new run -> HTTP 400
+    "The result 'leiden_r1' is not an obs column ... Run the step again." Running again reuses again: the user cannot get the
+    step to recompute without changing a setting. GET .../figures still returns a catalogue for the missing column.
+  verified: observed
+  proposal: |
+    Verify before trusting: in _reuse, when source==current, check that every spec in versions.specs_of(run) is present in the
+    file and that its ledger entry (uns/scimappro/results[label]) matches the run's (versions.save already reads it), else fall
+    through to restore-or-compute. Key result/figure caches on (run_id, file generation) and drop them when the file's
+    generation changes (ARCHITECTURE-02). Offer "Recompute (ignore kept versions)" as an explicit action.
+  cost: S
+  conflicts_with: none
+- id: ARCHITECTURE-04
+  persona: architect
+  area: versions / make current
+  severity: P0
+  title: Make current restores an old version computed on an older upstream result and shows it as done (stale cleared), although its own inputs_at says otherwise
+  evidence: |
+    Code: make_current() sets c["run"]=run, c["stale"]=None and only outdates readers of this step (notebooks.py:2157-2172); it never
+    compares the restored run's inputs_at/identity with the current producers (recorded at notebooks.py:1021, 1938-1948).
+    Observed (expC.json): Clustering v6 (seed 0) -> Markers v1; Clustering rerun seed 7 = v7 -> Markers outdated ("Clustering was
+    rerun at 05:28"), rerun -> Markers v2. POST /cells/<markers>/current {version:1} -> Markers state "done", stale null,
+    version 1, while run.inputs_at.columns.leiden_r1 = {step: Clustering, version: 6} and the file holds v7 labels. The marker
+    table now describes groups that no longer exist.
+  verified: observed
+  proposal: |
+    After a restore (and after a reuse from an older version) re-derive the state from the read tokens: for each token in the
+    restored run's reads, compare its recorded producer run_id with the current producer's result_of; any mismatch -> state
+    outdated with reason "made on Clustering v6; Clustering is now v7". The same check, run in view(), replaces most hand-set
+    `stale` writes (see proposal_for_dependency_framework).
+  cost: S
+  conflicts_with: none
+- id: ARCHITECTURE-05
+  persona: architect
+  area: versions / layers not kept
+  severity: P0
+  title: Kept versions save only obs/obsm/uns; a Normalize rerun "reuses v1" while the log layer still holds the other version's values, and no layer reader (PCA, Clustering, UMAP) is ever outdated
+  evidence: |
+    Code: versions.save copies obs, obsm and uns specs only (versions.py:127-145) -- layers/obsp/varm are silently skipped -- but
+    is_saved() is just "manifest.json exists" (versions.py:60-61), so _reuse/make_current treat the version as restorable
+    (notebooks.py:1987-1998, 2133). Normalize's label is the layer name "log" (tools.py:1006) with inputs {"layer": source}
+    (tools.py:1007); cluster/umap read layer "log" via expression_layer kwargs, never via effective.inputs (tools.py:864, 879).
+    Observed (Xenium 247,636 cells, expN.json): Normalize v1 target 10000 -> log rowsums 10000. set target 1000 -> v2 computed ->
+    rowsums 1000. v1 folder holds only [manifest.json, params.json]. set target 10000 -> run -> cache {"kind":"reused","from":1},
+    state done, but rowsums still 1000. View after: PCA, Clustering, UMAP all "done", stale null; view.dependents has no entry
+    for Normalize (cluster/umap kwargs layer="log").
+  verified: observed
+  proposal: |
+    (1) is_saved must mean "every spec of specs_of(run) is in the version folder"; save layers (and obsp graphs) as zarr/npz or
+    refuse reuse for runs whose outputs include sections versions cannot store (mark the version "settings only").
+    (2) Record layer and graph reads as tokens (layers:log, obsp:connectivities) so Normalize/PCA reruns outdate their readers
+    (see proposal_for_dependency_framework).
+  cost: M
+  conflicts_with: none
+- id: ARCHITECTURE-06
+  persona: architect
+  area: concurrency / run queue
+  severity: P1
+  title: The "already queued" guard is not atomic; concurrent Run requests queue the same step several times with the same version stamp
+  evidence: |
+    Code: run_cell() checks _busy() (runner.find) then computes the version stamp from _versions(), then store.mutate(mark), then
+    runner.submit (notebooks.py:792-847) -- no lock spans check..submit, and Flask serves requests on threads.
+    Observed (expR.json): 4 parallel POST /cells/<cluster>/run -> 4x success with 4 job_ids. All four runs were stamped
+    version 8, parent 7 (history parent column 7,7,7,7); history renumbers them 8..11 by order (_versions, notebooks.py:1865-1870)
+    while the card's run says version 8 and history marks v11 current; v8's params.json folder was written by all four.
+    Realistic trigger: a double-click, the page plus an agent (MCP scimap_run_step), or two tabs' regions auto-follow
+    (sync_regions from the 4 s stamp poll, notebooks.py:933-987, routes.py:398-402).
+  verified: observed
+  proposal: |
+    Take a per-notebook lock (or do the busy check inside store.mutate's critical section and set cell.job_id atomically, refusing
+    if job_id names a live job). Allocate the version number at _execute start under the store lock (max(versions)+1), not at
+    queue time. Make the regions auto-follow idempotent per fingerprint (skip if regions_running == fingerprint).
+  cost: S
+  conflicts_with: none
+- id: ARCHITECTURE-07
+  persona: architect
+  area: partial writes / failed and cancelled reruns
+  severity: P1
+  title: Multi-call steps flush each call separately; a failure or cancel after the first call leaves new layers/graphs in the file while the card keeps showing the previous result as current
+  evidence: |
+    Code: _execute runs effective.before, the main call and effective.after as separate adapter.execute calls (notebooks.py:1085-1117);
+    each in-memory call flushes its own sections at the end (adapter.py:395-400). A failure or Cancelled between calls goes to
+    _finish with status failed/cancelled, which keeps run.previous on show and outdates nobody (notebooks.py:1223-1226).
+    Cancel only drops the label of an out-of-core main call (notebooks.py:1120-1122). Examples: Normalize writes layers:normalized
+    (before) then pp.transform fails -> normalized new, log old; imaging PCA writes layers:scaled and X_pca (before) then
+    pp.neighbors fails -> PCs new, graph old; Cell types from gates rewrites uns.gates + layers:gated then phenotyping fails.
+    Readers keep state done; summary() of the "previous" run re-reads the file (when not cached) and so may describe the new data.
+  verified: inferred
+  proposal: |
+    Make a step's writes transactional: run all calls on one opened handle and flush once at the end (the in-memory path already
+    holds the table), or snapshot the sections the step declares it writes (versions.save already does this for obs/uns) before the
+    first call and restore them in the failure/cancel branch of _execute. Record a "file generation" bump only on success.
+  cost: M
+  conflicts_with: none
+- id: ARCHITECTURE-08
+  persona: architect
+  area: viewer regions -> notebook
+  severity: P1
+  title: A step that reads region columns silently rewrites them (Regions calls run "first") without a Regions run record, so the Regions step and the other region readers never learn the column changed
+  evidence: |
+    Code: _effective_now prepends _regions_first() calls to the reader's own effective.before (notebooks.py:883-888, 900-925). These
+    calls rewrite ROI/ROI_name columns inside the reader's run; the Regions cell's run, version, regions_pending and regions_seen are
+    untouched, and _finish only outdates readers of the reader's own label (notebooks.py:1211-1222). The auto-follow path proper
+    (sync_regions) runs only from the page's 4 s stamp poll (routes.py:398-402) -- with no page open (agent/MCP use) only this hidden
+    path runs. The reader's identity includes the regions fingerprint only for the Regions tool (effective.regions,
+    notebooks.py:1913).
+  verified: inferred
+  proposal: |
+    Never write another step's outputs inside a run. When a reader needs fresh regions, queue the Regions step's auto run first (as
+    sync_regions does) and make the reader depend on its result token; or make Regions a derived, stateless input (fingerprint in
+    every reader's identity) and drop the Regions step's own run record. Move regions auto-follow from the GET poll to a server-side
+    watcher (core already notifies dataset.changed) so it works without an open page.
+  cost: M
+  conflicts_with: none
+- id: ARCHITECTURE-09
+  persona: architect
+  area: sample metadata propagation
+  severity: P1
+  title: Sample metadata edits reach only the main working file and only steps that list the column as an input; subsets/Measured cells keep old values, replicateBy readers are never outdated, other notebooks are never told
+  evidence: |
+    Code: save_samples writes samples.write_into(work["path"]) for MAIN only (notebooks.py:2342-2349); Measured cells
+    (measured-cells.h5ad, validate.py:272-282), which becomes data_current after a Prepare that leaves cells out
+    (notebooks.py:1236-1242), and every Subset file keep the old columns. Stale marking compares effective.inputs values
+    (notebooks.py:2352-2357), but Compare/Region expression put the replicate column only in kwargs.replicateBy, not inputs
+    (tools.py:932-938, 966-970). It also marks every step reading any metadata column, changed or not (before ∪ after).
+    samples.put is per context (samples.py:56-70) so another notebook on the same project (same working file, ARCHITECTURE-02) has
+    its file rewritten with no stale marks.
+  verified: inferred
+  proposal: |
+    Treat sample metadata as a versioned input token (meta:<column> -> digest of that column's mapping). Write it into every data
+    object of the notebook (or join it at read time from the stored table instead of copying it into files). Put every column a call
+    reads (groupBy, replicateBy, cellType, roi) in effective.inputs/reads. Mark only columns whose mapping digest changed.
+  cost: M
+  conflicts_with: none
+- id: ARCHITECTURE-10
+  persona: architect
+  area: persistence / interrupted runs
+  severity: P2
+  title: A rerun interrupted by a restart leaves a permanent "Running" version in History and no notice on the card
+  evidence: |
+    Observed (Xenium UMAP, seed changed 3->5, POST run, server killed after 6 s, restarted): card state "done" showing v2 (seed 3),
+    no error, no "interrupted" note; GET .../history -> [(1,done),(2,done,current),(3,"running","Running")]. Code: _reconcile only
+    rewrites cell["run"] when it is itself queued/running (notebooks.py:495-511); during a rerun cell["run"] is still the previous done
+    run and the new record lives only in the runs table (store.put_run at notebooks.py:1032), which nothing reconciles.
+  verified: observed
+  proposal: |
+    On startup (or in _reconcile) sweep store.runs for status running/queued without a live job and mark them failed/interrupted
+    (put_run); set cell["run"] = {interrupted record, previous: kept} so the card says "Last run was interrupted; v2 is still shown".
+  cost: S
+  conflicts_with: none
+- id: ARCHITECTURE-11
+  persona: architect
+  area: performance / single FIFO runner
+  severity: P2
+  title: Every draw, summary refresh and data probe queues behind the running analysis on the one runner thread (an uncached view switch took 19.1 s during a UMAP vs 0.8 s idle)
+  evidence: |
+    Code: figures/view_for/figure_file/reading/save_samples use _on_runner (notebooks.py:1624-1686, 2319, 2349); runner is one FIFO
+    thread by design (runner.py:1-20). Observed (Xenium 247,636 cells, expX2.json): POST .../cells/<cluster>/draw {view: dotplot,
+    opts:{log:false}} issued 1 s into a UMAP rerun -> 19.135 s; the same kind of uncached draw idle -> 0.821 s. GET view stayed
+    fast (median 11 ms) during the run.
+  verified: observed
+  proposal: |
+    Split the queue: analysis jobs (numba parallel, must be serial) vs read-only draws that use no numba kernels (pandas/matplotlib
+    reads of obs/uns) on a second worker with a shared-read lock on the file (working.reading already exists). Keep numba-using
+    draws on the main queue but put them at the front between analysis calls (submit(front=True) exists).
+  cost: M
+  conflicts_with: none
+- id: ARCHITECTURE-12
+  persona: architect
+  area: export / import round trip
+  severity: P2
+  title: .scimap import ignores the summaries, columns and data it carries, breaks subset data-object links, and the archive leaks absolute paths of data objects
+  evidence: |
+    Code: native() writes results/summaries.json, results/columns.csv and data/<file>.h5ad (export.py:344-364) but import_native reads
+    only manifest.json and notebook.json, sets working=None and marks every run "Imported: run again" (export.py:409-432). Cell ids are
+    regenerated (export.py:418) while subset data objects are keyed d_<cell_id> and steps refer to them by data_id
+    (notebooks.py:625, 1249-1263) -> imported subsets point at nothing. _public_document strips working.path/results_dir but not
+    document.data[*].path or kept-version paths (export.py:320-333). The runs table (history/versions) is not exported at all.
+  verified: inferred
+  proposal: |
+    Version the archive format (v2): include runs (store.runs) and remap ids consistently (old->new map applied to cell ids, data ids,
+    data_current, cell.data_id). When data/ is present, unpack it as the working file and verify each run's outputs against it
+    (ARCHITECTURE-03 check) so verified runs import as done; strip every absolute path.
+  cost: M
+  conflicts_with: none
+- id: ARCHITECTURE-13
+  persona: architect
+  area: reproducibility of the exported script
+  severity: P1
+  title: The exported script cannot reproduce what the notebook shows -- manual labels and sample metadata are missing, outdated/previous runs are exported as if current, UMAP defaults to randomState=None
+  evidence: |
+    Code: label_cells writes columns straight into the file with no run record (notebooks.py:2458-2487); export.py has no handling for
+    label_columns or sample metadata (grep: no match), so a later step reading them fails or differs when the script runs. _done_cells
+    uses _shown_run, which includes outdated steps and the previous result of a failed rerun, with no marker (export.py:37-43). UMAP's
+    seed field defaults to None -> randomState None (tools.py:122, 877). Recorded software omits numpy/scipy/pandas/igraph/leidenalg/
+    umap-learn (notebooks.py:39-42), which change clustering/UMAP output.
+  verified: inferred
+  proposal: |
+    Make every data-changing action a run: manual labels as a "Label cells" pseudo-step whose run stores the bitmask (npz in the version
+    folder) and exports as a mask load + assignment; sample metadata as tl.addMetadata in the Prepare block. Export refuses (or
+    comments out with a warning) outdated steps, and the header lists them. Default UMAP seed 0. Record the full dependency set
+    (importlib.metadata for the scimappro requirement tree).
+  cost: M
+  conflicts_with: none
+- id: ARCHITECTURE-14
+  persona: architect
+  area: viewer overlay / selections
+  severity: P2
+  title: One global overlay.json and selections stored as row positions; after a re-Prepare (or another notebook's Prepare) a saved selection colours the wrong cells, and the label carries no version
+  evidence: |
+    Code: overlay.json is a single file under scimap root (overlay.py:43-62); a selection overlay is np.load(record["selection"]) row
+    indices into the working file (overlay.py:133-137), re-applied on any later file by mtime key (overlay.py:96-99). Prepare can
+    reorder/leave out cells (validate.leave_out; working.prepare os.replace). The label is "SCIMAP · <title or column>" (overlay.py:164)
+    with no step version, so the viewer cannot tell v3 from v7 after a rerun rewrote the same column.
+  verified: inferred
+  proposal: |
+    Store selections by cell identity (cell_column values or the image+cell id pair) and the file generation; drop the overlay with a
+    note when the generation changed. Put "<step> v<N>" in the annotation label and fingerprint.
+  cost: S
+  conflicts_with: none
+- id: ARCHITECTURE-15
+  persona: architect
+  area: data objects
+  severity: P2
+  title: Missing data files are silently re-pointed to any same-named file; removed data objects leave their steps "done"
+  evidence: |
+    Code: check_data adopts the first file with the same basename in results_dir or the notebook folder "without asking" and without
+    checking cells (notebooks.py:1339-1354); locate_data checks only the cell count although its docstring says count and names
+    (notebooks.py:1373-1391). remove_data drops the entry but marks no step (notebooks.py:1396-1406); _cell_view keeps state done when
+    work.exists is false (notebooks.py:416-426).
+  verified: inferred
+  proposal: |
+    Fingerprint every data object at creation (versions._fingerprint of obs names + n_obs, already used for kept versions) and require
+    it on re-point. remove_data -> steps on it become "invalid: data removed" (a derived state, not a stored flag).
+  cost: S
+  conflicts_with: none
+- id: ARCHITECTURE-16
+  persona: architect
+  area: client sync
+  severity: P3
+  title: The page never sends expected_revision; edits are last-writer-wins and a slow poll response can overwrite a newer view
+  evidence: |
+    Code: store.mutate supports expected_revision/ConflictError (store.py:254-262) and apply_ops passes it (notebooks.py:517-521), but
+    no static/*.js sends it (grep expected_revision: no match). flush() replaces this.view with its answer (scimapWorkspace.js:1469-1486)
+    and schedulePoll/watchRecords apply whatever view arrives (scimapWorkspace.js:1654-1666, 1603-1626) with no revision ordering.
+  verified: inferred
+  proposal: Apply a view only if view.notebook.revision >= the one shown; send expected_revision on structural ops (remove/move/branch) and re-fetch on 409.
+  cost: S
+  conflicts_with: none
+- id: ARCHITECTURE-17
+  persona: architect
+  area: gates staleness granularity
+  severity: P3
+  title: Any gate edit in any marker of the notebook's projects outdates Cell types from gates, even for markers its rules do not use
+  evidence: |
+    Code: gates.revision() digests every project's whole gate store (gates.py:123-132); _gates_changed compares it with the run's
+    effective.gates (notebooks.py:479-492), set from the same digest (tools.py:925).
+  verified: inferred
+  proposal: Store per-(marker,image) gate digests for the markers the rules use (tools.py:903 already has `used`) and compare only those.
+  cost: S
+  conflicts_with: none
+state_map:
+- entity: notebook document
+  owner: store.py (one SQLite per notebook, <results_dir>/notebooks/<slug>/notebook.db, table document, revision counter)
+  writers: [apply_ops/_apply, run_cell mark, _finish, make_current, sync_regions, save_samples mark, label_cells, workflow/guide ops, check_data _repoint, _reconcile]
+  readers: [view() on every poll, runner work_fn (fresh load at run start), export, guide/workflow]
+  propagation: read-modify-write under one process RLock (store.py:47, 254-262); page pulls the whole view (1 s while busy, 4 s stamp poll)
+  disagreement: cell.run/stale are stored snapshots; the file, the gates/regions stores and other notebooks change without touching them (ARCHITECTURE-02/03/08). Client never sends expected_revision (ARCHITECTURE-16).
+- entity: run records (runs table)
+  owner: store.put_run (notebook.db runs table)
+  writers: [_execute start (status running), _finish, run_cell work_fn refusal]
+  readers: [_versions/history/compare, _reuse, make_current, view counts]
+  propagation: none to the document except via _finish; versions numbered at queue time
+  disagreement: interrupted runs stay "running" forever (ARCHITECTURE-10); concurrent queues share a version number (ARCHITECTURE-06); cell.run may be a different record than history's "current" after a race.
+- entity: working .h5ad (and data objects' files)
+  owner: nobody exclusively -- path derived from context name + results_dir (working.py:211-230); shared by every notebook on the project and by the viewer when mode in_place
+  writers: [Prepare (os.replace), every step via adapter.execute flushSections, versions.restore, label_cells, save_samples, drop_result, hl.syncFromViewer inside runs]
+  readers: [summaries/figures (cached by run_id), overlay provider (by mtime), viewer Cell Explorer (in_place), describe() cache, export]
+  propagation: per-path threading.RLock (working.py:42-81); viewers get dataset.changed only for overlay/label columns (notebooks.py:1478-1490, 2510-2523)
+  disagreement: no generation counter; documents keep claiming columns that were removed/replaced (observed ARCHITECTURE-02/03); partial writes on failure (ARCHITECTURE-07).
+- entity: data objects (document.data, data_current)
+  owner: notebook document
+  writers: [_register_valid (Prepare), _register_subset, save_data, remove_data, check_data/_repoint, locate_data, set_data]
+  readers: [work_of/work_for, add_cell default, export variables]
+  propagation: steps carry data_id; rebuild outdates steps on that subset only
+  disagreement: silent re-point by basename; removal leaves steps done (ARCHITECTURE-15); metadata not written into them (ARCHITECTURE-09).
+- entity: kept versions (<notebook>/<NN-step>/v<N>/)
+  owner: versions.py
+  writers: [_keep_current before a new version overwrites, write_params at run start]
+  readers: [_reuse, make_current, history/compare]
+  propagation: manual (copy-on-replace)
+  disagreement: layers/obsp/varm never saved but manifest says saved (observed ARCHITECTURE-05); restore does not re-check upstream (observed ARCHITECTURE-04).
+- entity: gates store
+  owner: Plexora core (per project gating model; model.revision)
+  writers: [viewer Gating, MCP set_gate, Gate cells step via hl.syncToViewer receipts]
+  readers: [Cell types from gates (hl.syncFromViewer at run time), gates.revision in records_stamp poll and _cell_view]
+  propagation: derived on every view (digest compare) -> celltypes outdated; "keep" records gates_kept
+  disagreement: whole-store digest over-stales (ARCHITECTURE-17); readers of the celltypes column are only "later" dependents.
+- entity: ROI store
+  owner: Plexora core regions service (per project)
+  writers: [viewer ROI tools, MCP create/update/delete_roi]
+  readers: [Regions step (auto-follow via sync_regions from GET stamp poll), _regions_first inside any region reader]
+  propagation: page poll -> regions_pending -> settle 3 s -> auto rerun replacing current version -> readers outdated
+  disagreement: only works with a page open; hidden rewrite inside readers (ARCHITECTURE-08); duplicate auto runs from two tabs (ARCHITECTURE-06).
+- entity: sample metadata
+  owner: samples.py, stored per context in Plexora state (samples.py:39-70) -- shared by all notebooks on the context
+  writers: [save_samples (also writes into MAIN working file), Prepare options.metadata]
+  readers: [Prepare (_add_metadata), tools column roles, guide]
+  propagation: written into MAIN file + stale on readers listing a changed column in inputs
+  disagreement: subsets/Measured cells, other notebooks, replicateBy readers (ARCHITECTURE-09).
+- entity: overlay.json
+  owner: overlay.py, one global file under scimap root
+  writers: [show_in_viewer, lasso/save_selection, viewer dismiss]
+  readers: [core annotation seam provider(ds) on each Cell Explorer request, cached by (project, set_at, file mtime)]
+  propagation: dataset.changed notify when the overlay's notebook writes
+  disagreement: selection by row index survives a re-Prepare (ARCHITECTURE-14); last notebook to show wins for all.
+- entity: core selections (Plexora selections / viewer state)
+  owner: Plexora core
+  writers: [save_selection (notebooks.py:2551), viewer]
+  readers: [viewer, MCP]
+  propagation: one-shot copy at save time
+  disagreement: not linked back to the step version that made them.
+- entity: browser state
+  owner: page (scimapWorkspace.js)
+  writers: [pending params (600 ms debounce flush), sessionStorage kept-notes/return/handoff, localStorage widths/embed settings/image pick]
+  readers: [the page only]
+  propagation: flush() PATCH set_params; whole view replaces this.view on every answer
+  disagreement: a poll answer older than a flush overwrites newer state (no revision ordering); "kept" notes in sessionStorage are per tab (scimapCells.js:81-88).
+races:
+- id: R1
+  hazard: double Run / page+agent / two tabs queue the same step twice with one version stamp
+  repro: 4 parallel POST /cells/<id>/run -> 4 jobs, all stamped v8 parent 7 (observed, expR.json)
+  fix: atomic busy check inside store.mutate; version allocated at execution start
+- id: R2
+  hazard: notebook B Prepare replaces the shared working file while A shows results (or while A's run is queued behind it)
+  repro: two notebooks on tonsil_LSP1; run B Prepare; A's columns vanish, A still done (observed, expB.json)
+  fix: per-notebook file or owner/generation manifest
+- id: R3
+  hazard: cross-notebook label collision -- B writes a default label A also uses (after B's Prepare removed A's column, default_label sees it free); A's _reuse then treats B's column as its own result
+  repro: A cluster leiden_r1; B Prepare; B cluster (same defaults) writes leiden_r1; A rerun cluster -> "reused", shows B's labels
+  fix: ledger check in _reuse (run_id stored in uns/scimappro/results[label] must equal A's result_of)
+- id: R4
+  hazard: queued step's arguments settled at start (Run all) read a column an earlier queued step is rewriting; identity computed from the document at start, not from what the earlier job actually wrote if it failed partially
+  repro: Run all with a failing Normalize then PCA -> PCA reads the half-written layers (ARCHITECTURE-07)
+  fix: stop the notebook's queue on a failure (run_all stops only at queue time, notebooks.py:990-1001)
+- id: R5
+  hazard: regions auto-follow from two open tabs' stamp polls both pass the settle check and both call run_cell(auto) with the same run_id
+  repro: open the notebook in two tabs, move an ROI, wait 3 s
+  fix: compare-and-set regions_running == fingerprint inside the mutate that starts the run
+- id: R6
+  hazard: flush() vs poll ordering in the page; a poll response issued before a PATCH lands after it and repaints old params/state
+  repro: type in a field while a step runs (1 s poll) and throttle the network
+  fix: ignore views with a lower revision
+- id: R7
+  hazard: draws and summary refreshes wait behind analysis on one thread (head-of-line), so a view switch can take a whole run's duration
+  repro: observed 19.1 s draw during UMAP (expX2.json)
+  fix: separate read-only draw worker
+staleness_truth_table:
+  columns: [obs_reader, layer_reader, obsm_obsp_reader, uns_result_reader, display_only]
+  legend: "done = stays done (no mark); outdated = cell.stale set or derived; n/a = not applicable"
+  rows:
+  - upstream: rerun with a new result (obs-label producer, e.g. Clustering)
+    today: {obs_reader: outdated (if column in effective.inputs), layer_reader: n/a, obsm_obsp_reader: n/a, uns_result_reader: "done (e.g. a plot step whose uns result names the column only in kwargs)", display_only: "outdated (display.color counts as a read)"}
+    should: {obs_reader: outdated, layer_reader: n/a, obsm_obsp_reader: n/a, uns_result_reader: outdated, display_only: "redraw silently, not outdated"}
+  - upstream: rerun with a new result (layer producer Normalize / graph producer PCA & neighbours)
+    today: {obs_reader: done, layer_reader: done, obsm_obsp_reader: done, uns_result_reader: done, display_only: done}
+    should: {obs_reader: "outdated if it read the layer/graph", layer_reader: outdated, obsm_obsp_reader: outdated, uns_result_reader: outdated, display_only: redraw}
+    evidence: observed (expA2.json, expN.json)
+  - upstream: rerun with the same result (result_of unchanged)
+    today: {obs_reader: done, layer_reader: done, obsm_obsp_reader: done, uns_result_reader: done, display_only: done}
+    should: same (correct today, notebooks.py:1213)
+  - upstream: param edit, not run
+    today: {obs_reader: done, layer_reader: done, obsm_obsp_reader: done, uns_result_reader: done, display_only: done}
+    should: "readers done; the edited step itself shows 'settings changed since v3' (derived from params vs run.params)"
+  - upstream: failed rerun
+    today: {obs_reader: done, layer_reader: done, obsm_obsp_reader: done, uns_result_reader: done, display_only: done}
+    should: "done only if the file is unchanged (transactional write); otherwise readers invalid until restored"
+  - upstream: interrupted rerun (restart)
+    today: "all done; history keeps a 'running' zombie (observed ARCHITECTURE-10)"
+    should: "all done (file untouched in memory mode); producer card says interrupted; out-of-core partial -> invalid"
+  - upstream: column deleted (remove_cell / drop_column)
+    today: {obs_reader: "outdated (reason 'X was deleted')", layer_reader: done, obsm_obsp_reader: done, uns_result_reader: done, display_only: outdated}
+    should: {obs_reader: "invalid when the column is dropped from the file, outdated when only the step is removed", layer_reader: invalid, obsm_obsp_reader: invalid, uns_result_reader: invalid, display_only: "cannot draw"}
+  - upstream: column renamed / rewritten outside the notebook (viewer, other notebook, agent)
+    today: {obs_reader: done, layer_reader: done, obsm_obsp_reader: done, uns_result_reader: done, display_only: done}
+    should: "invalid for readers whose read token's producer run_id no longer matches the ledger entry in the file"
+  - upstream: data object rebuilt (Subset rerun / rebuild_data)
+    today: "every done step with data_id == subset -> outdated (notebooks.py:1264-1267); steps on subsets of that subset: done"
+    should: "outdated transitively by data token"
+  - upstream: data object removed
+    today: "steps on it stay done (notebooks.py:1396-1406)"
+    should: invalid (data missing)
+  - upstream: Prepare rerun
+    today: "every other done step outdated (notebooks.py:1200-1202); subsets not rebuilt; other notebooks on the same file: done (observed)"
+    should: "all steps of every notebook on that file invalid (results gone) unless verified present; subsets outdated"
+  - upstream: gates edited in viewer
+    today: "Cell types from gates outdated (derived, any gate of any marker); its readers done; Gate cells reloads"
+    should: "Cell types outdated only when a used (marker,image) gate changed; readers shown as 'later' outdated"
+  - upstream: ROIs edited in viewer
+    today: "page open: Regions auto-reruns, its readers outdated; no page: readers rewrite ROI columns themselves on their next run, others stay done"
+    should: "Regions outdated -> auto rerun via a server watcher; readers outdated by the ROI token"
+  - upstream: sample metadata edited
+    today: "steps listing any old/new metadata column in effective.inputs outdated (MAIN file only); replicateBy readers done; other notebooks done"
+    should: "readers of changed meta:<column> tokens outdated in every data object and notebook"
+  - upstream: another notebook on the same project writes the working file
+    today: "nothing marked; caches keep old summaries; reuse claims 'already in the file' (observed ARCHITECTURE-02/03)"
+    should: "file generation changed -> every run verified against the ledger; mismatches invalid"
+persistence:
+  reopen: "Document and runs persist in notebook.db beside the results; view() reconciles dead jobs. Summaries/figures cached in the same db by run_id survive reopen even when the file no longer holds the result (observed ARCHITECTURE-03)."
+  interrupt: "Killed during a UMAP rerun: card silently shows previous v2 as done; runs table keeps v3 'running' forever (observed ARCHITECTURE-10). In-memory runs write only at the end so the file was intact; out-of-core/multi-call runs can leave partial writes (ARCHITECTURE-07)."
+  export_import: ".py/.ipynb replay effective calls with seeds but miss manual labels, sample metadata, outdated markers, UMAP seed None (ARCHITECTURE-13). .scimap carries summaries/columns/data that import ignores; ids re-minted without remapping data objects; history not exported (ARCHITECTURE-12)."
+performance:
+  dataset: Xenium_V1_Human_Ovarian_Cancer_Addon_FFPE_outs, 247,636 cells (expX.json, expX2.json), this Mac, warm runner
+  prepare_s: 3.3 (run.seconds; wall 3.6)
+  normalize_s: 2.0
+  pca_neighbours_s: 3.8
+  cluster_leiden_s: 4.6
+  umap_s: 19.6 (rerun with new seed 19.2)
+  view_latency: "GET view median 7-9 ms after each step (max 60 ms); 11 ms during a run"
+  view_switch: "first figures catalogue 6 ms; draws heatmap 5 ms (cached), dotplot 0.81 s, violin 0.58 s, tissue 0.40 s; uncached dotplot during a UMAP run 19.1 s (queued behind it)"
+  tonsil_LSP1_60k: "prepare 2.4 s, PCA 12.9 s first time (numba warm-up), 0.65 s after; cluster 0.5-0.8 s; reuse 0.0-0.3 s"
+  verdict: "Compute is fast enough; the bottlenecks are head-of-line blocking on the single runner (ARCHITECTURE-11) and correctness of reuse, not raw speed."
+proposal_for_dependency_framework:
+  model: |
+    Per data object, a producers map {token -> run_id} where token is one of obs:<col>, layers:<name>, obsm:<key>, obsp:<key>,
+    uns:<key>, meta:<col>, gates:<marker>@<image>, rois:<project>, data:<data_id>. Each tool declares in tools.TOOLS
+    `reads(effective) -> [token]` and `gives(effective) -> [token]` (fall back to adapter's `written` sections for gives, and to
+    Scimap Pro registry lineage for reads). External stores give pseudo-producers: gates/rois/meta tokens resolve to their current
+    digest instead of a run_id.
+  run_record: |
+    Each run stores read_tokens {token: producer run_id or digest at start} and gives. A run's identity = sha1(key, kwargs, before,
+    after, advanced, read_tokens). This replaces _identity's hand-picked fields (inputs/gates/regions/qc/facets/data) with one rule.
+  states: |
+    Derived in view(), never stored: valid (every read token's recorded producer == current producer and the file generation
+    matches), outdated (a producer moved to a new result; old result still in the file), invalid (a read or given token is missing
+    from the file or its ledger entry belongs to another run; data object gone), failed/interrupted. `stale` stays only as a cached
+    reason string; "keep" becomes an explicit accepted-token override stored on the cell ({token: accepted producer}).
+  changes_identity: "_identity -> hash of read_tokens (resolve via producers map, not _producer's first-matching-label scan, which breaks when two steps share a label)."
+  changes_reuse: "_reuse: (1) same identity, (2) for the current run verify gives are present and ledger entries match (no trust-the-document shortcut), (3) a version is restorable only if every give was saved (layers/obsp too), else recompute."
+  changes_finish: "_finish: on done, update producers[token] = result_of for every give (atomic with cell.run); on failure/cancel restore the snapshot of gives; bump file generation; drop the hand-written stale loops (they become derivations). make_current and Regions auto runs go through the same path."
+  migration_risks: |
+    - Identity changes for every existing run -> first rerun after upgrade recomputes instead of reusing (acceptable; say so once).
+    - Old runs have no read_tokens: derive them from effective (inputs, kwargs.layer, useGraph) best-effort and mark "provenance
+      incomplete" rather than valid.
+    - Over-declaring reads makes everything outdated after Prepare-adjacent edits; start with obs/layers/obsp/uns tokens from the
+      adapter's measured `written` sections and kwargs, not a hand-maintained list.
+    - Shared working files (ARCHITECTURE-02) must be solved first or producers maps of two notebooks will fight over one file;
+      store producers in the file (uns/plexora/producers) or give each notebook its own file.
+    - view() cost: resolving tokens per cell is O(cells x tokens) dict lookups -- fine (view is 7-9 ms today); file verification
+      (ledger read) must be cached by file generation, not done on every poll.

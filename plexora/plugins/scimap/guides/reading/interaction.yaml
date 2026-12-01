@@ -1,0 +1,76 @@
+# How to read this: the interaction views (proposal C7, WP16).
+# Seeded from audit/review/r1/biologist.yaml reading_drafts. `see`, `question`, `cannot_conclude`,
+# `mistakes` and `next` describe the plot (Observed); `may_mean`, `or` and `note.hypothesis` are
+# readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
+# the other braces are the lexicon's words for the data's mode.
+family: interaction
+line: 'Could mean: kinds that are neighbors more often than chance share a niche. Being neighbors is not proof that they signal.'
+views:
+  matrix:
+    question: Which kinds are neighbors more (red) or less (blue) often than if labels were shuffled in the same
+      image?
+    patterns:
+    - see: Strong red on the diagonal.
+      may_mean: Cells of that kind cluster together (nests, aggregates, follicles).
+      or: Segmentation splits one cell into several of the same kind.
+    - see: Blue on the diagonal.
+      may_mean: Cells of that kind keep apart from each other.
+      or: The labelling step split touching cells of one kind (labels decided partly by neighbors).
+    - see: Red between two kinds.
+      may_mean: They share a niche; possible contact or signalling.
+      or: Both live in the same compartment for other reasons; the shuffle ignores compartments.
+    - see: Blue between two kinds.
+      may_mean: Segregation (e.g. T cells excluded from tumour nests).
+      or: They sit in different compartments; exclusion vs simple separation cannot be told apart.
+    - see: A rare kind with full-strength colors.
+      may_mean: A real strong association.
+      or: Noise from few cells; check its count first.
+    cannot_conclude: Signalling or cause. Being neighbors more often than chance is not proof that the cells
+      signal to each other. Nor significance (nearly every pair passes), nor a condition effect.
+    mistakes: Calling a red square an interaction; trusting hatched squares (too few cells to read).
+    next: Across radii; By image; check the pair on the tissue; with several samples compare per-image scores; test
+      signalling with ligand-receptor data or functional {features}.
+  network:
+    question: Which pairs stand out as a graph of who neighbors whom?
+    patterns:
+    - see: A hub kind connected to many kinds.
+      may_mean: A kind that sits at interfaces (e.g. macrophages at the tumour-stroma border).
+      or: A very abundant kind.
+    cannot_conclude: Communication; the edge cut is a threshold, not biology.
+    mistakes: Reading the layout distance as meaningful.
+    next: Matrix for the scores; tissue map of the hub.
+  byimage:
+    question: Is a pair's enrichment consistent across images?
+    patterns:
+    - see: Same sign in every image.
+      may_mean: A reproducible spatial relationship in this tissue type.
+      or: A structural feature of the tissue, not of the condition.
+    - see: Sign flips between images.
+      may_mean: Patient or region heterogeneity (e.g. inflamed vs excluded tumours).
+      or: Few cells of one kind in some images.
+    cannot_conclude: A condition effect without a cohort test.
+    mistakes: Counting images as patients when several come from one patient.
+    next: Group images by condition; compare per-image scores.
+  binary:
+    question: 'Only the direction: more or less than chance.'
+    patterns:
+    - see: Nearly every square colored.
+      may_mean: The tissue is strongly compartmentalised.
+      or: The shuffle null is easy to beat; this view hides that effects may be tiny.
+    cannot_conclude: Strength or importance.
+    mistakes: Treating all colored pairs as equally meaningful.
+    next: Matrix for strength; Across radii.
+  radii:
+    question: Does a pair's enrichment hold at small and at large radii?
+    patterns:
+    - see: Strongest at the smallest radius, fading with distance.
+      may_mean: Direct contact-scale association.
+      or: Segmentation neighbors (touching masks).
+    - see: Grows with radius.
+      may_mean: Shared compartment or region-scale co-location rather than contact.
+      or: Large radii pull scores toward the image composition.
+    cannot_conclude: Contact or signalling.
+    mistakes: Reading the radii without their unit (the plot names it).
+    next: Pick the radius that matches the biology (contact ~10 µm, signalling ~30 µm, niche ~100 µm).
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'Stain both kinds in one section, or check a ligand and its receptor in the pair, before calling it signalling.'

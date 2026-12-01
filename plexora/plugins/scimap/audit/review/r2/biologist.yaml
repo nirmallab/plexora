@@ -1,0 +1,461 @@
+# Round 2 -- spatial biologist (multiplexed imaging, spatial transcriptomics, tumour immunology).
+# Read: r2/digest.md (whole), r1/owner.yaml (requirements), principles.yaml, and the code lines cited.
+# Paths: S = plexora/plugins/scimap/server, G = plexora/plugins/scimap/guides, P = scimappro/scimappro.
+# Lens: attack findings that are biologically irrelevant, and fixes that would block legitimate exploratory
+# biology or overstate claims. Own round-1 findings (BIOLOGIST-*) are not rebutted here.
+
+rebuttals:
+  - id: QA-DATA-01
+    verdict: wrong_severity
+    argument: >-
+      Leiden always partitions; that 1,500 iid-Normal(100,1) cells give 14 groups is a known property of every
+      graph-community method, not a Plexora defect that silently corrupts results. Real tissue is never one
+      population, and the dup_ids/rare cases (3 populations -> 13 / 19 clusters) are over-clustering at the
+      default resolution, which biologists do on purpose (activation and differentiation states inside a lineage
+      are real and are found exactly this way, then merged in Name groups). The proposed fix is also wrong for
+      imaging: silhouette on continuous protein phenotypes is low on almost every real dataset (lineages grade into
+      each other through segmentation spillover), so "These groups are weakly separated; they may be one population
+      split by noise" would fire on every real run and train users to ignore it, or push them to lower resolution
+      and lose real rare populations (Tregs, pDCs). The useful signal is stability (seed/subsample ARI and the
+      cluster-count range), which is COMPUTATIONAL-13's proposal; report it as a fact, not as advice to merge.
+    evidence: >-
+      QA-DATA-01 evidence "iid Normal(100,1), i.e. ONE population"; "dup_ids.csv: 13 clusters; rare.csv
+      (3 populations + 0.3% CD68 cells): 19 clusters". COMPUTATIONAL-13: "Leiden seed 0 vs 1 gave 9 vs 7 clusters on
+      LSP1". The heatmap half of the finding (z-score shows noise at full contrast) is INTERPRETATION-08/BIOLOGIST-19.
+    proposed_severity: P2
+  - id: COMPUTATIONAL-11
+    verdict: wrong_fix
+    argument: >-
+      The defect (markers weigh by their spread) is real, but z-scoring every marker is not the biologically safe
+      default for imaging. A per-marker z-score gives a channel with no positive population (a failed or
+      absent stain, a functional marker such as PD1 or FOXP3 that is background in most cells) the same weight as
+      CD3 or PANCK, so background texture and autofluorescence then drive the clusters: the opposite failure. The
+      reviewer's own numbers show it: PD1 has SD 0.76 and almost no positive cells on LSP1; scaling multiplies its
+      noise ~1.8x relative to CD3. The established imaging practice (and SCIMAP's) is gate-anchored rescaling
+      (each marker 0..1 with its gate at 0.5), which Plexora already builds for Cell types from gates and which
+      OWNER-REQ-02 reuses. Fix: when gates exist, cluster the gated 0.5-rescaled layer; without gates, offer
+      scaled with a per-marker note for markers whose distribution has no second mode ("PD1 looks background-only;
+      leave it out of clustering?"), and always name the matrix on the card.
+    evidence: >-
+      computational.yaml COMPUTATIONAL-11 evidence "PD1, SD 0.76 ... CD3, SD 1.35"; OWNER-REQ-02 mapping "reads the
+      gated 0.5-rescaled layer; Plexora already makes that layer (pp.rescale targetLayer 'gated', server/gates.py)".
+    proposed_severity: P2
+  - id: COMPUTATIONAL-14
+    verdict: wrong_fix
+    argument: >-
+      Making log2(observed/expected) the default view of Spatial distance replaces a measurement a biologist can
+      use (CD8 T cells sit a median 18 um from the nearest tumour cell; Immunoscore-style and many published
+      spatial biomarkers are absolute distances) with a relative number nobody can carry to another study. SCIMAP
+      Pro itself defines the function as a measurement, not a test, and points to spatialCooccurrence for the
+      null. A label-permutation null for nearest distance is also dominated by compartmentalisation (any type
+      confined to stroma is "farther than chance" from tumour), so the ratio would mislead in a new way. The real
+      defect is BEGINNER-09's: rare types are far because they are rare, with no unit and no caveat. Fix: keep
+      the distance in um as the primary view, put n per type beside each label, grey types below a floor, add
+      the "rare types are far by chance" reading line, and offer the permutation ratio as a secondary view.
+    evidence: >-
+      P/sp/spatialDistance.py:101 "There is no null model: a distance is a measurement rather than a test";
+      COMPUTATIONAL-14 evidence "median distance to the small cluster 4 = 1,038 px ... rarity, not avoidance";
+      BEGINNER-09 fix "Add the unit (um) ... caveat when a target type is <5% of cells".
+    proposed_severity: P2
+  - id: BEGINNER-10
+    verdict: wrong_fix
+    argument: >-
+      The proposed legend sentence misstates the null. "More often than if cells were placed at random" is a
+      complete-spatial-randomness null; the step keeps every cell where it is and shuffles the labels among the
+      same positions. The difference is the whole point: the label shuffle already accounts for tissue density
+      and shape, and does not test attraction between cells. A beginner given the CSR wording will read "red" as
+      "these cells seek each other out". Correct sentence: "Red: these two kinds are neighbours more often than
+      if the same cells' types were shuffled among their positions; blue: less often. Being near each other is
+      not evidence that they interact." Keep the rest of the fix (top pairs line, axis names).
+    evidence: >-
+      P/sp/spatialCooccurrence.py:115-117 "counts how often each cell type neighbours each other type, shuffles
+      the labels nPerms times"; :323-325 "Proximity is not communication. Abundance and tissue architecture
+      produce the same pattern". BEGINNER-10 proposal "red: found next to each other more often than if cells
+      were placed at random".
+    proposed_severity: P2
+  - id: UX-16
+    verdict: wrong_fix
+    argument: >-
+      The proposed lead sentence "Strongest together: CD4 T cells with CD4 T cells; most apart: B cells with
+      Epithelium" would headline the least informative pairs. Homotypic pairs are near-always the strongest,
+      because cells of one kind sit in compartments (follicles, tumour nests); and "most apart" between a lymphoid
+      and an epithelial type is tissue architecture, not avoidance. Neither is a hypothesis. A lead sentence must
+      (1) rank heterotypic pairs separately from self-pairs, (2) rank by effect size (log2 observed/expected,
+      COMPUTATIONAL-01/02) among kinds above a cell-count floor (BIOLOGIST-07), and (3) carry the proximity-is-not-
+      interaction caveat. Example: "Most enriched between different kinds: CD8 T cells next to macrophages,
+      1.8x chance (both > 500 cells). Each kind also clusters with itself, as expected in compartments."
+    evidence: >-
+      UX-16 proposal text; COMPUTATIONAL-01 "score ... its size is how common the neighbour type is"; BIOLOGIST-07
+      "387 of 429 pairs padj < 0.05 ... 24-cell clusters drawn at full strength".
+    proposed_severity: P1
+  - id: PRINCIPLES-20
+    verdict: wrong_fix
+    argument: >-
+      The defect is the title ("Top markers of 0" over negative scores), not the presence of negative markers.
+      Lineage identity is defined as much by what a cell lacks as by what it has (CD20+ CD3- B cells; CD45- PANCK+
+      epithelium; CD31- excludes endothelium); dropping every negative score hides the evidence an expert uses to
+      reject a mixed or doublet cluster. Fix: two labelled lists, "Higher in this group" (score > 0 and logFC > 0)
+      and, muted, "Lower in this group"; never mix them under one title. Agree on dropping "% of group" for
+      intensity data (it is 100% everywhere).
+    evidence: >-
+      PRINCIPLES-20 evidence "CD20 274.59, CD45 102.93, PD1 -0.73, FOXP3 -12.64, CD31 -13.72 under the title 'Top
+      markers of 0'" -- FOXP3 and CD31 low in a B-cell cluster is correct biology that supports the label.
+    proposed_severity: P1
+  - id: QA-DATA-05
+    verdict: wrong_fix
+    argument: >-
+      Negative intensities are normal in background-subtracted imaging data (MCMICRO background subtraction,
+      Lunaphore COMET, CODEX processor, IMC after spillover compensation); in some panels 20-40% of cells carry a
+      negative value in at least one dim marker. "Leave those cells out (recommended)" would then drop a large,
+      non-random share of cells: the cells negative for a marker, i.e. preferentially the cells that do not
+      express it, distorting every composition. Fix: treat NaN/inf as missing (leave those cells out, recommended);
+      treat negative values as background (clip to 0, or shift the marker so its minimum is 0, recommended), and
+      report per marker how many values were clipped. Keep "leave out" as the non-default choice for sentinels such
+      as exactly -1 or -5 repeated.
+    evidence: >-
+      QA-DATA-05 proposal "Leave those cells out (recommended) / treat as 0"; P/io/readIntensityTable.py:280
+      refuses values "at or below -1 ... because log1p of it is not finite", i.e. the refusal is a log1p domain
+      limit, not evidence that those cells are bad.
+    proposed_severity: P2
+  - id: COMPUTATIONAL-06
+    verdict: wrong_fix
+    argument: >-
+      The defect is right and important (five of 21 Xenium clusters are capture depth). The fix goes too far:
+      "make Normalize, PCA and Cluster read the kept cells by default (or refuse with a one-click Subset)". On a
+      targeted panel low counts are not only bad cells: cell types the panel was not designed for (neutrophils,
+      erythrocytes, adipocytes, some stromal cells on a tumour-focused panel) are low-count by design, and
+      removing them silently changes the composition every later step reports. It also contradicts PR-2 (nothing
+      switches data unless the user asked) and repeats BEGINNER-03's hidden-data-scope problem. Fix: add the
+      count/gene/control-fraction flags to Check quality (agree), show what the flagged cells are (by cluster once
+      one exists, and on the tissue), and make leaving them out the user's visible choice; Clustering warns when a
+      cluster's median counts are below the floor ("cluster 8: median 8 counts -- likely depth, not a cell type").
+    evidence: >-
+      COMPUTATIONAL-06 evidence "cluster 8 (6,860 cells) median 8 counts with 91% of cells under 20"; its proposal
+      "make Normalize, PCA and Cluster read the kept cells by default (or refuse with a one-click Subset)";
+      principles.yaml PR-2 rule.
+    proposed_severity: P1
+  - id: BEGINNER-19
+    verdict: wrong_fix
+    argument: >-
+      Auto-describing each neighbourhood by its top 2-3 types by share would name almost every neighbourhood after
+      the dominant cell type ("tumour-rich", "B-cell rich"), because four of six LSP1 domains have the global mix
+      (BIOLOGIST-13). Names must come from enrichment over the image mix (log2 share in domain / share in image),
+      and must not borrow anatomical terms ("germinal centre", "tertiary lymphoid structure", "invasive margin")
+      that claim a structure the composition alone does not establish. Proposed form: "Neighborhood 3 -- CD8 T
+      cells and macrophages enriched (2.1x, 1.7x)", shown as a suggestion the user can rename. Agree with the
+      near-duplicate flag.
+    evidence: >-
+      BEGINNER-19 proposal "Auto-describe each neighborhood by its top 2-3 types ('B-cell rich', 'epithelial
+      zone')"; BIOLOGIST-13 evidence "LSP1: 4 of 6 domains have the global mix"; S/views.py:488-492 percent bars.
+    proposed_severity: P2
+
+top_ten:
+  - rank: 1
+    id: QA-DATA-11
+    why: Name groups applies T/B/Tumour names to a different clustering when its column is gone -- every downstream biology is mislabelled with no sign.
+  - rank: 2
+    id: ARCHITECTURE-02
+    why: A second notebook's Prepare wipes the first's results while it still shows them as done -- figures in a paper could come from data that no longer exists.
+  - rank: 3
+    id: COMPUTATIONAL-01
+    why: The main spatial readout colours by neighbour abundance, not enrichment over chance, so abundant types look 'interacting' everywhere.
+  - rank: 4
+    id: BIOLOGIST-01
+    why: Xenium negative-control probes are cluster 'Top markers' and 'spatially variable genes' -- noise named as biology in every ST analysis.
+  - rank: 5
+    id: COMPUTATIONAL-03
+    why: Clustering on chosen markers (the standard way to subcluster T cells on functional markers) silently clusters the whole PCA graph while the chip claims the subset.
+  - rank: 6
+    id: COMPUTATIONAL-09
+    why: Several images of one patient count as independent replicates -- pseudo-replication that manufactures cohort-level significance.
+  - rank: 7
+    id: ARCHITECTURE-03
+    why: A rerun 'reuses' a version without checking the file, so a result labelled resolution 1.0 is the resolution 2.0 clustering (QA-STATE-04).
+  - rank: 8
+    id: COMPUTATIONAL-06
+    why: Five of 21 Xenium 'cell types' are capture depth, offered for naming as biology (defect right; see rebuttal on the fix).
+  - rank: 9
+    id: BIOLOGIST-03
+    why: '"0 of N cell types differ" at 3 vs 3 where p < 0.05 is unreachable reads absence of evidence as evidence of sameness.'
+  - rank: 10
+    id: PRINCIPLES-02
+    why: A finished step's input drifts to the newest column, so a rerun analyses something else and Neighborhoods can read its own output (circular).
+
+conflicts:
+  - ids: [OWNER-REQ-05, INTERPRETATION-07, BIOLOGIST-09]
+    tension: >-
+      OWNER-REQ-05 removes dot plots on imaging because dot size never varies; the share of gate-positive cells per
+      group (% PD-1+ of CD8, % Ki67+ of tumour) is exactly what a dot plot's size channel should show on imaging and
+      is a core immuno-oncology readout (BIOLOGIST-09).
+    recommended_resolution: >-
+      Hide the ungated dot plot on imaging (owner rule). When gates exist for the plotted markers, offer the dot plot
+      with size = % of the group above its gate and colour = mean of the gated 0.5-rescaled layer, titled as such.
+      This is the variant the owner said to confirm.
+    needs_owner: true
+  - ids: [COMPUTATIONAL-06, BEGINNER-03, OWNER-02, BIOLOGIST-R2-01]
+    tension: >-
+      COMPUTATIONAL-06 wants downstream steps to read QC-kept cells by default; PR-2/BEGINNER-03 forbid silent data
+      switches; BIOLOGIST-R2-01 shows QC flags remove specific biology (sparse infiltrates, dense aggregates,
+      small lymphocytes, panel-uncovered lineages).
+    recommended_resolution: >-
+      Flag by default, remove only on the user's visible choice, per reason (isolated / crowded / size / counts /
+      image QC each toggled), with a breakdown of what is removed by cluster or cell type once labels exist and a
+      note on each later step saying which cells it includes.
+    needs_owner: false
+  - ids: [COMPUTATIONAL-14, BEGINNER-09]
+    tension: >-
+      COMPUTATIONAL-14 makes log2(observed/expected) distance the default; BEGINNER-09 keeps the raw distance and
+      adds a unit and a rarity caveat.
+    recommended_resolution: >-
+      Raw distance in um is the primary view (a measurement with literature meaning); rarity caveat and n per type
+      on it; the permutation ratio is a secondary view labelled 'relative to shuffled labels'.
+    needs_owner: false
+  - ids: [COMPUTATIONAL-01, COMPUTATIONAL-02, BIOLOGIST-07]
+    tension: >-
+      Switching the matrix to log2 observed/expected fixes the abundance artefact, but log ratios of rare kinds
+      (24-cell clusters, expected 8.9 pairs) are extreme and noisy, so the new default would paint rare kinds at
+      full strength more than today.
+    recommended_resolution: >-
+      log2 ratio default, with kinds below a cell floor (e.g. 50 cells or 0.5% of the image) greyed and labelled
+      'too few cells', n beside each label, and effect-size ranking restricted to kinds above the floor.
+    needs_owner: false
+  - ids: [BEGINNER-19, BIOLOGIST-13, UX-13]
+    tension: >-
+      BEGINNER-19 wants descriptive auto-names from top types by share; BIOLOGIST-13 shows shares make near-identical
+      domains look distinct and every domain look like the dominant type; UX-13 wants neutral 'Neighborhood 1..5'.
+    recommended_resolution: >-
+      Neutral numbered names plus a suggested description from enrichment over the image mix, never anatomical
+      terms; user renames in a Name step.
+    needs_owner: false
+  - ids: [COMPUTATIONAL-11, OWNER-REQ-02]
+    tension: >-
+      COMPUTATIONAL-11 z-scores imaging markers for clustering; OWNER-REQ-02 builds cell types on the gated
+      0.5-rescaled layer. Two different 'scaled' matrices for the same identity question would give clusters and
+      automatic cell types that disagree for scaling reasons alone.
+    recommended_resolution: >-
+      When gates exist, Clustering defaults to the gated 0.5-rescaled layer (one matrix for identity); without gates,
+      z-score with a flag for background-only markers. The card names the matrix.
+    needs_owner: true
+  - ids: [PRINCIPLES-20, OWNER-04]
+    tension: >-
+      PRINCIPLES-20 drops negative markers; OWNER-04 wants every group's markers at once. A compact all-groups grid
+      tempts dropping the 'lower' side that experts use to reject mixed clusters.
+    recommended_resolution: >-
+      All-groups grid of 'higher' markers as the primary view; 'lower' markers in each group's detail on click.
+    needs_owner: false
+  - ids: [BEGINNER-06, BIOLOGIST-01, BIOLOGIST-15, INTERPRETATION-22]
+    tension: >-
+      Removing control probes from the feature matrix (BEGINNER-06/BIOLOGIST-01) must not delete them: the control
+      fraction per cell is the ST quality metric BIOLOGIST-15/INTERPRETATION-22 ask for.
+    recommended_resolution: >-
+      Move control features out of the analysed genes into obs counts (control_probe_counts, control fraction) at
+      Prepare, and use them in Check quality.
+    needs_owner: false
+  - ids: [POWER-USER-07, QA-DATA-13, COMPUTATIONAL-08, BEGINNER-14]
+    tension: >-
+      POWER-USER-07 refuses Compare groups server-side below 3 per group; COMPUTATIONAL-08 keeps n=3 open as
+      descriptive; BEGINNER-14 asks for a descriptive fallback. Refusing blocks legitimate exploratory description of
+      a pilot cohort; running a test at n=3 invites '0 differ' readings.
+    recommended_resolution: >-
+      Below 3 per group: no test, but one click to the descriptive side-by-side (per-sample dots, effect size, no p).
+      At 3+: run, but state the smallest reachable p before the result and lead with effect sizes.
+    needs_owner: false
+  - ids: [COMPUTATIONAL-09, PRINCIPLES-24, PR-6]
+    tension: >-
+      COMPUTATIONAL-09 auto-defaults 'Count each' to a patient column that nests images; PR-6 says never silently
+      guess what only the user knows, and the unit of replication is such a choice.
+    recommended_resolution: >-
+      Pre-fill the nesting column with the reason shown ('patient: 3 images per patient'), but require one explicit
+      confirmation before a test runs; never default to image when a nesting column exists.
+    needs_owner: false
+  - ids: [COMPUTATIONAL-12, BIOLOGIST-08, QA-DATA-16]
+    tension: >-
+      A data-derived radius (2 x median cell diameter) differs per image and per dataset; comparing a spatial
+      statistic between groups (BIOLOGIST-08) needs one physical radius for every image, or the comparison measures
+      the radius rule rather than the biology.
+    recommended_resolution: >-
+      Derive the default once per notebook from the pooled data, in um, record it, and use it for every image; warn
+      when images' pixel sizes differ (QA-DATA-16) instead of deriving per image.
+    needs_owner: false
+  - ids: [BIOLOGIST-06, BEGINNER-14, UX-16]
+    tension: >-
+      Renaming 'Cell-cell interaction' to 'Neighbor enrichment' prevents a proximity-as-interaction reading, but
+      the beginner searches in their own words ('interaction'), and BEGINNER-14 shows the tool search already fails
+      on the user's words.
+    recommended_resolution: >-
+      Rename the tool; keep 'interaction', 'crosstalk', 'contact' as search aliases that land on it with the caveat
+      'this measures who is next to whom, not signalling'.
+    needs_owner: false
+  - ids: [QA-DATA-12, BIOLOGIST-07]
+    tension: >-
+      QA-DATA-12 refuses spatial steps below 10 cells per type; refusing a whole interaction run because one rare
+      population (pDCs, Tregs in a small field) is under the floor blocks legitimate exploration of the other pairs.
+    recommended_resolution: >-
+      Refuse only when the whole data is too small; per type, run and grey the rows below the floor with
+      'too few cells'.
+    needs_owner: false
+  - ids: [BEGINNER-13, UX-16, BIOLOGIST-12]
+    tension: >-
+      Auto-generated summary sentences help a beginner form hypotheses, but built from cell-as-unit p-values or
+      homotypic pairs they overclaim.
+    recommended_resolution: >-
+      Generate only from effect sizes above floors, each sentence tagged computed / for you to check, with the unit
+      and n, and a fixed caveat line; hypotheses phrased as questions plus the experiment that would test them.
+    needs_owner: false
+
+duplicates:
+  - ids: [BIOLOGIST-01, BEGINNER-06, INTERPRETATION-01, UX-09]
+    canonical_title: Xenium negative-control probes are analysed as genes (cluster markers, SVG)
+  - ids: [COMPUTATIONAL-05, BIOLOGIST-02, INTERPRETATION-10, BEGINNER-08]
+    canonical_title: Xenium coordinates are micrometres but labelled and converted as pixels
+  - ids: [ARCHITECTURE-02, QA-DATA-06, QA-STATE-02]
+    canonical_title: Notebooks on one project share a working file; one Prepare wipes the others' results
+  - ids: [ARCHITECTURE-03, QA-STATE-04]
+    canonical_title: Version reuse trusts the record without checking the file
+  - ids: [ARCHITECTURE-10, QA-STATE-03]
+    canonical_title: An interrupted run leaves a permanent running version / partial write with no notice
+  - ids: [ARCHITECTURE-01, ARCHITECTURE-05, COMPUTATIONAL-04]
+    canonical_title: Layers, graphs and embeddings are not in the dependency lineage
+  - ids: [BIOLOGIST-05, INTERPRETATION-13, BEGINNER-20]
+    canonical_title: Cells of one image are called replicates
+  - ids: [BIOLOGIST-03, COMPUTATIONAL-08, INTERPRETATION-12]
+    canonical_title: Compare groups at n=3 per group cannot reach p<0.05 yet reports '0 differ'
+  - ids: [BIOLOGIST-04, COMPUTATIONAL-10, INTERPRETATION-11]
+    canonical_title: SVG and other headlines count p<0.05 with cells as the unit
+  - ids: [COMPUTATIONAL-15, INTERPRETATION-09]
+    canonical_title: Expression views on counts data read raw counts
+  - ids: [PRINCIPLES-01, INTERPRETATION-23]
+    canonical_title: A second Spatial distance step overwrites the first's uns result
+  - ids: [PRINCIPLES-02, BIOLOGIST-18]
+    canonical_title: Label inputs default to the latest column (neighbourhoods; circular reruns)
+  - ids: [OWNER-02, UX-04, BEGINNER-12]
+    canonical_title: Guided auto-advance covers the result with the next step's modal
+  - ids: [UX-01, UX-02, BEGINNER-11, QA-DATA-08, BEGINNER-04]
+    canonical_title: Guided progress counts blocked or skipped steps as done
+  - ids: [INTERPRETATION-08, PRINCIPLES-06]
+    canonical_title: Heatmap of z-scores titled 'Mean expression'
+  - ids: [INTERPRETATION-15, PRINCIPLES-15]
+    canonical_title: Histograms say 'drag the line to move the gate' with no gate
+  - ids: [INTERPRETATION-06, PRINCIPLES-12, UX-27]
+    canonical_title: Categories sorted lexicographically (0,1,10,...) and inconsistently
+  - ids: [INTERPRETATION-24, PRINCIPLES-28]
+    canonical_title: Dot plot axis labels collide
+  - ids: [INTERPRETATION-17, PRINCIPLES-09]
+    canonical_title: Views open on alphabetically first genes
+  - ids: [INTERPRETATION-18, PRINCIPLES-08]
+    canonical_title: "'Grouped by a sample column' picks a QC flag column"
+  - ids: [INTERPRETATION-21, PRINCIPLES-13]
+    canonical_title: Panels of one step read different markers and layers
+  - ids: [INTERPRETATION-16, PRINCIPLES-05]
+    canonical_title: Tissue maps and PCA draw a 40,000-cell sample without saying so
+  - ids: [POWER-USER-03, COMPUTATIONAL-13]
+    canonical_title: UMAP has no seed by default (COMPUTATIONAL-13 also asks for stability)
+  - ids: [POWER-USER-01, QA-STATE-08]
+    canonical_title: Exported script passes the preparatory call's kwargs to pp.neighbors
+  - ids: [ARCHITECTURE-13, POWER-USER-04, POWER-USER-11]
+    canonical_title: Exported script lacks manual labels and sample metadata
+  - ids: [ARCHITECTURE-12, QA-STATE-09]
+    canonical_title: .scimap import drops results and breaks subset links
+  - ids: [ARCHITECTURE-09, QA-STATE-07]
+    canonical_title: Sample-metadata edits do not reach the data or outdate readers
+  - ids: [BEGINNER-14, QA-DATA-13, POWER-USER-07]
+    canonical_title: Blocked Compare groups gives jargon and no descriptive route
+  - ids: [INTERPRETATION-05, OWNER-01]
+    canonical_title: Exported figures differ from the page (dot plot specks)
+  - ids: [INTERPRETATION-22, BIOLOGIST-16, PRINCIPLES-27]
+    canonical_title: Tiny or single-gene clusters presented without warning
+  - ids: [BIOLOGIST-15, COMPUTATIONAL-06]
+    canonical_title: No count-depth / control-fraction QC on ST
+  - ids: [INTERPRETATION-07, OWNER-REQ-05]
+    canonical_title: Dot plot on imaging has a constant size channel
+  - ids: [BEGINNER-10, UX-16]
+    canonical_title: Interaction result has no reading sentence or direction key
+  - ids: [COMPUTATIONAL-14, BEGINNER-09]
+    canonical_title: Distance to rare types reads as avoidance
+  - ids: [UX-06, QA-DATA-22, QA-STATE-17]
+    canonical_title: Raw library errors reach the user
+  - ids: [UX-21, BEGINNER-23]
+    canonical_title: Full internal paths shown in the header
+  - ids: [ARCHITECTURE-14, QA-STATE-13]
+    canonical_title: One global viewer overlay across notebooks
+  - ids: [ARCHITECTURE-16, QA-STATE-06]
+    canonical_title: No revision check between tabs / stale views overwrite newer ones
+  - ids: [ARCHITECTURE-11, QA-DATA-09]
+    canonical_title: One FIFO runner blocks every draw and notebook behind a long job
+  - ids: [QA-DATA-14, ARCHITECTURE-15]
+    canonical_title: Removed or re-pointed data objects leave steps 'done'
+
+missed:
+  - id: BIOLOGIST-R2-01
+    severity: P1
+    area: quality / Leave flagged cells out
+    title: Check quality's flags remove specific biology, and 'Leave flagged cells out' drops every reason in one click
+    evidence: >-
+      S/notebooks.py:474-476 the follow-up is one Subset with where {label: ['keep']} and "run": True, so isolated,
+      crowded, size, faint-nucleus and image-QC cells all go at once, and the guided walk takes beginners through
+      it (BEGINNER-01 walk A: Check quality > "Leave flagged cells out"). The flags are biologically biased:
+      'isolated' (fewer neighbours than the floor) is the sparse immune infiltrate in stroma, the very cells of an
+      'excluded' or 'desert' phenotype -- SCIMAP Pro's own docstring says "An isolated cell in a desert stroma is a
+      finding, not an artefact" (P/sp/filterSpatialOutliers.py:191-192); 'crowded' (5 MADs above the image's median
+      neighbour count, S/tools.py:311-312) falls on the densest lymphoid structures (germinal centres, TLS); the
+      size check flags the smallest and largest 1% per image (S/tools.py:313-315, :383-386), i.e. small lymphocytes
+      and granulocytes at one end, macrophages and tumour giant cells at the other. The page's only caveat is in
+      the guide's 'more' text (G/modules/quality.yaml:124). Nothing shows which kinds of cells are being removed.
+    verified: code + docstring; lineage bias inferred from the flag definitions, not measured per cell type
+    proposal: >-
+      Offer the leave-out per reason (checkboxes with counts), default on only for image QC and faint nucleus;
+      isolated and crowded default to 'keep, flagged'. Once labels exist, show 'flagged cells by cell type' and
+      warn when one kind loses more than twice the average share. Never run the Subset on the same click that
+      offers it.
+    cost: S
+  - id: BIOLOGIST-R2-02
+    severity: P2
+    area: interaction (sp.spatialCooccurrence) null / regions
+    title: The interaction null shuffles labels over the whole image, so tissue compartments make tumour-immune pairs 'apart' regardless of contact
+    evidence: >-
+      P/sp/spatialCooccurrence.py:115-117 shuffles labels per image; the signature (:84-100) has no stratum, and
+      S/tools.py:165-179 offers none. In a carcinoma, tumour and stroma are separate compartments, so every
+      tumour-immune pair is depleted against an image-wide shuffle whether or not the immune cells at the border
+      touch tumour cells; 'CD8 T cells avoid tumour' and 'the tissue has a stroma' give the same blue cell. The
+      question the docstring itself names -- "whether CD8 T cells have reached the tumour or are held in the
+      stroma" (:128-129) -- needs the null conditioned on compartment. Regions and neighbourhoods already exist as
+      columns that could stratify it.
+    verified: code
+    proposal: >-
+      When a Regions or neighbourhood column exists, offer 'Shuffle within: whole image | each region' (a
+      stratified permutation in SCIMAP Pro), and add a reading line under the matrix: 'Pairs split by tissue
+      compartments look apart even if they touch at the border; compare within regions, or use Distance to a
+      border (BIOLOGIST-11).'
+    cost: M
+  - id: BIOLOGIST-R2-03
+    severity: P2
+    area: cell types from gates (sc.phenotype)
+    title: Cells positive for two exclusive lineages are silently given the brighter one; spillover doublets are never counted
+    evidence: >-
+      P/sc/phenotype.py:305 assigns each cell the cell type with the highest score (np.argmax over the scores
+      matrix); a cell above the gate for CD3 and PANCK becomes whichever is brighter, with no flag. In dense tissue
+      lateral spillover across a shared membrane produces exactly such cells at tumour-T-cell contacts, which then
+      inflate the T-tumour adjacency that the interaction step reports. grep of S for 'spill' or 'double' finds
+      nothing; the Cell types result reports counts per type only.
+    verified: code (argmax); spillover frequency on these datasets not measured
+    proposal: >-
+      In Cell types from gates, count cells positive for markers of two mutually exclusive rules (CD3 with PANCK,
+      CD20 with CD3, CD45 with PANCK) and show 'N cells (x%) were positive for two lineages and were assigned to the
+      brighter one' with a View in tissue link; offer to label them 'Ambiguous' instead.
+    cost: S
+  - id: BIOLOGIST-R2-04
+    severity: P2
+    area: regions (region_enrichment, region_expression)
+    title: Regions drawn by eye on a marker are then tested on that marker, with no warning of circularity
+    evidence: >-
+      S/tools.py:245-279: Regions comes from shapes drawn in the viewer; Cell types by region and Expression between
+      regions then test cell types and markers inside them. A 'Tumour' region is usually drawn on PANCK, so
+      'PANCK+ tumour cells over-represented in Tumour' and 'PANCK higher in Tumour than Stroma' are guaranteed, yet
+      reported with adjusted p-values (QA-DATA-20 '7 of 7 ... adjusted p below 0.05'). Nothing records or asks which
+      channels were visible when a region was drawn.
+    verified: code + inference
+    proposal: >-
+      When a region-based result names a marker or a cell type defined by a marker, add 'If these regions were drawn
+      by looking at <marker>, this result restates how they were drawn'. Record the channels shown in the viewer
+      when each ROI was drawn and name them in Run details.
+    cost: S

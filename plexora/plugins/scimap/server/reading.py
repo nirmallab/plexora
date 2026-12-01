@@ -1,0 +1,1241 @@
+"""How to read this: reading help for each view, and one interpretation line per step (proposal C7).
+
+The words live in `guides/reading/<family>.yaml`, one file per view family
+(`views.FAMILY`), seeded from the biologist review's drafts. Each view has a
+question, patterns ("you see" -> "may mean" / "or"), what it cannot
+conclude, common mistakes and what to look at next. What a plot shows is
+labelled Observed; a reading of it is labelled Hypothesis. The page shows it
+in the plot sidebar, beside the plot and never over it (PR-7,
+BEGINNER-R4-13).
+
+`line()` is the one interpretation line on a step's result: the family's
+`line`, filled with the result's own count of groups where it names one. It
+is always a hypothesis. Words such as `{feature}` are the lexicon's, filled
+for the data's mode.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from functools import lru_cache
+from pathlib import Path
+
+import yaml
+
+READING_DIR = Path(__file__).resolve().parent.parent / "guides" / "reading"
+
+#: Which fields describe the plot and which read it.
+OBSERVED = ("question", "see", "cannot_conclude", "mistakes", "next")
+HYPOTHESIS = ("may_mean", "or")
+
+
+@lru_cache(maxsize=None)
+def load(family) -> dict:
+    """The family's reading file, or {} when there is none."""
+    if not family or "/" in str(family) or "\\" in str(family):
+        return {}
+    path = READING_DIR / f"{family}.yaml"
+    if not path.is_file():
+        return {}
+    data = yaml.safe_load(path.read_text()) or {}
+    return data if isinstance(data, dict) else {}
+
+
+def families() -> list[str]:
+    return sorted(p.stem for p in READING_DIR.glob("*.yaml")) if READING_DIR.is_dir() else []
+
+
+def family_of(tool_id) -> str | None:
+    from plexora.plugins.scimap.server import views
+
+    return views.FAMILY.get(tool_id)
+
+
+#: Units an entry may hold its own words for (`px:`): what it says on pixel coordinates replaces the
+#: same fields (BIOLOGIST-R5-03: no µm sentence on px data).
+UNITS = ("px", "µm")
+
+
+def tool_entry(family, tool_id) -> dict:
+    """A tool's own words within its family (`tools.<tool>`: its `line`, and `patterns` put first on the views
+    named in `first_on`), or {} (WP36: Cell types from gates reads the groups views with its own line)."""
+    found = (load(family).get("tools") or {}).get(tool_id) if tool_id else None
+    return found if isinstance(found, dict) else {}
+
+
+def for_view(family, view_id, mode=None, unit=None, tool=None) -> dict | None:
+    """One view's reading help with the words filled for `mode`, or None. On
+    data whose coordinates are in `unit` ("px" or "µm"), the entry's own
+    words for that unit replace the general ones. `tool`'s own patterns go
+    first on the views it names."""
+    from plexora.plugins.scimap.server import lexicon
+
+    entry = (load(family).get("views") or {}).get(view_id)
+    if not isinstance(entry, dict):
+        return None
+    own = entry.get(unit) if unit in UNITS else None
+    entry = {k: v for k, v in entry.items() if k not in UNITS}
+    if isinstance(own, dict):
+        entry.update(own)
+    extra = tool_entry(family, tool)
+    if view_id in (extra.get("first_on") or ()) and extra.get("patterns"):
+        entry["patterns"] = [*extra["patterns"], *(entry.get("patterns") or [])]
+    return lexicon.fill_all(entry, mode)
+
+
+def decorate(catalogue, tool_id, mode=None, unit=None):
+    """`catalogue` (views.catalogue) with each view's `how_to_read` and the
+    catalogue's `family`. A new dict: the cached body is never changed."""
+    if not isinstance(catalogue, dict):
+        return catalogue
+    family = family_of(tool_id)
+    views = []
+    for view in catalogue.get("views") or []:
+        found = for_view(family, view.get("id"), mode, unit, tool=tool_id)
+        views.append({**view, "how_to_read": found} if found else dict(view))
+    return {**catalogue, "views": views, "family": family}
+
+
+def line(tool_id, body, mode=None) -> dict | None:
+    """The step's one interpretation line, `{kind: "hypothesis", text}`, or
+    None. A line that names the number of groups needs the result's groups."""
+    from plexora.plugins.scimap.server import lexicon
+
+    family = family_of(tool_id)
+    template = tool_entry(family, tool_id).get("line") or load(family).get("line")
+    if not isinstance(template, str) or not template.strip():
+        return None
+    if "{n}" in template:
+        groups = [g for g in (body or {}).get("groups") or [] if isinstance(g, dict)]
+        if len(groups) < 2:
+            return None
+        template = template.replace("{n}", str(len(groups)))
+    return {"kind": "hypothesis", "text": lexicon.fill(template, mode)}
+
+
+def look_next(tool_id, mode=None) -> str | None:
+    """The step's next experiment (BIOLOGIST-12), the family's `look_next`,
+    filled for `mode`: what the guided analysis's last card lists under
+    Look next. None when the family has none."""
+    from plexora.plugins.scimap.server import lexicon
+
+    text = load(family_of(tool_id)).get("look_next")
+    if not isinstance(text, str) or not text.strip():
+        return None
+    return lexicon.fill(" ".join(text.split()), mode)
+
+
+def check(family=None) -> list[str]:
+    """Problems in the reading files: an unknown view, a missing question, an
+    empty pattern, a view of the catalogue without help. [] when sound."""
+    from plexora.plugins.scimap.server import views
+
+    problems = []
+    for fam in [family] if family else families():
+        data = load(fam)
+        offered = {v.id for v in views.CATALOGUE.get(fam, ())}
+        if data.get("family") != fam:
+            problems.append(f"{fam}: family is {data.get('family')!r}")
+        if not isinstance(data.get("line"), str) or not data["line"].startswith("Could mean"):
+            problems.append(f"{fam}: no 'Could mean' line")
+        if not isinstance(data.get("look_next"), str) or not data["look_next"].strip():
+            problems.append(f"{fam}: no look_next")
+        for view_id, entry in (data.get("views") or {}).items():
+            if view_id not in offered:
+                problems.append(f"{fam}/{view_id}: not a view of this family")
+            if not (entry or {}).get("question"):
+                problems.append(f"{fam}/{view_id}: no question")
+            for i, p in enumerate((entry or {}).get("patterns") or []):
+                if not (p.get("see") and p.get("may_mean")):
+                    problems.append(f"{fam}/{view_id}: pattern {i} lacks see or may_mean")
+        for view_id in offered - set(data.get("views") or {}):
+            problems.append(f"{fam}/{view_id}: no reading help")
+        for tool_id, extra in (data.get("tools") or {}).items():
+            if extra.get("line") and not str(extra["line"]).startswith("Could mean"):
+                problems.append(f"{fam}/{tool_id}: its line is not a 'Could mean' line")
+            for view_id in extra.get("first_on") or ():
+                if view_id not in offered:
+                    problems.append(f"{fam}/{tool_id}: {view_id} is not a view of this family")
+            for i, p in enumerate(extra.get("patterns") or []):
+                if not (p.get("see") and p.get("may_mean")):
+                    problems.append(f"{fam}/{tool_id}: pattern {i} lacks see or may_mean")
+    return problems
+
+
+# -- In your result (WP19) ------------------------------------------------------
+#
+# Three to five short sentences read from the numbers behind the plot on screen,
+# by fixed templates (no AI): the group, the marker and the number, in plain
+# words. Each is tagged `computed` (what the numbers say) or `hypothesis` (what
+# it could mean). They follow the view, the image and the top-N choice: `opts`
+# are the panel's settings and `entry["shows"]` what the drawn figure holds.
+# The technical name of a measure goes in `tip`, never in the sentence
+# (JARGON). WP10's rules hold: p only when the test can reach alpha, the unit,
+# proximity is not signalling, hand-drawn groups describe only, tiny groups are
+# called out. `target` names what the sentence is about on the plot (raw
+# labels): `{group, marker, pair, image}`; hovering a sentence highlights it.
+
+#: Words never written in a sentence (they may sit in its tip).
+JARGON = ("z-score", "zscore", "log ratio", "log2", "log fold", "logfc", "auroc", "adjusted rand", " ari ",
+          "moran", "geary", "silhouette", "pseudocount", "hodges", "permutation", "p-value", "pval")
+#: At most this many sentences.
+MOST = 5
+#: Fewer cells than this in a group: too few to read on their own (headlines.KIND_FLOOR's cells).
+TINY = 50
+#: A ratio to chance under 1.1x either way is not named as closer or farther (log2 1.1).
+CLEAR = math.log2(1.1)
+_NUMERIC = re.compile(r"^-?\d+(\.\d+)?$")
+_CLUSTERS = re.compile(r"leiden|louvain|kmeans|phenograph|cluster", re.I)
+_DOMAINS = re.compile(r"neighbou?rhood|domain|^nbh|_nbh", re.I)
+
+
+def _said(kind, text, tip=None, **target) -> dict:
+    out = {"kind": kind, "text": " ".join(str(text).split())}
+    if tip:
+        out["tip"] = " ".join(str(tip).split())
+    found = {k: v for k, v in target.items() if v not in (None, "", [])}
+    if found:
+        out["target"] = found
+    return out
+
+
+def _fact(text, tip=None, **target) -> dict:
+    return _said("computed", text, tip, **target)
+
+
+def _could(text, tip=None, **target) -> dict:
+    return _said("hypothesis", text, tip, **target)
+
+
+def _cap(text) -> str:
+    """Capitalised when it starts with a plain word ("cluster 3"), never a label as written ("tonsil_LSP1")."""
+    first = text.split(" ", 1)[0] if text else ""
+    return text[:1].upper() + text[1:] if first.isalpha() and first.islower() else text
+
+
+def _int(n) -> str:
+    try:
+        return f"{int(round(float(n))):,}"
+    except (TypeError, ValueError):
+        return str(n)
+
+
+def _pct(v) -> str:
+    """A percent as a person reads it: 31%, 4.2%, <0.1%."""
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return "–"
+    if v != v:
+        return "–"
+    if 0 < v < 0.1:
+        return "<0.1%"
+    return f"{v:.0f}%" if v >= 10 else f"{v:.1f}%"
+
+
+def _val(v) -> str:
+    """A mean or a distance with the digits that matter."""
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return "–"
+    a = abs(v)
+    return f"{v:,.0f}" if a >= 100 else f"{v:.1f}" if a >= 10 else f"{v:.2f}"
+
+
+def _mult(ratio) -> str:
+    """A ratio (>= 1) as "1.8x"."""
+    return f"{ratio:.1f}x" if ratio < 10 else f"{ratio:,.0f}x"
+
+
+def _fold(log2) -> tuple[str, str]:
+    """A log2 ratio as ("1.8x", "more") or ("2.5x", "less")."""
+    return (_mult(2.0 ** log2), "more") if log2 >= 0 else (_mult(2.0 ** -log2), "less")
+
+
+def _finite(v):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def _bare(name) -> str:
+    """A plot label without its "(n=...)" suffix."""
+    return re.sub(r"\s*\(n\s*=\s*[\d,]+\)\s*$", "", str(name))
+
+
+def _group_word(tool_id, column=None) -> str:
+    if tool_id in ("neighborhoods",) or (column and _DOMAINS.search(str(column))):
+        return "neighborhood"
+    if tool_id == "cluster" or (column and _CLUSTERS.search(str(column))):
+        return "cluster"
+    return "group"
+
+
+def _namer(tool_id, column=None):
+    word = _group_word(tool_id, column)
+
+    def name(g):
+        g = str(g)
+        return f"{word} {g}" if _NUMERIC.match(g) else g
+    return name
+
+
+def _and(items) -> str:
+    items = [str(i) for i in items]
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
+
+
+def _words(mode):
+    from plexora.plugins.scimap.server import lexicon
+
+    return lexicon.words(mode)
+
+
+def _shown(opts, entry, key) -> list:
+    """What the panel shows of `key` (groups, markers, images), or [] for all."""
+    found = (opts or {}).get(key)
+    if not found:
+        found = ((entry or {}).get("shows") or {}).get(key)
+    if isinstance(found, str):
+        found = [found]
+    return [str(v) for v in found or []]
+
+
+def _image_of(opts, entry) -> str | None:
+    """The one image the panel shows, or None."""
+    one = (opts or {}).get("image")
+    if one:
+        return str(one)
+    many = _shown(opts, entry, "images")
+    return many[0] if len(many) == 1 else None
+
+
+def _unit(body, mode) -> dict | None:
+    """The unit in words (WP10): hand-drawn groups describe; cells are never replicates."""
+    unit = (body or {}).get("unit") or {}
+    w = _words(mode)
+    if unit.get("hand") or ((body or {}).get("contract") or {}).get("drawn_by_hand"):
+        return _fact("These groups were drawn by hand on this data, so this describes them and tests nothing.",
+                     tip=unit.get("text"))
+    n = unit.get("n_images")
+    if unit.get("describes") and n:
+        sample = w["sample"] + ("s" if n != 1 else "")
+        return _fact(f"This describes {_int(n)} {sample}; it is not a test across {w['sample']}s.",
+                     tip=unit.get("text"))
+    return None
+
+
+def _tiny(groups, name, w) -> dict | None:
+    small = [g for g in groups or [] if isinstance(g, dict) and int(g.get("count") or 0) < TINY]
+    if not small:
+        return None
+    if len(small) == 1:
+        g = small[0]
+        n = int(g.get("count") or 0)
+        return _fact(f"{_cap(name(g['id']))} has only {_int(n)} {w['unit'] if n == 1 else w['units']}: too few "
+                     "to read on its own.", group=str(g["id"]))
+    names = _and([name(g["id"]) for g in small[:3]] + ([f"{len(small) - 3} more"] if len(small) > 3 else []))
+    return _fact(f"{len(small)} groups hold fewer than {TINY} {w['units']} each ({names}): read them with care.")
+
+
+def _fit(facts, caveats=(), could=None) -> list[dict]:
+    """At most MOST sentences: the facts first (at least two kept), then the caveats, then what it could mean."""
+    facts = [f for f in facts if f]
+    caveats = [c for c in caveats if c]
+    tail = [could] if could else []
+    room = MOST - len(tail)
+    keep_facts = facts[:max(2, room - len(caveats))]
+    out = keep_facts + caveats[:max(0, room - len(keep_facts))] + tail
+    return out[:MOST]
+
+
+# -- per family ------------------------------------------------------------------
+
+
+def _groups_frame(body, opts, entry):
+    """(group ids, counts, markers, means, scaled) restricted to what the plot shows."""
+    groups = [g for g in body.get("groups") or [] if isinstance(g, dict)]
+    heat = body.get("heat") or {}
+    markers = [str(m) for m in heat.get("markers") or []]
+    means = heat.get("means") or []
+    scaled = heat.get("scaled") or means
+    ids = [str(g["id"]) for g in groups]
+    want_g = set(_shown(opts, entry, "groups"))
+    want_m = set(_shown(opts, entry, "markers"))
+    rows = [i for i, g in enumerate(ids) if (not want_g or g in want_g) and i < len(means)]
+    cols = [j for j, m in enumerate(markers) if not want_m or m in want_m]
+    return groups, ids, markers, means, scaled, rows, cols
+
+
+def _highest(body, opts, entry, name, w, most=3) -> list[dict]:
+    """"CD20 is highest in cluster 3: 2.41 on average, against 0.62 in the other groups." For the markers that
+    set one group apart the most, each in a different group where it can be."""
+    groups, ids, markers, means, scaled, rows, cols = _groups_frame(body, opts, entry)
+    if len(rows) < 2 or not cols:
+        return []
+    counts = {i: max(1, int(groups[i].get("count") or 0)) for i in rows}
+    found = []
+    for j in cols:
+        vals = [(i, _finite(means[i][j]), _finite(scaled[i][j])) for i in rows]
+        vals = [v for v in vals if v[1] is not None and v[2] is not None]
+        if len(vals) < 2:
+            continue
+        best = max(vals, key=lambda v: v[2])
+        rest = [v for v in vals if v[0] != best[0]]
+        rest_mean = sum(v[1] * counts[v[0]] for v in rest) / sum(counts[v[0]] for v in rest)
+        spread = best[2] - sorted(v[2] for v in vals)[len(vals) // 2]
+        found.append((spread, j, best[0], best[1], rest_mean))
+    found.sort(key=lambda f: -f[0])
+    picked, used = [], set()
+    for f in found:
+        if f[2] not in used:
+            picked.append(f)
+            used.add(f[2])
+        if len(picked) == most:
+            break
+    for f in found:
+        if len(picked) >= most:
+            break
+        if f not in picked:
+            picked.append(f)
+    layer = (body.get("heat") or {}).get("layer") or "X"
+    tip = (f"Mean of the layer {layer} in each group; the heatmap colors are each {w['feature']}'s means scaled "
+           "across groups (z-score of the group mean).")
+    return [_fact(f"{markers[j]} is highest in {name(ids[i])}: {_val(m)} on average, against {_val(r)} in the "
+                  f"other groups.", tip=tip, group=ids[i], marker=markers[j])
+            for _, j, i, m, r in picked]
+
+
+def _sizes(body, opts, entry, name, w) -> list[dict]:
+    groups = [g for g in body.get("groups") or [] if isinstance(g, dict)]
+    want = set(_shown(opts, entry, "groups"))
+    groups = [g for g in groups if not want or str(g["id"]) in want]
+    if not groups:
+        return []
+    big = max(groups, key=lambda g: g.get("count") or 0)
+    small = min(groups, key=lambda g: g.get("count") or 0)
+    out = [_fact(f"{_cap(name(big['id']))} is the largest: {_int(big['count'])} {w['units']} "
+                 f"({_pct(big.get('pct'))}).", group=str(big["id"]))]
+    if small is not big:
+        out.append(_fact(f"{_cap(name(small['id']))} is the smallest: {_int(small['count'])} "
+                         f"{w['unit'] if small['count'] == 1 else w['units']} ({_pct(small.get('pct'))}).",
+                         group=str(small["id"])))
+    if len(groups) >= 4:
+        top = sorted(groups, key=lambda g: -(g.get("count") or 0))[:3]
+        share = sum(float(g.get("pct") or 0) for g in top)
+        out.append(_fact(f"The 3 largest of {len(groups)} groups hold {_pct(share)} of the {w['units']}."))
+    return out
+
+
+def _gate_rows(entry, name, w) -> list[dict]:
+    """The % above each gate table: the group with the most cells above each marker's gate."""
+    table = (entry or {}).get("table") or {}
+    columns = [c.get("key") for c in table.get("columns") or []]
+    rows = table.get("rows") or []
+    if len(columns) < 3 or not rows:
+        return []
+    by = {}
+    for row in rows:
+        for k, marker in enumerate(columns[2:], start=2):
+            v = _finite(row[k]) if k < len(row) else None
+            if v is not None:
+                by.setdefault(marker, {}).setdefault(str(row[1]), []).append(v)
+    best = []
+    for marker, groups in by.items():
+        means = {g: sum(v) / len(v) for g, v in groups.items()}
+        g = max(means, key=means.get)
+        best.append((means[g], marker, g))
+    best.sort(reverse=True)
+    return [_fact(f"{_pct(v)} of {name(g)}'s {w['units']} are above the {m} gate, the most of any group.",
+                  group=g, marker=m) for v, m, g in best[:3]]
+
+
+def _groups(tool_id, view_id, body, opts, entry, mode):
+    w = _words(mode)
+    name = _namer(tool_id, body.get("column"))
+    groups = body.get("groups") or []
+    if view_id == "above_gate":
+        facts = _gate_rows(entry, name, w)
+    elif view_id in ("sizes", "tissue"):
+        facts = _sizes(body, opts, entry, name, w)
+    else:
+        facts = _highest(body, opts, entry, name, w) or _sizes(body, opts, entry, name, w)
+    if view_id == "tissue" and _image_of(opts, entry):
+        facts.insert(1, _fact(f"The map shows {_image_of(opts, entry)}; the counts are over every {w['sample']}.",
+                           image=_image_of(opts, entry)))
+    lead = next((f["target"] for f in facts if (f.get("target") or {}).get("group")), {})
+    g, m = lead.get("group"), lead.get("marker")
+    if tool_id == "celltypes":
+        could = _could(f"If {m} is what defines {name(g)}, the label and the data agree here; a label is only as "
+                       "sure as the gates it rests on.", group=g, marker=m) if g and m else \
+            _could("A label is only as sure as the gates it rests on; check a few cells of each type in the viewer.")
+    elif tool_id == "expression":
+        could = _could(f"{_cap(name(g))} may differ from the rest in {m}; a mean can also move with a few very "
+                       "bright cells.", group=g, marker=m) if g and m else None
+    elif g and m:
+        could = _could(f"{_cap(name(g))} may be a cell type marked by {m}; check those {w['units']} on the tissue "
+                       "before naming it.", group=g, marker=m)
+    elif g:
+        could = _could(f"A large group such as {name(g)} may be a common cell type here; group sizes also follow "
+                       "where the tissue was cut.", group=g)
+    else:
+        could = None
+    return _fit(facts, [_tiny(groups, name, w), _unit(body, mode)], could)
+
+
+def _correlation(entry, w) -> list[dict]:
+    """The correlation view: the most and least correlated pair of features in the drawn matrix."""
+    fig = (entry or {}).get("figure") or {}
+    trace = next((t for t in fig.get("data") or [] if t.get("type") == "heatmap"), None)
+    if not trace:
+        return []
+    from plexora.plugins.scimap.server import figures
+
+    try:
+        z = figures._decode(trace.get("z"))  # noqa: SLF001
+        xs, ys = [_bare(x) for x in trace.get("x") or []], [_bare(y) for y in trace.get("y") or []]
+        cells = [(float(z[i][j]), ys[i], xs[j]) for i in range(len(ys)) for j in range(len(xs))
+                 if ys[i] != xs[j] and _finite(z[i][j]) is not None]
+    except Exception:  # noqa: BLE001 -- a figure we cannot read says nothing, never fails the page
+        return []
+    if not cells:
+        return []
+    hi, lo = max(cells), min(cells)
+    out = [_fact(f"{hi[1]} and {hi[2]} rise and fall together the most (correlation {hi[0]:.2f}).",
+                 pair=[hi[1], hi[2]])]
+    if lo[0] < 0:
+        out.append(_fact(f"{lo[1]} and {lo[2]} go most in opposite directions ({lo[0]:.2f}).", pair=[lo[1], lo[2]]))
+    return out
+
+
+def _expression(tool_id, view_id, body, opts, entry, mode):
+    if view_id == "correlation":
+        w = _words(mode)
+        facts = _correlation(entry, w)
+        if facts:
+            pair = facts[0]["target"]["pair"]
+            could = _could(f"{pair[0]} and {pair[1]} may mark the same {w['units']}; a shared background or "
+                           "spillover moves them together too.", pair=pair)
+            return _fit(facts, [_unit(body, mode)], could)
+    return _groups(tool_id, view_id, body, opts, entry, mode)
+
+
+def _embedding(tool_id, view_id, body, opts, entry, mode):
+    w = _words(mode)
+    color = body.get("color")
+    facts = []
+    if body.get("n_total"):
+        facts.append(_fact(f"{_int(body['n_total'])} {w['units']} are drawn" + (f", colored by {color}." if color
+                                                                               else ".")))
+    groups = body.get("color_groups") or []
+    if groups:
+        name = _namer("", color)
+        facts += _sizes({"groups": groups}, opts, entry, name, w)[:2]
+    facts.append(_fact(f"{_cap(w['units'])} close together on the plot have similar {w['features']}; the "
+                       "distance between far islands means little."))
+    big = next((f["target"]["group"] for f in facts if (f.get("target") or {}).get("group")), None)
+    could = _could(f"A group that forms its own island, such as {_namer('', color)(big)}, may be a distinct cell "
+                   "type; Find markers says what sets it apart.", group=big) if big else \
+        _could("Islands on the plot may be distinct cell types; Find markers says what sets them apart.")
+    return _fit(facts, [], could)
+
+
+def _graph(tool_id, view_id, body, opts, entry, mode):
+    w = _words(mode)
+    facts = []
+    if body.get("n_comps"):
+        genes = str(body.get("genes") or "every gene").replace("every gene", "every " + w["feature"]).replace(
+            "genes", w["features"])
+        facts.append(_fact(f"{_int(body['n_comps'])} components summarise {genes}"
+                           f", from the layer {body.get('layer') or 'X'}.",
+                           tip="Principal component analysis (PCA)."))
+    if body.get("k"):
+        facts.append(_fact(f"Each {w['unit']} is linked to its {_int(body['k'])} nearest neighbors in them; "
+                           "Clustering and UMAP read these links."))
+    facts.append(_fact(f"The plot shows the first two components: {w['units']} far apart there differ most."))
+    could = _could(f"Groups that overlap here may still differ in later components; Clustering looks at all of "
+                   "them.")
+    return _fit(facts, [], could)
+
+
+def _normalized(tool_id, view_id, body, opts, entry, mode):
+    w = _words(mode)
+    facts = []
+    if body.get("target_sum"):
+        facts.append(_fact(f"Each {w['unit']}'s counts were scaled to {_int(body['target_sum'])} and logged, from "
+                           f"{body.get('source') or 'X'} into the layer {body.get('layer') or 'log'}."))
+    facts.append(_fact(f"The histograms show each {w['feature']}'s values after this, one {w['unit']} at a time."))
+    facts.append(_fact(f"From here on, every {w['unit']} weighs the same, whatever it held in total."))
+    could = _could(f"Differences left between {w['units']} follow what they express more than how much was "
+                   f"captured; {w['units']} with very few counts stay noisy.")
+    return _fit(facts, [], could)
+
+
+def _composition_rows(body, opts, entry):
+    cats = [str(c) for c in body.get("categories") or []]
+    images = [str(i) for i in body.get("images") or []]
+    pcts = body.get("pcts") or []
+    counts = body.get("counts") or []
+    want_g = set(_shown(opts, entry, "groups"))
+    want_i = set(_shown(opts, entry, "images"))
+    one = (opts or {}).get("image")
+    if one:
+        want_i = {str(one)}
+    keep_i = [k for k, i in enumerate(images) if (not want_i or i in want_i) and k < len(pcts)]
+    keep_c = [k for k, c in enumerate(cats) if not want_g or c in want_g]
+    return cats, images, pcts, counts, keep_i, keep_c
+
+
+def _composition(tool_id, view_id, body, opts, entry, mode):
+    w = _words(mode)
+    name = _namer(tool_id, body.get("column"))
+    cats, images, pcts, counts, keep_i, keep_c = _composition_rows(body, opts, entry)
+    facts = []
+    if not keep_i or not keep_c:
+        return []
+    sample = w["sample"]
+    if len(keep_i) == 1:
+        i = keep_i[0]
+        where = f" in {images[i]}"
+        share = {k: float(pcts[i][k] or 0) for k in keep_c}
+        cells = {k: int(counts[i][k] or 0) for k in keep_c} if counts else {}
+    else:
+        where = ""
+        total = [sum(int(counts[i][k] or 0) for i in keep_i) for k in range(len(cats))] if counts else None
+        pooled = body.get("pooled_pcts") or []
+        if total and sum(total):
+            share = {k: 100.0 * total[k] / sum(total[c] for c in range(len(cats))) for k in keep_c}
+            cells = {k: total[k] for k in keep_c}
+        else:
+            share = {k: float(pooled[k]) for k in keep_c if k < len(pooled)}
+            cells = {}
+    if share:
+        big = max(share, key=share.get)
+        facts.append(_fact(f"{_cap(name(cats[big]))} is the largest share{where}: {_pct(share[big])} of the "
+                           f"{w['units']}" + (f" ({_int(cells[big])})." if big in cells else "."), group=cats[big]))
+    if view_id == "similarity" and len(keep_i) >= 3:
+        facts += _similar_images(images, pcts, keep_i, keep_c, w)
+    elif len(keep_i) >= 2:
+        spread = []
+        for k in keep_c:
+            vals = [(float(pcts[i][k] or 0), images[i]) for i in keep_i]
+            lo, hi = min(vals), max(vals)
+            spread.append((hi[0] - lo[0], k, lo, hi))
+        gap, k, lo, hi = max(spread)
+        if gap >= 1:
+            facts.append(_fact(f"{_cap(name(cats[k]))} varies most between {sample}s: {_pct(lo[0])} in {lo[1]} to "
+                               f"{_pct(hi[0])} in {hi[1]}.", group=cats[k], image=hi[1]))
+        else:
+            facts.append(_fact(f"Every share stays within 1 point from one {sample} to the next."))
+        groups = body.get("image_groups") or {}
+        by = _condition_gap(cats, images, pcts, keep_i, keep_c, groups)
+        if by:
+            k, (g1, v1), (g2, v2) = by
+            facts.append(_fact(f"{_cap(name(cats[k]))}: {_pct(v1)} of {w['units']} on average in {g1} {sample}s, "
+                               f"{_pct(v2)} in {g2}.", tip="Mean of the per-image shares in each group.",
+                               group=cats[k]))
+    if share and len(share) >= 3:
+        small = min(share, key=share.get)
+        facts.append(_fact(f"{_cap(name(cats[small]))} is the smallest: {_pct(share[small])}.", group=cats[small]))
+    n = len(keep_i)
+    caveat = _fact(f"This describes {n} {sample}{'s' if n != 1 else ''}; Compare groups tests a difference.") \
+        if n > 1 else _unit(body, mode)
+    lead = next((f["target"].get("group") for f in facts[1:] if (f.get("target") or {}).get("group")), None) \
+        or (facts[0]["target"].get("group") if facts else None)
+    if n == 1 and facts:
+        big = facts[0]["target"].get("group")
+        could = _could(f"{_cap(name(big))} may be the main cell type of this tissue; one {sample} cannot say how "
+                       "typical that is.", group=big)
+    else:
+        could = _could(f"A change in {name(lead)}'s share may follow the biology, or where each section was cut.",
+                       group=lead) if lead else None
+    return _fit(facts, [caveat], could)
+
+
+def _similar_images(images, pcts, keep_i, keep_c, w):
+    def corr(a, b):
+        n = len(a)
+        ma, mb = sum(a) / n, sum(b) / n
+        sa = math.sqrt(sum((x - ma) ** 2 for x in a))
+        sb = math.sqrt(sum((y - mb) ** 2 for y in b))
+        return sum((x - ma) * (y - mb) for x, y in zip(a, b)) / (sa * sb) if sa and sb else None
+
+    pairs = []
+    for x in range(len(keep_i)):
+        for y in range(x + 1, len(keep_i)):
+            i, j = keep_i[x], keep_i[y]
+            r = corr([float(pcts[i][k] or 0) for k in keep_c], [float(pcts[j][k] or 0) for k in keep_c])
+            if r is not None:
+                pairs.append((r, images[i], images[j]))
+    if not pairs:
+        return []
+    hi, lo = max(pairs), min(pairs)
+    if hi[0] - lo[0] < 0.02:
+        return [_fact(f"Every {w['sample']} has nearly the same mix.",
+                      tip=f"Smallest correlation between two {w['sample']}s' shares: {lo[0]:.3f}.")]
+    out = [_fact(f"{hi[1]} and {hi[2]} have the most similar mix (correlation {hi[0]:.2f}).", pair=[hi[1], hi[2]])]
+    if lo is not hi:
+        out.append(_fact(f"{lo[1]} and {lo[2]} differ the most ({lo[0]:.2f}).", pair=[lo[1], lo[2]]))
+    return out
+
+
+def _condition_gap(cats, images, pcts, keep_i, keep_c, groups):
+    names = []
+    for i in keep_i:
+        g = groups.get(images[i])
+        if g and g not in names:
+            names.append(g)
+    if len(names) != 2:
+        return None
+    best = None
+    for k in keep_c:
+        means = []
+        for g in names:
+            vals = [float(pcts[i][k] or 0) for i in keep_i if groups.get(images[i]) == g]
+            means.append(sum(vals) / len(vals) if vals else 0.0)
+        gap = abs(means[0] - means[1])
+        if best is None or gap > best[0]:
+            hi = 0 if means[0] >= means[1] else 1
+            best = (gap, k, (names[hi], means[hi]), (names[1 - hi], means[1 - hi]))
+    return best[1:] if best and best[0] > 0 else None
+
+
+def _compare(tool_id, view_id, body, opts, entry, mode):
+    w = _words(mode)
+    sample = w["sample"]
+    if body.get("described"):
+        facts = _composition("composition", "grouped", body, opts, entry, mode)
+        facts = [f for f in facts if f["kind"] == "computed" and "Compare groups" not in f["text"]]
+        groups = body.get("image_groups") or {}
+        per = {}
+        for g in groups.values():
+            per[g] = per.get(g, 0) + 1
+        caveat = _fact(f"Fewer than 3 {sample}s per group (" + ", ".join(f"{n} {g}" for g, n in per.items())
+                       + "): shown side by side, with no test and no p.")
+        lead = next((f["target"].get("group") for f in facts if (f.get("target") or {}).get("group")), None)
+        name = _namer("composition", body.get("column"))
+        could = _could(f"{_cap(name(lead))} may differ between the groups; with this few {sample}s, more are needed "
+                       "to tell.", group=lead) if lead else None
+        return _fit(facts, [caveat], could)
+    contract = body.get("contract") or {}
+    table = body.get("table") or {}
+    keys = [c.get("key") for c in table.get("columns") or []]
+    rows = [dict(zip(keys, r)) for r in table.get("rows") or []]
+    groups = [str(g) for g in contract.get("groups") or body.get("groups") or []]
+    ref = str(contract.get("reference") or (groups[0] if groups else ""))
+    other = [g for g in groups if g != ref]
+    vs = f"{other[0]} vs {ref}" if len(other) == 1 else f"vs {ref}" if ref else ""
+    effect = str(contract.get("effect") or "")
+    facts = []
+    want = set(_shown(opts, entry, "groups"))
+    rows = [r for r in rows if not want or str(r.get("type")) in want]
+    nofold = [r for r in rows if str(r.get("note") or "").startswith("No fold")]
+    folds = [r for r in rows if r not in nofold and _finite(r.get("effect")) is not None]
+    for r in nofold[:1]:
+        facts.append(_fact(f"{r['type']}: {str(r['note'])[len('No fold: '):]}.", group=str(r["type"])))
+    for r in folds[:3 - len(facts)]:
+        e = _finite(r["effect"])
+        if effect == "log2ShareRatio":
+            x, more = _fold(e)
+            text = (f"{r['type']}: {x} the share in {other[0]} vs {ref}." if len(other) == 1 and more == "more"
+                    else f"{r['type']}: {x} {more} of the share {vs}.")
+            tip = f"Ratio of the median shares (log2 {e:.2f})."
+        else:
+            text = f"{r['type']}: shifted by {e:+.3g} {vs}."
+            tip = "Median difference between the groups (Hodges-Lehmann shift)."
+        facts.append(_fact(text, tip=tip, group=str(r["type"])))
+    alpha = _finite(contract.get("alpha")) or 0.05
+    n_tests = int(contract.get("n_tests") or len(rows) or 0)
+    per = [int(v) for v in contract.get("per_group") or []]
+    if contract.get("drawn_by_hand"):
+        p = _fact("These groups were drawn by hand: no p is read.")
+    elif not contract.get("can_reach_alpha", True):
+        least = min(per) if per else None
+        p = _fact(f"With {least} {sample}s per group, no test can reach p below {alpha:g}: this describes, and does "
+                  "not show the groups are alike." if least else
+                  f"This design cannot reach p below {alpha:g}: it describes.",
+                  tip=f"Smallest p the test can give: {contract.get('min_p')}.")
+    elif contract.get("passing"):
+        p = _fact(f"{contract['passing']} of {n_tests} pass an adjusted p below {alpha:g}.",
+                  tip="p adjusted for testing every row (Benjamini-Hochberg).")
+    else:
+        p = _fact(f"None of {n_tests} passes an adjusted p below {alpha:g}; that does not show they are alike.")
+    unit = None
+    if per and len(per) == len(groups):
+        unit = _fact(f"Each {sample} counted once: " + ", ".join(f"{n} {g}" for n, g in zip(per, groups)) + ".",
+                     tip=((body.get("unit") or {}).get("text")))
+    lead = facts[0]["target"]["group"] if facts else None
+    could = _could(f"{lead} may truly differ between the groups; a change in one share also moves the others.",
+                   group=lead) if lead else None
+    return _fit(facts, [p, unit], could)
+
+
+def _quality(tool_id, view_id, body, opts, entry, mode):
+    w = _words(mode)
+    facts = []
+    n, flagged = body.get("n_cells"), body.get("flagged")
+    if n:
+        facts.append(_fact(f"{_int(flagged)} of {_int(n)} {w['units']} are flagged "
+                           f"({_pct(100.0 * float(flagged or 0) / max(float(n), 1.0))})."))
+    reasons = body.get("reasons") or []
+    if reasons:
+        r = reasons[0]
+        facts.append(_fact(f"The most common reason is {str(r.get('label') or r.get('value')).lower()}: "
+                           f"{_int(r.get('n'))} {w['units']}."))
+    table = body.get("table") or {}
+    rows = table.get("rows") or []
+    if len(rows) > 1:
+        worst = max(rows, key=lambda r: _finite(r[-1]) or 0)
+        facts.append(_fact(f"{worst[0]} has the most flagged: {_pct(worst[-1])} of its {w['units']}.",
+                           image=str(worst[0]), group=str(worst[0])))
+    failed = body.get("images_failed") or []
+    caveat = _fact(f"{_and(failed[:3])} failed the image check as a whole.", image=failed[0]) if failed else None
+    could = _could(f"Flagged {w['units']} may be debris, folds or poor segmentation; nothing is deleted until you "
+                   "leave them out.")
+    return _fit(facts, [caveat], could)
+
+
+def _pairs_of(body, image):
+    """The interaction pairs, from one image's matrices when the panel shows one image."""
+    pairs = [p for p in body.get("pairs") or [] if isinstance(p, dict)]
+    mats = (body.get("matrices") or {}).get(image) if image else None
+    if not isinstance(mats, dict):
+        return pairs, len(body.get("images") or []) or 1
+    cats = [str(c) for c in body.get("categories") or []]
+    from plexora.plugins.scimap.server import headlines
+
+    out = []
+    for p in pairs:
+        try:
+            i, j = cats.index(str(p["from"])), cats.index(str(p["to"]))
+        except ValueError:
+            continue
+        r = _finite((mats.get("log_ratio") or [[None]])[i][j])
+        if r is None:
+            continue
+        o, e = (mats.get("observed") or [[None] * len(cats)] * len(cats))[i][j], \
+            (mats.get("expected") or [[None] * len(cats)] * len(cats))[i][j]
+        out.append({"from": p["from"], "to": p["to"], "log_ratio": r, "observed": o, "expected": e, "n_images": 1,
+                    "above": int(r > 0), "absent": int(o == 0), "floored": bool(e is not None and e < headlines.COUNT_FLOOR)})
+    return out, 1
+
+
+def _large(body):
+    kinds = body.get("kinds") or {}
+    return {k for k, v in kinds.items() if (v or {}).get("large")} if kinds else None
+
+
+def _small_kinds(body, w, used) -> dict | None:
+    kinds = body.get("kinds") or {}
+    floor = (body.get("kind_floor") or {}).get("cells") or TINY
+    small = [k for k, v in kinds.items() if not (v or {}).get("large") and k in used]
+    if not small:
+        return None
+    names = _and(small[:3] + ([f"{len(small) - 3} more"] if len(small) > 3 else []))
+    return _fact(f"{names} {'has' if len(small) == 1 else 'have'} under {_int(floor)} {w['units']} in a typical "
+                 f"{w['sample']}: left out of these sentences, still in the plot.")
+
+
+def _interaction(tool_id, view_id, body, opts, entry, mode):
+    w = _words(mode)
+    sample = w["sample"]
+    name = _namer(tool_id, (body.get("label_basis") or {}).get("column"))
+    image = _image_of(opts, entry)
+    pairs, n = _pairs_of(body, image)
+    large = _large(body)
+    want = set(_shown(opts, entry, "groups")) | set(_shown(opts, entry, "from")) | set(_shown(opts, entry, "to"))
+    readable = [p for p in pairs if not p.get("floored") and _finite(p.get("log_ratio")) is not None
+                and (large is None or (p["from"] in large and p["to"] in large))
+                and (not want or p["from"] in want or p["to"] in want)]
+    where = f" in {image}" if image else ""
+    of_n = lambda p, k: f", in {k} of {p.get('n_images') or n} {sample}s" if (p.get("n_images") or n) > 1 else where  # noqa: E731
+    tip = "Observed over expected neighbor count (log ratio), median over the {s}s; chance shuffles the labels " \
+          "in each {s}, positions kept.".format(s=sample)
+    facts = []
+    mixed = [p for p in readable if p["from"] != p["to"]]
+    up = max(mixed, key=lambda p: p["log_ratio"], default=None)
+    down = min(mixed, key=lambda p: p["log_ratio"], default=None)
+    if view_id == "binary" and readable:
+        more = sum(1 for p in readable if p["log_ratio"] > 0)
+        facts.append(_fact(f"{more} of {len(readable)} pairs are neighbors more often than by chance{where}, "
+                           f"{len(readable) - more} less often."))
+    if view_id == "byimage" and readable and n > 1:
+        same = sum(1 for p in readable if p.get("above") in (0, p.get("n_images")))
+        facts.append(_fact(f"{same} of {len(readable)} pairs keep the same direction in every {sample}."))
+    if up is not None and up["log_ratio"] > 0:
+        x, _ = _fold(up["log_ratio"])
+        facts.append(_fact(f"{_cap(name(up['from']))} and {name(up['to'])} are neighbors {x} more often than by "
+                           f"chance{of_n(up, up.get('above'))}.", tip=tip, pair=[up["from"], up["to"]]))
+    never = [p for p in mixed if p.get("observed") == 0 and _finite(p.get("expected")) and p["expected"] >= 3]
+    if never:
+        p = max(never, key=lambda p: p["expected"])
+        k = p.get("absent") or 1
+        facts.append(_fact(f"{_cap(name(p['from']))} and {name(p['to'])} are never neighbors"
+                           + (f" in {k} of {p.get('n_images') or n} {sample}s" if n > 1 else where)
+                           + f", though about {_int(p['expected'])} were expected.", pair=[p["from"], p["to"]]))
+    elif down is not None and down["log_ratio"] < 0:
+        x, _ = _fold(down["log_ratio"])
+        below = (down.get("n_images") or n) - int(down.get("above") or 0)
+        facts.append(_fact(f"{_cap(name(down['from']))} and {name(down['to'])} are neighbors {x} less often than by "
+                           f"chance{of_n(down, below)}.", tip=tip, pair=[down["from"], down["to"]]))
+    same = [p for p in readable if p["from"] == p["to"] and p["log_ratio"] > 0]
+    if same:
+        p = max(same, key=lambda p: p["log_ratio"])
+        x, _ = _fold(p["log_ratio"])
+        facts.append(_fact(f"{_cap(name(p['from']))} next to {name(p['from'])}: {x} more often than by chance"
+                           f"{where}.", pair=[p["from"], p["from"]]))
+    caveats = []
+    across = (body.get("contract") or {}).get("across_images") or {}
+    if across and not image and up is not None:
+        if across.get("can_reach_alpha") and _finite(up.get("p_adjusted")) is not None:
+            from plexora.plugins.scimap.server import headlines
+
+            caveats.append(_fact(f"Tested across {across.get('n')} {across.get('unit')}s, that pair's adjusted p is "
+                                 f"{headlines.p_text(up['p_adjusted'])}.", tip=across.get("test")))
+        elif int(across.get("n") or 0) >= 2:
+            caveats.append(_fact(f"With {across.get('n')} {across.get('unit') or sample}s, a test across them cannot "
+                                 "reach p below 0.05: this describes."))
+    used = {p["from"] for p in pairs} | {p["to"] for p in pairs}
+    caveats.append(_small_kinds(body, w, used))
+    caveats.append(_unit(body, mode))
+    lead = up if up is not None and up["log_ratio"] > 0 else None
+    could = _could(f"{_cap(name(lead['from']))} and {name(lead['to'])} may share a niche. Being neighbors is not "
+                   "proof that they signal.", pair=[lead["from"], lead["to"]]) if lead else \
+        _could("Being neighbors more or less often than chance can follow tissue compartments; it is not proof "
+               "that cells signal.")
+    return _fit(facts, caveats, could)
+
+
+def _distance(tool_id, view_id, body, opts, entry, mode):
+    w = _words(mode)
+    sample = w["sample"]
+    name = _namer(tool_id, None)
+    scale = _finite(body.get("unit_scale"))
+    unit = "µm" if scale else "px"
+    scale = scale or 1.0
+    image = _image_of(opts, entry)
+    large = _large(body)
+    want = set(_shown(opts, entry, "groups")) | set(_shown(opts, entry, "from")) | set(_shown(opts, entry, "to"))
+    ok = lambda a, b: a != b and (large is None or (a in large and b in large)) and (  # noqa: E731
+        not want or a in want or b in want)
+    facts = []
+    null = [p for p in body.get("null") or [] if isinstance(p, dict) and _finite(p.get("log_ratio")) is not None]
+    cats = [str(c) for c in body.get("categories") or []]
+    if view_id in ("chance", "tissue") and null and not image:
+        rows = [p for p in null if ok(str(p["from"]), str(p["to"]))]
+        near = min(rows, key=lambda p: p["log_ratio"], default=None)
+        far = max(rows, key=lambda p: p["log_ratio"], default=None)
+        tip = ("Observed over expected nearest distance (log ratio), median over the {s}s; chance shuffles the labels "
+               "in each {s}.").format(s=sample)
+        n = max((p.get("n_images") or 1 for p in rows), default=1)
+        over = f" (median of {n} {sample}s)" if n > 1 else ""
+        if near is not None and near["log_ratio"] > -CLEAR:
+            near = None
+            facts.append(_fact("No two kinds sit clearly closer than by chance.", tip=tip))
+        if far is not None and far["log_ratio"] < CLEAR:
+            far = None
+        if near is not None and near["log_ratio"] < 0:
+            x, _ = _fold(near["log_ratio"])
+            facts.append(_fact(f"From {name(near['from'])}, the nearest {name(near['to'])} is {x} closer than by "
+                               f"chance{over}: {_val(float(near['observed']) * scale)} {unit} against "
+                               f"{_val(float(near['expected']) * scale)}.", tip=tip,
+                               pair=[str(near["from"]), str(near["to"])]))
+        if far is not None and far["log_ratio"] > 0:
+            x, _ = _fold(far["log_ratio"])
+            facts.append(_fact(f"From {name(far['from'])}, the nearest {name(far['to'])} is {x} farther than by "
+                               f"chance{over}.", tip=tip, pair=[str(far["from"]), str(far["to"])]))
+        lead = near if near is not None and near["log_ratio"] < 0 else None
+    else:
+        mats = body.get("matrices") or {}
+        images = [image] if image in mats else list(mats)
+        med = []
+        for i, a in enumerate(cats):
+            for j, b in enumerate(cats):
+                vals = sorted(float(mats[m][i][j]) for m in images
+                              if i < len(mats[m]) and j < len(mats[m][i]) and _finite(mats[m][i][j]) is not None)
+                if vals and ok(a, b):
+                    mid = len(vals) // 2
+                    v = vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
+                    med.append((v * scale, a, b))
+        where = f" in {image}" if image else (f" (median of {len(images)} {sample}s)" if len(images) > 1 else "")
+        if med:
+            near, far = min(med), max(med)
+            facts.append(_fact(f"From {name(near[1])}, the nearest {name(near[2])} is {_val(near[0])} {unit} away"
+                               f"{where}, the closest of any two kinds.", pair=[near[1], near[2]]))
+            facts.append(_fact(f"From {name(far[1])}, the nearest {name(far[2])} is {_val(far[0])} {unit} away, the "
+                               "farthest.", pair=[far[1], far[2]]))
+        lead = {"from": near[1], "to": near[2]} if med else None
+    caveats = [_small_kinds(body, w, set(cats)), _unit(body, mode)]
+    could = _could(f"{_cap(name(lead['from']))} and {name(lead['to'])} may share a niche or one compartment. Being "
+                   "close is not proof that they signal.", pair=[str(lead["from"]), str(lead["to"])]) if lead else \
+        _could("Kinds that sit closer than chance may share a niche; being close is not proof that they signal.")
+    return _fit(facts, caveats, could)
+
+
+def _neighborhoods(tool_id, view_id, body, opts, entry, mode):
+    w = _words(mode)
+    name = _namer("neighborhoods", body.get("column"))
+    groups = [g for g in body.get("groups") or [] if isinstance(g, dict)]
+    comp = body.get("composition") or {}
+    kind = _namer("")
+    kinds = [str(k) for k in comp.get("kinds") or []]
+    fr = comp.get("fractions") or []
+    want = set(_shown(opts, entry, "groups"))
+    rows = [d for d in range(min(len(groups), len(fr))) if not want or str(groups[d]["id"]) in want]
+    facts = []
+    if view_id in ("sizes",) or not rows or not kinds:
+        facts = _sizes(body, opts, entry, name, w)
+    else:
+        total = sum(int(groups[d].get("count") or 0) for d in range(min(len(groups), len(fr))))
+        overall = [sum(float(fr[d][k]) * int(groups[d].get("count") or 0) for d in range(min(len(groups), len(fr))))
+                   / max(total, 1) for k in range(len(kinds))]
+        scale = 100.0 if max((max(r) for r in fr if r), default=0) <= 1.0 else 1.0
+        if view_id == "enrichment":
+            best = []
+            for d in rows:
+                options = [(float(fr[d][k]) / overall[k], k) for k in range(len(kinds))
+                           if overall[k] > 0 and float(fr[d][k]) * scale >= 5]
+                if options:
+                    r, k = max(options)
+                    best.append((r, d, k))
+            for r, d, k in sorted(best, reverse=True)[:3]:
+                gid = str(groups[d]["id"])
+                facts.append(_fact(f"{_cap(name(gid))} holds {_mult(r)} the tissue's share of {kind(kinds[k])}: "
+                                   f"{_pct(float(fr[d][k]) * scale)} against {_pct(overall[k] * scale)}.",
+                                   tip="Share in the neighborhood over the share in the whole tissue (log2 ratio "
+                                       "on the plot).", group=gid, marker=kinds[k]))
+        else:
+            ranked = sorted(rows, key=lambda d: -int(groups[d].get("count") or 0))[:3]
+            for d in ranked:
+                k = max(range(len(kinds)), key=lambda k: float(fr[d][k]))
+                gid = str(groups[d]["id"])
+                facts.append(_fact(f"{_cap(name(gid))} is mostly {kind(kinds[k])}: {_pct(float(fr[d][k]) * scale)} of its "
+                                   f"{w['units']}.", group=gid, marker=kinds[k]))
+    caveats = []
+    for members in body.get("near_duplicates") or []:
+        caveats.append(_fact(f"{_cap(_and([name(m) for m in members]))} hold nearly the same mix: likely one "
+                             "compartment.", group=str(members[0])))
+        break
+    caveats.append(_tiny(groups, name, w))
+    lead = next((f["target"] for f in facts if (f.get("target") or {}).get("group")), {})
+    could = _could(f"{_cap(name(lead['group']))} may be a tissue compartment rich in {kind(lead['marker'])}; check it on "
+                   "the tissue.", group=lead["group"], marker=lead["marker"]) if lead.get("marker") else \
+        _could("Each neighborhood may be a tissue compartment; check them on the tissue.")
+    return _fit(facts, caveats, could)
+
+
+def _markers(tool_id, view_id, body, opts, entry, mode):
+    w = _words(mode)
+    name = _namer(tool_id, body.get("column"))
+    table = body.get("table") or {}
+    keys = [c.get("key") for c in table.get("columns") or []]
+    rows = [dict(zip(keys, r)) for r in table.get("rows") or []]
+    by = body.get("ranked_by") or "auroc"
+    tops = body.get("tops") or {}
+    want = set(_shown(opts, entry, "groups"))
+    best = {}
+    for r in rows:
+        g = str(r.get("group"))
+        if want and g not in want:
+            continue
+        if tops.get(g) and str(r.get("marker")) == str(tops[g][0]) and g not in best:
+            best[g] = r
+    chosen = sorted(best.values(), key=lambda r: -(_finite(r.get(by)) or 0))[:3]
+    facts = []
+    for r in chosen:
+        g, m = str(r["group"]), str(r["marker"])
+        if by == "auroc" and _finite(r.get("auroc")) is not None:
+            a = float(r["auroc"])
+            facts.append(_fact(f"{m} sets {name(g)} apart the most: a {w['unit']} of {name(g)} is higher in {m} than "
+                               f"one from the rest {a * 100:.0f}% of the time.",
+                               tip=f"This is the AUROC ({a:.2f}); 50% is no difference.", group=g, marker=m))
+        else:
+            facts.append(_fact(f"{m} sets {name(g)} apart the most.", tip=f"Ranked by SCIMAP Pro's test score "
+                               f"({r.get('score')}).", group=g, marker=m))
+    caveats = []
+    weak = [str(g) for g in body.get("weak") or [] if not want or str(g) in want]
+    if weak:
+        names = " or ".join([name(g) for g in weak[:3]]) + (f" ({len(weak) - 3} more)" if len(weak) > 3 else "")
+        caveats.append(_fact(f"No {w['feature']} sets {names} apart well: the best beats the rest little more than "
+                             "half the time.", group=weak[0]))
+    shared = body.get("shared_leader") or {}
+    if shared.get("feature"):
+        caveats.append(_fact(f"{shared['feature']} leads {len(shared.get('groups') or [])} groups: a technical "
+                             f"{w['feature']}, or one population split in several.", marker=str(shared["feature"])))
+    n = int((body.get("unit") or {}).get("n_images") or 0)
+    these = f"this {w['sample']}" if n == 1 else f"these {n} {w['sample']}s" if n else f"these {w['sample']}s"
+    caveats.append(_unit(body, mode) if (body.get("unit") or {}).get("hand") else
+                   _fact(f"Each {w['unit']} counts once here: the ranking describes {these} and tests nothing."))
+    lead = chosen[0] if chosen else None
+    could = _could(f"{_cap(name(lead['group']))} may be the cell type {lead['marker']} marks; a top {w['feature']} "
+                   "ranks the groups, it does not name them.", group=str(lead["group"]),
+                   marker=str(lead["marker"])) if lead else None
+    return _fit(facts, caveats, could)
+
+
+def _svg(tool_id, view_id, body, opts, entry, mode):
+    w = _words(mode)
+    table = body.get("table") or {}
+    cols = table.get("columns") or []
+    keys = [c.get("key") for c in cols]
+    word = next((c.get("label") for c in cols if c.get("key") == "stat"), "Moran's I")
+    rows = [dict(zip(keys, r)) for r in table.get("rows") or []]
+    image = _image_of(opts, entry)
+    if image:
+        rows = [r for r in rows if str(r.get("image")) == image] or rows
+    tops = [str(t) for t in body.get("tops") or []]
+    geary = "Geary" in str(word)
+    facts = []
+    lead = next((r for r in rows if str(r.get("gene")) == (tops[0] if tops else None)), rows[0] if rows else None)
+    if view_id == "tissue" and lead is None and tops:
+        lead = {"gene": tops[0]}
+    if lead is not None:
+        v = _finite(lead.get("stat"))
+        where = f" in {lead['image']}" if lead.get("image") and len({r.get('image') for r in rows}) > 1 else ""
+        scale = "0 is a perfect pattern, 1 none" if geary else "1 is a perfect pattern, 0 none"
+        facts.append(_fact(f"{lead['gene']} has the strongest spatial pattern{where}" +
+                           (f": a score of {v:.2g} ({scale})." if v is not None else "."),
+                           tip=f"{word} {v:.3g}." if v is not None else word, marker=str(lead["gene"])))
+    if len(tops) > 1:
+        facts.append(_fact(f"Then {_and(tops[1:3])}."))
+    contract = body.get("contract") or {}
+    above = [int(v) for v in contract.get("n_above_controls") or []]
+    if above:
+        facts.append(_fact(f"{_int(sum(above))} {w['features']} are more patterned than the most patterned control "
+                           "probe.", tip="The control floor is background, not a test."))
+    elif contract.get("n_controls") == 0:
+        facts.append(_fact("No control probes to compare against: this ranks, it does not test."))
+    if view_id == "tissue" and tops:
+        facts.insert(1, _fact(f"The map shows {tops[0]}, the top {w['feature']}.", marker=tops[0]))
+    caveat = _fact(f"Each type's mean was taken out first, within {contract['within']}.") \
+        if contract.get("within") else None
+    could = _could(f"{lead['gene']} may mark a tissue compartment; a pattern can also follow where {w['units']} are "
+                   "dense, or where one cell type gathers.", marker=str(lead["gene"])) if lead else None
+    return _fit(facts, [caveat], could)
+
+
+def _regions(tool_id, view_id, body, opts, entry, mode):
+    w = _words(mode)
+    from plexora.plugins.scimap.server import headlines
+
+    table = body.get("table") or {}
+    keys = [c.get("key") for c in table.get("columns") or []]
+    rows = [dict(zip(keys, r)) for r in table.get("rows") or []]
+    contract = body.get("contract") or {}
+    image = _image_of(opts, entry)
+    if image:
+        rows = [r for r in rows if str(r.get("image")) == image] or rows
+    facts = []
+    if tool_id == "region_expression":
+        ranked = sorted((r for r in rows if _finite(r.get("logFC")) is not None), key=lambda r: -abs(r["logFC"]))
+        target, ref = contract.get("target") or "the target region", contract.get("reference") or "the reference"
+        for r in ranked[:2]:
+            x = math.exp(abs(float(r["logFC"])))
+            word = "higher" if r["logFC"] > 0 else "lower"
+            within = f" in {r['cellType']}" if r.get("cellType") not in (None, "", "nan") else ""
+            facts.append(_fact(f"{r.get('feature')}{within} is {_mult(x)} {word} in {target} than in {ref}.",
+                               tip=f"log fold change (natural log) {float(r['logFC']):.2f}.",
+                               marker=str(r.get("feature"))))
+        g = headlines.gate({"canReachAlpha": contract.get("can_reach_alpha"), "minP": contract.get("min_p"),
+                            "alpha": contract.get("alpha")}, hand=contract.get("drawn_by_hand"))
+        caveat = _fact("With this design the test cannot reach p below 0.05: this describes.") if g["note"] else \
+            _fact(f"{contract.get('passing') or 0} {w['features']} pass an adjusted p below 0.05.") \
+            if "passing" in contract else None
+        lead = ranked[0] if ranked else None
+        could = _could(f"{lead.get('feature')} may follow what the region is; drawn regions and the cells in them are "
+                       "chosen, so check it in a second region.", marker=str(lead.get("feature"))) if lead else None
+        return _fit(facts, [caveat, _unit(body, mode) if contract.get("drawn_by_hand") else None], could)
+    readable = [r for r in rows if _finite(r.get("log2Ratio")) is not None and not headlines._floored(r)]  # noqa: SLF001
+    up = max((r for r in readable if r["log2Ratio"] > 0), key=lambda r: r["log2Ratio"], default=None)
+    down = min((r for r in readable if r["log2Ratio"] < 0), key=lambda r: r["log2Ratio"], default=None)
+    tip = "Observed over expected count (log ratio); expected from the region's size and the image's mix."
+    for r, word in ((up, "more"), (down, "less")):
+        if r is None:
+            continue
+        x, _ = _fold(r["log2Ratio"])
+        where = f" ({r['image']})" if r.get("image") not in (None, "") and not image else ""
+        facts.append(_fact(f"{r.get('feature')} is {x} {word} common in {r.get('roi')}{where} than expected.",
+                           tip=tip, group=str(r.get("feature")), image=r.get("image")))
+    caveats = []
+    if contract.get("floored"):
+        caveats.append(_fact(f"{contract['floored']} pairs rest on fewer than 3 {w['units']} and are not read."))
+    small = contract.get("too_small") or []
+    if small:
+        caveats.append(_fact(f"Left out for too few {w['units']}: {_and(small[:3])}."))
+    caveats.append(_unit(body, mode) if contract.get("drawn_by_hand") else None)
+    lead = up or down
+    could = _could(f"{lead.get('feature')} may gather in {lead.get('roi')}; a region drawn by eye, and cells side by "
+                   "side in it, are not independent.", group=str(lead.get("feature"))) if lead else None
+    return _fit(facts, caveats, could)
+
+
+_FAMILIES = {"groups": _groups, "nbh_labels": _groups, "expression": _expression, "embedding": _embedding,
+             "graph": _graph, "normalized": _normalized, "composition": _composition, "compare": _compare,
+             "quality": _quality, "interaction": _interaction, "distance": _distance,
+             "neighborhoods": _neighborhoods, "markers": _markers, "svg": _svg, "regions": _regions}
+_TOOLS = {"region_expression": _regions}
+
+
+def in_result(tool_id, view_id, body, *, opts=None, entry=None, mode=None) -> list[dict]:
+    """"In your result": 3-5 sentences on the numbers behind one view, each `{kind: computed | hypothesis, text,
+    tip?, target?}`. `body` is the step's summary (`results.summarize`), `opts` the panel's settings and `entry`
+    the drawn view (`figures.draw`). [] when the view has nothing to read."""
+    if not isinstance(body, dict):
+        return []
+    make = _TOOLS.get(tool_id) or _FAMILIES.get(family_of(tool_id) or "")
+    if make is None:
+        return []
+    try:
+        said = make(tool_id, view_id, body, opts or {}, entry or {}, mode)
+    except Exception:  # noqa: BLE001 -- the plot never fails for want of its sentences
+        return []
+    return [s for s in said if s and s.get("text")][:MOST]
+
+
+def stability(found, tool_id="cluster", mode=None) -> list[dict]:
+    """"In your result" for a stability check (`results._stability_verdict`)."""
+    from plexora.plugins.scimap.server import results
+
+    if not isinstance(found, dict) or not found.get("text"):
+        return []
+    w = _words(mode)
+    groups = "neighborhoods" if tool_id == "neighborhoods" else "clusters"
+    shuffled = "neighbor mixes" if tool_id == "neighborhoods" else w["features"]
+    out = []
+    ari, sep = _finite(found.get("seed_ari")), _finite(found.get("separation"))
+    seeds = found.get("seeds") or "other"
+    if ari is not None:
+        same = "nearly the same" if ari >= 0.8 else "mostly the same" if ari >= results.REPRODUCIBLE_ARI else \
+            "different"
+        out.append(_fact(f"Run again with {seeds} other seeds, the {groups} come out {same}: agreement {ari:.2f} "
+                         "out of 1.", tip="Adjusted Rand index between the reseeded runs and these clusters."))
+    if sep is not None:
+        out.append(_fact(f"The {groups} are {_mult(sep)} as well separated as {groups} made from shuffled "
+                         f"{shuffled}.", tip="Silhouette against shuffled data."))
+    if found.get("n"):
+        out.append(_fact(f"Checked on {_int(found['n'])} {w['units']} sampled across {w['sample']}s; nothing was "
+                         "written."))
+    verdict = found.get("verdict")
+    if verdict == "separated":
+        out.append(_could(f"These {groups} may be real populations rather than cuts of a continuum."))
+    elif verdict in ("continuum", "unstable"):
+        out.append(_could(f"These {groups} may be one population cut into pieces, or a continuum; fewer {groups} "
+                          "may read better."))
+    return out[:MOST]
+
+
+def jargon_in(sentences) -> list[str]:
+    """The jargon words a list of sentences uses in its text (never in a tip). [] when plain."""
+    found = []
+    for s in sentences or []:
+        text = f" {str(s.get('text') or '').lower()} "
+        found += [j for j in JARGON if j in text]
+    return found
+
+
+__all__ = ["HYPOTHESIS", "JARGON", "OBSERVED", "READING_DIR", "check", "decorate", "families", "for_view",
+           "in_result", "jargon_in", "line", "load", "look_next", "stability", "tool_entry"]

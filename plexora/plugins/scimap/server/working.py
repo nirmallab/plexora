@@ -3,7 +3,7 @@
 Prepare makes it, once, in the results folder the user chose (the table's own
 folder by default):
 
-* a **CSV or Parquet** project is read with Scimap Pro's own reader,
+* a **CSV or Parquet** project is read with SCIMAP Pro's own reader,
   `io.readIntensityTable`, given the project's column roles -- so the cell
   ids, coordinates and markers are the ones Plexora already knows -- and
   written as `<results>/<project>.h5ad`;
@@ -56,11 +56,82 @@ def _file_lock(path) -> threading.RLock:
         return lock
 
 
-class writing:
-    """`with writing(path):` around anything that may write the working file."""
+#: How many `writing` blocks hold each file (by real path): a lock held only by a reader is worth a short wait.
+_writers: dict = {}
+
+
+def being_written(path) -> bool:
+    with _file_locks_guard:
+        return bool(_writers.get(os.path.realpath(str(path))))
+
+
+_graph_cache: dict = {}
+
+
+def graph_check(path, key="connectivities") -> dict | None:
+    """`{rows, cols, isolated}` of a neighbor graph in the working file
+    (`obsp[key]`): its shape, and how many cells have no neighbor. Read from
+    the sparse index alone, cached on the file's modification time. None when
+    it cannot be read now (missing, or a step is writing the file)."""
+    import h5py
+    import numpy as np
+
+    try:
+        stamp = os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+    hit = _graph_cache.get((str(path), key))
+    if hit and hit[0] == stamp:
+        return hit[1]
+    lock = read_lock(path)
+    if lock is None:
+        return None
+    try:
+        with h5py.File(path, "r") as f:
+            node = f.get(f"obsp/{key}")
+            if node is None:
+                return None
+            if isinstance(node, h5py.Dataset):
+                rows, cols = (int(v) for v in node.shape)
+                dense = node[()]
+                degree = (dense != 0).sum(axis=1) - (np.diag(dense) != 0 if rows == cols else 0)
+            else:
+                rows, cols = (int(v) for v in node.attrs["shape"])
+                indptr = np.asarray(node["indptr"][()])
+                kind = str(node.attrs.get("encoding-type", "csr_matrix"))
+                if kind.startswith("csc"):
+                    degree = np.bincount(np.asarray(node["indices"][()]), minlength=rows)
+                else:
+                    degree = np.diff(indptr)
+        found = {"rows": rows, "cols": cols, "isolated": int((np.asarray(degree) <= 0).sum())}
+    except (OSError, KeyError, ValueError):
+        return None
+    finally:
+        lock.release()
+    _graph_cache[(str(path), key)] = (stamp, found)
+    return found
+
+
+def read_lock(path, wait=15.0):
+    """The file's lock for a short read, or None when a step is writing the file (or a reader keeps it past
+    `wait` seconds): the caller then answers from its last reading. A read never waits on a write, which can
+    take minutes, but does wait on another read, so a poll made while the runner reads the file (its summary
+    right after a step, say) is not answered with nothing."""
+    lock = _file_lock(path)
+    if lock.acquire(blocking=False):
+        return lock
+    if being_written(path) or not lock.acquire(timeout=wait):
+        return None
+    return lock
+
+
+class reading:
+    """`with reading(path):` around a read of the working file on the runner thread after its step has finished
+    (the summary and figures): the step's cell already shows done, so a label typed then must wait for this read
+    rather than open the file for writing beside it ("file is already open", QA-STATE-05). Not counted as a
+    writer, so the label and the status poll know a short wait will do."""
 
     def __init__(self, path):
-        self._path = str(path) if path else None
         self._lock = _file_lock(path) if path else None
 
     def __enter__(self):
@@ -69,8 +140,35 @@ class writing:
         return self
 
     def __exit__(self, *exc):
+        if self._lock is not None:
+            self._lock.release()
+        return False
+
+
+class writing:
+    """`with writing(path):` around anything that may write the working file."""
+
+    def __init__(self, path):
+        self._path = str(path) if path else None
+        self._lock = _file_lock(path) if path else None
+        self._key = os.path.realpath(self._path) if self._path else None
+
+    def __enter__(self):
+        if self._lock is not None:
+            self._lock.acquire()
+            with _file_locks_guard:
+                _writers[self._key] = _writers.get(self._key, 0) + 1
+        return self
+
+    def __exit__(self, *exc):
         if self._lock is None:
             return False
+        with _file_locks_guard:
+            left = _writers.get(self._key, 1) - 1
+            if left > 0:
+                _writers[self._key] = left
+            else:
+                _writers.pop(self._key, None)
         try:
             # Describe the file again before letting go of it: a reader that
             # finds the lock taken keeps the last description, so the first
@@ -161,7 +259,12 @@ def plan(context: dict, results_dir: str, options=None) -> dict:
                      "roles": info["roles"], "pixel_size": info["pixel_size"],
                      "log_transformed": info["log_transformed"], "values": ctx.values_of(info),
                      "why": f"No {', '.join(missing)} column" if missing else ""})
-    path, mode = target(context, folder)
+    path, mode = target(context, folder, (options or {}).get("file"))
+    own = (options or {}).get("path")
+    if own and path and os.path.realpath(own) != os.path.realpath(path):
+        # The notebook's own copy (owner D1): Prepare remakes that file, never
+        # the one another notebook works on.
+        path, mode = str(own), ("copy" if mode == "in_place" else mode)
     if context["kind"] == "dataset" and (options or {}).get("log") is None:
         # Judged from the values, not the viewer's log1p switch: a table whose
         # values are logged already is read as it is, a raw one is logged, and
@@ -181,7 +284,7 @@ def _already_logged(values) -> bool:
 
 
 def non_marker_channels(names, strip=None) -> list:
-    """The channels that mark no cell type, as Scimap Pro names them:
+    """The channels that mark no cell type, as SCIMAP Pro names them:
     `scimappro._channels.suspectChannels` (the list its reader warns with) --
     nuclear stains, A488-style blank and secondary channels,
     autofluorescence, background and isotype controls. Prepare leaves them
@@ -192,12 +295,49 @@ def non_marker_channels(names, strip=None) -> list:
     Ki67) are not included: which copy to keep is the scientist's call."""
     try:
         from scimappro._channels import suspectChannels
-    except ImportError:  # an older Scimap Pro: nothing is suggested
+    except ImportError:  # an older SCIMAP Pro: nothing is suggested
         return []
     names = [str(n) for n in names or ()]
     cut = [n.replace(strip, "") if strip else n for n in names]
     found = set((suspectChannels(cut) or {}).get("background") or ())
     return [n for n, c in zip(names, cut) if c in found]
+
+
+def nonfinite_counts(path, columns) -> dict:
+    """`{"columns": {name: count}, "cells": n}`: the missing or infinite values in a flat table's marker
+    columns (QA-R5-09). The reader refuses to log them; this only names them."""
+    import polars as pl
+
+    frame = pl.read_csv(path, columns=list(columns), infer_schema_length=10000) if columns else pl.read_csv(path)
+    numbers = [c for c, t in zip(frame.columns, frame.dtypes) if t.is_numeric()]
+    if not numbers:
+        return {"columns": {}, "cells": 0}
+    bad = frame.select([(pl.col(c).is_null() | (pl.col(c).cast(pl.Float64).is_nan())
+                         | pl.col(c).cast(pl.Float64).is_infinite()).alias(c) for c in numbers])
+    counts = {c: int(bad[c].sum()) for c in numbers}
+    cells = int(bad.select(pl.any_horizontal(pl.all())).to_series().sum())
+    return {"columns": {c: n for c, n in sorted(counts.items(), key=lambda kv: -kv[1]) if n}, "cells": cells}
+
+
+def nonfinite_offer(path, kwargs) -> RunError:
+    """Prepare's refusal of missing or infinite values, with the columns named and one button: leave the
+    cells out (Prepare reads the values unlogged, then flags and subsets them through SCIMAP Pro)."""
+    try:
+        found = nonfinite_counts(path, kwargs.get("markers"))
+    except Exception:  # noqa: BLE001 -- the refusal still offers the fix
+        found = {"columns": {}, "cells": 0}
+    columns, cells = found["columns"], found["cells"]
+    named = ", ".join(f"{c} ({n:,})" for c, n in list(columns.items())[:4])
+    if len(columns) > 4:
+        named += f" and {len(columns) - 4} more"
+    head = (f"{cells:,} cells have missing or infinite values" if cells else "Some cells have missing or "
+            "infinite values")
+    label = f"Leave the {cells:,} cells out" if cells else "Leave those cells out"
+    return RunError("non_finite_values", head + (f": {named}." if named else ".") +
+                    " They cannot be logged. Leave them out (the values are read as they are and each step logs "
+                    "them), or fix the table.",
+                    {"columns": columns, "cells": cells, "where": "X"},
+                    action={"label": label, "kind": "prepare_params", "params": {"log": False}})
 
 
 def log_default(info) -> bool:
@@ -208,8 +348,11 @@ def log_default(info) -> bool:
     return not _already_logged(ctx.values_of(info))
 
 
-def target(context, folder):
-    """`(path, mode)` of the working file for a context and a results folder."""
+def target(context, folder, file=None):
+    """`(path, mode)` of the working file for a context and a results folder.
+
+    `file` "copy" never works on the project's own file (the agent API's
+    copy/same choice, proposal A11); "same" or None keeps the rule below."""
     if not folder:
         return "", ""
     if context["kind"] == "project":
@@ -223,7 +366,8 @@ def target(context, folder):
             # A project that is one image's share of a table (`subset`) is
             # copied: used in place, every step would read the whole table.
             share = bool((info.get("subset") or {}).get("column"))
-            if folder in beside and src.suffix == ".h5ad" and os.access(src, os.W_OK) and not share:
+            if folder in beside and src.suffix == ".h5ad" and os.access(src, os.W_OK) and not share \
+                    and file != "copy":
                 return str(src), "in_place"
             return str(Path(folder) / f"{safe_name(context['name'])}.h5ad"), "copy"
         return str(Path(folder) / f"{safe_name(context['name'])}.h5ad"), "convert"
@@ -244,7 +388,7 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         src = info["src"]
         cleanup = None
         if info["type"] == "parquet":
-            # Scimap Pro's reader reads CSV; a Parquet table goes through a
+            # SCIMAP Pro's reader reads CSV; a Parquet table goes through a
             # temporary CSV, which the provenance names.
             import polars as pl
 
@@ -266,9 +410,12 @@ def _read_project(sm, info, sample=None, say=None, options=None):
                       verbose=False, progress=False)
         if options.get("strip"):
             kwargs["removeStringFromName"] = str(options["strip"])
+        # The cells' spacing, on every position of the table: the reader may
+        # read only a sample, and a sample's cells sit further apart.
+        spaced = _table_spacing(info)
         markers = [m for m in (options.get("markers") or []) if m in info["markers"]] or info["markers"]
         if options.get("drop_dna"):
-            # Scimap Pro's own list of channels that are no marker is left out
+            # SCIMAP Pro's own list of channels that are no marker is left out
             # of the markers; they stay in the table as metadata columns.
             out = set(non_marker_channels(markers, options.get("strip")))
             markers = [m for m in markers if m not in out] or markers
@@ -281,13 +428,20 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         say(f"Reading {info['file']}")
         try:
             adata = sm.io.readIntensityTable(src, **kwargs)
+        except Exception as exc:
+            if type(exc).__name__ == "NonFiniteError" and kwargs.get("log"):
+                # QA-R5-09: name the columns and the cells, and offer to leave them out (read unlogged, then
+                # Prepare's own flag-and-subset) rather than tell the person to call a function.
+                raise nonfinite_offer(src, kwargs) from exc
+            raise
         finally:
             if cleanup:
                 Path(cleanup).unlink(missing_ok=True)
         adata = _keep_subset(sm, adata, info)
         _set_images(adata, info)
         call = {"function": "io.readIntensityTable", "file": info["file"],
-                "kwargs": {k: v for k, v in kwargs.items() if k not in ("verbose", "progress")}}
+                "kwargs": {k: v for k, v in kwargs.items() if k not in ("verbose", "progress")},
+                "spacing": _named(spaced, name)}
         return adata, roles["cell_id"], call
     if info["type"] in ctx.RUNS:
         return _read_xenium(sm, info, sample=sample, say=say)
@@ -296,7 +450,7 @@ def _read_project(sm, info, sample=None, say=None, options=None):
     adata = sm.io.init(ctx.anndata_path(info), streamData=False, verbose=False)
     if getattr(adata, "is_lazy", False):
         # A zarr table (an AnnData store, a SpatialData table) opens on disk
-        # whatever streamData says; Scimap Pro's own compute() loads it.
+        # whatever streamData says; SCIMAP Pro's own compute() loads it.
         adata = adata.compute()
     roles = info["roles"]
     adata = _keep_subset(sm, adata, info)
@@ -310,15 +464,16 @@ def _read_project(sm, info, sample=None, say=None, options=None):
             continue
         elif "spatial" in adata.obsm:
             adata.obs[column] = np.asarray(adata.obsm["spatial"])[:, 0 if role == "x" else 1]
+    spaced = _obs_spacing(adata.obs)
     if sample and adata.n_obs > int(sample):
         adata = sm.pp.subsample(adata, n=int(sample), method="uniform", groupBy=IMAGE_COLUMN,
                                 randomState=0, verbose=False, progress=False)
     cell = info.get("obs_id_field") or roles.get("cell_id")
-    return adata, cell, {"function": "io.init", "file": info["file"]}
+    return adata, cell, {"function": "io.init", "file": info["file"], "spacing": _named(spaced, name)}
 
 
 def _read_xenium(sm, info, sample=None, say=None):
-    """A Xenium project, read from its run by Scimap Pro's readXenium: the
+    """A Xenium project, read from its run by SCIMAP Pro's readXenium: the
     genes from cell_feature_matrix, positions (µm) and areas from
     cells.parquet. Plexora's own cell id (the mask label the viewer draws) is
     carried beside Xenium's, so a step's result lands on the right cells."""
@@ -342,10 +497,139 @@ def _read_xenium(sm, info, sample=None, say=None):
         except Exception:  # noqa: BLE001 -- without the ids, results are not drawn on the image
             cell = None
     adata = _keep_subset(sm, adata, info)
+    spaced = _obs_spacing(adata.obs, obsm=adata.obsm)
     if sample and adata.n_obs > int(sample):
         adata = sm.pp.subsample(adata, n=int(sample), method="uniform", groupBy=IMAGE_COLUMN,
                                 randomState=0, verbose=False, progress=False)
-    return adata, cell, {"function": "io.readXenium", "file": info["file"], "kwargs": kwargs}
+    return adata, cell, {"function": "io.readXenium", "file": info["file"], "kwargs": kwargs,
+                         "spacing": _named(spaced, name)}
+
+
+# -- the cells' spacing, on every position -------------------------------------
+
+
+def _named(spaced, project):
+    """A one-image spacing (no image column: one group) is named after the project."""
+    if not spaced:
+        return None
+    per = spaced.get("per_image") or {}
+    if list(per) == ["0"]:
+        spaced = {**spaced, "per_image": {project: per["0"]}}
+    return spaced
+
+
+def _obs_spacing(obs, obsm=None, x=X_COLUMN, y=Y_COLUMN, image=IMAGE_COLUMN):
+    """`facts.spacing` of an in-memory table's positions, before any sampling."""
+    import numpy as np
+
+    from plexora.plugins.scimap.server import facts
+
+    try:
+        if x in obs.columns and y in obs.columns:
+            xy = np.column_stack([obs[x].to_numpy(dtype=float), obs[y].to_numpy(dtype=float)])
+        elif obsm is not None and "spatial" in obsm:
+            xy = np.asarray(obsm["spatial"], dtype=float)[:, :2]
+        else:
+            return None
+        groups = obs[image].astype(str).to_numpy() if image in obs.columns else None
+        return facts.spacing(xy, groups)
+    except Exception:  # noqa: BLE001 -- positions that cannot be read give no spacing
+        return None
+
+
+def _table_spacing(info):
+    """`facts.spacing` of a flat table's every position (two or three columns read, never the markers)."""
+    import numpy as np
+
+    from plexora.plugins.scimap.server import facts
+
+    roles = info.get("roles") or {}
+    x, y = roles.get("x"), roles.get("y")
+    if not x or not y:
+        return None
+    subset = info.get("subset") or {}
+    image = None if subset.get("column") or info.get("single_image") else roles.get("image_id")
+    columns = [c for c in dict.fromkeys([x, y, image, subset.get("column")]) if c]
+    try:
+        import polars as pl
+
+        if info.get("type") == "parquet":
+            frame = pl.read_parquet(info["src"], columns=columns)
+        else:
+            from plexora.server.models.adapters.flat_table import delimited_options
+
+            frame = pl.read_csv(info["src"], columns=columns, **delimited_options(Path(info["src"])))
+        if subset.get("column") and subset.get("value") is not None:
+            frame = frame.filter(pl.col(subset["column"]).cast(pl.Utf8) == str(subset["value"]))
+        xy = np.column_stack([frame[x].cast(pl.Float64, strict=False).to_numpy(),
+                              frame[y].cast(pl.Float64, strict=False).to_numpy()])
+        groups = frame[image].cast(pl.Utf8).to_numpy() if image else None
+        return facts.spacing(xy, groups)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _file_spacing(path, x, y, image):
+    """`facts.spacing` of a file's positions, read from its obs (two or three columns)."""
+    import anndata as ad
+
+    backed = ad.read_h5ad(str(path), backed="r")
+    try:
+        columns = [c for c in (x, y, image) if c and c in backed.obs.columns]
+        obs = backed.obs[columns]
+    except Exception:  # noqa: BLE001
+        return None
+    finally:
+        backed.file.close()
+    spaced = _obs_spacing(obs, x=x or X_COLUMN, y=y or Y_COLUMN, image=image or IMAGE_COLUMN)
+    return {**spaced, "measured": "every position in the file"} if spaced else None
+
+
+def _joined_spacing(calls):
+    """One spacing for the working file from each reader call's: every image's, and their median."""
+    import numpy as np
+
+    per, cells = {}, 0
+    for call in calls:
+        spaced = call.get("spacing") or {}
+        per.update(spaced.get("per_image") or {})
+        cells += int(spaced.get("cells") or 0)
+    if not per:
+        return None
+    return {"median": float(np.median(list(per.values()))), "per_image": per, "cells": cells,
+            "measured": "every position, before any sampling"}
+
+
+def _reader_facts(path) -> dict:
+    """What the SCIMAP Pro reader recorded in the file (`sm.ai.readerRecord`), as the working record keeps
+    it: the coordinates' unit and scale, what each matrix holds, the controls set aside. `{}` when the
+    installed SCIMAP Pro cannot say."""
+    try:
+        import scimappro as sm
+
+        found = sm.ai.readerRecord(str(path))
+    except Exception:  # noqa: BLE001 -- an older SCIMAP Pro records nothing
+        return {}
+    return _reader_fields(found)
+
+
+def _reader_fields(found) -> dict:
+    found = found or {}
+    out = {}
+    if found.get("reader"):
+        out["reader"] = found["reader"]
+    if found.get("coordinate_unit") in ("um", "px"):
+        out["coordinates"] = found["coordinate_unit"]
+        out["coordinates_from"] = "reader"
+    if found.get("microns_per_unit"):
+        out["microns_per_unit"] = float(found["microns_per_unit"])
+    if found.get("matrix"):
+        out["matrix"] = {str(k): str(v) for k, v in found["matrix"].items()}
+    controls = found.get("controls")
+    if controls and controls.get("names"):
+        out["controls"] = {"n": len(controls["names"]), "names": list(controls["names"])[:500],
+                           "where": controls.get("where"), "types": sorted(set(controls.get("types") or ()))}
+    return out
 
 
 def _set_images(adata, info):
@@ -384,9 +668,28 @@ def _keep_subset(sm, adata, info):
     return out if out is not None else adata
 
 
-def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=None) -> dict:
-    """Make the working file. Runs on the runner thread (it imports Scimap Pro
-    and its reader is numba-backed). Returns the working record."""
+_partial = threading.local()
+
+
+def discard_partial() -> bool:
+    """Remove the temporary file a Prepare stopped on this thread left."""
+    tmp = getattr(_partial, "path", None)
+    _partial.path = None
+    if tmp is None:
+        return False
+    try:
+        Path(tmp).unlink(missing_ok=True)
+    except OSError:
+        return False
+    return True
+
+
+def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=None, settle=None) -> dict:
+    """Make the working file. Runs on the runner thread (it imports SCIMAP Pro
+    and its reader is numba-backed). Returns the working record.
+
+    `settle` is called just before the finished temporary file replaces the
+    working file: until then a Cancel may stop it anywhere (QA-DATA-09)."""
     from plexora.plugins.scimap.server.adapter import licence_refusal, scimappro
 
     say = say or (lambda m: None)
@@ -414,6 +717,8 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
             mode = "copy"
             path = str(Path(folder) / f"{safe_name(context['name'])}.h5ad")
         else:
+            if settle is not None:
+                settle()  # in place: the user's own file, never stopped half-way
             record = _record(context, mode, path, infos, [{"function": "in place", "file": info["file"]}],
                              None, image if IMAGE_COLUMN not in obs_columns else IMAGE_COLUMN, started)
             x, y = info["roles"].get("x"), info["roles"].get("y")
@@ -422,6 +727,10 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
                 from plexora.plugins.scimap.server.settings import _unit_of
 
                 record.update(x_column=x, y_column=y, coordinates=_unit_of(x) or _unit_of(y) or "px")
+            # The file's own reader record says the unit better than a column's name does.
+            record.update(_reader_facts(path))
+            record["spacing"] = _file_spacing(path, record.get("x_column"), record.get("y_column"),
+                                              record["image_column"])
             metadata = (options or {}).get("metadata")
             if metadata and metadata.get("columns"):
                 record.update(_add_metadata(path, metadata, record["image_column"], say))
@@ -440,9 +749,10 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     except LicenseError as exc:
         raise licence_refusal(exc) from exc
     dropped = []
-    # Scimap Pro reads a path by its ending: the temporary file ends in .h5ad.
+    # SCIMAP Pro reads a path by its ending: the temporary file ends in .h5ad.
     tmp = Path(path).with_name(Path(path).stem + ".part.h5ad")
     tmp.unlink(missing_ok=True)
+    _partial.path = tmp
     if len(per) == 1:
         adata = per[0][1]
         cell_col = per[0][2]
@@ -462,7 +772,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
             if c != cell_col and c in a.obs.columns:
                 a.obs[cell_col] = a.obs[c]
             a.obs[IMAGE_COLUMN] = a.obs[IMAGE_COLUMN].astype(str).astype("category")
-            # Scimap Pro 0.1.29's concatenate turns an integer obs column into
+            # SCIMAP Pro 0.1.29's concatenate turns an integer obs column into
             # float64 (booleans too) so a missing value fits, but passes the type where it
             # wants a dtype and fails (_store/_views.py ConcatTable.obsValues).
             # The same conversion, made here, until a release carries the fix
@@ -471,7 +781,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
                 if a.obs[column].dtype.kind in "iub":
                     a.obs[column] = a.obs[column].astype("float64")
             parts.append(a)
-        # Scimap Pro joins and writes the file in one go (on disk, sparse
+        # SCIMAP Pro joins and writes the file in one go (on disk, sparse
         # where the matrix is), keyed by project so cell names stay unique.
         say("Joining the projects")
         sm.tl.concatenate(parts, join="inner", imageId=IMAGE_COLUMN,
@@ -479,9 +789,18 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
                           outputDir=str(tmp), verbose=False, progress=False)
     record = _record(context, mode, path, infos, calls, cell_col, IMAGE_COLUMN, started,
                      dropped=dropped, sample=sample)
-    if any(c.get("function") == "io.readXenium" for c in calls) and len(calls) == 1:
+    if calls and all(c.get("function") == "io.readXenium" for c in calls):
         # readXenium writes centroids in microns.
         record["coordinates"] = "um"
+    # The reader's own record, kept in the file by SCIMAP Pro (one unit for a
+    # join of runs that agree): the unit, what each matrix holds, the controls.
+    record.update(_reader_facts(tmp))
+    # The values' type as stored: the exported script casts to it right after
+    # reading, or float64 in memory clusters differently (POWER-USER-02).
+    record["dtype"] = stored_dtype(tmp)
+    record["spacing"] = _joined_spacing(calls)
+    for call in calls:
+        call.pop("spacing", None)
     reads = [(c, i) for c, i in zip(calls, infos) if c.get("function") == "io.readIntensityTable"]
     if reads and len(reads) == len(calls):
         record["x_logged"] = all(bool(c["kwargs"].get("log")) or ctx.values_of(i) == "logged"
@@ -490,12 +809,35 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     if metadata and metadata.get("columns"):
         record.update(_add_metadata(str(tmp), metadata, IMAGE_COLUMN, say))
     write_record(str(tmp), record)
+    # A file read from another one may carry its spatialbridge workspace id;
+    # this one is a new file and gets its own (ARCHITECT-R4-04).
+    from plexora.plugins.scimap.server import sharing
+
+    if settle is not None:
+        settle()  # from here on a Cancel waits for the end (the rename is not undone)
     os.replace(tmp, path)
+    _partial.path = None
+    sharing.fresh_identity(path)
     return {**record, **describe(path, refresh=True)}
 
 
+def stored_dtype(path) -> str | None:
+    """The type the file stores `X` in (`float32`), or None when it cannot
+    be read."""
+    try:
+        import h5py
+
+        with h5py.File(str(path), "r") as f:
+            node = f["X"]
+            if isinstance(node, h5py.Group):  # sparse: X/data
+                node = node["data"]
+            return str(node.dtype)
+    except Exception:  # noqa: BLE001 -- not an h5ad, or no X
+        return None
+
+
 def _add_metadata(path, metadata, image_column, say):
-    """The sample metadata, written by Scimap Pro; when the installed release
+    """The sample metadata, written by SCIMAP Pro; when the installed release
     cannot, the data is still prepared and the record says why."""
     from plexora.plugins.scimap.server import install, samples
 
@@ -516,7 +858,7 @@ RECORD_KEYS = (RECORD_KEY, "plexora")
 def write_record(path, record):
     """`uns["plexora_analysis"]`: what made this file, one JSON string (h5ad
     cannot hold a list of records; it reads the same in Jupyter), written by
-    Scimap Pro's store."""
+    SCIMAP Pro's store."""
     from scimappro._store import openTable
 
     table = openTable(str(path), path="", writable=True)
@@ -524,6 +866,27 @@ def write_record(path, record):
         table.writeUns(RECORD_KEY, json.dumps(_uns_safe(record)))
     finally:
         table.close()
+
+
+def read_record(path) -> dict:
+    """`uns["plexora_analysis"]` of a file, `{}` when it has none."""
+    from scimappro._store import openTable
+
+    table = openTable(str(path), path="")
+    try:
+        for key in RECORD_KEYS:
+            if table.hasUns(key):
+                value = table.uns(key)
+                if isinstance(value, str):
+                    return json.loads(value)
+        return {}
+    finally:
+        table.close()
+
+
+def update_record(path, **fields):
+    """Merge `fields` into the file's record (the caller holds `writing(path)`)."""
+    write_record(path, {**read_record(path), **fields})
 
 
 def _record(context, mode, path, infos, calls, cell_col, image_col, started, *, dropped=(), sample=None):
@@ -632,6 +995,8 @@ def _describe(path, stamp, image_column=IMAGE_COLUMN) -> dict:
         images = sorted(image_counts)
         info = {"exists": True, "n_cells": int(backed.n_obs), "markers": markers,
                 "images": images, "image_counts": image_counts, "columns": columns, "obsm": [str(k) for k in backed.obsm.keys()],
+                # The graphs too: a step whose graph is gone needs fixing (QA-R5-06).
+                "obsp": [str(k) for k in backed.obsp.keys()],
                 "uns": [str(k) for k in backed.uns.keys()], "mtime": stamp,
                 "size": os.path.getsize(path), **_matrix_facts(backed)}
     finally:

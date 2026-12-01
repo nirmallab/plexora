@@ -12,7 +12,7 @@ that names a stale one is refused with `ConflictError`, so two tabs cannot
 silently overwrite each other.
 
 The results themselves are NOT here. They live in the working AnnData in the
-results folder, where Scimap Pro wrote them, and an exported script reads them
+results folder, where SCIMAP Pro wrote them, and an exported script reads them
 from there. This file is the notebook's memory of what was asked and what came
 back.
 
@@ -20,7 +20,7 @@ Where it lives: beside the data, in the results folder the notebook writes to
 (`scimap_analysis/` by default), as
 
     <results>/notebooks/<notebook>/notebook.db
-    <results>/notebooks/<notebook>/<NN-step>/<vN>/   params.json, results.parquet
+    <results>/notebooks/<notebook>/<NN-step>/<vN>/   params.json, elements.h5
 
 so an analysis travels with its data. Plexora keeps only an index of where each
 notebook is (`index.json` under `paths.scimap_root()`), so notebooks reopen
@@ -41,7 +41,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: runs carry lineage (lineage.migrate)
 _ID = re.compile(r"^nb_[0-9a-f]{12}$")
 _CELL_ID = re.compile(r"^c_[0-9a-f]{8}$")
 _lock = threading.RLock()
@@ -280,14 +280,21 @@ def list_all() -> list:
     base = root()
     if base.is_dir():
         ids |= {c.name for c in base.iterdir() if valid_id(c.name)}
-    for notebook_id in ids:
+    seen: dict = {}
+    for notebook_id in sorted(ids):
         if not valid_id(notebook_id) or not _db_path(notebook_id).is_file():
             continue
         try:
             document = load(notebook_id)
         except Exception:  # noqa: BLE001 -- one damaged notebook must not hide the rest
             continue
-        out.append(summary(document))
+        row = summary(document)
+        # One row per notebook (UX-R5-09): a second entry that opens the same
+        # notebook (its id under another key) is the same notebook, listed once.
+        held = seen.get(row["id"])
+        if held is None or (notebook_id == row["id"] and held[0] != row["id"]):
+            seen[row["id"]] = (notebook_id, row)
+    out = [row for _key, row in seen.values()]
     out.sort(key=lambda d: d.get("updated_at") or 0, reverse=True)
     return out
 

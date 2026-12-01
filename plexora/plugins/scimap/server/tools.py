@@ -1,20 +1,21 @@
-"""The notebook's tools: what each one asks, which Scimap Pro call it makes,
+"""The notebook's tools: what each one asks, which SCIMAP Pro call it makes,
 and what it needs before it can run.
 
 One definition per tool serves the sidebar (availability and the reason a tool
-is off), the step's form (its fields), the run (the exact Scimap Pro call) and
+is off), the step's form (its fields), the run (the exact SCIMAP Pro call) and
 the export (the same call, written out). Nothing else in the plugin knows a
-Scimap Pro argument name.
+SCIMAP Pro argument name.
 
 The arguments a tool passes are the ones that make a run reproducible and
 fast, said explicitly rather than left to defaults that may change:
 
 * every random step gets a stored seed (`randomState`), except UMAP: none by
-  default, so it runs fastest; Scimap Pro then warns that the layout changes
-  each run;
-* `useGraph=True` lets UMAP reuse the neighbour graph clustering built;
+  default (D10); the step then says that the layout changes each run;
+* Clustering partitions a neighbor graph only when this notebook's PCA &
+  neighbors step built it on the same data; otherwise it builds its own over
+  the markers it reads (QA-R5-03);
 * `fitSample="auto"` fits on a stratified sample of a large table and projects
-  the rest, which is Scimap Pro's own speed path;
+  the rest, which is SCIMAP Pro's own speed path;
 * `imageId` and the coordinate columns are the working file's, so a spatial
   graph never crosses from one image to another.
 """
@@ -22,6 +23,9 @@ fast, said explicitly rather than left to defaults that may change:
 from __future__ import annotations
 
 import re
+
+from plexora.plugins.scimap.server import units
+from plexora.plugins.scimap.server.adapter import RunError
 
 #: Sidebar order, by category: the order a first analysis runs in. Ids are
 #: stable: they are stored in notebooks.
@@ -44,10 +48,18 @@ NORMALIZED_LAYER = "normalized"
 
 #: The steps that read expression: on counts data they read the logged layer Normalize writes.
 READS_LOG = frozenset({"cluster", "umap", "markers", "expression", "svg", "pca"})
-#: The steps that read the expression graph PCA & neighbours builds, on counts data.
+#: The steps that read the expression graph PCA & neighbors builds, on counts data.
 READS_GRAPH = frozenset({"cluster", "umap"})
 #: The steps whose defaults are SCIMAP Pro's standard workflow for the data (`sm.ai.recipe`).
 COUNTS_TOOLS = frozenset({"normalize", "pca", "svg"})
+#: D10: what a UMAP step with no seed says under its Seed field.
+UMAP_NO_SEED = "No seed: the layout will differ each run. Add a seed for a reproducible layout."
+#: What a step makes when its label is an obs column it wrote.
+COLUMN_PRODUCTS = frozenset({"labels", "clusters", "neighborhoods", "same", "flags", "regions"})
+#: The column fields a step reads, as its run records them: `{field: (where, key)}`.
+#: Resolved at the first run and pinned into the step's settings (proposal A5).
+PINNED_FIELDS = {"source": ("inputs", "source"), "by": ("inputs", "by"), "roi": ("inputs", "roi"),
+                 "replicate": ("kwargs", "replicateBy"), "labels": ("inputs", "labels")}
 
 
 def _rna(work) -> bool:
@@ -64,7 +76,30 @@ LEGACY = {"annotate_clusters": "name_groups", "merge_clusters": "name_groups",
 #: Tools whose result is one categorical column of cell labels (`label`).
 LABEL_TOOLS = frozenset({"cluster", "name_groups", "neighborhoods", "celltypes"})
 
-NUCLEAR = re.compile(r"(dna|dapi|hoechst|nucle|^h3$|draq|sytox)", re.I)
+#: A nuclear stain's channel, matched on the whole name (DNA1, DNA_2, DAPI, Hoechst33342, H3): a gene symbol
+#: such as DNAAF1 or DNAJB1 is never one (BEGINNER-R5-07). Read on imaging only (`is_stain`).
+NUCLEAR = re.compile(r"^(dna|dapi|hoechst|nuclear|nucleus|nuclei|h3|hh3|draq|sytox)[\s_.\-]*\d*$", re.I)
+
+
+def is_stain(name, work=None) -> bool:
+    """Whether a channel is a nuclear stain: imaging only, by its whole name. Counts data has no stain."""
+    if work is not None and _rna(work):
+        return False
+    return bool(NUCLEAR.match(str(name)))
+
+
+def controls_in_matrix(work) -> list:
+    """The control probes still analysed as genes: features of the working file that SCIMAP Pro's control
+    rule (`_controls.controlMask`, by name) calls a control. Empty once Prepare set them aside, and on
+    imaging. A file prepared before the readers set controls aside still holds them (INTERPRETATION-R5-03)."""
+    if not _rna(work):
+        return []
+    names = [str(m) for m in (work or {}).get("markers") or ()]
+    try:
+        from scimappro._controls import controlMask
+    except ImportError:  # an older SCIMAP Pro: nothing is called a control
+        return []
+    return [n for n, m in zip(names, controlMask(names)) if m]
 
 
 def _f(name, label, kind, default=None, **extra):
@@ -91,24 +126,26 @@ TOOLS = {
     "celltypes": {
         "name": "Cell types from gates", "icon": "tag", "call": "sc.phenotype", "produces": "labels",
         "summary": "Names cell types from your gates and a few simple rules, such as CD3+ is a T cell.",
-        "fields": [_f("rules", "Rules", "rules", []), _f("label", "Result column", "label", None)],
+        "fields": [_f("rules", "Rules", "rules", []), _f("label", "Result name", "label", None)],
     },
     "cluster": {
         "name": "Clustering", "icon": "cluster", "call": "tl.cluster", "produces": "clusters",
         "summary": "Groups cells by their marker expression.",
         "fields": [
-            _f("method", "Method", "segmented", "leiden",
-               choices=[["leiden", "Leiden"], ["kmeans", "k-means"]]),
+            # C9: method choices and the seed sit under More settings.
+            _f("method", "Method", "segmented", "leiden", group="advanced",
+               choices=[["leiden", "Leiden"], ["kmeans", "k-means"]],
+               help="Leiden finds the number of clusters; k-means makes as many as asked."),
             _f("resolution", "Resolution", "slider", 1.0, min=0.1, max=3.0, step=0.1,
                show_if={"method": "leiden"}, help="Higher finds more, smaller clusters."),
             _f("k", "Clusters", "number", 10, min=2, max=60, step=1, show_if={"method": "kmeans"}),
             _f("markers", "Markers", "markers", None),
-            _f("label", "Result column", "label", None),
-            _f("seed", "Seed", "seed", 0),
+            _f("label", "Result name", "label", None),
+            _f("seed", "Seed", "seed", 0, group="advanced"),
             _f("fit", "Fit on", "segmented", "auto", group="advanced",
                choices=[["auto", "A sample of large tables"], ["all", "Every cell"]],
                help="A sample of 200,000 cells, chosen per image, then every cell is assigned."),
-            _f("layer", "Matrix", "layer", None, group="advanced",
+            _f("layer", "Expression values", "layer", None, group="advanced",
                help="Which expression values to read. Automatic uses the log layer Prepare wrote when the file has one; else the raw layer, logged; else X."),
         ],
     },
@@ -119,11 +156,12 @@ TOOLS = {
             _f("neighbors", "Neighbors", "number", 15, min=2, max=200, step=1),
             _f("min_dist", "Minimum distance", "slider", 0.1, min=0.0, max=1.0, step=0.05),
             _f("label", "Result name", "label", None),
-            _f("seed", "Seed", "seed", None, optional=True, placeholder="None"),
+            # D10: seedless by default (it is the slowest step), said on the step.
+            _f("seed", "Seed", "seed", None, optional=True, placeholder="None", warn_empty=UMAP_NO_SEED),
             _f("color", "Color by", "column", None, role="labels", display=True, optional=True),
             _f("fit", "Fit on", "segmented", "auto", group="advanced",
                choices=[["auto", "A sample of large tables"], ["all", "Every cell"]]),
-            _f("layer", "Matrix", "layer", None, group="advanced",
+            _f("layer", "Expression values", "layer", None, group="advanced",
                help="Which expression values to read. Automatic uses the log layer Prepare wrote when the file has one; else the raw layer, logged; else X."),
         ],
     },
@@ -140,12 +178,13 @@ TOOLS = {
         "name": "Name groups", "icon": "pen", "call": "tl.rename", "produces": "same",
         "summary": "Names each cluster or neighborhood; the same name on several joins them. Writes a new column.",
         "fields": [_f("source", "Groups", "column", None, role="clusters_first"),
-                   _f("names", "Labels", "mapping", {}), _f("label", "Result column", "label", None)],
+                   _f("names", "Labels", "mapping", {}), _f("label", "Result name", "label", None)],
     },
     "composition": {
         "name": "Cell composition", "icon": "bars", "call": None,
         "summary": "How many cells of each kind, per image.",
-        "fields": [_f("source", "Cell labels", "column", None, role="labels")],
+        "fields": [_f("source", "Cell labels", "column", None, role="labels_states",
+                      help="Cell labels, or the named states the Cell types step gives within each type.")],
     },
     "expression": {
         "name": "Marker expression", "icon": "grid", "call": None,
@@ -160,6 +199,16 @@ TOOLS = {
         "fields": [_f("source", "Cell labels", "column", None, role="labels"),
                    _f("statistic", "Summary", "segmented", "median",
                       choices=[["median", "Median"], ["mean", "Mean"]]),
+                   _f("shuffles", "Shuffles", "number", 0, min=0, max=200, step=10, group="advanced",
+                      help="Shuffles of the labels within each image that give the distance expected by "
+                           "chance. 0 measures only; each shuffle costs one more measurement."),
+                   # INTERPRETATION-R5-01: the headline's kinds, as Cell-cell interaction's.
+                   _f("min_cells", "Headline kinds of at least", "number", 50, min=0, max=100000, step=10,
+                      unit="cells", group="advanced",
+                      help="The headline names pairs of kinds at least this large in a typical image. "
+                           "Smaller kinds stay in the matrix."),
+                   _f("min_share", "Headline kinds' share at least", "number", 0.5, min=0, max=100, step=0.1,
+                      unit="% of an image", group="advanced"),
                    _f("label", "Result name", "label", None)],
     },
     "interaction": {
@@ -173,9 +222,21 @@ TOOLS = {
                       show_if={"graph": "radius"}),
                    _f("knn", "Nearest", "number", 10, min=1, max=100, step=1,
                       show_if={"graph": "knn"}),
+                   # POWER-USER-13: Permutations first, then Seed, both under More settings.
                    _f("permutations", "Permutations", "number", 1000, min=10, max=10000, step=10,
                       group="advanced", help="Shuffles of the labels that make the chance level."),
-                   _f("seed", "Seed", "seed", 0),
+                   _f("seed", "Seed", "seed", 0, group="advanced"),
+                   _f("replicate", "Count each", "column", None, role="replicates", optional=True,
+                      group="advanced",
+                      help="With 3 images or more, each pair is tested across them, once per this unit: "
+                           "a patient when several images come from one patient."),
+                   # INTERPRETATION-R5-01: the headline's kinds; smaller ones stay in the matrix.
+                   _f("min_cells", "Headline kinds of at least", "number", 50, min=0, max=100000, step=10,
+                      unit="cells", group="advanced",
+                      help="The headline names pairs of kinds at least this large in a typical image. "
+                           "Smaller kinds stay in the matrix."),
+                   _f("min_share", "Headline kinds' share at least", "number", 0.5, min=0, max=100, step=0.1, unit="% of an image",
+                      group="advanced"),
                    _f("label", "Result name", "label", None)],
     },
     "neighborhoods": {
@@ -190,14 +251,19 @@ TOOLS = {
                    _f("knn", "Nearest", "number", 10, min=1, max=100, step=1,
                       show_if={"graph": "knn"}),
                    _f("n", "Neighborhoods", "number", 6, min=2, max=40, step=1),
-                   _f("seed", "Seed", "seed", 0),
-                   _f("label", "Result column", "label", None)],
+                   _f("seed", "Seed", "seed", 0, group="advanced"),
+                   _f("label", "Result name", "label", None)],
     },
     "compare": {
         "name": "Compare groups", "icon": "compare", "call": "tl.compareGroups", "produces": "table",
         "summary": "Whether the share of each cell type differs between groups of samples, counting each sample once.",
-        "fields": [_f("by", "Compare", "column", None, role="samples"),
-                   _f("source", "Cell labels", "column", None, role="labels"),
+        "fields": [_f("what", "What", "segmented", "shares",
+                      choices=[["shares", "Cell-type shares"], ["result", "A spatial result"]],
+                      help="Cell-type shares per sample, or each sample's result of a Spatial distance or "
+                           "Cell-cell interaction step."),
+                   _f("by", "Compare", "column", None, role="samples"),
+                   _f("source", "Cell labels", "column", None, role="labels", show_if={"what": "shares"}),
+                   _f("result", "Spatial step", "column", None, role="result", show_if={"what": "result"}),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       help="The unit of replication: a patient when several images come from one patient."),
                    _f("reference", "Against", "text", None, optional=True, group="advanced",
@@ -209,12 +275,12 @@ TOOLS = {
         "summary": "Scales each cell to the same total count, then logs it, into a layer every later step reads.",
         "fields": [_f("target", "Counts per cell", "number", 10000, min=100, max=1000000, step=100,
                       help="Each cell's counts are scaled to add up to this before the log."),
-                   _f("counts", "Counts", "layer", None, group="advanced",
+                   _f("counts", "Raw counts", "layer", None, group="advanced",
                       help="Which matrix holds the raw counts. Automatic uses the raw layer when the file has one; "
                            "else X.")],
     },
     "pca": {
-        "name": "PCA & neighbours", "icon": "layers", "call": "pp.neighbors", "produces": "graph",
+        "name": "PCA & neighbors", "icon": "layers", "call": "pp.neighbors", "produces": "graph",
         "summary": "Reduces the genes to their main axes of variation and links each cell to the cells most like "
                    "it: the graph clustering and UMAP read.",
         "fields": [_f("components", "Components", "number", 30, min=2, max=200, step=1,
@@ -232,7 +298,7 @@ TOOLS = {
         "name": "Spatially variable genes", "icon": "map", "call": "sp.spatiallyVariableFeatures",
         "produces": "table",
         "summary": "Ranks the genes whose expression is patterned in the tissue, each sample on its own.",
-        "fields": [_f("method", "Statistic", "segmented", "moran",
+        "fields": [_f("method", "Statistic", "segmented", "moran", group="advanced",
                       choices=[["moran", "Moran's I"], ["geary", "Geary's C"]]),
                    _f("graph", "Neighbors", "segmented", "knn",
                       choices=[["knn", "Nearest"], ["radius", "Within a radius"]]),
@@ -240,6 +306,14 @@ TOOLS = {
                    _f("radius", "Radius", "number", 30, min=1, max=1000, step=1, unit="px",
                       show_if={"graph": "radius"}),
                    _f("markers", "Genes", "markers", None, help="Leave empty to rank every gene."),
+                   # BIOLOGIST-14 (WP32): genes that mark a cell type are patterned wherever that type
+                   # clusters; within each type, each type's mean is taken out first.
+                   _f("within", "Within each cell type", "toggle", False,
+                      help="Ranks what varies in the tissue within the cell types: each type's mean is taken "
+                           "out of its cells first, so a gene patterned only because its cell type is drops."),
+                   _f("labels", "Cell labels", "column", None, role="labels", optional=True,
+                      show_if={"within": True},
+                      help="Automatic uses the labels this notebook's spatial steps read, else the latest."),
                    _f("label", "Result name", "label", None)],
     },
     "regions": {
@@ -258,6 +332,11 @@ TOOLS = {
         "name": "Cell types by region", "icon": "pie", "call": "sp.roiEnrichment", "produces": "table",
         "summary": "Which cell types are over- or under-represented in each region, image by image.",
         "fields": [_f("roi", "Regions", "column", None, role="regions"),
+                   # BIOLOGIST-R5-12: a Regions category can hold several named regions.
+                   _f("by_name", "Compare by", "segmented", "category",
+                      choices=[["category", "Category"], ["name", "Region name"]],
+                      help="A category of regions (Imported) can hold several named regions (Zone A, Zone B): "
+                           "Category pools them, Region name compares each."),
                    _f("source", "Cell labels", "column", None, role="labels"),
                    _f("min_cells", "Fewest cells", "number", 10, min=1, max=1000, step=1, group="advanced",
                       help="A region with fewer cells than this is left out."),
@@ -268,11 +347,19 @@ TOOLS = {
         "produces": "table",
         "summary": "Which markers differ between two regions, each sample counted once.",
         "fields": [_f("roi", "Regions", "column", None, role="regions"),
+                   _f("by_name", "Compare by", "segmented", "category",
+                      choices=[["category", "Category"], ["name", "Region name"]],
+                      help="A category of regions (Imported) can hold several named regions (Zone A, Zone B): "
+                           "Category pools them, Region name compares each."),
                    _f("target", "Region", "text", None, help="The region to test, as the Regions column names it."),
                    _f("reference", "Against", "text", None, help="The region to compare it with."),
                    _f("by_type", "Within each cell type", "toggle", True,
-                      help="Compare the regions within each cell type of the latest cell labels, which is "
-                           "usually the question worth asking. Off pools every cell of a region."),
+                      help="Compare the regions within each cell type, which is usually the question worth "
+                           "asking. Off pools every cell of a region."),
+                   # DEFENDER-R2-01: which labels, named and pinned, never the latest in silence.
+                   _f("labels", "Cell labels", "column", None, role="labels", optional=True,
+                      show_if={"by_type": True},
+                      help="Automatic uses the labels this notebook's spatial steps read, else the latest."),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       help="The unit of replication: a patient when several images come from one patient."),
                    _f("label", "Result name", "label", None)],
@@ -286,17 +373,21 @@ TOOLS = {
                       help="How far around each cell its neighbors are counted."),
                    _f("strict", "Strictness", "segmented", "standard",
                       choices=[["lenient", "Lenient"], ["standard", "Standard"], ["strict", "Strict"]],
-                      help="How far from the image's usual crowding a cell must be to be flagged, and how "
-                           "much of the size and nuclear-stain extremes is flagged."),
+                      help="How far from its image's usual crowding, size and nuclear stain a cell must be to "
+                           "be flagged."),
                    _f("image_qc", "Plexora image QC", "toggle", True,
                       help="Flag the cells Plexora's image QC excluded: artifact regions, blur, lost tissue. "
                            "Images with no QC in the viewer are skipped."),
                    _f("cells", "Size and nuclear stain", "toggle", True,
-                      help="Flag the smallest and largest cells and those with the faintest nuclear stain."),
+                      help="Flag cells far from their own image's usual size, nuclear stain or, on spatial "
+                           "RNA, transcript count and control-probe share; and any image whose cells as a whole "
+                           "differ from the others."),
                    _f("edge", "Flag edge cells", "toggle", False, group="advanced",
                       help="Also flag cells on the outer edge of the tissue."),
                    _f("nuclear", "Nuclear stain", "column", None, role="nuclear", optional=True,
                       group="advanced",
+                      empty="No channel is named like a nuclear stain (DNA, DAPI, Hoechst), so the faint-nucleus "
+                            "check is skipped.",
                       help="The channel whose faintest cells are flagged. Automatic finds a DNA, DAPI or "
                            "Hoechst channel by its name."),
                    _f("label", "Result name", "label", None)],
@@ -306,19 +397,31 @@ TOOLS = {
 #: Which tool's result a "Requires …" reason names.
 ROLE_WORDS = {"clusters": "clusters", "neighborhoods": "neighborhoods", "labels": "cell labels",
               "regions": "regions (Regions from the viewer)",
-              "clusters_first": "clusters or neighborhoods", "samples": "a sample column with two groups or more"}
+              "clusters_first": "clusters or neighborhoods", "samples": "a sample column with two groups or more",
+              "replicates": "another sample column", "labels_states": "cell labels",
+              "result": "a Spatial distance or Cell-cell interaction step"}
 
 #: Strictness, as `filterSpatialOutliers`' `nDeviations`.
 STRICTNESS = {"lenient": 7.0, "standard": 5.0, "strict": 3.0}
 #: Strictness, as the percent of cells at each extreme of size and nuclear
-#: stain that `pp.filterCells` flags.
+#: stain that `pp.filterCells` flags. Only on a SCIMAP Pro without per-image
+#: bounds (`sampleBy`); otherwise the bounds are MADs (STRICTNESS) per image.
 TAILS = {"lenient": 0.5, "standard": 1.0, "strict": 2.0}
+#: Strictness of the whole-image check: how many MADs of the image medians an
+#: image's median may lie from theirs (COMPUTATIONAL-R4-13).
+IMAGE_MADS = {"lenient": 5.0, "standard": 3.5, "strict": 2.5}
+#: Images with fewer cells are judged together and left out of the image check.
+MIN_IMAGE_CELLS = 300
+#: Images (or replicates) a cross-image interaction test needs.
+ACROSS_MIN = 3
 #: Check quality's reasons besides `filterSpatialOutliers`' own, in the order
 #: they are folded into its column (Plexora's image QC wins over a position
-#: reason; size and stain only name cells nothing else flagged).
-QUALITY_REASONS = {"image": "image QC", "size": "size", "dna": "faint nucleus"}
+#: reason; the others only name cells nothing earlier flagged).
+QUALITY_REASONS = {"image": "image QC", "images": "odd image", "size": "size", "dna": "faint nucleus",
+                   "transcripts": "transcript count", "controls": "control probes"}
+#: The obs columns `pp.qcMetrics` writes that the spatial RNA checks read.
+TRANSCRIPTS, CONTROL_SHARE = "total_counts", "pct_counts_control"
 _AREA = re.compile(r"^(area|cell_?area)$", re.I)
-_NUCLEAR = re.compile(r"^(dna|dapi|hoechst)", re.I)
 
 
 def area_column(work):
@@ -328,22 +431,132 @@ def area_column(work):
 
 
 def nuclear_choices(work) -> list:
-    """The markers the Nuclear stain field offers, DNA-like names first; none on counts data."""
+    """The markers the Nuclear stain field offers: only those named like a nuclear stain (PR-6: it offered
+    CD3...PD1 once Prepare had left DNA1 out). None on counts data; with none, the field says why."""
     if _rna(work):
         return []
     markers = [str(m) for m in (work or {}).get("markers") or []]
-    return [m for m in markers if _NUCLEAR.match(m)] + [m for m in markers if not _NUCLEAR.match(m)]
+    return [m for m in markers if is_stain(m)] + stain_columns(work)
+
+
+def stain_columns(work) -> list:
+    """The nuclear stains Prepare kept in obs rather than as markers (DNA1 when Prepare left the stains out of
+    the markers): number columns named like a stain (BIOLOGIST-R5-13). Imaging only."""
+    if _rna(work):
+        return []
+    markers = {str(m) for m in (work or {}).get("markers") or []}
+    return [c["name"] for c in (work or {}).get("columns") or []
+            if c.get("kind") == "number" and c["name"] not in markers and is_stain(c["name"])]
+
+
+def file_columns(document, work) -> set:
+    """The label columns that came with the data (PR-6: offered in the pickers, marked "from the file"):
+    categorical columns of the working file that no step, hand label or sample table wrote."""
+    present = {c["name"] for c in (work or {}).get("columns") or [] if c.get("kind") == "category"}
+    if not present:
+        return set()
+    made = {(work or {}).get("image_column") or "imageid"} | set(sample_columns(document))
+    for cell in (document or {}).get("cells") or []:
+        if cell.get("tool") == "prepare":
+            continue
+        run = cell.get("run") or {}
+        for each in (run, run.get("previous") or {}):
+            if (each.get("effective") or {}).get("label"):
+                made.add(each["effective"]["label"])
+            for spec in each.get("outputs") or []:
+                kind, _, name = str(spec).partition(":")
+                if kind == "obs":
+                    made.add(name)
+    try:
+        from plexora.plugins.scimap.server import pseudo
+
+        made |= {p.get("key") for p in pseudo.public(document) if p.get("key")}
+    except Exception:  # noqa: BLE001 -- a mark is a courtesy
+        pass
+    return present - made
+
+
+def _micron_call(document, work, tool_id, image, xy):
+    """SCIMAP Pro's `pp.micronCoordinates` call when this spatial step's images are in pixels of different
+    sizes (WP29, QA-DATA-16), else None. Refused, never pooled, when they are in different units and an image
+    has no pixel size (`units.scale`); a SCIMAP Pro without the call refuses too."""
+    if tool_id not in units.SPATIAL:
+        return None
+    found = units.scale(document, work)
+    if found["refuse"]:
+        raise RunError("validation_blocked", found["refuse"], {"tool": tool_id},
+                       action={"label": "Set pixel sizes", "kind": "prepare", "target": "columns"})
+    if not found["convert"]:
+        return None
+    from plexora.plugins.scimap.server import install
+
+    if not install.has_function("pp.micronCoordinates"):
+        raise RunError("not_available", "The images are in pixels of different sizes, and the installed SCIMAP "
+                                        "Pro cannot convert them to micrometres yet. A newer release adds it.",
+                       {"tool": tool_id})
+    return {"key": "pp.micronCoordinates", "label": None, "writes": [f"obs:{units.X_UM}", f"obs:{units.Y_UM}"],
+            "kwargs": {"micronsPerUnit": found["convert"], "imageId": image, **xy,
+                       "xColumn": units.X_UM, "yColumn": units.Y_UM, "overwrite": True}}
+
+
+def derived_radius(work):
+    """A new step's radius from the cells' own spacing (PR-6): twice the median distance to the nearest
+    cell, which reaches about the first ring of neighbors. None when Prepare measured no spacing."""
+    median = ((work or {}).get("spacing") or {}).get("median")
+    scale = (work or {}).get("spatial_scale") or {}
+    if scale.get("convert") and scale.get("spacing"):
+        median = scale["spacing"]  # per-image µm (WP29)
+    try:
+        median = float(median)
+    except (TypeError, ValueError):
+        return None
+    return int(max(1, round(2 * median))) if median > 0 else None
+
+
+def field_notes(tool_id, params, work) -> dict:
+    """One line under the Radius and Nearest fields saying what the value means in this data (PR-6)."""
+    import math
+
+    from plexora.plugins.scimap.server.views import unit_of
+
+    names = {f["name"]: f for f in TOOLS.get(tool_id, {}).get("fields", [])}
+    median = ((work or {}).get("spacing") or {}).get("median")
+    if not median or not ({"radius", "knn"} & set(names)):
+        return {}
+    median, unit, out = float(median), unit_of(work), {}
+    scale = (work or {}).get("spatial_scale") or {}
+    if scale.get("convert") and scale.get("spacing"):
+        # Images in pixels of different sizes are converted per image: the radius is in µm (WP29).
+        median = float(scale["spacing"])
+    if "radius" in names:
+        radius = float(params.get("radius") or names["radius"]["default"] or 0)
+        around = math.pi * radius ** 2 / (4 * median ** 2)
+        out["radius"] = (f"Cells are {median:.0f} {unit} apart here (median nearest cell); {radius:g} {unit} "
+                         f"reaches about {max(0, round(around)):,} cells around each.")
+    if "knn" in names:
+        k = int(params.get("knn") or names["knn"]["default"] or 0)
+        out["knn"] = f"The {k} nearest cells reach about {2 * median * math.sqrt(k / math.pi):.0f} {unit} here."
+    return out
+
+
+def nuclear_left_out(work) -> list:
+    """The nuclear-stain channels Prepare left out of the analysis (DNA1 by default)."""
+    dropped = (work or {}).get("markers_dropped") or []
+    names = [str(d.get("name") if isinstance(d, dict) else d) for d in dropped]
+    kept = set(stain_columns(work))
+    return [n for n in names if is_stain(n) and n not in kept]
 
 
 def nuclear_marker(chosen, work):
     """The nuclear-stain channel: the one chosen, else the first marker named
-    DNA, DAPI or Hoechst. None on counts data, which has no stain."""
+    DNA, DAPI or Hoechst, else the first stain Prepare kept in obs (DNA1,
+    BIOLOGIST-R5-13). None on counts data, which has no stain."""
     if _rna(work):
         return None
-    markers = [str(m) for m in (work or {}).get("markers") or []]
-    if chosen and str(chosen) in markers:
+    choices = nuclear_choices(work)
+    if chosen and str(chosen) in choices:
         return str(chosen)
-    return next((m for m in markers if _NUCLEAR.match(m)), None)
+    return choices[0] if choices else None
 
 
 def _quality_checks(p, work, document, label, image):
@@ -354,7 +567,7 @@ def _quality_checks(p, work, document, label, image):
     cut-offs (`pp.filterCells`, into `<label>_size` and `<label>_dna`). After
     `filterSpatialOutliers` has written its reasons: each check's failures
     folded into that column (`tl.labelCells(where=)`), only where nothing
-    earlier named a reason. A Scimap Pro without `where` runs the spatial
+    earlier named a reason. A SCIMAP Pro without `where` runs the spatial
     check alone, as before."""
     from plexora.plugins.scimap.server import install
 
@@ -389,22 +602,97 @@ def _quality_checks(p, work, document, label, image):
             fold({column: False, image: sorted(source)}, QUALITY_REASONS["image"])
         checks["image"] = sorted(source)
     if p.get("cells", True):
-        area = area_column(work)
-        dna = nuclear_marker(p.get("nuclear"), work)
-        if area:
-            before.append({"key": "pp.filterCells", "label": f"{label}_size",
-                           "writes": [f"obs:{label}_size"],
-                           "kwargs": {"ranges": {area: {"minPercentile": tail, "maxPercentile": 100 - tail}},
-                                      "label": f"{label}_size", "recompute": True}})
-            fold({f"{label}_size": "fail", label: "keep"}, QUALITY_REASONS["size"])
-        if dna:
-            before.append({"key": "pp.filterCells", "label": f"{label}_dna",
-                           "writes": [f"obs:{label}_dna"],
-                           "kwargs": {"markers": {dna: {"minPercentile": tail}},
-                                      "label": f"{label}_dna", "recompute": True}})
-            fold({f"{label}_dna": "fail", label: "keep"}, QUALITY_REASONS["dna"])
-        checks.update(size=area, dna=dna, tail=tail)
+        _cell_checks(p, work, label, image, before, fold, checks, tail)
     return before, after, checks
+
+
+def _cell_checks(p, work, label, image, before, fold, checks, tail):
+    """Size, nuclear stain and, on spatial RNA, transcript count and control
+    share, each judged per image by MADs from that image's median, plus one
+    whole-image check (COMPUTATIONAL-R2-01, COMPUTATIONAL-R4-13). A SCIMAP Pro
+    without per-image bounds keeps the pooled percentile tails."""
+    from plexora.plugins.scimap.server import install
+
+    area = area_column(work)
+    dna = nuclear_marker(p.get("nuclear"), work)
+    if dna is None and not _rna(work) and nuclear_left_out(work):
+        # Said in the headline, never silent (PR-2: Prepare's drop of DNA1 switched the check off).
+        checks["no_stain"] = ", ".join(nuclear_left_out(work)) + " left out at Prepare"
+    per_image = install.has_param("pp.filterCells", "sampleBy")
+    if not per_image:
+        _tail_checks(area, dna, label, before, fold, tail, in_obs=bool(dna) and dna in stain_columns(work))
+        checks.update(size=area, dna=dna, tail=tail)
+        return
+    k = STRICTNESS.get(p.get("strict"), 5.0)
+    rna = _rna(work)
+    controls = rna and any(c.get("name") == "control_counts" for c in (work or {}).get("columns") or [])
+    if rna:
+        layer = "raw" if "raw" in (work.get("layers") or []) else None
+        before.append({"key": "pp.qcMetrics", "label": None,
+                       "writes": [f"obs:{TRANSCRIPTS}", "obs:n_genes_by_counts"]
+                       + ([f"obs:{CONTROL_SHARE}"] if controls else []) + [f"uns:{label}_metrics"],
+                       "kwargs": {"layer": layer, "imageId": image, "label": f"{label}_metrics",
+                                  "recompute": True}})
+    common = {"sampleBy": image, "minGroupCells": MIN_IMAGE_CELLS, "recompute": True}
+
+    def bound(key, ranges=None, markers=None):
+        column = f"{label}_{key}"
+        kwargs = {**common, "label": column}
+        if ranges:
+            kwargs["ranges"] = ranges
+        if markers:
+            kwargs["markers"] = markers
+        before.append({"key": "pp.filterCells", "label": column,
+                       "writes": [f"obs:{column}", f"uns:{column}", f"uns:{column}_groups"],
+                       "kwargs": kwargs})
+        return column
+
+    both = {"minMads": k, "maxMads": k}
+    # The whole-image check first: a cell of a failed image is named by that.
+    n_images = len((work or {}).get("images") or [])
+    whole, image_ranges, image_markers = IMAGE_MADS.get(p.get("strict"), 3.5), {}, {}
+    if area:
+        image_ranges[area] = {"minGroupMads": whole, "maxGroupMads": whole}
+    # A stain kept in obs (DNA1 beside the markers) is a column of `ranges`, not a marker (BIOLOGIST-R5-13).
+    in_obs = bool(dna) and dna in stain_columns(work)
+    if dna:
+        (image_ranges if in_obs else image_markers)[dna] = {"minGroupMads": whole}
+    if rna:
+        image_ranges[TRANSCRIPTS] = {"minGroupMads": whole}
+    if n_images >= 3 and (image_ranges or image_markers):
+        column = bound("images", image_ranges or None, image_markers or None)
+        fold({column: "fail", label: "keep"}, QUALITY_REASONS["images"])
+        checks["images"] = column
+    if area:
+        fold({bound("size", ranges={area: both}): "fail", label: "keep"}, QUALITY_REASONS["size"])
+    if dna:
+        stain = {dna: {"minMads": k}}
+        fold({(bound("dna", ranges=stain) if in_obs else bound("dna", markers=stain)): "fail", label: "keep"},
+             QUALITY_REASONS["dna"])
+    if rna:
+        fold({bound("transcripts", ranges={TRANSCRIPTS: both}): "fail", label: "keep"},
+             QUALITY_REASONS["transcripts"])
+        if controls:
+            fold({bound("controls", ranges={CONTROL_SHARE: {"maxMads": k}}): "fail", label: "keep"},
+                 QUALITY_REASONS["controls"])
+    checks.update(size=area, dna=dna, mads=k, image_mads=whole if "images" in checks else None,
+                  per_image=True, transcripts=bool(rna), controls=bool(controls), n_images=n_images)
+
+
+def _tail_checks(area, dna, label, before, fold, tail, in_obs=False):
+    """The pooled percentile tails of a SCIMAP Pro without `sampleBy`."""
+    if area:
+        before.append({"key": "pp.filterCells", "label": f"{label}_size",
+                       "writes": [f"obs:{label}_size"],
+                       "kwargs": {"ranges": {area: {"minPercentile": tail, "maxPercentile": 100 - tail}},
+                                  "label": f"{label}_size", "recompute": True}})
+        fold({f"{label}_size": "fail", label: "keep"}, QUALITY_REASONS["size"])
+    if dna:
+        before.append({"key": "pp.filterCells", "label": f"{label}_dna",
+                       "writes": [f"obs:{label}_dna"],
+                       "kwargs": {("ranges" if in_obs else "markers"): {dna: {"minPercentile": tail}},
+                                  "label": f"{label}_dna", "recompute": True}})
+        fold({f"{label}_dna": "fail", label: "keep"}, QUALITY_REASONS["dna"])
 
 
 def migrate(document) -> dict:
@@ -426,7 +714,10 @@ def migrate(document) -> dict:
         cell["tool"] = new
         cell["params"] = params
         cell["views"] = None
-    return document
+    # The schema's own steps (store.SCHEMA_VERSION), after the tool names.
+    from plexora.plugins.scimap.server import lineage
+
+    return lineage.migrate(document)
 
 
 def describe() -> list:
@@ -467,6 +758,12 @@ def column_roles(document, work) -> dict:
             roles[found["name"]] = "regions"
     except Exception:  # noqa: BLE001 -- a role guess never stops the page
         pass
+    # Results of the imported file the person chose to use (the data card's
+    # "Use these"): their role, before any step's.
+    from plexora.plugins.scimap.server import datacard
+
+    roles.update(datacard.adopted_roles(document, work, present))
+    uns = {str(k) for k in (work or {}).get("uns") or []}
     for cell in document.get("cells") or []:
         run = cell.get("run") or {}
         if run.get("status") != "done":
@@ -474,6 +771,10 @@ def column_roles(document, work) -> dict:
         produces = TOOLS.get(cell["tool"], {}).get("produces")
         eff = run.get("effective") or {}
         column = eff.get("label")
+        if cell["tool"] in ("distance", "interaction") and column and column in uns \
+                and f"{column}_samples" in uns:
+            # A per-image table Compare groups can test between conditions (BIOLOGIST-08).
+            roles[column] = "result"
         if produces == "same":
             produces = roles.get((eff.get("inputs") or {}).get("source"))
         if produces in ("clusters", "neighborhoods") and column in present:
@@ -498,9 +799,13 @@ def column_roles(document, work) -> dict:
         elif produces == "labels" and eff.get("key") == "tl.autoPhenotype" and column:
             # Strict cell types write per-cell records beside the label (`<label>_reason`, `_outcome`,
             # `_rationale`, ...): read in the result, not offered as cell labels.
-            for suffix in ("outcome", "reason", "rationale", "lineage", "competing", "state"):
+            for suffix in ("outcome", "reason", "rationale", "lineage", "competing"):
                 if f"{column}_{suffix}" in present:
                     roles[f"{column}_{suffix}"] = "details"
+            # The named states ("M2-like macrophage", "Proliferating (cycling) cell"): Cell composition draws
+            # them within each type per image (BIOLOGIST-09); no other step reads them as cell labels.
+            if f"{column}_state" in present:
+                roles[f"{column}_state"] = "states"
     return roles
 
 
@@ -516,7 +821,7 @@ def sample_columns(document) -> list:
     return [c for c in table.get("columns") or [] if any((r or {}).get(c) for r in rows.values())]
 
 
-#: Samples each group needs before Compare groups tests it (Scimap Pro's own
+#: Samples each group needs before Compare groups tests it (SCIMAP Pro's own
 #: `minReplicates`).
 MIN_SAMPLES = 3
 
@@ -563,6 +868,13 @@ def columns_for(role, roles, work=None) -> list:
         # by default (`default_choice`).
         return ([c for c, r in roles.items() if r in ("labels", "clusters", "neighborhoods")]
                 + [c for c, r in roles.items() if r == "regions"])
+    if role == "labels_states":
+        # Cell composition: the cell labels, then the Cell types step's named states (BIOLOGIST-09).
+        return columns_for("labels", roles, work) + [c for c, r in roles.items() if r == "states"]
+    if role == "result":
+        # Compare groups on a spatial result: the per-image tables of this notebook's distance and
+        # interaction steps (BIOLOGIST-08).
+        return [c for c, r in roles.items() if r == "result"]
     if role == "clusters_first":
         order = {"clusters": 0, "neighborhoods": 1, "labels": 2}
         return sorted((c for c, r in roles.items() if r in order), key=lambda c: order[roles[c]])
@@ -578,7 +890,7 @@ def columns_for(role, roles, work=None) -> list:
 
 def availability(tool_id, document, work, status) -> dict:
     """`{enabled, reason, link}` for the sidebar."""
-    tool = TOOLS[tool_id]
+    TOOLS[tool_id]  # noqa: B018 -- an unknown tool is a KeyError, as before
     off = lambda reason, link=None: {"enabled": False, "reason": reason, "link": link}  # noqa: E731
     if not status.get("installed") or not status.get("compatible"):
         return off("")
@@ -588,81 +900,11 @@ def availability(tool_id, document, work, status) -> dict:
                 "start": not (work and work.get("exists"))}
     if tool_id == "gating":
         return {"enabled": True, "reason": "", "link": None, "viewer": True}
-    if not (work and work.get("exists")):
-        return off("Requires prepared data")
-    from plexora.plugins.scimap.server import validate
+    # Everything else is the graph's: its needs, in the order the sidebar
+    # says them (graph.yaml; a parity test pins the words).
+    from plexora.plugins.scimap.server import graph
 
-    why = validate.blocked(document, work, tool_id)
-    if why:
-        return off(why, "prepare")
-    call = tool.get("call")
-    if call:
-        from plexora.plugins.scimap.server import install
-
-        if not install.has_function(call):
-            return off("Needs a newer Scimap Pro")
-    if tool_id in COUNTS_TOOLS:
-        from plexora.plugins.scimap.server import install
-
-        if not install.supports("advice"):
-            return off("Needs a newer Scimap Pro")
-        if tool_id == "svg" and not install.supports("svg_plot"):
-            return off("Needs a newer Scimap Pro")
-    if _rna(work) and tool_id in READS_LOG and LOG_LAYER not in (work.get("layers") or []):
-        return off("Requires normalized counts", "normalize")
-    if _rna(work) and tool_id in READS_GRAPH and "X_pca" not in (work.get("obsm") or []):
-        return off("Requires PCA & neighbours", "pca")
-    if tool_id == "regions":
-        from plexora.plugins.scimap.server import install
-
-        if not install.supports("regions"):
-            return off(install.why_not("regions"))
-        return {"enabled": True, "reason": "", "link": None}
-    if tool_id == "subset":
-        from plexora.plugins.scimap.server import install
-
-        if not install.supports("subset"):
-            return off(install.why_not("subset"))
-        return {"enabled": True, "reason": "", "link": None}
-    if tool_id == "gate":
-        from plexora.plugins.scimap.server import install
-
-        if not (install.has_function("hl.syncToViewer") and install.has_function("tl.gateSummary")):
-            return off("Needs a newer Scimap Pro")
-        if not work.get("markers"):
-            return off("Requires markers")
-        return {"enabled": True, "reason": "", "link": None}
-    if tool_id == "celltypes":
-        from plexora.plugins.scimap.server import gates, install
-
-        if not install.supports("gated_layer"):
-            return off("Needs a newer Scimap Pro")
-        if not gates.any_set(document):
-            return off("Requires gates: set some in Gating first", "gating")
-    roles = column_roles(document, work)
-    if tool_id == "compare":
-        if len(work.get("images") or []) < 2:
-            return off("Requires a dataset of several samples")
-        if not columns_for("samples", roles, work):
-            return off("Requires a sample column, such as condition, in Prepare data", "prepare")
-        short = too_few_samples(document, columns_for("samples", roles, work))
-        if short:
-            return off(short)
-        if not columns_for("labels", roles):
-            return off("Requires cell labels", "cluster")
-        return {"enabled": True, "reason": "", "link": None}
-    needed = next((f.get("role") for f in tool["fields"] if f["kind"] == "column" and not f.get("optional")), None)
-    if needed and not columns_for(needed, roles, work):
-        if needed == "neighborhoods":
-            return off("Requires neighborhoods", "neighborhoods")
-        if needed == "clusters":
-            return off("Requires clusters", "cluster")
-        if needed == "clusters_first":
-            return off("Requires clusters or neighborhoods", "cluster")
-        if needed == "regions":
-            return off("Requires regions", "regions")
-        return off("Requires cell labels", "cluster")
-    return {"enabled": True, "reason": "", "link": None}
+    return graph.availability(tool_id, graph.Context(document, work, status))
 
 
 # -- turning a step into a call -------------------------------------------
@@ -728,7 +970,7 @@ def expression_layer(work, chosen=None) -> dict:
     `chosen` is the step's Matrix setting ("raw", "X" or a named layer). Left
     automatic: the `log` layer Prepare's reader writes (log1p of the
     originals, which stay in `raw`) when the file has one; else the raw layer,
-    logged on the fly (Scimap Pro's default); else `X`, logged only if it is
+    logged on the fly (SCIMAP Pro's default); else `X`, logged only if it is
     not already (working._matrix_facts). `raw` is always logged; `X` only when
     it is not logged yet; a named layer is read as it is."""
     available = work.get("layers") or (["raw", "X"] if work.get("raw", True) else ["X"])
@@ -756,7 +998,7 @@ def logged_matrix(work, chosen=None) -> tuple[dict, list]:
 
     The `log` layer when the file has one; X when it is logged already; a
     named layer the person chose, as it is. Otherwise the raw values (or X)
-    are logged into the `log` layer first by Scimap Pro (`pp.transform`), so
+    are logged into the `log` layer first by SCIMAP Pro (`pp.transform`), so
     no step reads raw intensities where it expects logged ones. On counts:
     the layer Normalize writes, or a refusal saying to normalize."""
     available = work.get("layers") or (["raw", "X"] if work.get("raw", True) else ["X"])
@@ -796,6 +1038,114 @@ def matrix_for(work, chosen=None, *, takes_log=True) -> tuple[dict, list]:
     return logged_matrix(work, chosen)
 
 
+def raw_confirmed(document, work) -> bool:
+    """D7: the data card was confirmed, and it says the raw layer (or X, with
+    no raw layer) holds raw values, not logged ones."""
+    from plexora.plugins.scimap.server import datacard
+
+    said = (document or {}).get("data_card") or {}
+    kinds = said.get("kinds")
+    if not said.get("signature") or not isinstance(kinds, dict):
+        return False
+    now = datacard.matrix_kinds(work or {})
+    if {k: v for k, v in now.items() if v} != {k: v for k, v in kinds.items() if v}:
+        return False  # the card changed since it was confirmed
+    has_raw = (work or {}).get("raw", True)
+    read = kinds.get("raw") if has_raw else kinds.get("X")
+    if read is None and has_raw and kinds.get("X") == "log":
+        read = "intensity"  # Prepare logged X and kept the originals in raw
+    return read in ("intensity", "counts")
+
+
+def _graph_neighbors(document, work=None):
+    """The neighbor count of the shared graph (`obsp['connectivities']`) the
+    PCA & neighbors step built, or None when no step built one. With `work`,
+    only a step on that data object counts."""
+    run = _graph_run(document, work)
+    if run is None:
+        return None
+    value = ((run.get("effective") or {}).get("kwargs") or {}).get("nNeighbors")
+    return int(value) if value is not None else None
+
+
+def _graph_run(document, work=None):
+    """The done run of this notebook's PCA & neighbors step that built the
+    graph `work` holds (`obsp['connectivities']`), or None. `work=None`: any
+    data object (the earlier rule, kept for UMAP)."""
+    data_id = (work or {}).get("data_id") or "main"
+    for cell in document.get("cells") or []:
+        run = cell.get("run") or {}
+        if cell.get("tool") != "pca" or run.get("status") != "done":
+            continue
+        if work is not None and (cell.get("data_id") or "main") != data_id:
+            continue
+        if work is not None and "obsp" in work and "connectivities" not in (work.get("obsp") or ()):
+            continue  # the graph is no longer in the file
+        return run
+    return None
+
+
+#: Neighbors in the graph Clustering builds when it partitions none (SCIMAP Pro's own default, said).
+CLUSTER_NEIGHBORS = 15
+#: Principal components Clustering reduces counts to when it builds its own graph.
+CLUSTER_PCS = 50
+
+
+def _asked(p, call) -> dict:
+    """`{argument: value}` the step's Advanced box sets for `call`, parsed but
+    not yet checked (the check comes with the rest, in `effective`)."""
+    from plexora.plugins.scimap.server import advanced as _advanced
+
+    text = (p.get("advanced") or {}).get(call) if isinstance(p.get("advanced"), dict) else None
+    if not str(text or "").strip():
+        return {}
+    rows, _ = _advanced.parse(text)
+    return {name: value for _, name, value in rows}
+
+
+def _graph_words(run, work) -> dict:
+    """What the PCA & neighbors step's graph was built from: `{neighbors,
+    features, layer}` (POWER-USER-R5-04)."""
+    eff = (run or {}).get("effective") or {}
+    pca = next((s.get("kwargs") or {} for s in eff.get("before") or () if s.get("key") == "pp.pca"), {})
+    chosen = pca.get("subsetMarkers")
+    noun = "genes" if _rna(work) else "markers"
+    if pca.get("useHighlyVariable"):
+        features = "variable genes"
+    else:
+        features = f"{len(chosen) if chosen else len(work.get('markers') or [])} {noun}"
+    return {"neighbors": (eff.get("kwargs") or {}).get("nNeighbors"), "features": features,
+            "layer": pca.get("layer") or "X"}
+
+
+def _two_features(name, n, work):
+    """QA-R5-13: PCA and UMAP need at least two features to reduce."""
+    if n < 2:
+        noun = "genes" if _rna(work) else "markers"
+        raise ValueError(f"{name} needs at least 2 {noun}; this data has {n}.")
+
+
+def _file_graph(work) -> dict:
+    """The check on a neighbor graph the file came with, before Clustering
+    partitions it (QA-R5-03): one row per cell, and how many cells have no
+    neighbor. `{rows, isolated}`, or ValueError saying why it cannot be used."""
+    from plexora.plugins.scimap.server import working
+
+    if "connectivities" not in (work.get("obsp") or ()):
+        raise ValueError("useGraph = True: this file has no neighbor graph (obsp connectivities). "
+                         "Remove that line to build one from the markers.")
+    found = working.graph_check(work["path"]) if work.get("path") else None
+    if found is None:
+        raise ValueError("The neighbor graph that came with the file could not be read. "
+                         "Remove useGraph = True to build one from the markers.")
+    n = int(work.get("n_cells") or 0)
+    if not (found["rows"] == found["cols"] == n):
+        raise ValueError(f"The neighbor graph that came with the file has {found['rows']:,} rows for "
+                         f"{n:,} cells, so it was made for other cells. Remove useGraph = True to build "
+                         "one from the markers.")
+    return {"rows": found["rows"], "isolated": found["isolated"]}
+
+
 def effective(tool_id, params, work, document, cell_id) -> dict:
     """The step's settings with every default and implicit argument filled in:
     `{key, kwargs, label, inputs}`. What is stored with the run is what was
@@ -829,19 +1179,42 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         return {**made, "extra": {}, "advanced": {}, "display": {}}
     xy = {"xCoordinate": work.get("x_column") or "X_centroid",
           "yCoordinate": work.get("y_column") or "Y_centroid"}
+    scaled = _micron_call(document, work, tool_id, image, xy)
+    if scaled:
+        xy = {"xCoordinate": units.X_UM, "yCoordinate": units.Y_UM}
     roles = column_roles(document, work)
-    taken = {c["name"] for c in work.get("columns") or []}
-    # This step's own previous label is not "taken": a rerun overwrites it.
+    # Result names are unique across the notebook and every slot: the file's
+    # columns and uns keys, and the label of every other step on any data
+    # (INTERPRETATION-23: two Distance steps wrote one uns key;
+    # ARCHITECTURE-R2-01: one name on two data objects).
+    taken = {c["name"] for c in work.get("columns") or []} | {str(k) for k in work.get("uns") or []}
     own = None
+    for cell in document.get("cells") or []:
+        for run in ((cell.get("run") or {}), (cell.get("run") or {}).get("previous") or {}):
+            if cell["id"] != cell_id and (run.get("effective") or {}).get("label"):
+                taken.add(run["effective"]["label"])
+    # This step's own previous label is not "taken": a rerun overwrites it.
     for cell in document.get("cells") or []:
         if cell["id"] == cell_id:
             own = ((cell.get("run") or {}).get("effective") or {}).get("label")
             taken.discard(own)
     source = p.get("source")
     field = next((f for f in tool["fields"] if f["name"] == "source"), None)
-    if field is not None and (not source or source not in roles):
+    if tool_id == "compare" and p.get("what") == "result" and not p.get("describe"):
+        # A spatial result reads its own per-image table, not cell labels (BIOLOGIST-08).
+        source, field = None, None
+    mine = own_outputs(next((c for c in document.get("cells") or [] if c["id"] == cell_id), None))
+    if field is not None and source:
+        # A chosen (or pinned) column is used or refused, never swapped for
+        # another one (QA-DATA-11), and never the step's own output (PRINCIPLES-02).
+        if source in mine:
+            raise ValueError(f"{tool['name']} cannot read {source}, its own result. Choose other "
+                             f"{ROLE_WORDS.get(field.get('role'), 'labels')}.")
+        if source not in roles:
+            raise ValueError(gone(source, field.get("role")))
+    elif field is not None:
         choices = columns_for(field.get("role"), roles, work)
-        source = default_choice(field.get("role"), choices, roles, document)
+        source = default_choice(field.get("role"), choices, roles, document, exclude=mine)
         if source is None:
             raise ValueError(f"{tool['name']} needs {ROLE_WORDS.get(field.get('role'), 'labels')} first.")
     label = str(p.get("label") or "").strip() or (
@@ -861,11 +1234,16 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     # its other checks into the reasons `filterSpatialOutliers` wrote).
     after = []
     quality = None
+    across_n = None
     gates_revision = None
+    gate_thresholds = None
+    read_as = None
+    cluster_graph = None
+    display = {}
     call = tool.get("call")
     if tool_id == "cluster":
         kwargs = {"method": p["method"], "randomState": int(p.get("seed", 0)), "label": label,
-                  "imageId": image, "useGraph": True,
+                  "imageId": image, "useGraph": False,
                   "fitSample": "auto" if p.get("fit", "auto") == "auto" else None,
                   **expression_layer(work, p.get("layer"))}
         if p["method"] == "leiden":
@@ -873,16 +1251,94 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         else:
             kwargs["k"] = int(p.get("k", 10))
         markers = _markers(p.get("markers"), work)
+        leave = {str(m) for m in p.get("leave_out") or ()}
+        if leave:
+            # Find markers' offer (WP30, BIOLOGIST-R5-06): every feature it read but the ones left out.
+            every = markers if markers is not None else list(work.get("markers") or [])
+            markers = [m for m in every if str(m) not in leave] or None
         if markers is not None:
             kwargs["subsetMarkers"] = markers
-        if said:
-            # The graph PCA & neighbours built, read as SCIMAP Pro's workflow reads it.
-            kwargs = {**_recipe(said, "tl.cluster"), **kwargs}
+        n_used = len(markers) if markers is not None else len(work.get("markers") or [])
+        asked = _asked(p, "tl.cluster")
+        own = _graph_run(document, work)
+        chosen = markers is not None or bool(p.get("layer"))
+        graph = None
+        if p["method"] == "leiden":
+            # QA-R5-03: a graph is partitioned only when this notebook's PCA &
+            # neighbors step built it on this data. A graph the file came with
+            # is used only when asked (Advanced: useGraph = True), after a check.
+            if asked.get("useGraph") is True and chosen:
+                raise ValueError("useGraph = True partitions a stored graph, which ignores the chosen "
+                                 "markers or values. Read every marker, or remove that line.")
+            if asked.get("useGraph") is True and own is None:
+                graph = {"from": "file", **_file_graph(work)}
+            elif own is not None and not chosen and asked.get("useGraph") is not False:
+                graph = {"from": "step", **_graph_words(own, work)}
+            else:
+                graph = {"from": "built", "neighbors": int(asked.get("leidenNearestNeighbors") or CLUSTER_NEIGHBORS),
+                         "features": n_used}
+        if graph and graph["from"] in ("step", "file"):
+            kwargs["useGraph"] = True
+            if said and graph["from"] == "step":
+                # The graph PCA & neighbors built, read as SCIMAP Pro's workflow reads it.
+                kwargs = {**_recipe(said, "tl.cluster"), **kwargs}
+            if asked.get("leidenNearestNeighbors") is not None:
+                kwargs["leidenNearestNeighbors"] = asked["leidenNearestNeighbors"]
+            built = _graph_neighbors(document, work)
+            if kwargs.get("leidenNearestNeighbors") and (built is None or int(kwargs["leidenNearestNeighbors"]) != built):
+                # Another neighbor count than the stored graph's: its own graph,
+                # never a silent rebuild of the one other steps read (ADVQA-R4-09).
+                kwargs["graphKey"] = f"connectivities_{label}"
+        else:
+            # Chosen markers, a chosen matrix (COMPUTATIONAL-03), no graph of
+            # this notebook (QA-R5-03), or k-means: SCIMAP Pro builds its own
+            # neighbors over what the step reads and stores none.
+            if p.get("on_log") and not p.get("layer") and not _rna(work) and kwargs.get("layer") != LOG_LAYER \
+                    and raw_confirmed(document, work):
+                # D7: clustering reads log expression from a layer of its own.
+                # The data card confirmed the raw values; SCIMAP Pro logs them
+                # into the `log` layer first (`pp.transform`), and the step
+                # reads it. Not when a graph is partitioned: the matrix is not
+                # read then (COMPUTATIONAL-R5-09).
+                matrix, made = logged_matrix(work)
+                if made:
+                    before += made
+                    kwargs.update(layer=matrix["layer"], log=False)
+            for knob in ("graphKey", "useRep"):
+                kwargs.pop(knob, None)
+            if graph:
+                kwargs["leidenNearestNeighbors"] = graph["neighbors"]
+                if _rna(work):
+                    # Counts are sparse and wide: reduced first, as PCA & neighbors would.
+                    graph["pcs"] = int(asked.get("nPcs") or max(1, min(CLUSTER_PCS, n_used - 1)))
+                    kwargs["nPcs"] = graph["pcs"]
+                graph["layer"] = kwargs.get("layer") or "X"
+        cluster_graph = graph
+        from plexora.plugins.scimap.server import install
+
+        if install.has_function("tl.groupDistinctness"):
+            # BIOLOGIST-R5-06 (WP32): the pairs of clusters that agree but for one feature.
+            distinct = f"{label}_distinctness"
+            after.append({"key": "tl.groupDistinctness", "label": distinct,
+                          "writes": [f"uns:{distinct}", f"uns:{distinct}_params"],
+                          "kwargs": {"groupBy": label, "profile": "expression",
+                                     "layer": kwargs.get("layer"), "leaveOut": 1, "label": distinct,
+                                     "recompute": True}})
     elif tool_id == "umap":
+        _two_features("UMAP", len(work.get("markers") or []), work)
         kwargs = {"nNeighbors": int(p.get("neighbors", 15)), "minDist": float(p.get("min_dist", 0.1)),
                   "randomState": None if p.get("seed") in (None, "") else int(p["seed"]),
                   "label": label, "imageId": image, "useGraph": True, "fitSample": "auto" if p.get("fit", "auto") == "auto" else None,
                   **expression_layer(work, p.get("layer"))}
+        if p.get("layer"):
+            # A chosen matrix is embedded as it is: not X_pca, not a stored graph.
+            kwargs.update(useRep=None, useGraph=False)
+        elif (_graph_neighbors(document) is None and not _rna(work)) or \
+                _graph_neighbors(document) not in (None, kwargs["nNeighbors"]):
+            # The stored graph has another neighbor count (or, on imaging,
+            # no step built one): UMAP builds its own under its own key instead
+            # of writing the graph Clustering reads (COMPUTATIONAL-R4-01).
+            kwargs["graphKey"] = f"connectivities_{label}"
     elif tool_id == "name_groups":
         names = {str(k): str(v).strip() for k, v in (p.get("names") or {}).items() if str(v).strip()}
         rename = {}
@@ -906,14 +1362,20 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         from plexora.plugins.scimap.server import phenostep
 
         strict = phenostep.strict(p) and install.supports(phenostep.FEATURE)
-        if strict:
-            rules = phenostep.clean_rows(p.get("rules"), work)
-            states = phenostep.clean_states(p.get("states"), work, {r["name"] for r in rules})
+        if strict and phenostep.auto(p):
+            # The builder's Automatic route: SCIMAP Pro's automatic mode, no table.
+            rules, states, used = [], [], []
+        elif strict:
+            # Every marker a rule names is read as a channel or the rule is refused (QA-R5-02).
+            rules, states, names = phenostep._read(work, p)
             if not rules:
                 raise ValueError("Add at least one cell type.")
-            used = phenostep.used(rules, states)
+            used = phenostep.used(rules, states, work.get("markers") or (), names)
+            read_as = phenostep.read_as(names)
         else:
-            rules = clean_rules(p.get("rules"), work)
+            names = phenostep.Names(work, p.get("matches"))
+            rules = clean_rules(p.get("rules"), work, names=names)
+            read_as = phenostep.read_as(names)
             if not rules:
                 raise ValueError("Add at least one rule: a cell type and the markers it is positive for.")
             used = sorted({m for r in rules for m in r["pos"] + r["neg"]})
@@ -923,7 +1385,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             marker, image = missing[0]
             more = f" (and {len(missing) - 1} more)" if len(missing) > 1 else ""
             raise ValueError(f"{marker} has no gate in {image}{more}. Set it in Gating, or take it out of the rules.")
-        # Scimap Pro reads the gates out of this Plexora (`hl.syncFromViewer`,
+        # SCIMAP Pro reads the gates out of this Plexora (`hl.syncFromViewer`,
         # into uns['gates']), rescales the raw values into their own layer so
         # 0.5 is each gate, then names the cells from the rules. Gates are on
         # the scale Plexora read the table on: log1p when its log switch is on.
@@ -934,7 +1396,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         before.append({"key": "pp.rescale", "label": None, "writes": [f"layers:{GATED_LAYER}"],
                        "kwargs": {"log": source_of["logged"], "layer": "raw", "targetLayer": GATED_LAYER,
                                   "imageId": image, "randomState": 0, "recompute": True}})
-        # The layer it reads was just rewritten, which Scimap Pro's ledger
+        # The layer it reads was just rewritten, which SCIMAP Pro's ledger
         # cannot see: recompute, never reuse an earlier answer.
         if strict:
             # The table as a workflow SCIMAP Pro holds strictly (rows with markers) or weighs (suggested rows).
@@ -944,18 +1406,58 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             kwargs = {"phenotype": rules_frame(rules, used), "gate": 0.5, "label": label,
                       "imageId": image, "layer": GATED_LAYER, "recompute": True}
         gates_revision = _gates.revision(document)
+        # The thresholds themselves, stored with the run (proposal A6).
+        # The Automatic route names no markers: it reads every gate, so it keeps every one.
+        gate_thresholds = _gates.thresholds(document, used or None)
     elif tool_id == "compare":
         samples = columns_for("samples", roles, work)
-        by = p.get("by") if p.get("by") in samples else (samples[0] if samples else None)
+        by = p.get("by")
+        if by and by not in samples:
+            # A sample column still in the data with one group is said so, not "no longer in the data" (QA-R5-17).
+            said = one_group(document, by) if by in roles else ""
+            raise ValueError(said or gone(by, "samples"))
+        # Not the first column in table order (a patient id): the proposal,
+        # confirmed once before the first run (PRINCIPLES-24).
+        prefill = None if by and p.get("replicate") else compare_prefill(document, work, roles)
+        by = by or prefill["by"]
         if by is None:
             raise ValueError("Compare groups needs a sample column with two groups or more, "
                              "such as condition; add it in Prepare data.")
-        replicate = p.get("replicate") if p.get("replicate") in columns_for("replicates", roles, work) else image
-        kwargs = {"groupBy": by, "what": "proportion", "values": source, "replicateBy": replicate,
-                  "label": label}
-        reference = str(p.get("reference") or "").strip()
-        if reference:
-            kwargs["reference"] = reference
+        replicate = _replicate(p, roles, work, (prefill or {}).get("replicate") or image)
+        if replicate == by:
+            raise ValueError("Count each sample by another column than the groups compared.")
+        tally = group_tally(document, work, by, replicate)
+        if p.get("describe"):
+            # Added anyway with too few samples (owner D14, UX-R5-19): each image's shares side by side by the
+            # group column, from the file at every view. No SCIMAP Pro test, so no p and no fold.
+            call, label = None, None
+            kwargs = {"groupBy": source, "imageId": image}
+            inputs.update(by=by, **({"name_by": _name_column(document, work, roles, by)}
+                                    if _name_column(document, work, roles, by) else {}))
+            display = {"described": True, "groups": tally}
+        else:
+            short = {g: n for g, n in tally.items() if n < MIN_SAMPLES}
+            if tally and (short or len(tally) < 2):
+                raise too_few(by, tally, replicate, work)
+            what = "result" if p.get("what") == "result" else "proportion"
+            values = source
+            if what == "result":
+                # A per-image distance or interaction result between conditions (BIOLOGIST-08); the same
+                # replicate gate as the shares.
+                found = columns_for("result", roles, work)
+                values = p.get("result") or (_latest(found, document) if found else None)
+                if values is None:
+                    raise ValueError("Compare a spatial result after a Spatial distance or Cell-cell interaction "
+                                     "step has run.")
+                if values not in found:
+                    raise ValueError(gone(values, "result"))
+                inputs.pop("source", None)
+                inputs["result"] = values
+            kwargs = {"groupBy": by, "what": what, "values": values, "replicateBy": replicate,
+                      "label": label}
+            reference = str(p.get("reference") or "").strip()
+            if reference:
+                kwargs["reference"] = reference
         inputs["by"] = by
     elif tool_id == "quality":
         before, after, checks = _quality_checks(p, work, document, label, image)
@@ -969,10 +1471,15 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         quality = checks
     elif tool_id in ("region_enrichment", "region_expression"):
         found = columns_for("regions", roles, work)
-        roi = p.get("roi") if p.get("roi") in found else (_latest(found, document) if found else None)
+        if p.get("roi") and p["roi"] not in found:
+            raise ValueError(gone(p["roi"], "regions"))
+        roi = p.get("roi") or (_latest(found, document) if found else None)
         if roi is None:
             raise ValueError(f"{tool['name']} needs regions first: run Regions from the viewer.")
         inputs["roi"] = roi
+        # BIOLOGIST-R5-12: compare the named regions of a category one by one.
+        if p.get("by_name") == "name" and f"{roi}_name" in found:
+            roi = f"{roi}_name"
         if tool_id == "region_enrichment":
             kwargs = {"roi": roi, "feature": source, "imageId": image, "perImage": True,
                       "exclude": ["Outside", "No regions"], "minCells": int(p.get("min_cells", 10)),
@@ -984,19 +1491,41 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                 raise ValueError("Name the region to test and the region to compare it with.")
             if target == reference:
                 raise ValueError("Compare a region with a different one.")
-            replicate = p.get("replicate") if p.get("replicate") in columns_for("replicates", roles, work) else image
-            matrix, made = matrix_for(work, takes_log=False)
-            before += made
+            replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
             kwargs = {"roiColumn": roi, "target": target, "reference": reference,
-                      "replicateBy": replicate, "label": label, **matrix}
+                      "replicateBy": replicate, "label": label}
+            # COMPUTATIONAL-07: a pseudobulk sums counts (spatial RNA); imaging compares the mean log
+            # intensity of each region. Paired by image: each image's target against its own reference.
+            if _named(call, "aggregate", "") == "aggregate":
+                if _rna(work):
+                    kwargs.update(layer=counts_layer(work), aggregate="sum")
+                else:
+                    matrix, made = matrix_for(work, takes_log=False)
+                    before += made
+                    kwargs.update(matrix, aggregate="mean")
+            else:
+                matrix, made = matrix_for(work, takes_log=False)
+                before += made
+                kwargs.update(matrix)
+            if _named(call, "pairBy", "") == "pairBy":
+                kwargs["pairBy"] = image
             plain = [c for c in columns_for("labels", roles) if roles.get(c) != "regions"]
             if p.get("by_type", True) and plain:
-                # Collapsed per region and cell type: the test runs within each type.
-                kwargs["cellType"] = _latest(plain, document)
+                # Collapsed per region and cell type: the test runs within each type, on the labels
+                # chosen, else the ones this notebook's spatial steps read (DEFENDER-R2-01).
+                chosen = p.get("labels")
+                if chosen and chosen not in plain:
+                    raise ValueError(gone(chosen, "labels"))
+                kwargs["cellType"] = chosen or spatial_labels(document, plain)
                 inputs["labels"] = kwargs["cellType"]
     elif tool_id == "distance":
         kwargs = {"phenotype": source, "summary": p.get("statistic", "median"), "label": label,
                   "imageId": image, **xy}
+        # A7: the label-shuffle expectation, when asked for and the installed
+        # SCIMAP Pro has it. Left out at 0, so older steps call as before.
+        shuffles = int(p.get("shuffles") or 0)
+        if shuffles > 0 and _named(call, "nPerms", "") == "nPerms":
+            kwargs["nPerms"] = shuffles
     elif tool_id == "interaction":
         # 0.1.29 renamed these (`graphMethod`, `nPerms`); the installed
         # release's own names are used.
@@ -1004,11 +1533,39 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                   "radius": float(p.get("radius", 30)), "knn": int(p.get("knn", 10)),
                   _named(call, "nPerms", "permutation"): int(p.get("permutations", 1000)),
                   "randomState": int(p.get("seed", 0)), "label": label, "imageId": image, **xy}
+        # A7 / WP17: across images, each pair's per-image log ratio against 0
+        # (`tl.summarizeSamples`, the signed-rank test), with the replicate
+        # pinned (a patient groups its images). Three images or more.
+        # COMPUTATIONAL-R5-03: the replicate every tool starts from (a patient
+        # that groups several images), shown in the chip and pinned after the run.
+        replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
+        if len((work or {}).get("images") or []) >= ACROSS_MIN:
+            from plexora.plugins.scimap.server import install
+
+            if install.has_function("tl.summarizeSamples"):
+                across = f"{label}_across"
+                after.append({"key": "tl.summarizeSamples", "label": across, "unit": True,
+                              "writes": [f"uns:{across}", f"uns:{across}_samples", f"uns:{across}_params"],
+                              "kwargs": {"values": label, "nullValue": 0.0, "replicateBy": replicate,
+                                         "label": across, "recompute": True}})
+                inputs["replicate"] = replicate
+                across_n = {"replicate": replicate, "n": replicate_count(document, work, replicate)}
     elif tool_id == "neighborhoods":
         kwargs = {"method": "count", "phenotype": source, "graphMethod": p.get("graph", "radius"),
                   "radius": float(p.get("radius", 30)), "knn": int(p.get("knn", 10)),
                   "nDomains": int(p.get("n", 6)), "randomState": int(p.get("seed", 0)),
                   "label": label, "imageId": image, **xy}
+        from plexora.plugins.scimap.server import install
+
+        if install.has_function("sp.domainEnrichment"):
+            # BIOLOGIST-13, BEGINNER-R5-09 (WP32): each neighborhood against the tissue-wide mix, and the
+            # neighborhoods that hold nearly the same mix.
+            enriched = f"{label}_enrichment"
+            after.append({"key": "sp.domainEnrichment", "label": enriched,
+                          "writes": [f"uns:{enriched}{part}" for part in ("", "_shares", "_counts", "_pairs",
+                                                                          "_params")],
+                          "kwargs": {"domains": label, "phenotype": source, "label": enriched,
+                                     "recompute": True}})
     elif tool_id == "normalize":
         source_layer = p.get("counts") or ("raw" if "raw" in (work.get("layers") or []) else "X")
         before = [{"key": "pp.normalizeTotal", "label": None, "writes": [f"layers:{NORMALIZED_LAYER}"],
@@ -1040,7 +1597,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             layer = SCALED_LAYER
         markers = _markers(p.get("markers"), work)
         n_markers = len(markers) if markers is not None else len(work.get("markers") or [])
-        n_comps = max(2, min(int(p.get("components", 30)), max(2, n_markers - 1)))
+        _two_features("PCA & neighbors", n_markers, work)
+        # QA-R5-13: never more components than features minus one.
+        n_comps = max(1, min(int(p.get("components", 30)), n_markers - 1))
         pca = {"layer": layer, "nComps": n_comps, "useHighlyVariable": False,
                "randomState": int(p.get("seed", 0)), "recompute": True}
         if markers is not None:
@@ -1052,11 +1611,15 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     elif tool_id == "pca":
         layer = expression_layer(work)["layer"]
         variable = bool(p.get("variable", True))
+        n_features = len(work.get("markers") or [])
+        _two_features("PCA & neighbors", n_features, work)
         if variable:
             before.append({"key": "pp.highlyVariableGenes", "label": None,
                            "kwargs": {**_recipe(said, "pp.highlyVariableGenes"), "layer": layer}})
         before.append({"key": "pp.pca", "label": None,
-                       "kwargs": {**_recipe(said, "pp.pca"), "layer": layer, "nComps": int(p.get("components", 30)),
+                       "kwargs": {**_recipe(said, "pp.pca"), "layer": layer,
+                                  # QA-R5-13: never more components than features minus one.
+                                  "nComps": max(1, min(int(p.get("components", 30)), n_features - 1)),
                                   "useHighlyVariable": variable, "randomState": int(p.get("seed", 0))}})
         kwargs = {**_recipe(said, "pp.neighbors"), "nNeighbors": int(p.get("neighbors", 15)),
                   "randomState": int(p.get("seed", 0))}
@@ -1070,15 +1633,59 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                   "graphMethod": p.get("graph", "knn"), "knn": int(p.get("knn", 6)),
                   "radius": float(p.get("radius", 30)), "genes": genes, "label": label,
                   "imageId": image, **xy}
+        if p.get("within"):
+            # BIOLOGIST-14 (WP32): within each cell type, on the labels chosen, else the ones this
+            # notebook's spatial steps read, pinned and named in the chip.
+            if _named(call, "groupBy", "") != "groupBy":
+                raise ValueError("Within each cell type needs a newer SCIMAP Pro (sp.spatiallyVariableFeatures "
+                                 "groupBy=).")
+            plain = [c for c in columns_for("labels", roles) if roles.get(c) != "regions"]
+            if not plain:
+                raise ValueError("Within each cell type needs cell labels: run Cell types or Name groups first.")
+            chosen = p.get("labels")
+            if chosen and chosen not in plain:
+                raise ValueError(gone(chosen, "labels"))
+            kwargs["groupBy"] = chosen or spatial_labels(document, plain)
+            inputs["labels"] = kwargs["groupBy"]
     elif tool_id in ("composition", "expression"):
         kwargs = {"groupBy": source, "imageId": image}
+        if tool_id == "composition":
+            # The confirmed condition column orders and labels the images; never a QC column or a column the
+            # sample table does not hold (PRINCIPLES-08, BIOLOGIST-R5-11).
+            grouping = compare_prefill(document, work, roles)["by"]
+            if grouping:
+                inputs["by"] = grouping
+                named = _name_column(document, work, roles, grouping)
+                if named:
+                    inputs["name_by"] = named
+            # Cells per mm² from the tissue area (BIOLOGIST-10), when every image has a scale (D12).
+            found = units.scale(document, work)
+            microns = found.get("convert") or found.get("microns_per_unit")
+            from plexora.plugins.scimap.server import install
+
+            if microns and not install.supports("cell_density"):
+                display = {"density_ask": install.why_not("cell_density")}
+            else:
+                display = ({"density": {"microns": microns, "bin": float(p.get("bin", 50))}} if microns else
+                           {"density_ask": found.get("refuse") or (
+                               "Cells per mm² needs the pixel size"
+                               + (f" of {', '.join(found['ask'][:3])}" if found.get("ask") else "")
+                               + ": set it in Prepare.")})
+            # The columns the images may be grouped by: the sample table's groupings, the condition first
+            # (PRINCIPLES-08). Never a QC column, never a column such as "batch" the sample table does not hold.
+            _c, _t, groupings = _tallies(document, work, roles)
+            display["splits"] = ([grouping] if grouping else []) + [g for g in groupings if g != grouping]
         if tool_id == "expression":
             markers = _markers(p.get("markers"), work)
             if markers is not None:
                 kwargs["markers"] = markers
-        label = source
-    # None is meaningful for fitSample ("every cell") and nowhere else.
-    kwargs = {k: v for k, v in kwargs.items() if v is not None or k in ("fitSample", "layer")}
+        # A summary makes nothing: its label is None, so producer() and
+        # dependents() never name it as the maker of the column it reads
+        # (ARCHITECTURE-R5-08, QA-STATE-10).
+        label = None
+    # None is meaningful for fitSample ("every cell"), layer (X) and useRep
+    # ("embed the matrix itself"), and nowhere else.
+    kwargs = {k: v for k, v in kwargs.items() if v is not None or k in ("fitSample", "layer", "useRep")}
     # The Advanced box: checked against each function's signature, refused
     # whole if any line is wrong, and passed exactly as written.
     from plexora.plugins.scimap.server import advanced as _advanced
@@ -1086,19 +1693,33 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     extra = _advanced.for_step(tool_id, p.get("advanced"), kwargs)
     if call and extra.get(call):
         kwargs.update(extra[call])
+    if scaled:
+        # Each image's positions in µm first, then the step reads them (WP29).
+        before = [scaled] + list(before)
     return {"key": call, "kwargs": kwargs, "label": label, "inputs": inputs, "before": before,
             **({"after": after} if after else {}),
             # What Check quality's other checks found to read (and the QC
             # revision, which makes a rerun after the QC changed a new run).
             **({"checks": quality} if quality is not None else {}),
             **({"gates": gates_revision} if gates_revision else {}),
+            **({"gate_thresholds": gate_thresholds} if gate_thresholds is not None else {}),
+            # Marker names a rule wrote otherwise than the panel ("Ki-67 as KI67"), said on the step (QA-R5-02).
+            **({"read_as": read_as} if read_as else {}),
+            # The graph Clustering partitioned or built: where from, k, features, layer (QA-R5-03, POWER-USER-R5-04).
+            **({"graph": cluster_graph} if cluster_graph else {}),
+            # The cross-image test's replicate and how many there are, for the chip (COMPUTATIONAL-R5-03).
+            **({"across": across_n} if across_n else {}),
             "extra": extra.get(call) or {} if call else {},
             "advanced": {k: v for k, v in extra.items() if k != call},
             # The colour a UMAP is drawn in is settled when it runs, so a label
             # column made later does not repaint it by itself.
-            "display": {"color": p.get("color") if p.get("color") in roles
-                        else (_latest(columns_for("labels", roles), document)
-                              if columns_for("labels", roles) else None)} if tool_id == "umap" else {}}
+            "display": ({"color": p.get("color") if p.get("color") in roles
+                         else (_latest(columns_for("labels", roles), document)
+                               if columns_for("labels", roles) else None)} if tool_id == "umap" else
+                        # INTERPRETATION-R5-01: which kinds the headline may name.
+                        {"headline_floor": {"cells": float(p.get("min_cells", 50)),
+                                            "share": float(p.get("min_share", 0.5))}}
+                        if tool_id in ("interaction", "distance") else display)}
 
 
 #: The layer Cell types from gates rescales: a copy of the raw values, so the
@@ -1108,33 +1729,44 @@ GATED_LAYER = "gated"
 
 def frame(columns, rows) -> dict:
     """A table argument, kept as plain JSON with the run; the adapter hands
-    Scimap Pro a DataFrame and the export writes one."""
+    SCIMAP Pro a DataFrame and the export writes one."""
     return {"__frame__": {"columns": list(columns), "rows": [list(r) for r in rows]}}
 
 
-def clean_rules(rules, work) -> list:
+def clean_rules(rules, work, names=None) -> list:
     """`[{parent, name, pos, neg}]`: named rows whose markers are in the panel,
-    each parent defined above it (or `all`)."""
-    markers = set(work.get("markers") or [])
-    out, names = [], set()
+    each parent defined above it (or `all`). Every marker a rule names is read
+    as a panel channel ("Ki-67" as KI67, phenostep.Names), and a rule naming a
+    marker the panel does not give is refused, never run on fewer markers than
+    written (QA-R5-02)."""
+    from plexora.plugins.scimap.server import phenostep
+
+    names = names or phenostep.Names(work)
+    out, seen, refused = [], set(), []
     for rule in rules or []:
         if not isinstance(rule, dict):
             continue
         name = str(rule.get("name") or "").strip()[:80]
-        pos = [str(m) for m in rule.get("pos") or [] if str(m) in markers]
-        neg = [str(m) for m in rule.get("neg") or [] if str(m) in markers and str(m) not in pos]
+        said = []
+        pos = phenostep._markers(rule.get("pos"), names, said)
+        neg = [m for m in phenostep._markers(rule.get("neg"), names, said) if m not in pos]
+        if said and name:
+            refused.append((name, said))
+            seen.add(name)
+            continue
         if not name or not (pos or neg):
             continue
         parent = str(rule.get("parent") or "all").strip() or "all"
-        if parent != "all" and parent not in names:
+        if parent != "all" and parent not in seen:
             raise ValueError(f"{name} sits inside {parent}, which is not defined above it.")
-        names.add(name)
+        seen.add(name)
         out.append({"parent": parent, "name": name, "pos": pos, "neg": neg})
+    phenostep._refuse(refused)
     return out
 
 
 def rules_frame(rules, markers) -> dict:
-    """The rules as Scimap Pro's gating workflow: parent, cell type, then one
+    """The rules as SCIMAP Pro's gating workflow: parent, cell type, then one
     column per marker holding pos / neg (allpos / allneg for several)."""
     rows = []
     for rule in rules:
@@ -1146,27 +1778,59 @@ def rules_frame(rules, markers) -> dict:
 
 
 def _named(key, *names):
-    """The first of `names` the installed Scimap Pro's `key` takes."""
+    """The first of `names` the installed SCIMAP Pro's `key` takes."""
     from plexora.plugins.scimap.server import advanced
 
     known, _extra = advanced.signature(key)
     return next((n for n in names if n in known), names[-1])
 
 
-def default_choice(role, choices, roles, document):
+def default_choice(role, choices, roles, document, exclude=()):
     """The column a field reads when none is chosen: the latest made, and for
-    Find markers and Name groups the latest clusters before any neighborhoods."""
+    Find markers and Name groups the latest clusters before any neighborhoods.
+
+    Cell labels default to the cell labels and clusters, never to
+    neighborhoods or regions while those exist (BIOLOGIST-18); both stay
+    selectable. `exclude` is the step's own output, never its input
+    (PRINCIPLES-02)."""
+    choices = [c for c in choices or () if c not in set(exclude or ())]
     if not choices:
         return None
-    if role == "labels":
-        plain = [c for c in choices if roles.get(c) != "regions"]
-        choices = plain or choices
+    if role in ("labels", "labels_states"):
+        plain = [c for c in choices if roles.get(c) not in ("regions", "neighborhoods", "states")]
+        choices = plain or [c for c in choices if roles.get(c) != "regions"] or choices
     if role == "clusters_first":
         for kind in ("clusters", "neighborhoods"):
             own = [c for c in choices if roles.get(c) == kind]
             if own:
                 return _latest(own, document)
     return _latest(choices, document)
+
+
+#: Steps that read cell labels with positions: the labels a region comparison defaults to.
+SPATIAL_READERS = ("distance", "interaction", "neighborhoods", "region_enrichment")
+
+
+def spatial_labels(document, choices):
+    """The labels this notebook's spatial steps read (the latest such run's),
+    else the latest made (DEFENDER-R2-01)."""
+    read = [((c.get("run") or {}).get("effective") or {}).get("inputs", {}).get("source")
+            for c in document.get("cells") or []
+            if c.get("tool") in SPATIAL_READERS and (c.get("run") or {}).get("status") == "done"]
+    read = [r for r in read if r in choices]
+    return read[-1] if read else _latest(choices, document)
+
+
+def counts_layer(work):
+    """The matrix holding raw counts, for a pseudobulk sum: the raw layer, else
+    X when it is not logged (COMPUTATIONAL-07). Never the log layer."""
+    kinds = dict((work or {}).get("matrix") or {})
+    layers = (work or {}).get("layers") or (["raw", "X"] if (work or {}).get("raw", True) else ["X"])
+    if kinds.get("raw") == "counts" or ("raw" in layers and kinds.get("raw") in (None, "counts")):
+        return "raw"
+    if kinds.get("X") == "counts" or (not kinds.get("X") and not (work or {}).get("x_logged")):
+        return None
+    raise ValueError("Expression between regions sums raw counts, and this data holds none (only logged values).")
 
 
 def _latest(choices, document):
@@ -1177,6 +1841,238 @@ def _latest(choices, document):
         if label in choices:
             produced.append(label)
     return produced[-1] if produced else choices[0]
+
+
+# -- pinned inputs (proposal A5, RC-5) --------------------------------------------
+
+
+def gone(column, role=None) -> str:
+    """Why a step whose chosen column left the data cannot run (QA-DATA-11)."""
+    words = ROLE_WORDS.get(role, "another column") if role else "another column"
+    return (f"{column} is no longer in the data. Choose {words} in the step's settings, "
+            "or run the step that makes it again.")
+
+
+def _replicate(p, roles, work, image):
+    chosen = p.get("replicate")
+    if chosen and chosen not in columns_for("replicates", roles, work):
+        raise ValueError(gone(chosen, "replicates"))
+    return chosen or image
+
+
+def own_outputs(cell) -> set:
+    """The columns a step's own runs wrote: never offered as its input. A
+    step whose label names a table or a view (Cell composition's is the
+    column it summarizes) writes no column."""
+    out = set()
+    if TOOLS.get((cell or {}).get("tool"), {}).get("produces") not in COLUMN_PRODUCTS:
+        return out
+    run = (cell or {}).get("run") or {}
+    for each in (run, run.get("previous") or {}):
+        label = (each.get("effective") or {}).get("label")
+        if label:
+            out.add(label)
+    return out
+
+
+def ran_on(cell) -> dict:
+    """`{field: column}` the step's shown run read, for each pinned field."""
+    run = (cell or {}).get("run") or {}
+    if run.get("status") != "done" and (run.get("previous") or {}).get("status") == "done":
+        run = run["previous"]
+    eff = run.get("effective") or {}
+    if not eff:
+        return {}
+    fields = {f["name"] for f in TOOLS.get((cell or {}).get("tool"), {}).get("fields") or ()
+              if f["kind"] == "column" and not f.get("display")}
+    out = {}
+    for name in PINNED_FIELDS:
+        value = _pinned_value(eff, name)
+        if name in fields and value:
+            out[name] = value
+    return out
+
+
+def _pinned_value(eff, name):
+    """The column a run read for a pinned field. A replicate given to a call
+    after the main one (Cell-cell interaction's cross-image test) is the
+    run's `inputs.replicate` (COMPUTATIONAL-R5-03)."""
+    where, key = PINNED_FIELDS[name]
+    value = ((eff or {}).get(where) or {}).get(key)
+    if not value and name == "replicate":
+        value = ((eff or {}).get("inputs") or {}).get("replicate")
+    return value
+
+
+def pins(tool_id, params, effective) -> dict:
+    """`{field: column}` resolved by this run for each column field the
+    settings left empty: stored in the settings and marked default, so a
+    later column never moves the step (PRINCIPLES-02)."""
+    fields = {f["name"] for f in TOOLS.get(tool_id, {}).get("fields") or ()
+              if f["kind"] == "column" and not f.get("display")}
+    out = {}
+    for name in PINNED_FIELDS:
+        if name not in fields or (params or {}).get(name) not in (None, ""):
+            continue
+        value = _pinned_value(effective, name)
+        if value:
+            out[name] = value
+    return out
+
+
+def _sample_rows(document) -> dict:
+    try:
+        from plexora.plugins.scimap.server import samples
+
+        return (samples.get(document.get("context") or {}) or {}).get("rows") or {}
+    except Exception:  # noqa: BLE001 -- no context, no table
+        return {}
+
+
+#: Sample columns named for the unit of replication, not a condition.
+_UNIT_NAME = re.compile(r"patient|donor|subject|participant|individual|mouse|animal|case|^sample|_id$|^id$", re.I)
+
+
+def _tallies(document, work, roles):
+    """The sample columns as `{column: (counts per value, images per value)}`,
+    and which of them are groupings (some value holds several images)."""
+    candidates = columns_for("samples", roles, work)
+    rows = _sample_rows(document)
+
+    def groups(column):
+        counts, members = {}, {}
+        for img, values in rows.items():
+            value = str((values or {}).get(column) or "").strip()
+            if value:
+                counts[value] = counts.get(value, 0) + 1
+                members.setdefault(value, set()).add(img)
+        return counts, members
+
+    tallies = {c: groups(c) for c in candidates}
+    ids = {c for c, (counts, _m) in tallies.items() if counts and max(counts.values()) == 1}
+    return candidates, tallies, [c for c in candidates if c not in ids]
+
+
+def _nested_replicate(tallies, groupings):
+    """A sample column that groups several images and nests inside another
+    grouping with fewer values (a patient inside a condition); else a column
+    named for the unit (patient, donor) that groups images and nests inside
+    every other grouping. None when neither."""
+    def nests(inner, outer):
+        """Every value of `inner` falls in one value of `outer`."""
+        inner_m = tallies[inner][1]
+        outer_of = {img: v for v, imgs in tallies[outer][1].items() for img in imgs}
+        return all(len({outer_of.get(img) for img in imgs}) == 1 for imgs in inner_m.values())
+
+    for column in groupings:
+        others = [o for o in groupings if o != column and nests(column, o)]
+        if others and len(tallies[column][0]) > len(tallies[others[0]][0]):
+            return column  # a patient with several images, inside one condition
+    for column in groupings:
+        if _UNIT_NAME.search(str(column)) and all(nests(column, o) for o in groupings if o != column):
+            return column
+    return None
+
+
+def replicate_for(document, work, roles) -> str:
+    """The replicate every tool with a replicate field starts from (Compare,
+    Cell-cell interaction's cross-image test, Expression between regions):
+    compare_prefill's nested-patient rule, else the image column
+    (COMPUTATIONAL-R5-03). A choice in the step's settings wins."""
+    image = (work or {}).get("image_column") or "imageid"
+    _c, tallies, groupings = _tallies(document, work, roles)
+    return _nested_replicate(tallies, groupings) or image
+
+
+def replicate_count(document, work, replicate) -> int:
+    """How many replicates the images hold: distinct values of `replicate`
+    over the images read, or the images themselves."""
+    images = [str(i) for i in (work or {}).get("images") or []]
+    if replicate == ((work or {}).get("image_column") or "imageid"):
+        return len(images)
+    rows = _sample_rows(document)
+    values = {str((rows.get(i) or {}).get(replicate) or "").strip() for i in images}
+    values.discard("")
+    return len(values) or len(images)
+
+
+def compare_prefill(document, work, roles) -> dict:
+    """`{by, replicate, why}`: what Compare groups proposes, to be confirmed
+    once (RC-5, PRINCIPLES-24). Never a column with one image per value (a
+    patient id is the unit, not a grouping); the replicate is a sample column
+    that groups several images and sits inside one group each, else the image
+    (`replicate_for`, the rule every tool with a replicate field shares)."""
+    image = (work or {}).get("image_column") or "imageid"
+    candidates, tallies, groupings = _tallies(document, work, roles)
+    replicate = _nested_replicate(tallies, groupings) or image
+    # A column named for the unit (patient, donor, subject) is never proposed as the thing to compare (PR-6),
+    # even when its values happen to group several images; the person can still pick it.
+    ranked = sorted((c for c in groupings if c != replicate and not _UNIT_NAME.search(str(c))),
+                    key=lambda c: (-min(tallies[c][0].values() or [0]), len(tallies[c][0])))
+    by = ranked[0] if ranked else None
+    why = None
+    if by is None and candidates:
+        why = "Every sample column has one image per value; add a grouping such as condition."
+    return {"by": by, "replicate": replicate, "why": why}
+
+
+def group_tally(document, work, by, replicate) -> dict:
+    """`{group: replicates}`: how many distinct replicates (images, or patients) each group of `by` holds, over
+    the images the data has."""
+    rows = _sample_rows(document)
+    image = (work or {}).get("image_column") or "imageid"
+    images = [str(i) for i in (work or {}).get("images") or () if str(i) in rows] or list(rows)
+    seen = {}
+    for img in images:
+        values = rows.get(img) or {}
+        group = str(values.get(by) or "").strip()
+        if not group:
+            continue
+        unit = img if replicate in (None, image) else str(values.get(replicate) or "").strip() or img
+        seen.setdefault(group, set()).add(unit)
+    return {g: len(u) for g, u in sorted(seen.items())}
+
+
+def one_group(document, by) -> str:
+    """Why a sample column cannot be compared when it holds one group (QA-R5-17), in plain words, or ""."""
+    rows = _sample_rows(document)
+    if not rows:
+        return ""
+    values = [str((r or {}).get(by) or "").strip() for r in rows.values()]
+    groups = sorted({v for v in values if v})
+    blank = sum(1 for v in values if not v)
+    if len(groups) >= 2:
+        return ""
+    have = f"one group ({groups[0]})" if groups else "no groups"
+    tail = f" and {blank} blank {'image' if blank == 1 else 'images'}" if blank else ""
+    return f"{by} has {have}{tail}: choose a sample column with two groups or more."
+
+
+def too_few(by, tally, replicate, work):
+    """The refusal of a test with under MIN_SAMPLES per group, and what can still be done (BEGINNER-R5-06,
+    POWER-USER-R5-06): describe the shares per image by the groups, or choose another grouping."""
+    from plexora.plugins.scimap.server.adapter import RunError
+
+    image = (work or {}).get("image_column") or "imageid"
+    unit = "image" if replicate in (None, image) else str(replicate)
+    have = ", ".join(f"{g} {n}" for g, n in tally.items()) or "none"
+    message = (f"Testing needs {MIN_SAMPLES} {unit}s per group; {by} has {have}. You can still describe the shares "
+               f"per image by {by}, without a test.")
+    return RunError("too_few_samples", message, {"reason": "too_few_samples", "by": by, "groups": dict(tally),
+                                                 "unit": unit},
+                    title="Too few samples to test",
+                    action={"label": f"Show composition per image by {by}", "kind": "add_step",
+                            "target": "composition"})
+
+
+def _name_column(document, work, roles, by) -> str | None:
+    """A sample column naming each image ("P01"): one value per image, named for the unit. Used to label the bars
+    "P01 · reactive" (BIOLOGIST-R5-11); None when there is none."""
+    _c, tallies, _g = _tallies(document, work, roles)
+    for column, (counts, _m) in tallies.items():
+        if column != by and counts and max(counts.values()) == 1 and _UNIT_NAME.search(str(column)):
+            return column
+    return None
 
 
 def _markers(chosen, work):
@@ -1222,37 +2118,77 @@ def _radius_chip(k, work) -> str:
     return f"Radius {float(k.get('radius') or 0):g} {unit}"
 
 
-def chips(tool_id, eff, work) -> list:
-    """The settings line under a completed step's title."""
+def chips(tool_id, eff, work, ran=None) -> list:
+    """The settings line under a completed step's title. `ran` is the run's
+    recorded lineage: what SCIMAP Pro reports it read wins over the form."""
     k = eff.get("kwargs") or {}
     out = []
     n_markers = len(work.get("markers") or [])
+    graph = next((t["name"] for t in (ran or {}).get("reads") or [] if t.get("slot") == "obsp"), None)
     if tool_id == "cluster":
         if k.get("method") == "leiden":
             out += ["Leiden", f"Resolution {k.get('leidenResolution', 1.0):g}"]
         else:
             out += ["k-means", f"{k.get('k')} clusters"]
         used = len(k.get("subsetMarkers") or []) or n_markers
-        out.append(f"{used} of {n_markers} markers")
+        said = eff.get("graph") or {}
+        # What was read: the graph it partitioned, or the matrix it built its
+        # own graph over (COMPUTATIONAL-03, COMPUTATIONAL-R5-09, POWER-USER-R5-04).
+        partitioned = bool(graph) if ran is not None else (said.get("from") in ("step", "file"))
+        if partitioned and said.get("from") == "file":
+            # QA-R5-03: never called a PCA & neighbors graph when no step built it.
+            iso = int(said.get("isolated") or 0)
+            out.append("On the neighbor graph that came with the file"
+                       + (f", {iso:,} cell{'' if iso == 1 else 's'} without neighbors" if iso else ""))
+        elif partitioned:
+            words = [f"{said['neighbors']} neighbors" if said.get("neighbors") else None,
+                     said.get("features"), f"layer {said['layer']}" if said.get("layer") else None]
+            words = [w for w in words if w]
+            out.append("On the PCA & neighbors graph" + (f" ({', '.join(words)})" if words else ""))
+        else:
+            out.append(f"{used} of {n_markers} markers")
+            left = [m for m in work.get("markers") or [] if m not in set(k.get("subsetMarkers") or ())] \
+                if k.get("subsetMarkers") and len(work.get("markers") or []) - used <= 3 else []
+            left = [m for m in left if not is_stain(m, work)]
+            if left:
+                out.append("Without " + ", ".join(left))
+            if k.get("method") == "leiden" and k.get("leidenNearestNeighbors"):
+                out.append(f"Graph of {k['leidenNearestNeighbors']} neighbors"
+                           + (f" over {k['nPcs']} PCs" if k.get("nPcs") else ""))
         out.append(f"Seed {k.get('randomState', 0)}")
         out.append("Fit on a sample of large tables" if k.get("fitSample") == "auto" else "Fit on every cell")
-        out += _matrix_chip(k, work)
+        if not partitioned:
+            made = next((b for b in eff.get("before") or () if b.get("key") in ("pp.transform", "pp.log1p")), None)
+            # D7: the layer it read, and that the step made it from the raw values.
+            out += ([f"Matrix {k.get('layer')}, logged from {(made.get('kwargs') or {}).get('layer') or 'X'}"]
+                    if made else _matrix_chip(k, work))
     elif tool_id == "umap":
         out += [f"{k.get('nNeighbors')} neighbors", f"Minimum distance {k.get('minDist'):g}",
                 "No seed" if k.get("randomState") is None else f"Seed {k.get('randomState')}"]
         out += _matrix_chip(k, work)
     elif tool_id in ("distance",):
         out += [f"From {k.get('phenotype')}", k.get("summary", "median").capitalize()]
+        if k.get("nPerms"):
+            out.append(f"{k['nPerms']} shuffles")
     elif tool_id == "interaction":
         out += [f"From {k.get('phenotype')}",
                 _radius_chip(k, work) if k.get("graphMethod", k.get("method")) == "radius" else f"{k.get('knn')} nearest",
                 f"{k.get('nPerms', k.get('permutation'))} permutations", f"Seed {k.get('randomState')}"]
+        across = eff.get("across") or {}
+        if across.get("n"):
+            from plexora.plugins.scimap.server import headlines, lexicon
+
+            one, many = headlines._replicate_word(across.get("replicate"),
+                                                  lexicon.words((work or {}).get("data_mode")).get("sample")
+                                                  or "image")
+            out.append(f"Across {across['n']} {headlines.plural(int(across['n']), one, many)}")
     elif tool_id == "neighborhoods":
         out += [f"From {k.get('phenotype')}",
                 _radius_chip(k, work) if k.get("graphMethod") == "radius" else f"{k.get('knn')} nearest",
                 f"{k.get('nDomains')} neighborhoods", f"Seed {k.get('randomState')}"]
     elif tool_id in ("composition", "expression"):
-        out += [f"By {k.get('groupBy')}", "Per image"]
+        by = (eff.get("inputs") or {}).get("by") if tool_id == "composition" else None
+        out += [f"By {k.get('groupBy')}", f"Per image, by {by}" if by else "Per image"]
     elif tool_id == "name_groups":
         rename = k.get("rename") or {}
         n = sum(len(v) for v in rename.values())
@@ -1266,11 +2202,24 @@ def chips(tool_id, eff, work) -> list:
                 return sum(1 + count(n.get("children")) for n in nodes or ())
             n = count(k["workflow"].get("types"))
             out += [f"{n} cell type" + ("" if n == 1 else "s"), "Gates from Plexora"]
+        elif "phenotype" not in k:
+            # The Cell Type Builder's Automatic route: SCIMAP Pro's automatic mode, no table.
+            out += ["Automatic" + (f" · {k['tissue']}" if k.get("tissue") else ""), "Gates from Plexora"]
         else:
             rows = ((k.get("phenotype") or {}).get("__frame__") or {}).get("rows") or []
             out += [f"{len(rows)} rule" + ("" if len(rows) == 1 else "s"), "Gates from Plexora"]
+        if eff.get("read_as"):
+            # A unique match applied to a name written otherwise than the panel (QA-R5-02).
+            read = eff["read_as"]
+            out.append("Read " + ", ".join(read[:3]) + (f" and {len(read) - 3} more" if len(read) > 3 else ""))
     elif tool_id == "compare":
-        out += [f"By {k.get('groupBy')}", f"Share of {k.get('values')}", f"Each {k.get('replicateBy')} once"]
+        if (eff.get("display") or {}).get("described"):
+            out += [f"By {(eff.get('inputs') or {}).get('by')}", f"Shares of {k.get('groupBy')}",
+                    "Describe only: no test"]
+        elif k.get("what") == "result":
+            out += [f"By {k.get('groupBy')}", f"From {k.get('values')}", f"Each {k.get('replicateBy')} once"]
+        else:
+            out += [f"By {k.get('groupBy')}", f"Share of {k.get('values')}", f"Each {k.get('replicateBy')} once"]
     elif tool_id == "normalize":
         scaled = next((s.get("kwargs") or {} for s in eff.get("before") or () if s.get("key") == "pp.normalizeTotal"),
                       {})
@@ -1284,6 +2233,8 @@ def chips(tool_id, eff, work) -> list:
         out += ["Geary's C" if k.get("method") == "geary" else "Moran's I",
                 _radius_chip(k, work) if k.get("graphMethod") == "radius" else f"{k.get('knn')} nearest",
                 f"{len(k['genes'])} genes" if k.get("genes") else "Every gene"]
+        if k.get("groupBy"):
+            out.append(f"Within each {k['groupBy']}")
     elif tool_id == "regions":
         used = eff.get("regions") or {}
         cats = list(used.get("categories") or [])
@@ -1300,6 +2251,12 @@ def chips(tool_id, eff, work) -> list:
         out += [f"Regions {k.get('roi')}", f"Of {k.get('feature')}", "Per image"]
     elif tool_id == "region_expression":
         out += [f"{k.get('target')} against {k.get('reference') or 'the rest'}", f"Each {k.get('replicateBy')} once"]
+        if k.get("pairBy"):
+            out.append(f"Paired by {k['pairBy']}")
+        if k.get("aggregate"):
+            out.append("Summed counts" if k["aggregate"] == "sum" else "Mean intensity")
+        if k.get("cellType"):
+            out.append(f"By cell type: {k['cellType']}")
     elif tool_id == "quality":
         word = {7.0: "Lenient", 5.0: "Standard", 3.0: "Strict"}.get(float(k.get("nDeviations", 5.0)), "Custom")
         out += [word, "Edge cells flagged" if k.get("dropEdge") else "Edge cells kept"]
@@ -1309,9 +2266,21 @@ def chips(tool_id, eff, work) -> list:
             out.append(f"Image QC of {n} image" + ("" if n == 1 else "s"))
         for skip in checks.get("image_skipped") or []:
             out.append(f"Image QC of {skip['project']} not applied: {skip['why']}")
-        measured = [w for w in ("size" if checks.get("size") else None, checks.get("dna")) if w]
-        if measured:
+        measured = [w for w in ("size" if checks.get("size") else None, checks.get("dna"),
+                                "transcripts" if checks.get("transcripts") else None,
+                                "control share" if checks.get("controls") else None) if w]
+        if measured and checks.get("per_image"):
+            out.append(f"{checks.get('mads', 5.0):g} MADs per image: " + ", ".join(measured))
+            if checks.get("image_mads"):
+                out.append(f"Whole images: {checks['image_mads']:g} MADs")
+        elif measured:
             out.append(f"Extreme {checks.get('tail', 1.0):g}% of " + " and ".join(measured))
+    from plexora.plugins.scimap.server import labelbasis
+
+    # WP36 (BIOLOGIST-R5-01): a step on the leave-out Subset says what it left out.
+    said = labelbasis.chip(work) if tool_id in labelbasis.SPATIAL else None
+    if said:
+        out.append(said)
     for name, value in (eff.get("extra") or {}).items():
         out.append(f"{name} = {value!r}")
     return out

@@ -9,8 +9,8 @@
 // as a numeric window; a graph as its stored pairs; uns as a tree that opens
 // a level at a time. Nothing here filters rows or edits a value.
 //
-// Read through the server (server/dataview.py, Scimap Pro's io.describeData
-// and io.readWindow). Until a Scimap Pro that has them is installed, the
+// Read through the server (server/dataview.py, SCIMAP Pro's io.describeData
+// and io.readWindow). Until a SCIMAP Pro that has them is installed, the
 // map is drawn from what the notebook already knows of the prepared file and
 // the table says what it waits for.
 //
@@ -30,7 +30,7 @@ window.ScimapData = (function () {
         raw: ["raw", "The values as they were read, kept beside X."],
         layers: ["layer", "Another version of the values, the same shape as X."],
         obsm: ["obsm", "Several numbers per cell, such as positions or an embedding (UMAP, PCA)."],
-        obsp: ["obsp", "A cell-by-cell graph, such as the neighbours of each cell; stored as pairs."],
+        obsp: ["obsp", "A cell-by-cell graph, such as the neighbors of each cell; stored as pairs."],
         varm: ["varm", "Several numbers per marker, such as the loadings of a PCA."],
         uns: ["uns", "Everything else: settings, colours and the records of each step."],
     };
@@ -90,7 +90,7 @@ window.ScimapData = (function () {
         };
     }
 
-    /** What the notebook knows of the file already, for a Scimap Pro without io.describeData. */
+    /** What the notebook knows of the file already, for a SCIMAP Pro without io.describeData. */
     function fromWorking(working, entry) {
         const w = working || {};
         const n = entry && entry.n_cells !== undefined && entry.n_cells !== null ? entry.n_cells : w.n_cells;
@@ -132,45 +132,27 @@ window.ScimapData = (function () {
 
         const state = { dataId: o.dataId || ws.view.notebook.data_current || "main", block: "obs", s: null, error: null,
             fallback: false, search: "", sort: null, table: null, seq: 0 };
-        const root = ws.root || document.querySelector("#sm_workspace .sm-workspace") || document.body;
-        const headerNode = root.querySelector(".sm-header, header");
-        const top = headerNode ? Math.round(headerNode.getBoundingClientRect().bottom) : 56;
-
-        const title = h("div.sm-dv-title", null, h("span.sm-dv-title-icon", null, icon("database", "sm")),
-            h("div", null, h("h1", null, "View data"), h("p", null, "The AnnData the steps read and write. Read-only.")));
+        // On the notebook's sheet (scimapSheet.js): under the header, over both sidebars; it rises in and falls out.
+        const title = window.ScimapSheet.title(icon("database", "sm"), "View data", "The AnnData the steps read and write. Read-only.");
         const switcher = h("button.sm-dv-switch", { type: "button", "aria-haspopup": "listbox", "aria-label": "Data to view",
             onclick: () => pickData() });
-        const shut = h("button.sm-icon-btn.sm-dv-x", { type: "button", "aria-label": "Close View data", "data-tooltip": "Close  Esc",
+        const shut = h("button.sm-icon-btn.sm-sheet-x", { type: "button", "aria-label": "Close View data", "data-tooltip": "Close  Esc",
             onclick: () => close() }, icon("x"));
         const map = h("aside.sm-dv-map", { "aria-label": "The parts of the AnnData" });
         const pane = h("main.sm-dv-pane");
-        const sheet = h("section.sm-dv", { role: "dialog", "aria-modal": "true", "aria-label": "View data", style: { top: top + "px" } },
-            h("header.sm-dv-head", null, title, h("span.sm-spacer"), h("span.sm-dv-switch-k", null, "Data"), switcher, shut),
-            h("div.sm-dv-body", null, map, pane));
-        const scrim = h("div.sm-dv-scrim", { style: { top: top + "px" }, onclick: () => close() });
-        root.append(scrim, sheet);
-        requestAnimationFrame(() => { sheet.classList.add("is-in"); scrim.classList.add("is-in"); });
-
-        const onKey = (e) => {
-            if (e.key !== "Escape") return;
-            if (document.querySelector(".sm-ui-pop, .sm-dialog")) return;
-            e.preventDefault();
-            e.stopPropagation();
-            close();
-        };
-        document.addEventListener("keydown", onKey, true);
+        const sheet = window.ScimapSheet.open(ws, {
+            label: "View data", cls: "sm-dv",
+            head: [title, h("span.sm-spacer"), h("span.sm-dv-switch-k", null, "Data"), switcher, shut],
+            body: h("div.sm-dv-body", null, map, pane),
+            focus: shut,
+            onClose: () => {
+                current = null;
+                if (state.table) state.table.destroy();
+            },
+        });
 
         function close() {
-            if (!current) return;
-            current = null;
-            document.removeEventListener("keydown", onKey, true);
-            if (state.table) state.table.destroy();
-            if (window.ScimapUi) window.ScimapUi.close();
-            sheet.classList.remove("is-in");
-            scrim.classList.remove("is-in");
-            sheet.classList.add("is-leaving");
-            const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-            setTimeout(() => { sheet.remove(); scrim.remove(); }, reduced ? 0 : 200);
+            if (current) sheet.close();
         }
 
         function entryOf(id) {
@@ -351,7 +333,7 @@ window.ScimapData = (function () {
                 pane.append(h("div.sm-dv-wait", null, window.ScimapChecks.refusal(err, { ws, where: "step",
                     retry: known.code === "not_available" ? null : () => load() }),
                 known.code === "not_available" ? h("p.sm-dv-wait-note", null, "The map on the left is drawn from what the notebook knows of the prepared file. " +
-                    "The values open here once Scimap Pro is updated.") : null));
+                    "The values open here once SCIMAP Pro is updated.") : null));
                 if (kind === "obs" && s.obs.columns.length) pane.append(columnList(s.obs.columns));
                 if ((kind === "var" || kind === "X" || kind === "layers" || kind === "raw") && s.markers.length) pane.append(nameList(s.markers));
                 return;
@@ -475,7 +457,7 @@ window.ScimapData = (function () {
             const host = h("div.sm-dv-table");
             const nbId = ws.view.notebook.id;
             const table = window.ScimapTable.create({
-                columns: [{ name: "row", label: "Cell" }, { name: "col", label: "Neighbour" }, { name: "value", label: "Value" }],
+                columns: [{ name: "row", label: "Cell" }, { name: "col", label: "Neighbor" }, { name: "value", label: "Value" }],
                 rows: 1, indexLabel: "#", numeric: true,
                 fetch: async (r0, r1) => {
                     const a = await call("POST", "/api/notebooks/" + encodeURIComponent(nbId) + "/dataview/table",

@@ -14,19 +14,20 @@ window.ScimapError = (function () {
     //: The heading when the server sent none (an older answer, a network error).
     const TITLES = {
         invalid_input: "That setting cannot be used",
+        too_few_samples: "Too few samples to test",
         precondition_missing: "Something this step needs is missing",
-        not_available: "Needs a newer Scimap Pro",
+        not_available: "Needs a newer SCIMAP Pro",
         unknown_image: "The image names do not match the data",
         image_unresolved: "Choose which image this is",
         non_finite_values: "The values hold missing or infinite numbers",
         validation_blocked: "Prepare found a problem this step cannot work around",
         not_enough_memory: "Not enough memory",
-        license_required: "Needs a Scimap Pro licence",
+        license_required: "Needs a SCIMAP Pro licence",
         conflict: "Someone else changed it first",
         busy: "The data is busy",
         file_unavailable: "The file cannot be opened",
         workflow_locked: "Not open yet in the guided analysis",
-        not_installed: "Scimap Pro is not installed",
+        not_installed: "SCIMAP Pro is not installed",
         interrupted: "The run was interrupted",
         internal_error: "Something went wrong",
     };
@@ -53,13 +54,25 @@ window.ScimapError = (function () {
         if ((kind === "prepare" || kind === "setup") && ws.openSetup) { ws.openSetup(target || "review"); return true; }
         if (kind === "viewer" && ws.openViewer) { ws.openViewer(); return true; }
         if ((kind === "tool" || kind === "step") && target && ws.pickTool) { ws.pickTool(target); return true; }
+        // BEGINNER-R5-06: a step added as it stands ("Show composition per image by condition").
+        if (kind === "add_step" && target && ws.addTool) { ws.addTool(target, action.params || {}); return true; }
+        if (kind === "stage" && target && window.ScimapWorkflow) { window.ScimapWorkflow.open(ws, target); return true; }
+        if (kind === "link_image" && window.ScimapWorkflow) { window.ScimapWorkflow.linkImage(ws, target); return true; }
         if (kind === "url" && target) { window.open(target, "_blank", "noopener"); return true; }
+        // QA-R5-09: Prepare again with the settings the refusal names ("Leave the 308 cells out").
+        if (kind === "prepare_params" && ws.setParams && ws.run && ws.view) {
+            const prep = (ws.view.notebook.cells || []).find((c) => c.tool === "prepare");
+            if (!prep) return false;
+            ws.setParams(prep.id, action.params || {}, true);
+            Promise.resolve(ws.flush && ws.flush()).then(() => ws.run(prep.id));
+            return true;
+        }
         return false;
     }
 
     function known(action) {
         return Boolean(action && ["data_settings", "workflow", "licence", "license", "prepare", "setup", "viewer",
-            "tool", "step", "url"].includes(action.kind));
+            "tool", "step", "stage", "link_image", "url", "prepare_params", "add_step"].includes(action.kind));
     }
 
     /**

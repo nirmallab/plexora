@@ -26,9 +26,15 @@ Two moments:
 A person's correction (`override`: modality, resolution, coordinate_unit)
 wins over everything, as SCIMAP Pro treats the study context.
 
-Coordinates in a Plexora table are image pixels (Xenium's micrometres are
-converted at import), so `coordinate_unit` is `px` and `microns_per_unit` is
-the project's pixel size whenever Plexora made the table.
+The coordinates' unit is read from a record, never from the numbers: the
+working record Prepare wrote (which takes it from the SCIMAP Pro reader's own
+record, `sm.ai.readerRecord`), else what Plexora knows of the table. A table
+Plexora read from an image's segmentation is in that image's pixels
+(`microns_per_unit` = the pixel size); a Xenium run is in micrometres
+(`readXenium` writes them as they are). The unit is then checked against the
+cells: the median distance from a cell to its nearest neighbor, over every
+position, must be 3-30 µm (`plausibility`). Out of that band the page asks,
+with a picture; it never refuses.
 """
 
 from __future__ import annotations
@@ -61,16 +67,49 @@ _lock = threading.Lock()
 
 # -- what Plexora knows ------------------------------------------------------------------------------------------
 
+#: The last `uns["plexora_tenx"]` read from each file, by (mtime, size), for a poll made while a step writes it.
+_provenance_seen: dict = {}
+
+
+def _provenance(table_path):
+    """`tenx_matrix.read_provenance`, under the working file's lock and cached on its stamp. The page polls this
+    while a step runs; an h5py handle open on the file then makes the step's own write fail ("file is already
+    open", QA-STATE-05), so a file a step is writing answers from its last reading and is never opened."""
+    from plexora.plugins.scimap.server import working
+
+    path = str(table_path)
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    stamp = (stat.st_mtime_ns, stat.st_size)
+    with _lock:
+        seen = _provenance_seen.get(path)
+    if seen is not None and seen[0] == stamp:
+        return seen[1]
+    held = working.read_lock(path)
+    if held is None:
+        return seen[1] if seen is not None else None
+    try:
+        from plexora.server.utils import tenx_matrix
+
+        found = tenx_matrix.read_provenance(path)
+    except Exception:  # noqa: BLE001 -- a table Plexora did not convert says nothing here
+        found = None
+    finally:
+        held.release()
+    with _lock:
+        if len(_provenance_seen) > 256:
+            _provenance_seen.clear()
+        _provenance_seen[path] = (stamp, found)
+    return found
+
+
 def tenx_context(table_path) -> dict:
     """What a 10x conversion recorded about its rows and scale; `{}` for any other table."""
     if not table_path:
         return {}
-    try:
-        from plexora.server.utils import tenx_matrix
-
-        found = tenx_matrix.read_provenance(table_path)
-    except Exception:  # noqa: BLE001 -- a table Plexora did not convert says nothing here
-        return {}
+    found = _provenance(table_path)
     if not found:
         return {}
     kind = TENX_RESOLUTION.get(str(found.get("kind") or ""))
@@ -94,11 +133,13 @@ def tenx_context(table_path) -> dict:
     return out
 
 
-def context_for(info=None, *, table_path=None, override=None) -> dict:
+def context_for(info=None, *, table_path=None, override=None, working=None) -> dict:
     """The context SCIMAP Pro reads the data with: Plexora's records, then the person's corrections on top.
 
     `info` is a project's `plexora.api.records.project_info` (or a list of them, for a dataset; their shared
-    facts are kept). `by` says who said each value, which SCIMAP Pro records as each fact's source."""
+    facts are kept). `working` is the notebook's working record (`document["working"]`): once Prepare has
+    run, its `coordinates` is the unit (from the reader's record, or the person's change). `by` says who said
+    each value, which SCIMAP Pro records as each fact's source."""
     infos = [i for i in (info if isinstance(info, (list, tuple)) else [info]) if i]
     found, by = {}, {}
     paths = [table_path] if table_path else [_table(i) for i in infos]
@@ -107,21 +148,152 @@ def context_for(info=None, *, table_path=None, override=None) -> dict:
     for key, value in shared.items():
         found[key] = value
         by[key] = "decision"
+    unit, unit_by = _recorded_unit(working)
+    if unit is None and infos and "coordinate_unit" not in found:
+        units = {table_unit(i) for i in infos}
+        if len(units) == 1 and None not in units:
+            unit, unit_by = units.pop(), "decision"
+    if unit is not None:
+        found["coordinate_unit"] = unit
+        by["coordinate_unit"] = unit_by
     sizes = {_number(i.get("pixel_size_effective") or i.get("pixel_size")) for i in infos}
     sizes.discard(None)
-    if len(sizes) == 1 and "microns_per_unit" not in found:
+    if found.get("coordinate_unit") == "um" and "microns_per_unit" not in found:
+        # Micrometres are their own scale: the image's pixel size says nothing about them.
+        found["microns_per_unit"] = 1.0
+        by["microns_per_unit"] = by["coordinate_unit"]
+    elif len(sizes) == 1 and "microns_per_unit" not in found:
         found["microns_per_unit"] = sizes.pop()
         by["microns_per_unit"] = "decision"
-    if infos and "coordinate_unit" not in found and all((i.get("type") or "") not in ANNDATA_TYPES for i in infos):
-        # A table Plexora read from an image's segmentation: centroids in that image's pixels.
-        found["coordinate_unit"] = "px"
-        by["coordinate_unit"] = "decision"
     for key, value in clean_override(override).items():
         found[key] = value
         by[key] = "user"
     if found:
         found["by"] = by
     return found
+
+
+def table_unit(info) -> str | None:
+    """The unit a project's table holds its positions in, as Plexora knows it: `um` for a Xenium run (its
+    reader writes micrometres), `px` for a table read from an image's segmentation, None for an AnnData (the
+    file's own reader record says)."""
+    info = info or {}
+    if info.get("type") in ("xenium",) or any((b or {}).get("format") == "xenium" for b in info.get("bundles") or ()):
+        return "um"
+    if (info.get("type") or "") in ANNDATA_TYPES:
+        return None
+    return "px"
+
+
+def _recorded_unit(working) -> tuple:
+    """`(unit, by)` from the working record: the person's change (`coordinates_by: user`) or what Prepare
+    recorded; `(None, None)` before Prepare."""
+    working = working or {}
+    unit = working.get("coordinates")
+    if unit not in ("um", "px") or not working.get("path"):
+        return None, None
+    return unit, "user" if working.get("coordinates_by") == "user" else "decision"
+
+
+# -- is the unit plausible? ---------------------------------------------------------------------------------------
+
+#: The median distance from a cell to its nearest neighbor, in micrometres, that a tissue's cells fall in.
+SPACING_BAND_UM = (3.0, 30.0)
+#: Cells probed per image for their nearest neighbor; the neighbors are searched among every position.
+SPACING_PROBES = 20_000
+
+
+def spacing(xy, groups=None, *, probes=SPACING_PROBES, seed=0) -> dict | None:
+    """The median nearest-neighbor distance of the positions `xy` (n x 2), in their own units, within each
+    group (`groups`: an image per position; images drawn in one plane share coordinates, so a cell's
+    neighbor is looked for in its own image only).
+
+    Every position is in the search tree, so the distance is a cell's true nearest neighbor whatever the
+    number of probes: a distance read on a sample of the cells grows by about 1/sqrt(fraction), which is
+    the size of the µm/px factor it must tell apart. Returns `{median, per_image, cells}` or None with
+    fewer than 3 finite positions in every image."""
+    import numpy as np
+    from scipy.spatial import cKDTree
+
+    xy = np.asarray(xy, dtype=float)
+    if xy.ndim != 2 or xy.shape[0] < 3:
+        return None
+    labels = np.zeros(len(xy), dtype=int) if groups is None else np.asarray(groups).astype(str)
+    finite = np.isfinite(xy).all(axis=1)
+    rng = np.random.default_rng(seed)
+    gaps, per, cells = [], {}, 0
+    for group in np.unique(labels):
+        points = xy[(labels == group) & finite]
+        if len(points) < 3:
+            continue
+        cells += len(points)
+        probe = points if len(points) <= probes else points[rng.choice(len(points), probes, replace=False)]
+        distance, _ = cKDTree(points).query(probe, k=2)
+        nearest = distance[:, 1]
+        nearest = nearest[nearest > 0]
+        if nearest.size:
+            gaps.append(nearest)
+            per[str(group)] = float(np.median(nearest))
+    if not gaps:
+        return None
+    return {"median": float(np.median(np.concatenate(gaps))), "per_image": per, "cells": int(cells)}
+
+
+def plausibility(found_spacing, unit, microns_per_unit=None, *, pixel_size=None, mode=None) -> dict:
+    """Whether the recorded unit puts the cells a cell's width apart.
+
+    `found_spacing` is the median nearest-neighbor distance in the coordinates' units (`spacing()["median"]`
+    or a number). Returns `{state, unit, spacing, spacing_um, band, readings, why}`:
+
+    - `state` `ok` (in the band), `check` (out of it, or no unit: ask once, with a picture), `unknown` (no
+      scale to convert pixels with, and nothing better to suggest) or `skip` (spots and bins have a pitch,
+      not cells; no positions).
+    - `readings` the two ways to read the numbers, `[{unit, microns_per_unit, spacing_um, plausible}]`: as
+      micrometres, and as pixels of `pixel_size` (the project's) when one is known. The page draws the cells
+      at each and the person picks the one where cells look cell-sized.
+    - `suggest` the reading that is plausible when the recorded one is not.
+    """
+    low, high = SPACING_BAND_UM
+    value = found_spacing.get("median") if isinstance(found_spacing, dict) else found_spacing
+    value = _number(value)
+    out = {"state": "skip", "unit": unit, "spacing": value, "spacing_um": None, "band": [low, high],
+           "readings": [], "suggest": None, "why": ""}
+    if mode in ("st-spot", "st-bin"):
+        out["why"] = "Spots and bins sit on a fixed grid; the check is for cells."
+        return out
+    if value is None:
+        out["why"] = "No positions to measure."
+        return out
+    scale = 1.0 if unit == "um" else _number(microns_per_unit) if unit == "px" else None
+    pixel = _number(pixel_size) or (_number(microns_per_unit) if unit == "px" else None)
+    readings = [{"unit": "um", "microns_per_unit": 1.0, "spacing_um": value}]
+    if pixel and pixel != 1.0:
+        readings.append({"unit": "px", "microns_per_unit": pixel, "spacing_um": value * pixel})
+    for reading in readings:
+        reading["plausible"] = low <= reading["spacing_um"] <= high
+    out["readings"] = readings
+    if unit not in ("um", "px"):
+        out["state"] = "check"
+        out["why"] = "Nothing recorded says what unit the positions are in."
+    elif scale is None:
+        out["state"] = "unknown"
+        out["why"] = "The positions are in pixels and no pixel size is known."
+    else:
+        out["spacing_um"] = value * scale
+        ok = low <= out["spacing_um"] <= high
+        out["state"] = "ok" if ok else "check"
+        if not ok:
+            out["why"] = (f"Cells would sit {out['spacing_um']:.3g} µm apart; cells in a tissue sit "
+                          f"{low:g}-{high:g} µm apart.")
+    if out["state"] == "check":
+        # Pixels with no pixel size cannot be checked (`unknown`): image pixels
+        # and micrometres both put cells 10-30 units apart, so nothing is
+        # suggested from the numbers alone.
+        current = next((r for r in readings if r["unit"] == unit), None)
+        better = [r for r in readings if r["plausible"] and r is not current]
+        if better:
+            out["suggest"] = better[0]["unit"]
+    return out
 
 
 def clean_override(override) -> dict:
@@ -280,7 +452,9 @@ def forget(path=None):
     with _lock:
         for key in [k for k in _cache if path is None or k[0] == str(path)]:
             _cache.pop(key, None)
+        for key in [k for k in _provenance_seen if path is None or k == str(path)]:
+            _provenance_seen.pop(key, None)
 
 
-__all__ = ["MODES", "OVERRIDABLE", "chip", "clean_override", "context_for", "detect", "forget", "mode",
-           "tenx_context"]
+__all__ = ["MODES", "OVERRIDABLE", "SPACING_BAND_UM", "chip", "clean_override", "context_for", "detect", "forget",
+           "mode", "plausibility", "spacing", "table_unit", "tenx_context"]

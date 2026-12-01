@@ -10,8 +10,7 @@ intro:
     Most later steps ask which types sit where. The rules are written down, so anyone can see why
     a {unit} got its name.
   how: >-
-    Start from the types your markers suggest, or add a row for each type with its {features}.
-    Then press Run.
+    Run the types this panel can call, or write your own in the builder. Then press Run.
 steps:
   - id: add
     title: Which cells are which type?
@@ -33,26 +32,26 @@ steps:
       - {label: "sc.phenotype reference", url: "https://pro.scimap.xyz/api/sc/phenotype/"}
       - {label: "pp.rescale reference", url: "https://pro.scimap.xyz/api/pp/rescale/"}
   - id: rules
-    title: Write the rules
+    title: Choose the cell types
     target: {anchor: cell.form, cell: "@add"}
     text:
       how: |-
-        Each row is one cell type: its name, and the {features} it **Has**, needs **Any of**, **Lacks**,
-        or **May also have**.
+        1. **Match markers** pairs each {feature} with the knowledge base's name for it. Check the ones
+           it is unsure of.
+        2. **Automatic** calls the types this panel can name. **Custom** opens the builder, from the
+           knowledge base's tree or empty.
 
-        - **Suggest from my markers** fills rows with the types the knowledge base can name on this panel.
-          A suggested row has no markers: it keeps the knowledge base's definition.
-        - A row you give markers is held strictly: a {unit} named that type meets every part of it.
-        - **Inside** puts a row under another; a row must also meet the row it sits inside.
-        - The eye marks a {feature} to check only where it is measured.
+        - Write a type in the box at the bottom, as `Name: CD3+, CD8-`, or click one to change it.
+        - `,` is and, `or` is either, `(A+, B+) or (C+, D+)` is either pair, `CD45±` is not needed.
+        - Drag a type onto another to put it inside; it must also meet the one it sits inside.
       look: >-
-        A red bar is a problem to fix before running; an amber bar a {feature} with no gate, or a type
-        this panel cannot name.
+        A red count in the builder's bar is a problem to fix before running, such as a {feature}
+        with no gate.
       more: >-
-        SCIMAP Pro checks the table as you write it. A Lacks {feature} is judged after a brighter
-        neighbour's spill is discounted. A {unit} that meets no row keeps the type above it, or
-        Unknown. Text shows the rules as SCIMAP Pro runs them; Import and Library read and keep
-        them as files.
+        SCIMAP Pro reads the knowledge base for your tissue and disease, and checks each rule as you
+        write it. A Lacks {feature} is judged after a brighter neighbor's spill is discounted. A
+        {unit} that meets no type keeps the type above it, or Unknown. Download keeps the types as a
+        file, Upload reads one back, and the Library keeps them by name.
     advance: manual
   - id: run
     title: Name the cells

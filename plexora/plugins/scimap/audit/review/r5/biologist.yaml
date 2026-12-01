@@ -1,0 +1,546 @@
+# R5 re-review, spatial biologist lens (agent: biologist). Instance http://127.0.0.1:8865 (own data clone).
+# Driver: r5/biologist/repl.mjs + r.sh/add.sh/runstep.js; screenshots r5/biologist/shots/.
+# Notebook used: a NEW notebook on tonsil_LSP1 ("Analysis", results in <instance>/root/tables/scimap_analysis),
+# because the demo's existing "Immune landscape" notebook points at a results folder outside this instance.
+# Working file read with python (backed) for counts: <instance>/root/tables/scimap_analysis/tonsil_LSP1.h5ad
+# Note: tonsil demo tables are synthetic-looking (every type 1-16%, B cells only 16%), so plausibility is judged
+# on the rules and rationales, not on real tonsil proportions.
+
+rechecked:
+- id: COMPUTATIONAL-01
+  status: fixed
+  evidence: >-
+    observed. tonsil_LSP1, new notebook, step 05 Cell-cell interaction (defaults: radius 19 px, 1000 permutations).
+    Matrix title "Neighbors against chance (log2 ratio: above 0 more, below 0 fewer)", diverging scale -1.5..1.5,
+    every row labelled with its n ("T cell (n=594)"); reading help names hatched squares for too-few cells.
+    Screenshot r5/biologist/shots/05-interaction.png.
+- id: BIOLOGIST-06
+  status: fixed
+  evidence: >-
+    observed (per owner decision D8 the name stays). Headline: "Chance is the labels shuffled over the whole image,
+    positions kept; tissue compartments produce this too, and being neighbors does not show signalling." Hypothesis
+    line: "Being neighbors is not proof that they signal." Reading help CANNOT CONCLUDE: "Signalling or cause".
+    shots/05-interaction.png.
+- id: BEGINNER-09
+  status: partly
+  evidence: >-
+    observed. Step 04 Spatial distance: title now "(px)", headline gives a chance comparison ("Epithelial to the nearest
+    Epithelial: 0.71x the distance expected by chance; farthest against chance: CD4 T cell to Epithelial, 1.7x"), and
+    the reading help says a far column can be a rare kind. But the drawn matrix is still raw median distance, whose
+    pattern is column abundance (T cell n=594 and Unknown n=386 columns are the brightest = farthest), while the
+    ratio-to-chance the headline quotes cannot be drawn; the reading help still says "CANNOT CONCLUDE Attraction or
+    avoidance (no chance comparison)" although the step now has one. shots/04-distance.png. See BIOLOGIST-R5-03.
+- id: BIOLOGIST-13
+  status: not_fixed
+  evidence: >-
+    observed. Step 06 Neighborhood detection (radius 19 px, 6 neighborhoods): default view "What each neighborhood holds"
+    is raw shares; no enrichment-over-image view among the 5 views (Composition, Tissue map, Marker heatmap, Sizes by
+    image, Voronoi). Computed from the working file: compositions of domain_0/domain_1 correlate r=0.99 and
+    domain_3/domain_5 r=0.98, yet the headline reads "6 neighborhoods ... Could mean: each neighborhood is a tissue
+    compartment" with no near-duplicate mark. Only the reading drawer mentions "Several domains with near-identical bars".
+- id: BIOLOGIST-10
+  status: not_fixed
+  evidence: >-
+    observed. Step 03 Cell composition views: Cells of each kind, Stacked share, Counts, Pies, Table. No density
+    (cells/mm^2). The reading help now says "COMMON MISTAKES Reading counts as densities (no area)", which is honest
+    but the readout is still missing.
+- id: INTERPRETATION-23
+  status: fixed
+  evidence: >-
+    observed. A second Spatial distance step (07, Mean) got result name spatialDistance_2; step 04 (spatialDistance,
+    Median) stays Done with its own 13 x 13 celltypes matrix and headline.
+- id: BIOLOGIST-R2-01
+  status: partly
+  evidence: >-
+    observed. Step 08 Check quality now offers the leave-out per reason (Isolated 5,483 / Edge 1,040 / Crowded 829),
+    but all three boxes are checked by default (input.checked = true for each), so one click still drops isolated
+    and crowded cells; no "flagged by cell type" view or warning although cell types exist. From the working file:
+    flagged share is 6.4% of Epithelial but 14.6% of CD4 T, 15.2% of Smooth muscle, 16.3% of T cell (2.5x
+    difference), mostly "isolated". shots/08-quality.png.
+- id: COMPUTATIONAL-R2-01
+  status: fixed
+  evidence: >-
+    observed. Step 08 headline: "size, each against its own image (5 MADs from the image's median). Whole images were
+    not compared: that needs 3 images or more."; chip "5 MADs per image: size". Not a fixed tail any more.
+    (Nuclear stain was not read on tonsil_LSP1, where DNA1 is kept as a stain: the headline lists only size.)
+- id: BIOLOGIST-02
+  status: fixed
+  evidence: >-
+    observed. Xenium notebook "Analysis 2" (instance 8865), step 01 Prepare data: "Positions micrometres · cells 6.88 µm
+    apart (typical 3-30)"; step 08 Cell-cell interaction chip "Radius 14 µm". Text dump r5/biologist/xen_steps.txt.
+- id: BEGINNER-06
+  status: fixed
+  evidence: >-
+    observed. Xenium Prepare: "480 genes · 61 control probes set aside for quality checks"; working file var has 480
+    names, none NegControl/BLANK; Find markers top genes are panel genes. r5/biologist/xen_steps.txt step 1 and 6.
+- id: BIOLOGIST-15
+  status: fixed
+  evidence: >-
+    observed. Xenium step 02 Check quality: "5 MADs per image: size, transcripts, control share"; headline "821 control
+    probes ... 150 transcript count"; leave-out list has Control probes 821 and Transcript count 150. xen_steps.txt step 2.
+- id: BIOLOGIST-05
+  status: fixed
+  evidence: >-
+    observed. Xenium unit lines now read "1 sample, 247,636 cells, each counted separately - describes this sample" and
+    "1 sample, 1,730,944 neighbor pairs - describes this sample; pairs are not independent samples". xen_steps.txt.
+- id: BIOLOGIST-14
+  status: partly
+  evidence: >-
+    observed. Xenium step 07 Spatially variable genes: headline "299 of 480 genes are more patterned than the most
+    patterned control probe (Moran's I 0.021); that floor is background, not a test" and hypothesis "If it follows one
+    cell type, it marks that type, not a separate programme". Honest, but the step still ranks LUM, FN1, SPARC, VCAN,
+    COL5A2 (stroma vs tumour geography) and offers no "within cell type" or "after removing cell-type composition"
+    option, so it cannot answer what the warning raises. The table still shows z 486 / adjusted p 0 per gene.
+- id: BIOLOGIST-03
+  status: fixed
+  evidence: >-
+    observed. Tonsil cohort (2 reactive + 1 hyperplasia): the tool list shows "Compare groups - Needs 3 samples per group
+    (condition: hyperplasia 1, reactive 2)" and does not offer a run, so no "0 of N differ" headline can appear on an
+    under-powered design. r5/biologist/coh_steps.txt context; page text after switching to the dataset.
+- id: BIOLOGIST-04
+  status: fixed
+  evidence: >-
+    observed. Xenium Spatially variable genes headline no longer counts p < 0.05: "299 of 480 genes are more
+    patterned than the most patterned control probe (Moran's I 0.021); that floor is background, not a test"; drawer
+    "Cells were the unit; p is a ranking at this n (even control probes pass)". The table still lists "Adjusted p 0" per
+    gene (xen_steps.txt step 7), which is harmless next to the drawer.
+- id: QA-DATA-20
+  status: fixed
+  evidence: >-
+    observed. tonsil_LSP1, two boxes imported into the viewer's regions (POST /plugins/roi/api/import, r5/biologist/roi2.json),
+    step 13 Regions from the viewer, step 14 Cell types by region: headline "Most over-represented: Epithelial in
+    Imported (tonsil_LSP1), 1.3x expected; ... Cells are the observations, each image on its own: p ranks pairs within
+    an image and does not generalise beyond it." No count of "pairs at adjusted p below 0.05"; contract p_read False
+    (GET /api/notebooks/nb_3a4925646147/cells/c_347742b7/result). See BIOLOGIST-R5-12 for what is still missing.
+- id: UX-16
+  status: fixed
+  evidence: >-
+    observed. Interaction steps (tonsil_LSP1 step 05, Xenium step 08) open with a sentence ("Epithelial next to
+    Epithelial: 2x chance; least: ...") and the title gives direction ("log2 ratio: above 0 more, below 0 fewer").
+- id: INTERPRETATION-07
+  status: fixed
+  evidence: >-
+    observed in the earlier part of this session. Imaging Marker expression dot plot now reads values rescaled to the
+    gates and sizes dots by "% of cells above the gate" (dots ~3-20 px, shots/09-dotplot.png), so size carries
+    information. Legend still wrong (INTERPRETATION-03 below).
+- id: INTERPRETATION-03
+  status: not_fixed
+  evidence: >-
+    observed. Dot plot legend dots for 25%, 50%, 100% are ~12-14 px and nearly identical while plotted dots range
+    3-20 px. r5/biologist/shots/09-dot-legend.png. Logged as BIOLOGIST-R5-05.
+- id: BIOLOGIST-09
+  status: partly
+  evidence: >-
+    observed. The gated dot plot gives "% of cells above the gate" per cell type (e.g. % KI67+ or PD1+ of CD8 T), which
+    answers the per-type state question visually. But the Cell types step computes obs.celltypes_state ("M2-like
+    macrophage" 15,066, "Proliferating (cycling) cell" 5,970 in the cohort) and no step can read it: the Cell
+    composition "Cell labels" picker offers celltypes_2, neighborhoods, leiden_r1, celltypes, ROI, ROI_name only.
+    No per-image "% of type X positive for Y" table to compare.
+- id: BIOLOGIST-12
+  status: partly
+  evidence: >-
+    observed. Every result now carries a "Hypothesis - Could mean: ..." line and the drawers a "LOOK NEXT" row
+    (e.g. SVG: "Tissue map of the gene; check in other samples; within-type analysis"). Nothing gathers observations
+    across steps into hypotheses and next experiments, and the Cell types by region step has neither line.
+- id: BIOLOGIST-08
+  status: not_fixed
+  evidence: >-
+    inferred from code. Compare groups still fixes what="proportion" (plugins/scimap/server/tools.py:1157), so a
+    per-image distance/interaction/neighborhood result cannot be compared between conditions from the form. On the demo
+    cohort Compare is blocked anyway (2+1 design), so not observable.
+- id: BIOLOGIST-17
+  status: not_fixed
+  evidence: >-
+    observed on imaging. After regions were brought into tonsil_LSP1 (step 13 Done), the tool list still reads
+    "Expression between regions - Not for this data", so a core-vs-margin marker comparison cannot be made on
+    multiplexed imaging. ST path not tried in this pass.
+- id: DEFENDER-R2-01
+  status: not_fixed
+  evidence: >-
+    inferred from code. plugins/scimap/server/tools.py:1197-1200 still sets cellType = _latest(plain, document) with
+    no field; the toggle's help now says "the latest cell labels" (tools.py:291-293), which discloses but does not
+    let the user choose (on tonsil_LSP1 the latest is celltypes_2, not the one the spatial steps used).
+- id: COMPUTATIONAL-09
+  status: fixed
+  evidence: >-
+    inferred from code (Compare is blocked on the demo cohort, so not observable). compare_prefill
+    (tools.py:1494-1535) proposes as replicate a sample column that nests images inside one group, else the image.
+- id: PRINCIPLES-24
+  status: fixed
+  evidence: >-
+    inferred from code. compare_prefill never proposes an identifier column (one image per value) or a column named
+    for the unit (patient/donor/subject) as the grouping (tools.py:1516-1530, _UNIT_NAME); not observable on the 2+1 demo.
+- id: PRINCIPLES-07
+  status: partly
+  evidence: >-
+    observed. tonsil_LSP1 step 08 Check quality, More settings: "Nuclear stain - No channel is named like a nuclear
+    stain (DNA, DAPI, Hoechst), so the faint-nucleus check is skipped." The skip is now said, not silent, but DNA1 is
+    in the working file (obs.DNA1 present; the Prepare card says "1 is a stain, not markers"), so the message is false
+    and the check stays off. See BIOLOGIST-R5-13.
+findings:
+- id: BIOLOGIST-R5-03
+  persona: spatial biologist
+  area: spatial-distance (default view + reading help)
+  severity: P2
+  title: Distance headline is a ratio to chance, but the drawn matrix is raw distance (rarity) and the drawer says there is no chance comparison
+  evidence: >-
+    observed. Step 04: headline "Epithelial to the nearest Epithelial: 0.71x the distance expected by chance";
+    matrix "Median distance to the nearest cell of each kind (px)" whose brightest columns are the rarest kinds
+    (T cell n=594, Unknown n=386) (shots/04-distance.png); views offered: Matrix, Distribution, Tissue map, no
+    "against chance". Reading help: "CANNOT CONCLUDE Attraction or avoidance (no chance comparison); distances in µm
+    unless the unit says so".
+  verified: observed
+  proposal: >-
+    Make the default matrix "Distance vs chance (observed / shuffled, log2)" with the raw distance as the second
+    view; fix the drawer: "CANNOT CONCLUDE: attraction or avoidance beyond shared compartments (the shuffle keeps
+    positions, not compartments)"; drop the µm sentence when the unit is px.
+  cost: S
+  conflicts_with: none
+- id: BIOLOGIST-R5-04
+  persona: spatial biologist
+  area: check-quality (leave-out defaults)
+  severity: P1
+  title: Leave flagged cells out drops "isolated" cells by default, removing 2.5x more T cells than epithelium
+  evidence: >-
+    observed. Step 08 on tonsil_LSP1 (after Cell types): 5,483 cells (9.1%) flagged isolated, spread evenly over the
+    tissue (shots/08-quality.png); the leave-out panel checks Isolated, Edge and Crowded by default. Per cell type
+    (working file obs.spatialOutlier x celltypes): flagged 6.4% Epithelial, 13.2% CD8 T, 14.6% CD4 T, 16.3% T cell.
+    A lone lymphocyte in stroma or tumour (an infiltrating cell) is exactly what "isolated" catches; dropping it
+    biases every later composition and spatial result, with no warning on the page.
+  verified: observed
+  proposal: >-
+    Default-check only image QC, faint nucleus and size; leave Isolated and Crowded unchecked ("kept, flagged").
+    When labels exist, show "flagged by cell type" bars under the panel and warn when a type loses >2x the average.
+  cost: S
+  conflicts_with: none
+- id: BIOLOGIST-R5-05
+  persona: spatial biologist
+  area: marker-expression (gated dot plot, imaging)
+  severity: P2
+  title: Gated dot plot's size legend does not match the dots, and marker names on the x axis overprint
+  evidence: >-
+    observed. Step 09 Marker expression, Dot plot view ("% of cells above the gate, and how far above it").
+    Legend dots for 25%, 50%, 100% are ~12-14 px and nearly identical (shots/09-dot-legend.png) while plotted dots
+    range from ~3 px to ~20 px (B cell x CD20); x labels read "CD20D4CD6BD16FOXP6I67ANCSMACD31" (shots/09-dotplot.png).
+    The Layer field reads "log" while the subtitle says "Reads values rescaled to the gates".
+  verified: observed
+  proposal: Draw legend dots with the same size scale as the plot; rotate x labels 45 degrees; show the layer as "gated (0.5 = gate)" when the gated variant is drawn.
+  cost: S
+  conflicts_with: none
+- id: BIOLOGIST-R5-01
+  persona: spatial biologist
+  area: cell-types-from-gates -> cell-cell interaction / spatial distance / neighborhoods
+  severity: P0
+  title: Cell types from gates resolves 37% of cells with a spatial spill rule, which then manufactures homotypic avoidance in the spatial steps
+  evidence: >-
+    observed numbers, mechanism inferred. tonsil_LSP1, new notebook, step 02 Cell types from gates (Automatic, gates
+    from Plexora), then step 05 Cell-cell interaction (radius 19 px). obs.celltypes_reason in the working file
+    (<instance>/root/tables/scimap_analysis/tonsil_LSP1.h5ad): RESOLVED_SPILL 22,302 of 60,000 cells (RESOLVED_NEIGHBOURS
+    another 619): a cell whose CD8 signal is attributed to "a brighter neighbour's spill" is moved off CD8 T
+    (5,675 cells moved away from CD8 T, 2,089 from CD4 T). Homotypic adjacency at the same 19 px radius, log2
+    observed/expected: CD3+CD8+ by gates -0.26, CD8 T labels -1.05 (excluding spill-resolved cells -0.62); CD3+CD4+
+    by gates -0.29, CD4 T labels -0.81. So the labelling step, which uses who sits next to whom, roughly quadruples
+    the T-cell self-avoidance that the interaction step then reports as biology ("least: T cell next to T cell,
+    0.26x"), and the same labels feed Distance and Neighborhoods. Nothing on the interaction step says its labels
+    were partly decided by neighbours. shots/05-interaction.png (blue diagonal for CD4 T, CD8 T, T cell).
+  verified: observed
+  proposal: >-
+    When a spatial step reads a label column made with spatial rungs (spill / neighbours), say so on its headline
+    ("37% of these labels were decided partly by neighbours; homotypic contacts are under-counted") and offer to
+    re-label for spatial analysis with the spatial rungs off (autoPhenotype config spill/neighbours off; best guess
+    by expression only), or default the Cell types step to non-spatial rungs when a spatial step follows. Add a
+    reading-help row "Blue on the diagonal -> or: the labelling step split touching cells of one kind".
+  cost: M
+  conflicts_with: custom-phenotype-workflows memory (spill guard is a deliberate identity feature)
+- id: BIOLOGIST-R5-02
+  persona: spatial biologist
+  area: cell-types-from-gates (headline / report)
+  severity: P0
+  title: Automatic cell types silently miss a clear Treg population (FOXP3 read as unmeasured); the report's warnings never reach the page
+  evidence: >-
+    observed. Clustering (step 10, leiden_r1, log layer) finds cluster 8 = 2,009 cells with mean log FOXP3 6.18,
+    CD4 5.94, CD3 5.94 against ~3.67 background in every other cluster, 100% FOXP3-gate-positive: a textbook Treg
+    population; Name groups lists its top markers "FOXP3 CD4 CD3". Cell types from gates labels those same cells
+    CD4 T cell 1,233, Macrophage 175, CD8 T cell 104, Endothelial 99, Immune 97 and calls no Treg at all.
+    Step 02 headline only: "13 cell types across 60,000 cells. The largest holds 16.3% of cells, the
+    smallest 0.6%." uns.celltypes_report in the working file says: "FOXP3 (tonsil_LSP1) read as unmeasured, because
+    most of their positive cells lie outside the marker the graph nests them in", "40,698 cells carried two
+    incompatible identities", "11.4% were named although a parent marker is negative", "56.8% of cells would be
+    labelled differently on cited knowledge alone". None of these strings is in the page DOM (document.body.textContent
+    search for "unmeasured", "incompatible", "Treg", "56.8" = 0 hits). The Automatic tree (shots/02-ct-auto-chosen.png)
+    shows "Treg FOXP3+", yet the result has no Treg: 3,434 FOXP3-gate-positive CD4 T cells are labelled CD4 T cell.
+    The gates themselves put 30.0% of cells positive for 11 of 13 markers (FOXP3+ in 28% of epithelial cells), which
+    the page also does not question.
+  verified: observed
+  proposal: >-
+    Under the headline, a "Check these" list from the report: markers read as unmeasured (and which cell types that
+    removes: "Treg cannot be called: FOXP3 gate sits in the background"), share of cells resolved from conflicts, share
+    named with a negative parent, and markers positive in >25% of every lineage ("gate probably too low"). Grey out
+    tree nodes whose marker was dropped.
+  cost: S
+  conflicts_with: none
+- id: BIOLOGIST-R5-06
+  persona: spatial biologist
+  area: clustering + find-markers (Xenium)
+  severity: P1
+  title: Xenium clusters split tumour cells in two by a single 1-count gene (MTRNR2L11), and Find markers names that gene as the identity of 5 groups
+  evidence: >-
+    observed. Xenium notebook steps 05 Clustering (leiden_r1, log layer, 22 clusters) and 06 Find markers. Headline
+    "Top markers of 22 groups by AUROC: 0: MTRNR2L11 (0.91); ... 2: MTRNR2L11 (0.87); 3: MTRNR2L11 (0.88)"; the
+    Top-markers plot shows MTRNR2L11 five times (r5/biologist/xen_steps.txt). From the working file
+    (<instance>/root/Xenium.../scimap_analysis/..._analysis-2.h5ad): MTRNR2L11 is detected in 100% of cells of clusters
+    0, 2, 3, 4, 18 (102,593 cells, 41%) and in 0% of clusters 5, 10, 12, 13, 17; its raw count is 1 in the median
+    positive cell (95th pct 4), and positive cells have more transcripts (median 73 vs 42). Excluding that one gene,
+    the mean log profiles pair up: 0~5 r=0.992, 2~10 r=0.981, 3~12 r=0.995, 4~13 r=0.996, 18~17 r=0.997, all
+    ACTB/EPCAM/KRAS/NOTCH2 epithelium. So five "cell types" are the same tumour cells with and without one off-target,
+    mitochondrial-rRNA-like probe count. The hypothesis line "a group's top genes name its cell type" leads the
+    reader straight to "MTRNR2L11+ cells", and the interaction step then reports pairs among these split clusters.
+  verified: observed
+  proposal: >-
+    In Clustering, flag pairs of clusters whose profiles correlate >0.97 once their single top gene is left out
+    ("3 and 12 differ only by MTRNR2L11: probably one cell type") with a one-click "merge" or "leave this gene out".
+    Put MTRNR*/MT-* /ribosomal-like genes on the Prepare "set aside" list next to control probes (or warn when one
+    gene is the top marker of more than 3 groups).
+  cost: M
+  conflicts_with: none
+- id: BIOLOGIST-R5-07
+  persona: spatial biologist
+  area: cell-cell-interaction headline (Xenium)
+  severity: P2
+  title: Interaction headline leads with a pair involving a 25-cell cluster
+  evidence: >-
+    observed. Xenium step 08 headline "6 next to 21: 15x chance; least: 9 next to 18, 0.046x"; cluster 21 holds 25 of
+    247,636 cells (obs.leiden_r1). The readable-pair filter (>=3 expected or observed) lets such pairs lead the headline,
+    so the first thing a reader learns is about 25 cells.
+  verified: observed
+  proposal: Pick the headline pair among kinds with at least ~1% of cells (or >=100 cells), and name tiny kinds in a second line ("very small kinds not used for the headline").
+  cost: S
+  conflicts_with: none
+- id: BIOLOGIST-R5-08
+  persona: spatial biologist
+  area: cell-types-from-gates (Automatic tree, rule logic)
+  severity: P1
+  title: Cells positive for SMA alone are called "Fibroblast (likely)", while "Smooth muscle cell" (defined as SMA+) goes only to SMA+ cells that also carry CD20, CD8, CD4 or CD163
+  evidence: >-
+    observed. Tonsil cohort notebook, step 02 Cell types from gates (Automatic). The tree in Settings reads
+    "Smooth muscle cell SMA +" and "Fibroblast no markers" (r5/biologist/shots/12-builder.png). In the working file
+    (<instance>/root/tables/scimap_analysis/Tonsil_cohort.h5ad) every one of the 2,649 cells whose rationale starts
+    "SMA+ ->" is labelled Fibroblast (likely) (2,648: "SMA+ -> Fibroblast (likely); fits Smooth muscle cell or Pericyte;
+    this one is clearly the most common here") or Endothelial (likely) (1). The 5,239 "Smooth muscle cell" cells are
+    SMA+ plus a leukocyte marker (CD163+SMA+ 832, CD20+SMA+ 707, CD8+SMA+ 602, CD4+SMA+ 478, CD3+CD4+SMA+ 235 ...);
+    their mean log CD45 is 4.71 vs 3.74 in Fibroblast (likely). So the cleanest smooth-muscle/myofibroblast signal
+    becomes a type with no marker on the panel, and the smooth-muscle label collects lymphocytes and macrophages that
+    touch SMA. The "most common here" reason is circular. The same pattern: CD68+ alone (215) and CD163+ alone (216)
+    give "Macrophage (likely)", not Macrophage.
+  verified: observed
+  proposal: >-
+    A cell whose positive set equals a node's own defining markers must get that node (DIRECT) before any
+    "likely by proportion" step; "likely" labels may only fill types that have no marker on the panel when no
+    marker-defined type fits. Add an acceptance case: SMA-only -> Smooth muscle cell; SMA+CD20+ -> B cell or
+    "conflict", not Smooth muscle cell.
+  cost: M
+  conflicts_with: custom-phenotype-workflows memory ("auto must stay unchanged")
+- id: BIOLOGIST-R5-09
+  persona: spatial biologist
+  area: cell-types-from-gates (Automatic, tissue context)
+  severity: P1
+  title: Without a tissue chosen, tonsil gets 3.5% "Myoepithelial cell (likely)" from PANCK+SMA+ double positives
+  evidence: >-
+    observed. Tonsil cohort step 02, Settings "Tissue —, Disease None" (the default; nothing asks for it). 4,776 cells
+    (3.5%, the same in all three images) are "Myoepithelial cell (likely)": rationale "pan-cytokeratin+ SMA+ ->
+    Myoepithelial cell (likely); the one type that carries all of these; none of its own markers is on the panel"
+    (2,005), plus 613 "CD68+ pan-cytokeratin+ SMA+" and 295 "CD31+ pan-cytokeratin+ SMA+". Tonsil has no myoepithelium
+    to speak of; PANCK+SMA+ in tonsil is crypt epithelium touching stroma (a segmentation/spill double) or
+    stroma with cytokeratin spill. The composition and spatial steps then list "Myoepithelial cell (likely)" as one of
+    14 cell types with no remark (cohort step 03 legend). The project names say "tonsil".
+    Setting Tissue = Tonsil does not help: tonsil_LSP1 notebook step 12 (Custom, tissue "Tonsil", run via
+    POST /api/notebooks/nb_3a4925646147/cells/c_ebd444ac/run -> job_6eadeef50372) gives celltypes_2 identical to the
+    Automatic celltypes cell for cell (crosstab diagonal: Myoepithelial cell (likely) 2,120 -> 2,120; still no Treg).
+  verified: observed
+  proposal: >-
+    Ask for the tissue in the Cell types step's first screen (prefilled from project/dataset name when it names a
+    tissue: "tonsil"), and when no tissue is set, do not create "likely" types whose markers are all absent; call such
+    cells "Epithelial (SMA+)" / "double positive" instead. Show "(likely)" types in a separate colour in every legend.
+  cost: M
+  conflicts_with: none
+- id: BIOLOGIST-R5-10
+  persona: spatial biologist
+  area: cell-types-from-gates headline (cohort)
+  severity: P3
+  title: Headline reports a 1-cell cell type ("the smallest 1 cells")
+  evidence: >-
+    observed. Tonsil cohort step 02 headline: "14 cell types across 135,000 cells. The largest holds 16.4% of cells,
+    the smallest 1 cells (<0.1%)." The 1 cell is "Endothelial (likely)" from "SMA+ -> Endothelial (likely)" (an
+    endothelial call from SMA alone, in tonsil_LSP2 only). r5/biologist/coh_steps.txt.
+  verified: observed
+  proposal: Fold types with fewer than ~10 cells into Unknown (or name them in a "rare calls" line) and fix the plural.
+  cost: S
+  conflicts_with: none
+- id: BIOLOGIST-R5-11
+  persona: spatial biologist
+  area: cell-composition (dataset)
+  severity: P2
+  title: On a cohort with condition metadata, composition is drawn per image, titled "grouped by batch", and never by condition or patient
+  evidence: >-
+    observed. Tonsil cohort step 03 Cell composition ("By celltypes · Per image"): plot title "Share of cells, grouped
+    by batch", bars labelled "tonsil_LSP1 | tonsil_LSP1", axis "imageid"; headline "14 groups in 3 images ... The
+    largest share: B cell, 16.4%". The dataset has patient/condition/timepoint (Prepare card "Samples patient,
+    condition, timepoint"). Compare groups is honestly blocked ("Needs 3 samples per group (condition: hyperplasia 1,
+    reactive 2)"), but the descriptive view a biologist wants first (bars per image coloured/ordered by condition,
+    labelled by patient) is not offered by default.
+  verified: observed
+  proposal: >-
+    On a dataset with sample metadata, label bars "P01 · reactive" and order/facet them by condition; replace "batch"
+    with "image"; add a headline line "No test: 2 reactive vs 1 hyperplasia images (descriptive only)".
+  cost: S
+  conflicts_with: none
+- id: BIOLOGIST-R5-12
+  persona: spatial biologist
+  area: cell-types-by-region
+  severity: P2
+  title: Cell types by region shows a headline only (no plot, no reading help, no hypothesis) and does not mark hand-drawn regions as hand-drawn
+  evidence: >-
+    observed. tonsil_LSP1 step 14 Cell types by region after two boxes ("Zone A", "Zone B") were brought in by step 13:
+    the card holds the headline and unit line and nothing else (r5/biologist/shots/19-roi-step.png; card innerText 415
+    characters; no "How to read this", no view; guides/reading/ has no region guide). The result contract has
+    drawn_by_hand: false and unit.hand: false (GET .../cells/c_347742b7/result) although viewer regions are always
+    drawn by eye; HAND_NOTE ("Groups drawn by hand on this data - describes, does not test") is applied only to Label
+    cells columns (server/notebooks.py:2430-2433). A region drawn around what one already sees (epithelium) makes
+    "Epithelial over-represented" circular, and nothing says so. The two boxes were also pooled as their category
+    "Imported", not compared as Zone A vs Zone B (default Regions column is the category; names go in ROI_name).
+  verified: observed
+  proposal: >-
+    Draw the observed/expected bars (log2, per region) by default with a reading drawer (count floor, region chosen by
+    eye, cells not independent); add the hand-drawn note to every region tool; when a category holds several named
+    regions, ask "compare by category or by region name?".
+  cost: S
+  conflicts_with: none
+- id: BIOLOGIST-R5-13
+  persona: spatial biologist
+  area: check-quality (nuclear stain field)
+  severity: P2
+  title: Check quality says no nuclear-stain channel exists although Prepare kept DNA1 as a stain, so the faint-nucleus check stays off
+  evidence: >-
+    observed. tonsil_LSP1 step 08 Settings > More settings: "Nuclear stain: No channel is named like a nuclear stain (DNA,
+    DAPI, Hoechst), so the faint-nucleus check is skipped." Prepare: "14 markers · 1 is a stain, not markers" (shots/01-nbmenu.png)
+    and obs.DNA1 exists in <instance>/root/tables/scimap_analysis/tonsil_LSP1.h5ad. Headline lists only "size". Dying
+    or out-of-plane cells (low DNA) therefore stay in every downstream result on imaging.
+  verified: observed
+  proposal: >-
+    Let the Nuclear stain field read stain columns kept in obs (DNA1) and pick it automatically; fix the message to
+    "DNA1 is kept as a stain: use it?".
+  cost: S
+  conflicts_with: none
+per_tool:
+- tool: cell-types-from-gates (Automatic)
+  question: Which cell types are in this image, named from gates and lineage rules?
+  claim_ceiling: Labels for this image under these gates and this marker graph; counts describe one section.
+  headline_seen: "13 cell types across 60,000 cells. The largest holds 16.3% of cells, the smallest 0.6%. / 1 image, 60,000 cells, each counted separately – describes this image."
+  overclaims:
+  - quote: "Could mean: each of the 13 groups is a different cell type. Two groups with the same markers may be one cell type split in two."
+    why: Clustering wording reused on gated rule-based labels; the real caveats (FOXP3 unmeasured, 68% conflicted, 'likely' types with no own marker) are hidden.
+  reading_help_verdict: Heatmap drawer is good generic help but is the clustering drawer; nothing explains '(likely)', 'Immune' (lineage-only) or 'Unknown'.
+  missing_analysis: Per-type confidence / outcome breakdown on the page; functional states (KI67, PD1 were detected as states in obs.celltypes_state but are not shown).
+- tool: cell-composition
+  question: How many cells of each kind does the image hold?
+  claim_ceiling: Description of one section.
+  headline_seen: "13 groups in 1 image, 60,000 cells. The largest share: B cell, 16.3% of cells. / 1 image, 60,000 cells – describes this image."
+  overclaims:
+  - quote: "Could mean: a kind whose share differs between images differs in the tissue, or only in where each image was cut."
+    why: Not an overclaim, but irrelevant on a one-image notebook.
+  reading_help_verdict: Good; says counts are not densities and one image is one section.
+  missing_analysis: Density per mm^2 (BIOLOGIST-10).
+- tool: spatial-distance
+  question: How far is each kind from the nearest cell of each other kind, against shuffled labels?
+  claim_ceiling: Description of one image; ratio to a label-shuffle null that ignores compartments.
+  headline_seen: "Epithelial to the nearest Epithelial: 0.71x the distance expected by chance; farthest against chance: CD4 T cell to Epithelial, 1.7x. Chance is the labels shuffled within each image, positions kept."
+  overclaims:
+  - quote: "Could mean: a kind that sits closer than chance is drawn to the other, or both share one compartment."
+    why: '"drawn to" implies attraction (a mechanism); acceptable as a hedged hypothesis.'
+  reading_help_verdict: Mostly right, but contradicts the headline ("CANNOT CONCLUDE Attraction or avoidance (no chance comparison)") and garbles units ("distances in µm unless the unit says so").
+  missing_analysis: The ratio-to-chance matrix itself as a view.
+- tool: cell-cell-interaction
+  question: Which kinds are neighbours more or less often than if labels were shuffled?
+  claim_ceiling: Adjacency vs a whole-image label shuffle in one image; not signalling, not significance.
+  headline_seen: "Epithelial next to Epithelial: 2x chance; least: T cell next to T cell, 0.26x. Chance is the labels shuffled over the whole image, positions kept; tissue compartments produce this too, and being neighbors does not show signalling. / 1 image, 180,754 neighbor pairs – describes this image; pairs are not independent samples."
+  overclaims:
+  - quote: "least: T cell next to T cell, 0.26x"
+    why: Self-avoidance of T cells is in large part produced by the spill rule of the labelling step (BIOLOGIST-R5-01).
+  reading_help_verdict: Very good (compartments, rare kinds, hatched squares, signalling disclaimer).
+  missing_analysis: A compartment-aware null (shuffle within neighborhoods/regions).
+- tool: neighborhood-detection
+  question: Which recurring mixes of cell kinds (compartments) does the tissue hold?
+  claim_ceiling: Clusters of local composition in one image; their number is a parameter.
+  headline_seen: "6 neighborhoods across 60,000 cells. The largest holds 37.5% of cells, the smallest 1.2%. / 1 image, 60,000 cells – describes this image."
+  overclaims:
+  - quote: "Could mean: each neighborhood is a tissue compartment."
+    why: Two pairs of domains have compositions correlating 0.98-0.99; they are one compartment split by k.
+  reading_help_verdict: Good drawer (radius, near-identical bars, naming by largest kind) but raw shares hide what is enriched.
+  missing_analysis: Enrichment heatmap over image composition; near-duplicate flag (BIOLOGIST-13).
+- tool: check-quality (Xenium)
+  question: Which cells are technically doubtful (size, transcripts, control-probe share, edge, isolation)?
+  claim_ceiling: Flags against the image's own distribution; nothing about biology of the flagged cells.
+  headline_seen: "8,631 of 247,636 cells flagged (3.5%): 821 control probes, 28 crowded, 4,827 edge, 2,804 isolated, 1 size, 150 transcript count. Nothing was deleted; the flags are in spatialOutlier."
+  overclaims: []
+  reading_help_verdict: Good; the hypothesis line separates patchy artefacts from evenly spread outliers.
+  missing_analysis: Flags by cell type before leaving cells out (BIOLOGIST-R5-04); same leave-out defaults as imaging.
+- tool: clustering + find-markers (Xenium)
+  question: Which groups of transcriptionally similar cells exist, and which genes describe each?
+  claim_ceiling: Partitions of one section at one resolution; marker ranks describe, do not test.
+  headline_seen: "22 clusters across 247,636 cells ... / Top markers of 22 groups by AUROC in leiden_r1: 0: MTRNR2L11 (0.91); 1: LUM (0.70); 2: MTRNR2L11 (0.87); 3: MTRNR2L11 (0.88) ... They describe the groups; they do not test them."
+  overclaims:
+  - quote: "Could mean: a group's top genes name its cell type."
+    why: For 5 groups the top gene is a 1-count off-target-like probe that splits one epithelial population in two (BIOLOGIST-R5-06).
+  reading_help_verdict: Drawer mentions "technical feature (control probe, bright debris)" but nothing flags a gene that tops many groups.
+  missing_analysis: Near-duplicate cluster detection; cell-type annotation from markers (only Name groups by hand).
+- tool: spatially-variable-genes (Xenium)
+  question: Which genes are spatially patterned in this section?
+  claim_ceiling: Moran's I ranking in one section against a control-probe floor; not a test, not beyond cell-type geography.
+  headline_seen: "Strongest spatial pattern: LUM (0.63), FN1 (0.55), SPARC (0.54), VCAN (0.51), COL5A2 (0.49). 299 of 480 genes are more patterned than the most patterned control probe (Moran's I 0.021); that floor is background, not a test."
+  overclaims: []
+  reading_help_verdict: Good and honest (cells as unit, p as ranking, within-type analysis as next step).
+  missing_analysis: Within-cell-type or composition-adjusted spatial variability (BIOLOGIST-14).
+- tool: cell-cell-interaction (Xenium)
+  question: Which clusters are neighbours more or less often than shuffled labels at 14 µm?
+  claim_ceiling: Adjacency in one section vs a whole-image shuffle; not signalling.
+  headline_seen: "6 next to 21: 15x chance; least: 9 next to 18, 0.046x. 44 of 234 pairs rest on fewer than 3 expected or observed neighbors and are not read. ..."
+  overclaims:
+  - quote: "6 next to 21: 15x chance"
+    why: Cluster 21 holds 25 cells; the lead claim rests on a tiny group (BIOLOGIST-R5-07). Several clusters are split duplicates (R5-06), so 'X next to X-twin' pairs are mostly one population.
+  reading_help_verdict: Very good (same drawer as imaging; µm radius now right).
+  missing_analysis: Compartment-aware null.
+- tool: cell-types-by-region
+  question: Which cell types are over- or under-represented inside drawn regions?
+  claim_ceiling: Observed/expected inside hand-drawn regions of one image; regions chosen by eye; cells not independent.
+  headline_seen: "Most over-represented: Epithelial in Imported (tonsil_LSP1), 1.3x expected; most under-represented: B cell in Imported (tonsil_LSP1), 0.8x. Cells are the observations, each image on its own: p ranks pairs within an image and does not generalise beyond it."
+  overclaims:
+  - quote: "Most over-represented: Epithelial in Imported"
+    why: Not marked as hand-drawn regions; a region drawn around epithelium makes this circular (BIOLOGIST-R5-12).
+  reading_help_verdict: None shown (no drawer, no plot).
+  missing_analysis: Per-region bars, region-vs-region comparison, density per region.
+- tool: cell-composition (Tonsil cohort)
+  question: How do cell-type shares differ between the three images?
+  claim_ceiling: Description of 3 images (2 reactive, 1 hyperplasia); no test possible.
+  headline_seen: "14 groups in 3 images, 135,000 cells. The largest share: B cell, 16.4% of cells. / 3 images, 135,000 cells – describes these images."
+  overclaims: []
+  reading_help_verdict: Good; but the plot title says "grouped by batch" and bars are not labelled by patient/condition (BIOLOGIST-R5-11).
+  missing_analysis: Bars by condition; density per mm^2.
+verdict: >-
+  From a spatial biologist's lens the notebook has moved a long way: the unit of replication is stated on every
+  result, interaction is drawn as log2 enrichment over a stated shuffle with explicit "not signalling" and
+  "compartments do this too" caveats, Xenium coordinates are micrometres, control probes are set aside and used as a
+  floor and as a QC metric, under-powered comparisons are refused, and region enrichment no longer counts p-values
+  over cells. Headlines now stay inside what was computed in almost every step I ran. What still makes the notebook
+  unfit for a non-expert to "form hypotheses without outside help" is upstream of the headlines: the cell identities
+  themselves. On tonsil the Automatic Cell Type Builder gives biologically wrong or circular labels with no visible
+  warning (SMA-only cells as "Fibroblast (likely)" while "Smooth muscle cell" collects SMA+ leukocytes; 3.5%
+  "Myoepithelial cell (likely)" in tonsil even with Tissue = Tonsil; no Treg despite a clean FOXP3+CD4+ cluster; 37%
+  of labels resolved by neighbour spill, which then manufactures T-cell self-avoidance in the spatial steps), and
+  on Xenium five of 22 clusters are one tumour population split by a single 1-count probe. Every spatial result
+  inherits these labels. The three changes that matter most: (1) make the Cell types step's report visible and
+  correct its rule order - direct marker matches before "likely" fills, tissue context that actually prunes types,
+  and a "Check these" list (unmeasured markers such as FOXP3, conflicts, likely-only types) under the headline
+  (R5-02, R5-08, R5-09); (2) keep spatially resolved labels (spill/neighbours) out of spatial statistics, or say
+  on each spatial step that a share of its labels was decided by neighbours (R5-01); (3) flag near-duplicate
+  clusters and single-gene splits in Clustering/Find markers, and stop "Leave flagged cells out" from dropping
+  isolated cells by default (R5-06, R5-04).

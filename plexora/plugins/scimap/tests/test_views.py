@@ -1,9 +1,9 @@
 """The views of a step's result: the catalogue, the settings kept with the
 notebook, and that switching or narrowing a view never runs the step again.
 
-The first tests read only server/views.py and server/figures.py (no Scimap Pro
+The first tests read only server/views.py and server/figures.py (no SCIMAP Pro
 import); the flow at the end drives the routes the page uses with the real
-Scimap Pro, skipped where it is not installed.
+SCIMAP Pro, skipped where it is not installed.
 """
 
 from __future__ import annotations
@@ -66,8 +66,8 @@ def test_the_catalogue_drops_views_the_data_cannot_have():
 
 
 def test_default_panels_are_named_after_their_view_so_figure_urls_stay_stable():
-    assert views.default_panels("cluster") == [{"id": "heatmap", "view": "heatmap", "opts": {}},
-                                               {"id": "sizes", "view": "sizes", "opts": {}}]
+    # One primary panel per step (OWNER-04/05, views.primary); it keeps its view's name.
+    assert views.default_panels("cluster") == [{"id": "heatmap", "view": "heatmap", "opts": {}}]
 
 
 def test_kept_settings_are_cleaned_to_known_views_and_keys():
@@ -92,7 +92,7 @@ def test_a_view_maps_its_settings_onto_one_scimappro_call():
     kw = spec["kwargs"]
     assert kw["kind"] == "distribution" and kw["distanceFrom"] == ["2"] and kw["distanceTo"] == ["0", "3"]
     assert kw["facetBy"] == "imageid" and kw["log"] is True and kw["phenotype"] == "kmeans"
-    assert spec["title"] == "Distance from each cell of 2 to the nearest 0, 3"
+    assert spec["title"] == "Distance from each cell of 2 to the nearest 0, 3 (px)"
     matrix = views.spec("distance", views.find("distance", "matrix", c), c, {"images": ["b"], "averaged": "cell"})
     assert matrix["kwargs"]["subsetCol"] == "imageid" and matrix["kwargs"]["subsetValue"] == ["b"]
     assert matrix["kwargs"]["unit"] == "cell" and matrix["title"].startswith("Mean")
@@ -103,24 +103,26 @@ def test_a_view_maps_its_settings_onto_one_scimappro_call():
 def test_a_view_says_what_it_draws_by_default_when_that_is_not_the_first_choice():
     c = _ctx("cluster", "kmeans")
     cat = {v["id"]: v for v in views.catalogue("cluster", c)["views"]}
-    assert cat["heatmap"]["defaults"]["order"] == "cluster"
+    # Groups in natural order by default, as every other view lists them (PRINCIPLES-12).
+    assert cat["heatmap"]["defaults"]["order"] == "name"
     assert cat["sizes"]["defaults"]["bars"] == "absolute"
     assert cat["violin"]["defaults"]["log"] is True  # raw intensities
-    assert cat["heatmap"]["defaults"]["layer"] == "X" and cat["heatmap"]["defaults"]["log"] is False
+    # One reading for every panel (PRINCIPLES-13): this file's X is not known to be logged.
+    assert cat["heatmap"]["defaults"]["layer"] == "raw" and cat["heatmap"]["defaults"]["log"] is True
     heat = views.spec("cluster", views.find("cluster", "heatmap", c), c, {})
-    assert heat["kwargs"]["clusterRows"] is True
-    assert views.spec("cluster", views.find("cluster", "heatmap", c), c, {"order": "name"})["kwargs"]["clusterRows"] is False
+    assert heat["kwargs"]["clusterRows"] is False
+    assert views.spec("cluster", views.find("cluster", "heatmap", c), c, {"order": "cluster"})["kwargs"]["clusterRows"] is True
 
 
 def test_heatmaps_and_distributions_read_a_chosen_layer_and_log_it_when_asked():
     c = _ctx("cluster", "kmeans")
     heat = views.spec("cluster", views.find("cluster", "heatmap", c), c, {"layer": "raw", "log": True})
     assert heat["kwargs"]["layer"] == "raw" and heat["kwargs"]["_log"] is True
-    # Scimap Pro's heatmap has no log: the copyable call says how it was drawn.
+    # SCIMAP Pro's heatmap has no log: the copyable call says how it was drawn.
     assert figures.call_text(heat).endswith("# on log1p of the layer's values, made in memory")
     assert "_log" not in figures.call_text(heat)
     # A layer the file does not have falls back to the default.
-    assert views.spec("cluster", views.find("cluster", "heatmap", c), c, {"layer": "nope"})["kwargs"]["layer"] is None
+    assert views.spec("cluster", views.find("cluster", "heatmap", c), c, {"layer": "nope"})["kwargs"]["layer"] == "raw"
     violin = views.spec("cluster", views.find("cluster", "violin", c), c, {"layer": "X", "log": False})
     assert violin["kwargs"]["layer"] == "X" and violin["kwargs"]["log"] is False
     # Kept settings from before the Log switch still read.
@@ -200,7 +202,7 @@ def test_a_large_spread_is_drawn_from_a_fixed_sample_of_its_values():
     assert again[0]["y"] == data[0]["y"]  # the same sample every time
 
 
-# -- over the routes, with the real Scimap Pro ---------------------------------------
+# -- over the routes, with the real SCIMAP Pro ---------------------------------------
 
 
 @pytest.fixture
@@ -236,7 +238,8 @@ def test_switching_and_narrowing_a_view_never_reruns_the_step(flow):
     url = f"/plugins/scimap/api/notebooks/{nb}"
     before = next(c for c in base._ok(client.get(url))["view"]["notebook"]["cells"] if c["id"] == cluster)
     figs = base._ok(client.get(f"{url}/cells/{cluster}/figures"))["figures"]
-    assert [v["id"] for v in figs["catalogue"]["views"]][:2] == ["heatmap", "dotplot"]
+    # Imaging without gates: no dot plot, its sizes would all be 100% (D3).
+    assert [v["id"] for v in figs["catalogue"]["views"]][:2] == ["heatmap", "violin"]
 
     violin = base._ok(client.post(f"{url}/cells/{cluster}/draw",
                                   json={"view": "violin", "opts": {"markers": ["CD3"]}}))["figure"]

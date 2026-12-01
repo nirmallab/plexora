@@ -1,0 +1,297 @@
+# Round 2 -- data-interpretation reviewer.
+# Lens: plots, headlines and reading help that would still mislead after the proposed fixes,
+# and fixes that would make a plot harder to read. Code paths: S = plexora/plugins/scimap/server,
+# P = scimappro/scimappro.
+
+rebuttals:
+  - id: COMPUTATIONAL-01
+    verdict: wrong_fix
+    argument: >
+      The diagnosis is right (the colour is row-scaled neighbour abundance, not enrichment), but the fix, logRatio as the
+      default colour, used without a count floor, makes the rarest kinds the brightest cells in the matrix. SCIMAP Pro's
+      logRatio is log2((observed+1)/(expected+1)). BIOLOGIST-07's own numbers (clusters 18/19/20, 24-28 cells,
+      observed 150 against expected 8.9) give log2(151/9.9) = +3.9. That is larger than the strongest real enrichment on LSP1
+      (+1.44 in COMPUTATIONAL-01's evidence). A pair with expected 0.5 and observed 3 scores +1.4. The proposed
+      grey-out (|logRatio| < log2 1.25) removes small effects but does nothing about unstable large ones. Adopt logRatio
+      only together with BIOLOGIST-07 (1)-(2): mask pairs whose expected count is below about 20 or whose kinds hold
+      fewer than about 50 cells, and print n beside each label.
+    evidence: "P/sp/spatialCooccurrence.py:217 ('logRatio is log2((observed + 1) / (expected + 1))'), :327 ('Rare cell types give noisy scores however many permutations you run'); BIOLOGIST-07 evidence 'observed 150 vs expected 8.9 pairs' for 24-cell clusters"
+    proposed_severity: P0
+  - id: UX-16
+    verdict: wrong_fix
+    argument: >
+      The proposed lead sentence, "Strongest together: CD4 T cells with CD4 T cells", would mislead in two ways. (a) Today
+      "strongest" can only mean the drawn score, and COMPUTATIONAL-01 shows that score follows neighbour abundance
+      (Spearman 0.76), not enrichment. (b) A same-kind (diagonal) pair is enriched over a label shuffle in almost any tissue
+      with compartments, so leading with it says nothing biological. The sentence must rank off-diagonal pairs by
+      logRatio with a count floor, give the self-clustering separately ("most kinds cluster with their own kind"), and
+      name the null ("labels shuffled, positions kept"), not the permutation count.
+    evidence: "UX-16 proposal text; COMPUTATIONAL-01 evidence (Spearman(|score|, abundance) = 0.76; pair 1->5 at -0.14 logRatio draws -0.82); P/sp/spatialCooccurrence.py:116 'shuffles the labels nPerms times'"
+    proposed_severity: P1
+  - id: BEGINNER-10
+    verdict: wrong_fix
+    argument: >
+      The proposed legend sentence, "red: found next to each other more often than if cells were placed at random",
+      describes the wrong null. The test keeps every cell where it is and shuffles the labels inside the image. Under
+      random placement nearly everything in a real tissue is "together", so a beginner told that would expect far more
+      red than the matrix shows. The proposed "top-3 pairs" line ranks by today's score, which follows abundance
+      (COMPUTATIONAL-01). Use this wording: "red: these two kinds are neighbours more often than if the cell-type labels
+      were shuffled among the same positions"; rank the top pairs by logRatio with a count floor.
+    evidence: "P/sp/spatialCooccurrence.py:116, :585 ('shuffled inside the image'); BEGINNER-10 proposal"
+    proposed_severity: P2
+  - id: UX-15
+    verdict: wrong_fix
+    argument: >
+      Plain subtitles are right, but the example rewrite drops the two things on the composition plot that stop a
+      misreading: the cell count and "hiding a category renormalises the rest". When a user hides "Unknown" or a big
+      cluster, every remaining share changes meaning (a 20% share can become 35%). If the note goes, the plot silently
+      answers a different question. Keep n always. Show the renormalisation sentence whenever something is hidden
+      ("Shares of the 5 kinds shown; 2 hidden: shares add to 100% without them").
+    evidence: "UX-15 proposal / ux.yaml:597 before 'hiding a category renormalises the rest' -> after 'Share of each cell type per image'; S/views.py:167-169 bars note 'With some left out, the others still add to 100%'"
+    proposed_severity: P2
+  - id: BIOLOGIST-13
+    verdict: wrong_fix
+    argument: >
+      The enrichment heatmap (log2 domain share / image share) is the right default. The proposed near-duplicate test
+      ("compositions correlate > 0.95") has the flaw INTERPRETATION-19 found on Sample similarity. A Pearson correlation
+      across kind shares is driven by the largest kinds, so any two domains of one tissue correlate above 0.95. Three
+      different images scored 0.9995-1.0. The flag would fire on nearly every pair, including truly distinct domains that
+      share a dominant kind. Use a compositional distance (Aitchison on CLR shares, or Bray-Curtis), or "no kind differs
+      by more than 1.25x between the two domains".
+    evidence: "INTERPRETATION-19 evidence (Pearson 0.99951-1.0 on three images); BIOLOGIST-13 proposal"
+    proposed_severity: P1
+  - id: BEGINNER-19
+    verdict: wrong_fix
+    argument: >
+      If each neighbourhood is named by its top 2-3 types by share, every domain gets named after the tissue's dominant
+      type. In tonsil most domains would be "B-cell rich", because 4 of 6 LSP1 domains have the global mix
+      (BIOLOGIST-13 evidence). A name would then confirm a distinction that does not exist. Names must come from
+      enrichment over the image mix (log2 ratio above, say, 1.5x, with the share shown). A domain with no enriched kind
+      should be labelled "mixed, like the whole image", not given a type name.
+    evidence: "BIOLOGIST-13 evidence 'LSP1: 4 of 6 domains have the global mix (audit spatial.yaml:281)'; Xenium domain_0/domain_1 differing by 0.003 per cluster"
+    proposed_severity: P2
+  - id: QA-DATA-01
+    verdict: wrong_severity
+    argument: >
+      The observation stands, but it is not P0. Leiden at resolution 1 splits any data, iid noise included, and every
+      clustering tool does this. Nothing is corrupted or silently swapped. The defect is the missing stability or
+      separation signal, which is P1. The fix also needs narrowing. A silhouette floor on the PCA space would warn on
+      most real multiplexed-imaging data too, because immune lineages form a continuum and their silhouettes are often
+      below 0.1, so the warning would be ignored. Use a seed or half-split ARI and cluster-count range (COMPUTATIONAL-13,
+      tl.clusterQuality) and say "groups change between runs (ARI 0.4): treat them as provisional". The second half of
+      the proposal (show absolute spread beside z-scores) belongs with BIOLOGIST-19 and is right.
+    evidence: "QA-DATA-01 evidence (iid Normal(100,1) -> 14 clusters); COMPUTATIONAL-13 evidence (seed 0 vs 1 gave 9 vs 7 clusters on LSP1)"
+    proposed_severity: P1
+  - id: PRINCIPLES-27
+    verdict: wrong_fix
+    argument: >
+      The proposed headline, "the smallest, 18 and 20, hold 24 cells each - likely noise; consider merging", overclaims
+      in the other direction. Rare real populations come out as small clusters: QA-DATA's rare.csv put its 0.3% CD68
+      population in its own cluster correctly. A beginner told "likely noise" will merge away a rare type. Give the count
+      and the evidence neutrally: "18 and 20 hold 24 cells each: a rare population or an artefact. Check their markers
+      and where they sit". On ST, add their median counts. The same applies to BIOLOGIST-16's "likely debris or
+      doublets; merge".
+    evidence: "qa-data.yaml:593 ('the 0.3% population is its own cluster (smallest 0.3%, top marker CD68)'); PRINCIPLES-27 and BIOLOGIST-16 proposals"
+    proposed_severity: P3
+  - id: BEGINNER-08
+    verdict: duplicate_of:BIOLOGIST-02
+    argument: >
+      Same defect as BIOLOGIST-02, COMPUTATIONAL-05 and INTERPRETATION-10. The framing "the µm label looks wrong"
+      misplaces the error. The coordinates are already µm, so the 19.3 shown as px is 19.3 µm, and ~13 neighbours per
+      cell is consistent with that. The 4.1 µm figure comes from converting twice. The fix belongs in Prepare's unit
+      record, not in the label.
+    evidence: "COMPUTATIONAL-05: S/working.py:482-484 records readXenium coordinates as 'um' while facts give coordinate_unit 'px', 0.2125"
+    proposed_severity: P0
+  - id: BEGINNER-09
+    verdict: wrong_fix
+    argument: >
+      The proposed "<5% of cells" caveat is a patch. The colour still encodes rarity, and the 5% cut is arbitrary: a 6%
+      type is far from everything for the same reason. The real fix is COMPUTATIONAL-14's chance-corrected view (log2
+      observed/expected median distance under a label shuffle) as the guided default, with raw distance as a secondary
+      view. The unit must come from the working record (px on imaging without a pixel size), not a blanket "µm".
+    evidence: "COMPUTATIONAL-14 evidence (median distance to rare cluster 4 = 1,038 px vs 20.6 px to itself); P/sp/spatialDistance.py docstring 'There is no null model'"
+    proposed_severity: P1
+
+top_ten:
+  - {rank: 1, id: COMPUTATIONAL-01, why: "The default interaction plot paints abundance as enrichment: the most-used spatial picture states the wrong thing (fix must include a count floor)."}
+  - {rank: 2, id: INTERPRETATION-01, why: "Control probes are the top markers of 17/21 Xenium clusters and are 'patterned'; every ST interpretation downstream is contaminated (dups BIOLOGIST-01, BEGINNER-06, UX-09)."}
+  - {rank: 3, id: COMPUTATIONAL-05, why: "Every Xenium radius and distance is mislabelled 4.7x; a reader cannot see it (dups BIOLOGIST-02, INTERPRETATION-10, BEGINNER-08)."}
+  - {rank: 4, id: PRINCIPLES-01, why: "A second distance/interaction step overwrites the first, whose plot then mixes cell types and neighborhoods while showing 'done' (dup INTERPRETATION-23)."}
+  - {rank: 5, id: QA-DATA-11, why: "Name groups silently applies names to a different clustering: labelled results that are wrong with no sign (with PRINCIPLES-02, BIOLOGIST-18)."}
+  - {rank: 6, id: ARCHITECTURE-02, why: "A second notebook's Prepare wipes the first notebook's data while its cards still show 'done': plots no longer match the file (dups QA-DATA-06, QA-STATE-02)."}
+  - {rank: 7, id: COMPUTATIONAL-03, why: "The chip says 'clustered on chosen genes' while the whole graph was clustered: the record states a method that did not run."}
+  - {rank: 8, id: BIOLOGIST-03, why: "'0 of N cell types differ' at a design whose smallest possible p is 0.1 equates absence of evidence with sameness (dups INTERPRETATION-12, COMPUTATIONAL-08)."}
+  - {rank: 9, id: COMPUTATIONAL-04, why: "Rebuilt layers/graphs never outdate readers, so plots show current-looking results from old inputs (with ARCHITECTURE-01, QA-STATE-01, QA-DATA-07)."}
+  - {rank: 10, id: COMPUTATIONAL-02, why: "Cells and edges as replicates make every pair/gene 'significant'; headlines equate p with importance across interaction, SVG and region steps (with BIOLOGIST-04, COMPUTATIONAL-10, INTERPRETATION-11, QA-DATA-20)."}
+
+conflicts:
+  - ids: [COMPUTATIONAL-01, BIOLOGIST-07]
+    tension: "logRatio as the default colour (COMPUTATIONAL-01) with its +1 pseudo-count makes 24-cell clusters the brightest cells (+3.9), the very rare-kind artefact BIOLOGIST-07 wants greyed out."
+    recommended_resolution: "Default to logRatio AND mask pairs with expected < ~20 or kinds < ~50 cells ('too few cells'), n beside labels, then grey |logRatio| < log2(1.25). Score stays an option."
+    needs_owner: false
+  - ids: [BEGINNER-21, UX-27, INTERPRETATION-05, QA-DATA-01, BIOLOGIST-19]
+    tension: "For readability the cluster heatmap should default to the top 3-5 markers per cluster, but picking each cluster's top genes and then z-scoring per marker produces a clean diagonal by construction, even on the pure noise of QA-DATA-01. The fix for one misreading makes another worse."
+    recommended_resolution: "Keep the top-N default (scientific readability), but caption it 'genes chosen because they rank highest in each cluster; a diagonal is expected', show the absolute mean on hover with near-flat columns greyed (BIOLOGIST-19), and put the stability line (QA-DATA-01/COMPUTATIONAL-13) in the same headline."
+    needs_owner: false
+  - ids: [OWNER-04, OWNER-REQ-05]
+    tension: "OWNER-04 offers a 'cluster x top-marker dot plot' as one way to show every group's markers; OWNER-REQ-05 forbids dot plots on imaging, where dot size is a constant 100%."
+    recommended_resolution: "Imaging: small-multiple bar lists or a top-marker heatmap. Counts data: dot plot allowed (size varies). Decide the view per modality, as REQ-05's catalogue rule already says."
+    needs_owner: false
+  - ids: [OWNER-REQ-05, INTERPRETATION-07, BIOLOGIST-09]
+    tension: "Removing dot plots from imaging also removes the natural encoding for 'percent of each cell type positive for a marker' (BIOLOGIST-09), where size would carry real information once gates exist."
+    recommended_resolution: "Allow the dot plot on imaging only on the gated layer, with the size labelled '% above the gate', and only when the size varies across dots (REQ-05 draw-time check)."
+    needs_owner: true
+  - ids: [OWNER-REQ-04, POWER-USER-04, ARCHITECTURE-13]
+    tension: "REQ-04 puts lasso and annotation on every scatter (tissue, PCA), so far more hand-drawn labels get made, yet today a lasso label is not a step, is missing from the export (POWER-USER-04, ARCHITECTURE-13), and testing groups drawn from the same data is circular."
+    recommended_resolution: "Ship REQ-04 annotation only as a recorded 'Label cells' step that stores the selection by cell identity. Any marker/compare result on a hand-drawn label carries 'groups drawn by hand on this data: tests on them are circular, describe only'."
+    needs_owner: true
+  - ids: [UX-15, PRINCIPLES-05, INTERPRETATION-16]
+    tension: "UX-15 strips counts and caveats from subtitles to make them plain, while PRINCIPLES-05/INTERPRETATION-16 add counts ('40,000 of 247,636 shown') and caveats; the composition renormalisation caveat would vanish."
+    recommended_resolution: "Plain-sentence subtitle plus n always, and conditional caveats (subsample, hidden categories) shown only when they apply."
+    needs_owner: false
+  - ids: [OWNER-01, INTERPRETATION-16, PRINCIPLES-05, OWNER-REQ-04]
+    tension: "OWNER-01 says export what the page shows; INTERPRETATION-16 says export every cell although the page draws a 40,000-cell sample."
+    recommended_resolution: "Once REQ-04 draws every cell on the page, both agree. Until then export every cell (rasterised) and say on the page that the page is a sample: correctness over strict sameness."
+    needs_owner: false
+  - ids: [BIOLOGIST-03, INTERPRETATION-12, INTERPRETATION-R2-01]
+    tension: "Both fixes propose leading the compare headline with the effect and its 95% CI, but at 3 per arm the percentile-bootstrap CI covers about 90%, not 95%, and can sit far from zero when the smallest attainable p is 0.1. The new headline would contradict the test."
+    recommended_resolution: "At fewer than ~5 per arm show the per-sample values and the range of differences, not a '95% CI'. Lead with 'too few samples to test; smallest possible p = 0.1'. Show the CI only when n supports it, or use an exact Hodges-Lehmann interval."
+    needs_owner: false
+  - ids: [PRINCIPLES-24, COMPUTATIONAL-09]
+    tension: "PRINCIPLES-24 says never default the comparison or replicate column and always ask; COMPUTATIONAL-09 says default the replicate to the patient column when it nests images. PR-6 forbids silently guessing a unit of replication."
+    recommended_resolution: "Pre-fill the replicate with the detected nesting column, shown as an open decision with the reason ('patient groups 2-3 images each'). The run waits for one confirmation. The comparison column is never pre-filled."
+    needs_owner: false
+  - ids: [BEGINNER-06, BIOLOGIST-01, INTERPRETATION-01, BIOLOGIST-15, COMPUTATIONAL-06]
+    tension: "Removing control probes from the features (the P0 fix) also removes the control-probe fraction that ST quality checks need (BIOLOGIST-15, COMPUTATIONAL-06)."
+    recommended_resolution: "Prepare moves control features to obs metrics (control counts and fraction per cell) before dropping them from the marker list, and Check quality reads those metrics."
+    needs_owner: false
+  - ids: [PRINCIPLES-27, BIOLOGIST-16, QA-DATA-01]
+    tension: "Flagging small clusters as 'likely noise; merge' pulls against keeping rare real populations (qa-data rare.csv 0.3% CD68 cluster)."
+    recommended_resolution: "State the count and the evidence neutrally ('rare population or artefact; check markers and location'); never recommend merging on size alone."
+    needs_owner: false
+  - ids: [BEGINNER-13, BIOLOGIST-12, COMPUTATIONAL-02, COMPUTATIONAL-01]
+    tension: "The proposed end-of-guide summary and hypotheses ('strongest neighbour pairs') would turn today's abundance-driven and p-driven rankings into plain sentences, so beginners would get the most persuasive form of the misreadings."
+    recommended_resolution: "Generate summary sentences only from effect-size rankings with count floors, each labelled computed or hypothesis with unit and n. Leave out any step whose result fails its own reliability check (stability, minimum n)."
+    needs_owner: false
+  - ids: [BIOLOGIST-12, OWNER-03, UX-05]
+    tension: "A 'How to read this' drawer and notes on every view add text, while the owner's minimal-wording rule and UX-05 cut guidance surfaces."
+    recommended_resolution: "One collapsed 'How to read this' affordance per plot (schematic plus 2-3 lines from this result). The headline stays one sentence, and nothing opens on its own."
+    needs_owner: false
+
+duplicates:
+  - {ids: [INTERPRETATION-01, BIOLOGIST-01, BEGINNER-06, UX-09], canonical_title: "Xenium control probes analysed as genes and ranked as markers"}
+  - {ids: [BEGINNER-07, UX-09], canonical_title: "DNAAF1 dropped by the DNA-stain name filter on ST"}
+  - {ids: [COMPUTATIONAL-05, BIOLOGIST-02, INTERPRETATION-10, BEGINNER-08], canonical_title: "Xenium µm coordinates labelled px and converted twice"}
+  - {ids: [PRINCIPLES-01, INTERPRETATION-23], canonical_title: "Second distance/interaction step overwrites the first's uns result"}
+  - {ids: [ARCHITECTURE-02, QA-DATA-06, QA-STATE-02], canonical_title: "Notebooks on one project share one working file"}
+  - {ids: [ARCHITECTURE-03, QA-STATE-04], canonical_title: "Reuse trusts the record, not the file"}
+  - {ids: [ARCHITECTURE-01, COMPUTATIONAL-04, ARCHITECTURE-05], canonical_title: "Non-obs reads (layers, obsm, obsp) not tracked; readers never outdated"}
+  - {ids: [ARCHITECTURE-10, QA-STATE-03], canonical_title: "Interrupted run leaves orphan version/partial write with no notice"}
+  - {ids: [ARCHITECTURE-09, QA-STATE-07], canonical_title: "Sample-metadata edits do not reach the data or outdate readers"}
+  - {ids: [ARCHITECTURE-14, QA-STATE-13], canonical_title: "One global viewer overlay shared by every notebook"}
+  - {ids: [ARCHITECTURE-15, QA-DATA-14], canonical_title: "Removed/missing data objects leave steps 'done'"}
+  - {ids: [ARCHITECTURE-13, POWER-USER-04, POWER-USER-11], canonical_title: "Exported script lacks manual labels and sample metadata"}
+  - {ids: [POWER-USER-01, QA-STATE-08], canonical_title: "Export writes the last preparatory call's kwargs into the main call"}
+  - {ids: [POWER-USER-03, COMPUTATIONAL-13], canonical_title: "UMAP has no default seed; no stability measure"}
+  - {ids: [QA-DATA-11, PRINCIPLES-02, BIOLOGIST-18], canonical_title: "Step inputs drift to the latest/another column silently"}
+  - {ids: [BIOLOGIST-03, INTERPRETATION-12, COMPUTATIONAL-08], canonical_title: "Compare headline counts p<0.05 hits at a design that cannot reach 0.05"}
+  - {ids: [BIOLOGIST-05, INTERPRETATION-13, BEGINNER-20], canonical_title: "Cells called replicates in the unit line"}
+  - {ids: [COMPUTATIONAL-10, INTERPRETATION-11, BIOLOGIST-04], canonical_title: "SVG/region headlines count p<0.05 with cells as the unit"}
+  - {ids: [COMPUTATIONAL-02, BIOLOGIST-07], canonical_title: "Every interaction pair significant; p equated with importance"}
+  - {ids: [COMPUTATIONAL-15, INTERPRETATION-09], canonical_title: "ST expression summaries read raw counts"}
+  - {ids: [COMPUTATIONAL-06, BIOLOGIST-15, INTERPRETATION-22], canonical_title: "No count-depth / control-fraction QC on ST"}
+  - {ids: [PRINCIPLES-27, INTERPRETATION-22, BIOLOGIST-16], canonical_title: "Tiny clusters presented without a count or caution"}
+  - {ids: [PRINCIPLES-06, INTERPRETATION-08], canonical_title: "Heatmap z-scores titled 'Mean expression'"}
+  - {ids: [PRINCIPLES-08, INTERPRETATION-18], canonical_title: "'Grouped by a sample column' groups by a QC flag"}
+  - {ids: [PRINCIPLES-09, INTERPRETATION-17], canonical_title: "Views default to alphabetically first genes"}
+  - {ids: [PRINCIPLES-15, INTERPRETATION-15], canonical_title: "'Drag the line to move the gate' on non-gate histograms"}
+  - {ids: [PRINCIPLES-28, INTERPRETATION-24], canonical_title: "Dot plot axis labels collide"}
+  - {ids: [PRINCIPLES-12, INTERPRETATION-06, UX-27], canonical_title: "Lexicographic cluster order (0,1,10,...) in some plots"}
+  - {ids: [PRINCIPLES-13, INTERPRETATION-21], canonical_title: "Heatmap and dot plot of one step read different markers/layers"}
+  - {ids: [PRINCIPLES-05, INTERPRETATION-16], canonical_title: "Tissue maps and PCA draw a 40,000-cell sample unannounced"}
+  - {ids: [PRINCIPLES-14, POWER-USER-14], canonical_title: "Interaction by-image heatmap axes mislabelled / labels thinned"}
+  - {ids: [OWNER-02, UX-04, BEGINNER-12], canonical_title: "Guided auto-advance covers the result"}
+  - {ids: [UX-01, UX-02, BEGINNER-11], canonical_title: "Guided progress counts blocked/choose stages as done"}
+  - {ids: [BEGINNER-04, QA-DATA-08], canonical_title: "Guided analysis declares itself Complete early"}
+  - {ids: [QA-DATA-13, POWER-USER-07, BEGINNER-14, UX-30], canonical_title: "Blocked Compare groups: jargon, no descriptive fallback"}
+  - {ids: [UX-06, QA-DATA-22, QA-STATE-17], canonical_title: "Raw library errors shown to users"}
+  - {ids: [PRINCIPLES-21, BEGINNER-01], canonical_title: "Errors only in a vanishing toast"}
+  - {ids: [OWNER-01, INTERPRETATION-05], canonical_title: "Exported figures differ from the page (tiny dots)"}
+  - {ids: [BEGINNER-21, UX-27, OWNER-06], canonical_title: "541-feature cluster heatmap unreadable"}
+  - {ids: [UX-21, BEGINNER-23], canonical_title: "Long internal paths in the notebook header"}
+  - {ids: [BIOLOGIST-06, BEGINNER-10, UX-16], canonical_title: "Interaction named and read as biology; no reading sentence"}
+  - {ids: [BIOLOGIST-13, BEGINNER-19], canonical_title: "Near-identical neighborhoods presented as distinct"}
+
+missed:
+  - id: INTERPRETATION-R2-01
+    severity: P1
+    area: "Compare groups forest (tl.compareGroups effect interval)"
+    title: "The forest's '95% CI' is a percentile bootstrap on 3 samples per arm: it covers about 90% under the null and can sit far from zero when the smallest possible p is 0.1"
+    evidence: >
+      [code] Compare opens at MIN_SAMPLES = 3 (S/tools.py:515). The effect interval is _medianDifference ->
+      bootstrapInterval (P/_stats.py:902-935, 794-833): independent resampling of each arm, 2.5/97.5 percentiles. With
+      n=3 a resampled median can only be one of the three observed values. The axis says 'Difference of medians (95% CI)'
+      (P/pl/compareGroups.py:325), and the plot note teaches 'An interval crossing the reference line is a feature the cohort
+      cannot place on either side' (:202), which invites reading 'not crossing' as placed.
+      [observed, plexora python] left=[10,11,12], right=[1,2,3] -> CI (7.0, 11.0), Mann-Whitney p = 0.1. Under the null
+      (Normal(0,1), 3 vs 3, 400 trials) the 95% interval covered 0 in 90.2% of trials.
+    failure_scenario: >
+      A cohort of 3 vs 3 images. The headline (today, or after the BIOLOGIST-03/INTERPRETATION-12 fix) says nothing can
+      reach p < 0.05, yet the forest beside it shows B cells '+9 points, 95% CI 7 to 11', well clear of zero. A beginner
+      reads a confident difference. With 8 cell types, about one interval in ten clears zero by chance.
+    fix: >
+      Below ~5 replicates per arm, drop the '95% CI' and draw every sample's value with the range of pairwise differences,
+      titled 'too few samples for an interval'. Above that, use an exact Hodges-Lehmann interval for the Mann-Whitney
+      shift, or a BCa/studentised bootstrap, and state the arm sizes on the axis. The headline and the forest must use the
+      same rule.
+  - id: INTERPRETATION-R2-02
+    severity: P2
+    area: "Check quality size flag -> 'Leave flagged cells out' -> composition"
+    title: "The size check always flags the outer 1% of cell area, pooled over the dataset, and it removes some populations 3-4x more often than others; leaving flagged cells out then biases composition without a word"
+    evidence: >
+      [code] S/tools.py:395-399 pp.filterCells ranges {area: minPercentile tail, maxPercentile 100-tail}. The cut is a
+      percentile of every cell in the dataset, so a share is always flagged, whatever the data quality. The offered next
+      action is 'Leave flagged cells out' (S/notebooks.py:474), which the guided walk took (BEGINNER-01).
+      [observed, plexora python] lsp11385_gated.h5ad (202,049 cells), Area outside the 1st-99th percentile, crossed with
+      its kmeans_k5 groups: 2.8% of group 0 and 3.6% of group 4 flagged, against 0.9-1.0% of groups 1-3. Group 4 is 6.1% of
+      cells but 11.1% of flagged cells.
+    failure_scenario: >
+      After 'Leave flagged cells out', large cells (macrophages, tumour cells) and very small ones (lymphocyte fragments
+      or real small lymphocytes) drop out at several times the rate of other types. The composition step's shares shift by
+      that difference and nothing says why. A cohort whose images differ in magnification loses whole images' tails.
+    fix: >
+      Flag size outliers per image, not pooled, with a robust rule (MAD) that can flag zero cells. Before the subset
+      runs, show a cell type x flag cross-tab: 'leaving these out removes 3.6% of group 4 and 1% of the others'. Make
+      the subset's note name the size cut.
+  - id: INTERPRETATION-R2-03
+    severity: P3
+    area: "Spatial distance matrix, Average = Images"
+    title: "The 'median per image, then averaged over images' matrix averages each cell over a different set of images: images lacking the target kind drop out silently"
+    evidence: >
+      [code] Distances to a kind absent from an image are NaN (P/sp/spatialDistance.py:38, :199 'A NaN means the type is
+      absent from that image'); the heatmap takes perImage medians then groupby(...).mean() (P/pl/spatialDistance.py:325-327),
+      which skips NaN. The subtitle and control note say 'a median per image, then the mean of those' (S/views.py:157-159)
+      with no count of images per cell.
+    failure_scenario: >
+      In a 3-image cohort, T cells are present in only one image. The T-cell column then shows that one image's distance
+      under a title that implies the cohort average, next to columns averaged over three images.
+    fix: >
+      Hover and table give 'n images' per cell; grey or hatch cells averaged over fewer than all images; note
+      'kinds missing from an image are left out of that image's average'.
+  - id: INTERPRETATION-R2-04
+    severity: P2
+    area: "Interaction matrix diagonal (sp.spatialCooccurrence, label-shuffle null)"
+    title: "The diagonal (a kind next to its own kind) is enriched over a label shuffle in almost any tissue with compartments, and nothing on the plot separates it from the off-diagonal pairs a user asks about"
+    evidence: >
+      [code] The null shuffles labels over fixed positions inside the image (P/sp/spatialCooccurrence.py:116, :585), so any
+      kind that occupies its own region (follicle, tumour nest, stroma) is more often next to itself than shuffled labels
+      give. The matrix draws diagonal and off-diagonal cells on one scale (S/views.py:470-473). UX-16's own proposed
+      headline already leads with a self-pair ('CD4 T cells with CD4 T cells'). BIOLOGIST-07 (4) notes the compartment
+      problem for the null but proposes no change to the plot.
+    failure_scenario: >
+      The strongest-looking cells of the matrix are the diagonal. A beginner reads 'T cells interact with T cells' as a
+      finding, and the off-diagonal pairs the question was about look weak beside them.
+    fix: >
+      Outline the diagonal and label it 'same kind: clustering together'. Compute the colour range from off-diagonal
+      cells. Headlines and summaries rank off-diagonal pairs only. Offer a restricted null (shuffle within neighborhoods
+      or regions) as BIOLOGIST-07 (5) suggests.

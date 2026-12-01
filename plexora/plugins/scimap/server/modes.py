@@ -14,7 +14,7 @@ Plexora's part is only the wiring -- which tool carries out which catalogue
 analysis (`ANALYSIS`) and makes which call (`FUNCTIONS`), how a field maps to
 an argument (`FIELD_ARGS`) -- and the wording (`TEXT`, `lexicon`). On a SCIMAP
 Pro without these functions (0.1.28) nothing is hidden, nothing is reordered,
-and the counts tools say they need a newer Scimap Pro.
+and the counts tools say they need a newer SCIMAP Pro.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ FUNCTIONS = {"pp.normalizeTotal": "normalize", "pp.transform": "normalize", "pp.
              "sp.spatialCooccurrence": "interaction", "sp.spatialDistance": "distance",
              "tl.compareGroups": "compare", "sp.filterSpatialOutliers": "quality"}
 #: A tool's field -> (the recipe call it sets, that call's argument), for the defaults a form opens with.
-#: `"@name"` reads the recipe's parameters instead (`maxDistance`: a neighbourhood's reach in the coordinates'
+#: `"@name"` reads the recipe's parameters instead (`maxDistance`: a neighborhood's reach in the coordinates'
 #: own units, from the cells' spacing).
 FIELD_ARGS = {
     "normalize": {"target": ("pp.normalizeTotal", "targetSum")},
@@ -95,14 +95,14 @@ TEXT = {
                            "wrong (isolated specks, crowded pile-ups), and {units} of odd size or with a faint "
                            "nuclear stain. Nothing is deleted.",
                 "fields": {"radius": {"help": "How far around each {unit} its neighbors are counted."},
-                           "strict": {"help": "How far from the {sample}'s usual crowding a {unit} must be to be "
-                                              "flagged, and how much of the size and nuclear-stain extremes is "
-                                              "flagged."},
+                           "strict": {"help": "How far from its {sample}'s usual crowding, size and nuclear stain "
+                                              "a {unit} must be to be flagged."},
                            "image_qc": {"help": "Flag the {units} Plexora's image QC excluded: artifact regions, "
                                                 "blur, lost tissue. {Sample}s with no QC in the viewer are "
                                                 "skipped."},
-                           "cells": {"help": "Flag the smallest and largest {units} and those with the faintest "
-                                             "nuclear stain."},
+                           "cells": {"help": "Flag {units} far from their own {sample}'s usual size, nuclear stain "
+                                             "or, on spatial RNA, transcript count and control-probe share; and "
+                                             "any {sample} whose {units} as a whole differ from the others."},
                            "edge": {"label": "Flag edge {units}",
                                     "help": "Also flag {units} on the outer edge of the tissue."}}},
     "normalize": {"summary": "Scales each {unit} to the same total count, then logs it, into a layer every later "
@@ -130,7 +130,7 @@ def advice(document, work) -> dict:
     Plexora's records and the person's correction. `states` and `recipe` are empty when SCIMAP Pro has not read
     the data (no file yet, or a release without `sm.ai.roadmap`)."""
     infos = _infos(document)
-    context = facts.context_for(infos, override=document.get("data_type"))
+    context = facts.context_for(infos, override=document.get("data_type"), working=document.get("working"))
     path = _data_path(work, infos)
     try:
         from plexora.api import records
@@ -143,15 +143,15 @@ def advice(document, work) -> dict:
     with _lock:
         if key in _cache:
             return _cache[key]
-    # Scimap Pro opens the file to read it. While a step writes it, HDF5
+    # SCIMAP Pro opens the file to read it. While a step writes it, HDF5
     # refuses that step's write if anyone else holds a handle: never read
     # it then; answer from the last reading of this file instead.
     from plexora.plugins.scimap.server import working
 
     held = None
     if path and str(path).endswith((".h5ad", ".h5")):
-        held = working._file_lock(path)
-        if not held.acquire(blocking=False):
+        held = working.read_lock(path)
+        if held is None:
             with _lock:
                 return _last.get(path) or {"facts": None, "states": {}, "recipe": {}}
     try:
@@ -301,6 +301,27 @@ def field_defaults_all(said) -> dict:
     return {tool_id: field_defaults(said, tool_id) for tool_id in FIELD_ARGS}
 
 
+#: Custom analysis's "Start an analysis" cards, per kind of data (UX-11): the
+#: first steps SCIMAP Pro's workflow runs on it, in the data's words.
+START_CARDS = {
+    "imaging": (("quality", "shield", "Check quality",
+                 "Flag artifact regions, misplaced {units} and debris before anything else."),
+                ("celltypes", "tag", "Name cell types", "From your gates and a few rules, such as CD3+ is a T cell."),
+                ("cluster", "cluster", "Cluster {units}", "Group {units} by {feature} expression, then name the groups.")),
+    "st": (("normalize", "violin", "Normalize", "Scale each {unit} to the same total count and log it. "
+                                                "Every later step reads it."),
+           ("cluster", "cluster", "Cluster {units}", "Group {units} by {feature} expression, then name the groups."),
+           ("markers", "list", "Find markers", "The {features} that set each cluster apart: read them before naming it.")),
+}
+
+
+def start_cards(mode=None) -> list:
+    """`[{id, icon, title, text}]`: the Custom start cards for data of `mode`."""
+    kind = "st" if str(mode or "").startswith("st-") else "imaging"
+    return [{"id": tid, "icon": glyph, "title": lexicon.fill(title, mode)[:1].upper() + lexicon.fill(title, mode)[1:],
+             "text": lexicon.fill(text, mode)} for tid, glyph, title, text in START_CARDS[kind]]
+
+
 def next_steps(said) -> dict | None:
     """"Suggested next" on counts data, in the order SCIMAP Pro's workflow runs its steps; None keeps the page's
     own map (imaging, or no workflow read)."""
@@ -354,4 +375,4 @@ def _infos(document) -> list:
 
 
 __all__ = ["ANALYSIS", "COUNTS_ONLY", "FIELD_ARGS", "FUNCTIONS", "TEXT", "advice", "catalog", "field_defaults",
-           "hidden", "next_steps", "recipe_args", "work_facts"]
+           "hidden", "next_steps", "recipe_args", "start_cards", "work_facts"]

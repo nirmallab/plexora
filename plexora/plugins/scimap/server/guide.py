@@ -37,7 +37,7 @@ from pathlib import Path
 
 from plexora.api import guides as _guides
 from plexora.plugins.scimap.server import facts as _facts
-from plexora.plugins.scimap.server import lexicon, store, tools
+from plexora.plugins.scimap.server import lexicon, lineage, store, tools
 from plexora.plugins.scimap.server.adapter import RunError
 
 log = logging.getLogger(__name__)
@@ -237,9 +237,11 @@ class _Checker(_guides.Checker):
                 if "param" in arg and (not isinstance(arg["param"], dict) or not arg["param"]):
                     self.err(f"{where}.param must be a mapping of setting to value")
         elif kind == "gates":
-            if self.keys(arg, {"min", "features"}, (), where):
+            if self.keys(arg, {"min", "features", "all"}, (), where):
                 if not arg:
-                    self.err(f"{where} takes min or features")
+                    self.err(f"{where} takes min, features or all")
+                if "all" in arg and not isinstance(arg["all"], bool):
+                    self.err(f"{where}.all must be true or false")
                 if "min" in arg and (not isinstance(arg["min"], int) or isinstance(arg["min"], bool)):
                     self.err(f"{where}.min must be a whole number")
                 if "features" in arg and (not isinstance(arg["features"], list)
@@ -712,6 +714,17 @@ class _Ctx:
                 self._gates = {}
         return self._gates
 
+    def gate_progress(self):
+        """`gates.progress`: every marker the analysis uses gated in every project (the viewer route)."""
+        if getattr(self, "_gate_progress", None) is None:
+            from plexora.plugins.scimap.server import gates
+
+            try:
+                self._gate_progress = gates.progress(self.document, self.work)
+            except Exception:  # noqa: BLE001 -- no gating store, nothing gated
+                self._gate_progress = {"done": False, "gated": 0, "total": 0, "text": ""}
+        return self._gate_progress
+
     def sample_rows(self):
         if self._samples is None:
             try:
@@ -731,7 +744,7 @@ class _Ctx:
         run = cell.get("run") or {}
         status = run.get("status")
         if status == "done":
-            return "outdated" if cell.get("stale") else "done"
+            return lineage.state(cell)
         if status in ("failed", "cancelled", "queued", "running"):
             return status
         return "idle"
@@ -834,6 +847,8 @@ def evaluate(p, ctx) -> tuple:
     if kind == "gates":
         have = ctx.gates()
         if "min" in arg and len(have) < arg["min"]:
+            return False, None
+        if arg.get("all") and not ctx.gate_progress().get("done"):
             return False, None
         return all(f in have for f in arg.get("features") or []), None
     if kind == "progress":
@@ -1133,7 +1148,7 @@ def state(guide_id, document, work, view_bits, progress) -> dict:
         for step in _stage_steps(stage):
             cell = _own_cell(ctx, step)
             if cell is not None and ctx.state_of(cell) == "outdated":
-                outdated, why = True, ((cell.get("stale") or {}).get("reason") or "")
+                outdated, why = True, ((lineage.stale(cell) or {}).get("reason") or "")
                 break
         out_stages[stage["id"]] = {"available": available, "reason": reason,
                                    "link_stage": tool_stage.get(link) if link else None, "done": bool(done),

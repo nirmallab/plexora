@@ -1,6 +1,6 @@
-"""The guide over the HTTP routes the page uses, on a real notebook with the real Scimap Pro: progress kept
+"""The guide over the HTTP routes the page uses, on a real notebook with the real SCIMAP Pro: progress kept
 beside the document (never in it), state evaluated from the same view the page draws, and the dependents a
-rerun outdates. Skipped where Scimap Pro is not installed.
+rerun outdates. Skipped where SCIMAP Pro is not installed.
 
 A small guide is written into a temporary directory (`guide.GUIDES_DIR`), so this does not depend on the
 shipped content."""

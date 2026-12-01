@@ -96,7 +96,7 @@
 
     /** Colour the tissue the way the embedding is coloured: by the column
      *  itself when the table has it, else through the notebook's overlay. */
-    async function colourTissue(notebookId, column, meta) {
+    async function colourTissue(notebookId, column, meta, cell) {
         if (!column || !(await whenReady(15000))) return;
         try {
             await window.PlexoraAgentBridge.run("set_color_by", { column });
@@ -110,7 +110,7 @@
         }
         try {
             await fetch(url("/plugins/scimap/api/notebooks/" + encodeURIComponent(notebookId) + "/overlay"), {
-                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ column }) });
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ column, cell: cell || null }) });
             await window.PlexoraAgentBridge.run("set_color_by", { column: "scimap" });
         } catch (err) { /* the embedding still works */ }
     }
@@ -218,21 +218,24 @@
             if (!list.length) return;
             notebookId = list[0].notebook_id;
         }
+        // BEGINNER-R5-01: the step whose data the embedding is read from (a subset's own file).
+        const cell = ((options && options.notebook_id) ? options.cell
+            : (notebookId === saved.notebook_id ? saved.cell : null)) || null;
         style();
-        if (embed && embed.o.notebookId !== notebookId) close(false);
+        if (embed && (embed.o.notebookId !== notebookId || (embed.o.cell || null) !== cell)) close(false);
         if (win && !win.closed) {
             win.collapse(false);
             return;
         }
-        keep({ open: true, notebook_id: notebookId });
+        keep({ open: true, notebook_id: notebookId, cell });
         let label = "Embedding";
         embed = window.ScimapEmbed.create({
-            notebookId, theme: "glass", base: url("/plugins/scimap"),
+            notebookId, cell, theme: "glass", base: url("/plugins/scimap"),
             key: (options && options.key) || saved.key, color: (options && options.color) || saved.color,
             onKey: (key) => keep({ key }),
             onColor: (column, meta) => {
                 keep({ color: column });
-                colourTissue(notebookId, column, meta);
+                colourTissue(notebookId, column, meta, cell);
             },
             onSelection: (sel) => {
                 paintPill(sel);

@@ -97,10 +97,10 @@ def matched(table, images) -> dict:
             "unknown": sorted(have - set(images))}
 
 
-def write_into(path, table, image_column=KEY, previous=()) -> list:
-    """Write the columns into a working file with Scimap Pro's
+def write_into(path, table, image_column=KEY, previous=(), run_id=None) -> list:
+    """Write the columns into a working file with SCIMAP Pro's
     `tl.addMetadata` (one row per image, joined on `image_column`), replacing
-    the columns it already holds. On a Scimap Pro without it nothing is
+    the columns it already holds. On a SCIMAP Pro without it nothing is
     written (the table stays with the dataset; the page says why). A column
     taken out of the table stays in the file until the data is prepared again."""
     from plexora.plugins.scimap.server import install
@@ -109,18 +109,26 @@ def write_into(path, table, image_column=KEY, previous=()) -> list:
     if not table["columns"]:
         return []
     if not install.supports("metadata"):
-        # Kept with the dataset; written into the data once Scimap Pro can.
+        # Kept with the dataset; written into the data once SCIMAP Pro can.
         return []
-    from plexora.plugins.scimap.server import adapter, tools
+    from plexora.plugins.scimap.server import adapter
 
-    rows = [[image, *[(values.get(c) or None) for c in table["columns"]]]
-            for image, values in table["rows"].items()]
     # Through the notebook's run path, which writes the columns back into the
-    # file however Scimap Pro opened it (in memory or streamed).
-    adapter.execute(str(path), "tl.addMetadata",
-                    {"metadata": tools.frame([image_column, *table["columns"]], rows), "on": image_column,
-                     "columns": list(table["columns"]), "overwrite": True, "minMatched": 0.0,
-                     "label": "plexora_samples", "recompute": True},
-                    label="plexora_samples",
+    # file however SCIMAP Pro opened it (in memory or streamed).
+    adapter.execute(str(path), "tl.addMetadata", call_kwargs(table, image_column),
+                    label="plexora_samples", run_id=run_id,
                     writes=[f"obs:{c}" for c in table["columns"]] + ["uns:plexora_samples_params"])
     return table["columns"]
+
+
+def call_kwargs(table, image_column=KEY) -> dict:
+    """The `tl.addMetadata` arguments for the table: what `write_into` calls,
+    what a Sample details run records and what the export replays (A9a)."""
+    from plexora.plugins.scimap.server import tools
+
+    table = _clean(table)
+    rows = [[image, *[(values.get(c) or None) for c in table["columns"]]]
+            for image, values in table["rows"].items()]
+    return {"metadata": tools.frame([image_column, *table["columns"]], rows), "on": image_column,
+            "columns": list(table["columns"]), "overwrite": True, "minMatched": 0.0,
+            "label": "plexora_samples", "recompute": True}

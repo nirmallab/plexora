@@ -207,9 +207,20 @@ window.ScimapEmbed = (function () {
     }
 
     class Data {
-        constructor(base, notebookId) {
+        /** `cell`: the step whose data is read (BEGINNER-R5-01: a step run on
+         *  a subset draws from the subset's file), else the notebook's All cells. */
+        constructor(base, notebookId, cell) {
             this.base = base.replace(/\/$/, "");
             this.nb = "/api/notebooks/" + encodeURIComponent(notebookId);
+            this.cell = cell || null;
+            this.on = cell ? "cell=" + encodeURIComponent(cell) : "";
+            this.key = this.nb + (cell ? "@" + cell : "");
+        }
+
+        /** `path` with the step named, after any query it already has. */
+        at(path) {
+            if (!this.on) return this.nb + path;
+            return this.nb + path + (path.includes("?") ? "&" : "?") + this.on;
         }
 
         async json(path, init) {
@@ -242,25 +253,44 @@ window.ScimapEmbed = (function () {
         }
 
         post(path, body) {
+            const sent = Object.assign({}, body || {});
+            if (this.cell && sent.cell === undefined) sent.cell = this.cell;
             return this.json(this.nb + path, { method: "POST", headers: { "Content-Type": "application/json" },
-                                               body: JSON.stringify(body || {}) });
+                                               body: JSON.stringify(sent) });
         }
 
-        info() { return this.json(this.nb + "/embedding").then((a) => a.embedding); }
-        coords(key, stamp) {
-            return this.cached(this.nb + "|xy|" + key, stamp, () => this.bin(this.nb + "/embedding/coords?key=" + encodeURIComponent(key)));
+        info() { return this.json(this.at("/embedding")).then((a) => a.embedding); }
+        /** Two coordinates per cell: an embedding's two dimensions, or the
+         *  cells' positions (`spatial`), one image's when `image` is named. */
+        coords(key, stamp, where) {
+            const w = where || {};
+            const q = "key=" + encodeURIComponent(key) + (w.dims ? "&dims=" + w.dims.join(",") : "")
+                + (w.image ? "&image=" + encodeURIComponent(w.image) : "");
+            return this.cached(this.key + "|xy|" + q, stamp, () => this.bin(this.at("/embedding/coords?" + q)));
         }
         identity(stamp) {
-            return this.cached(this.nb + "|id", stamp, () => this.bin(this.nb + "/embedding/identity"));
+            return this.cached(this.key + "|id", stamp, () => this.bin(this.at("/embedding/identity")));
         }
-        color(column, stamp) {
-            return this.cached(this.nb + "|c|" + column, stamp,
-                () => this.bin(this.nb + "/embedding/color?column=" + encodeURIComponent(column)));
+        color(column, stamp, layer) {
+            const q = "column=" + encodeURIComponent(column) + (layer ? "&layer=" + encodeURIComponent(layer) : "");
+            return this.cached(this.key + "|c|" + q, stamp, () => this.bin(this.at("/embedding/color?" + q)));
         }
         label(body) { return this.post("/labels", body).then((a) => a.labels); }
         undo() { return this.post("/labels/undo").then((a) => a.labels); }
         overlay(column) { return this.post("/overlay", { column }); }
         saveSelection(body) { return this.post("/selections", body).then((a) => a.saved); }
+    }
+
+    /** A round length (1, 2 or 5 times a power of ten) at most `most`. */
+    function niceLength(most) {
+        if (!(most > 0) || !isFinite(most)) return 0;
+        const p = Math.pow(10, Math.floor(Math.log10(most)));
+        const f = most / p;
+        return (f >= 5 ? 5 : f >= 2 ? 2 : 1) * p;
+    }
+
+    function fmtLength(v) {
+        return v >= 1000 && v % 1000 === 0 && v >= 10000 ? (v / 1000) + "k" : String(Math.round(v * 1000) / 1000);
     }
 
     function bitmaskBase64(rows) {
@@ -286,14 +316,25 @@ window.ScimapEmbed = (function () {
     class Embed {
         constructor(options) {
             this.o = Object.assign({ theme: "light", base: defaultBase() }, options || {});
-            this.data = new Data(this.o.base, this.o.notebookId);
+            this.data = new Data(this.o.base, this.o.notebookId, this.o.cell);
             this.glass = this.o.theme === "glass";
             this.settings = readSettings();
-            this.state = { info: null, key: this.o.key || null, column: this.o.color || null, error: null, loading: true };
+            // A view's scatter spec (C5): which coordinates (an embedding, or
+            // the cells' positions in one image), the colour and its layer,
+            // the point size. The same spec the download draws from (A9b).
+            this.scatter = this.o.scatter || null;
+            const sc = this.scatter || {};
+            this.state = { info: null, key: sc.key || this.o.key || null, column: sc.color || this.o.color || null,
+                           image: sc.image || null, layer: sc.layer || null, error: null, loading: true };
+            // "Select cells" (owner D5): the tools stay folded until asked
+            // for; zoom and pan work either way.
+            this.selecting = Boolean(this.glass);
             this.rows = null;
             this.region = null;
             this.lassos = [];
             this.tool = TOOLS.some((t) => t[0] === this.settings.tool) ? this.settings.tool : "lasso";
+            this.pickTool = this.tool === "navigate" ? "lasso" : this.tool;
+            if (!this.selecting) this.tool = "navigate";
             this.op = "new";
             this.hidden = new Map();
             this.live = { press: null, poly: null, hover: null };
@@ -338,8 +379,12 @@ window.ScimapEmbed = (function () {
             this.legend = h("div.sm-emb-legend", { hidden: true });
             this.buildRail();
             this.buildZoom();
-            this.plot = h("div.sm-emb-plot", { tabindex: "0", "aria-label": "Embedding plot" }, this.canvas, this.overlay,
-                this.rail, this.zoom, this.legend, this.regionChip, this.message);
+            // "Select cells" (D5): one button over the plot opens the tools.
+            this.selectButton = this.glass ? null : h("button.sm-emb-select", { type: "button", "aria-expanded": "false",
+                "data-tip": "Lasso, polygon, brush; add, take away, undo", onclick: () => this.setSelecting(!this.selecting) },
+            icon("lasso", 13), h("span", null, "Select cells"));
+            this.plot = h("div.sm-emb-plot", { tabindex: "0", "aria-label": this.plotLabel() }, this.canvas, this.overlay,
+                this.selectButton, this.rail, this.zoom, this.glass ? this.legend : null, this.regionChip, this.message);
             this.tipNode = h("div.sm-emb-tip", { role: "tooltip", hidden: true });
             this.toast = h("div.sm-emb-toast", { hidden: true, role: "status" });
 
@@ -374,26 +419,32 @@ window.ScimapEmbed = (function () {
                 const help = this.iconButton("help", "How to select", (e) => this.showHelp(e.currentTarget));
                 const openViewer = this.o.onOpenInViewer ? h("button.sm-emb-btn", { type: "button",
                     "data-tip": "This embedding in a window over the tissue; a selection there shows on the image",
-                    onclick: () => this.o.onOpenInViewer(this.handoff()) }, icon("external", 14), "Open in viewer") : null;
+                    onclick: () => this.o.onOpenInViewer(this.handoff()) }, icon("external", 14), "View in tissue") : null;
                 this.downloadButton = this.iconButton("download", "Download the figure", (e) => this.o.download && this.o.download(e.currentTarget), ".is-box");
                 this.keyField = h("span.sm-emb-keyfield", { hidden: true }, this.keySelect);
+                // The image a tissue map shows, picked on the plot (one image for every map).
+                this.imageField = h("span.sm-emb-imagefield", { hidden: true });
                 // Beside the notebook's plot sidebar (external), how the
                 // selection shows, Annotate and Download are the sidebar's. Color
                 // by stays here too: the sidebar shows it only once the plot is
                 // selected, and the column is the first thing a UMAP is read by.
                 this.bar = this.external
                     ? h("div.sm-emb-bar.is-lean", null, h("span.sm-emb-bar-label", null, "Color by"), this.colorSelect,
-                        this.keyField, help, h("span.sm-emb-spacer"), openViewer, this.fullButton)
+                        this.imageField, this.keyField, help, h("span.sm-emb-spacer"), openViewer, this.fullButton)
                     : h("div.sm-emb-bar", null, h("span.sm-emb-bar-label", null, "Color by"), this.colorSelect,
-                        this.keyField, this.modeSeg, help, h("span.sm-emb-spacer"), openViewer, this.panelToggle,
+                        this.imageField, this.keyField, this.modeSeg, help, h("span.sm-emb-spacer"), openViewer, this.panelToggle,
                         this.o.download ? this.downloadButton : null, this.fullButton);
+                // The legend in its own column beside the plot: it never covers cells.
+                this.legendCol = h("div.sm-emb-legcol", null, this.legend);
                 this.body = h("div.sm-emb-body" + (this.panelOpen ? "" : ".is-closed"), null,
-                    h("div.sm-emb-stage", null, this.plot), this.external ? null : h("div.sm-emb-panel-wrap", null, this.panel));
+                    h("div.sm-emb-stage", null, h("div.sm-emb-row", null, this.plot, this.legendCol)),
+                    this.external ? null : h("div.sm-emb-panel-wrap", null, this.panel));
                 append(this.root, this.bar, this.body, this.toast, this.tipNode);
                 this.paintPanelToggle();
             }
             this.paintMode();
             this.paintTools();
+            this.paintSelecting();
             this.wirePlot();
             this.wireKeys();
             this.wireTips();
@@ -446,10 +497,46 @@ window.ScimapEmbed = (function () {
 
         setTool(id) {
             if (this.live.poly) this.cancelLive();
+            if (id !== "navigate" && !this.selecting && this.selectButton) {
+                this.selecting = true;
+                this.paintSelecting();
+            }
             this.tool = id;
+            if (id !== "navigate") this.pickTool = id;
             this.saveSettings({ tool: id });
             this.paintTools();
             this.paintOverlay();
+        }
+
+        /** Open or fold the selection tools (D5). Folded, a drag pans. */
+        setSelecting(on) {
+            this.selecting = Boolean(on);
+            if (this.live.poly) this.cancelLive();
+            this.tool = this.selecting ? (this.pickTool || "lasso") : "navigate";
+            this.paintSelecting();
+            this.paintTools();
+            this.paintOverlay();
+        }
+
+        paintSelecting() {
+            if (!this.selectButton) return;
+            this.rail.hidden = !this.selecting;
+            this.root.classList.toggle("is-selecting", this.selecting);
+            this.selectButton.setAttribute("aria-expanded", String(this.selecting));
+            this.selectButton.classList.toggle("is-on", this.selecting);
+            this.selectButton.lastChild.textContent = this.selecting ? "Done" : "Select cells";
+        }
+
+        isSpatial() {
+            return this.state.key === "spatial";
+        }
+
+        plotLabel() {
+            return this.isSpatial() ? "Tissue map: every cell where it is" : "Scatter plot: every cell";
+        }
+
+        pointScale() {
+            return this.scatter && this.scatter.points ? Number(this.scatter.points) : this.settings.pointScale;
         }
 
         setOp(op) {
@@ -496,12 +583,24 @@ window.ScimapEmbed = (function () {
             try {
                 const info = await this.data.info();
                 this.state.info = info;
-                if (!info.embeddings.length) throw new Error("This notebook has no embedding yet. Add a UMAP step and run it.");
-                if (!this.state.key || !info.embeddings.some((e) => e.key === this.state.key)) {
-                    this.state.key = info.embeddings[0].key;
+                if (this.isSpatial()) {
+                    if (!info.positions) throw new Error("This data has no cell positions to draw.");
+                } else if (this.scatter && this.state.key) {
+                    if (!info.embeddings.some((e) => e.key === this.state.key)) {
+                        throw new Error("The working file has no " + this.state.key + " yet. Run the step first.");
+                    }
+                } else {
+                    if (!info.embeddings.length) throw new Error("This notebook has no embedding yet. Add a UMAP step and run it.");
+                    if (!this.state.key || !info.embeddings.some((e) => e.key === this.state.key)) {
+                        this.state.key = info.embeddings[0].key;
+                    }
                 }
                 const all = this.columns();
-                if (!this.state.column || !all.includes(this.state.column)) {
+                // A view's spec names its colour, or none: the page draws what
+                // the download draws (A9b), and a colour picked here is kept.
+                // (a stored result's column, `distance:Tumor`, is read as it is).
+                const fromSpec = this.scatter && (!this.state.column || this.state.column.includes(":"));
+                if (!fromSpec && (!this.state.column || !all.includes(this.state.column))) {
                     // A step's result (a clustering) before a column made by
                     // labelling: the first is what an embedding is read by.
                     const made = new Set(info.label_columns || []);
@@ -510,7 +609,7 @@ window.ScimapEmbed = (function () {
                 }
                 this.paintSelects();
                 const [xy, identity] = await Promise.all([
-                    this.data.coords(this.state.key, info.stamp), this.data.identity(info.stamp)]);
+                    this.data.coords(this.state.key, info.stamp, this.where()), this.data.identity(info.stamp)]);
                 this.identity = { projects: identity.meta.projects, codes: identity.arrays.codes, labels: identity.arrays.labels };
                 this.totals = new Uint32Array(this.identity.projects.length);
                 for (let i = 0; i < this.identity.codes.length; i += 1) {
@@ -521,8 +620,9 @@ window.ScimapEmbed = (function () {
                     this.gl = window.ScimapScatterGL.create(this.canvas);
                     this.gl.onView = () => this.paintOverlay();
                 }
-                this.gl.setPoints(xy.arrays.xy, xy.meta.extent);
-                this.gl.setStyle({ scale: this.settings.pointScale });
+                this.coordMeta = xy.meta;
+                this.gl.setPoints(xy.arrays.xy, xy.meta.extent, Boolean(xy.meta.y_down));
+                this.gl.setStyle({ scale: this.pointScale() });
                 this.rows = new Uint8Array(this.gl.n);
                 this.applyStyle();
                 await this.applyColor();
@@ -559,9 +659,10 @@ window.ScimapEmbed = (function () {
             this.colorPicker.setGroups(groups);
             this.lastGroups = groups;
             this.colorPicker.setValue(this.state.column);
+            this.paintImageField();
             this.keyPicker.setGroups([{ title: null, items: info.embeddings.map((e) => ({ value: e.key, label: e.label })) }]);
             this.keyPicker.setValue(this.state.key);
-            if (this.keyField) this.keyField.hidden = info.embeddings.length < 2;
+            if (this.keyField) this.keyField.hidden = Boolean(this.scatter) || info.embeddings.length < 2;
             // The plot sidebar's own Color by may have been drawn before the
             // columns were read; it refills on this.
             this.root.dispatchEvent(new CustomEvent("sm-emb-columns"));
@@ -571,12 +672,69 @@ window.ScimapEmbed = (function () {
             if (key === this.state.key || !this.gl) return;
             this.state.key = key;
             this.lassos = [];
-            const xy = await this.data.coords(key, this.state.info.stamp);
-            this.gl.setPoints(xy.arrays.xy, xy.meta.extent);
+            const xy = await this.data.coords(key, this.state.info.stamp, this.where());
+            this.coordMeta = xy.meta;
+            this.gl.setPoints(xy.arrays.xy, xy.meta.extent, Boolean(xy.meta.y_down));
             this.gl.setFlags(this.flags(), this.count1() > 0);
             await this.applyColor();
             this.paintOverlay();
             if (this.o.onKey) this.o.onKey(key);
+        }
+
+        /** Which dimensions, and for positions which image. */
+        where() {
+            const sc = this.scatter || {};
+            return { dims: sc.dims && (sc.dims[0] !== 0 || sc.dims[1] !== 1) ? sc.dims : null,
+                     image: this.isSpatial() ? this.state.image : null };
+        }
+
+        /** A new spec for the same view (another image, colour, point size):
+         *  only what changed is read again. */
+        async setScatter(spec) {
+            if (!spec) return;
+            const before = this.scatter || {};
+            this.scatter = spec;
+            this.paintImageField();
+            if (this.state.loading || !this.gl) {
+                Object.assign(this.state, { key: spec.key, column: spec.color || this.state.column,
+                                            image: spec.image || null, layer: spec.layer || null });
+                return;
+            }
+            const moved = spec.key !== before.key || (spec.image || null) !== (before.image || null)
+                || String(spec.dims || "") !== String(before.dims || "");
+            if (moved) {
+                this.state.key = spec.key;
+                this.state.image = spec.image || null;
+                this.lassos = [];
+                const xy = await this.data.coords(spec.key, this.state.info.stamp, this.where());
+                this.coordMeta = xy.meta;
+                this.gl.setPoints(xy.arrays.xy, xy.meta.extent, Boolean(xy.meta.y_down));
+                this.gl.setFlags(this.flags(), this.count1() > 0);
+                this.plot.setAttribute("aria-label", this.plotLabel());
+            }
+            if ((spec.color || null) !== (before.color || null) || (spec.layer || null) !== (before.layer || null)) {
+                this.state.layer = spec.layer || null;
+                if (spec.color) {
+                    this.state.column = spec.color;
+                    this.colorPicker.setValue(spec.color);
+                }
+                await this.applyColor();
+            }
+            if (Number(spec.points || 1) !== Number(before.points || 1)) this.gl.setStyle({ scale: this.pointScale() });
+            this.paintAll();
+        }
+
+        /** The image picker on the plot (scimapImagePick.js): one image for
+         *  every tissue map of the notebook. Hidden with one image. */
+        paintImageField() {
+            if (!this.imageField) return;
+            this.imageField.textContent = "";
+            const info = this.state.info;
+            const images = this.isSpatial() && info && info.positions ? info.positions.images || [] : [];
+            const pick = window.ScimapImagePick;
+            const node = images.length > 1 && pick ? pick.control({ choices: images }) : null;
+            if (node) this.imageField.append(node);
+            this.imageField.hidden = !node;
         }
 
         async setColumn(column) {
@@ -593,7 +751,8 @@ window.ScimapEmbed = (function () {
             this.colorMeta = null;
             this.colorValues = null;
             if (column) {
-                const got = await this.data.color(column, this.state.info.stamp);
+                const got = await this.data.color(column, this.state.info.stamp,
+                    column === (this.scatter && this.scatter.color) ? this.state.layer : null);
                 this.colorMeta = got.meta;
                 this.colorValues = got.arrays.values;
             }
@@ -1050,6 +1209,7 @@ window.ScimapEmbed = (function () {
             g.setTransform(dpr, 0, 0, dpr, 0, 0);
             g.clearRect(0, 0, w, hgt);
             if (!this.gl || this.state.loading) return;
+            this.paintScale(g, w, hgt);
             const ink = this.glass ? "#ffffff" : "#2b324b";
             const accent = this.glass ? "#38bdf8" : "#0284c7";
             const red = this.glass ? "#ff8a80" : "#b42318";
@@ -1130,6 +1290,46 @@ window.ScimapEmbed = (function () {
             }
         }
 
+        /** A scale bar under the cells (µm when the size of a unit is known,
+         *  else the data's own unit), and the axis names of a PCA. */
+        paintScale(g, w, hgt) {
+            const meta = this.coordMeta || {};
+            const inkText = this.glass ? "rgba(255,255,255,0.86)" : "#3d4560";
+            g.save();
+            g.font = "500 11.5px " + (getComputedStyle(this.root).fontFamily || "sans-serif");
+            g.fillStyle = inkText;
+            if (meta.key === "spatial") {
+                const per = Number(meta.microns_per_unit) || 0;
+                const unitsPerPx = this.gl.unitsPerPixel();
+                const scale = per ? unitsPerPx * per : unitsPerPx; // µm (or units) per CSS pixel
+                const bar = niceLength(scale * 110);
+                const px = bar / scale;
+                if (px > 8 && isFinite(px)) {
+                    // Bottom right: the selection pill holds the bottom left.
+                    const x1 = w - 16;
+                    const y0 = hgt - 14;
+                    g.fillStyle = this.glass ? "rgba(255,255,255,0.9)" : "#2b324b";
+                    g.fillRect(x1 - px, y0 - 3, px, 3);
+                    g.fillStyle = inkText;
+                    g.textBaseline = "bottom";
+                    g.textAlign = "right";
+                    g.fillText(fmtLength(bar) + " " + (per ? "µm" : meta.unit || "px"), x1, y0 - 6);
+                    g.textAlign = "left";
+                }
+            }
+            const axes = this.scatter && this.scatter.axes;
+            if (axes && axes.length === 2) {
+                g.textBaseline = "bottom";
+                g.textAlign = "center";
+                g.fillText(axes[0], w / 2, hgt - 6);
+                g.translate(14, hgt / 2);
+                g.rotate(-Math.PI / 2);
+                g.textBaseline = "middle";
+                g.fillText(axes[1], 0, 0);
+            }
+            g.restore();
+        }
+
         // -- painting the rest ---------------------------------------------------
 
         paintAll() {
@@ -1177,6 +1377,7 @@ window.ScimapEmbed = (function () {
             const legend = this.legend;
             legend.textContent = "";
             legend.hidden = !meta;
+            if (this.legendCol) this.legendCol.hidden = !meta;
             if (!meta) return;
             const collapsed = this.settings.legend === false;
             legend.classList.toggle("is-collapsed", collapsed);
@@ -1206,6 +1407,27 @@ window.ScimapEmbed = (function () {
             codes.forEach((c) => set.add(c));
             this.paintColors();
             this.paintLegend();
+        }
+
+        /** WP19: only the named groups for a moment (an "In your result"
+         *  sentence hovered); null puts the legend's own choice back. */
+        spotlight(names) {
+            const meta = this.colorMeta;
+            if (!names) {
+                if (this.spotSaved) {
+                    const keep = this.spotSaved;
+                    this.spotSaved = null;
+                    this.setHidden(Array.from(keep));
+                }
+                return;
+            }
+            if (!meta || meta.kind !== "category" || !meta.categories) return;
+            const want = names.map((n) => String(n).toLowerCase());
+            const off = [];
+            meta.categories.forEach((c, k) => { if (!want.includes(String(c).toLowerCase())) off.push(k); });
+            if (off.length === meta.categories.length) return; // none of them is on this plot
+            if (!this.spotSaved) this.spotSaved = new Set(this.hiddenSet());
+            this.setHidden(off);
         }
 
         /** Click a group to hide or show it; drag over groups to do the same to
@@ -1383,10 +1605,7 @@ window.ScimapEmbed = (function () {
                     return h("div.sm-emb-range-row", null, mount.querySelector("input[type=number]:only-child") ? h("span", null, label) : null, mount);
                 };
                 append(body, h("div.sm-emb-pop-title", null, "Display"),
-                    row("Point size", 0.3, 3, 0.1, this.settings.pointScale, "×", (v) => {
-                        this.saveSettings({ pointScale: v });
-                        if (this.gl) this.gl.setStyle({ scale: v });
-                    }),
+                    row("Point size", 0.3, 3, 0.1, this.pointScale(), "×", (v) => this.setPointScale(v)),
                     row("Brush", 4, 80, 2, this.settings.brush, "px", (v) => {
                         this.saveSettings({ brush: v });
                     }));
@@ -1490,7 +1709,7 @@ window.ScimapEmbed = (function () {
 
         /** What the viewer's window needs to open this same view. */
         handoff() {
-            return { notebook_id: this.o.notebookId, key: this.state.key, color: this.state.column };
+            return { notebook_id: this.o.notebookId, cell: this.o.cell || null, key: this.state.key, color: this.state.column };
         }
 
         repaintAnnotate() {
@@ -1730,8 +1949,11 @@ window.ScimapEmbed = (function () {
         }
 
         setPointScale(value) {
-            this.saveSettings({ pointScale: value });
+            if (this.scatter) this.scatter = Object.assign({}, this.scatter, { points: value });
+            else this.saveSettings({ pointScale: value });
             if (this.gl) this.gl.setStyle({ scale: value });
+            // Kept with the view, so the download draws the same size (A9b).
+            if (this.o.onPoints) this.o.onPoints(value);
         }
 
         // -- notebook: panel, fullscreen ----------------------------------------
@@ -1819,7 +2041,8 @@ window.ScimapEmbed = (function () {
         } else {
             Object.assign(embed.o, { onViewInTissue: options.onViewInTissue, onOpenInViewer: options.onOpenInViewer,
                                      onColor: options.onColor, onLabeled: options.onLabeled, download: options.download,
-                                     onAnnotate: options.onAnnotate || embed.o.onAnnotate });
+                                     onPoints: options.onPoints, onAnnotate: options.onAnnotate || embed.o.onAnnotate });
+            if (options.scatter) embed.setScatter(options.scatter);
         }
         if (options.leading || options.trailing) embed.setBarExtras(options.leading, options.trailing);
         // A view in fullscreen stays on the page body until it leaves it.

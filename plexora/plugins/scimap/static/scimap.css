@@ -594,6 +594,12 @@ input[type="checkbox"].sm-check {
     color: var(--accent-danger);
 }
 
+/* A setting the server never got: Run waits until it is saved (QA-STATE-11). */
+.sm-unsaved .sm-run-row .sm-btn-primary {
+    opacity: 0.45;
+    pointer-events: none;
+}
+
 .sm-spacer {
     flex: 1;
     min-width: 8px;
@@ -707,6 +713,11 @@ input[type="checkbox"].sm-check {
     padding: 2px 8px 12px;
 }
 
+/* A row with a reason and its link is taller than one line: rows never shrink. */
+.sm-tools > * {
+    flex-shrink: 0;
+}
+
 .sm-tools-group {
     color: var(--text-muted);
     font-size: 11px;
@@ -803,11 +814,115 @@ input[type="checkbox"].sm-check {
     width: 14px;
 }
 
+/* UX-19: ink, underlined on hover; never a blue link. */
 .sm-tool-link {
-    color: var(--accent-channel-strong);
+    background: none;
+    border: 0;
+    color: var(--sm-primary);
+    cursor: pointer;
+    font: inherit;
     font-size: 11px;
     font-weight: 600;
+    padding: 0;
     white-space: nowrap;
+}
+
+.sm-tool:hover .sm-tool-link,
+button.sm-tool-link:hover {
+    text-decoration: underline;
+}
+
+/* C2: one line for a reason most of a group shares (UX-11). */
+.sm-tools-need {
+    align-items: baseline;
+    color: var(--text-secondary);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 11px;
+    gap: 4px 8px;
+    padding: 0 8px 6px;
+}
+
+/* C2: the tools this data is not for, folded at the foot. */
+.sm-tools-fold {
+    align-items: center;
+    background: none;
+    border: 0;
+    border-top: 1px solid var(--border-subtle);
+    color: var(--text-muted);
+    cursor: pointer;
+    display: flex;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    gap: 6px;
+    margin-top: 10px;
+    padding: 10px 8px 4px;
+    width: 100%;
+}
+
+.sm-tools-fold:hover {
+    color: var(--sm-ink);
+}
+
+.sm-tools-fold .sm-ic {
+    transition: transform var(--sm-fast) var(--sm-ease);
+}
+
+.sm-tools-fold[aria-expanded="true"] .sm-ic {
+    transform: rotate(90deg);
+}
+
+.sm-tools-fold-body[hidden] {
+    display: none;
+}
+
+.sm-tool.is-not-for {
+    cursor: default;
+    opacity: 0.75;
+}
+
+/* C8: a refusal that stays where it happened. */
+.sm-err.sm-notice {
+    margin: 4px 4px 8px;
+}
+
+.sm-tools .sm-err.sm-notice {
+    font-size: 12px;
+    gap: 8px;
+    grid-template-columns: 20px minmax(0, 1fr);
+    padding: 8px 10px;
+}
+
+.sm-cell > .sm-err.sm-notice {
+    margin: 0 16px 12px;
+}
+
+/* C9: folded settings that differ from their default, on the card face. */
+/* WP29: a spatial step's unit note (pixel size asked for, cells without a position). */
+.sm-units-note {
+    align-items: baseline;
+    color: var(--text-secondary);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 12px;
+    gap: 4px 8px;
+    margin: 0;
+    padding: 14px 16px 0 44px;
+}
+
+.sm-face-set {
+    align-items: baseline;
+    color: var(--text-secondary);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 12px;
+    gap: 4px 10px;
+    margin: 0 0 4px;
+}
+
+.sm-auto-note {
+    color: var(--text-muted);
 }
 
 .sm-tag {
@@ -851,6 +966,14 @@ input[type="checkbox"].sm-check {
     font-size: 12px;
     font-weight: 500;
     letter-spacing: 0.01em;
+    white-space: nowrap;
+}
+
+/* "Powered by" before the mark, on the same line. */
+.sm-side-foot .sm-brand-by {
+    color: var(--text-muted);
+    font-size: 11px;
+    white-space: nowrap;
 }
 
 .sm-side-foot p {
@@ -1116,6 +1239,34 @@ input[type="checkbox"].sm-check {
     white-space: nowrap;
 }
 
+/* ARCHITECTURE-R5-06: a result an older Plexora made, never plain Done. */
+.sm-legacy-row {
+    display: flex;
+    margin: 12px 16px 0;
+}
+
+.sm-legacy-chip {
+    align-items: center;
+    background: var(--surface-2);
+    border: 1px solid var(--border-subtle);
+    border-radius: 999px;
+    color: var(--text-muted);
+    display: inline-flex;
+    font-size: 12px;
+    gap: 6px;
+    line-height: 18px;
+    max-width: 100%;
+    padding: 1px 10px;
+}
+
+/* QA-R5-07: which version is on show after a failed or cancelled attempt. */
+.sm-cell-showing {
+    color: var(--text-muted);
+    flex: none;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
 .sm-cell-sub {
     color: var(--text-muted);
     flex: 1;
@@ -1214,6 +1365,11 @@ input[type="checkbox"].sm-check {
 .sm-headline p.sm-unit {
     color: var(--text-muted);
     font-size: 12px;
+}
+
+/* A test grouped by labels drawn by hand: the unit line says it describes. */
+.sm-headline p.sm-unit.is-hand {
+    color: var(--sm-warn-ink);
 }
 
 .sm-headline strong {
@@ -1570,6 +1726,11 @@ input[type="checkbox"].sm-check {
     color: var(--text-muted);
     font-size: 12px;
 }
+
+/* Owner D1 (mock-up M7): Overwrite / Keep both on a real clash. */
+.sm-clash .sm-set-options { max-width: 560px; }
+.sm-clash code, .sm-set-option-facts code { font-family: var(--sm-mono); font-size: 12px; }
+.sm-set-option-title { color: var(--sm-ink); font-size: 13px; font-weight: 600; }
 
 .sm-details {
     background: var(--surface-0);
@@ -2662,7 +2823,7 @@ input[type="checkbox"].sm-check {
     }
 }
 
-/* -- Scimap Pro's figures ---------------------------------------------------- */
+/* -- SCIMAP Pro's figures ---------------------------------------------------- */
 
 .sm-result-body {
     display: flex;
@@ -2855,13 +3016,13 @@ input[type="checkbox"].sm-check {
 .sm-meta-match.is-warn { color: var(--sm-warn-ink); }
 .sm-meta-empty { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #6b7689; padding-top: 6px; }
 
-/* Prepare: done, and how Scimap Pro reads the data */
+/* Prepare: done, and how SCIMAP Pro reads the data */
 .sm-prep-done { padding: 14px 16px 16px 44px; display: flex; flex-direction: column; gap: 14px; }
 .sm-kv { display: grid; grid-template-columns: 120px minmax(0, 1fr); row-gap: 6px; column-gap: 16px; font-size: 12px; color: #344054; }
 .sm-kv.is-wide { grid-template-columns: 150px minmax(0, 1fr); row-gap: 8px; column-gap: 20px; font-size: 13px; color: var(--sm-ink); }
 .sm-kv.is-small { grid-template-columns: 150px minmax(0, 1fr); column-gap: 20px; padding: 8px 14px 14px 14px; }
 .sm-kv-k { color: #6b7689; }
-.sm-kv-code { font-family: var(--sm-mono); font-size: 11px; color: var(--sm-ink); line-height: 17px; overflow-wrap: anywhere; }
+.sm-kv-code { font-family: var(--sm-mono); font-size: 11px; color: var(--sm-ink); line-height: 17px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .sm-reading { border: 1px solid #e4e7ee; border-radius: 10px; overflow: hidden; }
 .sm-reading-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--sm-rule); }
 .sm-reading-title { font-size: 13px; font-weight: 600; color: var(--sm-ink); }
@@ -2871,6 +3032,52 @@ input[type="checkbox"].sm-check {
 .sm-reading-foot { padding: 10px 14px; border-top: 1px solid var(--sm-rule); background: #fcfcfd; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: #6b7689; }
 .sm-reading-foot label { color: #344054; font-size: 12px; padding: 0; }
 .sm-reading-foot select { height: 26px; border: 1px solid var(--sm-field-edge); border-radius: 6px; background: #fff; font: inherit; font-size: 12px; color: var(--sm-ink); padding: 0 6px; }
+/* "Here is your data" (scimapPrepare.js dataCard, mock-up M8) */
+.sm-dc { border: 1px solid #e4e7ee; border-radius: 10px; overflow: hidden; background: #fff; }
+.sm-dc-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #e4e7ee; font-size: 12px; color: #6b7689; min-height: 44px; box-sizing: border-box; }
+.sm-dc-head > strong { color: var(--sm-ink); font-weight: 600; font-size: 13px; }
+.sm-dc-meta { color: var(--sm-warn-ink); }
+.sm-dc-done { display: inline-flex; align-items: center; gap: 5px; color: var(--sm-ok-ink); font-weight: 600; }
+.sm-dc-done .sm-ic { width: 12px; height: 12px; }
+.sm-dc-grid { display: grid; grid-template-columns: 140px minmax(0, 1fr) auto; font-size: 12px; }
+.sm-dc-row { display: contents; }
+.sm-dc-row > * { padding: 7px 10px; border-bottom: 1px solid var(--sm-rule); min-width: 0; }
+.sm-dc-row:last-child > *, .sm-dc-grid > :last-child > * { border-bottom: 0; }
+.sm-dc-row.is-check > * { background: var(--sm-warn-fill); }
+.sm-dc-k { color: #6b7689; padding-left: 12px; }
+.sm-dc-v strong { color: var(--sm-ink); font-weight: 600; }
+.sm-dc-v small { font-size: 12px; font-weight: 400; color: #526075; }
+.sm-dc-flag { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; color: var(--sm-warn-ink); font-weight: 600; }
+.sm-dc-flag .sm-ic { width: 11px; height: 11px; }
+.sm-dc-ask { display: block; margin-top: 2px; font-size: 12px; color: #526075; }
+.sm-dc-edit { border: 0; background: transparent; font: inherit; font-size: 11px; font-weight: 600; color: #0369a1; cursor: pointer; text-align: right; white-space: nowrap; padding-right: 12px; }
+.sm-dc-edit:hover:not(:disabled) { text-decoration: underline; }
+.sm-dc-edit:focus-visible { outline: none; box-shadow: var(--sm-focus-ring); border-radius: 4px; }
+.sm-dc-edit:disabled { color: var(--sm-disabled-ink); cursor: default; }
+.sm-dc-more { grid-column: 1 / -1; padding: 10px 12px 12px 162px; border-bottom: 1px solid var(--sm-rule); background: #fcfcfd; display: flex; flex-direction: column; gap: 8px; }
+.sm-dc-list { display: flex; flex-direction: column; gap: 2px; }
+.sm-dc-list-t { font-weight: 600; color: var(--sm-ink); }
+.sm-dc-names { font-family: var(--sm-mono); font-size: 11px; color: #526075; line-height: 17px; max-height: 120px; overflow: auto; overflow-wrap: anywhere; }
+.sm-dc-why { margin: 0; color: #344054; line-height: 18px; }
+.sm-dc-readings { display: flex; gap: 10px; flex-wrap: wrap; }
+.sm-dc-reading { flex: 1 1 200px; max-width: 280px; border: 1px solid #e4e7ee; border-radius: 8px; background: #fff; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.sm-dc-reading.is-current { border-color: var(--sm-field-edge); }
+.sm-dc-reading.is-suggested { border-color: var(--sm-ink); }
+.sm-dc-reading-t { display: flex; flex-direction: column; gap: 1px; }
+.sm-dc-reading-t strong { color: var(--sm-ink); font-weight: 600; }
+.sm-dc-reading-t small { color: #526075; font-size: 11px; }
+.sm-dc-reading-now { font-size: 11px; color: #6b7689; }
+.sm-dc-reading .sm-btn { align-self: flex-start; }
+.sm-dc-drawing { position: relative; background: #f6f7f9; border-radius: 6px; overflow: hidden; }
+.sm-dc-cells { display: block; width: 100%; height: 120px; }
+.sm-dc-cells circle { fill: rgba(43, 50, 75, 0.28); stroke: rgba(43, 50, 75, 0.55); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.sm-dc-bar { stroke: var(--sm-ink); stroke-width: 3; vector-effect: non-scaling-stroke; }
+.sm-dc-bar-label { position: absolute; right: 6px; bottom: 4px; font-size: 10px; color: #344054; }
+.sm-prep-done > .sm-dc { margin-bottom: 4px; }
+@media (max-width: 640px) {
+    .sm-dc-grid { grid-template-columns: 96px minmax(0, 1fr) auto; }
+    .sm-dc-more { padding-left: 12px; }
+}
 .sm-adv-docs { font-size: 12px; display: inline-flex; align-items: center; gap: 4px; color: #0369a1; text-decoration: none; }
 .sm-adv-docs:hover { color: #075985; text-decoration: underline; }
 .sm-adv-docs .sm-ic { width: 11px; height: 11px; }
@@ -3246,6 +3453,20 @@ input[type="checkbox"].sm-check {
     font-size: 12px;
     margin: 0;
     padding: 16px 12px;
+}
+
+.sm-figure-empty {
+    color: var(--text-muted);
+    font-size: 12.5px;
+    line-height: 1.5;
+    margin: 0;
+    max-width: 60ch;
+    padding: 24px 14px;
+}
+
+.sm-view-title .sm-view-all {
+    flex: none;
+    font-size: 12px;
 }
 
 .sm-view-img {
@@ -4793,6 +5014,16 @@ input[type="checkbox"].sm-check {
     background: transparent;
 }
 
+/* A heading over a group of options (the Gate step's "Usually separate from CD3"). */
+.sm-ui-pop-group {
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    grid-column: 1 / -1;
+    padding: 6px 8px 2px;
+}
+.sm-ui-pop-group:first-child { padding-top: 2px; }
+
 .sm-ui-pop-empty {
     color: var(--text-muted);
     font-size: 12.5px;
@@ -5663,9 +5894,6 @@ input[type="checkbox"].sm-check {
 }
 
 .sm-rule-cell .sm-ui-field,
-.sm-rule-cell > .sm-ui-text {
-    width: 100%;
-}
 
 .sm-rule-tools {
     align-items: center;
@@ -5687,130 +5915,11 @@ input[type="checkbox"].sm-check {
 }
 
 /* Strict rules: four chip groups per cell type (Has, Any of, Lacks, May also have). */
-.sm-rule-row.is-strict {
-    /* Narrow enough (about 624px) to fit a step beside both side panels; below 640px it stacks. */
-    gap: 8px;
-    grid-template-columns: minmax(84px, 1fr) minmax(104px, 1.2fr) repeat(4, minmax(76px, 1fr)) 64px;
-}
-
-.sm-rule-row.is-state {
-    grid-template-columns: minmax(120px, 1.2fr) repeat(3, minmax(110px, 1fr)) 56px;
-}
-
-.sm-rule-row.is-error {
-    box-shadow: inset 3px 0 0 #d92d20;
-}
-
-.sm-rule-row.is-warning,
-.sm-rule-row.is-off {
-    box-shadow: inset 3px 0 0 #f79009;
-}
-
-.sm-rule-row.is-off .sm-ui-text-input {
-    color: var(--text-secondary);
-}
-
-.sm-rule-warn.is-error {
-    color: #d92d20;
-}
-
-.sm-rule-cell .sm-ui-field.is-empty {
-    color: var(--text-tertiary, #98a2b3);
-}
-
-.sm-rule-cell .sm-ui-field.is-kb {
-    color: var(--text-secondary);
-    font-style: italic;
-}
-
-.sm-rule-tools .sm-icon-btn.is-on {
-    background: var(--sm-rule);
-    color: var(--sm-ink);
-}
 
 .sm-rules-status {
     color: var(--text-secondary);
     font-size: 12.5px;
     margin: 0;
-}
-
-.sm-rules-status.is-error {
-    color: #b42318;
-    font-weight: 600;
-}
-
-.sm-rules-problems {
-    font-size: 12.5px;
-    margin: 0;
-    padding-left: 18px;
-}
-
-.sm-rules-problems .is-error {
-    color: #b42318;
-}
-
-.sm-rules-problems .is-warning {
-    color: #9a5b00;
-}
-
-.sm-rules-note {
-    color: var(--text-secondary);
-    font-size: 12px;
-}
-
-.sm-rules-text {
-    border: 1px solid var(--sm-ui-edge);
-    border-radius: 10px;
-    box-sizing: border-box;
-    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-    font-size: 12.5px;
-    line-height: 19px;
-    padding: 10px 12px;
-    resize: vertical;
-    tab-size: 4;
-    width: 100%;
-}
-
-.sm-rules-textview {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.sm-rules-library {
-    border: 1px solid var(--sm-ui-edge);
-    border-radius: 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 10px 12px;
-}
-
-.sm-rules-saved {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-}
-
-.sm-rules-saved-item {
-    background: #f7f8fa;
-    border: 1px solid var(--sm-rule);
-    border-radius: 8px;
-    cursor: pointer;
-    font: inherit;
-    font-size: 12.5px;
-    padding: 4px 10px;
-}
-
-.sm-rules-saved-item:hover {
-    border-color: var(--sm-ui-edge);
-}
-
-.sm-rules-save {
-    align-items: center;
-    display: flex;
-    gap: 8px;
-    max-width: 360px;
 }
 
 @container sm-rules (max-width: 640px) {
@@ -6037,6 +6146,15 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
 .sm-gate-table tr.is-pick { cursor: pointer; }
 .sm-gate-table tr.is-on td { background: var(--sm-tint-solid); }
 .sm-gate-small { font-size: 12px; margin: 6px 0 0; }
+/* Under the biplot: a pair from the marker graph, and too many cells positive for both. */
+.sm-gate-pair { display: flex; flex-direction: column; gap: 4px; padding: 4px 4px 2px; }
+.sm-gate-pair[hidden] { display: none; }
+.sm-gate-pairline { font-size: 12px; line-height: 1.4; margin: 0; }
+.sm-gate-both { align-items: center; color: var(--sm-warn-ink); display: flex; flex-wrap: wrap; font-size: 12px; gap: 6px; margin: 0; }
+.sm-gate-kind {
+    background: var(--sm-ui-fill); border-radius: 999px; color: var(--text-secondary, #475467); font-size: 11px;
+    font-weight: 600; padding: 1px 7px;
+}
 .sm-gate-foot { padding: 0 14px 10px; }
 .sm-gate-pop {
     animation: sm-gate-pop-in 140ms var(--sm-ease); background: var(--surface-1, #fff); border: 1px solid var(--sm-ui-edge);
@@ -7264,6 +7382,204 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 
 .sm-followups .sm-banner-text {
     flex: 1;
+}
+
+/* D: a result's notes (clusters that follow images) and the stability check. */
+.sm-headline p.sm-result-note {
+    color: var(--text-muted);
+    font-size: 12px;
+}
+/* WP30: a result's offer (leave a feature out and cluster again): the button, then what it does. */
+.sm-headline p.sm-result-offer {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+/* WP30: fewer than three markers set a group apart ("only 2"). */
+.sm-annot-few {
+    align-self: center;
+    font-size: 11px;
+    margin-left: 2px;
+}
+/* WP36: what the labels rest on. A spatial step's caveat with its offer, and Cell types' "Check these". */
+.sm-headline p.sm-basis-note {
+    align-items: baseline;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    line-height: 1.5;
+}
+.sm-headline p.sm-basis-note .sm-btn-sm { align-self: center; }
+.sm-check-these {
+    border-left: 2px solid var(--sm-warn-ink);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 6px 0 2px;
+    max-width: 760px;
+    padding: 2px 0 2px 10px;
+}
+.sm-check-title {
+    color: var(--sm-ink);
+    font-size: 12px;
+    font-weight: 600;
+}
+.sm-check-these ul {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.sm-check-these li {
+    color: var(--text-secondary, #475467);
+    font-size: 12px;
+    line-height: 1.5;
+}
+.sm-check-these li .sm-read-pill { display: inline-block; margin-right: 6px; vertical-align: 1px; }
+.sm-check-gate { font-size: 12px; margin-left: 6px; white-space: nowrap; }
+.sm-headline p.sm-result-note.is-warn,
+.sm-headline p.sm-stability.is-warn {
+    color: var(--sm-warn-ink);
+}
+.sm-headline p.sm-stability {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 12px;
+    gap: 8px;
+    margin-top: 4px;
+}
+.sm-stability-hint {
+    color: var(--text-muted);
+}
+.sm-stability-err {
+    color: var(--sm-fail-ink);
+}
+
+/* D: which reasons "Leave flagged out" leaves out, on a row of their own. */
+.sm-followups {
+    flex-wrap: wrap;
+}
+.sm-followup-reasons {
+    align-items: center;
+    display: flex;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    font-size: 12px;
+    gap: 6px 12px;
+    padding-left: 26px;
+}
+.sm-followup-reasons:empty {
+    display: none;
+}
+.sm-followup-label {
+    color: var(--text-muted);
+}
+.sm-followup-reason {
+    align-items: center;
+    cursor: pointer;
+    display: inline-flex;
+    gap: 4px;
+}
+.sm-followup-reason input[type="checkbox"] {
+    accent-color: var(--sm-ink);
+    margin: 0;
+}
+.sm-followup-n {
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+.sm-followup-type {
+    color: var(--sm-warn-ink);
+    flex-basis: 100%;
+}
+/* BIOLOGIST-R5-04: a reason that starts unticked says its cells stay. */
+.sm-followup-reason.is-kept > span:first-of-type {
+    color: var(--text-muted);
+}
+.sm-followup-kept {
+    color: var(--text-muted);
+    font-style: italic;
+}
+/* "Flagged by cell type": one bar per type, under the reasons. */
+.sm-followup-types {
+    flex-basis: 100%;
+    padding-left: 26px;
+}
+.sm-followup-types[hidden] {
+    display: none;
+}
+.sm-flag-types {
+    display: flex;
+    flex-direction: column;
+    font-size: 12px;
+    gap: 4px;
+    max-width: 460px;
+}
+.sm-flag-types-head {
+    align-items: baseline;
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+}
+.sm-flag-types-of {
+    color: var(--text-muted);
+}
+.sm-flag-types-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.sm-flag-type {
+    align-items: center;
+    display: grid;
+    gap: 8px;
+    grid-template-columns: minmax(0, 120px) 1fr 44px;
+}
+.sm-flag-type-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sm-flag-type-bar {
+    background: var(--sm-rule);
+    border-radius: 2px;
+    height: 6px;
+    overflow: hidden;
+}
+.sm-flag-type-bar > span {
+    background: var(--sm-icon-ink);
+    display: block;
+    height: 100%;
+}
+.sm-flag-type-pct {
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+.sm-flag-types-warn {
+    color: var(--sm-warn-ink);
+    margin: 2px 0 0;
+}
+/* UX-R5-04: the leave-out, once applied, with the data the next steps use. */
+.sm-data-chip.is-static {
+    cursor: default;
+}
+.sm-data-chip.is-static:hover {
+    background: var(--sm-tint);
+}
+/* QA-R5-12: the cells a step puts back, said in its unit line. */
+.sm-headline p.sm-unit.has-scope {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+}
+.sm-unit-scope {
+    color: var(--sm-warn-ink);
 }
 
 .sm-data-chip {
@@ -9102,31 +9418,31 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     .sm-sub-sharebar > span, .sm-sub-bar-track > .is-kept { transition: none; }
 }
 
-/* -- View data: the sheet ------------------------------------------------------------- */
+/* -- the sheet (scimapSheet.js): View data and the Cell Type Builder ------------------- */
+/* Under the notebook's header, over both sidebars. Its motion is WAAPI in the script: it grows out of what was
+   clicked or rises in, and shrinks back or falls out; reduced motion crossfades. */
 
-.sm-dv-scrim {
-    background: rgba(15, 23, 42, 0.18); bottom: 0; left: 0; opacity: 0; position: fixed; right: 0;
-    transition: opacity 180ms var(--sm-ease); z-index: 1240;
-}
-.sm-dv-scrim.is-in { opacity: 1; }
-.sm-dv {
+.sm-sheet-scrim { background: rgba(15, 23, 42, 0.18); bottom: 0; left: 0; position: fixed; right: 0; z-index: 1240; }
+.sm-sheet {
     background: var(--surface-0); border-top: 1px solid var(--border-subtle); bottom: 0; box-shadow: 0 -12px 40px rgba(15, 23, 42, 0.14);
-    color: var(--text-primary); display: flex; flex-direction: column; left: 0; opacity: 0; position: fixed; right: 0;
-    transform: translateY(18px); transition: opacity 200ms var(--sm-ease), transform 220ms var(--sm-ease); z-index: 1250;
+    color: var(--text-primary); display: flex; flex-direction: column; left: 0; position: fixed; right: 0; z-index: 1250;
 }
-.sm-dv.is-in { opacity: 1; transform: none; }
-.sm-dv.is-leaving { opacity: 0; transform: translateY(12px); }
-.sm-dv-head {
+.sm-sheet-head {
     align-items: center; background: var(--surface-1); border-bottom: 1px solid var(--border-subtle); display: flex; flex: none;
     gap: 12px; min-height: 60px; padding: 0 16px 0 20px;
 }
-.sm-dv-title { align-items: center; display: flex; gap: 12px; min-width: 0; }
-.sm-dv-title-icon {
+.sm-sheet-title { align-items: center; display: flex; gap: 12px; min-width: 0; }
+.sm-sheet-title-icon {
     align-items: center; background: var(--surface-2); border-radius: 9px; color: var(--sm-icon-ink); display: inline-flex;
     flex: none; height: 34px; justify-content: center; width: 34px;
 }
-.sm-dv-title h1 { color: var(--sm-ink); font-size: 15px; font-weight: 650; margin: 0; }
-.sm-dv-title p { color: var(--text-muted); font-size: 12px; margin: 1px 0 0; }
+.sm-sheet-title h1 { color: var(--sm-ink); font-size: 15px; font-weight: 650; margin: 0; white-space: nowrap; }
+.sm-sheet-title p { color: var(--text-muted); font-size: 12px; margin: 1px 0 0; white-space: nowrap; }
+.sm-sheet-title p:empty { display: none; }
+.sm-sheet-x { margin-left: 4px; }
+
+/* -- View data ------------------------------------------------------------------------ */
+
 .sm-dv-switch-k { color: var(--text-muted); font-size: 12px; font-weight: 600; }
 .sm-dv-switch {
     align-items: center; background: var(--surface-1); border: 1px solid var(--sm-field-edge); border-radius: 8px; color: var(--sm-ink);
@@ -9137,7 +9453,6 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 .sm-dv-switch-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-dv-switch-n { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sm-dv-switch-chev { color: var(--text-muted); display: inline-flex; }
-.sm-dv-x { margin-left: 4px; }
 .sm-dv-body { display: grid; flex: 1; grid-template-columns: minmax(340px, 400px) minmax(0, 1fr); min-height: 0; }
 .sm-dv-map {
     background: var(--surface-1); border-right: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 14px;
@@ -9277,7 +9592,7 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     .sm-dv-map { border-bottom: 1px solid var(--border-subtle); border-right: 0; max-height: 46vh; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .sm-dv, .sm-dv-scrim, .sm-dv-tree-chev { transition: none; }
+    .sm-dv-tree-chev { transition: none; }
 }
 
 /* -- the virtualised table (scimapTable.js) ------------------------------------------- */
@@ -9404,3 +9719,563 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 .sm-wf-optional {
     color: var(--text-muted);
 }
+
+/* -- WP06: pinned inputs, the comparison to confirm, the data scope note ---- */
+
+.sm-field-error {
+    flex-basis: 100%;
+}
+
+.sm-pin-note {
+    border: 1px solid var(--sm-field-edge);
+    border-radius: 999px;
+    font-size: 11px;
+    padding: 0 7px;
+}
+
+.sm-form-help.is-bad {
+    color: var(--sm-fail-ink);
+}
+
+.sm-seed-warn[hidden] {
+    display: none;
+}
+
+/* The seed input stays on the label's line; the note wraps under it. */
+.sm-form-control > .sm-form-control:has(> .sm-seed-warn) {
+    flex: 1;
+    min-width: 0;
+}
+
+.sm-seed-warn {
+    flex-basis: 100%;
+}
+
+.sm-confirm,
+.sm-scope-note {
+    align-items: center;
+    border: 1px solid var(--sm-warn-edge);
+    border-radius: 8px;
+    background: var(--sm-warn-fill);
+    color: var(--sm-warn-ink);
+    display: flex;
+    font-size: 13px;
+    gap: 10px;
+    margin: 0 0 12px;
+    padding: 8px 12px;
+}
+
+.sm-scope-note {
+    margin: 8px 16px 0;
+}
+
+.sm-confirm b {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-weight: 600;
+}
+
+.sm-scope-note .sm-dot {
+    background: var(--sm-warn-dot);
+    border-radius: 50%;
+    flex: none;
+    height: 7px;
+    width: 7px;
+}
+
+.sm-scope-note .sm-banner-text {
+    flex: 1;
+}
+
+/* -- C3 guided: the Next block (M3), route cards (M4, D6), the last card (BEGINNER-13) -- */
+.sm-wf-stepfoot.is-next {
+    display: block;
+    padding: 12px 16px 14px;
+}
+
+.sm-wf-later {
+    color: var(--text-muted);
+    font-size: 11px;
+}
+
+.sm-wf-nextblock {
+    align-items: center;
+    background: var(--surface-1);
+    border: 1px solid var(--sm-ui-edge-strong);
+    border-radius: var(--sm-ui-radius);
+    display: grid;
+    gap: 6px 12px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 12px;
+}
+
+.sm-wf-nextblock-lab {
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    grid-column: 1 / -1;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.sm-wf-nextblock-ttl {
+    color: var(--sm-ink);
+    font-size: 14px;
+    font-weight: 600;
+    min-width: 0;
+}
+
+.sm-wf-nextblock-why {
+    color: var(--text-secondary, #475467);
+    font-size: 12px;
+    grid-column: 1;
+}
+
+.sm-wf-check {
+    align-items: flex-start;
+    border-radius: 6px;
+    display: flex;
+    font-size: 12px;
+    gap: 6px;
+    grid-column: 1 / -1;
+    line-height: 1.4;
+    padding: 6px 8px;
+}
+
+.sm-wf-check[hidden] { display: none; }
+.sm-wf-check .sm-ic { flex: none; margin-top: 2px; }
+.sm-wf-check.is-ok { background: var(--sm-ok-fill); color: var(--sm-ok-ink); }
+.sm-wf-check.is-warn { background: var(--sm-warn-fill); border: 1px solid var(--sm-warn-edge); color: var(--sm-warn-ink); }
+
+.sm-wf-about {
+    font-size: 12px;
+    grid-column: 1 / -1;
+}
+
+.sm-wf-about > summary {
+    color: var(--sm-ink);
+    cursor: pointer;
+    font-weight: 500;
+    width: max-content;
+}
+
+.sm-wf-about dl {
+    display: grid;
+    gap: 4px 12px;
+    grid-template-columns: max-content minmax(0, 1fr);
+    margin: 8px 0 0;
+}
+
+.sm-wf-about dt { color: var(--text-muted); }
+.sm-wf-about dd { color: var(--text-secondary, #475467); margin: 0; }
+
+.sm-wf-routebox {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    grid-column: 1 / -1;
+}
+
+.sm-wf-routes {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 760px) {
+    .sm-wf-routes { grid-template-columns: minmax(0, 1fr); }
+}
+
+.sm-wf-route {
+    background: var(--surface-1);
+    border: 1px solid var(--sm-ui-edge);
+    border-radius: var(--sm-ui-radius);
+    color: inherit;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    font: inherit;
+    gap: 6px;
+    min-width: 0;
+    padding: 12px;
+    text-align: left;
+    transition: border-color var(--sm-fast) var(--sm-ease), box-shadow var(--sm-fast) var(--sm-ease);
+}
+
+.sm-wf-route:hover:not(.is-locked) { border-color: var(--sm-ui-edge-strong); }
+.sm-wf-route:focus-visible { box-shadow: var(--sm-ui-ring); outline: none; }
+.sm-wf-route.is-suggested { border-color: var(--sm-ink); box-shadow: 0 0 0 1px var(--sm-ink); }
+.sm-wf-route.is-locked { cursor: not-allowed; opacity: 0.65; }
+
+.sm-wf-route-tag {
+    align-items: center;
+    align-self: flex-start;
+    border-radius: 999px;
+    display: inline-flex;
+    font-size: 10px;
+    font-weight: 700;
+    gap: 4px;
+    padding: 1px 7px;
+}
+
+.sm-wf-route-tag.is-ok { background: var(--sm-ok-fill); color: var(--sm-ok-ink); }
+.sm-wf-route-tag.is-slow { background: var(--sm-warn-fill); color: var(--sm-warn-ink); }
+.sm-wf-route-tag.is-plain,
+.sm-wf-route-tag.is-lock { background: var(--sm-ui-fill); color: var(--text-secondary, #475467); }
+
+.sm-wf-route-title { color: var(--sm-ink); font-size: 13px; font-weight: 600; }
+.sm-wf-route-what { color: var(--text-secondary, #475467); font-size: 12px; line-height: 1.4; }
+
+.sm-wf-route-next {
+    border-top: 1px solid var(--sm-rule);
+    color: var(--text-muted);
+    font-size: 11px;
+    margin-top: auto;
+    padding-top: 6px;
+}
+
+.sm-wf-route-progress {
+    color: var(--sm-warn-ink);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.sm-wf-route-progress.is-done { color: var(--sm-ok-ink); }
+
+.sm-wf-route-note,
+.sm-wf-route-hint {
+    align-items: center;
+    color: var(--text-muted);
+    display: flex;
+    font-size: 11px;
+    gap: 4px;
+}
+
+.sm-wf-final {
+    background: var(--surface-1);
+    border: 1px solid var(--sm-ui-edge-strong);
+    border-radius: var(--sm-ui-radius);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 16px 0 24px;
+    padding: 16px 18px;
+}
+
+.sm-wf-final-head { align-items: center; display: flex; gap: 8px; }
+.sm-wf-final-head h2 { color: var(--sm-ink); font-size: 15px; margin: 0; }
+
+.sm-wf-final-mark {
+    align-items: center;
+    background: var(--sm-ok-fill);
+    border-radius: 999px;
+    color: var(--sm-ok-ink);
+    display: inline-flex;
+    height: 22px;
+    justify-content: center;
+    width: 22px;
+}
+
+.sm-wf-final-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.sm-wf-final-list li {
+    align-items: baseline;
+    color: var(--sm-ink);
+    display: flex;
+    font-size: 13px;
+    gap: 8px;
+    line-height: 1.45;
+}
+
+.sm-wf-final-pill {
+    border-radius: 999px;
+    flex: none;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 7px;
+}
+
+.sm-wf-final-pill.is-computed { background: var(--sm-ui-fill); color: var(--text-secondary, #475467); }
+.sm-wf-final-pill.is-check { background: var(--sm-warn-fill); color: var(--sm-warn-ink); }
+.sm-wf-final-empty { color: var(--text-muted); font-size: 12px; margin: 0; }
+
+.sm-wf-final-caveat {
+    align-items: flex-start;
+    color: var(--text-secondary, #475467);
+    display: flex;
+    font-size: 12px;
+    gap: 6px;
+    margin: 0;
+}
+
+.sm-wf-final-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* BIOLOGIST-12: Computed, Could mean, Look next. */
+.sm-wf-final-sections { display: flex; flex-direction: column; gap: 12px; }
+.sm-wf-final-sec { display: flex; flex-direction: column; gap: 6px; }
+.sm-wf-final-sec-ttl {
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    margin: 0;
+    text-transform: uppercase;
+}
+.sm-wf-final-sec.is-could_mean .sm-wf-final-list li,
+.sm-wf-final-sec.is-look_next .sm-wf-final-list li { color: var(--text-secondary, #475467); }
+
+/* BEGINNER-R5-05: why Compare groups cannot run, shown on its click. */
+.sm-wf-final-why {
+    align-items: flex-start;
+    background: var(--sm-ui-fill);
+    border-radius: var(--sm-ui-radius);
+    color: var(--sm-ink);
+    display: flex;
+    font-size: 12px;
+    gap: 6px;
+    margin: 0;
+    padding: 8px 10px;
+}
+.sm-wf-final-why[hidden] { display: none; }
+
+/* UX-R5-07 (M3): the compact Next under a finished step's headline. */
+.sm-wf-nextline {
+    align-items: center;
+    border-top: 1px solid var(--sm-ui-edge);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 12px;
+    gap: 4px 8px;
+    margin: 6px 0 0;
+    padding-top: 6px;
+}
+.sm-wf-nextline-lab {
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+.sm-wf-nextline-ttl { color: var(--sm-ink); font-weight: 500; min-width: 0; }
+.sm-wf-nextline-go { align-items: center; display: inline-flex; font-weight: 600; gap: 2px; }
+
+/* UX-R5-02: the gates the data already holds, above the route cards. */
+.sm-wf-route-found {
+    align-items: center;
+    color: var(--sm-ok-ink);
+    display: flex;
+    font-size: 12px;
+    gap: 4px;
+}
+
+.sm-wf-link { display: flex; flex-direction: column; gap: 12px; }
+.sm-wf-link-field { display: flex; flex-direction: column; gap: 4px; }
+.sm-wf-link-label { color: var(--sm-ink); font-size: 12px; font-weight: 500; }
+.sm-wf-link-row { display: flex; gap: 8px; }
+.sm-wf-link-row .sm-input { flex: 1; min-width: 0; }
+.sm-wf-link-said { color: var(--sm-fail-ink); font-size: 12px; }
+.sm-wf-link-said[hidden] { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+    .sm-wf-route { transition: none; }
+}
+
+/* -- WP16: How to read this (C7), the chosen step in the sidebar (C6) ------- */
+
+/* Observed = what the plot shows; Hypothesis = a reading of it. */
+.sm-read-pill {
+    border-radius: 999px;
+    flex: none;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 16px;
+    padding: 0 7px;
+}
+
+.sm-read-pill.is-observed { background: var(--sm-ui-fill); color: var(--text-secondary, #475467); }
+.sm-read-pill.is-hypothesis { background: var(--sm-run-fill); color: var(--sm-run-ink); }
+
+.sm-read {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 2px 0 6px;
+}
+
+.sm-read-q {
+    color: var(--sm-ink);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
+    margin: 0;
+}
+
+.sm-read-label {
+    color: var(--text-muted);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.sm-read-said {
+    align-items: flex-start;
+    color: var(--sm-ink);
+    display: flex;
+    font-size: 12px;
+    gap: 6px;
+    line-height: 1.45;
+}
+
+.sm-read-said .sm-read-pill { margin-top: 1px; }
+
+.sm-read-note,
+.sm-read-pattern {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.sm-read-patterns {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    list-style: none;
+    margin: -4px 0 0;
+    padding: 0;
+}
+
+.sm-read-pattern {
+    border-left: 2px solid var(--sm-ui-edge);
+    padding: 2px 0 2px 9px;
+}
+
+.sm-read-or {
+    color: var(--text-secondary, #475467);
+    display: flex;
+    font-size: 12px;
+    gap: 6px;
+    line-height: 1.45;
+}
+
+.sm-read-or .sm-read-label { flex: none; line-height: 18px; }
+
+.sm-read-fact { display: flex; flex-direction: column; gap: 2px; }
+
+.sm-read-fact p {
+    color: var(--text-secondary, #475467);
+    font-size: 12px;
+    line-height: 1.45;
+    margin: 0;
+}
+
+/* The step's one interpretation line, under its headline. */
+.sm-headline p.sm-read-line {
+    color: var(--text-secondary, #475467);
+    font-size: 12px;
+    line-height: 1.55;
+    margin-top: 2px;
+}
+
+.sm-read-line .sm-read-pill {
+    display: inline-block;
+    margin-right: 6px;
+    vertical-align: 1px;
+}
+
+.sm-read-open {
+    align-items: center;
+    display: inline-flex;
+    font-size: 12px;
+    gap: 4px;
+    margin-left: 8px;
+    vertical-align: bottom;
+    white-space: nowrap;
+}
+
+/* A chosen step with no plot yet: it is still named, and says what it does. */
+.sm-insp-stepcard {
+    border-bottom: 1px solid var(--sm-ui-edge);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 0 6px;
+    padding: 14px var(--sm-ui-gutter) 14px;
+}
+
+.sm-insp-stepcard p {
+    color: var(--text-secondary, #475467);
+    font-size: 12px;
+    line-height: 1.45;
+    margin: 0;
+}
+
+.sm-insp-stepcard p.sm-insp-stepcard-note { color: var(--text-muted); }
+
+.sm-insp-stepcard-state {
+    align-items: center;
+    color: var(--sm-ink);
+    display: flex;
+    font-size: 12px;
+    font-weight: 600;
+    gap: 7px;
+}
+
+.sm-insp-back {
+    align-items: center;
+    align-self: flex-start;
+    display: inline-flex;
+    font-size: 12px;
+    gap: 4px;
+}
+
+/* Under 1180 px: the reading help folds open under the step's line (PR-7). */
+.sm-read-inline {
+    border: 1px solid var(--sm-ui-edge);
+    border-radius: var(--sm-ui-radius);
+    margin: 6px 0 2px;
+    padding: 10px 12px;
+}
+
+/* -- WP19: In your result -- sentences on the numbers behind the plot shown ---- */
+.sm-read-yours:empty { display: none; }
+.sm-read-inres {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 2px 0 10px;
+    border-bottom: 1px solid var(--sm-rule);
+    margin-bottom: 6px;
+}
+.sm-read-inres-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.sm-read-inres-item {
+    align-items: flex-start;
+    border-radius: 6px;
+    color: var(--sm-ink);
+    display: flex;
+    font-size: 12px;
+    gap: 6px;
+    line-height: 1.45;
+    margin: 0 -6px;
+    padding: 3px 6px;
+}
+.sm-read-inres-item .sm-read-pill { margin-top: 1px; min-width: 62px; text-align: center; }
+.sm-read-inres-item.has-target { cursor: default; }
+.sm-read-inres-item.has-target:hover,
+.sm-read-inres-item.is-on { background: var(--sm-ui-fill); }
+.sm-read-tip { color: var(--text-muted); display: inline-flex; margin-left: 4px; vertical-align: -2px; }
+.sm-read-tip .sm-ic { height: 12px; width: 12px; }

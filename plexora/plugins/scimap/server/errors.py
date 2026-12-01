@@ -14,6 +14,7 @@ id, and the page shows the first line and the id.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import uuid
 
@@ -24,7 +25,7 @@ _log = logging.getLogger(__name__)
 #: HTTP status per code, for the routes. Everything is JSON; nothing answers
 #: with an HTML error page.
 STATUS = {
-    "invalid_input": 400, "precondition_missing": 400, "not_available": 400,
+    "invalid_input": 400, "too_few_samples": 400, "precondition_missing": 400, "not_available": 400,
     "unknown_image": 400, "image_unresolved": 400, "non_finite_values": 400,
     "validation_blocked": 400, "not_enough_memory": 400,
     "license_required": 402,
@@ -37,19 +38,20 @@ STATUS = {
 #: The headings the page puts above a message, per code.
 TITLES = {
     "invalid_input": "That setting cannot be used",
+    "too_few_samples": "Too few samples to test",
     "precondition_missing": "Something this step needs is missing",
-    "not_available": "Needs a newer Scimap Pro",
+    "not_available": "Needs a newer SCIMAP Pro",
     "unknown_image": "The image names do not match the data",
     "image_unresolved": "Choose which image this is",
     "non_finite_values": "The values hold missing or infinite numbers",
     "validation_blocked": "Prepare found a problem this step cannot work around",
     "not_enough_memory": "Not enough memory",
-    "license_required": "Needs a Scimap Pro licence",
+    "license_required": "Needs a SCIMAP Pro licence",
     "conflict": "Someone else changed it first",
     "busy": "The data is busy",
     "file_unavailable": "The file cannot be opened",
     "workflow_locked": "Not open yet in the guided analysis",
-    "not_installed": "Scimap Pro is not installed",
+    "not_installed": "SCIMAP Pro is not installed",
     "internal_error": "Something went wrong",
     "interrupted": "The run was interrupted",
 }
@@ -58,6 +60,10 @@ _NON_FINITE = re.compile(
     r"contains? infinity|input contains (nan|infinity)|infinity or a value too large|"
     r"non-?finite|cannot convert float nan|array must not contain infs or nans|"
     r"nan values|infs? or nans?", re.I)
+#: SCIMAP Pro's refusal when no cell has a neighbor in reach (small data, or
+#: a radius below the cells' spacing), in the notebook's words (WP17).
+_NO_NEIGHBORS = re.compile(r"No two labelled cells are neighbou?rs within a radius of ([\d.]+)|"
+                           r"No cell has a labelled neighbou?r within a radius of ([\d.]+)")
 _UNKNOWN_IMAGE = re.compile(r"names image\(s\)|not in obs\[|unknown image|no image named", re.I)
 _LOCKED = re.compile(r"resource temporarily unavailable|unable to lock file|file is already open|"
                      r"errno = 35|errno = 11", re.I)
@@ -84,6 +90,18 @@ def non_finite(message=None, detail=None) -> RunError:
                     "than give a wrong answer. Prepare can flag the cells that hold them and leave "
                     "them out: open Edit data settings."),
         detail, action={"label": "Edit data settings", "kind": "data_settings"})
+
+
+def _running_here() -> bool:
+    """Whether another step of this Plexora is running now. On the runner
+    thread the running step is the one that failed: there is no other."""
+    import threading
+
+    from plexora.plugins.scimap.server import runner
+
+    if threading.current_thread() is runner._thread[0]:  # noqa: SLF001
+        return False
+    return any(j.get("status") == "running" for j in runner.active())
 
 
 def translate(exc: BaseException, *, log=True) -> RunError:
@@ -113,6 +131,15 @@ def translate(exc: BaseException, *, log=True) -> RunError:
             "This step needs more memory than this computer has free. Close other programs, or "
             "set Memory to Automatic in Edit data settings so the data is read from disk.", {}))
     if isinstance(exc, (BlockingIOError, TimeoutError)) or (isinstance(exc, OSError) and _LOCKED.search(text)):
+        if isinstance(exc, OSError) and _LOCKED.search(text) and not _running_here():
+            # The file's lock is held and no step of this Plexora runs: another
+            # process has it open, never "try again when it finishes" (QA-STATE-05).
+            name = getattr(exc, "filename", None)
+            name = os.path.basename(str(name)) if name else "the data file"
+            return with_title(RunError(
+                "busy", f"Another program has {name} open (perhaps an earlier Plexora that did not close). "
+                        "Close it, or restart the computer, then run the step again.",
+                {"reason": "locked_elsewhere", "file": name}))
         return with_title(RunError("busy", "Another step is writing the data. Try again when it "
                                            "finishes.", {}))
     if isinstance(exc, (FileNotFoundError, PermissionError, IsADirectoryError)) or (
@@ -125,8 +152,15 @@ def translate(exc: BaseException, *, log=True) -> RunError:
                                    action={"label": "Match the images", "kind": "data_settings",
                                            "target": "images"}))
     if isinstance(exc, AttributeError) and "scimappro" in text:
-        return with_title(RunError("not_available", f"The installed Scimap Pro cannot do this yet "
+        return with_title(RunError("not_available", f"The installed SCIMAP Pro cannot do this yet "
                                                     f"({text}). A newer release adds it.", {}))
+    found = _NO_NEIGHBORS.search(text)
+    if found:
+        radius = found.group(1) or found.group(2)
+        return with_title(RunError(
+            "invalid_input",
+            f"No two cells are within {radius} of each other, so there are no neighbors to count. "
+            "Use a larger radius, or Nearest cells.", {"reason": "no_neighbors", "radius": float(radius)}))
     if isinstance(exc, (KeyError, ValueError, TypeError, IndexError)):
         return with_title(RunError("invalid_input", text, {}))
 

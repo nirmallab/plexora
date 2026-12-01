@@ -361,6 +361,8 @@ plexora = [
     "plugins/*/static/**/*",
     # Guided analysis: the guides and their modules (plugins/scimap/server/guide.py).
     "plugins/*/guides/**/*.yaml",
+    # The notebook's dependency graph (plugins/scimap/server/graph.py).
+    "plugins/scimap/server/graph.yaml",
     # Guided Tutorials: core's and each plugin's (plexora/server/tutorials.py).
     "tutorials/*.yaml",
     "plugins/*/tutorials/*.yaml",

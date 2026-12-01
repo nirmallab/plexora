@@ -1,0 +1,428 @@
+# Round 2 -- the beginner (no coding, statistics or spatial biology).
+# Lens: would this finding, or its fix, actually help someone like me, or add jargon, choices and panels?
+reviewer: beginner
+round: 2
+
+rebuttals:
+  - id: QA-DATA-05
+    verdict: wrong_fix
+    argument: >-
+      The finding is right (the message is code), but the proposed one-click choice "Leave those cells out
+      (recommended) / treat as 0" hands me a trap. I do not know that a missing value is not a zero, or that -5 is a
+      vendor's "no measurement" code; I would click whichever reads simpler. Filling NaN/inf/-5 with 0 invents
+      measurements and quietly pulls means and clusters (scientific correctness beats my convenience). Offer one
+      action -- "Leave these 105 cells out" with counts per marker -- and keep any fill-in for More settings with
+      the consequence spelled out.
+    evidence: "r1/qa-data.yaml QA-DATA-05 proposal: \"Leave those cells out (recommended) / treat as 0\"; the observed input has PANCK 3% = -5 (a sentinel, not an intensity)."
+    proposed_severity: P2
+
+  - id: INTERPRETATION-19
+    verdict: wrong_fix
+    argument: >-
+      Swapping Pearson for "Aitchison on CLR shares, or Bray-Curtis" fixes the number but not the reader: I cannot
+      read either name, and with 3 images a 3x3 similarity grid answers no question I would ask. It is not a default
+      panel (views.py:593-607 composition defaults are stacked + table), so the harm is limited to people who click
+      it. Better: offer the card only from 4+ images, label it "How different the mixes are (0 = identical)", print
+      the values, and keep the method name in Run details. Severity is lower because nobody lands on it by default.
+    evidence: "server/views.py:406-410 (similarity view, not in DEFAULTS); server/views.py:596 composition defaults (stacked, table); r1/interpretation.yaml:317-319 proposal."
+    proposed_severity: P3
+
+  - id: BIOLOGIST-12
+    verdict: wrong_fix
+    argument: >-
+      The gap is real and central to the product goal (I should be able to form a hypothesis). But the fix adds two
+      more things to every step -- a "How to read this" drawer AND an editable three-line Notes card -- on a page
+      that already has a step list, a guided rail, a coach, an inspector and intro modals (UX-05, UX-07). Blank
+      "Could mean" boxes ask me to do the hard part myself. One generated line under the headline, tagged
+      "Interpretation -- check it", plus one "To test this: <next step>" link, does the job; editable notes can live
+      in the export. Keep P1.
+    evidence: "r1/biologist.yaml:232-236 proposal (drawer + Notes card per step); UX-05 (three guidance systems at once), UX-07 (inspector opens empty)."
+    proposed_severity: P1
+
+  - id: BIOLOGIST-08
+    verdict: wrong_severity
+    argument: >-
+      A "What" picker (Cell-type shares | a spatial step and a pair | a marker within a cell type) adds a three-way
+      choice with jargon to a tool that, at the sample sizes people actually have, cannot reach p < 0.05 at all
+      (BIOLOGIST-03, COMPUTATIONAL-08) and is blocked with no fallback (BEGINNER-14, QA-DATA-13). It is a missing
+      feature, not a result that misleads. Fix the honest floor and the descriptive fallback first; when spatial
+      comparison comes, launch it from the spatial result ("Compare this pair between conditions") so there is no
+      picker to learn.
+    evidence: "server/tools.py:515 MIN_SAMPLES = 3 and :535 gate; r1/biologist.yaml:164-167 proposal (What picker)."
+    proposed_severity: P2
+
+  - id: BIOLOGIST-11
+    verdict: wrong_severity
+    argument: >-
+      Infiltration/boundary analysis is a valuable addition, but nothing on screen is wrong today because it is
+      absent; P1 should be for things that mislead or block. A new tool also lengthens a tool list that already
+      confuses me (UX-10, UX-11). P2, and when built, put it inside Regions ("Distance from this region's edge")
+      rather than as another top-level tool.
+    evidence: "r1/biologist.yaml:204-218 (missing analysis; proposal adds a new 'Distance to a border' tool)."
+    proposed_severity: P2
+
+  - id: BIOLOGIST-14
+    verdict: wrong_fix
+    argument: >-
+      The misleading part -- a beginner seeing "LUM, FN1, SPARC are spatially variable" and thinking it is a
+      discovery -- is fixed by the proposal's own reading line ("genes that mark a cell type are patterned wherever
+      that type clusters"), which is cheap and should ship. The "Within cell type" option (choose a label, a group,
+      Moran's I on its graph) is an expert extra that adds two choices; it is not P1.
+    evidence: "r1/biologist.yaml:266-270 proposal; server/tools.py:235-236 the SVG form already opens on 'Statistic: Moran's I / Geary's C' with no help."
+    proposed_severity: P2
+
+  - id: COMPUTATIONAL-13
+    verdict: wrong_fix
+    argument: >-
+      Default UMAP seed 0 is right (and duplicates POWER-USER-03). The stability part reports "stable: ARI 0.93;
+      8-9 clusters" and a "silhouette/inertia curve over 3-12" -- three terms I cannot read -- and runs 3-5 extra
+      clusterings after every run on the single FIFO runner (ARCHITECTURE-11), on 247k-cell data. Merge it with
+      QA-DATA-01's separation check: one plain verdict on the card ("Rerunning changes these groups a lot: treat
+      them as rough" / "Groups hold up when rerun"), computed on the fit sample after the result is shown; ARI in
+      Run details.
+    evidence: "r1/computational.yaml:271-274 proposal; QA-DATA-01 (noise -> 14 clusters) needs the same check."
+    proposed_severity: P2
+
+  - id: POWER-USER-06
+    verdict: wrong_severity
+    argument: >-
+      Comparing two clusterings from different steps with a confusion matrix and ARI/NMI is an expert workflow;
+      the power user's own conflicts_with already says to hide it from beginners. Nothing misleads without it.
+    evidence: "r1/power-user.yaml:143-145 proposal and conflicts_with ('keep it behind the History/overflow menu for beginners')."
+    proposed_severity: P3
+
+  - id: QA-DATA-08
+    verdict: duplicate_of:BEGINNER-04
+    argument: >-
+      Same defect seen from two routes: the guided rail declares "Complete" while required steps are undone
+      (BEGINNER-04 by choosing By clustering on Xenium, QA-DATA-08 by skipping). One fix: completion counts only
+      steps whose results exist; a blocked step is "Waiting for <step>" not resolved. QA-DATA-08's fix "make
+      skipping a required step ..." is fine as part of it.
+    evidence: "digest BEGINNER-04 ('Complete' after 2 of 9 steps) and QA-DATA-08 ('workflow status completed ... stages blocked')."
+    proposed_severity: P1
+
+  - id: INTERPRETATION-20
+    verdict: overstated
+    argument: >-
+      On imaging the dot plot should not be shown at all (OWNER-REQ-05) and on ST the size bug (INTERPRETATION-04)
+      matters more than the palette. Choosing a sequential map is right, but the proposed label pair "Scaled 0-1 per
+      marker" vs "z-score per marker" is still two technical words. Merge into INTERPRETATION-08/PRINCIPLES-06 (one
+      colour-bar wording rule) and say it in words: "low -> high within each gene".
+    evidence: "digest INTERPRETATION-20 fix; OWNER-REQ-05 (dot plots on imaging not shown)."
+    proposed_severity: P3
+
+top_ten:
+  - rank: 1
+    id: BIOLOGIST-01
+    why: "I name Xenium clusters after their 'top markers', and those are negative-control probes -- I would publish noise and never know (dups BEGINNER-06, INTERPRETATION-01, UX-09)."
+  - rank: 2
+    id: COMPUTATIONAL-01
+    why: "The darkest red square in 'Neighbors against chance' means 'common neighbour', not 'more than chance'; I read colour strength as attraction."
+  - rank: 3
+    id: ARCHITECTURE-02
+    why: "Starting a second notebook -- which the menu invites -- silently wipes my first analysis while it still says Completed."
+  - rank: 4
+    id: QA-DATA-01
+    why: "Clustering pure noise gives 14 confident 'clusters' with top markers; I have no way to tell real groups from noise."
+  - rank: 5
+    id: COMPUTATIONAL-02
+    why: "Every pair is 'significant', so I equate a small p with something important -- the exact confusion the product promises to prevent."
+  - rank: 6
+    id: BIOLOGIST-03
+    why: "'0 of 8 cell types differ' with 3 vs 3 samples reads to me as 'no difference', when the test could never have found one."
+  - rank: 7
+    id: BEGINNER-01
+    why: "The guided route dead-ends at step 4 with a 2-second toast, and the only escape (BEGINNER-03) silently puts the flagged cells back."
+  - rank: 8
+    id: PRINCIPLES-02
+    why: "A finished step's input switches to the newest column on its own (Neighborhoods can read its own output); I would never notice a rerun analysed something else."
+  - rank: 9
+    id: BIOLOGIST-02
+    why: "On Xenium the radius says 4.1 um while it is really ~19 um; every spatial number I quote has the wrong scale."
+  - rank: 10
+    id: OWNER-02
+    why: "The next step's popup covers the result I just ran, so in guided mode I never actually look at what I found (dups UX-04, BEGINNER-12)."
+
+conflicts:
+  - ids: [OWNER-REQ-04, UX-07, UX-05]
+    tension: >-
+      OWNER-REQ-04 puts the full UMAP tool set (lasso, polygon, brush, eraser, add/take, undo/redo, annotate, colour
+      overlay) on every scatter plot; UX-07/UX-05 and the beginner lens ask for fewer controls and panels on the
+      default page.
+    recommended_resolution: >-
+      Keep zoom/pan always; put the editing tools behind one "Select cells" button per plot that expands the
+      toolbar, and the colour overlay as one on-plot "Colour by" chip. Same component everywhere (PR-4), collapsed
+      by default.
+    needs_owner: true
+  - ids: [UX-07, OWNER-05]
+    tension: >-
+      UX-07 starts the right sidebar closed; OWNER-05 makes the sidebar's view cards the way to choose which plot a
+      step shows. Closed by default means the plot chooser is hidden.
+    recommended_resolution: >-
+      Move the view choice onto the plot (a small tab row or a "Show: ..." menu above the figure, per PR-3) and keep
+      the sidebar for Customize only, closed until asked.
+    needs_owner: true
+  - ids: [OWNER-REQ-01, BEGINNER-22, QA-DATA-21, BEGINNER-04]
+    tension: >-
+      OWNER-REQ-01 marks "Gate in the image viewer" as the preferred route; a beginner has never gated
+      (BEGINNER-22), table-only projects cannot gate at all (QA-DATA-21), and the clustering route on RNA loses its
+      Normalize/PCA steps (BEGINNER-04).
+    recommended_resolution: >-
+      Keep the three routes as cards, but each card states whether it is available for this data and why (no image
+      -> viewer and notebook gating locked with the reason), and "preferred" only appears when an image exists.
+      The clustering route lists its real steps (Normalize, PCA & neighbours, Clustering, Find markers, Name).
+    needs_owner: true
+  - ids: [PRINCIPLES-24, POWER-USER-07]
+    tension: >-
+      PRINCIPLES-24: never default the comparison column, ask "What do you want to compare?". POWER-USER-07: default
+      groupBy to the first sample column with >= 2 levels (condition).
+    recommended_resolution: >-
+      Ask (PR-6: only the user knows the question), listing columns that have >= 2 images per group first and never
+      the replicate column; pre-select only when exactly one column qualifies, and say why it was chosen.
+    needs_owner: false
+  - ids: [UX-20, PRINCIPLES-01]
+    tension: >-
+      UX-20 hides "Result name" under More settings; PRINCIPLES-01's fix refuses a run whose label another step uses,
+      which would ask a beginner to change a field they cannot see.
+    recommended_resolution: >-
+      Make the names unique automatically (spatialDistance_2) so no refusal reaches the user; refuse only when the
+      user typed the clashing name, and then open More settings on that field.
+    needs_owner: false
+  - ids: [BIOLOGIST-12, UX-05, UX-07, OWNER-03]
+    tension: >-
+      BIOLOGIST-12 adds a reading drawer and a Notes card to every step; UX-05/UX-07 and OWNER-03 want fewer,
+      deliberate, anticipated surfaces.
+    recommended_resolution: >-
+      One generated "Interpretation -- check it" line and one "To test this" link inside the result, no new panel;
+      editable notes only in the export.
+    needs_owner: false
+  - ids: [BIOLOGIST-08, BEGINNER-14, QA-DATA-13]
+    tension: >-
+      BIOLOGIST-08 adds a "What" picker to Compare groups; BEGINNER-14/QA-DATA-13 ask Compare to say plainly why it
+      cannot run and offer the descriptive view instead.
+    recommended_resolution: >-
+      Honest floor and descriptive fallback first; spatial comparisons start from the spatial result
+      ("Compare this between conditions"), so Compare has no picker.
+    needs_owner: false
+  - ids: [COMPUTATIONAL-14, BEGINNER-09]
+    tension: >-
+      COMPUTATIONAL-14 makes log2(observed/expected median) the default distance matrix (unitless); BEGINNER-09 asks
+      for a unit (um) on the scale and a plain reading.
+    recommended_resolution: >-
+      Default to the chance-corrected view, worded "x times closer / farther than if the cells were placed at
+      random"; the raw distance stays as a second view with its unit on the colour bar.
+    needs_owner: false
+  - ids: [BIOLOGIST-13, BEGINNER-19]
+    tension: >-
+      BIOLOGIST-13 makes a diverging log2-enrichment heatmap the neighborhood default; BEGINNER-19 asks for plain
+      names ("B-cell rich") and a warning for look-alike neighborhoods.
+    recommended_resolution: >-
+      Compute enrichment, but lead with the generated names and a "These two look alike" note; the log2 heatmap is
+      the plot, labelled "more / less than in the whole tissue".
+    needs_owner: false
+  - ids: [COMPUTATIONAL-13, QA-DATA-01, ARCHITECTURE-11]
+    tension: >-
+      Stability/separation checks after every clustering cost several extra runs on the single runner, which already
+      makes views wait 19 s behind analyses.
+    recommended_resolution: >-
+      Run the check on the fit sample, after the result is shown, on the read-only queue if ARCHITECTURE-11 splits
+      it; show one plain verdict, numbers in Run details.
+    needs_owner: false
+  - ids: [COMPUTATIONAL-11, COMPUTATIONAL-12, POWER-USER-03, PRINCIPLES-02]
+    tension: >-
+      Better defaults (scale imaging before clustering, data-derived radius, UMAP seed 0) change what an existing
+      step computes when it is simply rerun, which silently changes an old result.
+    recommended_resolution: >-
+      Store the resolved parameters with each step at first run (PRINCIPLES-02's fix); new defaults apply to new
+      steps only, and an old step offers "Use the new recommended settings" with what changes.
+    needs_owner: false
+  - ids: [QA-DATA-24, ARCHITECTURE-02]
+    tension: >-
+      QA-DATA-24 wants a copy by default for a user's own .h5ad; ARCHITECTURE-02's option (a) keeps the in-place
+      mode shared between notebooks.
+    recommended_resolution: >-
+      Copy by default (never write the user's file unasked); in-place only when explicitly chosen, and then locked
+      to one notebook.
+    needs_owner: false
+
+duplicates:
+  - ids: [ARCHITECTURE-02, QA-DATA-06, QA-STATE-02]
+    canonical_title: "Notebooks on one project share one working file; Prepare in one wipes the others' results while they still show Completed"
+  - ids: [BIOLOGIST-01, BEGINNER-06, INTERPRETATION-01, UX-09]
+    canonical_title: "Xenium negative-control probes are analysed as genes and shown as cluster markers"
+  - ids: [BEGINNER-07, UX-09]
+    canonical_title: "The DNA-stain name filter drops the real gene DNAAF1 on RNA data"
+  - ids: [BIOLOGIST-02, COMPUTATIONAL-05, INTERPRETATION-10, BEGINNER-08]
+    canonical_title: "Xenium coordinates are micrometres but are labelled and converted as pixels"
+  - ids: [ARCHITECTURE-01, COMPUTATIONAL-04, ARCHITECTURE-05]
+    canonical_title: "Layer/graph/embedding rewrites never outdate the steps that read them"
+  - ids: [ARCHITECTURE-03, QA-STATE-04]
+    canonical_title: "Version reuse trusts the record without checking the working file"
+  - ids: [ARCHITECTURE-10, QA-STATE-03]
+    canonical_title: "An interrupted run leaves an orphan version / partial write with no notice on the card"
+  - ids: [QA-STATE-08, POWER-USER-01]
+    canonical_title: "Exported script calls pp.neighbors with the preparatory call's arguments and crashes"
+  - ids: [ARCHITECTURE-13, POWER-USER-04, POWER-USER-11]
+    canonical_title: "Exported script omits manual labels and sample metadata, so it cannot reproduce the notebook"
+  - ids: [POWER-USER-03, COMPUTATIONAL-13]
+    canonical_title: "UMAP has no seed by default (layout not reproducible)"
+  - ids: [ARCHITECTURE-12, QA-STATE-09]
+    canonical_title: ".scimap import drops the results it carries and breaks subset links"
+  - ids: [ARCHITECTURE-14, QA-STATE-13]
+    canonical_title: "One global viewer overlay keyed by row positions across notebooks"
+  - ids: [ARCHITECTURE-09, QA-STATE-07]
+    canonical_title: "Sample metadata edits never reach the data or outdate the steps that use them"
+  - ids: [ARCHITECTURE-15, QA-DATA-14]
+    canonical_title: "Removed or re-pointed data objects leave their steps showing done"
+  - ids: [ARCHITECTURE-16, QA-STATE-06]
+    canonical_title: "Page sync is last-writer-wins; other tabs never see edits"
+  - ids: [BIOLOGIST-04, COMPUTATIONAL-10, INTERPRETATION-11]
+    canonical_title: "SVG headline counts adjusted p < 0.05 at cell level as 'patterned'"
+  - ids: [COMPUTATIONAL-02, BIOLOGIST-07]
+    canonical_title: "Interaction: every pair significant with edges as the unit; rare kinds drawn at full strength"
+  - ids: [BIOLOGIST-03, COMPUTATIONAL-08, INTERPRETATION-12]
+    canonical_title: "Compare groups reports '0 of N differ' at designs that cannot reach p < 0.05"
+  - ids: [BIOLOGIST-05, INTERPRETATION-13, BEGINNER-20]
+    canonical_title: "Cells of one image are called 'replicates'"
+  - ids: [BIOLOGIST-15, COMPUTATIONAL-06, INTERPRETATION-22]
+    canonical_title: "ST quality check ignores transcript counts and control-probe share"
+  - ids: [BIOLOGIST-16, INTERPRETATION-22, PRINCIPLES-27]
+    canonical_title: "Tiny or one-gene clusters are presented as groups with no warning"
+  - ids: [COMPUTATIONAL-15, INTERPRETATION-09]
+    canonical_title: "Expression views on counts data read raw counts, not normalized values"
+  - ids: [INTERPRETATION-05, OWNER-01]
+    canonical_title: "Exported figure does not look like the page (Xenium dot plot specks)"
+  - ids: [INTERPRETATION-06, PRINCIPLES-12, UX-27]
+    canonical_title: "Clusters ordered as text (0,1,10,...) and inconsistently between plots"
+  - ids: [INTERPRETATION-07, OWNER-REQ-05, PRINCIPLES-20]
+    canonical_title: "On imaging the dot size / '% of group' is always 100% and carries no information"
+  - ids: [INTERPRETATION-08, PRINCIPLES-06]
+    canonical_title: "Heatmap shows z-scores under 'Mean expression' labels"
+  - ids: [INTERPRETATION-15, PRINCIPLES-15]
+    canonical_title: "Histograms say 'drag the line to move the gate' where there is no gate"
+  - ids: [INTERPRETATION-16, PRINCIPLES-05]
+    canonical_title: "Tissue maps and PCA draw a 40,000-cell sample without saying so"
+  - ids: [INTERPRETATION-17, PRINCIPLES-09]
+    canonical_title: "Views open on the alphabetically first genes"
+  - ids: [INTERPRETATION-18, PRINCIPLES-08]
+    canonical_title: "'Grouped by a sample column' groups by a QC flag column"
+  - ids: [INTERPRETATION-21, PRINCIPLES-13]
+    canonical_title: "Heatmap and dot plot of one step read different markers and layers"
+  - ids: [INTERPRETATION-23, PRINCIPLES-01]
+    canonical_title: "A second Spatial distance step overwrites the first one's result"
+  - ids: [INTERPRETATION-24, PRINCIPLES-28]
+    canonical_title: "Dot plot marker labels run together"
+  - ids: [BIOLOGIST-18, PRINCIPLES-02]
+    canonical_title: "Step inputs default to the newest column, including the step's own output"
+  - ids: [UX-01, UX-02, BEGINNER-11]
+    canonical_title: "Guided progress counts blocked steps as done; 'Name the cell types: Done' before any exist"
+  - ids: [UX-04, OWNER-02, BEGINNER-12]
+    canonical_title: "Finishing a guided step covers its result with the next step's intro"
+  - ids: [BEGINNER-04, QA-DATA-08]
+    canonical_title: "Guided analysis says Complete while required steps are undone"
+  - ids: [BEGINNER-14, QA-DATA-13, POWER-USER-07]
+    canonical_title: "Blocked Compare groups gives jargon and no descriptive fallback"
+  - ids: [UX-06, QA-DATA-22, QA-STATE-17]
+    canonical_title: "Raw library errors reach the user under 'That setting cannot be used'"
+  - ids: [UX-21, BEGINNER-23]
+    canonical_title: "Full internal results paths shown under the notebook title"
+  - ids: [PRINCIPLES-23, UX-22]
+    canonical_title: "The Guided/Custom modal opens over existing work or stacks with a second modal"
+  - ids: [UX-16, BEGINNER-10]
+    canonical_title: "Interaction result has no plain sentence or colour key"
+  - ids: [BEGINNER-09, COMPUTATIONAL-14]
+    canonical_title: "Distance matrix has no unit and no chance level; rare types look avoided"
+  - ids: [BIOLOGIST-13, BEGINNER-19]
+    canonical_title: "Near-identical neighborhoods shown as distinct, unnamed domains"
+  - ids: [BEGINNER-18, UX-15]
+    canonical_title: "Summaries, subtitles and axes speak internals (AnnData, log1p, imageid, bar(s))"
+  - ids: [UX-12, UX-13, UX-29]
+    canonical_title: "One concept, several words (gene/feature/marker; cluster/group/phenotype; neighbor spelling)"
+
+missed:
+  - id: BEGINNER-R2-01
+    persona: beginner
+    area: step settings form (every choice field)
+    severity: P2
+    title: "Help text of every choice field is never shown -- including Find markers' 'describes, does not test' caveat"
+    evidence: >-
+      static/scimapCells.js:533 and :544 render help only when `f.help && f.kind !== "segmented"`, and the segmented
+      control itself (scimapCells.js:385-390) has no title or tooltip. Three tools define help on a segmented field
+      (read from server/tools.py with the plexora python): markers.method "Ranks the markers; with cells as the unit
+      it describes the groups, it does not test them." (tools.py:134-136), cluster.fit "A sample of 200,000 cells,
+      chosen per image, then every cell is assigned." (the text POWER-USER-09 found missing), and quality.strict --
+      on the main face of Check quality, the step every guided beginner runs first -- "How far from the image's usual
+      crowding a cell must be to be flagged ...". All three are written and dropped.
+    verified: code read
+    proposal: >-
+      Render help for segmented fields like every other kind (one line under the control); where choices differ,
+      a one-line description of the selected choice.
+    cost: S
+    conflicts_with: none
+  - id: BEGINNER-R2-02
+    persona: beginner
+    area: step settings form (Clustering, Cell-cell interaction, Neighborhoods, Spatially variable genes)
+    severity: P3
+    title: "'Seed', 'Leiden / k-means' and 'Moran's I / Geary's C' sit on the main face with no explanation, while Permutations is folded away"
+    evidence: >-
+      server/tools.py:100-101 (Method Leiden/k-means), :107 (Seed, cluster), :178 (Seed, interaction, main face)
+      next to :176-177 (Permutations, group advanced), :193 (Seed, neighborhoods), :235-236 (Statistic Moran's I /
+      Geary's C, main face). None has help, and segmented help would be dropped anyway (BEGINNER-R2-01). A beginner
+      sees "Seed 0" as a setting to change and has no idea what it is.
+    verified: code read
+    proposal: >-
+      Move Seed (and the method/statistic choice) to More settings, keep the value in Run details; if a choice must
+      stay on the face, give each option a one-line plain description.
+    cost: S
+    conflicts_with: "POWER-USER-13 wants Permutations next to Radius; both fit if Seed leaves the face."
+  - id: BEGINNER-R2-03
+    persona: beginner
+    area: guide texts (the teaching layer)
+    severity: P2
+    title: "The guide tours explain results in statistics vocabulary they never define"
+    evidence: >-
+      guides/modules/compare.yaml:74-79 "the difference between the groups' median shares, with a bootstrap 95%
+      interval ... one rank test runs across all of them ... an adjusted p (Benjamini-Hochberg) below 0.05";
+      guides/modules/svg.yaml:55-57 "the statistic, its z-score and an adjusted p-value ... adjusted within it";
+      guides/modules/interaction.yaml:71 "scaled so each row's largest value is 1, not a fold change". These are the
+      texts meant to teach a beginner how to read the result.
+    verified: code read
+    proposal: >-
+      Lead every 'look' text with a plain sentence ("Dots right of the line: more of this cell type in the first
+      group; a bar that crosses the line means the data cannot tell"); put the method names in the 'more' fold.
+    cost: S
+    conflicts_with: none
+  - id: BEGINNER-R2-04
+    persona: beginner
+    area: deleting a step
+    severity: P2
+    title: "A finished step is deleted at once by a menu click or by typing 'd d'; the only visible undo is a 4-second toast, and Cmd+Z does nothing"
+    evidence: >-
+      static/scimapWorkspace.js:1919-1936 deleteStep: "at once, no question", undo stack kept in page memory
+      (lost on reload); toast with Undo removed after 4,200 ms (scimapWorkspace.js:2368-2379). Keyboard: "D D
+      deletes the selected step, Z undoes" (scimapWorkspace.js:2412-2424), both refusing when metaKey/ctrlKey is
+      held, so the Mac undo a non-coder would try (Cmd+Z) is ignored; nothing on the page mentions D D or Z.
+    verified: code read
+    proposal: >-
+      Keep instant delete for empty or failed steps; for a step with a result, put "Deleted -- Undo" inline where
+      the step was, staying until the next action; accept Cmd/Ctrl+Z; drop the bare D D shortcut or show it in a
+      shortcuts list.
+    cost: S
+    conflicts_with: "PRINCIPLES-21 (errors in toasts) -- same toast mechanism."
+  - id: BEGINNER-R2-05
+    persona: beginner
+    area: guided step intros
+    severity: P2
+    title: "Guided intros say 'Keep the suggested settings and press Run' on steps whose defaults reviewers found wrong, and nothing tells me whether it worked"
+    evidence: >-
+      guides/modules/cluster.yaml:13, normalize.yaml:13, quality.yaml:14, pca.yaml:13, svg.yaml:13 all say "Keep the
+      suggested settings and press Run". With those defaults: clustering noise gives 14 clusters (QA-DATA-01),
+      imaging clusters on unscaled values (COMPUTATIONAL-11), Xenium quality misses count QC (BIOLOGIST-15), SVG calls
+      88% of genes patterned (COMPUTATIONAL-10). The guide gives no "check it worked" line after the run.
+    verified: code read
+    proposal: >-
+      Pair every "keep the suggested settings" with a post-run check line computed from the result ("Looks fine: the
+      groups are well separated" / "Check this: 3 groups hold under 0.1% of cells"), and change the wording to
+      "The suggested settings suit most data; the result will tell you if yours is an exception."
+    cost: M
+    conflicts_with: none

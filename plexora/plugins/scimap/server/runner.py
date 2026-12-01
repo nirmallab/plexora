@@ -1,6 +1,6 @@
-"""One Scimap Pro run at a time, in order, on one thread.
+"""One SCIMAP Pro run at a time, in order, on one thread.
 
-Scimap Pro's kernels are numba `parallel=True` and numba's thread pool is not
+SCIMAP Pro's kernels are numba `parallel=True` and numba's thread pool is not
 re-entrant: two analyses in one process corrupt each other. So every run --
 a Run button, Run all, an agent's call -- is a job in this one FIFO queue, run
 by one long-lived worker thread. The page shows what a step is waiting behind.
@@ -10,11 +10,11 @@ The thread is also what makes runs fast after the first:
 * **Settings once, on this thread.** `scimappro.settings.override` is a
   contextvar, so it is applied inside the worker -- every core the licence
   allows (`maxWorkers`), progress bars and chatter off.
-* **Warm before it is needed.** Scimap Pro's first UMAP spends ~10 s
+* **Warm before it is needed.** SCIMAP Pro's first UMAP spends ~10 s
   compiling numba kernels. `warm()` -- called when a notebook page opens --
-  imports Scimap Pro and runs a tiny clustering and embedding on synthetic
+  imports SCIMAP Pro and runs a tiny clustering and embedding on synthetic
   cells, so that cost is paid while the user is still reading the page.
-* **Matplotlib never draws a window.** `Agg` is selected before Scimap Pro is
+* **Matplotlib never draws a window.** `Agg` is selected before SCIMAP Pro is
   imported; plots are drawn by the page from returned data.
 
 Cancelling a queued job removes it. Cancelling a running one is cooperative:
@@ -42,9 +42,14 @@ class Cancelled(Exception):
 
 
 class Job:
-    def __init__(self, kind, work, *, notebook_id=None, cell_id=None, label=""):
+    def __init__(self, kind, work, *, notebook_id=None, cell_id=None, label="", key=None):
         self.id = "job_" + secrets.token_hex(6)
         self.kind = kind
+        # A draw's cache key: a second request for the same figure shares the
+        # queued job (`submit`), and the job is dropped when no request waits
+        # on it any more (`release`) (ARCHITECTURE-R5-07).
+        self.key = key
+        self.waiters = 0
         self.work = work
         self.notebook_id = notebook_id
         self.cell_id = cell_id
@@ -58,10 +63,12 @@ class Job:
         self.result = None
         self.cancel_requested = False
         self.done = threading.Event()
-        # What Scimap Pro reports while the job runs (`sample_progress`).
+        # What SCIMAP Pro reports while the job runs (`sample_progress`).
         self.progress = None
         self._samples = collections.deque(maxlen=30)
         self._eta = None
+        # The runner thread's id while the job is inside `interruptible`.
+        self._interrupt_tid = None
 
     def say(self, stage):
         """A stage boundary: record what is happening, and stop here if asked."""
@@ -76,7 +83,8 @@ class Job:
         out = {"id": self.id, "kind": self.kind, "status": self.status, "stage": self.stage,
                "notebook_id": self.notebook_id, "cell_id": self.cell_id, "label": self.label,
                "ahead": ahead, "created_at": self.created_at, "started_at": self.started_at,
-               "finished_at": self.finished_at, "error": self.error}
+               "finished_at": self.finished_at, "error": self.error,
+               "cancel_requested": self.cancel_requested}
         if self.status == "running":
             out["progress"] = self.progress or {"stage": self.stage, "elapsed": _elapsed(self)}
         return out
@@ -86,8 +94,49 @@ def _elapsed(job):
     return round(time.time() - job.started_at, 1) if job.started_at else 0.0
 
 
+def _raise_in(tid, exc_type):
+    """Raise `exc_type` in thread `tid` at its next Python line (None clears
+    one not yet raised)."""
+    import ctypes
+
+    ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(tid),
+                                               ctypes.py_object(exc_type) if exc_type else None)
+
+
+class interruptible:
+    """Work inside may be stopped at any Python line by Cancel, not only at a
+    stage boundary: for work whose output is a temporary file thrown away on
+    the way out (Prepare writes `<name>.part.h5ad` and renames it only after
+    this block). A long write inside SCIMAP Pro then stops within a moment
+    of Cancel (QA-DATA-09). Never wrap a write into a file someone reads."""
+
+    def __init__(self, job):
+        self.job = job
+
+    def __enter__(self):
+        with _cond:
+            self.job._interrupt_tid = threading.get_ident()
+        self.job.check()
+        return self
+
+    def close(self):
+        """End the stoppable part early (before a rename that is not undone)."""
+        with _cond:
+            tid, self.job._interrupt_tid = self.job._interrupt_tid, None
+        if tid is not None:
+            _raise_in(tid, None)  # a Cancel that arrived on the way out
+        self.job.check()  # ...is honoured here, before the rename
+
+    def __exit__(self, *exc):
+        with _cond:
+            tid, self.job._interrupt_tid = self.job._interrupt_tid, None
+        if tid is not None:
+            _raise_in(tid, None)
+        return False
+
+
 def _reader():
-    """Scimap Pro's thread-safe reader of its live tasks, or None (a release
+    """SCIMAP Pro's thread-safe reader of its live tasks, or None (a release
     that tracks progress only while drawing it)."""
     import sys
 
@@ -114,7 +163,7 @@ ETA_SAMPLES = 5
 
 def progress_of(job, tasks, now=None) -> dict:
     """`{stage, step, count, total, unit, fraction, elapsed, eta_seconds, stable}`
-    from Scimap Pro's live tasks: the innermost one with a count, the
+    from SCIMAP Pro's live tasks: the innermost one with a count, the
     outermost one for the step index. ETA only when the total is known, the
     rate has been steady over the last samples and enough is done; it never
     grows (a slower rate holds the last estimate, counting down)."""
@@ -128,7 +177,7 @@ def progress_of(job, tasks, now=None) -> dict:
         step = outer.get("step") if isinstance(outer.get("step"), dict) else None
         if step and step.get("total"):
             out["step"] = {"index": step.get("index"), "total": step.get("total"), "key": step.get("key") or outer.get("key")}
-        # Scimap Pro's entries hold their stages; the innermost counted one says most.
+        # SCIMAP Pro's entries hold their stages; the innermost counted one says most.
         flat = []
         for task in tasks:
             flat.append(task)
@@ -191,6 +240,13 @@ _warm_queued = [False]
 _FINISHED_KEEP = 200
 
 
+_stopping = threading.Event()
+_exit_hook = [False]
+
+#: Seconds Plexora waits at quit for a running step to stop.
+STOP_SECONDS = float(os.environ.get("PLEXORA_RUNNER_STOP_SECONDS", "15"))
+
+
 def _ensure_thread():
     with _cond:
         if _thread[0] is not None and _thread[0].is_alive():
@@ -198,13 +254,89 @@ def _ensure_thread():
         thread = threading.Thread(target=_loop, name="scimap-runner", daemon=True)
         _thread[0] = thread
         thread.start()
+        _install_exit_hook()
+
+
+def _install_exit_hook():
+    """At quit, before `atexit`: stop the runner (QA-STATE-05). Python's
+    thread-shutdown hooks run first in finalisation, while threads still run."""
+    if _exit_hook[0]:
+        return
+    _exit_hook[0] = True
+    register = getattr(threading, "_register_atexit", None)
+    try:
+        if register is not None:
+            register(_at_exit)
+            return
+    except RuntimeError:  # finalisation already started
+        return
+    import atexit
+
+    atexit.register(_at_exit)
+
+
+def stop(timeout=STOP_SECONDS) -> bool:
+    """Stop taking jobs, cancel the queued ones and ask the running one to
+    stop; wait up to `timeout` seconds. True when nothing runs any more."""
+    _stopping.set()
+    with _cond:
+        for job in list(_queue):
+            cancel(job.id)
+        current = _current[0]
+    if current is not None:
+        cancel(current.id)
+    deadline = time.time() + max(0.0, timeout)
+    while time.time() < deadline:
+        with _cond:
+            if _current[0] is None:
+                return True
+        time.sleep(0.05)
+    with _cond:
+        return _current[0] is None
+
+
+def _at_exit(exit_fn=os._exit):
+    """A step still writing after the wait holds the HDF5 file lock in a
+    daemon thread, and Python's finalisation then hangs for ever on it, with
+    the file locked for every later Plexora. So run the exit handlers now and
+    leave without finalising."""
+    if stop():
+        return
+    _log.warning("A SCIMAP step was still running at quit; leaving without waiting for it.")
+    try:
+        import atexit
+
+        atexit._run_exitfuncs()  # noqa: SLF001 -- the clean-up the hard exit would skip
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import sys
+
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:  # noqa: BLE001
+        pass
+    exit_fn(0)
+
+
+def stopping() -> bool:
+    return _stopping.is_set()
 
 
 def submit(job: Job, front: bool = False) -> Job:
     """Queue `job`. `front` puts it next in line, for the short jobs a page is
     waiting on (drawing a figure), never ahead of the one already running."""
+    if _stopping.is_set():
+        raise RunError("interrupted", "Plexora is closing.")
     _ensure_thread()
     with _cond:
+        if job.key is not None:
+            # The same figure already queued or drawing: wait on that one.
+            for live in list(_queue) + ([_current[0]] if _current[0] else []):
+                if live.key == job.key and not live.cancel_requested and live.status in ("queued", "running"):
+                    live.waiters += 1
+                    return live
+            job.waiters += 1
         _jobs[job.id] = job
         if front:
             _queue.appendleft(job)
@@ -213,6 +345,23 @@ def submit(job: Job, front: bool = False) -> Job:
         _prune()
         _cond.notify_all()
     return job
+
+
+#: Jobs that only draw what a run stored: never a reason to hold a step's
+#: checks back (`active(..., draws=False)`).
+DRAW_KINDS = frozenset({"figures", "view", "figure_file"})
+
+
+def release(job: Job) -> None:
+    """A request has stopped waiting on a keyed job (`submit`). When no
+    request waits any more and it has not started, it is dropped: nobody is
+    left to show it (ARCHITECTURE-R5-07)."""
+    if job.key is None:
+        return
+    with _cond:  # an RLock: `cancel` takes it again, so no request attaches in between
+        job.waiters = max(0, job.waiters - 1)
+        if job.waiters == 0 and job.status == "queued":
+            cancel(job.id)
 
 
 def _prune():
@@ -244,11 +393,11 @@ def _ahead(job):
     return position
 
 
-def active(notebook_id=None) -> list:
+def active(notebook_id=None, draws=True) -> list:
     with _cond:
         out = []
         for job in list(_queue) + ([_current[0]] if _current[0] else []):
-            if job.kind == "warm":
+            if job.kind == "warm" or (not draws and job.kind in DRAW_KINDS):
                 continue
             if notebook_id and job.notebook_id != notebook_id:
                 continue
@@ -276,6 +425,9 @@ def cancel(job_id) -> bool:
             job.status = "cancelled"
             job.finished_at = time.time()
             job.done.set()
+        elif job.status == "running" and job._interrupt_tid is not None:
+            # Inside `interruptible`: stop now, not at the next stage.
+            _raise_in(job._interrupt_tid, Cancelled)
         return True
 
 
@@ -338,7 +490,7 @@ def _plain(exc):
 
 
 def _configure_thread():
-    """Once per worker: a non-interactive matplotlib, before Scimap Pro."""
+    """Once per worker: a non-interactive matplotlib, before SCIMAP Pro."""
     os.environ.setdefault("MPLBACKEND", "Agg")
     try:
         import matplotlib
@@ -350,7 +502,7 @@ def _configure_thread():
 
 class _settings:
     """`scimappro.settings.override(...)` for one job, or nothing before
-    Scimap Pro has been imported by anything (Prepare imports it itself)."""
+    SCIMAP Pro has been imported by anything (Prepare imports it itself)."""
 
     def __enter__(self):
         import sys
@@ -386,14 +538,14 @@ class _settings:
 
 
 def warm():
-    """Pay Scimap Pro's import and numba compilation once, early, in the
-    background. Idempotent; a no-op when Scimap Pro is not installed."""
+    """Pay SCIMAP Pro's import and numba compilation once, early, in the
+    background. Idempotent; a no-op when SCIMAP Pro is not installed."""
     from plexora.plugins.scimap.server import install
 
     if _warmed.is_set() or _warm_queued[0] or not install.probe()["compatible"]:
         return
     _warm_queued[0] = True
-    submit(Job("warm", _warm_work, label="Getting Scimap Pro ready"))
+    submit(Job("warm", _warm_work, label="Getting SCIMAP Pro ready"))
 
 
 def _warm_work(job):

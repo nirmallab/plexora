@@ -1,0 +1,91 @@
+# How to read this: the neighborhoods views (proposal C7, WP16).
+# Seeded from audit/review/r1/biologist.yaml reading_drafts. `see`, `question`, `cannot_conclude`,
+# `mistakes` and `next` describe the plot (Observed); `may_mean`, `or` and `note.hypothesis` are
+# readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
+# the other braces are the lexicon's words for the data's mode.
+family: neighborhoods
+line: 'Could mean: each neighborhood is a tissue compartment. Check each one on the tissue.'
+views:
+  tissue:
+    question: Where in the tissue are the cells of each label (or with this value)?
+    patterns:
+    - see: A label forms compact patches or bands.
+      may_mean: A tissue compartment (tumour nests, follicles, stroma).
+      or: A staining or segmentation artefact limited to a region (check the image).
+    - see: A label is scattered evenly.
+      may_mean: A dispersed cell type (e.g. macrophages in stroma).
+      or: 'Noise labels: a cluster with no tissue structure is worth checking.'
+    - see: A label lines the tissue edge or a fold.
+      may_mean: Edge or damage artefact.
+      or: A real border compartment (capsule, invasive margin).
+    cannot_conclude: Statistics; this is one image.
+    mistakes: Over-reading color overlap at low zoom.
+    next: Open the viewer on the same cells; run Spatial distance or Cell-cell interaction for the pair you suspect.
+  sizes:
+    question: How many cells does each group hold, per image?
+    patterns:
+    - see: One group tiny (tens of cells).
+      may_mean: Debris, doublets or an artefact cluster.
+      or: A genuinely rare population (check {features} and tissue).
+    - see: A group comes almost only from one image.
+      may_mean: Batch or staining difference in that image.
+      or: Biology specific to that sample (a tumour region only it contains).
+    cannot_conclude: A difference between conditions.
+    mistakes: Comparing counts between images of different sizes.
+    next: Composition (shares); for a group from one image, check that image's staining.
+  enrichment:
+    question: What sets each neighborhood apart from the tissue as a whole?
+    patterns:
+    - see: A row with one strong red cell.
+      may_mean: A compartment rich in that kind (tumour nest, B-cell follicle, stroma).
+      or: That kind is rare overall, so a few of its cells give a large ratio; check the count on hover.
+    - see: A row that is pale everywhere.
+      may_mean: A neighborhood holding the tissue's own mix, not a niche.
+      or: A mixed border zone between compartments.
+    - see: Two or more rows that look alike.
+      may_mean: One compartment split in two; the headline names these near duplicates.
+      or: Real differences in a kind too small to color; check What each holds.
+    cannot_conclude: That a neighborhood is a functional niche; a difference between conditions (no test here).
+    mistakes: Reading a large ratio on a handful of cells; naming a pale neighborhood after its largest kind.
+    next: Merge near duplicates in Name groups, or ask for fewer neighborhoods; Tissue map to see where each is.
+  holds:
+    question: What mix of cell kinds defines each neighborhood?
+    patterns:
+    - see: A domain dominated by one or two kinds.
+      may_mean: A compartment (tumour nest, B-cell follicle, stroma).
+      or: The radius is small, so the domain reflects the cell's own type.
+    - see: A domain mixing immune and tumour kinds.
+      may_mean: An interface or infiltrated region.
+      or: An averaging artefact at compartment borders.
+    - see: Several domains with near-identical bars.
+      may_mean: Too many neighborhoods were requested.
+      or: Real differences in a kind not visible at this scale; check enrichment.
+    cannot_conclude: That a domain is a functional niche; comparability with another run.
+    mistakes: Counting domains as findings; naming a domain by its largest kind when that kind is large everywhere.
+    next: Tissue map; {feature} heatmap; merge duplicates in Name groups.
+  markers:
+    question: Which {features} are higher in each neighborhood?
+    patterns:
+    - see: A domain high for a functional {feature} (Ki67, PD-L1).
+      may_mean: The microenvironment is linked to that state (e.g. proliferating tumour at the margin).
+      or: It reflects which cell types the domain holds, not a state change.
+    cannot_conclude: State differences within a cell type.
+    mistakes: Reading composition effects as expression effects.
+    next: Subset one cell type and compare its {features} across domains.
+  voronoi:
+    question: How do neighborhoods tile the tissue?
+    patterns:
+    - see: Large contiguous areas.
+      may_mean: Tissue compartments.
+      or: Large tiles in sparse areas exaggerate area.
+    - see: Colors mixed everywhere, no patches.
+      may_mean: No separate compartments at this radius.
+      or: The neighborhoods are near duplicates of one mix; read Against the tissue.
+    - see: A thin band between two domains.
+      may_mean: An interface niche (e.g. invasive margin).
+      or: A border-averaging effect.
+    cannot_conclude: Area or density statistics.
+    mistakes: Reading tile area as cell size.
+    next: Draw the band as a region; Cell types by region.
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'Open each neighborhood on the tissue and name the compartment it matches.'

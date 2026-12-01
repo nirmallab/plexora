@@ -1,0 +1,441 @@
+# Round 5 re-review, data-interpretation lens. Instance http://127.0.0.1:8867 (worktree code).
+# Paths are relative to /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/interpretation/
+# Notebooks used: nb_71f0ffbb318d "Cohort overview" (demo, 14 steps, Tonsil cohort; its values are synthetic: one
+#   marker ~6, all others ~3.68 per cluster, so only the display, not the biology, can be judged on it),
+#   nb_e3f81ae57dae "Analysis" (demo Xenium, Prepare run 2026-11-29 05:09 by plexora 0.0.60 / scimappro 0.1.34),
+#   nb_fcb30327f07b "interp-xen" (made by me: Xenium, data "copy"; Prepare, Normalize, PCA & neighbors, Clustering,
+#   Find markers, Spatial distance, Cell-cell interaction, Spatially variable genes run through the HTTP API with addrun.py).
+# Method: sweep.py draws every view of every done step through POST .../cells/<id>/draw (the figure the page shows)
+#   and downloads each as PNG through GET .../figures/<view>.png?view=<id> (the export). sweep_cohort.txt,
+#   sweep_xenium.txt, sweep_newxen.txt, sweep_newxen2.txt hold titles/notes/axes; api/*.json the page figures;
+#   exports/*.png the downloads; shots/*.png the page (headless Chrome, repl.mjs + ps.sh); cmp/*.png page (left) | export (right).
+
+rechecked:
+  - id: COMPUTATIONAL-01
+    status: fixed
+    evidence: >-
+      [observed] Interaction matrix now colours log2(observed/expected): colour bar "log2 neighbours vs chance (median over images)",
+      symmetric zmin/zmax -1.87/+1.87 around zmid 0 (api/nb_71f0ffbb318d_c_99961e88_interaction_matrix.json), and the
+      darkest cell CD4-CD4 matches the headline "3.7x chance" (log2 1.87). Rows carry n (e.g. "14 (n=20)"); pairs with
+      <3 expected/observed are hatched and "not read" (shots/x-interaction.png). Export draws the same values (cmp/interaction.png).
+      Residual text slip filed as INTERPRETATION-R5-11.
+  - id: INTERPRETATION-23
+    status: partly
+    evidence: >-
+      [observed] New steps get unique labels: a Spatial distance added now to nb_71f0ffbb318d wrote spatialDistance_2
+      (newdist.txt; cell c_f529931f effective.label). But the existing step 06 (c_ca3a41dd, "From leiden_r0p6_annotated")
+      still shows Done with a 7 x 5 matrix of cell types x domain_0..4 and the headline "Closest: domain_0 to the nearest
+      domain_3, 29.4 px" (cmp/distance06.png, page text). The API marks it derived.state "not_verified" ("Made before Plexora
+      recorded what each step read") but nothing on the page shows that (innerHTML of the step has no "verified"). Its
+      tissue-map download fails "This step has no figure 'tissue'" while the page draws it (sweep_cohort.txt).
+  - id: ARCHITECTURE-R2-04
+    status: partly
+    evidence: >-
+      [observed] Same evidence as INTERPRETATION-23: a view is still drawn from whatever uns['spatialDistance'] holds now,
+      under the older step's name, with no check that the step wrote it. Unique labels stop new collisions; legacy
+      notebooks keep the wrong picture and say Done.
+  - id: BIOLOGIST-02
+    status: fixed
+    evidence: >-
+      [observed] Fresh Prepare on Xenium: card "Positions micrometres · cells 6.88 µm apart (typical 3-30)"; chips
+      "Radius 14 µm"; titles "Median distance ... (µm)" (newxen prepare output; page text of nb_fcb30327f07b). Caveat: a
+      notebook made with data "copy" shows "Positions pixels · cells 6.88 px apart · 6.88 µm at 1 µm/px" until Prepare is
+      rerun (newxen.json data_card).
+  - id: BEGINNER-06
+    status: partly
+    evidence: >-
+      [observed] A fresh Prepare sets controls aside: "480 genes · 61 control probes set aside for quality checks"; no
+      control probe appears in the new notebook's heatmap/dot plot/markers. But the demo notebook nb_e3f81ae57dae
+      (prepared 2026-11-29 by 0.0.60) still has 61 NegControl* features in var, its card says "541 genes · no control
+      probes", its cluster heatmap shows 54 control codewords among 126 columns, Find markers ranks 7 controls, and the
+      default violin is "Spread of NegControlCodeword_0511, NegControlCodeword_0525, NegControlCodeword_0505 by group"
+      (sweep_xenium.txt). Nothing asks the user to prepare again. Filed as INTERPRETATION-R5-03.
+  - id: BEGINNER-09
+    status: partly
+    evidence: >-
+      [observed] The title now carries the unit ("(µm)", "(px)") and, with shuffles (default 20 on the new run), the
+      headline is chance-corrected ("21 to the nearest 16: 0.15x the distance expected by chance"). Without shuffles the
+      headline says rare types look far "partly because there are few of them". But the default matrix still shows
+      absolute medians: on Xenium the 20-61-cell clusters 14,15,16,19,20,21 are bright columns "far from everything"
+      (shots/x-distance.png); no view draws the chance-corrected ratio the headline quotes; the colour-bar title is
+      "distance" with no unit.
+  - id: BIOLOGIST-03
+    status: fixed
+    evidence: >-
+      [inferred] headlines.py:155-172 and 208-254: effect-first headline, and when SCIMAP Pro reports canReachAlpha false the
+      note "With N samples per group the test cannot reach p < 0.05 (smallest possible p ...): this describes, and does
+      not show the groups are alike". Could not run: the Tonsil cohort is 2 vs 1 and Compare refuses ("Some groups have
+      fewer than 3 replicates of 'imageid': {'reactive': 2, 'hyperplasia': 1}. That is a study-size problem", observed
+      via POST .../c_1581debf/run), which is itself honest.
+  - id: INTERPRETATION-R2-01
+    status: cannot_check
+    evidence: >-
+      No demo dataset has >=3 samples per arm, so no forest plot could be drawn; headlines.py:187-204 prints the
+      interval SCIMAP Pro returns or its ci_note; whether a bootstrap CI is still produced at n=3 is in SCIMAP Pro.
+  - id: BIOLOGIST-04
+    status: fixed
+    evidence: >-
+      [observed] SVG headline: "Strongest spatial pattern: LUM (0.63), FN1 (0.55) ... 299 of 480 genes are more patterned
+      than the most patterned control probe (Moran's I 0.021); that floor is background, not a test." Interaction contract
+      p_read false, "pairs are not independent samples". Region-enrichment headline not checked (needs regions).
+  - id: BIOLOGIST-05
+    status: fixed
+    evidence: '[observed] Unit lines read "1 sample, 247,636 cells – describes this sample." and "3 images, 799,844 neighbor pairs – describes these images; pairs are not independent samples."'
+  - id: BIOLOGIST-06
+    status: fixed
+    evidence: '[observed] Per D8 the name stays; headline ends "tissue compartments produce this too, and being neighbors does not show signalling"; hypothesis line "Being neighbors is not proof that they signal."'
+  - id: BIOLOGIST-13
+    status: not_fixed
+    evidence: >-
+      [observed] Neighborhoods still opens on raw shares ("What each neighborhood holds"); domain_0, domain_2 and domain_3
+      have near-identical stacks and read as three distinct niches (cmp/bars3.png, bottom row). No enrichment-over-the-
+      tissue view or similarity cue.
+  - id: COMPUTATIONAL-15
+    status: fixed
+    evidence: '[observed] Every ST expression view reads the log layer and says so: "Reads the log layer (log1p values)" (sweep_newxen.txt).'
+  - id: INTERPRETATION-02
+    status: partly
+    evidence: >-
+      [observed] Find markers now ranks by a test statistic (score / AUROC), not z of means. But the D4 "top N per group"
+      picker used by every heatmap, dot plot and the default violin (figures.py:127-177) is still the z-score of group
+      means with no effect or expression floor: on the legacy Xenium notebook it filled the heatmap with 54 control
+      codewords and opened the violin on three of them. The "Top markers" panels also fill to five with near-zero and
+      negative scores and with DNA1, which the card calls "a stain, not markers" (cmp/ranked.png: "5": PD1, DNA1, FOXP3<0, KI67<0).
+  - id: INTERPRETATION-03
+    status: fixed
+    evidence: '[observed] Size legend traces "25% / 50% / 100% expressing" have sizes 12 / 16.6 / 23 px (api/nb_fcb30327f07b_c_697a2d28_markers_dotplot.json); distinct in export too (cmp/x-dotplot.png).'
+  - id: INTERPRETATION-04
+    status: fixed
+    evidence: '[observed] Data dot size = 23*sqrt(fraction) (1.0 -> 22.99); note says "area is the fraction expressing".'
+  - id: INTERPRETATION-05
+    status: fixed
+    evidence: '[observed] Export of a 110-gene dot plot is legible with visible dots (cmp/x-dotplot.png right). The page version is now the crowded one (INTERPRETATION-R5-14).'
+  - id: INTERPRETATION-06
+    status: partly
+    evidence: >-
+      [observed] Heatmap, dot plot, sizes and bars use 0,1,2,...,21 on page and export. But the interaction matrix rows
+      on the page are in text order 0,1,10,11,...,19,2,20,21,3,... (the "(n=...)" suffix defeats the natural sort) while
+      its columns are 0..21, and the distance export sorts rows and columns as text (cmp/x-spatial.png). Filed as R5-04/R5-05.
+  - id: INTERPRETATION-07
+    status: fixed
+    evidence: '[observed] On imaging the cluster step offers heatmap, violin, tissue, sizes; no intensity dot plot (sweep_cohort.txt). The gated variant (D3) was not exercised: no gates in the demo.'
+  - id: INTERPRETATION-08
+    status: partly
+    evidence: >-
+      [observed] Page fixed: colour bar "z-score of the group mean (each marker)", y axis the group column. The download
+      still says "Mean expression in group" over z-scores and "Categories" on the y axis (cmp/heatmap.png right).
+  - id: OWNER-04
+    status: fixed
+    evidence: '[observed] "Top markers of each group" draws one panel per group: 7 on the cohort, 22 on Xenium (cmp/ranked.png).'
+  - id: OWNER-05
+    status: fixed
+    evidence: '[observed] Clicking the plot then the sidebar card "Violin" replaced the heatmap; the step holds one plot (count of .js-plotly-plot in c_6b77b6df = 1).'
+  - id: PRINCIPLES-03
+    status: fixed
+    evidence: '[observed] Violin y axis type "linear" on the page, linear in the export (cmp/violin.png).'
+  - id: PRINCIPLES-08
+    status: not_fixed
+    evidence: >-
+      [observed] Composition still offers "Share of cells, grouped by spatialOutlier_size" on the Tonsil cohort (which has
+      patient/condition/timepoint) and on the one-image Xenium notebook (2 bars) (sweep_cohort.txt, sweep_xenium.txt).
+      WP06.md:120 says it was not done.
+  - id: QA-DATA-01
+    status: not_fixed
+    evidence: >-
+      [observed] The "Check stability" button now exists on every Clustering step, but it fails on both demo datasets:
+      cohort (page, after clicking it): "layer='raw' clusters the raw matrix (adata.raw or layers['raw']), which this
+      dataset does not have. Pass layer=None ..."; Xenium (POST .../c_7b2fd7ba/stability): "Leiden on a sparse matrix
+      (5,000 x 480) needs a reduced space ... Pass nPcs=50, or run sm.pp.neighbors() first". Clustering headlines still
+      give no warning of their own. Filed as R5-02.
+
+findings:
+  - id: INTERPRETATION-R5-01
+    persona: interpretation
+    area: Spatial distance and Cell-cell interaction headlines
+    severity: P1
+    title: Headlines are led by the rarest clusters (20-30 cells) with no count shown, so the "finding" is noise from a handful of cells
+    evidence: >-
+      nb_fcb30327f07b (Xenium, 22 clusters; sizes 14=20, 16=29, 19=22, 21=25 cells of 247,636). Distance headline:
+      "21 to the nearest 16: 0.15x the distance expected by chance; farthest against chance: 16 to 4, 16x." Interaction
+      headline: "6 next to 21: 15x chance". Neither names n; Distance has no count floor at all (interaction only drops
+      pairs with <3 expected neighbours). Repeat: addrun.py nb_<new> distance interaction after clustering at resolution 1.
+    verified: observed
+    proposal: >-
+      Pick the headline pair only among kinds above a floor (e.g. >=50 cells and >=0.5% in each image, shown as a
+      setting), print the two counts in the headline ("21 (25 cells) ..."), and when the extremes come from kinds under
+      the floor add one line "The most extreme pairs involve kinds of under 50 cells; see the matrix".
+    cost: S
+    conflicts_with: power-user's objection to hiding rare kinds (they stay in the matrix; only the headline skips them)
+  - id: INTERPRETATION-R5-02
+    persona: interpretation
+    area: Clustering / Check stability
+    severity: P1
+    title: Check stability, the answer to "are these clusters real", fails on both demo datasets with a developer error
+    evidence: >-
+      Cohort nb_71f0ffbb318d step 02, click "Check stability": the step shows "layer='raw' clusters the raw matrix
+      (adata.raw or layers['raw']), which this dataset does not have. Pass layer=None to cluster .X ...". Xenium
+      nb_fcb30327f07b: POST /api/notebooks/nb_fcb30327f07b/cells/c_7b2fd7ba/stability -> "Leiden on a sparse matrix
+      (5,000 x 480) needs a reduced space to build its graph in. Pass nPcs=50, or run sm.pp.neighbors() first"
+      (stability_x.json, stability_c.json).
+    verified: observed
+    proposal: Pass the run's own layer/log and, on ST or graph-based runs, build the sample's PCA+kNN as the step did; test it on imaging and ST in CI; turn any failure into a plain sentence.
+    cost: S
+    conflicts_with: ''
+  - id: INTERPRETATION-R5-03
+    persona: interpretation
+    area: Prepare data card / Xenium notebooks prepared before the control-probe fix
+    severity: P1
+    title: An earlier-prepared Xenium notebook keeps control probes in every view while its card says "no control probes"
+    evidence: >-
+      nb_e3f81ae57dae (Prepare 2026-11-29 05:09, plexora 0.0.60): working file var holds 61 NegControlProbe/Codeword
+      features (anndata check); card "Features 541 genes · no control probes" (GET /api/notebooks/nb_e3f81ae57dae
+      data_card); default violin "Spread of NegControlCodeword_0511, NegControlCodeword_0525, NegControlCodeword_0505 by
+      group"; heatmap 54 of 126 columns are controls; Find markers ranks 7 (sweep_xenium.txt). datacard.py:356 reads the
+      Prepare record, not the file.
+    verified: observed
+    proposal: >-
+      Count control-like features from the file's var names (the SCIMAP Pro rule) when the card is built; if any are in
+      the matrix say "61 control probes are still in the data; prepare again to set them aside" with a button, and exclude
+      them from the top-N picker meanwhile.
+    cost: S
+    conflicts_with: ''
+  - id: INTERPRETATION-R5-04
+    persona: interpretation
+    area: Cell-cell interaction / Matrix (page) and its download
+    severity: P1
+    title: Interaction matrix rows are in text order (0,1,10,...,2,20,...) while columns are 0..21, so the self-association diagonal is scrambled; the download is a different shape
+    evidence: >-
+      shots/x-interaction.png and cmp/x-spatial.png (top): page rows "0 (n=12,107)", "1 (n=3,884)", "10 (n=12,576)", ...,
+      "19", "2", "20", "21", "3", ...; columns 0..21. The download is an upper triangle in natural order. On the cohort
+      (named labels) the issue is hidden because text order = natural order.
+    verified: observed
+    proposal: Sort rows by the label before the "(n=...)" suffix is added (natural order, same as columns), and draw the same full/half matrix on page and download.
+    cost: S
+    conflicts_with: ''
+  - id: INTERPRETATION-R5-05
+    persona: interpretation
+    area: Spatial distance / Matrix download
+    severity: P2
+    title: Distance download uses a diverging red-blue scale in text order; the page uses viridis in natural order
+    evidence: cmp/distance06.png and cmp/x-spatial.png (bottom); exports/nb_fcb30327f07b_c_2b6d2b89_distance_matrix.png rows 0,1,10,11,...
+    verified: observed
+    proposal: Pass the page's sequential colormap and the natural order (orderRow/orderColumn) to pl.spatialDistance for the export; a distance has no midpoint.
+    cost: S
+    conflicts_with: ''
+  - id: INTERPRETATION-R5-06
+    persona: interpretation
+    area: colours across steps and downloads
+    severity: P2
+    title: One cell type gets different colours in different steps and in the UMAP download
+    evidence: >-
+      Cohort: Cell composition colours B cells orange, CD4 T dark blue, CD8 T green, Epithelium pink; Neighborhoods "What
+      each holds" colours B cells green, CD4 T pink, CD8 T light blue, Epithelium vermilion (cmp/bars3.png). UMAP download
+      uses the second palette (6 orange, B cells green) while the page UMAP and the tissue-map download use the first
+      (cmp/umap.png). A figure set built from downloads disagrees with itself.
+    verified: observed
+    proposal: One colour per (column, category) for the notebook, stored once (the customColors already used by the tissue map) and passed to every barplot, umap and export.
+    cost: M
+    conflicts_with: ''
+  - id: INTERPRETATION-R5-07
+    persona: interpretation
+    area: Spatial distance / views
+    severity: P2
+    title: The headline quotes distance against chance, but no view draws it; the default matrix shows absolute distance, where rare kinds look far
+    evidence: Headline "0.15x the distance expected by chance" vs default "Median distance to the nearest cell of each kind (µm)"; catalogue offers matrix, distribution, tissue only (sweep_newxen2.txt); uns holds spatialDistance_null.
+    verified: observed
+    proposal: Add a "Against chance" matrix (log2 observed/expected, diverging, symmetric) when shuffles exist, and open on it in guided mode; keep µm as the default for experts (biologist's dispute in BEGINNER-09).
+    cost: M
+    conflicts_with: biologist dispute on BEGINNER-09 (absolute distance as default) -- resolved by offering both, default by mode
+  - id: INTERPRETATION-R5-08
+    persona: interpretation
+    area: Find markers
+    severity: P2
+    title: One step names three different statistics -- chip "t-test", headline "by AUROC", plot "ranked by score" (0-400)
+    evidence: 'nb_fcb30327f07b step 05 page text: chip "By leiden_r1 · t-test"; headline "Top markers of 22 groups by AUROC ... 0: MTRNR2L11 (0.91)"; plot note "ranked by score", bars 0-400.'
+    verified: observed
+    proposal: Rank the plot by the headline's AUROC (bars 0.5-1) or say in all three places which statistic orders the list and why; the chip names the test that made the score.
+    cost: S
+    conflicts_with: ''
+  - id: INTERPRETATION-R5-09
+    persona: interpretation
+    area: heatmap with many features (ST)
+    severity: P2
+    title: A 110-gene heatmap labels only every other column, so half the hot columns cannot be named
+    evidence: shots/x-cluster-heatmap.png; api/nb_fcb30327f07b_c_697a2d28_markers_heatmap.json xaxis.tickvals 55 of 110.
+    verified: observed
+    proposal: Label every column (smaller font or wider plot, scrolling), or default to fewer per group so all fit (D4 control already exists).
+    cost: S
+    conflicts_with: ''
+  - id: INTERPRETATION-R5-10
+    persona: interpretation
+    area: Violin (groups, expression)
+    severity: P2
+    title: Page violin title names three markers but draws only the first, with no way on the plot to see the others
+    evidence: 'cmp/violin.png: title "Spread of CD20, CD4, PANCK by group", page shows CD20 only; figure has 21 traces, 14 visible:false, no updatemenus; the download draws all three.'
+    verified: observed
+    proposal: Draw the picked markers as small multiples on the page as the export does, or a marker switch on the plot; the title names what is visible.
+    cost: S
+    conflicts_with: ''
+  - id: INTERPRETATION-R5-11
+    persona: interpretation
+    area: Cell-cell interaction / Matrix
+    severity: P2
+    title: Subtitle says "the mean of the 3 images' scores"; the colour bar says "median over images"
+    evidence: page text of nb_71f0ffbb318d step 07; WP03 claims median.
+    verified: observed
+    proposal: One wording from the call's own aggregation parameter in both places.
+    cost: S
+    conflicts_with: ''
+  - id: INTERPRETATION-R5-12
+    persona: interpretation
+    area: Check quality / By image
+    severity: P2
+    title: '"Flagged cells per image" is 93-97% "keep", so the five flag reasons are slivers nobody can read'
+    evidence: cmp/bars3.png middle row (page and export).
+    verified: observed
+    proposal: Plot only flagged cells (share of all cells, 0-10% axis) stacked by reason, with "keep" left out and stated in the note.
+    cost: S
+    conflicts_with: ''
+  - id: INTERPRETATION-R5-13
+    persona: interpretation
+    area: Find markers / Top markers
+    severity: P2
+    title: '"Top markers" fill to five with zero and negative scores, and include DNA1, which the card calls a stain'
+    evidence: 'cmp/ranked.png: group "5": CD31, PD1, DNA1, FOXP3 (<0), KI67 (<0); DNA1 in 7 of 7 panels; Prepare card "14 markers · 1 is a stain, not markers".'
+    verified: observed
+    proposal: Leave stains out of ranking; show only markers with a positive effect above a floor, and say "only 2 markers set this group apart" when fewer pass.
+    cost: S
+    conflicts_with: ''
+  - id: INTERPRETATION-R5-14
+    persona: interpretation
+    area: Dot plot (ST, page)
+    severity: P2
+    title: On the page a 110-gene dot plot packs overlapping dots into ~370 px; colour is a diverging red-blue for a 0-1 scaled mean
+    evidence: cmp/x-dotplot.png (left page, right download).
+    verified: observed
+    proposal: Size the page plot from the feature count as the export does (scroll horizontally), and use a sequential scale for scaled means.
+    cost: S
+    conflicts_with: ''
+  - id: INTERPRETATION-R5-15
+    persona: interpretation
+    area: Spatially variable genes / Tissue map
+    severity: P2
+    title: The SVG tissue map is titled "A gene in ..." and opens on the panel's first gene, not the most patterned one
+    evidence: 'sweep_newxen2.txt: title "A gene in Xenium_V1_..."; views.py:770-775 colours by c.markers[0] when no gene is chosen, title falls back to "A gene".'
+    verified: observed
+    proposal: Open on the step's top gene (LUM here) and name it in the title.
+    cost: S
+    conflicts_with: ''
+  - id: INTERPRETATION-R5-16
+    persona: interpretation
+    area: Name groups
+    severity: P2
+    title: A name that contradicts the group's markers is accepted silently ("B cells" for a CD4+CD3+ cluster)
+    evidence: 'Cohort demo: Find markers headline "B cells: CD4 (485.03); CD4 T cells: CD20 (415.37)"; working file means: B cells CD4 6.00/CD3 5.96/CD20 3.68. Every later step (interaction headline, distance) then speaks of "B cells".'
+    verified: observed
+    proposal: After naming, compare each name with the marker knowledge base (biocognia-markers) against the group's top markers and flag mismatches ("B cells - top markers CD4, CD3; CD20 is low").
+    cost: M
+    conflicts_with: ''
+  - id: INTERPRETATION-R5-17
+    persona: interpretation
+    area: downloads (stacked share, heatmap, violin)
+    severity: P3
+    title: Downloads drift from the page in small ways -- shares 0-1 vs %, "Categories", "value" axis titles, no group axis title
+    evidence: cmp/bars3.png (page "Share of bar (%)" 0-100, export "Share of bar" 0-1); cmp/heatmap.png; cmp/violin.png ("value", no x title).
+    verified: observed
+    proposal: Feed the page's axis titles and percent scaling into the export call.
+    cost: S
+    conflicts_with: ''
+
+per_view:
+  - view: heatmap (Clustering / Name groups / Marker expression / Find markers)
+    question: which markers are high in which group
+    default_right: yes on imaging; on ST "top 5 per group" (D4, stated with "Show all")
+    notes: z-score per marker, labelled on page; natural group order; 110-gene ST version labels half the columns (R5-09); picker has no expression floor (INTERPRETATION-02 partly).
+  - view: dot plot
+    question: level and share of cells expressing
+    default_right: offered only on ST (and gated imaging); correct
+    notes: area-proportional sizes with a correct legend; page crowded at 110 genes; diverging scale for 0-1 (R5-14).
+  - view: violin
+    question: the spread behind a mean
+    default_right: opens on the step's top markers; linear axis
+    notes: page shows one of the three markers it names (R5-10); on the legacy Xenium notebook it opened on three control codewords (R5-03).
+  - view: bars (sizes, stacked share, counts, where, grouped, pies)
+    question: how many cells of each kind, per image
+    default_right: stacked share per image is right for composition
+    notes: the "Grouped by a sample column" view still uses spatialOutlier_size (PRINCIPLES-08); colours differ between steps (R5-06); QC bars dominated by keep (R5-12).
+  - view: tissue map scatter
+    question: where each group is
+    default_right: yes
+    notes: SVG map opens on the first gene, titled "A gene" (R5-15).
+  - view: UMAP
+    question: which groups separate in expression
+    default_right: yes; legend lives outside the plot on the page
+    notes: download palette differs from page (R5-06).
+  - view: interaction heatmap
+    question: which kinds are neighbours more/less than chance
+    default_right: yes now (log2 ratio, symmetric, n on rows, low counts hatched)
+    notes: rows in text order on numeric labels (R5-04); mean/median wording (R5-11); headline led by tiny clusters (R5-01).
+  - view: distance matrix
+    question: how far each kind is from the nearest of each other kind
+    default_right: partly -- absolute distance is a valid expert default, but guided users get the rarity artefact and no chance view (R5-07)
+    notes: unit in title, not in colour bar; legacy step shows another step's matrix (INTERPRETATION-23 partly).
+  - view: ranking (Top markers)
+    question: what sets each group apart
+    default_right: one panel per group, yes
+    notes: three statistics named (R5-08); pads with zero/negative scores and DNA1 (R5-13).
+  - view: compare (forest, samples)
+    question: does a share differ between conditions
+    default_right: cannot draw on any demo dataset (n < 3 per arm, refused honestly)
+    notes: headline logic checked in code only.
+
+export_parity:
+  - view: cluster heatmap (imaging)
+    page_vs_file: differs -- colour bar "Mean expression in group" over z-scores and y "Categories" in the file; page says z-score and the group column
+    evidence: cmp/heatmap.png
+  - view: violin
+    page_vs_file: differs -- page draws 1 marker, file 3; file y "value", no x title
+    evidence: cmp/violin.png
+  - view: composition stacked share
+    page_vs_file: match in data and colours; file axis 0-1 vs page 0-100%
+    evidence: cmp/bars3.png
+  - view: neighborhoods "What each holds"
+    page_vs_file: match (both use a palette different from Composition's)
+    evidence: cmp/bars3.png
+  - view: quality "Flagged cells per image"
+    page_vs_file: match (0-1 vs %)
+    evidence: cmp/bars3.png
+  - view: interaction matrix (cohort, named labels)
+    page_vs_file: match in values and colour; file lacks "(n=...)"; page plot has large empty margins
+    evidence: cmp/interaction.png
+  - view: interaction matrix (Xenium, numeric labels)
+    page_vs_file: differs -- page full square with rows in text order; file upper triangle in natural order
+    evidence: cmp/x-spatial.png
+  - view: distance matrix
+    page_vs_file: differs -- page viridis natural order; file red-blue diverging, text order
+    evidence: cmp/distance06.png, cmp/x-spatial.png
+  - view: Top markers (ranked)
+    page_vs_file: match in content; page colours per group, file all blue
+    evidence: cmp/ranked.png
+  - view: dot plot (ST, 110 genes)
+    page_vs_file: same data and order; file legible, page dots overlap
+    evidence: cmp/x-dotplot.png
+  - view: UMAP embedding
+    page_vs_file: differs -- category colours differ (6 yellow on page, orange in file; B cells orange vs green)
+    evidence: cmp/umap.png
+  - view: distance tissue map (legacy step c_ca3a41dd)
+    page_vs_file: differs -- page draws it, download fails "This step has no figure 'tissue'"
+    evidence: sweep_cohort.txt
+
+verdict: >-
+  From the interpretation lens the notebook is much closer to its goal than in round 1: the interaction matrix now
+  colours enrichment over chance with counts on each row, unit lines no longer call cells replicates, headlines lead with
+  effects and say what p cannot show, Xenium is in micrometres with control probes set aside on a fresh Prepare, the dot
+  plot's sizes are honest, and the sidebar replaces the plot instead of stacking. It is not yet safe for a beginner
+  working alone. The three changes that matter most: (1) make every headline and default view robust to rare kinds --
+  a count floor and the counts in the distance/interaction headlines, plus a chance-corrected distance view, because
+  today the first sentence a user reads on Xenium is about two 25-cell clusters; (2) close the legacy and consistency
+  gaps that show wrong things as Done -- mark or refuse steps whose stored result another step overwrote, and re-check
+  the data card against the file (controls still in the matrix while the card says none); (3) fix the robustness checks
+  and figure parity users rely on to judge results: Check stability fails on both demo datasets, the interaction rows
+  and distance export are mis-ordered, and colours of one cell type differ between steps and downloads.

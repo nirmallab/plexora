@@ -379,6 +379,9 @@ KNOWN_COUPLINGS = {
     "plexora/ai/harness/schema.py",
     "plexora/ai/harness/capabilities.py",
     "plexora/ai/harness/route_bench.py",          # the routing bench gates synthetic scenes
+    # The Analyze notebook's Cell types step reads the tissue a gating session
+    # was given (gates.sample_context); {} when gating is absent or refuses.
+    "plexora/plugins/scimap/server/gates.py",
 }
 
 

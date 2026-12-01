@@ -1,0 +1,666 @@
+# qa-data: adversarial QA (data and workflow) of the Analyze notebook
+# Instance: isolated Plexora on :8792 (data clone), SCIMAP Pro 0.1.34, licensed.
+# Repro scripts: plexora/plugins/scimap/audit/review/r1/qa-data/*.py (stdlib HTTP, helper qa.py; QA_BASE env to retarget)
+# Inputs: built by qa-data/make_inputs.py into qa-data/inputs/
+agent: qa-data
+persona: adversarial QA (data and workflow)
+findings:
+  - id: QA-DATA-01
+    persona: adversarial-qa
+    area: cluster (Clustering)
+    severity: P0
+    title: Clustering pure noise (one population) reports 14 "clusters" with top markers and no warning
+    evidence: >
+      inputs/homogeneous.csv = 1,500 cells, every marker iid Normal(100,1), i.e. ONE population.
+      python s01_import_formats.py homogeneous.csv -> Prepare, PCA (defaults), Clustering (defaults: Leiden res 1).
+      Page (shots/homogeneous-cluster.png, text via page.mjs nb_272d2d5a3f8f): "14 clusters across 1,500 cells. The largest
+      holds 10.0% of cells, the smallest 3.8%." Result API top_markers per cluster e.g. ["PANCK","CD20"], ["CD68"], ["CD8"] ...
+      The heatmap is z-scored per marker, so noise shows as full -2..+2 colour contrast. Same with 3 true populations
+      (dup_ids.csv): 13 clusters; rare.csv (3 populations + 0.3% CD68 cells): 19 clusters. No cluster-quality or
+      stability signal anywhere in the result (summary keys: column, n_cells, groups, heat, top_markers, largest_pct, smallest_pct, unit).
+    verified: observed
+    proposal: >
+      After every clustering run compute a cheap separation check (silhouette on the PCA space or a two-seed / half-split
+      ARI, scimappro tl.clusterQuality exists) and put it in the headline: "These groups are weakly separated (silhouette 0.02);
+      they may be one population split by noise. Try a lower resolution." Show heatmap colour on the raw mean scale as an
+      option, or annotate the z-score range with the absolute spread (e.g. "CD3 means differ by 0.4%").
+    cost: M
+    conflicts_with: Adds seconds to large clustering runs; advanced users may want the raw result without commentary (keep it one line).
+  - id: QA-DATA-02
+    persona: adversarial-qa
+    area: Prepare (CSV import)
+    severity: P1
+    title: A marker column with a few text cells ("n/a") is silently demoted to metadata and left out of every analysis
+    evidence: >
+      inputs/text_marker.csv: CD8 numeric except every 25th row "n/a". POST /api/tables then GET .../data/projects/text_marker:
+      marker_names ["DNA","CD3","CD20","PANCK","CD68"], metadata ["CellID","CD8",...]. Prepare done, markers
+      ["CD3","CD20","PANCK","CD68"], checks.issues has only the coordinate warning; PCA and Clustering run on 4 markers.
+      Nothing tells the user CD8 was dropped or why (python s01_import_formats.py text_marker.csv).
+    verified: observed
+    proposal: >
+      When a column is mostly numeric (>90% parse) but has text, keep it as a marker candidate and raise a Prepare issue:
+      "CD8 has 20 text values (e.g. 'n/a'); they were read as missing" with a choice (treat as missing / not a marker).
+      Name every column the import did not take as a marker in the Prepare result.
+    cost: S
+    conflicts_with: none
+  - id: QA-DATA-03
+    persona: adversarial-qa
+    area: Prepare (CSV import)
+    severity: P1
+    title: Semicolon/decimal-comma CSV imports "fine" but Prepare fails with an empty, misleading error
+    evidence: >
+      inputs/semicolon.csv (sep ';', decimal ','). POST /api/tables -> 200, project columns read correctly (6 markers,
+      roles CellID/X/Y). Prepare -> failed {"code":"invalid_input","message":"None of the 1 feature table(s) could be read:",
+      "detail":{},"title":"That setting cannot be used"} (python s01_import_formats.py semicolon.csv).
+      The message ends at the colon (no reason), and the title blames a setting.
+    verified: observed
+    proposal: >
+      Read with the delimiter the preview sniffed (the preview already parses it) and decimal=',' when sniffed; otherwise
+      refuse at import time with "This file uses ';' between values; save it as comma-separated or choose the delimiter".
+    cost: S
+    conflicts_with: none
+  - id: QA-DATA-04
+    persona: adversarial-qa
+    area: Prepare (no coordinates)
+    severity: P1
+    title: A table without X/Y cannot be prepared at all, so non-spatial analysis (clustering, markers, UMAP) is blocked
+    evidence: >
+      inputs/no_coords.csv (800 cells, markers, no centroid columns). POST /api/tables -> 200 (missing ["x","y"],
+      status "X and Y not set"). POST .../cells/<prepare>/run -> 400 {"error":"invalid_input","message":"no_coords has no
+      column marked as the cell x, y.","title":"That setting cannot be used"} (python s01_import_formats.py no_coords.csv).
+    verified: observed
+    proposal: >
+      Let Prepare run without coordinates and lock only the spatial tools with the reason "needs cell positions";
+      the message should say what is possible ("Clustering, markers and UMAP work without positions; spatial steps need X and Y").
+    cost: M
+    conflicts_with: Spatial tools and the viewer link must handle a dataset without positions everywhere.
+  - id: QA-DATA-05
+    persona: adversarial-qa
+    area: Prepare (non-finite values)
+    severity: P2
+    title: NaN/inf/negative values stop Prepare with a code-level message that misreads -5 as a sentinel
+    evidence: >
+      inputs/nan_inf_const.csv (CD3 2% NaN, CD20 1% inf, PANCK 3% = -5, CONST column). Prepare failed:
+      "X holds 40 NaN or infinite value(s) and 65 value(s) at or below -1 ... io.readIntensityTable(log=True) takes log1p ...
+      Flag those cells with sm.pp.flagInvalid (sentinel=-5) and leave them out with sm.tl.subset ..." title "The values hold
+      missing or infinite numbers", action "Edit data settings" (python s01_import_formats.py nan_inf_const.csv).
+      A beginner gets Python function names; the constant marker CONST is never mentioned.
+    verified: observed
+    proposal: >
+      Plain message plus one-click fix: "105 cells have missing, infinite or negative values in CD3, CD20, PANCK. Leave
+      those cells out (recommended) / treat as 0". Name the markers and counts per marker; also flag constant markers
+      ("CONST is the same in every cell; it carries no information and will be left out").
+    cost: S
+    conflicts_with: none
+  - id: QA-DATA-06
+    persona: adversarial-qa
+    area: notebooks / working file (several notebooks on one project)
+    severity: P0
+    title: Notebooks on the same project share one working file; preparing in one silently wipes the others' results, which still show "Completed"
+    evidence: >
+      Project `rare`: nb_ae11d568fcc7 (s01: Prepare, PCA, Clustering leiden_r1), nb_4a9260a070fe and nb_82142d14d211 (s05) all
+      have working.path = root/rare/scimap_analysis/rare.h5ad. Running Prepare in nb_82142d14d211 rewrites the file:
+      GET /notebooks/nb_ae11d568fcc7/column?name=leiden_r1 -> 400 "The working file has no column 'leiden_r1'."; GET
+      .../cells/<cluster>/result?refresh=1 -> 400 precondition_missing "The result 'leiden_r1' is not an obs column. Available
+      columns: ['DNA','X_centroid','Y_centroid','Area','CellID','imageid']. is no longer in the working file. Run the step again."
+      Yet the view of nb_ae11d568fcc7 lists every step state "done", stale null, and the page still reads "Clustering leiden_r1 v1
+      Completed 19 clusters across 4,000 cells" (node page.mjs nb_ae11d568fcc7; shots/qa-data/shared-file-wiped.png).
+      The reverse also happens: in a brand-new notebook, Find markers ran BEFORE its own Prepare and finished "done" on
+      leiden_r1 made by the other notebook (s05 step 1). Repro: python s01_import_formats.py rare.csv; python s05_order_repeat_upstream.py rare.
+    verified: observed
+    proposal: >
+      Give each notebook its own working file (name it after the notebook id, or copy-on-first-write), or lock a project's
+      working file to one notebook and say so ("This data is being analysed in 'Analysis 2'; open it or make a copy").
+      At minimum, when Prepare rewrites a file, mark every other notebook that uses that path outdated with the reason
+      ("'Analysis 3' prepared this data again").
+    cost: M
+    conflicts_with: Disk use (one copy per notebook); the viewer link reads "the" working file's columns.
+  - id: QA-DATA-07
+    persona: adversarial-qa
+    area: cluster -> markers / composition / name_groups (repeat with other parameters)
+    severity: P1
+    title: Rerunning Clustering with a new resolution leaves every step below on the OLD clusters, without an outdated mark
+    evidence: >
+      s05 step 6: Clustering res 1 (leiden_r1, 10 groups) -> Find markers, Cell composition, Name groups on it. Then set_params
+      resolution 0.2 on the SAME step and run: label becomes leiden_r0p2 (3 clusters). Markers, composition and name_groups
+      stay state "done", stale null; composition result still column leiden_r1 with 10 categories. The step history keeps v1
+      and v2, but nothing below says it shows the previous version. (python s05_order_repeat_upstream.py rare, lines "6 ...")
+    verified: observed
+    proposal: >
+      When a step's output label changes on rerun, mark readers of the old label outdated with "Clustering now makes
+      leiden_r0p2; this shows leiden_r1 (v1)" and offer "Update to the new clusters" (switch their source param and rerun).
+      Alternatively keep a stable per-step label (cluster_<step>) so readers follow the current version.
+    cost: S
+    conflicts_with: Advanced users comparing two resolutions side by side (keep it opt-in per reader, the second-step route already covers that).
+  - id: QA-DATA-08
+    persona: adversarial-qa
+    area: guided workflow (skip)
+    severity: P1
+    title: Skipping "Check quality" and "Name the cell types" marks the guided analysis Complete with nothing analysed
+    evidence: >
+      python s04_guided_skip.py tiny40: Prepare, skip quality, skip identity -> workflow status "completed", reached 9, stages
+      expression/composition/distance/interaction/neighborhoods = blocked, umap = available. Page sidebar: "Guided analysis |
+      Complete" while steps read "Not run ... Nothing to choose yet" (node page.mjs nb_e090663639b9, shots/qa-data/guided-skipped-complete.png).
+      Run all then fails: "Cell composition needs cell labels first." skip-effects did list the 5 blocked steps before the skip.
+    verified: observed
+    proposal: >
+      Do not count blocked stages as resolved for completion; show "Stopped early: 5 steps need cell types. Go back to Name
+      the cell types". Make skipping a required-for-the-rest stage a confirm dialog that names what is lost (the data is in skip-effects).
+    cost: S
+    conflicts_with: none
+  - id: QA-DATA-09
+    persona: adversarial-qa
+    area: runner (large dataset, one queue)
+    severity: P1
+    title: One large Prepare blocks every notebook for >13 min; Cancel does nothing, progress stays at 0 %, the page hangs on "Reading the data…"
+    evidence: >
+      CRC copy (448,649 cells x 38 markers, 5 layers) split into 3 projects (see QA-DATA-10), Prepare (python s03_crc_split.py).
+      After 10 min the job was at stage "Joining the projects" / progress {"stage":"writing h5ad","count":0,"total":87,"fraction":0.0};
+      server at 97 % CPU inside scimappro _convert.writeStreamedH5ad (macOS `sample`). POST .../cells/c_bcc00c71/cancel -> 200, but
+      the job kept running for the next 110 s of polling with the same progress. A 40-cell Prepare in another notebook sat "queued"
+      the whole time (s04 run: "PREPARE queued" after 600 s). Page: "Reading the data…" only (shots/qa-data/crc-prepare-stuck.png).
+      Instance had to be restarted; both jobs then read "Plexora was closed while this step ran."
+    verified: observed
+    proposal: >
+      Run Prepare/convert in a subprocess (killable, does not hold the server's GIL), report per-element progress, and let small
+      jobs of other notebooks run beside a long one. Before a Prepare estimated over a few minutes, say so and offer
+      "Use a 50,000-cell sample first". Make Cancel either work or be disabled with "This stage cannot be stopped".
+    cost: L
+    conflicts_with: Memory (two jobs at once); subprocess start-up cost on small data.
+  - id: QA-DATA-10
+    persona: adversarial-qa
+    area: Add your cell table (POST /api/tables) - partially analysed AnnData
+    severity: P0
+    title: The partially analysed CRC file is refused as "3 images" named after a QC flag column; the only way in splits the section by QC category
+    evidence: >
+      POST /api/tables {path: CRC copy} -> 400 table_spans_images "b015_...h5ad holds 3 images in the column
+      spatialOutlier_2_image_region (background, background_review, review); a project is one image." detail.images lists only
+      spatialOutlier_2_image_region and spatialOutlier_3_image_region; the real image column section_id (one value) is not offered.
+      Accepting the offered split (split_by=spatialOutlier_2_image_region) -> 200, dataset of 3 projects "... background",
+      "... background_review", "... review" (python s02_partial_h5ad.py crc; python s03_crc_split.py). Every per-image statistic
+      would then treat QC categories of one section as 3 replicate images.
+    verified: observed
+    proposal: >
+      Never propose a column as the image column when its name or values look like a result (prefix of a known scimappro label
+      such as spatialOutlier*, values like keep/background/review, columns listed in uns['scimappro'] provenance). Offer
+      "one image" whenever a column like section_id/imageid has one value, and let the user pick the column from all
+      categorical columns, with the image count beside each.
+    cost: S
+    conflicts_with: none
+  - id: QA-DATA-11
+    persona: adversarial-qa
+    area: name_groups / composition / every step with a `source` column (tools.py:834-840)
+    severity: P0
+    title: When a step's chosen column is gone it silently runs on another column - Name groups applies cluster names to a different clustering
+    evidence: >
+      python s08_deleted_column_fallback.py (part 2). Clustering A (leiden_r1) and B (leiden_r0p3); Name groups source=leiden_r1,
+      names {"0":"T cells","1":"B cells","2":"Tumour"}; Composition source=leiden_r1. Prepare again (wipes columns), rerun only B.
+      Rerun Name groups: params still {"source":"leiden_r1",...} but effective kwargs {"fromColumn":"leiden_r0p3","toColumn":
+      "leiden_r1_named"}, warnings [] -> "T cells" 241, "B cells" 241, "Tumour" 93 cells now name clusters of a clustering the
+      user never looked at, in a column still called leiden_r1_named. Composition (source leiden_r1) ran on leiden_r1_named.
+      Both steps end state "done", not outdated. Code: tools.py:834-838 `if field is not None and (not source or source not in
+      roles): source = default_choice(...)`. Same pattern for Compare `by` and `replicate` (tools.py:927-930): s06 asked
+      by=timepoint and the run used groupBy "patient" (s06_out.txt, "COMPARE timepoint").
+    verified: observed
+    proposal: >
+      Only use a default when the user never chose one. If params.source/by/replicate is set and the column is missing, refuse
+      with "This step used leiden_r1, which is no longer in the data. Choose another column" (precondition_missing) and show the
+      choice. Name groups must additionally refuse if the mapping's group ids are not all in the new source.
+    cost: S
+    conflicts_with: none
+  - id: QA-DATA-12
+    persona: adversarial-qa
+    area: steps on tiny selections (<5 cells)
+    severity: P2
+    title: A 1-cell subset gives "done" clustering, UMAP, composition and a distance matrix of 0, and raw library errors elsewhere
+    evidence: >
+      python s07_empty_tiny_subsets.py: Subset Area>=299.8 -> 1 cell (named "Three cells"). On it: PCA failed "Eigenvalues did not
+      converge"; Clustering done "1 group, 100%"; UMAP done n_total 1; Composition done 100%; Spatial distance done
+      matrices {"rare 2": [[0.0]]}; Cell-cell interaction failed "No objects to concatenate"; Neighborhoods failed "Length of
+      values (0) does not match length of index (1)". The Subset step itself reports only the experimental unit (no cell count
+      warning). Empty subset is handled well ("No cell meets {...}; nothing to keep."), empty selections too ("Select some cells first.").
+    verified: observed
+    proposal: >
+      Set a minimum cell count per tool (e.g. PCA/cluster/UMAP >= 20 cells, spatial >= 10 cells per type) checked before running:
+      "This data has 1 cell; clustering needs at least 20." Warn on Subset when it keeps < 50 cells. Map library exceptions to plain
+      messages and never show raw pandas/numpy text as the error.
+    cost: S
+    conflicts_with: Thresholds may block legitimate exploratory runs on small ROIs; allow an Advanced override.
+  - id: QA-DATA-13
+    persona: adversarial-qa
+    area: compare (Compare groups)
+    severity: P2
+    title: Unbalanced / under-replicated cohorts are refused correctly, but with jargon and no descriptive fallback
+    evidence: >
+      python s06_cohort_compare.py (Tonsil cohort, 135,000 cells): Compare by condition -> failed "Some groups have fewer than 3
+      replicates of 'imageid': {'reactive': 2, 'hyperplasia': 1}. That is a study-size problem, not a settings problem." title
+      "That setting cannot be used" (contradicts the message). By patient -> same with 1 per group. No test was run on cells as
+      replicates (good). Large data: PCA 13.6 s, Clustering 2.6 s, UMAP 9.4 s on 135k cells.
+    verified: observed
+    proposal: >
+      Title "Not enough samples to compare"; say "reactive has 2 images and hyperplasia 1; a comparison needs at least 3 per group",
+      and offer the descriptive alternative in one click (Cell composition per image, split by condition, labelled "descriptive, no test").
+    cost: S
+    conflicts_with: none
+  - id: QA-DATA-14
+    persona: adversarial-qa
+    area: data objects (remove a subset other steps use)
+    severity: P3
+    title: Removing a data object leaves the steps that used it showing "done" until rerun
+    evidence: >
+      s07: POST /objects/remove {data_id: d_c_f801ec9b} -> 200; the 9 steps on it keep state done/failed, stale null.
+      Rerun -> 400 precondition_missing "This step's data was removed from the notebook; choose other data for it." (clear).
+    verified: observed
+    proposal: Mark those steps outdated at removal with the same sentence, so the page shows it before a rerun.
+    cost: S
+    conflicts_with: none
+  - id: QA-DATA-15
+    persona: adversarial-qa
+    area: Prepare (dataset of images with different marker panels)
+    severity: P1
+    title: An image whose panel lacks one marker is dropped whole from every expression step; results then cover one of two images
+    evidence: >
+      inputs/two_panels.h5ad: panelA_um (1,500 cells, 6 markers) and panelB_px (1,500 cells, CD20 = NaN). python s10_two_panels.py h5ad:
+      Prepare done, left_out {"cells":1500,"reason":"unmeasured or invalid values"}, issue "X holds 1,500 missing or infinite
+      values - Their cells are flagged and left out of expression steps." Data switches to "Measured cells" (1,500). PCA unit
+      "image · 1 replicate"; Cell-cell interaction and Spatial distance results list images ["two_panels panelA_um"] only.
+      Nothing says that the left-out cells are ALL of panelB_px, or that dropping CD20 would keep both images. The same file as CSV
+      (two_panels.csv) instead fails Prepare with the code-level non_finite_values message (QA-DATA-05) - inconsistent handling.
+    verified: observed
+    proposal: >
+      Detect "marker missing for a whole image" separately from scattered NaN: "panelB_px has no CD20. Analyse both images on the
+      5 shared markers (recommended), or panelA_um alone with CD20". Name the images affected in the left-out notice and put the
+      image count on every result ("1 of 2 images").
+    cost: M
+    conflicts_with: Silent marker dropping must not replace it - the choice has to be visible.
+  - id: QA-DATA-16
+    persona: adversarial-qa
+    area: spatial tools (distance, interaction, neighborhoods) across images in different units
+    severity: P1
+    title: Images in different coordinate units are analysed with one radius and pooled, with no pixel size asked; distances differ 20x for the same biology
+    evidence: >
+      inputs/two_scales.h5ad (make_two_scales.py): identical tissue model, scaleA_um coordinates in um (extent 1,000) and scaleB_px x20.
+      python s10_two_panels.py two_scales.h5ad: Spatial distance per image ranges A 4.3-94.6, B 89.4-1,874.7, both labelled
+      distance_unit "px", pixel_size null for both; Cell-cell interaction radius 30 applied to both - B's score matrix has
+      NaN cells (no neighbours in 30 units). No warning. Only issue: "Only 0% of two_scales scaleB_px's cells land on its image"
+      (the blank-frame false alarm of QA-DATA-17, so it reads as noise).
+    verified: observed
+    proposal: >
+      In Prepare compare each image's median nearest-neighbour distance; when they differ more than ~3x warn "These images seem to
+      use different units" and ask for a pixel size per image (Data settings already has pixel_size). Express radius in um when
+      every image has a pixel size and refuse to pool spatial results across images whose units are unknown and inconsistent.
+    cost: M
+    conflicts_with: Different tissues legitimately differ in density; keep it a warning, not a block.
+  - id: QA-DATA-17
+    persona: adversarial-qa
+    area: Prepare checks (table-only projects)
+    severity: P2
+    title: Every table-only project gets a false "Only 25% of cells land on its image" warning that also blocks Regions
+    evidence: >
+      tiny40/rare/dup_ids/text_marker/analysed imports: issue coords.off_image "Only 28% of tiny40's cells land on its image - The
+      positions may be in another unit or frame. Choose other position columns" with blocks ["regions"]. The project has no image:
+      config.json tiny40 {"image_kind":"blank","width":1024,"height":1024} while the cells span 5-1,967 x 74-1,825 px
+      (api/records.py:create_table_project says the blank frame is "the size of the cells' extent"; it is not).
+    verified: observed
+    proposal: Size the blank frame from the table's coordinate extent at import (or skip the on-image check when image_kind is blank).
+    cost: S
+    conflicts_with: none
+  - id: QA-DATA-18
+    persona: adversarial-qa
+    area: CSV import (duplicate column names)
+    severity: P2
+    title: Two columns named CD3 are silently renamed to CD3 and CD3_duplicated_0 and both used as markers
+    evidence: >
+      inputs/dup_cols.csv (second CD3 is a constant 1.0). Import -> marker_names ["DNA","CD3","CD3_duplicated_0",...]; Prepare,
+      PCA and Clustering use both; no issue raised (python s01_import_formats.py dup_cols.csv).
+    verified: observed
+    proposal: Raise a Prepare issue "Two columns are named CD3; the second was renamed CD3_duplicated_0. Keep one?" with a one-click drop.
+    cost: S
+    conflicts_with: none
+  - id: QA-DATA-19
+    persona: adversarial-qa
+    area: constant markers (PCA, Spatially variable markers)
+    severity: P2
+    title: Constant markers are never flagged; PCA "finds" components in constant data and SVG ranks constant markers "most organised first"
+    evidence: >
+      inputs/all_constant.csv (every marker = 50). python s12_tiny40_spatial.py: PCA done "4 principal components of every gene";
+      Clustering 1 group (100%); Spatially variable markers done "0 of 5 gene-sample pairs patterned ... most organised first:
+      CD3, CD8, CD20, PANCK, CD68." (Moran's I is undefined for a constant). nan_inf_const.csv's CONST column is never mentioned either.
+    verified: observed
+    proposal: Prepare issue for zero-variance markers ("CONST is identical in every cell; it is left out of PCA and tests"); drop NaN-statistic features from rankings instead of ordering them.
+    cost: S
+    conflicts_with: none
+  - id: QA-DATA-20
+    persona: adversarial-qa
+    area: region_enrichment (Cell types by region)
+    severity: P1
+    title: One hand-drawn ROI in one image yields "7 of 7 region-cell type pairs ... adjusted p below 0.05" with cells as the replicates
+    evidence: >
+      python s09_regions.py (tonsil_LSP3, one "QA Tumour" box, a 1-cell "QA Stroma" box and an empty box outside the tissue):
+      headline "7 of 7 region–cell type pairs over- or under-represented at an adjusted p below 0.05, in ROI, each image on its own",
+      rows with pval 0.0, nRegion 6411; the card also says "Experimental unit: image · 1 replicate". The 1-cell and the empty
+      regions are dropped by min_cells without a word; the Regions step result reports nothing but the unit line (no cells per region).
+    verified: observed
+    proposal: >
+      For a single image label the test "within this image: cells as observations; does not generalise beyond this tissue" in the
+      headline, and lead with effect size (observed/expected) rather than "significant". List regions excluded for too few cells.
+      Regions step: show cells per region and warn on regions with 0 or < 10 cells.
+    cost: S
+    conflicts_with: Spatial biologists may expect the per-image hypergeometric p; keep it, just scope the claim.
+  - id: QA-DATA-21
+    persona: adversarial-qa
+    area: gate (Gate on the data) on a table-only project
+    severity: P1
+    title: Gate on the data cannot save on a table-only project, and says "The viewer had nothing to bring back for gates."
+    evidence: >
+      python s11_gates_quality.py nb_1b9458313cc6 (project 'rare 2', CSV only): gate/setup -> savable false, why null; gate step with
+      drafts {CD68: {"rare 2": {value: 4.92}}} -> failed "The viewer had nothing to bring back for gates." Cell types from gates
+      then refuses "CD68 has no gate in rare 2". Same run on tonsil_LSP3 (has an image) saves and works; deleting the gate in the
+      viewer then marks Cell types outdated "The gates changed in Gating since this ran." and a rerun is refused clearly (good).
+    verified: observed
+    proposal: Store notebook gates without a viewer round-trip for table-only projects, or lock the step with the reason ("Gating needs an image in Plexora; use Clustering, or add the image") using the existing `why`.
+    cost: M
+    conflicts_with: One gate store shared with the viewer (two gating modes design).
+  - id: QA-DATA-22
+    persona: adversarial-qa
+    area: error messages from library exceptions
+    severity: P2
+    title: Raw library errors and parameter names reach the user ("No objects to concatenate", "Eigenvalues did not converge", `roiColumn`)
+    evidence: >
+      s07: interaction "No objects to concatenate"; neighborhoods "Length of values (0) does not match length of index (1)"; PCA
+      "Eigenvalues did not converge". s09: Expression between regions "No comparison had at least 2 ROIs on each side. Check
+      `roiColumn`, `groupBy`, `reference` and `target`." s07: a Cell types rule on a marker not in the panel (CD163) ->
+      "Add at least one rule: a cell type and the markers it is positive for." (the rule was dropped silently). All carry the
+      title "That setting cannot be used" even when no setting is at fault (study size, missing data).
+    verified: observed
+    proposal: Map exceptions per tool to plain sentences naming the cause and the fix; never pass through text from pandas/numpy; choose the title by error class (data too small / not enough samples / missing input / setting).
+    cost: M
+    conflicts_with: Advanced users want the raw trace - keep it behind "Details".
+  - id: QA-DATA-23
+    persona: adversarial-qa
+    area: Data settings edit after analysis
+    severity: P3
+    title: Removing markers in Data settings marks only Prepare outdated; the 8 steps computed with those markers stay "done"
+    evidence: >
+      python s13_edit_markers_after.py nb_40acec5de0db "tiny40 4" (drop CD3, CD20): Prepare outdated "tiny40 4's data was edited.";
+      PCA, Clustering, markers, UMAP, interaction, neighborhoods, distance, svg all state done, stale null; working markers unchanged
+      until Prepare reruns (then every step is marked outdated - s05 step 8).
+    verified: observed
+    proposal: Mark the dependents of Prepare outdated immediately ("the data settings changed; prepare again"), using dependents().
+    cost: S
+    conflicts_with: none
+  - id: QA-DATA-24
+    persona: adversarial-qa
+    area: Prepare in place (user's own .h5ad)
+    severity: P2
+    title: A dropped .h5ad is used as the working file and written to (umap, uns) without telling the user
+    evidence: >
+      python s02_partial_h5ad.py analysed: working.mode "in_place", working.path = qa-data/inputs/analysed.h5ad. After UMAP the
+      user's file has new obsm 'umap' and uns 'scimappro','spatialbridge' (anndata read). The Prepare card says only
+      "analysed.h5ad 3,000 cells · 6 markers · in memory" (shots/qa-data/analysed-prepare.png); deleting a step with its result
+      drops columns from that file (notebooks._drop_column). Existing phenotype/leiden columns were correctly offered as labels.
+    verified: observed
+    proposal: Say it on the Prepare card ("Results are written into analysed.h5ad itself") with "Work on a copy instead" as a one-click choice; default to a copy when the file is outside Plexora's library.
+    cost: S
+    conflicts_with: Disk use and the viewer reading the same columns (the reason in_place exists).
+scenario_matrix:
+  - scenario: >-
+      skipping steps in guided analysis
+    steps: >-
+      guided notebook (tiny40); add Clustering before Prepare; skip Prepare; Prepare; skip Check quality and Name the cell types; add/run later steps
+    outcome: detected_poor_message
+    user_sees: >-
+      "Opens at step 3: Name the cell types." / "Prepare the data cannot be skipped: every step reads it." then sidebar "Guided analysis | Complete" with steps "Not run ... Nothing to choose yet""
+    expected: >-
+      Skipping identity names the 5 steps it blocks in a confirm; the guide reads "stopped early", never Complete (QA-DATA-08)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s04_guided_skip.py
+  - scenario: >-
+      running functions in unexpected orders
+    steps: >-
+      custom; Find markers before Prepare; markers / Name groups before clustering; UMAP and Clustering before PCA
+    outcome: silent_wrong_result
+    user_sees: >-
+      "Find markers needs clusters or neighborhoods first." (after Prepare) - but BEFORE Prepare, Find markers ran 'done' on leiden_r1 made by another notebook on the same project; UMAP/Clustering before PCA run fine (they build the graph)
+    expected: >-
+      A step cannot run before its notebook's Prepare; columns of other notebooks are not visible (QA-DATA-06)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s05_order_repeat_upstream.py
+  - scenario: >-
+      repeating an analysis with different parameters
+    steps: >-
+      Clustering res 1 -> markers, composition, Name groups; rerun the same Clustering at res 0.2
+    outcome: silent_wrong_result
+    user_sees: >-
+      Clustering now "3 clusters" (leiden_r0p2); Cell composition below still "Completed" with the 10 groups of leiden_r1, no outdated mark
+    expected: >-
+      Readers of the old label marked outdated with a one-click "use the new clusters" (QA-DATA-07)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s05_order_repeat_upstream.py
+  - scenario: >-
+      changing upstream data after downstream analyses
+    steps: >-
+      (a) Prepare again after 8 downstream steps; (b) Data settings drops 2 markers; (c) Prepare in another notebook on the same project
+    outcome: silent_wrong_result
+    user_sees: >-
+      (a) every step "outdated: The data was prepared again." (good); (b) only Prepare outdated; (c) the other notebook still "Completed - 19 clusters" though its columns are gone
+    expected: >-
+      (b) and (c) mark every dependent outdated; (c) should not be possible (QA-DATA-06, QA-DATA-23)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s05_order_repeat_upstream.py
+  - scenario: >-
+      switching guided <-> custom mid-analysis
+    steps: >-
+      guided with stages skipped -> custom -> add composition/distance -> back to guided
+    outcome: detected_recoverable
+    user_sees: >-
+      custom keeps every step; composition/distance refused "Cell composition needs cell labels first."; back in guided the status is "completed" (sticky), steps kept
+    expected: >-
+      as observed, except the Complete status (QA-DATA-08)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s04_guided_skip.py
+  - scenario: >-
+      importing a partially analysed dataset (CRC copy)
+    steps: >-
+      POST /api/tables with the CRC h5ad; accept the offered split
+    outcome: silent_wrong_result
+    user_sees: >-
+      "...holds 3 images in the column spatialOutlier_2_image_region (background, background_review, review); a project is one image." -> 3 projects named after QC categories; Prepare then ran > 13 min and blocked everything
+    expected: >-
+      section_id recognised as the single image; result-like columns never offered as image columns (QA-DATA-10, QA-DATA-09)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s03_crc_split.py
+  - scenario: >-
+      importing a partially analysed dataset (own h5ad with phenotype, leiden, X_umap)
+    steps: >-
+      POST /api/tables inputs/analysed.h5ad; Prepare; Cell composition by phenotype; UMAP
+    outcome: detected_recoverable
+    user_sees: >-
+      phenotype and leiden offered as labels; composition by phenotype correct; file used in place and written to without notice
+    expected: >-
+      as observed plus a notice / copy choice for the in-place write (QA-DATA-24)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s02_partial_h5ad.py
+  - scenario: >-
+      missing markers / genes / metadata / spatial coordinates
+    steps: >-
+      no_coords.csv Prepare; Cell types rule on a marker not in the panel; Compare without a valid sample column
+    outcome: detected_poor_message
+    user_sees: >-
+      "no_coords has no column marked as the cell x, y." (non-spatial analysis blocked); "Add at least one rule: a cell type and the markers it is positive for." for a rule on CD163; Compare by=timepoint silently ran by patient
+    expected: >-
+      Prepare without positions with spatial tools locked; name the missing marker; never substitute the chosen sample column (QA-DATA-04, QA-DATA-11, QA-DATA-22)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s01_import_formats.py
+  - scenario: >-
+      incorrectly formatted data (wrong delimiter, text in a marker column, duplicated column names)
+    steps: >-
+      semicolon.csv, text_marker.csv, dup_cols.csv through import -> Prepare -> PCA -> Clustering
+    outcome: silent_wrong_result
+    user_sees: >-
+      semicolon "None of the 1 feature table(s) could be read:"; text_marker - CD8 silently becomes metadata, analysis runs on 4 markers; dup_cols - CD3 and CD3_duplicated_0 both used, no notice
+    expected: >-
+      sniff delimiter; flag mostly-numeric columns with text; flag duplicate names (QA-DATA-02, -03, -18)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s01_import_formats.py
+  - scenario: >-
+      empty selections and empty ROIs
+    steps: >-
+      Subset preview/run with no matching cells; save/label an all-zero selection; an ROI drawn outside the tissue
+    outcome: prevented
+    user_sees: >-
+      "No cell meets {"Area": {"min": 1000000000.0}}; nothing to keep." / "Select some cells first." / empty ROI silently absent from Regions and Cell types by region
+    expected: >-
+      as observed; the empty ROI should be named in the Regions result (QA-DATA-20)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s07_empty_tiny_subsets.py
+  - scenario: >-
+      ROIs with very few cells (<5)
+    steps: >-
+      1-cell Subset then PCA, clustering, markers, UMAP, composition, interaction, neighborhoods, distance, SVG; 1-cell ROI then Cell types by region / Expression between regions
+    outcome: detected_poor_message
+    user_sees: >-
+      clustering/UMAP/composition/distance "Completed" on 1 cell (distance [[0.0]]); interaction "No objects to concatenate"; the 1-cell ROI dropped silently from enrichment
+    expected: >-
+      minimum-cell checks per tool with a plain message (QA-DATA-12)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s07_empty_tiny_subsets.py
+  - scenario: >-
+      missing segmentation masks or images
+    steps: >-
+      table-only project (no image, no mask) - Check quality with image QC on; Gate on the data; Regions from the viewer
+    outcome: detected_poor_message
+    user_sees: >-
+      quality "Also read: no image QC in Plexora yet (run QC in the viewer to add it)" (fine); gate "The viewer had nothing to bring back for gates."; regions "No regions are drawn in the viewer yet." (no image to draw on)
+    expected: >-
+      gating works (or is locked with the reason) without an image (QA-DATA-21); a false off-image warning also appears (QA-DATA-17)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s11_gates_quality.py
+  - scenario: >-
+      extremely small dataset (40 cells)
+    steps: >-
+      tiny40.csv through PCA, clustering, markers, UMAP, interaction, neighborhoods, distance, SVG
+    outcome: detected_recoverable
+    user_sees: >-
+      all complete; 3 clusters, markers "describe the groups, they do not test them"; neighborhoods 38/1/1 cells
+    expected: >-
+      a small-data note on spatial statistics (40 cells, 3 types) would help; nothing misleading beyond QA-DATA-01
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s12_tiny40_spatial.py
+  - scenario: >-
+      large datasets
+    steps: >-
+      Tonsil cohort 135,000 cells PCA/cluster/UMAP; CRC 448,649 cells x 38 markers Prepare
+    outcome: crash
+    user_sees: >-
+      135k fine (PCA 13.6 s, cluster 2.6 s, UMAP 9.4 s); CRC Prepare stuck at "writing h5ad 0/87" > 13 min, Cancel ineffective, other notebooks queued, page "Reading the data…" until restart ("Plexora was closed while this step ran.")
+    expected: >-
+      killable subprocess, progress, small jobs not blocked, sample-first offer (QA-DATA-09)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s03_crc_split.py
+  - scenario: >-
+      multiple images with different marker panels
+    steps: >-
+      two_panels.h5ad (panelB lacks CD20) split by imageid -> Prepare -> PCA/cluster/interaction
+    outcome: detected_poor_message
+    user_sees: >-
+      "X holds 1,500 missing or infinite values - Their cells are flagged and left out of expression steps." then results on panelA only
+    expected: >-
+      say an entire image is excluded and offer the shared-marker analysis (QA-DATA-15)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s10_two_panels.py
+  - scenario: >-
+      images with different spatial resolutions / coordinate systems
+    steps: >-
+      two_scales.h5ad (same biology, um vs px x20) -> distance, interaction radius 30
+    outcome: silent_wrong_result
+    user_sees: >-
+      distances 4-95 vs 89-1,875 both labelled px; interaction NaN cells in image B; no warning
+    expected: >-
+      unit mismatch warning, pixel size per image, radius in um (QA-DATA-16)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s10_two_panels.py
+  - scenario: >-
+      duplicate or conflicting cell identifiers
+    steps: >-
+      dup_ids.csv (every CellID twice); two_panels with the same CellIDs in both images
+    outcome: detected_recoverable
+    user_sees: >-
+      "400 cell ids are not unique - Results drawn on the image may land on the wrong cells."; across images ids are scoped per image (no issue, correct)
+    expected: >-
+      as observed
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s01_import_formats.py
+  - scenario: >-
+      missing, negative, NaN, infinite and constant features
+    steps: >-
+      nan_inf_const.csv; all_constant.csv
+    outcome: detected_poor_message
+    user_sees: >-
+      Prepare failed "...Flag those cells with sm.pp.flagInvalid (sentinel=-5) and leave them out with sm.tl.subset..."; constant markers never mentioned, PCA and SVG run on them
+    expected: >-
+      plain message with one-click leave-out; constant markers flagged (QA-DATA-05, QA-DATA-19)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s01_import_formats.py
+  - scenario: >-
+      rare (<0.5%) or absent populations
+    steps: >-
+      rare.csv (12 CD68-high cells, 0.3%) clustering; Cell types rule that matches nothing / absent marker
+    outcome: detected_recoverable
+    user_sees: >-
+      the 0.3% population is its own cluster (smallest 0.3%, top marker CD68) among 19 clusters; absent-marker rule -> "Add at least one rule..." (poor)
+    expected: >-
+      as observed for rare; name the absent marker (QA-DATA-22)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s01_import_formats.py
+  - scenario: >-
+      unbalanced sample groups
+    steps: >-
+      Tonsil cohort Compare groups by condition (reactive 2, hyperplasia 1)
+    outcome: prevented
+    user_sees: >-
+      "Some groups have fewer than 3 replicates of 'imageid': {'reactive': 2, 'hyperplasia': 1}. That is a study-size problem, not a settings problem."
+    expected: >-
+      same refusal in plain words plus a descriptive alternative (QA-DATA-13)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s06_cohort_compare.py
+  - scenario: >-
+      insufficient biological replicates
+    steps: >-
+      Compare by patient (1 image each); single-image region enrichment
+    outcome: silent_wrong_result
+    user_sees: >-
+      Compare refused correctly; but Cell types by region on one image "7 of 7 ... adjusted p below 0.05" with cells as replicates
+    expected: >-
+      scope p-values to "within this image" (QA-DATA-20)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s09_regions.py
+  - scenario: >-
+      clustering that yields one cluster (and pure noise yielding many)
+    steps: >-
+      all_constant.csv clustering -> markers; homogeneous.csv clustering
+    outcome: silent_wrong_result
+    user_sees: >-
+      constant data "1 group 100%" then "'leiden_r1' has one group; there is nothing to rank against." (good); one-population noise "14 clusters across 1,500 cells" with top markers per cluster
+    expected: >-
+      a separation/stability check on every clustering (QA-DATA-01)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s12_tiny40_spatial.py
+  - scenario: >-
+      deleting / renaming a shared column
+    steps: >-
+      Name groups and Composition chose leiden_r1; the column disappears (Prepare again), only another Clustering is rerun; rerun them
+    outcome: silent_wrong_result
+    user_sees: >-
+      "Name groups leiden_r1_named v3 From leiden_r0p3 · 3 named as 3 Completed" - the r1 mapping applied to r0p3 (shots/qa-data/name-groups-fallback.png)
+    expected: >-
+      refuse with "leiden_r1 is no longer in the data" (QA-DATA-11)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s08_deleted_column_fallback.py
+  - scenario: >-
+      deleting a shared data object
+    steps: >-
+      remove a Subset data object that 9 steps use; rerun one
+    outcome: detected_recoverable
+    user_sees: >-
+      steps still "done" until rerun, then "This step's data was removed from the notebook; choose other data for it."
+    expected: >-
+      outdated at removal (QA-DATA-14)
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s07_empty_tiny_subsets.py
+  - scenario: >-
+      renaming / deleting a shared ROI category
+    steps: >-
+      Regions from the viewer + Cell types by region + Expression between regions; rename then delete the category in the ROI store
+    outcome: detected_poor_message
+    user_sees: >-
+      no step marked outdated after rename or delete (API view); Expression between regions rerun "No comparison had at least 2 ROIs on each side. Check `roiColumn`, `groupBy`, `reference` and `target`." (reference category no longer exists)
+    expected: >-
+      steps reading the ROI column marked outdated when the viewer's categories change; message "QA Stroma no longer exists"
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s09_regions.py
+  - scenario: >-
+      deleting a shared gate
+    steps: >-
+      Gate CD68 saved -> Cell types (Macrophage = CD68+) -> clear CD68 in Gating
+    outcome: detected_recoverable
+    user_sees: >-
+      Cell types "outdated: The gates changed in Gating since this ran."; rerun "CD68 has no gate in tonsil_LSP3. Set it in Gating, or take it out of the rules."
+    expected: >-
+      as observed
+    repro_script: plexora/plugins/scimap/audit/review/r1/qa-data/s11_gates_quality.py

@@ -1,0 +1,119 @@
+# How to read this: the composition views (proposal C7, WP16).
+# Seeded from audit/review/r1/biologist.yaml reading_drafts. `see`, `question`, `cannot_conclude`,
+# `mistakes` and `next` describe the plot (Observed); `may_mean`, `or` and `note.hypothesis` are
+# readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
+# the other braces are the lexicon's words for the data's mode.
+family: composition
+line: 'Could mean: a kind whose share differs between {sample}s differs in the tissue, or only in where each {sample} was cut.'
+views:
+  table:
+    question: The exact numbers behind the plot.
+    patterns:
+    - see: Many rows with tiny adjusted p.
+      may_mean: Large differences.
+      or: 'Cells were the unit: with thousands of cells nearly everything passes; sort by effect instead.'
+    cannot_conclude: Importance from p alone.
+    mistakes: Sorting by p and calling the top rows findings.
+    next: Sort by effect size; check the top rows on the tissue.
+  stacked:
+    question: What share of each image is each cell type?
+    patterns:
+    - see: One type's share is much higher in some images.
+      may_mean: Expansion of that type in those samples (e.g. immune-rich tumours).
+      or: Another type fell (shares sum to 100%), or the images cover different tissue regions.
+    - see: A large Unknown or unassigned share.
+      may_mean: Gates too strict or a cell type missing from the rules.
+      or: Poor-quality cells (check QC).
+    cannot_conclude: A condition effect without Compare and >= 3 samples per group; absolute abundance.
+    mistakes: Reading a share drop as fewer cells; comparing images that sample different regions.
+    next: Counts view; Compare groups; density per area when available.
+  kinds:
+    question: How many cells of each type does this image hold?
+    patterns:
+    - see: One type holds most of the cells.
+      may_mean: The tissue is dominated by that type.
+      or: The type is a catch-all for cells the labels did not separate.
+    - see: A type has only a handful of cells.
+      may_mean: A rare population.
+      or: A few mislabelled cells; check them on the tissue.
+    cannot_conclude: How common the type is in other samples; one image is one section.
+    mistakes: Reading counts as densities (no area).
+    next: Where each type is on the tissue; more images for a comparison.
+  counts:
+    question: How many cells of each type are in each image?
+    patterns:
+    - see: One image has far more cells of every type.
+      may_mean: It is a larger section.
+      or: Segmentation over-split cells in that image.
+    cannot_conclude: Density (no area) or a condition effect.
+    mistakes: Comparing raw counts between sections of different size.
+    next: Shares; density when available.
+  where:
+    question: Which images does each cell type come from?
+    patterns:
+    - see: A type comes mostly from one image.
+      may_mean: Sample-specific biology.
+      or: Batch or gate difference in that image.
+    cannot_conclude: That the type is a {feature} of that sample's condition.
+    mistakes: Forgetting images differ in total cell number.
+    next: Check gates and staining of that image; Compare groups.
+  grouped:
+    question: Do the images of one condition look alike and differ from the other condition?
+    patterns:
+    - see: Images within a group look alike, groups differ.
+      may_mean: A condition-associated composition.
+      or: Groups were processed in different batches.
+    - see: One image differs from the rest of its group.
+      may_mean: A heterogeneous patient or a different tissue region.
+      or: A technical outlier (check QC).
+    cannot_conclude: Significance; causation by the condition.
+    mistakes: Treating several images of one patient as independent.
+    next: Compare groups with patient as 'Count each'.
+  similarity:
+    question: Which images have similar cell-type make-up?
+    patterns:
+    - see: Images cluster by condition.
+      may_mean: Composition tracks the condition.
+      or: Composition tracks batch or patient.
+    - see: All correlations near 1.
+      may_mean: Compositions are dominated by the same abundant types.
+      or: The correlation is driven by one big type; rare types are invisible.
+    cannot_conclude: Which types drive the similarity.
+    mistakes: Reading high correlation as 'same biology'.
+    next: Grouped view; Compare groups.
+  density:
+    question: How many cells of each type does each image hold per mm² of tissue?
+    patterns:
+    - see: One type is denser in some images.
+      may_mean: More of that type in the tissue, whatever happened to the others.
+      or: Those sections hold less acellular tissue, or the cells there were segmented more finely.
+    - see: Every type is denser in one image.
+      may_mean: A more cellular tissue.
+      or: Over-segmentation, or a section that is mostly cell-rich region.
+    cannot_conclude: 'A condition effect without Compare and >= 3 samples per group; the area of lumen or stroma
+      with few cells: the area is the 50 µm squares that hold a cell, not a traced outline.'
+    mistakes: Reading the tissue area as the section's area; comparing images with different pixel sizes left unset.
+    next: Shares beside it; Compare groups on the density with 3 or more samples per group.
+  states:
+    question: What share of each cell type's cells is in each named state, in each image?
+    patterns:
+    - see: A larger state share in some images (M2-like among macrophages).
+      may_mean: A shift in that type's state in those samples.
+      or: The state's marker is gated differently in those images; check its gate.
+    - see: Most cells in "none".
+      may_mean: The state is rare.
+      or: The state's markers are missing from the panel or gated too high.
+    cannot_conclude: A condition effect without a test; that the state is a cell type.
+    mistakes: Reading a state share as a share of all cells (it is of that type's cells).
+    next: The gated dot plot of the state's markers; Compare groups.
+  pies:
+    question: The make-up of each image at a glance.
+    patterns:
+    - see: Slices of different size between pies.
+      may_mean: Composition differences.
+      or: Small slices are hard to compare; use bars.
+    cannot_conclude: Anything precise about small populations.
+    mistakes: Comparing angles of thin slices.
+    next: Stacked share or table.
+# The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
+look_next: 'With 3 or more {sample}s in each group, Compare groups tests whether a share differs between conditions.'

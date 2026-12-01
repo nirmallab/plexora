@@ -1,0 +1,540 @@
+# Round 5 re-review, BEGINNER persona (wet-lab biologist, no code/stats/spatial vocabulary).
+# Instance: http://127.0.0.1:8861 (isolated clone). Screenshots: r5/beginner/shots/. Driver: r5/beginner/repl.mjs + r.sh
+persona: beginner
+hesitation_log:
+- walk: A
+  step_no: 1
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A01-landing.png
+  trying_to: "open my tonsil data"
+  did: "clicked Recent > tonsil_LSP1"
+  hesitation: "None - \"Open project / Open dataset / Recent\" is clear."
+  scores: {knew_what_to_do: 2, knew_why: 2, knew_which_action: 2, understood_result: 2, knew_if_reliable: 2, knew_what_next: 2}
+- walk: A
+  step_no: 2
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A03-existing-notebook.png
+  trying_to: "start a fresh analysis"
+  did: "project opened straight into an old 8-step notebook \"Analysis\"; found \"New notebook\" in the \"Analysis\" dropdown top right"
+  hesitation: "Landed in someone else's finished notebook with an amber \"Includes 3,016 cells you left out in step 03. Use Passed quality\" warning; two notebooks are both called \"Analysis\". New notebook is hidden behind the notebook-name dropdown."
+  scores: {knew_what_to_do: 1, knew_why: 1, knew_which_action: 1, understood_result: 1, knew_if_reliable: 0, knew_what_next: 1}
+- walk: A
+  step_no: 3
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A05-new-notebook.png
+  trying_to: "create the notebook"
+  did: "dialog \"New analysis\": \"This data already has a working file (used by \"Analysis\", \"Analysis\")\"; kept \"Make a copy of the data\""
+  hesitation: "Unfamiliar: \"working file\". Same name listed twice. Choice itself is understandable (\"Uses up to 53 MB more disk\")."
+  scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 2, knew_if_reliable: 1, knew_what_next: 2}
+- walk: A
+  step_no: 4
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A07-after-continue.png
+  trying_to: "choose how to work"
+  did: "picked Guided analysis (\"Recommended for beginners\")"
+  hesitation: "Clear chooser. Left tool list behind it shows \"Prepare data\" with a green tick although nothing has run."
+  scores: {knew_what_to_do: 2, knew_why: 2, knew_which_action: 2, understood_result: 2, knew_if_reliable: 2, knew_what_next: 2}
+- walk: A
+  step_no: 5
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A08-guided.png
+  trying_to: "prepare the data"
+  did: "setup opened directly at step 4 \"Review\"; clicked \"Prepare data\" (2 s)"
+  hesitation: "Unfamiliar verbatim: \"working file SCIMAP Pro analyzes\", \"log1p\", \"DNA, AF and background left out\", \"Column mapping\", \"X_centroid\", \"The analysis reads log; the originals stay in raw\". Output box names \"tonsil_LSP1.h5ad\" while the step header says \"tonsil_LSP1_analysis-2.h5ad\" (the copy I chose) - which file is written?"
+  scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 1, knew_if_reliable: 1, knew_what_next: 2}
+- walk: A
+  step_no: 6
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A09-prepared.png
+  trying_to: "see where I am"
+  did: "read the guided rail"
+  hesitation: "Rail says \"6 of 8 required steps done\" after one step, and \"Name the cell types - Done\" although no cell types exist; steps 7-10 say \"Requires cell labels\". I do not believe the counter."
+  scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 0, knew_if_reliable: 0, knew_what_next: 2}
+- walk: A
+  step_no: 7
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A10-check-quality.png
+  trying_to: "check quality"
+  did: "opened step 2, kept defaults, Run (~5 s)"
+  hesitation: "No sentence on why to check quality. Unfamiliar: \"Radius px\", \"median nearest cell\", \"Strictness\", \"Plexora image QC\", \"Result name spatialOutlier\", \"Advanced: Any other parameter SCIMAP Pro takes, by name\"."
+  scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 2, knew_if_reliable: 1, knew_what_next: 2}
+- walk: A
+  step_no: 8
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A11-qc-result.png
+  trying_to: "understand what was flagged"
+  did: "read result + tissue map; \"Looks fine: 12.3% of cells flagged\""
+  hesitation: "Unfamiliar: \"5 MADs per image\", \"spatialOutlier\". 5,483 \"isolated\" cells (9.1%) are sprinkled evenly over the whole tonsil; the guide says even spread = \"cells far from their image's usual size or stain\" yet \"isolated\" is about neighbours. Not sure whether to leave them out. Next step did NOT auto-open (good): \"NEXT · STEP 4 OF 10 Cell types from gates - Open next step\"."
+  scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 1, understood_result: 1, knew_if_reliable: 1, knew_what_next: 2}
+- walk: A
+  step_no: 9
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A13-leaveout-after.png
+  trying_to: "leave the bad cells out"
+  did: "clicked \"Leave flagged cells out\" -> step 03 Subset \"Passed quality 53K cells of 60K\""
+  hesitation: "Nothing told me whether I should; I did because it sounded safer. Unfamiliar: \"Subset\", \"in the notebook's folder until you save it\"."
+  scores: {knew_what_to_do: 1, knew_why: 1, knew_which_action: 2, understood_result: 2, knew_if_reliable: 1, knew_what_next: 1}
+- walk: A
+  step_no: 10
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A14-route-menu.png
+  trying_to: "decide how to name cell types"
+  did: "opened \"Name the cell types\" chooser: \"From marker gates · suggested\", \"From gates set in the image viewer · suggested\", \"By clustering\""
+  hesitation: "Two options are both \"suggested\"; no line on how they differ. No \"Match markers\" or \"Automatic cell types\" anywhere (tool search for \"automatic\", \"match\", \"phenotype\": \"No tool matches\")."
+  scores: {knew_what_to_do: 1, knew_why: 0, knew_which_action: 1, understood_result: 2, knew_if_reliable: 1, knew_what_next: 1}
+- walk: A
+  step_no: 11
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A16-common-types.png
+  trying_to: "name cell types"
+  did: "\"Start with common cell types\" filled 9 rows (T cells CD3, CD4 T, CD8 T, Tregs FOXP3, B CD20, Macrophages CD68, Epithelial PANCK, Endothelial CD31, Stromal SMA); Run (~6 s)"
+  hesitation: "\"using your gates\" - I never set any gates; the result chip says \"Gates from Plexora\". I cannot see or check those cut-offs from here."
+  scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 2, knew_if_reliable: 0, knew_what_next: 2}
+- walk: A
+  step_no: 12
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A18-celltype-heatmap.png
+  trying_to: "check the cell types make sense"
+  did: "read heatmap + How to read this"
+  hesitation: "Readable: red block = marker high in that group; colour bar now \"z-score of the group mean (each marker)\" (unfamiliar \"z-score\"). \"Looks fine: 10 cell types, each with at least 0.1% of cells\" judges only size, not whether the gates were right. Rail counter dropped from \"7 of 8\" to \"4 of 8\"."
+  scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 2, knew_if_reliable: 1, knew_what_next: 2}
+- walk: A
+  step_no: 13
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A38-celltype-tissuemap2.png
+  trying_to: "see WHERE the cell types are"
+  did: "Cell types step > Tissue map card"
+  hesitation: "Map is coloured by \"spatialOutlier\" (crowded/edge/isolated/keep) with all 60,000 cells; Color by list offers only spatialOutlier columns, CellID and markers - \"celltypes\" is not offered. I could not see where my cell types are."
+  scores: {knew_what_to_do: 1, knew_why: 2, knew_which_action: 1, understood_result: 0, knew_if_reliable: 0, knew_what_next: 0}
+- walk: A
+  step_no: 14
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A22-composition-plot.png
+  trying_to: "what the tissue is made of"
+  did: "Open next step > Run (8 s)"
+  hesitation: "Clear bar chart and How-to-read. Epithelial cells are the largest group (22%) in a tonsil - surprising to me, nothing helps me judge it."
+  scores: {knew_what_to_do: 2, knew_why: 2, knew_which_action: 2, understood_result: 2, knew_if_reliable: 1, knew_what_next: 2}
+- walk: A
+  step_no: 15
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A25-distance-plot.png
+  trying_to: "how far apart the types are"
+  did: "Run (12 s); read matrix"
+  hesitation: "Headline is clear (\"0.66x the distance expected by chance\"); plot is raw px with yellow column for rare \"T cells\". How to read this says \"CANNOT CONCLUDE Attraction or avoidance (no chance comparison)\" right under a headline that compares to chance. Unfamiliar: \"Shuffles: 20\", \"Median\", \"px\"."
+  scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 1, knew_if_reliable: 1, knew_what_next: 2}
+- walk: A
+  step_no: 16
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A29-interaction-plot.png
+  trying_to: "who is next to whom"
+  did: "Run (8 s); read matrix"
+  hesitation: "Readable: title \"Neighbors against chance (log2 ratio: above 0 more, below 0 fewer)\", red/blue key, n per kind, and \"being neighbors does not show signalling\". Unfamiliar: \"log2\", \"permutations\", \"Seed 0\", \"Neighbour phenotype\"."
+  scores: {knew_what_to_do: 2, knew_why: 2, knew_which_action: 2, understood_result: 2, knew_if_reliable: 2, knew_what_next: 2}
+- walk: A
+  step_no: 17
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A32-voronoi.png
+  trying_to: "recurring neighborhoods"
+  did: "Run (8 s); Composition bars, then Voronoi card"
+  hesitation: "Card replaced the plot (good). Bars for domain_0, 1, 2 and 4 look almost the same and the Voronoi map is an even speckle of 4 colours, yet the headline/hypothesis says \"each neighborhood is a tissue compartment\". Unfamiliar: \"domain_0\", \"Voronoi\", \"renormalises\"."
+  scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 1, knew_if_reliable: 0, knew_what_next: 1}
+- walk: A
+  step_no: 18
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A36-compare-click.png
+  trying_to: "what next"
+  did: "read \"What this analysis found\"; clicked \"Compare groups\""
+  hesitation: "Summary is a list of six \"Computed\" sentences (QC last); no observation -> hypothesis -> next experiment. \"Compare groups\" button did nothing (still 8 steps, no message) although the same card says comparing needs 3 samples per group."
+  scores: {knew_what_to_do: 1, knew_why: 1, knew_which_action: 0, understood_result: 1, knew_if_reliable: 1, knew_what_next: 0}
+- walk: B
+  step_no: 1
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/B01-project-switcher.png
+  trying_to: "get from tonsil_LSP1 to my cohort"
+  did: "clicked the project name chip top-left; menu \"Switch to: Tonsil cohort (3 projects) / Open project… / Open dataset… / Create dataset\""
+  hesitation: "Found it by guessing the chip is a menu; it worked."
+  scores: {knew_what_to_do: 1, knew_why: 2, knew_which_action: 2, understood_result: 2, knew_if_reliable: 2, knew_what_next: 2}
+- walk: B
+  step_no: 2
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/B04-new-nb.png
+  trying_to: "start a fresh notebook on the cohort"
+  did: "notebook dropdown > New notebook > Make a copy > Continue > \"Custom analysis\""
+  hesitation: "Same \"working file\" wording; otherwise clear."
+  scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 2, knew_if_reliable: 2, knew_what_next: 2}
+- walk: B
+  step_no: 3
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/B06-setup.png
+  trying_to: "prepare the cohort"
+  did: "Continue setup (opens at Review) > Prepare data (10 s)"
+  hesitation: "\"Sample details: 3 columns · patient, condition, timepoint · 3 of 3 images matched\" reassured me. \"Image ID: One image\" for 3 images confused me. Unfamiliar: \"log1p\", \"working AnnData\"."
+  scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 2, knew_if_reliable: 1, knew_what_next: 2}
+- walk: B
+  step_no: 4
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/B08-compare-click.png
+  trying_to: "compare my two conditions"
+  did: "clicked \"Compare groups\" (greyed, \"Needs 3 samples per group (condition: hyperplasia 1, reactive 2)\")"
+  hesitation: "Red box \"Compare groups cannot run yet\" - honest, but it does not say what I CAN do instead (look at the images side by side, add samples). I only found the side-by-side view later by luck."
+  scores: {knew_what_to_do: 1, knew_why: 1, knew_which_action: 0, understood_result: 2, knew_if_reliable: 2, knew_what_next: 0}
+- walk: B
+  step_no: 5
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/B10-celltypes-result.png
+  trying_to: "get cell types first"
+  did: "start card \"Name cell types\" > Start with common cell types > Run (17 s)"
+  hesitation: "No prompt to check quality first in Custom; I skipped it without knowing. \"Gates from Plexora\" again - did anyone set gates for all 3 images?"
+  scores: {knew_what_to_do: 1, knew_why: 1, knew_which_action: 2, understood_result: 2, knew_if_reliable: 0, knew_what_next: 1}
+- walk: B
+  step_no: 6
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/B12-comp-result.png
+  trying_to: "see composition per condition"
+  did: "Cell composition > Run (9 s): bars per image"
+  hesitation: "Summary: \"a kind whose share differs between images differs in the tissue, or only in where each image was cut\" - says images, not conditions. Right panel said \"Its views show here once it has run\" while the step was Done until I clicked the plot."
+  scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 1, understood_result: 2, knew_if_reliable: 1, knew_what_next: 1}
+- walk: B
+  step_no: 7
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/B17-by-condition.png
+  trying_to: "see the conditions side by side"
+  did: "view card \"By sample column\", then Data > Group by: changed \"batch\" to \"condition\""
+  hesitation: "Default grouping was \"batch\" (a column I never entered; bars labelled \"tonsil_LSP1 | tonsil_LSP1\"). After choosing condition: hyperplasia vs reactive bars look the same; How to read this says \"CANNOT CONCLUDE Significance; causation by the condition\" - I understood: look, but no test possible. x-axis still says \"imageid\"."
+  scores: {knew_what_to_do: 1, knew_why: 2, knew_which_action: 1, understood_result: 2, knew_if_reliable: 2, knew_what_next: 1}
+- walk: C
+  step_no: 1
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C02-chip-menu.png
+  trying_to: "get to the Xenium project"
+  did: "went to /plugins/scimap/notebook"
+  hesitation: "Page opened tonsil_LSP3 (a project I never opened) at \"Prepare data\" step 4 with a \"How would you like to work?\" modal that Escape does not close. I had to pick Guided, close the wizard, then use the project chip > Open project… > Xenium."
+  scores: {knew_what_to_do: 0, knew_why: 0, knew_which_action: 1, understood_result: 1, knew_if_reliable: 1, knew_what_next: 1}
+- walk: C
+  step_no: 2
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C06-new-nb.png
+  trying_to: "new guided notebook"
+  did: "notebook menu > New notebook > Make a copy (105 MB) > Continue > Guided; Prepare (10 s)"
+  hesitation: "Review shows \"Features 480\", \"Counts kept as they are\", \"The analysis reads X\" - unfamiliar. Guide now lists 14 steps incl. \"Normalize the counts\", \"PCA & neighbors\" (unfamiliar)."
+  scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 1, knew_if_reliable: 1, knew_what_next: 2}
+- walk: C
+  step_no: 3
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C10-radius-units.png
+  trying_to: "check quality"
+  did: "Check quality form, defaults, Run (17 s)"
+  hesitation: "Radius field reads \"14 px · 3.0 µm at 0.21 µm/px\" but the line under it says \"14 µm reaches about 3 cells around each\". Is my radius 3 µm or 14 µm? Result: \"821 control probes ... 150 transcript count\" flagged (3.5%)."
+  scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 1, understood_result: 2, knew_if_reliable: 1, knew_what_next: 2}
+- walk: C
+  step_no: 4
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C13-normalize-result.png
+  trying_to: "normalize"
+  did: "Leave flagged cells out; Normalize > Run (9 s)"
+  hesitation: "Unfamiliar: \"10,000 counts per cell\", \"log1p\", \"Into layer log\". Plot says \"drag the line to move the gate\" on a normalisation histogram - what gate?"
+  scores: {knew_what_to_do: 2, knew_why: 0, knew_which_action: 2, understood_result: 1, knew_if_reliable: 1, knew_what_next: 2}
+- walk: C
+  step_no: 5
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C15-pca-no-xpca.png
+  trying_to: "PCA & neighbors"
+  did: "Run (39 s)"
+  hesitation: "Step says Done but its plot shows in red \"The working file has no X_pca yet. Run the step first.\" Should I run it again? Unfamiliar: \"principal components\", \"X_pca\", \"Variable genes only\"."
+  scores: {knew_what_to_do: 2, knew_why: 0, knew_which_action: 2, understood_result: 0, knew_if_reliable: 0, knew_what_next: 1}
+- walk: C
+  step_no: 6
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C17-cluster-result.png
+  trying_to: "cluster the cells"
+  did: "Clustering > Run (15 s): 16 clusters"
+  hesitation: "\"Genes 479 of 480 · DNAAF1 left out\" - why that gene? Unfamiliar: \"Leiden\", \"Resolution\", \"Seed 0\", \"Fit on a sample of large tables\", \"Matrix log\", \"Check stability\"."
+  scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 1, knew_if_reliable: 1, knew_what_next: 2}
+- walk: C
+  step_no: 7
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C18-markers-result.png
+  trying_to: "what sets each cluster apart"
+  did: "Find markers > Run (9 s)"
+  hesitation: "\"0: IGKC (0.55)\", \"2: LUM (0.56)\" with \"0.5 = no difference\" - so cluster 0 has nothing special? Not flagged. Unfamiliar: \"AUROC\", \"t-test\"."
+  scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 1, knew_if_reliable: 1, knew_what_next: 2}
+- walk: C
+  step_no: 8
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C19-name-clusters.png
+  trying_to: "give the clusters cell-type names"
+  did: "Name the clusters opened; reloaded page; added a second Name groups from the tool list (C27)"
+  hesitation: "STUCK: every time \"The working file has no column 'leiden_r1'.\" The only Groups option is leiden_r1. No way to name the clusters, so my question about cell types cannot be answered in cell-type words."
+  scores: {knew_what_to_do: 0, knew_why: 1, knew_which_action: 0, understood_result: 0, knew_if_reliable: 0, knew_what_next: 0}
+- walk: C
+  step_no: 9
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C22-after-skip.png
+  trying_to: "carry on anyway"
+  did: "\"Skip this step\"; What the tissue is made of > Run on leiden_r1 (9 s)"
+  hesitation: "Works, but bars are named 0..15. \"The largest share: 14, 12.7% of cells\" - a number is not a cell type."
+  scores: {knew_what_to_do: 1, knew_why: 1, knew_which_action: 1, understood_result: 1, knew_if_reliable: 1, knew_what_next: 1}
+- walk: C
+  step_no: 10
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C24-distance-result.png
+  trying_to: "how far apart"
+  did: "Spatial distance > Run (75 s)"
+  hesitation: "Plot title now \"(µm)\". Headline \"12 to the nearest 12: 0.37x ...\" - numbers only."
+  scores: {knew_what_to_do: 2, knew_why: 1, knew_which_action: 2, understood_result: 1, knew_if_reliable: 1, knew_what_next: 2}
+- walk: C
+  step_no: 11
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C26-interaction-result.png
+  trying_to: "which types sit next to each other"
+  did: "Cell–cell interaction > Run (15 s)"
+  hesitation: "Chip says \"Radius 14 µm\" - the form said \"px · 3.0 µm\". Matrix rows are in text order (9, 8, ..., 2, 15, 14, ..., 10, 1, 0). Without names I cannot say which cell types neighbour each other."
+  scores: {knew_what_to_do: 2, knew_why: 2, knew_which_action: 2, understood_result: 1, knew_if_reliable: 1, knew_what_next: 0}
+- walk: C
+  step_no: 12
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C28-dotplot.png
+  trying_to: "look for automatic cell typing; read the dot plot"
+  did: "tool search \"automatic\", \"match\", \"annotate\", \"reference\": \"No tool matches\"; \"cell type\" finds only \"Cell types by region\"; opened Find markers > Dot plot"
+  hesitation: "No automatic or reference cell typing for spatial RNA. Dot plot is 80 tiny columns of rotated gene names; legend dots now differ in size; groups 0..15 in number order."
+  scores: {knew_what_to_do: 0, knew_why: 1, knew_which_action: 0, understood_result: 1, knew_if_reliable: 1, knew_what_next: 0}
+
+how_to_read_check:
+- plot: Cell types heatmap (Walk A step 04)
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A19-howto-heatmap.png
+  could_read: yes
+  note: "How to read this: \"Which markers are higher in which group?\" with Observed/Hypothesis/OR rows. I could tell B cells = CD20, Macrophages = CD68+CD163. Unfamiliar \"z-score of the group mean (each marker)\", \"Colors are scaled per marker\"."
+- plot: Cell composition bars (Walk A step 05)
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A22-composition-plot.png
+  could_read: yes
+  note: "Plain question title, \"CANNOT CONCLUDE How common the type is in other samples; one image is one section\", \"Reading counts as densities (no area)\"."
+- plot: Spatial distance matrix (Walk A step 06)
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A25-distance-plot.png
+  could_read: partly
+  note: "Unit now in the title (px). The guide explains a whole far column can mean a rare kind - that rescued me from \"everyone avoids T cells\". But it says \"CANNOT CONCLUDE Attraction or avoidance (no chance comparison)\" while the headline above gives \"0.66x the distance expected by chance\", and the colours are raw distances, not the against-chance ratio the headline uses."
+- plot: Cell–cell interaction matrix (Walk A step 07)
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A29-interaction-plot.png
+  could_read: yes
+  note: "Title \"Neighbors against chance (log2 ratio: above 0 more, below 0 fewer)\", red=more / blue=fewer, n per row, and \"Being neighbors is not proof that they signal\". Only \"log2\" was foreign."
+- plot: Neighborhood Voronoi map (Walk A step 08)
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A32-voronoi.png
+  could_read: no
+  note: "Guide says \"Large contiguous areas = tissue compartments\". The map is an even confetti of domain_0/1/2/4 with one pink patch and an orange right third. I could not tell whether 6 neighborhoods exist or 3."
+- plot: Composition grouped by condition (Walk B)
+  screen: /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/B17-by-condition.png
+  could_read: yes
+  note: "After switching Group by from \"batch\" to \"condition\": \"hyperplasia | tonsil_LSP3\" vs two \"reactive\" bars; guide: \"CANNOT CONCLUDE Significance; causation by the condition\". Clear."
+
+rechecked:
+- id: BEGINNER-01
+  status: fixed
+  evidence: "A16/A17: guided route Cell types from gates ran on \"Passed quality · 52,648 cells\" after \"Leave flagged cells out\" (16 s, 10 cell types). /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A18-celltype-heatmap.png"
+- id: BEGINNER-02
+  status: not_fixed
+  evidence: "Xenium guided, after Clustering (leiden_r1, 16 clusters) and Find markers: step 08 Name groups shows \"The working file has no column 'leiden_r1'.\" Same after page reload and after adding a fresh Name groups from the tool list; Groups dropdown offers only leiden_r1. /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C19-name-clusters.png, /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C27-name-groups-custom.png"
+- id: BEGINNER-03
+  status: fixed
+  evidence: "Every step after the Subset reads \"Passed quality · 52,648 cells\" (composition, distance, interaction, neighborhoods chips). /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A29-interaction-plot.png"
+- id: BEGINNER-04
+  status: fixed
+  evidence: "tonsil guide stayed open through all 10 steps and marked Complete only after step 10 (A31); Xenium guide kept going after Name the clusters was skipped (\"7 of 11 ... Name the clusters Skipped · Do this step after all\"). /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C22-after-skip.png"
+- id: BEGINNER-05
+  status: fixed
+  evidence: "Project chip top-left opens \"Switch to: Tonsil cohort / Open project… / Open dataset… / Create dataset\". /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/B01-project-switcher.png"
+- id: BEGINNER-06
+  status: fixed
+  evidence: "Xenium Prepare lists \"Features 480\" (was 541), clustering chip \"479 of 480\", Check quality now flags \"821 control probes\"; no NegControl names in top markers (C18 text). Side effect: real gene DNAAF1 dropped (see BEGINNER-R5-07). /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C11-qc-result.png"
+- id: BEGINNER-09
+  status: partly
+  evidence: "Title now \"Median distance to the nearest cell of each kind (px)\", headline gives against-chance ratios, How to read this explains rare kinds give far columns. But the matrix still colours raw distance (yellow \"T cells\" column = rarity) and the guide contradicts the headline (\"CANNOT CONCLUDE Attraction or avoidance (no chance comparison)\"). /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A25-distance-plot.png"
+- id: BIOLOGIST-02
+  status: partly
+  evidence: "Results now in µm (distance title \"(µm)\", interaction chip \"Radius 14 µm\"), but the Radius field on Check quality / Cell–cell interaction says \"14 px · 3.0 µm at 0.21 µm/px\" while the hint below says \"14 µm reaches about 3 cells\". /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C10-radius-units.png"
+- id: BIOLOGIST-03
+  status: fixed
+  evidence: "Compare groups refuses at 1 vs 2: \"Compare groups cannot run yet · Needs 3 samples per group (condition: hyperplasia 1, reactive 2)\"; no \"0 of N differ\" headline possible. /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/B08-compare-click.png"
+- id: BIOLOGIST-05
+  status: fixed
+  evidence: "Xenium unit line: \"1 sample, 239,005 cells, each counted separately – describes this sample.\" and interaction \"pairs are not independent samples\" (C18, C26 page text)."
+- id: BIOLOGIST-06
+  status: fixed
+  evidence: "Interaction headline and hypothesis: \"being neighbors does not show signalling\", \"Being neighbors is not proof that they signal\" (name kept per D8). /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A29-interaction-plot.png"
+- id: BIOLOGIST-12
+  status: not_fixed
+  evidence: "End card \"What this analysis found\" lists six \"Computed\" sentences (QC last) and buttons Make a figure / Export report / Compare groups; no observations -> hypotheses -> next experiments. /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A36-compare-click.png"
+- id: BIOLOGIST-13
+  status: not_fixed
+  evidence: "6 neighborhoods: domain_0, 1, 2 and 4 have near-identical bars; Voronoi is an even confetti of those four; headline still \"Could mean: each neighborhood is a tissue compartment\" with no similarity warning. /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A31-neighborhood-plot.png, /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A32-voronoi.png"
+- id: BIOLOGIST-15
+  status: fixed
+  evidence: "Xenium Check quality: \"5 MADs per image: size, transcripts, control share\"; flags \"821 control probes ... 150 transcript count\". /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C11-qc-result.png"
+- id: COMPUTATIONAL-01
+  status: fixed
+  evidence: "Matrix is \"Neighbors against chance (log2 ratio)\", diverging red/blue around 0, n per kind on rows (beginner lens; statistics not re-derived). /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A29-interaction-plot.png"
+- id: UX-10
+  status: fixed
+  evidence: "Clicking the blocked Compare groups in the tool list shows a red \"Compare groups cannot run yet\" box and adds no step (still 1 step). /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/B08-compare-click.png. But the end-card Compare groups button on a 1-image notebook silently does nothing (BEGINNER-R5-05)."
+- id: UX-11
+  status: fixed
+  evidence: "Xenium guided route: \"3 Normalize the counts, 4 PCA & neighbors, 5 Cluster the cells, ...\" (C08 page text). /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C09-qc-form.png"
+- id: UX-16
+  status: fixed
+  evidence: "Interaction result has a sentence (\"Epithelial cells next to Epithelial cells: 2.4x chance; least: ...\") and a direction key in the title. /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A29-interaction-plot.png"
+- id: OWNER-02
+  status: fixed
+  evidence: "After Check quality the next step did not open by itself; an inline card \"NEXT · STEP 4 OF 10 Cell types from gates · Open next step\" waits. /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A11-qc-result.png"
+- id: OWNER-03
+  status: fixed
+  evidence: "The guide is an inline card under the result with a check line (\"Looks fine: 10 cell types ...\") and an Open next step button, not a popup. /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A18-celltype-heatmap.png"
+- id: OWNER-04
+  status: fixed
+  evidence: "Find markers \"Top markers of each group\" shows panels for groups 0, 1, 2, 3, ... (page text lists DCN/LUM/..., MS4A6A/RGS1/..., FN1/VCAN/...). /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C18-markers-result.png"
+- id: OWNER-05
+  status: fixed
+  evidence: "Clicking the Voronoi card replaced the composition bars in the step (no stacking). /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A32-voronoi.png"
+- id: INTERPRETATION-03
+  status: fixed
+  evidence: "Dot plot size legend 25% / 50% / 100% now draws three different dot sizes. /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C28-dotplot.png"
+- id: INTERPRETATION-06
+  status: partly
+  evidence: "Dot plot rows 0..15 in number order (C28). Interaction matrix rows are still in text order: 9, 8, 7, 6, 5, 4, 3, 2, 15, 14, 13, 12, 11, 10, ... (C26 page text). /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C26-interaction-result.png"
+- id: INTERPRETATION-08
+  status: fixed
+  evidence: "Heatmap colour bar \"z-score of the group mean (each marker)\", y axis \"celltypes\". /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A18-celltype-heatmap.png"
+- id: PRINCIPLES-08
+  status: fixed
+  evidence: "One-image tonsil_LSP1 composition views: Cells of each kind / Stacked share / Counts / Pies / Table - no \"By sample column\". /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A22-composition-plot.png"
+- id: PRINCIPLES-24
+  status: partly
+  evidence: "Compare groups cannot open at 1 vs 2 (cannot_check its default). The analogous default in Cell composition > By sample column is \"batch\" (a column I never entered; bars \"tonsil_LSP1 | tonsil_LSP1\"), not condition. /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/B14-by-sample-column.png"
+
+findings:
+- id: BEGINNER-R5-01
+  persona: beginner
+  area: "step views and forms on a subset"
+  severity: P1
+  title: "A step run on \"Passed quality\" draws its views and forms from the parent All-cells file: Name groups cannot find the clusters, the cell-type tissue map cannot show cell types, a Done PCA says to run it again"
+  evidence: "Xenium: Name groups \"The working file has no column 'leiden_r1'.\" while Composition/Distance/Interaction on the same subset read leiden_r1 fine (/Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C19-name-clusters.png, /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C27-name-groups-custom.png). tonsil_LSP1: step 04 Cell types from gates (Passed quality · 52,648 cells) > Tissue map is coloured by spatialOutlier over all 60,000 cells; Color by offers only spatialOutlier columns, CellID and markers - no celltypes (/Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A38-celltype-tissuemap2.png, /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A40-colorby-cell.png). Xenium PCA & neighbors Done, plot says \"The working file has no X_pca yet. Run the step first.\" (/Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C15-pca-no-xpca.png). Steps: any project > guided > Check quality > Leave flagged cells out > continue."
+  verified: observed
+  proposal: "Resolve every view, Color-by list and the Name groups table against the data object the step ran on (its subset file), not the notebook's All-cells file; add a browser check that each step's default view renders on a subset."
+  cost: M
+  conflicts_with: "BEGINNER-02 (same symptom, now with a different cause: subsets)"
+- id: BEGINNER-R5-02
+  persona: beginner
+  area: "Radius field (Check quality, Cell–cell interaction, Neighborhoods) on Xenium"
+  severity: P1
+  title: "Radius field calls the value pixels and converts it to 3.0 µm, while the hint and the run use 14 µm"
+  evidence: "Field: \"14 px · 3.0 µm at 0.21 µm/px\"; hint under it: \"Cells are 7 µm apart here (median nearest cell); 14 µm reaches about 3 cells around each.\"; result chip after Run: \"Radius 14 µm\" (/Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C10-radius-units.png; C26 page text). A user who trusts the field and wants 15 µm types 70 and gets 70 µm."
+  verified: observed
+  proposal: "When the coordinates are already in µm show \"14 µm\" in the field and drop the px conversion; show \"px · N µm\" only for pixel coordinates."
+  cost: S
+  conflicts_with: "BIOLOGIST-02"
+- id: BEGINNER-R5-03
+  persona: beginner
+  area: "Guided rail progress"
+  severity: P2
+  title: "Guided progress counter is wrong and jumps: \"6 of 8 required steps done\" after Prepare only, \"7 of 8\" after 3 steps, then \"4 of 8\"; \"Name the cell types · Done\" before any cell types exist"
+  evidence: "tonsil_LSP1 new notebook, Guided, Prepare: rail \"6 of 8 required steps done · 2 optional\" and \"Name the cell types Done\" while steps 7-10 say \"Requires cell labels\" (/Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A09-prepared.png); after Leave out: \"7 of 8\" (/Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A14-route-menu.png); after Cell types: \"4 of 8\" (/Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A18-celltype-heatmap.png). Xenium rail counted correctly (\"1 of 11\")."
+  verified: observed
+  proposal: "Count only steps whose run is Done in this notebook; show the route choice as \"Chosen: From marker gates\", not \"Done\"."
+  cost: S
+  conflicts_with: ""
+- id: BEGINNER-R5-04
+  persona: beginner
+  area: "Cell types from gates (guided)"
+  severity: P2
+  title: "The guided cell-type route uses \"Gates from Plexora\" that the user never set or saw, and the check (\"Looks fine: 10 cell types, each with at least 0.1% of cells\") judges only group sizes"
+  evidence: "Form text \"using your gates\"; result chip \"9 rules · Gates from Plexora\"; no link to see the thresholds or which images have gates (/Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A16-common-types.png, /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A18-celltype-heatmap.png). Same in the cohort (B10)."
+  verified: observed
+  proposal: "Show the gates being used (marker, threshold, set by whom/when, images covered) above Run, with \"Check in the viewer\"; warn when a marker in a rule has no gate or a default one."
+  cost: M
+  conflicts_with: ""
+- id: BEGINNER-R5-05
+  persona: beginner
+  area: "End card of a one-image notebook"
+  severity: P2
+  title: "\"Compare groups\" button on the final card does nothing on a one-image notebook (no step, no message)"
+  evidence: "tonsil_LSP1 after step 08: click \"Compare groups\" in \"What this analysis found\" -> still \"8 steps\", no toast (/Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A36-compare-click.png). The same card says \"Comparing conditions needs at least 3 samples in each group\"."
+  verified: observed
+  proposal: "Hide the button when Compare cannot run, or show the same \"cannot run yet\" explanation the tool list shows, with what to do instead."
+  cost: S
+  conflicts_with: "UX-10"
+- id: BEGINNER-R5-06
+  persona: beginner
+  area: "Compare groups refusal (cohort)"
+  severity: P2
+  title: "When Compare groups cannot run, nothing tells the beginner what they CAN do; the side-by-side view exists but is buried and defaults to grouping by \"batch\""
+  evidence: "Red box \"Compare groups cannot run yet · Needs 3 samples per group (condition: hyperplasia 1, reactive 2)\" with only Dismiss (/Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/B08-compare-click.png). The useful view is Cell composition > By sample column > Data > Group by, default \"batch\" (/Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/B14-by-sample-column.png, /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/B17-by-condition.png)."
+  verified: observed
+  proposal: "Add to the refusal: \"You can still look: Cell composition, images side by side by condition\" (one click adds/opens it grouped by the condition column) and \"add more samples to test\"."
+  cost: S
+  conflicts_with: "PRINCIPLES-24"
+- id: BEGINNER-R5-07
+  persona: beginner
+  area: "Clustering / Prepare feature filter (Xenium)"
+  severity: P2
+  title: "A real gene, DNAAF1, is left out of clustering like a DNA stain"
+  evidence: "Clustering form: \"Genes 479 of 480 · DNAAF1 left out\" (/Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C16-cluster-form.png page text). Cause inferred: the \"DNA\" stain-name rule matches the gene symbol."
+  verified: observed (cause inferred)
+  proposal: "Apply the DNA/AF/background name rule only to imaging channels, or match whole names (DNA1, DNA_2, Hoechst), never gene symbols on spatial RNA."
+  cost: S
+  conflicts_with: "BEGINNER-06"
+- id: BEGINNER-R5-08
+  persona: beginner
+  area: "Notebook landing"
+  severity: P2
+  title: "Opening the Analyze page after working on the cohort lands in tonsil_LSP3 - a project the user never opened - in its Prepare wizard with a \"How would you like to work?\" modal that Escape does not close"
+  evidence: "After Walk B, /plugins/scimap/notebook opened \"tonsil_LSP3 · Not prepared yet\" at Prepare step 4 plus the chooser modal (/Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C01-landing.png, /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C02-chip-menu.png)."
+  verified: observed
+  proposal: "Reopen the last notebook the user had open (Tonsil cohort), or show the landing page; never start a setup on a project the user did not pick; let Escape/X close the chooser."
+  cost: S
+  conflicts_with: ""
+- id: BEGINNER-R5-09
+  persona: beginner
+  area: "Neighborhood detection result"
+  severity: P2
+  title: "Near-identical neighborhoods are presented as distinct compartments, and the reading guide for the Voronoi cannot be applied to a confetti map"
+  evidence: "domain_0/1/2/4 bars nearly equal; Voronoi evenly mixed; headline \"Could mean: each neighborhood is a tissue compartment\"; guide \"Large contiguous areas -> Tissue compartments\" (/Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A31-neighborhood-plot.png, /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A32-voronoi.png)."
+  verified: observed
+  proposal: "Merge or flag neighborhoods whose compositions are within a set distance (\"domain_0, 1, 2 and 4 hold nearly the same mix - likely one compartment\"); add \"Observed: colours mixed everywhere -> no separate compartments\" to the guide."
+  cost: M
+  conflicts_with: "BIOLOGIST-13"
+- id: BEGINNER-R5-10
+  persona: beginner
+  area: "Spatial distance reading guide"
+  severity: P2
+  title: "The distance guide says \"CANNOT CONCLUDE attraction or avoidance (no chance comparison)\" under a headline that compares with chance; the plot colours raw distance"
+  evidence: "Headline \"0.66x the distance expected by chance ... Chance is the labels shuffled within each image\"; guide \"CANNOT CONCLUDE Attraction or avoidance (no chance comparison); distances in µm unless the unit says so\" (/Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A25-distance-plot.png; sidebar text)."
+  verified: observed
+  proposal: "Make the default matrix the against-chance ratio the headline uses (raw distance as a second view) and rewrite the guide line to match."
+  cost: S
+  conflicts_with: "BEGINNER-09"
+- id: BEGINNER-R5-11
+  persona: beginner
+  area: "Spatial RNA cell typing"
+  severity: P2
+  title: "On spatial RNA the only way to cell types is clusters -> Name groups (broken, see 01); there is no automatic or marker-matching option and tool search for \"cell type\" does not find Clustering or Name groups"
+  evidence: "Tool search: \"automatic\", \"match\", \"annotate\", \"reference\" -> \"No tool matches\"; \"cell type\" -> only \"Cell types by region\" (search output, Walk C step 12). Guided ST route offers no route choice."
+  verified: observed
+  proposal: "Offer an \"Automatic cell types (match markers)\" step on ST with a reviewable suggestion per cluster; index Clustering and Name groups under \"cell type\" in search."
+  cost: L
+  conflicts_with: ""
+- id: BEGINNER-R5-12
+  persona: beginner
+  area: "Name the cell types chooser"
+  severity: P3
+  title: "Two of three routes are both labelled \"suggested\" with no line on how they differ"
+  evidence: "\"From marker gates · suggested\", \"From gates set in the image viewer · suggested\", \"By clustering\" (/Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A14-route-menu.png)."
+  verified: observed
+  proposal: "Mark one as suggested and add one sentence each (\"uses gates you set by marker histograms\" / \"uses gates you set on the image\" / \"lets the computer group cells, you name them\")."
+  cost: S
+  conflicts_with: ""
+- id: BEGINNER-R5-13
+  persona: beginner
+  area: "Find markers summary"
+  severity: P3
+  title: "Top markers with AUROC barely above 0.5 are reported without saying the cluster has no distinctive gene"
+  evidence: "\"0: IGKC (0.55); ... 2: LUM (0.56)\" next to \"0.5 = no difference\" (C18 page text, /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/C18-markers-result.png)."
+  verified: observed
+  proposal: "Add \"Clusters 0 and 2: no gene sets them apart (best AUROC < 0.6) - they may not be distinct cell types\"."
+  cost: S
+  conflicts_with: ""
+- id: BEGINNER-R5-14
+  persona: beginner
+  area: "Prepare review"
+  severity: P3
+  title: "Prepare review names the output \"tonsil_LSP1.h5ad\" while the notebook (copy chosen) writes \"tonsil_LSP1_analysis-2.h5ad\""
+  evidence: "Review card Output \"tonsil_LSP1.h5ad\" vs step header \"tonsil_LSP1_analysis-2.h5ad\" (/Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A08-guided.png, /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A07-after-continue.png); same on the cohort and Xenium."
+  verified: observed
+  proposal: "Show the notebook's own file name in the Output card."
+  cost: S
+  conflicts_with: ""
+- id: BEGINNER-R5-15
+  persona: beginner
+  area: "Small wording/state"
+  severity: P3
+  title: "Leftover jargon and stale states: Normalize plot says \"drag the line to move the gate\"; right panel says \"Its views show here once it has run\" on a Done step; new-notebook dialog lists \"Analysis\", \"Analysis\"; axis \"imageid\""
+  evidence: "C13 page text; B12 sidebar text; /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/A05-new-notebook.png; /Users/aj/softwares/biocognia/plexora-nbreview/plexora/plugins/scimap/audit/review/r5/beginner/shots/B17-by-condition.png."
+  verified: observed
+  proposal: "Remove the gate hint outside gating views; refresh the panel on run completion; disambiguate notebook names; label axes \"Image\"."
+  cost: S
+  conflicts_with: ""
+
+verdict: >-
+  Much better than round 1 for a beginner. The tonsil guided walk ran end to end in about a minute: a fresh notebook, a clear
+  Guided/Custom chooser, quality flags, leaving flagged cells out (later steps really use them), cell types, composition, distance,
+  interaction and neighborhoods. Every result has a plain headline, a "describes this image" line and a How to read this panel I
+  could mostly follow. The cohort walk gave an honest "cannot compare 1 vs 2". Units, the interaction key and the auto-opening
+  guide are fixed. It is not yet fit for the goal because of one regression and two gaps. (1) Steps that run on the Passed-quality
+  subset draw their views and forms from the full file. On spatial RNA, Name groups cannot see the clusters, so the guided route
+  never reaches cell-type names and my tumour question cannot be answered. On imaging, the cell-type tissue map shows QC flags and
+  cannot show cell types, so "where are they?" has no answer. A Done PCA tells me to run it again. Fix this first. (2) I cannot
+  judge whether results are reliable: the gates behind cell types are invisible, "Looks fine" checks only group sizes, near-identical
+  neighborhoods are called compartments, and the Xenium radius field says 3.0 µm while the run uses 14 µm. (3) The notebook does
+  not tell me what to do next: the end card lists computed sentences without hypotheses or next experiments, the guided progress
+  counter is wrong, and a refusal (Compare groups) gives no alternative. Most important three: fix subset views and Name groups;
+  show gate provenance and flag same-looking groups and neighborhoods; end every walk with observed -> hypothesis -> next step and
+  an alternative when something cannot run.

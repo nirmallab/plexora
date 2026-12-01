@@ -1,0 +1,325 @@
+persona: power-user
+instance: http://127.0.0.1:8864
+rechecked:
+- id: ARCHITECTURE-02
+  status: fixed
+  evidence: 'POST /api/notebooks {kind:project,ref:tonsil_LSP2} with no data answer returns notebook.data_choice {file:tonsil_LSP2.h5ad, notebooks:[''R5
+    pca'']}: the page asks copy or share. data:''copy'' gave an own file (tonsil_LSP1_r5-power.h5ad) and the first notebook was untouched. observed'
+- id: ARCHITECTURE-13
+  status: fixed
+  evidence: 'GET .../export?format=py on nb_fd8b4dc1686f holds the labelCells(_cells(...)) block, the subset, the rename and (cohort nb_d152176afdb5)
+    addMetadata from the sample details. Ran both scripts: leiden_r1, r0p5, r1_2, r1_3, named, cell_label, cd8_sub ARI 1.0 and identical sizes;
+    cohort spatialCooccurrence observed/expected/z max abs diff 0.0. Scripts in r5/power-user/work/exp1, exp2. observed'
+- id: ARCHITECTURE-01
+  status: partly
+  evidence: 'Rerunning step 05 (resolution 1.5) now writes a new column leiden_r1p5 and marks Name groups outdated (''Clustering now writes leiden_r1p5'',
+    cell.stale.derived=outdated). But Subset (filtered on the named column), the CD8 recluster and both UMAPs stay ''done'': outdating is one
+    hop. observed (t12.py)'
+- id: QA-DATA-07
+  status: partly
+  evidence: 'Same run as ARCHITECTURE-01: the direct reader of the changed column is marked outdated, steps further down are not. observed'
+- id: COMPUTATIONAL-01
+  status: fixed
+  evidence: 'Interaction plot title ''Neighbors against chance (log2 ratio: above 0 more, below 0 fewer)'', axis ''log2 neighbours vs chance (median
+    over images)'', row labels carry n= counts, headline gives ''3.7x chance'' and the smallest p. /private/tmp/claude-503/-Users-aj-softwares-biocognia-plexora/d8a75abf-34d6-4c3d-84b1-865d67705d12/scratchpad/review/shots/power-user/26-interaction-result
+    not shot; text from b.text() on nb_d152176afdb5 cell 03. observed'
+- id: COMPUTATIONAL-03
+  status: fixed
+  evidence: Clustering on 7 chosen markers + layer raw ran with kwargs useGraph:false, subsetMarkers:[CD3,CD20,CD68,KI67,PANCK,SMA,CD31], layer
+    raw, log true (t2.py); sizes [10126,8602,...] differ from the 13-marker run [12042,...]; the exported script reproduces them (ARI 1.0). observed
+- id: QA-R2-02
+  status: fixed
+  evidence: 'Same evidence as COMPUTATIONAL-03: the stored graph is no longer partitioned when markers or layer are chosen. observed'
+- id: COMPUTATIONAL-09
+  status: partly
+  evidence: Compare groups now pre-fills by=condition (not patient) and replicate=imageid and demands Confirm (tools.py:1493 compare_prefill picks
+    a patient column that nests several images). Cohort has one image per patient so the patient-nesting branch was not exercised; the interaction
+    step's 'Count each' is 'Automatic' and resolves to imageid. inferred from code plus observed card
+- id: PRINCIPLES-02
+  status: fixed
+  evidence: Name groups (06) kept 'From leiden_r1_3' after I added a UMAP, a subset, a recluster and a Markers step and after rerunning step 05;
+    the form did not switch to the newest column. observed
+- id: BIOLOGIST-03
+  status: fixed
+  evidence: 'Compare groups condition on the cohort (2 vs 1 images) fails with "Some groups have fewer than 3 replicates of ''imageid'': {''reactive'':
+    2, ''hyperplasia'': 1}. That is a study-size problem"; nothing is reported as 0 of N differ. Interaction headline: ''Across 3 images the test
+    cannot reach p < 0.05 (smallest possible p 0.25)''. /private/tmp/claude-503/-Users-aj-softwares-biocognia-plexora/d8a75abf-34d6-4c3d-84b1-865d67705d12/scratchpad/review/shots/power-user/35-compare-run.png.
+    observed'
+- id: BIOLOGIST-04
+  status: fixed
+  evidence: Interaction headline says it describes the images and that p<0.05 is unreachable at n=3; no count of significant pairs. observed
+- id: BIOLOGIST-05
+  status: partly
+  evidence: Card line now '3 images, 1,419,728 neighbor pairs - describes these images; pairs are not independent samples' and '1 image, 60,000
+    cells - describes this image'. The run record still says experimental_unit {unit:'edge', nReplicates:1419728} (POWER-USER-R2-N01 below). observed
+- id: BIOLOGIST-06
+  status: partly
+  evidence: Hypothesis line now reads 'Being neighbors is not proof that they signal'; the tool is still named 'Cell-cell interaction' in the
+    sidebar and step title. observed
+- id: BIOLOGIST-08
+  status: not_fixed
+  evidence: Compare groups offers only what='proportion' (kwargs {groupBy:condition, what:'proportion', values:leiden_r1}); there is no way to
+    compare interaction or distance results between conditions. GET /api/tools lists no other compare tool. observed
+- id: INTERPRETATION-02
+  status: fixed
+  evidence: 'Markers step headline: ''Top markers of 12 groups by AUROC in cd8_sub: 0: CD3 (0.61); ... AUROC is the chance a cell of the group
+    is higher than the rest (0.5 = no difference). They describe the groups; they do not test them.'' observed'
+- id: OWNER-04
+  status: fixed
+  evidence: POST .../draw {view:ranked} returns 12 bar traces (one per group, 5 markers each), not only cluster 0. Read from the figure JSON,
+    not a screenshot. observed
+- id: POWER-USER-R2-04
+  status: not_fixed
+  evidence: 'Advanced box on Clustering: ''useGraph = False'' is refused with ''useGraph is set by the form above (True). Change it there.'' although
+    no form field exists; same for randomState and leidenResolution (those have fields). POST .../advanced response in t10.py. observed'
+- id: POWER-USER-R2-01
+  status: not_fixed
+  evidence: export.py:312-316 still writes the gate table from the working file's uns['gates'] at export time; tools.py:1319 stores only a revision
+    digest. inferred (no gates run in this session)
+- id: PRINCIPLES-03
+  status: fixed
+  evidence: 'POST .../draw {view:violin} on a Clustering step: call sm.pl.violin(..., layer=''log'', log=False) and layout.yaxis.type ''linear''.
+    observed'
+- id: PRINCIPLES-24
+  status: fixed
+  evidence: Compare groups on the Tonsil cohort pre-selects 'condition', not 'patient'. /private/tmp/claude-503/-Users-aj-softwares-biocognia-plexora/d8a75abf-34d6-4c3d-84b1-865d67705d12/scratchpad/review/shots/power-user/34-compare.png.
+    observed
+- id: UX-16
+  status: fixed
+  evidence: 'Interaction result opens with a sentence (''0 next to 0: 3.7x chance; least: 0 next to 1, 0.56x. More than chance in 3 of 3 images...'')
+    and a direction note in the axis title. observed'
+- id: BEGINNER-05
+  status: fixed
+  evidence: 'Header project chip opens ''Switch to: Open project..., Open dataset..., Create dataset''. /private/tmp/claude-503/-Users-aj-softwares-biocognia-plexora/d8a75abf-34d6-4c3d-84b1-865d67705d12/scratchpad/review/shots/power-user/02-open.png.
+    observed'
+- id: POWER-USER-01
+  status: fixed
+  evidence: 'Added ''PCA & neighbors'' to a notebook on tonsil_LSP2, exported .py has sm.pp.neighbors(adata, nNeighbors=15, randomState=0, recompute=True);
+    the script ran to the end (exit 0, ''Neighbour graph: 15 neighbours over 12 dimensions''). work/exp3. observed'
+- id: POWER-USER-02
+  status: fixed
+  evidence: 'Same parameters, seed 0, in the exported script: all six label columns, the CD8 subset recluster and the cohort interaction identical
+    to the notebook (ARI 1.0). The script casts to float32 right after reading (export_lsp1.py:30-36). observed'
+- id: ARCHITECTURE-03
+  status: cannot_check
+  evidence: Re-running an unchanged UMAP returned in 1.6 s with the same coordinates (no loop), but the loop case (summaries cached by run_id)
+    was not provoked.
+- id: ARCHITECTURE-04
+  status: cannot_check
+  evidence: Make current on an old version computed on older upstream was not exercised.
+- id: COMPUTATIONAL-R2-02
+  status: cannot_check
+  evidence: The three tonsil images are near-identical copies (composition within 0.3 percentage points), so a batch effect cannot show; the cohort
+    clustering returned warnings [] and no batch note.
+findings:
+- id: POWER-USER-R5-01
+  persona: power-user
+  area: cell-cell interaction / run record
+  severity: P2
+  title: The interaction run records its unit as 'edge' with 1,419,728 replicates while the card says it describes 3 images
+  evidence: nb_d152176afdb5 cell 03 run.experimental_unit = {unit:'edge', nReplicates:1419728}; uns spatialCooccurrence_params has unitOfReplication
+    'edge', sampleBy 'imageid'. Card text says '3 images, 1,419,728 neighbor pairs - describes these images'. The exported script comment repeats
+    '1419728 neighbor pairs'. Anyone reading the record (agent, script, report) takes 1.4 million replicates.
+  verified: observed
+  proposal: Record the unit of the across-image test (image, n=3) as experimental_unit and keep the edge count as 'descriptive n'. Fix in the
+    facts record, not the card.
+  cost: S
+  conflicts_with: ''
+- id: POWER-USER-R5-02
+  persona: power-user
+  area: cell-cell interaction view
+  severity: P3
+  title: Interaction heatmap subtitle says 'mean of the 3 images' scores' while the axis says 'median over images'
+  evidence: 'Text of cell 03: ''8 x 8 pair(s) . The mean of the 3 images'' scores, each image counted once'' and axis ''log2 neighbours vs chance
+    (median over images)''. figures.py:376 writes the mean wording, results.py:444/463 computes the median.'
+  verified: observed
+  proposal: One source for the aggregate word; read it from the stored sample statistic.
+  cost: S
+  conflicts_with: ''
+- id: POWER-USER-R5-03
+  persona: power-user
+  area: clustering
+  severity: P2
+  title: No way to compare two clusterings made as separate steps; side by side exists only between versions of one step
+  evidence: 'Task 1: leiden_r1 (9 clusters) and leiden_r0p5 (7) are two cards with two heatmaps; no ARI, no cross-table, no ''cluster 3 splits
+    into 2 and 5''. GET .../cells/<id>/compare?a=1&b=2 gives ARI 0.869 only for two versions of the same step (tested on the older notebook nb_1ab463545877).
+    Making a version needs the same result name, and the name follows the resolution (a rerun at 1.5 writes leiden_r1p5), so versions and steps
+    get mixed.'
+  verified: observed
+  proposal: 'A ''Compare with...'' action on a Clustering card that takes any other label column: ARI, a cross-table heatmap (rows one clustering,
+    columns the other) and a tissue map of cells that moved.'
+  cost: M
+  conflicts_with: ''
+- id: POWER-USER-R5-04
+  persona: power-user
+  area: clustering / reproducibility
+  severity: P2
+  title: The neighbour graph a Leiden run partitions (k, which markers, which layer) is not shown anywhere
+  evidence: leiden_r1 kwargs have no nNeighbors; _knn.py:38 NEIGHBOURS=15 is the hidden default. The chip line shows resolution, markers, seed,
+    fit and matrix; Run details (shot 36-run-details.png) shows only time, location and versions. The exported script has no neighbour count either,
+    so a changed package default changes the clusters silently. Advanced box needs the user to know leidenNearestNeighbors.
+  verified: observed
+  proposal: 'Add ''Graph: 15 neighbours, built from 13 markers, layer log'' to the chip line and Run details, and a visible ''Neighbors'' number
+    in More settings (empty = Plexora''s choice, with the value shown). Write nNeighbors into the exported call.'
+  cost: S
+  conflicts_with: POWER-USER-R2-04
+- id: POWER-USER-R5-05
+  persona: power-user
+  area: UMAP
+  severity: P3
+  title: 'Seedless UMAP: re-running an unchanged step, or a second UMAP step, returns the identical layout silently, while the exported script
+    gives a different one; and ''much faster'' is not true at 60k cells'
+  evidence: 'umap_b (same settings, other label) returned in 1.6 s with coordinates identical to umap (max abs diff 0.0) and no warning; the unseeded
+    recompute in a script differs by up to 15 units (um.py), the exported script''s layout differed by 15.38 from the notebook file (cmp.py).
+    The ''No seed'' note is therefore right for a fresh compute, but the two cards imply two independent layouts. Timing, 60k cells, recompute:
+    seed None 6.5 s and 6.8 s, seed 0 8.0 s and 6.4 s (um2.py): no cost to seeding, against the owner''s D10 reason.'
+  verified: observed
+  proposal: Keep the note; on a re-use say 'same layout as step 07 (reused)'. Re-test the D10 speed claim at 1M cells before leaving the default
+    seedless.
+  cost: S
+  conflicts_with: D10
+- id: POWER-USER-R5-06
+  persona: power-user
+  area: compare groups
+  severity: P2
+  title: A refused comparison is titled 'That setting cannot be used' and offers nothing the data does allow
+  evidence: 'Compare condition on 2 vs 1 images: card ''Failed - That setting cannot be used - Some groups have fewer than 3 replicates... That
+    is a study-size problem, not a settings problem.'' with Retry and Settings only. /private/tmp/claude-503/-Users-aj-softwares-biocognia-plexora/d8a75abf-34d6-4c3d-84b1-865d67705d12/scratchpad/review/shots/power-user/35-compare-run.png.
+    The honest refusal is right; the title contradicts the body and the descriptive route (Cell composition per image, which ran in 1.6 s) is
+    not suggested.'
+  verified: observed
+  proposal: Title 'Too few samples to test'; buttons 'Show composition per image' (adds the step) and 'Change the grouping'.
+  cost: S
+  conflicts_with: ''
+- id: POWER-USER-R5-07
+  persona: power-user
+  area: guided analysis
+  severity: P2
+  title: 'Guided header says ''6 of 8 required steps done'' and ''Name the cell types: Done'' after Prepare only'
+  evidence: 'New guided notebook nb_e2e622c07ea3 on tonsil_LSP3, Prepare pressed: left rail shows ''Prepare the data Done'', ''Name the cell types
+    Done'', 6 of 8 required done, while workflow.stages shows prepare done, identity done with cells [] and every later stage locked or blocked.
+    /private/tmp/claude-503/-Users-aj-softwares-biocognia-plexora/d8a75abf-34d6-4c3d-84b1-865d67705d12/scratchpad/review/shots/power-user/38-guided-after.png.
+    Progress overstated; a beginner thinks the cell types exist.'
+  verified: observed
+  proposal: 'Count only stages with a run (or an explicit user choice); show ''Name the cell types: choose how'' until a method has run.'
+  cost: S
+  conflicts_with: ''
+- id: POWER-USER-R5-08
+  persona: power-user
+  area: clustering / lineage
+  severity: P2
+  title: 'Outdating stops after one hop: a subset and its recluster stay ''done'' on a changed parent clustering'
+  evidence: 'After rerunning step 05 (new column leiden_r1p5), step 06 Name groups was marked outdated, but 09 Subset (filter on leiden_r1_3_named:
+    CD8 T), 10 cd8_sub clustering and Markers kept state done with no mark (t12.py). The subset file still holds the old cells.'
+  verified: observed
+  proposal: Propagate outdated through producers of columns read by data objects (subset conditions) and through the steps switched onto them.
+  cost: M
+  conflicts_with: ''
+- id: POWER-USER-R5-09
+  persona: power-user
+  area: prepare
+  severity: P3
+  title: Prepare review shows the output file as tonsil_LSP1.h5ad while the notebook's working file is tonsil_LSP1_r5-power.h5ad
+  evidence: 'Shot /private/tmp/claude-503/-Users-aj-softwares-biocognia-plexora/d8a75abf-34d6-4c3d-84b1-865d67705d12/scratchpad/review/shots/power-user/04-setup.png
+    (Output: tonsil_LSP1.h5ad) against the step chip and Data panel ''tonsil_LSP1_r5-power.h5ad'' after Prepare. A user checking the file on disk
+    looks for the wrong name.'
+  verified: observed
+  proposal: Show the notebook's own file name in the Output card.
+  cost: S
+  conflicts_with: ''
+- id: POWER-USER-R5-10
+  persona: power-user
+  area: clustering
+  severity: P3
+  title: Default result names carry resolution only, so a subset-marker or other-layer run is named like the full run
+  evidence: The 7-marker raw-layer Leiden at resolution 1 got the name leiden_r1_2; the 13-marker run with 50 neighbours got leiden_r1_3. The
+    step title is 'Clustering' for all and the names tell nothing of markers, layer or graph.
+  verified: observed
+  proposal: Let the default name add '_m7' / '_raw' / '_k50' when those differ from the default, or show the chip line in the Name groups source
+    list.
+  cost: S
+  conflicts_with: ''
+- id: POWER-USER-R5-11
+  persona: power-user
+  area: clustering / markers dialog
+  severity: P3
+  title: Choosing a marker subset takes 9 clicks and has no group presets
+  evidence: 'Task 2: Choose, Clear selection, 7 marker rows, Esc. The dialog has search and ''Only'' per marker but no ''paste a list'', ''lineage
+    markers'' or ''all except''. Fine for 13 markers, slow for 40+ panels.'
+  verified: observed
+  proposal: Accept a pasted comma list in the search box; add 'Invert selection'.
+  cost: S
+  conflicts_with: ''
+verdict: 'Fit for a power user on the main path and much improved: every run I repeated (Leiden at two resolutions, marker subset on another layer,
+  an Advanced parameter, merge, lasso label, subset and recluster, the three-image interaction) used what the card says, and the exported scripts
+  reproduced the notebook exactly (all label columns ARI 1.0, interaction values identical to 0.0), which the first review could not get. Guided
+  did not block me and Custom is efficient: clustering is two to three clicks, reruns are seconds, the unseeded-UMAP note is correct for a fresh
+  compute. Honest refusals (2 vs 1 images, p unreachable at n=3) hold. What still stops full rigour: the graph a clustering partitions is invisible
+  and the Advanced box will not let an expert override fixed arguments (useGraph), clusterings cannot be compared as steps, and outdating stops
+  after one hop. The three changes that matter most: (1) show and expose the neighbour graph (k, markers, layer) in the chip line, Run details,
+  More settings and the exported call, and let Advanced override fixed arguments with a note; (2) a Compare-with action between two clusterings
+  (ARI, cross-table, cells that moved); (3) propagate outdated through subsets and their dependants, and fix the unit record and the guided progress
+  count so that no card or record claims more than was done.'
+task_log:
+- task: 1 Leiden at two resolutions on tonsil_LSP1
+  clicks: 8
+  seconds: prepare 8, first Leiden 75 (cold), second 5
+  blockers: none for running; side by side comparison of two steps does not exist (POWER-USER-R5-03)
+  result_matches_code: 'yes: kwargs leidenResolution 1.0 and 0.5, 9 and 7 clusters, exported script ARI 1.0'
+  what_would_make_it_fast: Duplicate step with one changed value; Compare with... another clustering (ARI, cross-table).
+- task: 2 Marker subset and another layer
+  clicks: 15
+  seconds: 3 per run
+  blockers: none; 7 marker clicks
+  result_matches_code: 'yes: useGraph false, subsetMarkers 7, layer raw logged; sizes differ from the 13-marker run; script ARI 1.0. (An earlier
+    stray coordinate click of mine set k-means; not a product fault.)'
+  what_would_make_it_fast: Paste a marker list; chip line naming graph source.
+- task: 3 Non-exposed parameter via Advanced
+  clicks: 4
+  seconds: '7.6'
+  blockers: useGraph, randomState and leidenResolution refuse overrides with 'Change it there' (useGraph has no field)
+  result_matches_code: 'yes for leidenNearestNeighbors=50: in kwargs, in the chip line, in the exported call, clusters differ (largest 20.4% vs
+    20.1%)'
+  what_would_make_it_fast: Let Advanced override fixed arguments with a note; autocomplete from the function reference.
+- task: 4 Annotate then merge two
+  clicks: 11 + 3
+  seconds: 6 and 4
+  blockers: none
+  result_matches_code: 'yes: tl.rename mapping shown in the card, CD4 T = 12,267 + 1,901 = 14,168 (23.6%); v2 kept beside v1'
+  what_would_make_it_fast: Drag one row onto another to merge; Tab already moves between names.
+- task: 5 Interaction, radius 40, 200 permutations, Tonsil cohort (3 images, 135k cells)
+  clicks: about 7
+  seconds: 3.2 (cohort Leiden 6)
+  blockers: none; radius default 23 px came from the median spacing with a visible hint
+  result_matches_code: 'yes: nPerms 200, radius 40, sampleBy imageid; exported script identical to 0.0 (observed, expected, z, per-image samples)'
+  what_would_make_it_fast: Nothing material; show 'per image' next to the permutations field.
+- task: 6 Lasso on UMAP, label, find in tissue
+  clicks: 7
+  seconds: about 20
+  blockers: first click on a card that moves the page scrolls it; View in tissue leaves the notebook page for the viewer
+  result_matches_code: 'yes: 7,327 selected, label CD8 island lasso written to cell_label, 7,327 in the viewer, script reproduces the 7,327'
+  what_would_make_it_fast: Open the tissue map beside the UMAP instead of navigating away.
+- task: 7 Subset to one cell type and recluster
+  clicks: 6 (subset form 5, add Clustering 1)
+  seconds: 1.6 and 1.6
+  blockers: none
+  result_matches_code: 'yes: 8,460 CD8 T, 12 sub-clusters, script ARI 1.0, graph rebuilt on the subset'
+  what_would_make_it_fast: '''Recluster this type'' action on a Name groups row.'
+- task: 8 Compare across conditions
+  clicks: '4'
+  seconds: refused in 1
+  blockers: '2 vs 1 images: refused honestly; spatial results cannot be compared between conditions at all (BIOLOGIST-08)'
+  result_matches_code: 'yes: refusal text matches the replicate counts'
+  what_would_make_it_fast: Descriptive composition per image offered on refusal; per-image interaction table by condition.
+- task: 9 Export script and rerun
+  clicks: 1
+  seconds: 32 (LSP1), 20 (cohort)
+  blockers: the script needs the project's CSV placed in data/; no message says where Plexora keeps it
+  result_matches_code: 'yes: ARI 1.0 on all labels, interaction diff 0.0; UMAP layout differs (max 15.4) exactly as the no-seed note says'
+  what_would_make_it_fast: Copy the source tables next to the script, or print their path.
+- task: 10 Reopen and find parameters, layer, seed, versions behind a plot
+  clicks: 3
+  seconds: about 10
+  blockers: Run details shows time, versions, output name only; parameters, seed, layer sit in the chip line; graph k is nowhere
+  result_matches_code: yes for what is shown; the exact call is one click ('Copy the SCIMAP Pro call') and History lists versions with their call
+  what_would_make_it_fast: 'One panel: settings, seed, layer, graph, data revision, versions, call.'

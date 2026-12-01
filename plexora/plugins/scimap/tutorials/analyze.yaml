@@ -17,7 +17,7 @@ questions:
   - How do I cluster cells?
   - How do I compare groups of samples?
   - Where is SCIMAP?
-  - How do I find cell neighbourhoods?
+  - How do I find cell neighborhoods?
 related: [core.samples]
 stages:
   - id: open

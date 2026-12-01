@@ -1,0 +1,455 @@
+# Round 5 re-review, software-architecture lens (2026-11-30).
+# Worktree: /Users/aj/softwares/biocognia/plexora-nbreview at 0394c80d (git log 04e1fb23..HEAD: WP00-WP20 + Cell Type Builder).
+# Live instance: instance_wt.sh arch5 8866 (own data root, clone of the review demo). Scripts and their JSON output:
+#   audit/review/r5/architecture/ (api.py, e1_staleness.py/.json, e2_current_fail.py/.json, e4_perf.py/.json, ...)
+# S/ = plexora/plugins/scimap/server, J/ = plexora/plugins/scimap/static
+
+findings:
+- id: ARCHITECTURE-R5-01
+  persona: architecture
+  area: cluster / umap rerun after PCA & neighbours (notebooks._reuse, lineage.identity)
+  severity: P1
+  title: After PCA & neighbours is rerun, "Run again" on Clustering reuses the old-graph result and stays Out of date; no rerun with the same settings ever recomputes
+  evidence: >-
+    observed: r5/architecture/e1_staleness.py on tonsil_LSP1 (nb_18bebe739585). PCA(10 comps) -> Clustering cl res 0.5 -> Composition.
+    PCA rerun with 5 comps: Clustering state outdated, derived {input: connectivities, cause "PCA & neighbors was rerun at 01:24."}.
+    POST .../cells/c_d9c989c2/run with unchanged settings -> v2, cache {kind: reused, from: 1}, still outdated with the same cause
+    (e1_staleness.json step 3_after_cluster_same_settings_rerun). Again after a resolution round trip: v4 "reused from 2", v5, v6 the same.
+    Cause: lineage.identity (S/lineage.py:253-272) hashes only obs inputs (effective.inputs) + Prepare run id; the obsp/layers read tokens
+    WP05 records are not in it. _reuse (S/notebooks.py:3062-3076) then trusts lineage.holds(), which checks only the stored mark
+    (lineage.py:281-285), and commit.changed(), which checks only the run's own writes. The derived state (lineage.derive) says outdated;
+    the reuse key says identical. Two truths disagree.
+  verified: observed
+  proposal: >-
+    Put the read tokens into the identity: for every read token, hash (section, producer result_of or current stamp). Equivalently in
+    _reuse, refuse a match whose lineage.derive(...) on the current file is not "done" (one call, no file open). Also skip "reuse" when the
+    match is the current run and the step is derived-outdated, so "Run again" always computes.
+  cost: S
+  conflicts_with: none
+- id: ARCHITECTURE-R5-02
+  persona: architecture
+  area: any step, failed reruns (notebooks._finish)
+  severity: P1
+  title: A second failed (or cancelled) rerun in a row drops the step's good result from view; the page says "This step has no result yet" while the file still holds it
+  evidence: >-
+    observed: r5/architecture/e2_current_fail.py (nb_18bebe739585, Clustering c_d9c989c2 on v3). Rerun with method "nonsense" -> failed v7,
+    run.previous = v3 (done), derived done. Same rerun again -> failed v8, run.previous = null, derived null; GET .../cells/c_d9c989c2/result
+    -> 400 "This step has no result yet." (e2_current_fail.json fail1/fail2). Its reader Composition then says "cl changed since this ran."
+    with no producer to name. Cause: S/notebooks.py:2126-2129 nests `previous` only when the run being replaced is itself done; a failed run
+    that carries a done `previous` is replaced by a run with none. QA-STATE-01's fix (lineage.shown_run) only looks one level deep.
+  verified: observed
+  proposal: >-
+    In _finish's failed/cancelled branch keep `_shown_run(cell)` (the last good result, whatever the depth):
+    `kept = _shown_run(cell); cell["run"] = {**run, "previous": kept} if kept else run`. Better: store `cell["shown"]` (the run id on show)
+    separately from `cell["attempt"]`, so no state is encoded by nesting.
+  cost: S
+  conflicts_with: none
+- id: ARCHITECTURE-R5-03
+  persona: architecture
+  area: Keep as is on summary steps (composition, expression and other call-less or on-demand views)
+  severity: P1
+  title: '"Keep as is" on Cell composition keeps the old headline but every newly drawn view reads the new column; one step, one version, two different answers, both "Done"'
+  evidence: >-
+    observed: r5/architecture/e6_keep_summary.py + e6b_keep_draw.py (cohort notebook nb_9e72a3867102, 135,000 cells). Composition v2 run on
+    cl (resolution 1.0, 9 kinds). Clustering rerun at resolution 2.0 (18 kinds) -> Composition outdated "Clustering was rerun at 01:28."
+    PATCH op keep -> state done, derived done. GET .../result still lists 9 categories; POST .../cells/c_7e51c6c2/draw {view: counts,
+    opts: {normalize: none}} (not drawn before) returns 18 category ids, drawn from the live cl column under Composition v2; the cached
+    "stacked" view still shows 9 (e6b_keep_draw.json). Cause: Composition has call None (S/tools.py:156-160) and stores no result of its
+    own, so lineage.keep (S/lineage.py:760-776) accepts a stamp for a result that is recomputed from the input at every draw;
+    lineage.not_in_file / own_results check only the run's own writes (S/lineage.py:648-666), which such steps have none of. The same
+    applies to the figure export (figure_file draws from work["path"], S/notebooks.py:2662-2683).
+  verified: observed
+  proposal: >-
+    For steps whose result is computed at draw time from their inputs (no own write tokens), either (a) do not offer Keep: their only
+    honest states are Done or "Update" (a rerun costs ~1 s), or (b) persist the summary table as the step's result (uns:<step label>) and
+    draw every view from it, so Keep keeps something. Until then, refuse new draws for a kept step whose input stamps differ from
+    the run's read tokens ("This view would show the new clusters: run the step again").
+  cost: M
+  conflicts_with: none
+- id: ARCHITECTURE-R5-04
+  persona: architecture
+  area: staleness, two stores (cell.stale marks vs lineage.derive tokens)
+  severity: P2
+  title: Stored marks still outvote the tokens, so reverting (Make current, or a rerun that reuses an earlier version) leaves readers Out of date though their inputs are back to what they read
+  evidence: >-
+    observed: e1_staleness.json step 6: Clustering set back to resolution 0.5 -> reused v2 (the same result Composition read), yet
+    Composition shows outdated "Clustering was rerun at 01:24." with no `input` in derived (a stored mark, not a token). Code:
+    lineage.after_run marks every reader when the run is a reuse (S/lineage.py:173-176, untracked=not reused), after_make_current
+    always marks (S/lineage.py:179-186), save_samples, label edits and delete mark by name (_mark_dependents S/notebooks.py:1271, 3725,
+    3822); done_state lets a stored mark win over tokens (S/lineage.py:51-62, _derived_view S/notebooks.py:796-806). WP07 says restores
+    now go through the bridge with byte-identical stamps, so the reason for these marks is gone (WP07 Left, item 4). There are now four
+    parallel staleness sources (stale marks, tokens, facets.changed, gates revision/gates_kept) merged by first-wins in _cell_view
+    (S/notebooks.py:634-652).
+  verified: observed
+  proposal: >-
+    Make tokens the only truth for tracked runs: drop the marks for readers with recorded tokens in after_run (reused too),
+    after_make_current and _mark_dependents; keep stored marks only for legacy (not_verified) runs and for events without a section
+    (Prepare again, delete). Fold gate thresholds and facets into read tokens (WP05 Left) so _cell_view has one cause list.
+  cost: M
+  conflicts_with: none
+- id: ARCHITECTURE-R5-05
+  persona: architecture
+  area: outside writes to the working file (commit.observe)
+  severity: P2
+  title: A write to the working .h5ad from outside Plexora (a script, the SCIMAP Pro agent) is invisible until "Check again"; meanwhile the step says Done and serves its cached old summary
+  evidence: >-
+    observed: r5/architecture/e3c_outside.py on the cohort notebook: h5py relabels 5,000 cells of obs/cl. GET view -> Clustering state done,
+    derived done; GET .../result -> old counts (cluster 0: 24,192). POST .../checks -> Clustering needs_fixing "Its result cl was changed by a
+    program outside this notebook.", result 400 precondition_missing (e3c_outside.json). Known and accepted in WP18a-acceptance.md note 1;
+    commit.observe runs only on Check again and on bridge writes (S/notebooks.py:464-481, S/commit.py:59-68).
+  verified: observed
+  proposal: >-
+    Observe cheaply on page open and on focus: compare the .h5ad mtime/size with the bridge's last observed values (one stat, no file
+    open) and run observe() only when they differ. Show a one-line banner "The data file was changed outside Plexora - checking" rather
+    than relying on a button a beginner will not press.
+  cost: S
+  conflicts_with: none
+- id: ARCHITECTURE-R5-06
+  persona: architecture
+  area: migration of notebooks made before WP05 (lineage.migrate, _cell_view, client)
+  severity: P0
+  title: Notebooks made before the rebuild keep their known-wrong results as Done; the "not verified" state is computed but never shown, and token staleness is off for them
+  evidence: >-
+    observed: r5/architecture/e9_legacy.py opens the 10 notebooks the demo root already held. All migrate to schema 2 and every old run
+    derives {state: not_verified, verified: false} (e9_legacy.json), but the wire `state` stays "done" (S/notebooks.py:648, 796-806) and no
+    client file reads `verified` or `not_verified` (grep over J/*.js: no match). In nb_71f0ffbb318d ("Cohort overview", the notebook of
+    INTERPRETATION-23) the first Spatial distance step c_ca3a41dd, made from leiden_r0p6_annotated, is "done"; its /result lists 9
+    "domain_" entries and its /figures mix "B cells" with domain_* (both steps wrote uns['spatialDistance'] before WP05 made labels unique).
+    For such runs lineage.derive returns not_verified and done_state falls back to stored marks (S/lineage.py:569-570), so every pre-WP05
+    reader keeps the round-1 behaviour: a PCA or Normalize rerun never outdates them (columns_made of a PCA run is empty, lineage.py:95-103).
+    WP12 Left lists the migration "Not verified" state as not done.
+  verified: observed
+  proposal: >-
+    On first open of a schema-1 notebook, re-derive what can be checked cheaply: for each legacy done run, compare the label/uns keys it
+    claims with what other steps wrote after it (finished_at order) and mark collisions Needs fixing ("Another step overwrote this result
+    before Plexora tracked it: run again"). Show every remaining not_verified run with a small "Made by an older Plexora - run again to
+    check" chip, and offer one "Re-run the notebook" action. Never show a legacy run as plain Done.
+  cost: M
+  conflicts_with: none
+- id: ARCHITECTURE-R5-07
+  persona: architecture
+  area: runner (one thread for every notebook) and figure drawing (notebooks._on_runner)
+  severity: P2
+  title: One long step anywhere blocks every figure in every notebook; each unanswered figure request leaves its own draw job queued at the front
+  evidence: >-
+    observed: r5/architecture/e7_draw_pileup.py on the cohort notebook: during a UMAP run (fit all, ~40 s), four figure requests for the
+    Composition step each queued a "Drawing" job ahead of everything (view.running: 4 x [view, Drawing, queued] + [run, UMAP, running];
+    e7_draw_pileup.json). Code: _on_runner submits a new job per request with front=True and, when its wait times out, raises "busy" but
+    leaves the job queued (S/notebooks.py:2686-2696); there is no de-duplication by (run, view, opts). The runner is a single thread
+    (S/runner.py:245-252, 412-455), so QA-DATA-09's "one Prepare blocks every notebook" holds for drawing too. Draw jobs also count in
+    runner.active, so _run_cell's `ahead` (S/notebooks.py:1505) defers a step's refusal to its start whenever a figure is being drawn.
+  verified: observed
+  proposal: >-
+    De-duplicate draw jobs by their cache key (return the queued job's future); drop draw jobs whose requester has gone (cancel on wait
+    timeout). Draw from a second, read-only worker (a thread that takes working.reading, or a process) so figures never wait on a write
+    to another file; keep the single writer per file. Exclude kind "view"/"figures" from runner.active() used for `ahead`.
+  cost: M
+  conflicts_with: none
+- id: ARCHITECTURE-R5-08
+  persona: architecture
+  area: lineage.columns_made / producer / dependents (summary steps)
+  severity: P2
+  title: Summary steps still carry the column they read as their own label, so the dependents map and producer() name Cell composition as a producer of cl
+  evidence: >-
+    observed: GET /api/notebooks/nb_9e72a3867102 on the cohort notebook: Composition c_7e51c6c2 has run.effective.label "cl" (its input) and
+    no write tokens; view.dependents lists it as a producer whose rerun outdates [interaction, umap, umap_2]. lineage.columns_made takes
+    effective.label (S/lineage.py:95-103) and lineage.producer returns the first done step with that label (S/lineage.py:224-237), so when
+    Clustering's latest attempt failed (E2) or a composition sits above it, Composition becomes the "producer" for identity and inputs_at.
+    after_run still marks untracked (legacy) readers when a composition is rerun (QA-STATE-10's original symptom). view.dependents is
+    computed on every poll (S/notebooks.py:436-438) but no client file reads it (grep "dependents" J/*.js: no match): dead work.
+  verified: observed
+  proposal: >-
+    Derive producers from write tokens only (lineage._producer_of already does); give summary steps label None in their effective call;
+    delete lineage.dependents and the view key, or rebuild it from write/read tokens (it also misses PCA -> Clustering/UMAP: PCA is
+    absent from the map although its rerun outdates both).
+  cost: S
+  conflicts_with: none
+- id: ARCHITECTURE-R5-09
+  persona: architecture
+  area: export of Cell types from gates (export._call_lines, tools.effective celltypes)
+  severity: P2
+  title: The exported script still writes the gates the working file holds at export time, not the thresholds the Cell types run stored
+  evidence: >-
+    inferred from code: WP09 stores effective.gate_thresholds on the celltypes run (S/tools.py:1141, 1320), but export never reads it
+    (grep gate_thresholds S/export.py: no match); hl.syncFromViewer is replaced by `adata.uns['gates'] = _gates_frame(work)`, the working
+    file's current uns['gates'] (S/export.py:126-132, 311-318). A gate moved after the run makes the script type cells differently from
+    the notebook, while the step itself is correctly outdated by the gates revision.
+  verified: inferred
+  proposal: Build the script's gates frame from run.effective.gate_thresholds for each Cell types run (fall back to the file only for runs made before WP09, with a comment saying so).
+  cost: S
+  conflicts_with: none
+- id: ARCHITECTURE-R5-10
+  persona: architecture
+  area: view() side effects and in-process locks
+  severity: P2
+  title: A GET of the notebook can overwrite a concurrent change (reconcile saves without a revision), and every lock is per process while two Plexora processes can serve one library
+  evidence: >-
+    inferred from code: view() loads the document, then _reconcile edits it and calls store.save(document) with expected_revision None
+    after _recover, which may take seconds under working.writing (S/notebooks.py:363-364, 849-870); store.save skips the revision check
+    when None (S/store.py:229-251), so a runner _finish or a PATCH landing in that window is lost. It triggers whenever a cell names a job
+    the runner no longer knows, including between store.mutate(mark) and runner.submit in _run_cell (S/notebooks.py:1566-1567) and for
+    jobs pruned after 200 finished (S/runner.py:235, 338-343). Separately store._lock, working._file_lock, _enqueue_lock and
+    sharing._chain_lock are threading locks (S/store.py:47, S/working.py:46-56, S/notebooks.py:1438-1447, S/sharing.py:289); a second
+    Plexora process on the same library (MEMORY: stale MCP instances) gets SQLite's BEGIN IMMEDIATE only, so a runner's _finish can fail
+    with ConflictError after its write committed, and HDF5 writes from two processes are not serialised.
+  verified: inferred
+  proposal: >-
+    Do _reconcile through store.mutate (load, change, save with the loaded revision, retry once); never write from a GET except through
+    mutate. Set cell.job_id only after runner.submit succeeds (or submit first, then mark, under the enqueue lock). Take an advisory
+    file lock (fcntl on <working>.lock) in working.writing so a second process waits instead of corrupting or failing.
+  cost: M
+  conflicts_with: none
+- id: ARCHITECTURE-R5-11
+  persona: architecture
+  area: dead and duplicated code left by the rebuild
+  severity: P3
+  title: Shadowed and duplicated helpers remain (two working.reading classes, two shown-run functions, an unused dependents map, an alias layer)
+  evidence: >-
+    inferred from code: S/working.py:81-98 defines `class reading` (runner-thread, path may be None) and S/working.py:149-164 redefines it
+    (request-thread, 30 s timeout), so the first is dead and _execute's `working.reading(read_path)` with read_path None takes a lock keyed
+    on the path "None" (S/notebooks.py:1995-2002); noted in WP18a Left, not fixed. notebooks._shown_run (S/notebooks.py:2421-2426) duplicates
+    lineage.shown_run (S/lineage.py:356-363); `_producer = lineage.producer`, `_prepare_run = lineage.prepare_run` aliases
+    (S/notebooks.py:2950-2951); lineage.state/is_done stored-mark helpers still drive guide.state_of (S/guide.py:740-750); view.dependents
+    is computed and unused (ARCHITECTURE-R5-08). notebooks.py is 3,949 lines.
+  verified: inferred
+  proposal: Delete the first working.reading; keep one shown_run (lineage) and one producer (token-based); remove dependents; split notebooks.py into run (enqueue/execute/finish), versions (history/make current/reuse) and views (summary/figures) modules along the seams the WPs already drew.
+  cost: S
+  conflicts_with: none
+- id: ARCHITECTURE-R5-12
+  persona: architecture
+  area: crash between commit and _finish (notebooks._execute)
+  severity: P3
+  title: A run that dies after its write committed but before the notebook recorded it is blamed on "another notebook"
+  evidence: >-
+    inferred from code: writing.commit() removes the pending record (S/notebooks.py:1959-1960) before _lineage_of (which reads the ledger in
+    the file, seconds on large data) and _finish run (S/notebooks.py:1990-1991). A process death in that window leaves the new result in the
+    file, no pending record, and cell.run on the old version; derive then finds the step's own result moved, and describe_writer looks the
+    writer's run id up only in document cells/pseudo, not in the runs table (S/lineage.py:669-686), so it says "changed by another notebook".
+  verified: inferred
+  proposal: Commit the pending record only after _finish has stored the run (or record the run id in the document before writing.commit), and let describe_writer search store.runs(notebook) so an orphan of this notebook is named as "Clustering v7 (interrupted)".
+  cost: S
+  conflicts_with: none
+- id: ARCHITECTURE-R5-13
+  persona: architecture
+  area: Keep for a data-settings change (facets) - client sessionStorage
+  severity: P3
+  title: '"Keep" on a data-settings change is a per-tab sessionStorage flag, a second Keep store beside the server''s lineage.keep'
+  evidence: >-
+    inferred from code: J/scimapCells.js:70-90 stores kept facet marks under sessionStorage "plexora.scimap.dataKept" and only hides the pill;
+    the server still answers state outdated with stale.kind "data" (facets.stale_of via done_state, S/notebooks.py:634-648), so another tab,
+    the agent API, the export header (S/export.py:274-290) and a reload in a new tab all still say Out of date.
+  verified: inferred
+  proposal: Send facet Keep to the server as op keep with the facet fingerprint (cell.accepted["facet"]) and let done_state skip an accepted facet, as gates_kept already does; delete the sessionStorage list.
+  cost: S
+  conflicts_with: none
+
+
+rechecked:
+- id: ARCHITECTURE-01
+  status: partly
+  evidence: 'observed (e1_staleness.json step 2): a PCA rerun now outdates Clustering through its obsp:connectivities token ("PCA & neighbors was rerun at 01:24."). Not fixed: Run again with the same settings reuses the old-graph result and stays outdated (step 3, cache reused from v1) - ARCHITECTURE-R5-01.'
+- id: ARCHITECTURE-02
+  status: fixed
+  evidence: 'observed (e3_tabs_outside.json a): a second notebook on tonsil_LSP1 gets data_choice {file, size, notebooks: [E1]} (copy/same, owner D1); code: Prepare on a shared file refuses until confirm, readers name the other notebook (WP08; S/sharing.py, S/lineage.py:626-631). Left: the first notebook on a user .h5ad still works in place (WP08 Left, needs an owner call).'
+- id: ARCHITECTURE-03
+  status: partly
+  evidence: '_reuse now checks the run''s own write stamps (S/notebooks.py:3074) and figure/summary keys carry writes_digest (S/lineage.py:720-728). The reuse key still ignores read tokens, so the "Run the step again" loop survives for upstream layer/graph changes (observed, ARCHITECTURE-R5-01).'
+- id: ARCHITECTURE-04
+  status: fixed
+  evidence: 'observed: a restored result is judged by its own read tokens: Clustering v4 "reused from v2" (made on the 10-component graph) shows outdated "PCA & neighbors was rerun" (e1_staleness.json step 6); Make current v3 leaves its reader outdated with the input named (e2_current_fail.json mc_v3). Code: lineage.derive on shown_run (S/lineage.py:558-633).'
+- id: PRINCIPLES-02
+  status: fixed
+  evidence: 'inferred from code: a run pins its resolved inputs into params at start (_pin, S/notebooks.py:1538, 1610-1626); choice_defaults show ran_on(cell) once run and exclude the step''s own outputs (S/notebooks.py:669-680); a gone/own input is flagged invalid (697-708).'
+- id: QA-STATE-01
+  status: partly
+  evidence: 'observed: after one failed rerun the kept result is judged (Clustering derived done on v3, reader outdated; e2_current_fail.json fail1). A second failure in a row drops the kept result (fail2: previous null, /result 400 "no result yet") - ARCHITECTURE-R5-02.'
+- id: QA-STATE-03
+  status: fixed
+  evidence: 'observed (e8_enqueue_kill.json b): kill -9 of the server while UMAP said "Writing the result", restart via instance_wt.sh: UMAP shows v1 with interrupted "Plexora was closed while this step ran. The earlier result (v1) was put back.", nothing left running, /result answers.'
+- id: ARCHITECTURE-06
+  status: fixed
+  evidence: 'observed (e8_enqueue_kill.json a): 4 parallel POST .../run on one step -> one job_id, three 400 "This step is already queued."; one new version (v5). Code: per-notebook RLock around busy check..submit (S/notebooks.py:1438-1477), version taken at start (1525-1528).'
+- id: ARCHITECTURE-07
+  status: fixed
+  evidence: 'inferred from code and WP07 tests: one pending record spans before/main/after calls and a raise rolls back from the kept copy (S/notebooks.py:1943-1960, S/commit.py:139-228). Not forced live beyond the kill in QA-STATE-03.'
+- id: ARCHITECTURE-08
+  status: fixed
+  evidence: 'inferred from code: _regions_first is gone (grep: no match); a reader of changed regions queues the Regions step''s own auto run first (_stale_regions, S/notebooks.py:1554-1565, 1707-1736).'
+- id: ARCHITECTURE-09
+  status: fixed
+  evidence: 'inferred from code: save_samples writes every data object of every notebook on the context once each, on the runner, and records a Sample details run per notebook (S/notebooks.py:3479-3560); readers of changed columns only.'
+- id: ARCHITECTURE-13
+  status: partly
+  evidence: 'inferred from code: labels (tl.labelCells per Label cells run) and sample details (tl.addMetadata) are exported, outdated steps carry a note (S/export.py:181-261, 362-399). Gate thresholds of a Cell types run are not used (ARCHITECTURE-R5-09); the .scimap bundle carries no label cells (WP12 Left).'
+- id: ARCHITECTURE-R2-01
+  status: fixed
+  evidence: 'inferred from code: token keys are (file, data, slot, name) (S/lineage.py:341-347); producer prefers the same data object (224-237); identity names the data object off the main file (270).'
+- id: ARCHITECTURE-R2-02
+  status: partly
+  evidence: 'observed: failed/cancelled readers are now derived on the result they kept (S/notebooks.py:656-662; e2 fail1). One level deep only (ARCHITECTURE-R5-02).'
+- id: ARCHITECTURE-R2-03
+  status: fixed
+  evidence: 'inferred from code: make_current and restore_imported record their document change inside the job (S/notebooks.py:3258-3279); _await_write returns on timeout instead of raising (3296-3304).'
+- id: ARCHITECTURE-R2-04
+  status: partly
+  evidence: 'observed: a step whose own result was changed answers 400 precondition_missing on /result after Check again (e3c_outside.json). Steps with no own write tokens (Cell composition) still draw new views from the live input under the shown run (ARCHITECTURE-R5-03); outside writes are seen only after Check again (ARCHITECTURE-R5-05).'
+- id: QA-DATA-07
+  status: fixed
+  evidence: 'observed (e1_staleness.json step 4): Clustering rerun at resolution 1.0 -> Composition outdated "Clustering was rerun at 01:24." with input cl.'
+- id: QA-DATA-09
+  status: partly
+  evidence: 'code: Prepare runs inside runner.interruptible, so Cancel stops it (S/notebooks.py:1882-1893, S/runner.py:101-131). Still one runner thread for all notebooks: figure requests wait behind any long step and pile up (observed, e7_draw_pileup.json; ARCHITECTURE-R5-07).'
+- id: QA-STATE-05
+  status: fixed
+  evidence: 'inferred from code: at quit the runner cancels, waits PLEXORA_RUNNER_STOP_SECONDS (15 s) and then os._exit(0) after the atexit handlers, so no daemon thread keeps the HDF5 lock (S/runner.py:255-314). Not reproduced live (a quit while writing was not driven); the kill -9 path is covered by QA-STATE-03.'
+- id: QA-STATE-06
+  status: fixed
+  evidence: 'observed (e3_tabs_outside.json b): a Run sent with the revision drawn before another tab changed the same step -> 409 stale_revision "The notebook changed in another window."; a PATCH to another step with the old revision is accepted; client retries on 409 (J/scimapWorkspace.js:1577-1590, 1773-1780).'
+- id: QA-STATE-09
+  status: partly
+  evidence: 'inferred from code: the bundle strips data-object and working paths and import remaps ids (S/export.py:517-541, 687+), so an imported subset no longer reads the original file. Results come back as summaries only; results/columns.csv and data/*.h5ad are not read on import (WP12 Left).'
+- id: QA-STATE-10
+  status: partly
+  evidence: 'observed: Composition writes no tokens, so tracked readers are not outdated by its rerun. Its effective.label is still its input "cl", so view.dependents and lineage.producer treat it as a producer and legacy readers are still marked (ARCHITECTURE-R5-08).'
+- id: QA-STATE-11
+  status: fixed
+  evidence: 'inferred from code: a failed settings flush re-queues the params, the page marks itself unsaved, retries when the server answers again, and Run flushes pending edits first (J/scimapWorkspace.js:1686-1715, 1764, 1856).'
+- id: POWER-USER-R2-01
+  status: partly
+  evidence: 'inferred from code: the run stores gate_thresholds (S/tools.py:1141, 1320) but the exported script still writes the working file''s current uns gates (S/export.py:126-132, 311-318) - ARCHITECTURE-R5-09.'
+- id: INTERPRETATION-23
+  status: partly
+  evidence: 'new steps get unique default labels (tools._unique, S/tools.py:783; WP05). Observed in the migrated notebook nb_71f0ffbb318d: the first Spatial distance step still serves domain_* rows mixed with cell types as Done (ARCHITECTURE-R5-06).'
+- id: COMPUTATIONAL-03
+  status: fixed
+  evidence: 'inferred from code: Clustering with chosen markers or matrix passes useGraph=False (S/tools.py:1050-1056); the chip says "On the PCA & neighbours graph" only when SCIMAP Pro reports an obsp read.'
+- id: QA-R2-02
+  status: partly
+  evidence: 'inferred from code: default Clustering still passes useGraph=True (S/tools.py:1028), so on an adopted file that already holds obsp connectivities it partitions that graph; the chip now names the graph from the recorded read, and a later PCA rerun outdates it (observed E1), but a graph that came with the file has no producer step and nothing says where it came from.'
+
+state_map:
+  sources_of_truth:
+  - store: working .h5ad (per notebook copy or shared, owner D1)
+    holds: the data and every result (obs/obsm/obsp/layers/uns), SCIMAP Pro's own ledger uns['scimappro']
+    writers: runner thread only (adapter.execute, versions.restore, adapter.drop_*), plus Label cells / Sample details as pseudo-runs; outside programs bypass everything
+  - store: spatialbridge workspace.json (per working file)
+    holds: content stamp + writer + execution id per section; plexora_writing pending records; journal
+    role: the single record of what is in the file (WP05/07). Read by every view (mtime-cached, no h5ad open). Outside writes enter only via observe() on Check again.
+  - store: notebook.db document (SQLite body, revision)
+    holds: cells, params, cell.run (current, with one nested `previous`), stored stale marks, accepted stamps, gates_kept, regions_pending/running, job_id, interrupted, imported, kept_both, data objects, data_current, pseudo steps, deleted, data_choice
+  - store: notebook.db runs table
+    holds: every version record (status, effective, identity, inputs_at, lineage). Duplicates cell.run for the current run; written in a separate transaction from the document (_finish put_run then mutate, S/notebooks.py:2099-2130)
+  - store: notebook.db results table
+    holds: summaries and figure sets keyed by run_id (+ writes_digest); immutable per run in principle, but summary steps' views are drawn from live inputs (R5-03)
+  - store: version folders on disk (<notebook>/<step>/vN/elements.h5 + params.json)
+    holds: kept copies of replaced results (format 2) and a third copy of each run's params
+  - store: gating store of each viewer project
+    holds: gates; gates.revision per context feeds Cell types staleness (separate cause, not a token)
+  - store: datasets.json meta.samples + copies in every working file
+    holds: sample details; save_samples propagates to every data object of every notebook on the context
+  - store: in-process memory
+    holds: runner _jobs (200 finished kept), lineage._SECTIONS, working._meta_cache, figures._computed, file locks, enqueue locks, sharing chain reservations
+  - store: browser
+    holds: the drawn view + revision, pending settings Map (flushed, retried), sessionStorage facet Keep (R5-13), localStorage UI prefs
+  duplicated_or_conflicting:
+  - 'staleness has four inputs merged first-wins in _cell_view: stored marks (cell.stale), derived tokens (lineage.derive), facets.changed, gates revision/gates_kept (S/notebooks.py:634-652). Stored marks win over tokens (R5-04).'
+  - 'reuse identity (lineage.identity: obs inputs + Prepare) vs derived state (all read tokens) disagree on layer/graph inputs (R5-01).'
+  - 'cell.run vs runs table vs vN/params.json: three copies of a run record; cell.run nests at most one previous (R5-02).'
+  - 'producer: lineage.producer (by effective.label, first done in document order) vs lineage._producer_of (by write tokens) (R5-08).'
+  - 'Keep: server lineage.keep for tokens, gates_kept for gates, sessionStorage for facets (R5-13).'
+  verdict: 'Much closer to one source of truth than round 1: the bridge stamps are the file''s truth and most views derive from them. The remaining duplication is the stored-mark layer and the label-based producer/identity, both of which the token layer was built to replace.'
+
+races:
+- race: double click / two tabs / agent + page queue one step twice
+  status: fixed (observed E8a; S/notebooks.py:1438-1477)
+- race: two tabs edit one step
+  status: fixed for the same step (observed 409, E3b); other steps' edits are accepted by design
+- race: settings edited while offline
+  status: fixed (client re-queue and flush before Run; inferred)
+- race: page poll vs runner finish (GET view reconcile saves without revision)
+  status: open, inferred (R5-10)
+- race: figure drawing vs a write on the same file
+  status: serialised by the single runner thread; figures from other notebooks wait and pile up (observed E7, R5-07). WP08 Left notes a recovery r+ open can fail while a figure job reads.
+- race: two notebooks on one file (same mode) - Run all interleaving
+  status: guarded by sharing.chain reservation (WP08 test); not driven live
+- race: process killed mid-write
+  status: fixed (observed E8b, kill -9 during "Writing the result" -> v1 put back)
+- race: process killed after commit, before _finish
+  status: open, inferred (R5-12, mis-attributed writer)
+- race: quit while writing (HDF5 lock held by daemon thread)
+  status: fixed in code (runner._at_exit os._exit after 15 s), not reproduced
+- race: two Plexora processes on one library
+  status: open, inferred (threading locks only; R5-10)
+- race: write from outside Plexora
+  status: detected only on Check again (observed E3c, R5-05)
+- race: bridge content-index move between fresh_identity and ensure()
+  status: open (WP08 Left; fix belongs in spatialbridge)
+
+staleness_truth_table:
+  # derived = lineage.derive on the shown run; shown = the wire state the page draws (stored mark wins).
+- event: Rerun a producer with new settings (obs column, e.g. Clustering resolution)
+  expected: readers Out of date, input named
+  actual: correct (observed E1 step 4; E6)
+- event: Rerun a layer/graph producer (PCA & neighbours)
+  expected: Clustering/UMAP Out of date
+  actual: correct (observed E1 step 2). view.dependents still omits PCA (R5-08).
+- event: Run again an outdated step whose own settings did not change (after its upstream graph changed)
+  expected: recompute on the new graph
+  actual: WRONG - reuses the old result, stays outdated for ever (observed E1 step 3, R5-01)
+- event: Revert a producer to earlier settings (rerun -> reuse of the earlier version)
+  expected: readers made on that version Done again (same stamps)
+  actual: WRONG (false outdated) - reuse stores a mark on every reader (observed E1 step 6, R5-04)
+- event: Make current an older version
+  expected: readers made on another version Out of date; readers made on that version Done; the restored step judged by its own reads
+  actual: partly - the restored step is judged by tokens (observed E2 mc_v3); readers always get a stored mark, also when their input is back to what they read (R5-04)
+- event: Keep as is (reader of a rerun producer)
+  expected: Done, and the step keeps showing what it showed
+  actual: Done (observed E1 step 7, E6) but for summary steps new views draw the new input (observed E6b, R5-03)
+- event: Switch to the producer's new name
+  expected: 'Out of date, "Switched to X - run it to update"'
+  actual: as expected per WP05 live check (not re-driven here; inferred)
+- event: Outside edit of the working file
+  expected: the step whose result changed Needs fixing; readers Out of date
+  actual: nothing until Check again; then correct (observed E3c, R5-05)
+- event: Restart after a crash mid-write
+  expected: earlier result put back, step says interrupted
+  actual: correct (observed E8b)
+- event: One failed rerun
+  expected: earlier result shown and judged
+  actual: correct (observed E2 fail1)
+- event: Two failed reruns in a row
+  expected: as one
+  actual: WRONG - result lost from view (observed E2 fail2, R5-02)
+- event: Prepare again
+  expected: every step Out of date
+  actual: stored mark on every done step (code, S/lineage.py:157-158)
+- event: Sample details change
+  expected: readers of changed columns, in every notebook on the data
+  actual: as expected (code, WP09; not driven)
+- event: Gate moved in the viewer
+  expected: Cell types Out of date
+  actual: gates revision cause (code S/notebooks.py:830-843); conservative on any gate change
+- event: Notebook made before the rebuild (legacy runs)
+  expected: tokens off is said ("not verified"); known collisions flagged
+  actual: WRONG - shown as Done, no note; round-1 stale rules apply (observed E9, R5-06)
+
+perf:
+  dataset: Tonsil cohort, 3 images, 135,000 cells, imaging (instance arch5 on 8866, own data root; e4_perf.json, e5_pageload.mjs)
+  runs_s: {prepare: 4.3, pca_neighbours: 3.9, clustering: 5.2, composition: 1.2, interaction: 5.5, umap_fit_all_k80: 35-45, clustering_rerun_wall: 5.8}
+  api_s: {GET_notebook_view_median: 0.045, view_poll_during_run_median: 0.095, view_poll_during_run_max: 2.07, cached_figures: 0.0-0.04, new_view_draw: 0.09-0.17, guide: 0.75, stamp: 0.52}
+  page_load_headless_chrome: {dom_content_loaded_ms: 334-468, plots_stable_ms_cold: 4663, plots_stable_ms_warm: 3356, requests: 181, transfer_kb: 2034, largest: 'embedding/coords?key=X_pca 1,055 KB, embedding/identity 792 KB'}
+  verdict: 'Fast enough at 135k cells: no request over 1 s except /guide (0.75 s); a rerun of Clustering is ~6 s wall. The cost that matters is contention, not speed: one runner thread serialises every notebook''s runs and figure draws (R5-07). JS ships as ~40 unbundled files (1.24 MB source); acceptable for a local app.'
+
+verdict: >-
+  From the architecture lens the rebuild is a real step forward: the file's content stamps (spatialbridge) are now the truth for what is in
+  the working file, staleness is mostly derived rather than written, writes are two-phase with startup recovery (a kill -9 mid-write was put
+  back cleanly), enqueue is atomic, two tabs are caught by revision, notebooks no longer silently share one file, and the cohort runs and
+  pages are fast. It is not yet fit to promise "never silently misleading", because the old stored-mark and label-keyed layers survive beside
+  the new token layer and disagree with it at the edges: (1) migrated notebooks show their known-contaminated results (INTERPRETATION-23's
+  distance matrix) as plain Done with tokens off and no visible "not verified" (R5-06, P0); (2) the reuse identity ignores layer/graph reads,
+  so "Run again" after a PCA rerun reuses the old-graph clustering for ever (R5-01), and summary steps can be "kept" while their views are
+  drawn from the new input (R5-03); (3) state encoded by nesting loses the shown result after two failures (R5-02). The three changes that
+  would matter most: make read tokens the only staleness and reuse truth (identity from tokens, drop stored marks for tracked runs, producer
+  from write tokens - R5-01/04/08); give legacy notebooks an explicit, visible "made by an older Plexora" state with a collision sweep and a
+  one-click re-run (R5-06); and store the shown result separately from the latest attempt, with summary steps persisting their own table so
+  Keep and views agree (R5-02/03).

@@ -4,13 +4,13 @@ Thin on purpose: parse, call `notebooks` (or `licence`, `export`), translate
 the outcome. Status codes mean what they mean in Figure Builder:
 
     400  the request is wrong; retrying it unchanged fails the same way
-    402  Scimap Pro's licence refuses the run (Starter's cell cap, a Pro feature)
+    402  SCIMAP Pro's licence refuses the run (Starter's cell cap, a Pro feature)
     404  no such notebook or step
     409  someone else wrote first (stale revision), or the step is busy
-    503  Scimap Pro is not installed here
+    503  SCIMAP Pro is not installed here
 
 On the website (`PLEXORA_BACKEND=browser`) the page renders the desktop-app
-notice and every API route answers 409 with it: nothing imports Scimap Pro or
+notice and every API route answers 409 with it: nothing imports SCIMAP Pro or
 starts a worker in a browser tab.
 """
 
@@ -111,7 +111,7 @@ def status_payload() -> dict:
             "desktop": install.desktop(), "website": _on_the_website(),
             "palette": list(palette.OKABE_ITO), "warmed": runner.warmed(),
             "version": VERSION,
-            # What a feature waits for from Scimap Pro: "" when it can run.
+            # What a feature waits for from SCIMAP Pro: "" when it can run.
             "needs": {feature: install.why_not(feature) for feature in install.NEEDS}}
 
 
@@ -146,6 +146,9 @@ def places():
 @scimap_bp.route("/api/notebooks", methods=["GET"])
 @_guarded
 def list_notebooks():
+    # The first list after a start puts back what an interrupted run half
+    # wrote, in every notebook (QA-STATE-03).
+    notebooks.reconcile_all()
     kind, ref = request.args.get("kind"), request.args.get("ref")
     if kind and ref:
         return _ok(notebooks=notebooks.for_context(kind, ref))
@@ -156,14 +159,39 @@ def list_notebooks():
 @_guarded
 def create_notebook():
     body = _body()
-    document = notebooks.create(body.get("kind"), body.get("ref"), body.get("title"))
+    document = notebooks.create(body.get("kind"), body.get("ref"), body.get("title"),
+                                data=body.get("data") or "ask")
     return _ok(notebook_id=document["id"], view=notebooks.view(document["id"]))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/data_choice", methods=["POST"])
+@_guarded
+def choose_data(notebook_id):
+    """`{data: "copy" | "same"}`: the answer to "This data already has a
+    working file" (owner D1)."""
+    return _ok(view=notebooks.choose_data(notebook_id, _body().get("data")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/imported", methods=["POST"])
+@_guarded
+def restore_imported(notebook_id, cell_id):
+    """Put back the imported column a step's Overwrite replaced (its version 0)."""
+    return _ok(view=notebooks.restore_imported(notebook_id, cell_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/own_copy", methods=["POST"])
+@_guarded
+def own_copy(notebook_id):
+    """Make this notebook's own copy of a shared working file."""
+    return _ok(view=notebooks.own_copy(notebook_id))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>", methods=["GET"])
 @_guarded
 def get_notebook(notebook_id):
-    return _ok(view=notebooks.view(notebook_id))
+    # `?check=1`: the page opened or came back into focus; look for writes
+    # made outside Plexora first (ARCHITECTURE-R5-05).
+    return _ok(view=notebooks.view(notebook_id, check=request.args.get("check") == "1"))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>", methods=["PATCH"])
@@ -208,23 +236,26 @@ def duplicate_notebook(notebook_id):
 @scimap_bp.route("/api/notebooks/<notebook_id>/plan", methods=["GET"])
 @_guarded
 def prepare_plan(notebook_id):
-    from plexora.plugins.scimap.server import working
-
     document = store.load(notebook_id)
     folder = request.args.get("folder") or document.get("results_dir") or ""
-    return _ok(plan=working.plan(document["context"], folder))
+    return _ok(plan=notebooks.prepare_plan(document, folder))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/column", methods=["GET"])
 @_guarded
 def column_summary(notebook_id):
-    return _ok(summary=notebooks.column_summary(notebook_id, request.args.get("name") or ""))
+    return _ok(summary=notebooks.column_summary(notebook_id, request.args.get("name") or "",
+                                                       cell_id=request.args.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/run_all", methods=["POST"])
 @_guarded
 def run_all(notebook_id):
-    return _ok(queued=notebooks.run_all(notebook_id), view=notebooks.view(notebook_id))
+    # `unverified`: "Re-run the notebook", which also runs the results an
+    # older Plexora made (ARCHITECTURE-R5-06).
+    body = request.get_json(silent=True) or {}
+    return _ok(queued=notebooks.run_all(notebook_id, unverified=bool(body.get("unverified"))),
+               view=notebooks.view(notebook_id))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/run", methods=["POST"])
@@ -232,7 +263,9 @@ def run_all(notebook_id):
 def run_cell(notebook_id, cell_id):
     body = _body()
     sample = body.get("sample")
-    queued = notebooks.run_cell(notebook_id, cell_id, sample=int(sample) if sample else None)
+    queued = notebooks.run_cell(notebook_id, cell_id, sample=int(sample) if sample else None,
+                                on_clash=body.get("on_clash"), confirm=bool(body.get("confirm")),
+                                keep_as=body.get("keep_as"), revision=body.get("revision"))
     return _ok(**queued, view=notebooks.view(notebook_id))
 
 
@@ -248,6 +281,22 @@ def cancel_cell(notebook_id, cell_id):
 def cell_result(notebook_id, cell_id):
     return _ok(result=notebooks.summary(notebook_id, cell_id,
                                         refresh=request.args.get("refresh") == "1"))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/stability", methods=["GET", "POST"])
+@_guarded
+def cell_stability(notebook_id, cell_id):
+    """A clustering's stability check: GET what is kept, POST to run it."""
+    return _ok(stability=notebooks.stability(notebook_id, cell_id, compute=request.method == "POST"))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/flagged_by_type", methods=["GET"])
+@_guarded
+def cell_flagged_by_type(notebook_id, cell_id):
+    """Check quality's share flagged per cell type; `keep` (comma-separated) names the reasons that stay."""
+    keep = request.args.get("keep")
+    return _ok(by_type=notebooks.flagged_by_type(notebook_id, cell_id,
+                                                 None if keep is None else [k for k in keep.split(",") if k]))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/history", methods=["GET"])
@@ -272,7 +321,8 @@ def cell_make_current(notebook_id, cell_id):
     version = _body().get("version")
     if version is None:
         raise RunError("invalid_input", "Which version?")
-    return _ok(view=notebooks.make_current(notebook_id, cell_id, int(version)))
+    return _ok(view=notebooks.make_current(notebook_id, cell_id, int(version),
+                                           confirm=bool(_body().get("confirm"))))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/advanced", methods=["POST"])
@@ -284,17 +334,17 @@ def cell_advanced(notebook_id, cell_id):
     body = _body()
     document = store.load(notebook_id)
     cell = notebooks._find(document, cell_id)
-    key = body.get("key") or tools.TOOLS[cell["tool"]].get("call")
-    allowed = {f["key"] for f in advanced.functions(cell["tool"])}
+    params = {**(cell.get("params") or {}), **(body.get("params") or {})}
+    params.pop("advanced", None)
+    key = body.get("key") or advanced.analysis(cell["tool"], params)
+    allowed = {f["key"] for f in advanced.functions(cell["tool"], params)}
     if key not in allowed:
         raise RunError("invalid_input", f"This step does not call {key}.")
     form = {}
-    if key == tools.TOOLS[cell["tool"]].get("call"):
-        params = {**(cell.get("params") or {}), **(body.get("params") or {})}
-        params.pop("advanced", None)
+    if key == advanced.analysis(cell["tool"], params):
         try:
             form = tools.effective(cell["tool"], params, notebooks.work_of(document), document, cell_id)["kwargs"]
-        except ValueError:
+        except (ValueError, RunError):  # a refusal (Compare's too few samples) checks against the bare form
             form = {}
     return _ok(check=advanced.check(cell["tool"], key, body.get("text") or "", form))
 
@@ -336,6 +386,18 @@ def notebook_add_table(notebook_id):
     body = _body()
     out = data.add_table(notebook_id, body.get("path"), body.get("split_by"))
     return _ok(data=out, added=out.get("added"), view=notebooks.view(notebook_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/data/image", methods=["POST"])
+@_guarded
+def notebook_link_image(notebook_id):
+    """`{project, image, mask?}`: link a tissue image (and a mask) to a
+    table-only project of the notebook (D6), through the core's sample re-import."""
+    from plexora.plugins.scimap.server import data
+
+    body = _body()
+    data.link_image(notebook_id, body.get("project"), body.get("image"), body.get("mask"))
+    return _ok(linked=body.get("project"), view=notebooks.view(notebook_id))
 
 
 @scimap_bp.route("/api/tables", methods=["POST"])
@@ -389,6 +451,12 @@ def records_stamp():
     out = {"stamp": api.records_stamp()}
     notebook_id = request.args.get("notebook")
     if notebook_id:
+        # The notebook's revision: an edit made in another tab or by an agent
+        # reaches this page on its next poll (QA-STATE-06).
+        try:
+            out["revision"] = store.load(notebook_id).get("revision")
+        except Exception:  # noqa: BLE001 -- the stamp always answers
+            out["revision"] = None
         try:
             out["gates"] = gates.revision(store.load(notebook_id))
         except Exception:  # noqa: BLE001 -- a notebook gone or unreadable has no gates to watch
@@ -492,13 +560,24 @@ def tool_functions(tool_id):
 
     if tool_id not in tools.TOOLS:
         raise RunError("invalid_input", f"unknown tool {tool_id!r}")
-    return _ok(functions=advanced.functions(tool_id))
+    engine = request.args.get("engine") or None
+    return _ok(functions=advanced.functions(tool_id, {"engine": engine} if engine else None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/reading", methods=["POST"])
 @_guarded
 def notebook_reading(notebook_id):
     return _ok(**notebooks.reading(notebook_id, _body().get("memory")), view=notebooks.view(notebook_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/data-card", methods=["POST"])
+@_guarded
+def notebook_data_card(notebook_id):
+    """The "Here is your data" card: confirm it, change the positions' unit, use or stop using the
+    results already in the file."""
+    from plexora.plugins.scimap.server import datacard
+
+    return _ok(view=datacard.act(notebook_id, _body()))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/samples", methods=["GET"])
@@ -577,7 +656,7 @@ def cell_figure_file(notebook_id, cell_id, name, fmt):
 
 @scimap_bp.route("/vendor/plotly.min.js", methods=["GET"])
 def plotly_js():
-    """plotly.js from the installed plotly package, the same build Scimap Pro's
+    """plotly.js from the installed plotly package, the same build SCIMAP Pro's
     figures were made for, so nothing is fetched from a CDN."""
     import importlib.util
     from pathlib import Path
@@ -623,7 +702,7 @@ def _binary(payload: bytes):
 @scimap_bp.route("/api/notebooks/<notebook_id>/embedding", methods=["GET"])
 @_guarded
 def embedding_info(notebook_id):
-    return _ok(embedding=notebooks.embedding_info(notebook_id))
+    return _ok(embedding=notebooks.embedding_info(notebook_id, request.args.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/embedding/coords", methods=["GET"])
@@ -634,7 +713,9 @@ def embedding_coords(notebook_id):
         dims = tuple(int(v) for v in (request.args.get("dims") or "0,1").split(","))[:2]
     except ValueError:
         raise RunError("invalid_input", "dims is two numbers, as 0,1")
-    return _binary(notebooks.embedding_coords(notebook_id, key, dims if len(dims) == 2 else (0, 1)))
+    return _binary(notebooks.embedding_coords(notebook_id, key, dims if len(dims) == 2 else (0, 1),
+                                              image=request.args.get("image") or None,
+                                              cell_id=request.args.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/gate/setup", methods=["GET"])
@@ -840,7 +921,7 @@ def gate_draw(notebook_id):
 @scimap_bp.route("/api/notebooks/<notebook_id>/gate/gmm", methods=["GET"])
 @_guarded
 def gate_gmm(notebook_id):
-    """Gates Scimap Pro's mixture proposes for `markers` (comma separated), on
+    """Gates SCIMAP Pro's mixture proposes for `markers` (comma separated), on
     the step's values; shown to accept, never saved here."""
     from plexora.plugins.scimap.server import gatestep
 
@@ -864,13 +945,15 @@ def gate_values(notebook_id):
 @scimap_bp.route("/api/notebooks/<notebook_id>/embedding/identity", methods=["GET"])
 @_guarded
 def embedding_identity(notebook_id):
-    return _binary(notebooks.embedding_identity(notebook_id))
+    return _binary(notebooks.embedding_identity(notebook_id, request.args.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/embedding/color", methods=["GET"])
 @_guarded
 def embedding_color(notebook_id):
-    return _binary(notebooks.embedding_color(notebook_id, request.args.get("column") or ""))
+    return _binary(notebooks.embedding_color(notebook_id, request.args.get("column") or "",
+                                             layer=request.args.get("layer") or None,
+                                             cell_id=request.args.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/labels", methods=["POST"])
@@ -887,7 +970,8 @@ def label_cells(notebook_id):
     if len(bitmask) > 64 * 1024 * 1024:
         raise RunError("invalid_input", "The selection is too large.")
     return _ok(labels=notebooks.label_cells(notebook_id, body.get("column"), body.get("label"), bitmask,
-                                            overwrite=bool(body.get("overwrite")), new=bool(body.get("new"))))
+                                            overwrite=bool(body.get("overwrite")), new=bool(body.get("new")),
+                                            cell_id=body.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/labels/undo", methods=["POST"])
@@ -909,13 +993,14 @@ def save_selection(notebook_id):
         raise RunError("invalid_input", "The selection could not be read.")
     if len(bitmask) > 64 * 1024 * 1024:
         raise RunError("invalid_input", "The selection is too large.")
-    return _ok(saved=notebooks.save_selection(notebook_id, body.get("name"), bitmask))
+    return _ok(saved=notebooks.save_selection(notebook_id, body.get("name"), bitmask, cell_id=body.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/overlay", methods=["POST"])
 @_guarded
 def overlay_column(notebook_id):
-    return _ok(**notebooks.overlay_column(notebook_id, str(_body().get("column") or "")))
+    body = _body()
+    return _ok(**notebooks.overlay_column(notebook_id, str(body.get("column") or ""), cell_id=body.get("cell") or None))
 
 
 @scimap_bp.route("/api/embedding", methods=["GET"])
@@ -1011,7 +1096,7 @@ def clear_overlay():
     return _ok()
 
 
-# -- Scimap Pro's licence -------------------------------------------------
+# -- SCIMAP Pro's licence -------------------------------------------------
 
 
 def _local_or_token():
@@ -1141,7 +1226,7 @@ def notebook_page():
             existing = notebooks.for_context(kind, ref)
             if existing and request.args.get("new") != "1":
                 return redirect(f"{PLUGIN.url_prefix}/notebook/{existing[0]['id']}")
-            document = notebooks.create(kind, ref)
+            document = notebooks.create(kind, ref, data="ask")
             return redirect(f"{PLUGIN.url_prefix}/notebook/{document['id']}")
         except ContextError:
             pass
@@ -1168,11 +1253,21 @@ def _phenowork(notebook_id):
     return notebooks._embedding_work(notebook_id)[1]
 
 
-def _phenocall(fn):
+def _phenocall(fn, *needs):
+    """SCIMAP Pro refusing what it was given (a rule, a file, a name) is about the input, never a missing
+    release: `not_available` would title it "Needs a newer SCIMAP Pro". A release that lacks a helper the
+    route calls (`needs`, install.NEEDS keys) is said so before the call, never an AttributeError (QA-R5-10)."""
+    from plexora.plugins.scimap.server import install
+
+    for need in needs:
+        if not install.supports(need):
+            raise RunError("not_available", install.why_not(need))
     try:
         return fn()
-    except (ValueError, KeyError, FileExistsError) as exc:
-        raise RunError("not_available", str(exc).strip("'\"")) from exc
+    except FileExistsError as exc:
+        raise RunError("conflict", str(exc).strip("'\""), title="That name is already saved") from exc
+    except (ValueError, KeyError) as exc:
+        raise RunError("invalid_input", str(exc).strip("'\""), title="SCIMAP Pro cannot read this") from exc
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/suggest", methods=["GET"])
@@ -1183,19 +1278,58 @@ def celltypes_suggest(notebook_id):
 
     work = _phenowork(notebook_id)
     return _ok(rules=_phenocall(lambda: phenostep.suggest(work, tissue=request.args.get("tissue") or None,
-                                                          rules=request.args.get("rules") == "1")))
+                                                          rules=request.args.get("rules") == "1"), "workflow"))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/tree", methods=["POST"])
+@_guarded
+def celltypes_tree(notebook_id):
+    """POST `{tissue, disease, matches, fresh}`: what the Cell Type Builder reads for a step
+    (phenostep.builder_data): the panel's marker matches, the knowledge base's tree for this panel and context
+    with the matches applied, the types the panel cannot call and the channels nothing reads; the panel itself;
+    `sample`, the tissue and disease gating was given for these projects (gates.sample_context), a `fresh`
+    step (no context chosen yet) being read for it; and `gates`, each marker's gates (gates.marker_status)."""
+    from plexora.plugins.scimap.server import gates, notebooks, phenostep
+
+    body = _body()
+    document, work = notebooks._embedding_work(notebook_id)
+    sample = gates.sample_context(document)
+    tissue, disease = body.get("tissue") or None, body.get("disease") or None
+    if body.get("fresh") and not tissue and not disease:
+        tissue, disease = sample.get("tissue"), sample.get("disease")
+    matches = body.get("matches") if isinstance(body.get("matches"), dict) else None
+    found = _phenocall(lambda: phenostep.builder_data(work, tissue=tissue, disease=disease, matches=matches),
+                       "workflow", "match_markers")
+    return _ok(panel=list(work.get("markers") or []), sample=sample, gates=gates.marker_status(document), **found)
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/markers", methods=["GET"])
+@_guarded
+def celltypes_markers(notebook_id):
+    """`?q=`: knowledge-base markers close to the text, best first (the builder's marker search)."""
+    from plexora.plugins.scimap.server import phenostep
+
+    return _ok(markers=_phenocall(lambda: phenostep.markers(request.args.get("q") or ""), "match_markers"))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/check", methods=["POST"])
 @_guarded
 def celltypes_check(notebook_id):
-    """The table checked by SCIMAP Pro before it runs: every problem on its row."""
-    from plexora.plugins.scimap.server import phenostep
+    """The table checked by SCIMAP Pro before it runs: every problem on its row, a marker name the panel does
+    not give (QA-R5-02) and a marker with no gate yet (BEGINNER-R5-04) among them."""
+    from plexora.plugins.scimap.server import gates, notebooks, phenostep
 
     body = _body()
     params = body.get("params") if isinstance(body.get("params"), dict) else {}
-    work = _phenowork(notebook_id)
-    return _ok(**_phenocall(lambda: phenostep.check(work, params)))
+    document, work = notebooks._embedding_work(notebook_id)
+
+    def missing(used):
+        try:
+            return gates.missing(gates.sources(document, work), used)
+        except ValueError:
+            return []                       # gates on mixed scales: Run says so
+
+    return _ok(**_phenocall(lambda: phenostep.check(work, params, missing=missing), "check_workflow"))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/text", methods=["POST"])
@@ -1207,7 +1341,7 @@ def celltypes_text(notebook_id):
     body = _body()
     params = body.get("params") if isinstance(body.get("params"), dict) else {}
     work = _phenowork(notebook_id)
-    return _ok(text=_phenocall(lambda: phenostep.text(work, params)))
+    return _ok(text=_phenocall(lambda: phenostep.text(work, params), "workflow_tissue"))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/read", methods=["POST"])
@@ -1219,7 +1353,7 @@ def celltypes_read(notebook_id):
     body = _body()
     work = _phenowork(notebook_id)
     if body.get("name"):
-        return _ok(**_phenocall(lambda: phenostep.load(work, str(body["name"]))))
+        return _ok(**_phenocall(lambda: phenostep.load(work, str(body["name"])), "workflows"))
     return _ok(**_phenocall(lambda: phenostep.read(work, str(body.get("text") or ""))))
 
 
@@ -1230,10 +1364,10 @@ def celltypes_library(notebook_id):
     from plexora.plugins.scimap.server import phenostep
 
     if request.method == "GET":
-        return _ok(saved=_phenocall(phenostep.library))
+        return _ok(saved=_phenocall(phenostep.library, "workflows"))
     body = _body()
     params = body.get("params") if isinstance(body.get("params"), dict) else {}
     work = _phenowork(notebook_id)
     path = _phenocall(lambda: phenostep.save(work, params, str(body.get("name") or ""),
-                                             overwrite=bool(body.get("overwrite"))))
-    return _ok(path=path, saved=_phenocall(phenostep.library))
+                                             overwrite=bool(body.get("overwrite"))), "workflows")
+    return _ok(path=path, saved=_phenocall(phenostep.library, "workflows"))

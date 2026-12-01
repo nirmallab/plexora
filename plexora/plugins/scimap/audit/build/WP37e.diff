@@ -1,0 +1,840 @@
+# WP37e diff since WP37d. SCIMAP Pro: scimappro-nbreview working tree against d93be60 (WP37d).
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8e5a3fc..b93eb21 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -147,9 +147,22 @@ only the cells it names.
+   there. No new column:
+   `uns[label + "_params"]` lists the cells moved (`direct_match`, with
+   `parent_negative` on the D21 rows). The
+-  assignment stage's version moves to 8, so a stored result is recomputed;
+-  `hl.markerGraph.engine()` returns it (`{"version": "8", "rules": [...]}`)
++  assignment stage's version moves to 9, so a stored result is recomputed;
++  `hl.markerGraph.engine()` returns it (`{"version": "9", "rules": [...]}`)
+   for a caller that keeps results, such as Plexora's notebook.
++- **`tl.autoPhenotype`: every call under a working, negative parent marker
++  reads "(likely)"** (owner decision D22, extending D21 beyond the direct
++  match): "CD8 T cell (likely)" for CD3+ CD8+ CD45-. The key is the
++  decision's own `LINEAGE_INFERRED` flag (a refuted ancestor), so a parent
++  the panel lacks, or one the gate check reads as unmeasured (suspect, a
++  failed parent) leaves the name plain, and so does one the gate check
++  blames in that image. Only the label changes, after the merge of stray
++  labels: the reason, outcome, confidence, references and labels without
++  the suffix are as before. The record has `parent_negative_likely` (cells,
++  per label), the report's sentence says these cells are labelled "likely",
++  and `hl.markerGraph.checks` adds `parentNegativeTypes` and
++  `parentNegativeMarkers` (per label and per negative marker, on the cells
++  `data` holds).
+ - **`tl.autoPhenotype`: a failed parent marker reads as unmeasured, not its
+   children** (owner decision D20). Where almost no cell of an image is
+   positive for a marker (at most 1%) while most of its three or more judged
+diff --git a/scimappro/hl/markerGraph.py b/scimappro/hl/markerGraph.py
+index d5751fb..6c5796a 100644
+--- a/scimappro/hl/markerGraph.py
++++ b/scimappro/hl/markerGraph.py
+@@ -445,7 +445,8 @@ def engine():
+     over a lineage; owner decision D17; version 7: the direct match keeps "(likely)" where a type of its lineage is
+     open (D19) and names no type from a broad marker, and a failed parent marker reads as unmeasured, not its
+     children (D20); version 8: a failed parent only where it still has signal in its children's positive cells,
+-    and a direct match whose parent marker reads negative keeps "(likely)" (D21)). `"off"`: the rules that do not
++    and a direct match whose parent marker reads negative keeps "(likely)" (D21); version 9: every call whose
++    working parent marker reads negative shows "(likely)" (D22)). `"off"`: the rules that do not
+     run on this machine, `["direct_match"]` when the installed marker graph is too old for it (no marker says whether it can name a type alone, biocognia-markers before
+     graph 2026-11-30); a caller that keeps results computes such a result again once it runs. Reads only the
+     marker graph. Added in 0.1.35."""
+@@ -485,8 +486,11 @@ def checks(data, label="auto_phenotype"):
+             `positive` cells there and the share of them `outside` it, and the `types` it alone defines;
+             `conflicts`: cells that carried two incompatible identities (`cells`) and how they ended
+             (`settled`, `guessed`, `lineage`, `conflict`); `parentNegative`: cells named although a parent
+-            marker is negative; `noOwnMarker`: the types called "likely" none of whose own markers is on the
+-            panel, with their cells. Parts the run did not store are empty.
++            marker is negative; `parentNegativeTypes`: of those, the ones labelled "likely" for it (owner D22),
++            per label (`label`, `type`, `name`, `cells`, the negative parent `markers`), most cells first, counted
++            on the cells `data` holds; `parentNegativeMarkers`: the same cells per negative parent marker
++            (`marker`, `id`, `channels`, `cells`); `noOwnMarker`: the types called "likely" none of whose own
++            markers is on the panel, with their cells. Parts the run did not store are empty.
+     """
+     from ..tl._autopheno.engine import readDefinitionsFrom, readEvidence, readRecord
+ 
+@@ -494,7 +498,7 @@ def checks(data, label="auto_phenotype"):
+     n = int(table.nObs)
+     column = f"{label}_reason"
+     out = {"label": label, "cells": n, "spatial": None, "unmeasured": [], "conflicts": None, "parentNegative": 0,
+-           "noOwnMarker": []}
++           "parentNegativeTypes": [], "parentNegativeMarkers": [], "noOwnMarker": []}
+     if table.hasObs(column):
+         reasons = pd.Series(np.asarray(table.obsColumn(column))).astype(str)
+         spill = int((reasons == "RESOLVED_SPILL").sum())
+@@ -529,6 +533,9 @@ def checks(data, label="auto_phenotype"):
+             out["noOwnMarker"].append({"type": t["id"], "name": t["name"], "label": f"{t['name']}{likelyWord}",
+                                        "cells": int(held["likely"])})
+     out["noOwnMarker"].sort(key=lambda r: -r["cells"])
++    if out["parentNegative"]:
++        out["parentNegativeTypes"], out["parentNegativeMarkers"] = _parentNegative(table, label, record, types,
++                                                                                   markers, likelyWord)
+     try:
+         check = readEvidence(table, label).get("gate_check") or {}
+     except KeyError:
+@@ -549,6 +556,74 @@ def checks(data, label="auto_phenotype"):
+     return out
+ 
+ 
++def _parentNegative(table, label, record, types, markers, likelyWord):
++    """`checks`' `parentNegativeTypes` and `parentNegativeMarkers`: the cells flagged `LINEAGE_INFERRED` whose
++    label shows "likely" (owner D22): named or lineage calls (a likely call shows it for another reason), not set by
++    the merge of stray labels or a written requirement. A cell's negative parent markers are the own markers, on
++    the panel, of the levels of its type's path (its own included) that it reached only from below or does not
++    carry (the provenance's `implied`); a type lists those of at least half its cells."""
++    from ..tl._autopheno.direct import AFTER_DECISION
++    from ..tl._autopheno.engine import provenanceKey
++
++    held = table.uns(provenanceKey(label))
++    if held is None or not table.hasObsm(provenanceKey(label)) or not table.hasObs(label):
++        return [], []
++    columns = [str(c) for c in np.asarray(held["columns"]).ravel()]
++    if not {"type", "outcome", "reason", "flags", "implied"} <= set(columns):
++        return [], []
++    vocab = record.get("vocab") or {}
++    flagNames, reasonNames, typeIds = vocab.get("flag") or [], vocab.get("reason") or [], vocab.get("type_id") or []
++    if "LINEAGE_INFERRED" not in flagNames:
++        return [], []
++    P = np.asarray(table.obsm(provenanceKey(label)))
++    col = {c: i for i, c in enumerate(columns)}
++    flags = P[:, col["flags"]].astype(np.int64)
++    reason = P[:, col["reason"]].astype(np.int64)
++    t = P[:, col["type"]].astype(np.int64)
++    after = [i for i, r in enumerate(reasonNames) if r in AFTER_DECISION]
++    named = [i for i, o in enumerate(vocab.get("outcome") or ()) if o in ("specific", "lineage")]
++    shown = pd.Series(np.asarray(table.obsColumn(label))).astype(str).str.endswith(likelyWord).to_numpy()
++    at = ((flags >> flagNames.index("LINEAGE_INFERRED")) & 1).astype(bool) & shown & (t >= 0) & ~np.isin(reason, after)
++    at &= np.isin(P[:, col["outcome"]].astype(np.int64), named)
++    if not at.any():
++        return [], []
++    byId = {tp["id"]: tp for tp in types}
++    canonical = {m: (info or {}).get("canonical") or m for m, info in markers.items()}
++    implied = P[:, col["implied"]].astype(np.int64)
++    vocabMarkers = vocab.get("marker") or []
++    deciding = P[:, col["deciding"]].astype(np.int64) if "deciding" in col else np.full(len(t), -1, np.int64)
++    rows, perMarker = [], {}
++    for k in np.unique(t[at]):
++        mine = np.flatnonzero(at & (t == k))
++        typeId = typeIds[int(k)] if int(k) < len(typeIds) else None
++        path, up = [], typeId
++        while up is not None and up in byId and up not in path:
++            path.insert(0, up)
++            up = byId[up].get("parent")
++        seen = {}
++        pairs, cellsOf = np.unique(np.column_stack([implied[mine], deciding[mine]]), axis=0, return_counts=True)
++        for (bits, by), cells in zip(pairs, cellsOf):
++            by = vocabMarkers[int(by)] if 0 <= int(by) < len(vocabMarkers) else None
++            for d, level in enumerate(path):
++                own = byId[level].get("own") or ()
++                # An ancestor reached only from below; the type itself where none of its own markers named it (a
++                # lineage named with its own marker negative).
++                if (d < len(path) - 1 and int(bits) >> d & 1) or (d == len(path) - 1 and by not in own):
++                    for m in own:
++                        if m in markers:
++                            seen[m] = seen.get(m, 0) + int(cells)
++        for m, cells in seen.items():
++            perMarker[m] = perMarker.get(m, 0) + cells
++        name = byId[typeId]["name"] if typeId in byId else str(typeId)
++        rows.append({"type": typeId, "name": name, "label": f"{name}{likelyWord}", "cells": int(mine.size),
++                     "markers": [canonical[m] for m, c in sorted(seen.items(), key=lambda kv: -kv[1])
++                                 if 2 * c >= mine.size]})
++    rows.sort(key=lambda r: (-r["cells"], r["name"]))
++    marks = [{"marker": canonical[m], "id": m, "channels": list((markers.get(m) or {}).get("channels") or ()),
++              "cells": int(c)} for m, c in sorted(perMarker.items(), key=lambda kv: (-kv[1], kv[0]))]
++    return rows, marks
++
++
+ def explain(data, label="auto_phenotype", cells=None):
+     """Why cells got their labels, from the per-cell record `sm.tl.autoPhenotype` stored.
+ 
+diff --git a/scimappro/tl/_autopheno/direct.py b/scimappro/tl/_autopheno/direct.py
+index 43c83c5..c8c7e6c 100644
+--- a/scimappro/tl/_autopheno/direct.py
++++ b/scimappro/tl/_autopheno/direct.py
+@@ -40,6 +40,11 @@ Two rules on top of the decision (`biocognia_markers.inference`), each changing
+    table). Only on a document without written requirements (its patterns are decided with the cells' strict
+    state, which is not kept).
+ 
++The "(likely)" of a negative parent marker is not rule 1's alone (owner D22): every call whose type has a refuted
++ancestor, as the decision flags it (`LINEAGE_INFERRED`), shows "(likely)" on its label, after the merge of stray
++labels (`parentLikely`): "CD8 T cell (likely)" for CD3+ CD8+ with a working, negative CD45. Its reason, outcome and
++confidence stay the decision's.
++
+ Written requirements (`workflow=`): rule 2 never runs on a workflow with a marker line (the builder's Custom route
+ always writes them), so there SMA+ CD45+ CD20+ is what the written tree and the ladder decide, possibly a written
+ Smooth muscle type; in automatic mode it is a B cell. A workflow of bare names only is automatic mode. Rule 1
+@@ -377,50 +382,76 @@ def _direct(inf, d, mine, fills, broad=None):
+     return new
+ 
+ 
+-def negativeParents(inf, N, k):
++def negativeParents(inf, N, k, own=False):
+     """The marker ids of `k`'s ancestors' own markers on the panel that `N` reads negative, where all of an
+     ancestor's own markers are (the type tree read from the marker graph: Immune's CD45 above Plasma cell); () when
+-    none."""
++    none. `own`: `k`'s own markers too (a lineage named with its own marker negative: "Immune" from CD68+ CD4+ with
++    CD45 negative)."""
+     if N is None:
+         return ()
+     pos = {int(c): i for i, c in enumerate(inf.lineage)}
+     out = []
+-    for a in inf.chain[int(k)][1:]:
++    for a in inf.chain[int(k)][0 if own else 1:]:
+         cols = [int(c) for c in inf.own[a] if int(c) in pos]
+         if cols and all(N[pos[c]] for c in cols):
+             out.extend(inf.markers[c] for c in cols)
+     return tuple(out)
+ 
+ 
++#: Reasons set after the decision, by the merge of stray labels or a written requirement: the cell's label is no
++#: longer the type its decision weighed, so a `LINEAGE_INFERRED` flag it kept says nothing of that label.
++AFTER_DECISION = ("MERGED_INTO_NEIGHBOURS", "FOLDED_TO_LINEAGE", "FOLDED_TO_UNKNOWN", "REQUIREMENT_NOT_MET",
++                  "NO_DEFINITION_MET")
++
++
+ def parentLikely(inf, result, blamed=None, imageCodes=None, imageNames=None):
+-    """Rule 1's owner-D21 cells, `(cells,)` bool: named by rule 1 while a parent marker of their type reads negative
+-    (`parent_negative`), so their label shows "likely" (the reason stays `LINEAGE_INFERRED`). Run on the final
+-    labels: a cell the merge of stray labels moved (its type or reason no longer the decision's) is not one. Not
+-    in an image where the gate check blames every one of those parents (its gate too strict for its signal
+-    there): a negative reading of a failed parent says nothing (D20)."""
+-    ids = np.asarray(result["decision"])
+-    out = np.zeros(ids.size, dtype=bool)
+-    if not ids.size:
+-        return out
+-    D = inf.patterns.decisions
++    """The owner-D21/D22 cells, `(cells,)` bool: every named or lineage call (a likely one shows it already) whose
++    type has a refuted ancestor, so its label shows "likely" ("CD8 T cell (likely)" for CD3+ CD8+ with a working,
++    negative CD45). The key is what the decision
++    computed (`_final` flags `LINEAGE_INFERRED` where `burden[k] > 0`, `_choose` where its lineage carries one): a
++    marker the panel lacks, or one the gate check reads as unmeasured in that image (suspect, a failed parent),
++    refutes nothing, so the name stays plain (D20). Only the label changes: the reason, outcome and confidence stay
++    the decision's. Run on the final labels, after the merge of stray labels: a cell whose label a later step set
++    (`AFTER_DECISION`) is not one. Not in an image where the gate check blames every negative parent marker of
++    the cell's type (its gate too strict for its signal there): its negative reading says nothing."""
++    from biocognia_markers import inference as I
++
+     t = np.asarray(result["type"])
+-    reason = np.asarray(result["reason"])
++    out = ((np.asarray(result["flags"]) & I.FLAG["LINEAGE_INFERRED"]) > 0) & (t >= 0)
++    # A likely call shows "likely" already: only a named or lineage call takes it from its parent.
++    out &= np.isin(np.asarray(result["outcome"]), [I.OUTCOME["specific"], I.OUTCOME["lineage"]])
++    out &= ~np.isin(np.asarray(result["reason"]), [I.REASON[r] for r in AFTER_DECISION if r in I.REASON])
+     names = [str(i) for i in imageNames or ()]
+-    for i in np.unique(ids):
+-        d = D[int(i)]
+-        parents = d.get("parent_negative")
++    if not out.any() or not blamed or imageCodes is None or not names:
++        return out
++    D = inf.patterns.decisions
++    ids = np.asarray(result["decision"])
++    img = np.asarray(imageCodes)
++    for i, k in {(int(i), int(k)) for i, k in zip(ids[out], t[out])}:
++        parents = negativeParents(inf, D[i].get("_negative"), k, own=True)
+         if not parents:
+             continue
+-        at = (ids == i) & (t == int(d["type"])) & (reason == int(d["reason"]))
+-        if blamed and imageCodes is not None and names:
+-            where = [set(map(str, blamed.get(m) or ())) for m in parents]
+-            for code, image in enumerate(names):
+-                if all(image in w for w in where):
+-                    at &= np.asarray(imageCodes) != code
+-        out |= at
++        where = [set(map(str, blamed.get(m) or ())) for m in parents]
++        at = out & (ids == i) & (t == k)
++        for code, image in enumerate(names):
++            if all(image in w for w in where):
++                out[at & (img == code)] = False
+     return out
+ 
+ 
++def parentLikelyNote(inf, result, likely):
++    """The record's `parent_negative_likely`: the cells shown "likely" because a parent marker of their type reads
++    negative (`parentLikely`), in all and per label. None when there are none."""
++    at = np.asarray(result.get("parent_likely", ()), dtype=bool)
++    if not at.any():
++        return None
++    t = np.asarray(result["type"])[at]
++    keys, counts = np.unique(t, return_counts=True)
++    order = np.argsort(-counts, kind="stable")
++    return {"cells": int(at.sum()),
++            "per_type": {f"{inf.names[int(keys[j])]}{likely or ''}": int(counts[j]) for j in order}}
++
++
+ def _fibreOnly(inf, d, marks, mine):
+     """Rule 2 on one pattern: the competitors named only by fibre markers, when another competitor is named by a
+     lineage's own markers with no negative parent marker (CD20+ CD45+, not CD20+ with CD45 negative: a cell whose
+diff --git a/scimappro/tl/_autopheno/infer.py b/scimappro/tl/_autopheno/infer.py
+index 23aea88..f31960c 100644
+--- a/scimappro/tl/_autopheno/infer.py
++++ b/scimappro/tl/_autopheno/infer.py
+@@ -204,9 +204,9 @@ def assign(table, document, stored, *, label, mode, scoreSettings, unknown, conf
+                         neighbours=on(nbZ), votes=None, calibration=ladderCal)
+         _direct.resolveRows(inf, result, cells, sub)
+         fibreRows = _direct.fibreRows(inf, result, cells, groups, unknown=unknown, conflict=conflict)
+-    # Owner D21: a rule-1 name whose parent marker reads negative (and that the gate check does not blame there)
+-    # shows "(likely)". Only the label: it is applied after the merge of stray labels, which judged it with its
+-    # type's population, as when it was plain.
++    # Owner D21/D22: every call whose type has a refuted ancestor (a working parent marker reads negative, and the
++    # gate check does not blame it there) shows "(likely)". Only the label: it is applied after the merge of stray
++    # labels, which judged it with its type's population, as when it was plain.
+     result["parent_likely"] = _direct.parentLikely(inf, result, (stored.get("gate_check") or {}).get("blamed"),
+                                                    imageCodes, stored.get("images") or [])
+     if result["parent_likely"].any():
+@@ -256,6 +256,9 @@ def assign(table, document, stored, *, label, mode, scoreSettings, unknown, conf
+         # The rule's own decisions are no patterns of the data.
+         record["patterns"] -= directNote.pop("decisions")
+         record["direct_match"] = directNote
++    parentNote = _direct.parentLikelyNote(inf, result, likely)
++    if parentNote is not None:
++        record["parent_negative_likely"] = parentNote
+     record["timings"] = timings
+     record["folded"] = foldRows
+     if inf.strict is not None:
+@@ -726,7 +729,7 @@ def _write(table, label, document, inf, result, trustedCode, agreementValues, *,
+     labelled = outcome != I.OUTCOME["conflict"]
+     isLikely = outcome == I.OUTCOME["likely"]
+     if result.get("parent_likely") is not None and result["parent_likely"].any():
+-        # Owner D21: named, shown "(likely)" since a parent marker reads negative.
++        # Owner D21/D22: named, shown "(likely)" since a parent marker reads negative.
+         isLikely = isLikely | (np.asarray(result["parent_likely"]) & I._shownLikely(inf, result))
+     for k in np.unique(t[t >= 0]):
+         mine = (t == k) & labelled
+@@ -827,8 +830,14 @@ def summary(record, n):
+                          "scattered among other populations, or no more than another population's misreads: likely "
+                          "segmentation or gate artefacts) were merged into the population most of their nearest "
+                          f"cells in expression belong to: {names}" + (" and more" if len(folded) > 6 else "") + ".")
++    shownParent = (record.get("parent_negative_likely") or {}).get("cells")
+     inferred = (record.get("flags") or {}).get("LINEAGE_INFERRED", 0)
+-    if inferred:
++    if shownParent:
++        # Owner D22: these calls carry "(likely)" in the label.
++        sentences.append(f"{pct(shownParent):.1f}% were named although a parent marker is negative, labelled "
++                         f"'{(record.get('likely') or '').strip() or 'likely'}' (lineage inferred, lower confidence): "
++                         "check that marker's gate.")
++    elif inferred:
+         sentences.append(f"{pct(inferred):.1f}% were named although a parent marker is negative (lineage inferred, "
+                          "lower confidence): check that marker's gate.")
+     cells.update(unknown=unknownCells / n, conflict=conflictCells / n, specific=specific / n, likely=likelyCells / n,
+diff --git a/scimappro/tl/autoPhenotype.py b/scimappro/tl/autoPhenotype.py
+index 88b27e1..610f91d 100644
+--- a/scimappro/tl/autoPhenotype.py
++++ b/scimappro/tl/autoPhenotype.py
+@@ -69,8 +69,9 @@ STAGES = (
+         # 5: labels that are no population merge into their neighbours' (the old cascade engine removed);
+         # 6: a direct marker match before a "likely" fill, no fibre marker over a lineage (D17); 7: the direct match
+         # keeps "(likely)" where a type of its lineage is open (D19) and names no type from a broad marker; 8: and
+-        # where a parent marker of its type reads negative (D21).
+-        version="8",
++        # where a parent marker of its type reads negative (D21); 9: every call whose type has a refuted ancestor
++        # (a working parent marker reads negative) shows "(likely)" (D22).
++        version="9",
+     ),
+     Stage(
+         "report",
+@@ -124,8 +125,8 @@ def autoPhenotype(data,
+ 
+     Each cell is asked which single identity accounts for everything it shows, with every type of the graph
+     weighed at once (round 7, owner 2026-11-20). A type is named by its own positive markers, even when a
+-    parent marker is negative (a FOXP3+ cell whose CD45 failed is a Treg, flagged `LINEAGE_INFERRED` at lower
+-    confidence). A positive marker the type does not expect, or one the graph sets against it, means another
++    parent marker is negative (a FOXP3+ cell whose CD45 reads negative is "Treg (likely)", flagged
++    `LINEAGE_INFERRED` at lower confidence; owner D22). A positive marker the type does not expect, or one the graph sets against it, means another
+     identity competes. A type the panel cannot measure never blocks a name: a CD68+ CD163+ cell is a
+     Macrophage although monocytes carry both and the panel has no monocyte marker; where the unmeasured
+     alternative lies elsewhere in the lineage the label ends in `likely` (CD11c+ alone: "Dendritic cells
+@@ -151,8 +152,10 @@ def autoPhenotype(data,
+ 
+     Every cell ends in exactly one outcome (`obs[label + "_outcome"]`):
+ 
+-    - `specific`: as specific as the panel allows. One exception shows "(likely)" in the label: a direct match
+-      whose type's parent marker reads negative (owner decision D21, flagged `LINEAGE_INFERRED`).
++    - `specific`: as specific as the panel allows. A call whose type's parent marker works and reads negative
++      shows "(likely)" in its label, here and under `lineage` (owner decisions D21, D22: "CD8 T cell (likely)" for
++      CD3+ CD8+ CD45-; flagged `LINEAGE_INFERRED`, the reason and confidence unchanged). A parent marker the panel
++      lacks, or one the gate check reads as unmeasured or blames in that image, leaves the name plain.
+     - `likely`: the most likely type, where the panel cannot rule out another (the label says so).
+     - `lineage`: a broader lineage, because every subtype the panel measures is negative or several fit equally
+       (CD45+ alone: Immune). A lineage label never hides a conflict between its subtypes.
+diff --git a/tests/test_autophenotype_direct_match.py b/tests/test_autophenotype_direct_match.py
+index de36c2d..7f9e99f 100644
+--- a/tests/test_autophenotype_direct_match.py
++++ b/tests/test_autophenotype_direct_match.py
+@@ -225,7 +225,7 @@ def test_biologist_r5_08_a_rule_made_decision_keeps_the_rescue_and_drops_the_fil
+ 
+ def test_biologist_r5_08_the_engine_version_moves_with_the_rule():
+     info = sm.hl.markerGraph.engine()
+-    assert info["version"] == "8" and {"direct_match", "failed_parent", "parent_negative_likely"} <= set(info["rules"])
++    assert info["version"] == "9" and {"direct_match", "failed_parent", "parent_negative_likely"} <= set(info["rules"])
+ 
+ 
+ # -- WP37 review fixes (WP37b) ------------------------------------------------------------------------------------
+@@ -379,7 +379,7 @@ def test_biologist_r5_08_wp37c_engine_says_the_direct_match_is_off_on_a_stale_gr
+     real = _panel.graph()
+     monkeypatch.setattr(_panel, "graph", lambda: _StaleGraph(real))
+     info = sm.hl.markerGraph.engine()
+-    assert info["off"] == ["direct_match"] and info["version"] == "8"
++    assert info["off"] == ["direct_match"] and info["version"] == "9"
+     assert _direct.stale() is not None and "too old" in _direct.stale()
+ 
+ 
+@@ -437,13 +437,13 @@ D21_POPS = {"Tumour": (("PanCK",), 600), "CD8": (("CD45", "CD3", "CD8"), 300), "
+             "CD138_only": (("CD138",), 100), "CD56_only": (("CD56",), 100)}
+ 
+ 
+-def d21(cd45=(5.5, 5.5), drop=(), seed=0):
+-    """Two images of `D21_POPS` (log-normal, negative ~4, positive ~7), the gates 5.5 except CD45's (`cd45`, per
+-    image); `drop`: markers left off the panel."""
++def d21(cd45=(5.5, 5.5), drop=(), seed=0, pops=None, **kwargs):
++    """Two images of `pops` (`D21_POPS`; log-normal, negative ~4, positive ~7), the gates 5.5 except CD45's (`cd45`,
++    per image); `drop`: markers left off the panel."""
+     rng = np.random.default_rng(seed)
+     rows, truth, image = [], [], []
+     for i in range(2):
+-        for name, (pos, n) in D21_POPS.items():
++        for name, (pos, n) in (pops or D21_POPS).items():
+             X = rng.normal(4.0, 0.5, size=(n, len(D21_MARKERS)))
+             for m in pos:
+                 X[:, D21_MARKERS.index(m)] = rng.normal(7.0, 0.5, size=n)
+@@ -461,7 +461,7 @@ def d21(cd45=(5.5, 5.5), drop=(), seed=0):
+     if "CD45" in keep:
+         gates.loc["CD45"] = list(cd45)
+     a.uns["gates"] = gates
+-    return run(sm.pp.rescale(a, verbose=False, progress=False))
++    return run(sm.pp.rescale(a, verbose=False, progress=False), **kwargs)
+ 
+ 
+ def labels(a, name, image):
+@@ -547,3 +547,150 @@ def test_biologist_r5_08_d21_direct_py_names_no_marker():
+     strings = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                and id(n) not in docs]
+     assert not [s for s in strings if any(m.lower() in s.lower() for m in ("CD45", "CD138", "CD56", "SMA", "vimentin"))]
++
++
++# -- Owner decision D22 (WP37e): every call under a working, negative parent marker reads "(likely)" -------------
++
++#: D21's populations, with immune cells whose CD45 reads negative that are named by their own markers, not by rule 1.
++D22_POPS = dict(D21_POPS, CD8_noCD45=(("CD3", "CD8"), 100), T_noCD45=(("CD3",), 100))
++
++
++@pytest.fixture(scope="module")
++def d22(tmp_path_factory):
++    # A module fixture runs before the autouse `isolated`: it isolates the lab's overlay itself.
++    with pytest.MonkeyPatch.context() as mp:
++        mp.setenv(overlay.ENV, str(tmp_path_factory.mktemp("lab")))
++        return d21(pops=D22_POPS)
++
++
++def test_biologist_r5_08_d22_cd8_t_cell_with_a_working_negative_cd45_reads_likely(d22):
++    """Owner D22: CD3+ CD8+ with a working, negative CD45 is "CD8 T cell (likely)" (named by the decision, not by
++    rule 1; flagged `LINEAGE_INFERRED`); CD3 alone is "T cell (likely)" (a lineage call); CD45+ CD3+ CD8+ stays
++    plain, and so do SMA alone and CD31 alone. D21's cases keep their "(likely)". Only the label: the reason
++    stays `LINEAGE_INFERRED` (or the lineage's) and the outcome the decision's."""
++    a = d22
++    for image in ("img0", "img1"):
++        assert labels(a, "CD8_noCD45", image).index[0] == "CD8 T cell (likely)"
++        assert labels(a, "CD8_noCD45", image).iloc[0] >= 95
++        assert labels(a, "T_noCD45", image).index[0] == "T cell (likely)"
++        assert labels(a, "CD8", image).index[0] == "CD8 T cell"
++        assert labels(a, "CD138_only", image).index[0] == "Plasma cell (likely)"
++        assert labels(a, "CD56_only", image).index[0] == "NK cells (likely)"
++        assert labels(a, "SMA_only", image).index[0] == "Smooth muscle cell"
++        assert labels(a, "Endo", image).index[0] == "Endothelial"
++    lab = a.obs[LABEL].astype(str)
++    cd8 = (a.obs["truth"] == "CD8_noCD45").values & (lab == "CD8 T cell (likely)").values
++    assert set(a.obs.loc[cd8, f"{LABEL}_reason"].astype(str)) == {"LINEAGE_INFERRED"}
++    assert set(a.obs.loc[cd8, f"{LABEL}_outcome"].astype(str)) == {"specific"}
++    assert a.obs.loc[cd8, f"{LABEL}_rationale"].astype(str).str.contains("CD45 negative").all()
++    assert a.obs.loc[cd8, f"{LABEL}_rationale"].astype(str).str.contains("CD8 T cell (likely)", regex=False).all()
++    # No rule-1 row names these cells: the key is the decision's flag, for every call.
++    moved = json.loads(a.uns[f"{LABEL}_params"]["record"])["direct_match"]["moved"]
++    assert not any(r["positive"] == ["CD3", "CD8"] for r in moved)
++
++
++def test_biologist_r5_08_d22_the_record_report_and_checks_count_the_likely_cells_by_type(d22):
++    """The record's `parent_negative_likely` and `hl.markerGraph.checks`' `parentNegativeTypes` count the cells
++    shown "(likely)" for a negative parent, per label, with the negative marker (CD45); the per-type "likely"
++    counts follow the label; the report says these cells are labelled likely."""
++    a = d22
++    lab = a.obs[LABEL].astype(str)
++    record = json.loads(a.uns[f"{LABEL}_params"]["record"])
++    note = record["parent_negative_likely"]
++    assert note["per_type"]["CD8 T cell (likely)"] == int((lab == "CD8 T cell (likely)").sum())
++    assert note["cells"] == sum(note["per_type"].values())
++    [cd8] = [v for k, v in record["per_type"].items() if k == "cd8_t"]
++    assert cd8["likely"] == int((lab == "CD8 T cell (likely)").sum())
++    found = sm.hl.markerGraph.checks(a, LABEL)
++    rows = {r["label"]: r for r in found["parentNegativeTypes"]}
++    for name in ("CD8 T cell (likely)", "T cell (likely)", "Plasma cell (likely)", "NK cells (likely)"):
++        assert rows[name]["cells"] == note["per_type"][name] and rows[name]["markers"] == ["CD45"]
++    assert [r["cells"] for r in found["parentNegativeTypes"]] == sorted(
++        (r["cells"] for r in found["parentNegativeTypes"]), reverse=True)
++    assert found["parentNegativeMarkers"][0]["marker"] == "CD45"
++    assert found["parentNegativeMarkers"][0]["channels"] == ["CD45"]
++    assert sum(r["cells"] for r in found["parentNegativeTypes"]) <= found["parentNegative"]
++    summary = sm.hl.markerGraph.report(a, LABEL)["summary"]
++    assert "named although a parent marker is negative, labelled '(likely)'" in summary
++    # A subset counts its own cells.
++    kept = a[(a.obs["truth"] == "CD8_noCD45").values].copy()
++    sub = {r["label"]: r["cells"] for r in sm.hl.markerGraph.checks(kept, LABEL)["parentNegativeTypes"]}
++    assert sub["CD8 T cell (likely)"] == int((kept.obs[LABEL].astype(str) == "CD8 T cell (likely)").sum())
++
++
++def test_biologist_r5_08_d22_only_suffixes_change(monkeypatch, d22):
++    """D22 changes labels only: the same run with the suffix off (`parentLikely` naming no cell) gives the same
++    labels once " (likely)" is stripped, the same reasons, outcomes, confidence and reference populations (the new
++    "(likely)" is no reason, so `_CLEAN` and the ladder's references are as before), and every cell whose label
++    differs is flagged `LINEAGE_INFERRED`."""
++    monkeypatch.setattr(_direct, "parentLikely", lambda inf, result, *a, **k: np.zeros(len(result["type"]), bool))
++    off = d21(pops=D22_POPS)
++    on = d22
++    strip = lambda s: s.astype(str).str.replace(" (likely)", "", regex=False)  # noqa: E731
++    assert (strip(on.obs[LABEL]) == strip(off.obs[LABEL])).all()
++    for col in ("_reason", "_outcome", "_lineage", "_competing"):
++        assert (on.obs[LABEL + col].astype(str) == off.obs[LABEL + col].astype(str)).all(), col
++    assert np.allclose(on.obs[f"{LABEL}_confidence"], off.obs[f"{LABEL}_confidence"], equal_nan=True)
++    recOn = json.loads(on.uns[f"{LABEL}_params"]["record"])
++    recOff = json.loads(off.uns[f"{LABEL}_params"]["record"])
++    assert recOn["reference_cells"] == recOff["reference_cells"] and recOn["counts"] == recOff["counts"]
++    assert recOn["reasons"] == recOff["reasons"] and recOn.get("folded") == recOff.get("folded")
++    differ = (on.obs[LABEL].astype(str) != off.obs[LABEL].astype(str)).values
++    assert differ.sum() >= 400
++    assert on.obs.loc[differ, LABEL].astype(str).str.endswith(" (likely)").all()
++    assert on.obs.loc[differ, f"{LABEL}_rationale"].astype(str).str.contains("lineage inferred").all()
++    assert "parent_negative_likely" not in recOff
++
++
++def test_biologist_r5_08_d22_an_unmeasured_failed_or_blamed_parent_leaves_the_name_plain():
++    """D22 keeps WP37d's plain cases: no CD45 on the panel, CD45 read as failed in img1 (its gate above its signal),
++    or blamed there (its gate too strict): CD3+ CD8+ is plain "CD8 T cell" there, and "(likely)" in img0."""
++    a = d21(pops=D22_POPS, drop=("CD45",))
++    for image in ("img0", "img1"):
++        assert labels(a, "CD8_noCD45", image).index[0] == "CD8 T cell"
++        assert labels(a, "T_noCD45", image).index[0] == "T cell"
++    assert "parent_negative_likely" not in json.loads(a.uns[f"{LABEL}_params"]["record"])
++    for gate, key in ((9.5, "failed_parent"), (7.9, "blamed")):
++        a = d21(pops=D22_POPS, cd45=(5.5, gate))
++        gc = json.loads(a.uns[f"{LABEL}_evidence"]["record"])["gate_check"]
++        assert gc[key] == {"m:cd45": ["img1"]}
++        assert labels(a, "CD8_noCD45", "img1").index[0] == "CD8 T cell"
++        assert labels(a, "T_noCD45", "img1").index[0] == "T cell"
++        assert labels(a, "CD8_noCD45", "img0").index[0] == "CD8 T cell (likely)"
++        assert labels(a, "T_noCD45", "img0").index[0] == "T cell (likely)"
++
++
++def test_biologist_r5_08_d22_a_label_set_after_the_decision_keeps_its_own_suffix():
++    """A cell the merge of stray labels moved (or a written requirement set) keeps the `LINEAGE_INFERRED` flag of its
++    first decision, which says nothing of its new label: `parentLikely` never names it. Conflicts and Unknown carry
++    no type, so no suffix either; a likely call (by proportion) shows "likely" for its own reason and is not counted
++    as one."""
++    from biocognia_markers import inference as I
++
++    flag = I.FLAG["LINEAGE_INFERRED"]
++    reasons = ["LINEAGE_INFERRED", "NO_CHILD_EVIDENCE", "CANNOT_CHOOSE", "MERGED_INTO_NEIGHBOURS",
++               "FOLDED_TO_LINEAGE", "REQUIREMENT_NOT_MET", "DIRECT", "CONFLICT_UNRESOLVED", "LIKELY_BY_PROPORTION"]
++    result = {"type": np.array([3, 2, 1, 4, 1, 1, 3, -1, 3]),
++              "flags": np.array([flag] * 6 + [0, flag, flag]),
++              "reason": np.array([I.REASON[r] for r in reasons]),
++              "decision": np.zeros(9, dtype=np.int64)}
++    result["outcome"] = np.array([I.OUTCOME[I.OUTCOME_OF[r]] for r in reasons])
++    assert _direct.parentLikely(None, result).tolist() == [True, True, True] + [False] * 6
++
++
++def test_biologist_r5_08_d22_a_lineage_named_with_its_own_blamed_marker_negative_stays_plain():
++    """"Immune" named while its own CD45 reads negative (CANNOT_CHOOSE, flagged by `_choose`): where the gate check
++    blames CD45 in that image the name stays plain, as for a type below it; elsewhere it reads "Immune (likely)"."""
++    from types import SimpleNamespace
++
++    from biocognia_markers import inference as I
++
++    inf = SimpleNamespace(lineage=np.array([0]), markers=["m:cd45"], chain={0: [0]}, own={0: [0]},
++                          patterns=SimpleNamespace(decisions=[{"_negative": np.array([True])}]))
++    result = {"type": np.array([0, 0]), "flags": np.array([I.FLAG["LINEAGE_INFERRED"]] * 2),
++              "reason": np.array([I.REASON["CANNOT_CHOOSE"]] * 2), "outcome": np.array([I.OUTCOME["lineage"]] * 2),
++              "decision": np.zeros(2, dtype=np.int64)}
++    blamed = {"m:cd45": ["img1"]}
++    assert _direct.parentLikely(inf, result, blamed, np.array([0, 1]), ["img0", "img1"]).tolist() == [True, False]
++    assert _direct.negativeParents(inf, np.array([True]), 0) == ()
++    assert _direct.negativeParents(inf, np.array([True]), 0, own=True) == ("m:cd45",)
+diff --git a/tests/test_tl_autoPhenotype.py b/tests/test_tl_autoPhenotype.py
+index 7372b13..dbfba06 100644
+--- a/tests/test_tl_autoPhenotype.py
++++ b/tests/test_tl_autoPhenotype.py
+@@ -159,16 +159,20 @@ def test_every_cell_has_one_outcome_and_unknown_means_no_lineage_marker(example)
+     assert ((label == "Unknown") == (outcome == "unknown")).all()
+     assert ((label == "Conflict") == (outcome == "conflict")).all()
+     # "(likely)" marks likely calls only. Every likely call shows it, except a best guess (plain type name) and a
+-    # merged cell (the label of the population it joined). And one named call shows it: a direct match whose type's
+-    # parent marker reads negative (owner D21, BIOLOGIST-R5-08 / WP37d), flagged LINEAGE_INFERRED, recorded per pattern.
++    # merged cell (the label of the population it joined). And a named or lineage call shows it where its type's
++    # parent marker reads negative (owner D21/D22, BIOLOGIST-R5-08 / WP37d-e): flagged LINEAGE_INFERRED by the
++    # decision, never a label the merge set, and counted in the record's `parent_negative_likely`.
+     plain = np.isin(obs["auto_phenotype_reason"].astype(str).to_numpy(), I.PLAIN_LIKELY)
+     shown = np.char.endswith(label, " (likely)")
+     record = json.loads(adata.uns["auto_phenotype_params"]["record"])
+-    d21 = shown & (outcome != "likely")
+-    assert np.isin(reason[d21], ["LINEAGE_INFERRED", "NO_CHILD_EVIDENCE", "CHILDREN_UNMEASURED"]).all()
+-    if d21.any():
+-        assert any(r.get("parent_negative") for r in record["direct_match"]["moved"])
+-    assert (outcome[shown & ~d21] == "likely").all() and shown[(outcome == "likely") & ~plain].all()
++    d22 = shown & (outcome != "likely")
++    flags = adata.obsm["auto_phenotype_provenance"][:, list(adata.uns["auto_phenotype_provenance"]["columns"])
++                                                    .index("flags")].astype(np.int64)
++    assert (flags[d22] & I.FLAG["LINEAGE_INFERRED"]).all()
++    assert not np.isin(reason[d22], ["MERGED_INTO_NEIGHBOURS", "FOLDED_TO_LINEAGE"]).any()
++    if d22.any():
++        assert record["parent_negative_likely"]["cells"] >= int(d22.sum())
++    assert (outcome[shown & ~d22] == "likely").all() and shown[(outcome == "likely") & ~plain].all()
+     assert sum(record["counts"][o] for o in I.OUTCOMES) == adata.n_obs
+     assert obs["auto_phenotype_rationale"].astype(str).str.len().min() > 10
+ 
+
+# Plexora: plexora-nbreview working tree against HEAD (WP37d 2d4dce87 + plan commits).
+diff --git a/plexora/plugins/scimap/guides/reading/groups.yaml b/plexora/plugins/scimap/guides/reading/groups.yaml
+index 71de9bc8..211529f4 100644
+--- a/plexora/plugins/scimap/guides/reading/groups.yaml
++++ b/plexora/plugins/scimap/guides/reading/groups.yaml
+@@ -100,7 +100,7 @@ tools:
+     patterns:
+     - see: A type named "... (likely)".
+       may_mean: The positive markers fit several types the panel cannot tell apart; this is the most likely of them.
+-      or: None of its own markers is on the panel (named under Check these); the name comes from the others.
++      or: None of its own markers is on the panel, or its parent marker (CD45 for immune types) reads negative. Check these names both.
+     - see: '"Immune" or another broad lineage.'
+       may_mean: Positive for the lineage marker (CD45 for Immune) with no subtype marker positive, or several equally.
+       or: A subtype marker's gate is too high, or that subtype is not on the panel.
+diff --git a/plexora/plugins/scimap/server/labelbasis.py b/plexora/plugins/scimap/server/labelbasis.py
+index a37bad7b..6d058b10 100644
+--- a/plexora/plugins/scimap/server/labelbasis.py
++++ b/plexora/plugins/scimap/server/labelbasis.py
+@@ -108,7 +108,11 @@ def check_these(found, groups=None, n_images=1) -> list[dict]:
+         out.append({"kind": "computed",
+                     "text": f"{int(conflicts['cells']):,} cells ({_pct(conflicts['cells'] / n if n else 0)}) carried "
+                             f"two incompatible identities: {'; '.join(parts)}."})
+-    if found.get("parentNegative"):
++    likely = parent_negative_line(found)
++    if likely:
++        out.append(likely)
++    elif found.get("parentNegative"):
++        # No call took "(likely)" from it (the gate check blames that marker, or an older SCIMAP Pro): the count.
+         k = int(found["parentNegative"])
+         out.append({"kind": "computed",
+                     "text": f"{k:,} {'cell' if k == 1 else 'cells'} ({_pct(k / n if n else 0)}) named although a "
+@@ -128,6 +132,35 @@ def check_these(found, groups=None, n_images=1) -> list[dict]:
+     return out
+ 
+ 
++#: The types named in the negative-parent line; the rest are counted.
++PARENT_TYPES = 3
++
++
++def parent_negative_line(found) -> dict | None:
++    """WP37e (owner D22): the calls labelled "(likely)" because a working parent marker reads negative, summed by
++    type in one line (SCIMAP Pro's `parentNegativeTypes` and `parentNegativeMarkers`): "Named although CD45 reads
++    negative, so labelled (likely): Plasma cell 338, CD8 T cell 120, NK cells 3 and 2 more types (470 cells,
++    0.8%)." `marker` links the gate when one marker accounts for them all. None when there are none."""
++    types = [r for r in found.get("parentNegativeTypes") or () if int(r.get("cells") or 0) > 0]
++    if not types:
++        return None
++    n = int(found.get("cells") or 0)
++    k = sum(int(r["cells"]) for r in types)
++    named = ", ".join(f"{r.get('name') or r.get('label')} {int(r['cells']):,}" for r in types[:PARENT_TYPES])
++    rest = len(types) - PARENT_TYPES
++    if rest > 0:
++        named += f" and {rest} more {'type' if rest == 1 else 'types'}"
++    marks = [m for m in found.get("parentNegativeMarkers") or () if m.get("marker")]
++    which = " or ".join(m["marker"] for m in marks[:PARENT_TYPES]) if marks else "a parent marker"
++    line = {"kind": "computed",
++            "text": f"Named although {which} reads negative, so labelled (likely): {named} "
++                    f"({k:,} {'cell' if k == 1 else 'cells'}, {_pct(k / n if n else 0)})."}
++    if len(marks) == 1:
++        channels = marks[0].get("channels") or []
++        line["marker"] = channels[0] if channels else marks[0]["marker"]
++    return line
++
++
+ def column_read(tool_id, eff) -> str | None:
+     """The label column a spatial step reads, or None."""
+     key = SPATIAL.get(tool_id)
+diff --git a/plexora/plugins/scimap/server/notebooks.py b/plexora/plugins/scimap/server/notebooks.py
+index 99479baf..882e3c0f 100644
+--- a/plexora/plugins/scimap/server/notebooks.py
++++ b/plexora/plugins/scimap/server/notebooks.py
+@@ -35,7 +35,7 @@ def _version(name):
+ 
+ 
+ #: The shape of a cached result summary; a change here recomputes old ones.
+-SUMMARY_VERSION = 13  # 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
++SUMMARY_VERSION = 14  # 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
+ 
+ 
+ def software() -> dict:
+diff --git a/plexora/plugins/scimap/tests/test_wp36_label_basis.py b/plexora/plugins/scimap/tests/test_wp36_label_basis.py
+index 27eb15c3..132c812e 100644
+--- a/plexora/plugins/scimap/tests/test_wp36_label_basis.py
++++ b/plexora/plugins/scimap/tests/test_wp36_label_basis.py
+@@ -103,7 +103,12 @@ def test_biologist_r5_02_every_part_of_the_report_is_a_computed_line_with_its_nu
+     found = labelbasis.read(path, LABEL)
+     assert all(line["kind"] == "computed" for line in body["check_these"])
+     assert f"{found['conflicts']['cells']:,} cells" in text and "two incompatible identities" in text
+-    assert f"{found['parentNegative']:,} cells" in text and "parent marker is negative" in text
++    if "parentNegativeTypes" in found:
++        # WP37e (D22): the calls labelled "(likely)" for a negative parent, summed by type.
++        k = sum(r["cells"] for r in found["parentNegativeTypes"])
++        assert not k or (f"({k:,} cells" in text and "reads negative, so labelled (likely)" in text)
++    else:
++        assert f"{found['parentNegative']:,} cells" in text and "parent marker is negative" in text
+     assert "Myoepithelial cell (likely) 55" in text and "none of their own markers is on the panel" in text
+     spill = found["spatial"]
+     assert (f"of these labels were decided partly by neighbors (spill {spill['spill']:,}, neighbors "
+diff --git a/plexora/plugins/scimap/tests/test_wp37_direct_match.py b/plexora/plugins/scimap/tests/test_wp37_direct_match.py
+index 11816d88..dab0fcbd 100644
+--- a/plexora/plugins/scimap/tests/test_wp37_direct_match.py
++++ b/plexora/plugins/scimap/tests/test_wp37_direct_match.py
+@@ -168,7 +168,7 @@ def test_biologist_r5_08_wp37d_a_cell_types_run_from_the_wp37c_rules_is_computed
+         pytest.skip("this SCIMAP Pro predates WP37d")
+     assert "parent_negative_likely" in info["rules"]
+     install.engine_version.cache_clear()
+-    assert install.engine_version() == "8"
++    assert int(install.engine_version()) >= 8
+     document = {"cells": []}
+     auto = {"key": "tl.autoPhenotype", "kwargs": {"label": LABEL}}
+     current = notebooks._identity(document, auto)
+diff --git a/plexora/plugins/scimap/tests/test_wp37e_parent_likely.py b/plexora/plugins/scimap/tests/test_wp37e_parent_likely.py
+new file mode 100644
+index 00000000..4e90a589
+--- /dev/null
++++ b/plexora/plugins/scimap/tests/test_wp37e_parent_likely.py
+@@ -0,0 +1,129 @@
++"""WP37e (owner D22, BIOLOGIST-R5-08): every Cell types call under a working, negative parent marker reads "(likely)".
++
++SCIMAP Pro labels the cells (assignment version 9); Plexora shows them in one "Check these" line summed by type
++("Named although CD45 reads negative, so labelled (likely): Plasma cell 338, CD8 T cell 120, NK cells 3 and 2 more
++types (470 cells, 0.8%)."), with the gate link when one marker accounts for them all, and a Cell types run kept
++from version 8 is computed again.
++"""
++
++from __future__ import annotations
++
++import warnings
++from pathlib import Path
++
++import pytest
++
++from plexora.plugins.scimap.server import install, labelbasis, lineage, notebooks, results
++
++LABEL = "ct"
++
++
++def _found(types, marks, cells=60000, parent=None):
++    return {"cells": cells, "spatial": None, "unmeasured": [], "conflicts": None,
++            "parentNegative": parent if parent is not None else sum(c for _, c in types),
++            "parentNegativeTypes": [{"type": n.lower(), "name": n, "label": f"{n} (likely)", "cells": c,
++                                     "markers": [m for m, _ in marks]} for n, c in types],
++            "parentNegativeMarkers": [{"marker": m, "id": "m:" + m.lower(), "channels": [ch], "cells": 1}
++                                      for m, ch in marks],
++            "noOwnMarker": []}
++
++
++def test_biologist_r5_08_wp37e_check_these_sums_the_negative_parent_calls_by_type_in_one_line():
++    """lsp11385 has many CD45-negative calls: one line, the three largest types named with their counts, the rest
++    counted, the total and its share, and the CD45 gate linked by its channel."""
++    types = [("Plasma cell", 338), ("CD8 T cell", 120), ("NK cells", 3), ("Macrophage", 11 - 9), ("T cell", 1)]
++    lines = labelbasis.check_these(_found(types, [("CD45", "CD45_ch")]))
++    [line] = [x for x in lines if "reads negative" in x["text"]]
++    assert line == {"kind": "computed", "marker": "CD45_ch",
++                    "text": "Named although CD45 reads negative, so labelled (likely): Plasma cell 338, CD8 T cell "
++                            "120, NK cells 3 and 2 more types (464 cells, 0.8%)."}
++    # One or two lines at 1440 px, not a wall: the length does not grow with the number of types.
++    many = [(f"Type {i}", 1000 - i) for i in range(40)]
++    [long] = [x for x in labelbasis.check_these(_found(many, [("CD45", "CD45")])) if "reads negative" in x["text"]]
++    assert len(long["text"]) < 160 and "and 37 more types" in long["text"]
++
++
++def test_biologist_r5_08_wp37e_several_negative_markers_are_named_and_no_gate_is_linked():
++    one = labelbasis.check_these(_found([("B cell", 1)], [("CD45", "CD45")]))
++    assert one[0]["text"] == ("Named although CD45 reads negative, so labelled (likely): B cell 1 (1 cell, <0.1%).")
++    two = labelbasis.check_these(_found([("CD8 T cell", 40), ("Plasma cell", 10)], [("CD45", "CD45"), ("CD3", "CD3")]))
++    assert two[0]["text"].startswith("Named although CD45 or CD3 reads negative, so labelled (likely): CD8 T cell 40")
++    assert "marker" not in two[0]
++
++
++def test_biologist_r5_08_wp37e_with_no_likely_call_the_count_line_stays():
++    """A run where the gate check blames the negative parent everywhere (names plain: the tonsil, CD45 blamed) and
++    a SCIMAP Pro without `parentNegativeTypes` keep the WP36 count line; nothing flagged gives no line."""
++    [line] = labelbasis.check_these(_found([], [], parent=12))
++    assert line["text"].startswith("12 cells (<0.1%) named although a parent marker is negative")
++    assert labelbasis.check_these(_found([], [], parent=0)) == []
++    old = _found([], [], parent=12)
++    del old["parentNegativeTypes"], old["parentNegativeMarkers"]
++    [line] = labelbasis.check_these(old)
++    assert line["text"].startswith("12 cells (<0.1%) named although a parent marker is negative")
++
++
++def _example():
++    sm = pytest.importorskip("scimappro")
++    found = Path(sm.__file__).resolve().parents[1] / "tests" / "_data" / "scimapExampleData.h5ad"
++    if not found.is_file():
++        pytest.skip("SCIMAP Pro's example data is not in this checkout")
++    if int((sm.hl.markerGraph.engine() if hasattr(sm.hl.markerGraph, "engine") else {}).get("version", 0)) < 9:
++        pytest.skip("this SCIMAP Pro predates WP37e")
++    import anndata as ad
++
++    return sm, ad.read_h5ad(found)
++
++
++def test_biologist_r5_08_wp37e_the_cell_types_result_shows_the_likely_calls_by_type(tmp_path):
++    """On SCIMAP Pro's example image: the Cell types summary has one negative-parent line, its counts are the
++    labels' own, and every label it names carries "(likely)"."""
++    sm, adata = _example()
++    warnings.filterwarnings("ignore")
++    out = sm.tl.autoPhenotype(adata, verbose=False, progress=False, label=LABEL)
++    path = str(tmp_path / "labelled.h5ad")
++    out.write_h5ad(path)
++    work = {"exists": True, "path": path, "images": list(out.obs["imageid"].astype(str).unique()),
++            "image_column": "imageid", "x_column": "X_centroid", "y_column": "Y_centroid", "uns": [],
++            "layers": ["X"], "raw": True, "markers": list(out.var_names), "data_mode": "imaging",
++            "n_cells": int(out.n_obs), "data_id": "main",
++            "columns": [{"name": LABEL, "kind": "category"}, {"name": f"{LABEL}_reason", "kind": "category"}]}
++    body = results.summarize("celltypes", {"key": "tl.autoPhenotype", "label": LABEL, "inputs": {}}, path, work)
++    found = labelbasis.read(path, LABEL)
++    types = found["parentNegativeTypes"]
++    assert types, "the example image has CD45-negative calls"
++    labels = out.obs[LABEL].astype(str).value_counts()
++    assert all(labels[r["label"]] >= r["cells"] for r in types)
++    lines = [x for x in body["check_these"] if "reads negative" in x["text"]]
++    assert len(lines) == 1
++    assert lines[0]["text"].startswith(f"Named although {found['parentNegativeMarkers'][0]['marker']}")
++    assert f"{types[0]['name']} {types[0]['cells']:,}" in lines[0]["text"]
++    assert f"({sum(r['cells'] for r in types):,} cells" in lines[0]["text"]
++
++
++def test_biologist_r5_08_wp37e_a_cell_types_run_from_the_wp37d_rules_is_computed_again(monkeypatch):
++    """WP37e (owner D22) moved SCIMAP Pro's assignment to version 9: a Cell types run kept from WP37d's rules
++    (version 8) is not put back as "Same settings"."""
++    sm = pytest.importorskip("scimappro")
++    if not hasattr(sm.hl.markerGraph, "engine") or int(sm.hl.markerGraph.engine()["version"]) < 9:
++        pytest.skip("this SCIMAP Pro predates WP37e")
++    install.engine_version.cache_clear()
++    assert install.engine_version() == "9"
++    document = {"cells": []}
++    auto = {"key": "tl.autoPhenotype", "kwargs": {"label": LABEL}}
++    current = notebooks._identity(document, auto)
++    monkeypatch.setattr(install, "engine_version", lambda: "8")
++    kept = {"run_id": "r1", "status": "done", "identity": notebooks._identity(document, auto)}
++    assert lineage.same_identity([kept], {"run_id": "r2", "identity": current}) == []
++    monkeypatch.undo()
++    install.engine_version.cache_clear()
++
++
++def test_biologist_r5_08_wp37e_the_guide_says_a_negative_parent_marker_gives_likely():
++    """How to read Cell types: "(likely)" may also mean the type's parent marker reads negative (D22)."""
++    from plexora.plugins.scimap.server import reading
++
++    help_ = reading.for_view("groups", "heatmap", "imaging", tool="celltypes")
++    likely = next(p for p in help_["patterns"] if "(likely)" in p["see"])
++    assert "parent marker" in likely["or"] and "reads negative" in likely["or"]
++    assert reading.check() == []
