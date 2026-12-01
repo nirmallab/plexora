@@ -4043,7 +4043,14 @@ deliberately left out and what should be built next.
   caller; the QC plugin's `engine.QCEngine` is the second, both subclassing
   the shared `engine.BaseEngine`/`EngineContext`): `store.py` (the on-disk
   session — packets, `decisions.jsonl`, `control.json`, a lock — so a new
-  conversation continues one with only a session id), `budget.py` (characters
+  conversation continues one with only a session id; `session.json` is read
+  and written with orjson, `_encode`/`_decode` falling back to the standard
+  library for an integer past 64 bits or an old file holding NaN, and a
+  loaded record is a `_Record` keeping the bytes it was read from, so a
+  `save` that would write those bytes writes nothing and leaves `updated_at`,
+  because every `engine_for` block loads and saves the whole record — ~20 MB
+  of masks on a big QC session — and 32 AutoQC lanes doing that kept the lock
+  busy for good), `budget.py` (characters
   and pixels per unit and per session — `PIXELS_PER_TOKEN`/`vision_tokens()`
   are the one place that math is done; `agent/evidence/collage.py` imports
   rather than restates them; `UNIT_DEFAULT` and the `UNIT_BOUNDS` a session
@@ -4611,9 +4618,24 @@ deliberately left out and what should be built next.
   tab relay forwards `ai_retry`/`ai_reissued`/`ai_cut` (`AI_EVENTS`), which
   agentPanel.js lists as the looks out ("N at once", headline on the oldest,
   rows by packet id; `progress.at`, taken under the session's lock, keeps
-  counts from stepping back). A reader told `busy` sleeps on a condition an
-  answer or a check's merge wakes (`session_tools.wake`, `BUSY_POLL_S` 1 s
-  cap) and re-checks a stop or pause on every pass; `memo.get` reads each
+  counts from stepping back). A reader told `busy` or `wait` sleeps on a
+  condition `session_tools.wake` sets (`BUSY_POLL_S` 1 s cap) and re-checks a
+  stop or pause on every pass, but does not look again until woken: `_Idle`
+  remembers the wake generation at which a look found nothing, per (session,
+  reader, scope) (`_SEEN`) and — where the workflow sets `IDLE_SHARED`, as QC
+  does, because `next_ready` names no reader — per (session, parallel) for
+  every unscoped reader (`_IDLE_ALL`; a reader's first look is its own), and
+  the reader skips the look, lock-free then re-checked under the lock, until
+  the generation moves or `IDLE_RECHECK_S` (30 s; `SCOPED_RECHECK_S` 5 s for
+  a reader scoped to tasks) passes, because a reservation lapsing or a
+  handover frees work without a wake; with 32 lanes looking every half-second
+  the bulk pass's merges waited behind them and the run looked stuck. An
+  answer, a check's merge, `status` (limits, pause), `finish` (which also
+  `forget_idle`s), every `control.handle` action and the QC bulk pass (after
+  the scan merge, on reaching `deciding`, in `run`'s `finally`: `bulk._wake`)
+  all wake. `resume_bulk` keeps `_BULK_LIVE` (the job id while queued or
+  running, `_BULK_OVER` once past the pass) and asks the job store, not the
+  record, opening the record with `save=False`; `memo.get` reads each
   memo file once (`_INDEX`, by mtime and size). Every model call and
   keep-warm ping, across runs in the process, also passes `_PACE` (a sliding
   60 s window, `PLEXORA_AI_CALLS_PER_MIN`, default 100; a halt is never held).
@@ -4871,7 +4893,15 @@ deliberately left out and what should be built next.
   again, at most `ENGINE["max_sam_redraws"]` (1) times; the
   `final_qc_review` packet carries the checks not run as `planning_notes`),
   `answers.py`,
-  `transitions.py`, `bulk.py`, `finalize.py`, `mirror_script.py`, `events.py`,
+  `transitions.py`, `bulk.py`, `bulk_stage.py` (the bulk pass's progress
+  stage kept beside the record, not in it: in-process `_STAGES` and
+  `bulk_progress.json` in the session folder for other processes;
+  `_progress_announcer` writes it and tells tabs with the counts `remember`ed
+  from the newest `QCEngine.progress`, never waiting for the session lock,
+  because a report skipped whenever the lock was busy left the panel on one
+  stage for ten minutes; `QCEngine.progress` folds `read` in while
+  `bulk_running`, else a record's legacy `bulk_progress`), `finalize.py`,
+  `mirror_script.py`, `events.py`,
   `score_fields.py` (an image check's scores as one `ScoreField`: values on
   the check's own grid, `distribution` — median, MAD, quantiles, a
   histogram — `step_of`/`threshold_at` for moving a bar in steps, positive
@@ -4891,7 +4921,7 @@ deliberately left out and what should be built next.
   early), the Artifact Detector's categories one after another on one worker
   (`SHARED_RUN_CHECKS`: one run, reused by fingerprint), each merged under
   the lock as soon as it is scored, `planning_notes` sorted back into the
-  planned order, a busy reader woken (`session_tools.wake`) — Blur
+  planned order, a waiting reader woken (`session_tools.wake`) — Blur
   QC (every channel when no DNA channel is recognisable), the Registration
   Check (every DNA channel, no cap), Segmentation QC (scored, no look: its
   unit closes `decided` with the counts of its calls, `SCORED_NO_LOOK`, and

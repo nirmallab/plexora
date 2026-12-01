@@ -295,6 +295,10 @@ def test_bulk_progress_is_cleared_once_a_real_pass_finishes(tmp_path):
     started = start(session)       # drains the bulk job
     record = _record(started["session_id"])
     assert not record.get("bulk_progress")
+    from plexora.plugins.qc.server import bulk_stage
+    from plexora.plugins.qc.server.engine import store
+
+    assert bulk_stage.read(store(), started["session_id"]) is None
     ok(invoke(session, "qc_session_finish", {"session_id": started["session_id"],
                                              "action": "rollback"}))
 

@@ -1447,11 +1447,19 @@ class QCEngine(BaseEngine):
             bucket["done"] += int(unit["state"] in TERMINAL)
         out["by_type"] = counts
         out["not_scanned"] = sum(1 for u in self.units_of("channel") if u["state"] == "pending")
-        # The bulk pass's own stage (bulk.py's `_progress_announcer`), folded
-        # in beside the job id and state `BaseEngine.progress` already puts
-        # in `bulk` -- so a caller who only reads `progress` still sees it.
-        if self.record.get("bulk_progress"):
-            out["bulk"] = {**out["bulk"], **self.record["bulk_progress"]}
+        # The bulk pass's own stage (bulk.py's `_progress_announcer`, kept by
+        # `bulk_stage` beside the record), folded in beside the job id and
+        # state `BaseEngine.progress` already puts in `bulk` -- so a caller
+        # who only reads `progress` still sees it. A record written by an
+        # older build may still carry it itself.
+        from plexora.plugins.qc.server import bulk_stage
+
+        stage = bulk_stage.read(self.store, self.id) \
+            if self.record.get("state") == "bulk_running" else None
+        stage = stage or self.record.get("bulk_progress")
+        if stage:
+            out["bulk"] = {**out["bulk"], **stage}
+        bulk_stage.remember(self.id, out, self.record.get("images"))
         return out
 
 

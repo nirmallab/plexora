@@ -546,6 +546,9 @@ class QCTools(session_tools.SessionTools):
     TERMINAL_STATES = schemas.TERMINAL_STATES
     LOOK_KINDS = schemas.LOOK_KINDS
     UNIT_NOUN = "candidate"
+    # `QCEngine.next_ready` names no reader: a reader's own candidate, the one
+    # it follows on, is one the scan of every candidate would give anyone.
+    IDLE_SHARED = True
 
     def store(self):
         from plexora.plugins.qc.server.engine import store

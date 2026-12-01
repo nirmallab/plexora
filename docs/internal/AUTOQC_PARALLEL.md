@@ -377,9 +377,60 @@ accepts CD8a, which the user knows stains well: each closes it for review
 on its own checks (`flip_share`, `delta_from_gmm`) or on looks that could
 not separate the rival gates -- a gating question apart from tokens.
 
+## Round 4: lanes waiting on the session's lock (2026-12-01)
+
+A live AutoQC run on LSP35766A (51 channels, 465 candidates, 32 lanes)
+"looked stuck": the agent panel showed "stain check: drawing NKG2A, 22/68"
+for ten minutes while the bulk pass was in fact scoring blur, and no model
+call went out for eight minutes while three score reviews were ready.
+
+What a stack dump (py-spy) of the server showed: 31 of the 32 lanes queued
+on the session's lock (21 in `next_packet`'s loop, 10 in `resume_bulk`), the
+32nd inside `json.dumps` of the record, and the Segmentation QC thread
+alone doing the pass's work. In 20 s of samples, 60 % of the active CPU was
+`session.json` being parsed and written, 21 % the check. The record was
+19.7 MB -- the candidates' masks (9.5 MB), outline variants (4.1 MB) and
+envelopes (4.0 MB) -- and every look at the session loaded and saved all
+of it: ~0.5-0.7 s under the lock and the GIL. Every `qc_next` took the lock
+twice (`resume_bulk`, then the first look), a reader told `wait` looked
+again every 0.5 s and one told `busy` every 1 s. With 32 lanes the lock was
+never free; the bulk pass's merges waited in the queue, and its progress
+reports, which only try the lock for 50 ms, were all dropped.
+
+What changed:
+
+- **The store** (`agent/sessions/store.py`) reads and writes the record
+  with orjson (same JSON, `_encode`/`_decode`; load 175 -> 81 ms, dump
+  284 -> 24 ms on this record) and writes nothing when a save would write
+  the bytes it read. A look that changes nothing went from ~700 ms to
+  ~200 ms on the loaded machine.
+- **Waiting readers do not look** (`tools._Idle`): a reader told `busy`
+  or `wait` sleeps until something it waits on changes -- an answer, a
+  check scored, the bulk pass merging its scan or ending, a control, a
+  finish (`wake`) -- or `IDLE_RECHECK_S` (30 s; `SCOPED_RECHECK_S` 5 s
+  for a reader scoped to tasks, which a handover can serve with no wake).
+  For QC (`IDLE_SHARED`), one look that found nothing for an unscoped
+  reader stands for every unscoped reader at that wake: of the readers one
+  answer wakes, one looks. `resume_bulk` asks the job store, not the
+  record, once it has seen the pass running or over.
+- **The bulk pass's progress** (`bulk_stage.py`) is kept beside the record
+  (in the process, and `bulk_progress.json` for a status read by another
+  process) and told to the tabs with the counts of the newest look: a
+  report never waits for the session.
+
+Pinned in `tests/test_session_waiting_readers.py` (twelve readers woken by
+one answer make one look; a reader told `busy` or `wait` makes none until
+woken; `resume_bulk` reads the record once; a report with the lock held
+elsewhere is still kept and sent; the record reads back as the standard
+library wrote it).
+
 ## Not done
 
 - **Replicates.** One run per arm throughout; the outcome comparisons are
   single runs.
+- **The record is still large.** Candidates keep their masks, variants and
+  envelopes inline; a look that must change the record still parses and
+  writes all of it (~0.2 s here). Moving them beside the record would make
+  every answer and issue cheaper again.
 - **CD8a on LSP35766A** goes to manual review in every arm, though it
   stains well.

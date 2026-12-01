@@ -71,6 +71,113 @@ def _sleep_busy(session_id, generation, seconds) -> None:
     with entry[1]:
         if entry[0] == generation and seconds > 0:
             _work.wait_condition(entry[1], seconds)
+
+
+# -- readers waiting with nothing to do -----------------------------------------------
+#
+# A look at a session (`next_packet`) loads its whole record under its lock.
+# AutoQC answers on up to 32 lanes, and while the bulk pass runs, or every
+# decision left waits on an answer, each lane used to look again every
+# half-second: on a session holding a few hundred candidates' masks the lock
+# was never free, the bulk pass's own merges and progress waited behind the
+# lanes, and the run looked stuck (LSP35766A, 2026-12-01: 31 of 32 lanes
+# queued on the lock, 60 % of the server's CPU parsing and writing the
+# record). Now a look that finds nothing for a reader is not repeated until
+# something it waits on changed: an answer, a check scored, the bulk pass
+# reaching a stage that frees decisions, a control -- each `wake`s the
+# session. And one look that found nothing for one unscoped reader holds for
+# every other: what QC's `next_ready` may issue depends on no reader's name
+# (a reader's own candidate is one any reader would be given), so of the
+# readers an answer wakes, one looks and the rest go back to sleep.
+
+#: The longest a reader trusts "nothing for you" with nothing having woken
+#: it: what can free a decision without a wake -- a reservation running out
+#: (`BaseEngine.RESERVE_TTL_S`), a user's edit undone -- is seen within this.
+IDLE_RECHECK_S = 30.0
+#: The same for a reader scoped to some tasks: a packet the default reader
+#: holds can be handed over to it (`BaseEngine.handover`) without a wake.
+SCOPED_RECHECK_S = 5.0
+
+#: (session id, reader, scope) -> what that reader's last look found when it
+#: found nothing (`_Idle.found_nothing`).
+_SEEN: dict = {}
+#: (session id, parallel) -> the newest look by an unscoped reader that found
+#: nothing: it holds for every unscoped reader at its generation.
+_IDLE_ALL: dict = {}
+#: (store root, session id) -> the bulk job this process saw queued or running,
+#: or `_BULK_OVER` once the session is past its bulk pass
+#: (`SessionTools.resume_bulk`).
+_BULK_LIVE: dict = {}
+_BULK_OVER = object()
+_IDLE_LOCK = threading.Lock()
+
+
+def _nothing():
+    import contextlib
+
+    return contextlib.nullcontext()
+
+
+class _Idle:
+    """One `next_packet` call's memory of looks that found nothing."""
+
+    def __init__(self, session_id, reader, tasks, parallel, *, rerender=False, shared=False):
+        self.session_id = session_id
+        self.scoped = bool(tasks)
+        self.key = (session_id, reader, tuple(sorted(tasks or ())))
+        self.shared_key = (session_id, int(parallel or 0))
+        self.rerender = bool(rerender)
+        #: Whether one unscoped reader's look stands for every unscoped
+        #: reader's (`SessionTools.IDLE_SHARED`).
+        self.shared = bool(shared) and not self.scoped
+
+    def unchanged(self, generation):
+        """What a look would say now, when nothing it depends on changed since
+        a look found nothing; else None (look). Asked under the session's lock,
+        so a reader that waited for it sees a look made meanwhile."""
+        if self.rerender:
+            return None
+        mine = _SEEN.get(self.key)
+        if mine is None:
+            # Never looked, or given a packet since: it may hold one again.
+            return None
+        now = time.monotonic()
+        if self.scoped:
+            fresh = mine["generation"] == generation and now - mine["at"] < SCOPED_RECHECK_S
+            return mine if fresh else None
+        if mine["generation"] == generation and now - mine["at"] < IDLE_RECHECK_S:
+            return mine
+        shared = _IDLE_ALL.get(self.shared_key) if self.shared else None
+        if shared is not None and shared["generation"] == generation \
+                and now - shared["at"] < IDLE_RECHECK_S:
+            return shared
+        return None
+
+    def found_nothing(self, generation, status, progress, record):
+        """Remember a look that found nothing (`busy`, or `wait` for the bulk
+        pass) at `generation`, the wake count when the look began."""
+        seen = {"generation": generation, "at": time.monotonic(), "status": status,
+                "progress": progress, "outstanding": len(record.get("outstanding") or {}),
+                "bulk_job_id": record.get("bulk_job_id")}
+        with _IDLE_LOCK:
+            _SEEN[self.key] = seen
+            if self.shared:
+                _IDLE_ALL[self.shared_key] = seen
+
+    def given(self):
+        """This reader was given a packet: its next look is its own."""
+        with _IDLE_LOCK:
+            _SEEN.pop(self.key, None)
+
+
+def forget_idle(session_id) -> None:
+    """Drop what this process remembers of a session's waiting readers."""
+    with _IDLE_LOCK:
+        for table in (_SEEN, _IDLE_ALL):
+            for key in [k for k in table if k[0] == session_id]:
+                table.pop(key, None)
+        for key in [k for k in _BULK_LIVE if k[1] == session_id]:
+            _BULK_LIVE.pop(key, None)
 #: How many receipt ids an answer lists; beyond that it says how many, the
 #: first and the last (`receipts_summary`). The full list stays in the
 #: session record, which status, finish and undo read.
@@ -244,6 +351,10 @@ class SessionTools:
     TERMINAL_STATES: tuple = ()
     LOOK_KINDS: tuple = ()
     UNIT_NOUN = "unit"
+    #: Whether a look that found nothing for one reader not scoped to tasks
+    #: holds for every such reader (`_Idle`): true when the engine's
+    #: `next_ready` depends on no reader's name.
+    IDLE_SHARED = False
 
     def __init__(self):
         self._last_phase: dict = {}
@@ -376,23 +487,48 @@ class SessionTools:
 
     def resume_bulk(self, call, session_id, st):
         """A session whose bulk pass is no longer running anywhere (the server
-        that ran it restarted) gets it again; the pass skips what it did."""
+        that ran it restarted) gets it again; the pass skips what it did.
+
+        Asked at every `next` call, by every lane: once this process has seen
+        the pass queued or running, it asks the job store alone while the job
+        lives -- not the session's record under its lock, which every lane
+        loading on every call is what held the lock for good."""
         from plexora.agent import jobs
 
-        with self.engine_for(call, session_id, st=st) as engine:
+        key = (str(st.root), session_id)
+        known = _BULK_LIVE.get(key)
+        if known is _BULK_OVER:
+            return None
+        if known is not None:
+            job = jobs.store().get(known)
+            if job is not None and job.get("status") in ("queued", "running"):
+                return None
+            with _IDLE_LOCK:
+                _BULK_LIVE.pop(key, None)
+        with self.engine_for(call, session_id, st=st, save=False) as engine:
             record = engine.record
             if st.control(session_id).get("stopped"):
                 return None
             if record["state"] != "bulk_running" and not (
                     record["state"] == "created" and record.get("bulk_job_id") is None):
+                if record["state"] != "created":
+                    # Past its bulk pass: a session never goes back to one.
+                    with _IDLE_LOCK:
+                        _BULK_LIVE[key] = _BULK_OVER
                 return None
             job = jobs.store().get(record.get("bulk_job_id") or "") if record.get(
                 "bulk_job_id") else None
             if job is not None and job.get("status") in ("queued", "running", "done"):
+                if job.get("status") != "done":
+                    with _IDLE_LOCK:
+                        _BULK_LIVE[key] = job["job_id"]
                 return None
             job = self.submit_bulk(call, session_id)
             record["bulk_job_id"] = job["job_id"]
             record.setdefault("bulk_resumed", []).append(job["job_id"])
+            engine.save()
+            with _IDLE_LOCK:
+                _BULK_LIVE[key] = job["job_id"]
             return job["job_id"]
 
     def mirror(self, call, session_id, packet, *, replay=False):
@@ -477,6 +613,10 @@ class SessionTools:
         self.before_next(call, inp.session_id, st)
         self.resume_bulk(call, inp.session_id, st)
         deadline = time.monotonic() + float(inp.wait_s)
+        reader = getattr(inp, "reader", None) or DEFAULT_READER
+        idle = _Idle(inp.session_id, reader, getattr(inp, "tasks", None),
+                     getattr(inp, "parallel", None), rerender=bool(getattr(inp, "rerender", False)),
+                     shared=self.IDLE_SHARED)
         needs = None
         first = True
         #: (token, kind, unit keys) of a decision reserved and drawn outside
@@ -492,70 +632,93 @@ class SessionTools:
                     return halted
             first = False
             generation = _wake_entry(inp.session_id)[0]
-            with self.engine_for(call, inp.session_id, st=st) as engine:
-                record = engine.record
-                if record["state"] in self.FINISHED_STATES:
-                    return {"state": record["state"], "progress": engine.progress()}
-                reader = getattr(inp, "reader", None) or DEFAULT_READER
-                held = engine.outstanding(reader) or \
-                    [p for p in [engine.handover(reader, getattr(inp, "tasks", None))] if p]
-                outstanding = held[0] if held else None
-                mirror = dict(record.get("mirror") or {})
-                # "Continue in background": the session goes on, the tab is left be.
-                detached = bool(st.control(inp.session_id).get("viewer_detached"))
-                packet = None
-                if outstanding:
-                    packet, images = st.read_packet(inp.session_id, outstanding)
-                    if inp.rerender or len(images) < len(packet.get("images") or []):
-                        packet, images = engine.rerender(outstanding)
-                        fresh = packet is not None
-                    else:
-                        fresh = False
-                    if packet is not None:
-                        status = "again"
-                drawn = None
-                if not outstanding or packet is None:
-                    parallel = getattr(inp, "parallel", None)
-                    tasks = getattr(inp, "tasks", None)
-                    if plan is not None:
-                        # Back from drawing its pictures outside the lock: the
-                        # decision is built as reserved, its panels read back
-                        # from the cache -- unless something moved meanwhile,
-                        # when the next decision is chosen afresh.
-                        wanted = engine.unreserve(plan[0])
-                        plan = None
-                        packet, images, status = engine.issue(
-                            wanted, reader=reader, parallel=parallel, tasks=tasks)
-                    else:
-                        # Several packets out at once: the slow pictures (an
-                        # audit, a score review, a confirm: seconds) are drawn
-                        # without the lock, so other readers' answers and
-                        # packets do not wait behind them.
-                        if parallel and int(parallel) > 1 and engine.PREPARABLE and prepare_enabled():
-                            kind_, units_ = engine.choose(reader=reader, parallel=parallel,
-                                                          tasks=tasks)
-                            if kind_:
-                                plan = (engine.reserve(kind_, units_, reader), kind_,
-                                        [engine.key_of(u) for u in units_])
-                                drawn = (engine.snapshot(), kind_)
-                        if drawn is None:
-                            packet, images, status = engine.issue(
-                                reader=reader, parallel=parallel, tasks=tasks)
-                        else:
-                            packet, images, status = None, [], "prepare"
-                    fresh = status == "packet"
-                    needs = getattr(engine, "needs", None)
-                asking = []
-                if status == "wait_user":
-                    asking = [dict(u["limit_request"]) for u in images]
-                    for unit in images:
-                        unit["limit_request"]["announced"] = True
-                progress = engine.progress()
-                state = record["state"]
-                snapshot = {"images": record["images"], "state": state,
-                            "outstanding_kind": record.get("outstanding_kind"),
-                            "outstanding": dict(record["outstanding"]),
-                            "units": record["units"]}
+            # First without the lock: a reader with nothing new to look at
+            # does not queue for it at all.
+            seen = idle.unchanged(generation) if plan is None else None
+            with st.lock(inp.session_id) if seen is None else _nothing():
+                # Asked again once the lock is ours: of the readers one wake
+                # set going, those that waited for the lock see the look the
+                # first made, and do not each make it again.
+                if seen is None and plan is None:
+                    seen = idle.unchanged(generation)
+                if seen is None:
+                    with self.engine_for(call, inp.session_id, st=st) as engine:
+                        record = engine.record
+                        if record["state"] in self.FINISHED_STATES:
+                            return {"state": record["state"], "progress": engine.progress()}
+                        held = engine.outstanding(reader) or \
+                            [p for p in [engine.handover(reader, getattr(inp, "tasks", None))] if p]
+                        outstanding = held[0] if held else None
+                        mirror = dict(record.get("mirror") or {})
+                        # "Continue in background": the session goes on, the tab is left be.
+                        detached = bool(st.control(inp.session_id).get("viewer_detached"))
+                        packet = None
+                        if outstanding:
+                            packet, images = st.read_packet(inp.session_id, outstanding)
+                            if inp.rerender or len(images) < len(packet.get("images") or []):
+                                packet, images = engine.rerender(outstanding)
+                                fresh = packet is not None
+                            else:
+                                fresh = False
+                            if packet is not None:
+                                status = "again"
+                        drawn = None
+                        if not outstanding or packet is None:
+                            parallel = getattr(inp, "parallel", None)
+                            tasks = getattr(inp, "tasks", None)
+                            if plan is not None:
+                                # Back from drawing its pictures outside the lock: the
+                                # decision is built as reserved, its panels read back
+                                # from the cache -- unless something moved meanwhile,
+                                # when the next decision is chosen afresh.
+                                wanted = engine.unreserve(plan[0])
+                                plan = None
+                                packet, images, status = engine.issue(
+                                    wanted, reader=reader, parallel=parallel, tasks=tasks)
+                            else:
+                                # Several packets out at once: the slow pictures (an
+                                # audit, a score review, a confirm: seconds) are drawn
+                                # without the lock, so other readers' answers and
+                                # packets do not wait behind them.
+                                if parallel and int(parallel) > 1 and engine.PREPARABLE \
+                                        and prepare_enabled():
+                                    kind_, units_ = engine.choose(reader=reader, parallel=parallel,
+                                                                  tasks=tasks)
+                                    if kind_:
+                                        plan = (engine.reserve(kind_, units_, reader), kind_,
+                                                [engine.key_of(u) for u in units_])
+                                        drawn = (engine.snapshot(), kind_)
+                                if drawn is None:
+                                    packet, images, status = engine.issue(
+                                        reader=reader, parallel=parallel, tasks=tasks)
+                                else:
+                                    packet, images, status = None, [], "prepare"
+                            fresh = status == "packet"
+                            needs = getattr(engine, "needs", None)
+                        asking = []
+                        if status == "wait_user":
+                            asking = [dict(u["limit_request"]) for u in images]
+                            for unit in images:
+                                unit["limit_request"]["announced"] = True
+                        progress = engine.progress()
+                        state = record["state"]
+                        snapshot = {"images": record["images"], "state": state,
+                                    "outstanding_kind": record.get("outstanding_kind"),
+                                    "outstanding": dict(record["outstanding"]),
+                                    "units": record["units"]}
+                        if status in ("busy", "wait"):
+                            idle.found_nothing(generation, status, progress, record)
+                        elif status in ("packet", "again", "prepare"):
+                            idle.given()
+            if seen is not None:
+                # Nothing this reader waits on changed since a look found
+                # nothing for it: it sleeps until something does, and leaves
+                # the lock to the bulk pass and the lanes with work.
+                if time.monotonic() >= deadline:
+                    return self._idle_reply(seen)
+                _sleep_busy(inp.session_id, generation,
+                            min(BUSY_POLL_S, max(0.0, deadline - time.monotonic())))
+                continue
             if status == "prepare":
                 self.prepare(drawn[0], drawn[1], plan[2])
                 continue
@@ -601,18 +764,29 @@ class SessionTools:
                         "next": f"{tool_name_of(self.FINISH)}(session_id, action='close'), "
                                 f"then {tool_name_of(self.REPORT)}"}
             if time.monotonic() >= deadline:
-                return {"state": "bulk_running", "progress": progress,
-                        "job_id": record.get("bulk_job_id"),
-                        "next": (f"job_wait(job_id), then call {tool_name_of(self.NEXT)}; "
-                                 "the deterministic pass is still running"
-                                 if record.get("bulk_job_id") else
-                                 f"call {tool_name_of(self.NEXT)} again; the deterministic "
-                                 "pass is still running")}
-            if status == "busy":
+                return self._bulk_reply(progress, record.get("bulk_job_id"))
+            if status in ("busy", "wait"):
+                # Woken by what may free a decision: an answer, a check the
+                # bulk pass scored, the pass moving on or ending (`wake`).
                 _sleep_busy(inp.session_id, generation,
                             min(BUSY_POLL_S, max(0.0, deadline - time.monotonic())))
             else:
                 _work.wait(0.5)
+
+    def _bulk_reply(self, progress, job_id):
+        return {"state": "bulk_running", "progress": progress, "job_id": job_id,
+                "next": (f"job_wait(job_id), then call {tool_name_of(self.NEXT)}; "
+                         "the deterministic pass is still running" if job_id else
+                         f"call {tool_name_of(self.NEXT)} again; the deterministic "
+                         "pass is still running")}
+
+    def _idle_reply(self, seen):
+        """What a reader is told at the end of its wait when no look was
+        needed: what the look that found nothing said."""
+        progress = dict(seen["progress"] or {})
+        if seen["status"] == "busy":
+            return {**busy(progress, None), "outstanding": seen["outstanding"]}
+        return self._bulk_reply(progress, seen["bulk_job_id"])
 
     def answer(self, call, inp):
         st = self.store()
@@ -695,6 +869,8 @@ class SessionTools:
         if inp.limits:
             answered = self.record_limit_answers(st, inp.session_id, st.load(inp.session_id),
                                                  inp.limits)
+            # A unit given another allowance may go out now.
+            wake(inp.session_id)
             self.announce(call, st.load(inp.session_id), inp.session_id, "limit_answered",
                           answers={k.split("::", 1)[-1]: v for k, v in answered.items()},
                           by="agent")
@@ -704,6 +880,7 @@ class SessionTools:
             # the vocabulary) for a one-word answer was the complaint.
             st.set_control(inp.session_id, paused=bool(inp.pause),
                            paused_by="agent" if inp.pause else None)
+            wake(inp.session_id)
             with self.engine_for(call, inp.session_id, st=st) as engine:
                 progress = engine.progress()
                 state = engine.record["state"]
@@ -888,6 +1065,9 @@ class SessionTools:
             snapshot = {"images": record["images"]}
             state = record["state"]
         st.release(inp.session_id)
+        # Readers waiting on it hear that it is over, and are forgotten.
+        wake(inp.session_id)
+        forget_idle(inp.session_id)
         reason = "stopped" if stopped else {"close": "closed", "commit": "committed",
                                             "cancel": "cancelled",
                                             "rollback": "rolled_back"}[action]

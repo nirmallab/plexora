@@ -21,12 +21,17 @@ it.
 A throttled `_progress_announcer` turns the pass's own stages -- calibrating,
 scanning, detectors, candidates, checks -- into a `qc.session` `phase`
 event (an open viewer's agent panel, and any tab's long poll) and into the
-record's own `bulk_progress`, which `QCEngine.progress` folds into `bulk` --
-so `qc_next`'s wait sees the same stage even with nobody watching. At most
-one announcement every `PROGRESS_THROTTLE_S`, sooner when the step's message
-changes; `run`'s `finally` clears `bulk_progress` once the pass is over
-(done, failed or cancelled), so a status read afterwards does not keep
-repeating its last stage forever.
+stage kept beside the record (`bulk_stage`), which `QCEngine.progress` folds
+into `bulk` -- so `qc_next`'s wait sees the same stage even with nobody
+watching. It never waits for the session's lock. At most one announcement
+every `PROGRESS_THROTTLE_S`, sooner when the step's message changes; `run`'s
+`finally` clears the stage once the pass is over (done, failed or
+cancelled), so a status read afterwards does not keep repeating its last
+stage forever.
+
+Readers waiting for the pass sleep until it wakes them (`_wake`): when the
+scan's channels and candidates are merged, as each check is scored
+(`checks_bulk`), and when the pass ends.
 """
 
 from __future__ import annotations
@@ -73,11 +78,12 @@ PROGRESS_THROTTLE_S = 2.0
 
 def _progress_announcer(call, session_id):
     """A throttled `announce(stage, message, done=None, total=None)` for this
-    pass: writes the stage into the session's `bulk_progress` and sends a
-    `phase` event carrying the engine's own `progress` (which now folds that
-    stage into its `bulk`) -- so an open viewer's agent panel, and `qc_next`'s
+    pass: keeps the stage beside the session's record (`bulk_stage`, which
+    `QCEngine.progress` folds into its `bulk`) and sends a `phase` event
+    carrying that progress -- so an open viewer's agent panel, and `qc_next`'s
     wait, both see it move."""
     from plexora.plugins.qc.capabilities_session import TOOLS
+    from plexora.plugins.qc.server import bulk_stage
 
     last = {"at": 0.0, "message": None}
 
@@ -88,23 +94,39 @@ def _progress_announcer(call, session_id):
         last["at"], last["message"] = now, message
         # Never wait for the session here: a stage reports from inside an open
         # image reader, and an answer drawing the next packet holds the
-        # session and waits for that reader. A busy session skips this report
-        # (the next one carries the stage on).
-        from plexora.agent.sessions.store import SessionBusy
-
+        # session and waits for that reader. The stage is kept without the
+        # session's lock, and the tabs are told with the counts the newest
+        # look at the session took.
         st = store()
-        try:
-            with st.lock(session_id, timeout=0.05), engine_for(call, session_id) as engine:
-                engine.record["bulk_progress"] = {"stage": stage, "message": message,
-                                                  "done": done, "total": total}
-                snapshot = {"images": engine.record["images"]}
-                progress = engine.progress()
-        except SessionBusy:
-            last["at"], last["message"] = 0.0, None
-            return
-        TOOLS.phase(call, snapshot, session_id, "analyzing", progress=progress)
+        entry = {"stage": stage, "message": message, "done": done, "total": total}
+        bulk_stage.write(st, session_id, entry)
+        found = bulk_stage.last(session_id)
+        if found is not None:
+            progress, images = found
+            progress = {**progress, "bulk": {**(progress.get("bulk") or {}), **entry},
+                        "at": time.time_ns()}
+        else:
+            from plexora.agent.sessions.store import SessionBusy
+
+            try:
+                with st.lock(session_id, timeout=0.05), \
+                        engine_for(call, session_id, save=False) as engine:
+                    images = engine.record["images"]
+                    progress = engine.progress()
+            except SessionBusy:
+                last["at"], last["message"] = 0.0, None
+                return
+        TOOLS.phase(call, {"images": images}, session_id, "analyzing", progress=progress)
 
     return announce
+
+
+def _wake(session_id):
+    """Readers asleep on the session (`tools._Idle`) look again: what the
+    pass just merged may free a decision."""
+    from plexora.agent.sessions import tools as session_tools
+
+    session_tools.wake(session_id)
 
 
 def candidate_unit(candidate, project, scan):
@@ -234,8 +256,13 @@ def run(call, inp):
         # Whatever happened -- done, failed, cancelled from the viewer -- the
         # pass's last stage must not linger in `bulk_progress`, or a status
         # read after the job finished still says its last stage forever.
+        from plexora.plugins.qc.server import bulk_stage
+
+        bulk_stage.clear(store(), session_id)
         with engine_for(call, session_id) as engine:
             engine.record["bulk_progress"] = None
+        # Every reader waiting for the pass hears that it is over.
+        _wake(session_id)
 
 
 def _run_bulk(call, session_id, announce, scanmod, DetectorContext, run_all, versions):
@@ -310,6 +337,8 @@ def _run_bulk(call, session_id, announce, scanmod, DetectorContext, run_all, ver
                     unit["state"] = "scanned"
             add_candidates(engine, project, result, built["ranked"])
             _update_result(engine, result, built, skipped)
+        # The channels are scanned: their audits may go out.
+        _wake(session_id)
         call.progress(done=3, total=4, message="scanned")
     _check_stopped(session_id, call)
     background_step(call, session_id, scan=result if not done_scan else None,
@@ -340,6 +369,8 @@ def _run_bulk(call, session_id, announce, scanmod, DetectorContext, run_all, ver
         if engine.record["state"] == "bulk_running":
             engine.record["state"] = "deciding"
         progress = engine.progress()
+    # The pass is over: the candidates and the visual pass may go out.
+    _wake(session_id)
     call.progress(done=4, total=4, message="ready")
     return {"session_id": session_id, "progress": progress}
 

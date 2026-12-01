@@ -109,6 +109,12 @@ def handle(store, session_id, post, *, tell_tabs, summary_of, record_limit_answe
             replay_mirror(session_id, post, control)
     else:
         raise BadRequest(f"unknown action {action!r}")
+    # A reader of the session asleep because nothing it waits on had changed
+    # (`tools._Idle`) looks again: a resume, a limit answered or a stop
+    # changes what it may be given.
+    from plexora.agent.sessions.tools import wake
+
+    wake(session_id)
     return control
 
 

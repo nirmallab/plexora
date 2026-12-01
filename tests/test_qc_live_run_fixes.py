@@ -260,28 +260,36 @@ def test_the_bulk_progress_announcer_throttles(monkeypatch):
         def __exit__(self, *exc):
             return False
 
+    from plexora.plugins.qc.server import bulk_stage
+
     engine = _FakeEngine()
     seen = []
     clock = [0.0]
-    monkeypatch.setattr(bulk, "engine_for", lambda call, session_id: _FakeContext(engine))
+    monkeypatch.setattr(bulk, "engine_for", lambda call, session_id, **kw: _FakeContext(engine))
     monkeypatch.setattr(capabilities_session.TOOLS, "phase",
                         lambda call, record, session_id, phase, **payload: seen.append(payload))
     monkeypatch.setattr(bulk.time, "monotonic", lambda: clock[0])
 
-    announce = bulk._progress_announcer(object(), "qs_1")
-    announce("scanning", "CD3", done=1, total=10)
-    announce("scanning", "CD3", done=2, total=10)      # same message, < 2s: folded
-    clock[0] = 1.0
-    announce("scanning", "CD4", done=3, total=10)      # message changed: at once
-    clock[0] = 1.5
-    announce("scanning", "CD4", done=4, total=10)      # same message, < 2s: folded
-    clock[0] = 3.6
-    announce("scanning", "CD4", done=5, total=10)      # same message, >= 2s later
+    session_id = "qs_throttle_announcer"
+    announce = bulk._progress_announcer(object(), session_id)
+    try:
+        announce("scanning", "CD3", done=1, total=10)
+        announce("scanning", "CD3", done=2, total=10)      # same message, < 2s: folded
+        clock[0] = 1.0
+        announce("scanning", "CD4", done=3, total=10)      # message changed: at once
+        clock[0] = 1.5
+        announce("scanning", "CD4", done=4, total=10)      # same message, < 2s: folded
+        clock[0] = 3.6
+        announce("scanning", "CD4", done=5, total=10)      # same message, >= 2s later
 
-    assert len(seen) == 3
-    assert engine.record["bulk_progress"] == {"stage": "scanning", "message": "CD4",
-                                              "done": 5, "total": 10}
-    assert seen[0]["progress"]["bulk"]["job_id"] == "j"
+        assert len(seen) == 3
+        # Kept beside the record, never written into it (`bulk_stage`).
+        assert bulk_stage.read(bulk.store(), session_id) == {
+            "stage": "scanning", "message": "CD4", "done": 5, "total": 10}
+        assert "bulk_progress" not in engine.record
+        assert seen[0]["progress"]["bulk"]["job_id"] == "j"
+    finally:
+        bulk_stage.clear(bulk.store(), session_id)
 
 
 def test_the_candidate_merge_only_compares_places_that_meet():
