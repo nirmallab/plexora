@@ -392,20 +392,25 @@ def downstream(tool_id) -> list:
     return out
 
 
-def recommend(ctx, after=None, derived=None) -> list:
+def recommend(ctx, after=None, derived=None, states=None, said=None) -> list:
     """What to do next, ranked: `[{kind, tool, cell?, why}]`.
 
     Repairs first (`derived`: `{cell_id: {state, cause}}`, the steps that are
     out of date or need fixing), then the `next` edges of the step `after`
     whose `when` holds and whose tool is available, then SCIMAP Pro's recipe
-    order on counts data."""
+    order on counts data (with `after`, the recipe's steps after that one).
+
+    `states` is `evaluate(ctx)` and `said` SCIMAP Pro's advice for the data,
+    when the caller already has them: a page asks once for every step, not
+    once per step (WP39)."""
     out, seen = [], set()
     cells = {c["id"]: c for c in ctx.document.get("cells") or []}
-    for cell_id, said in (derived or {}).items():
-        if (said or {}).get("state") in ("outdated", "needs_fixing") and cell_id in cells:
+    for cell_id, worded in (derived or {}).items():
+        if (worded or {}).get("state") in ("outdated", "needs_fixing") and cell_id in cells:
             out.append({"kind": "repair", "cell": cell_id, "tool": cells[cell_id]["tool"],
-                        "why": said.get("cause") or ""})
-    states = evaluate(ctx)
+                        "why": worded.get("cause") or ""})
+    if states is None:
+        states = evaluate(ctx)
     if after is not None:
         for edge in tool(after["tool"])["next"]:
             if not holds(edge.get("when"), ctx, edge["tool"])[0]:
@@ -418,18 +423,21 @@ def recommend(ctx, after=None, derived=None) -> list:
     if tools._rna(ctx.work):
         from plexora.plugins.scimap.server import modes
 
-        try:
-            said = modes.advice(ctx.document, ctx.work)
-        except Exception:  # noqa: BLE001 -- no recipe, no recipe order
-            said = {}
+        if said is None:
+            try:
+                said = modes.advice(ctx.document, ctx.work)
+            except Exception:  # noqa: BLE001 -- no recipe, no recipe order
+                said = {}
         done = {c.get("tool") for c in ctx.document.get("cells") or []
                 if (c.get("run") or {}).get("status") == "done"}
         order = []
-        for steps in ((said.get("recipe") or {}).get("plans") or {}).values():
+        for steps in (((said or {}).get("recipe") or {}).get("plans") or {}).values():
             for step in steps or []:
                 tool_id = modes.FUNCTIONS.get((step or {}).get("function"))
                 if tool_id and tool_id not in order:
                     order.append(tool_id)
+        if after is not None and after.get("tool") in order:
+            order = order[order.index(after["tool"]) + 1:]
         for tool_id in order:
             if tool_id not in done and tool_id not in seen \
                     and states.get(tool_id, {}).get("state") == "available":

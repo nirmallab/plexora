@@ -93,12 +93,7 @@ def test_a_form_opens_with_scimap_pros_workflow_for_the_data():
     assert "genes" not in modes.recipe_args(said, "sp.spatiallyVariableFeatures")
 
 
-def test_suggested_next_is_the_workflows_order_on_counts_only():
-    nxt = modes.next_steps(_said("st-cell", {}, ST_CELL))
-    assert nxt["prepare"][0] == "normalize"
-    assert nxt["normalize"][:2] == ["pca", "cluster"]
-    assert modes.next_steps(_said("imaging", {}, ST_CELL)) is None
-    assert modes.next_steps(_said("st-cell")) is None
+# "Suggested next" is graph.recommend's now (WP39): test_wp39_graph_next.py checks the recipe order on counts data.
 
 
 def test_wording_never_changes_the_tool_table_itself():

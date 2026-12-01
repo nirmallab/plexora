@@ -397,6 +397,49 @@ def work_for(document, cell_or_id) -> dict:
     return work_of(document, data_id_of(document, cell_or_id))
 
 
+#: At most this many of SCIMAP Pro's recipe steps follow a step's own `next` edges on counts data.
+RECIPE_NEXT = 3
+
+
+def _next_by_cell(document, work, status, availability, said=None) -> dict:
+    """`{cell_id: [{tool, why}]}`: the "Suggested next" row of each finished
+    step (plan 4.3, WP39). `graph.recommend`'s `next` edges whose `when` holds
+    and whose tool is available, then on counts data up to RECIPE_NEXT steps
+    of SCIMAP Pro's recipe in its order. Repairs stay with "Out of date / Run
+    affected". One `graph.evaluate` for the whole page. A tool the sidebar
+    has off (not installed, hidden for this data) is not suggested."""
+    from plexora.plugins.scimap.server import graph
+
+    if not status.get("installed") or not status.get("compatible"):
+        return {}
+    try:
+        known = graph.load()["tools"]
+        gctx = graph.Context(document, work, status)
+        states = graph.evaluate(gctx)
+        out = {}
+        for cell in document.get("cells") or []:
+            if cell.get("tool") not in known or (lineage.shown_run(cell) or {}).get("status") != "done":
+                continue
+            picks, recipe = [], 0
+            for found in graph.recommend(gctx, after=cell, states=states, said=said):
+                if found["kind"] not in ("next", "recipe") \
+                        or not (availability.get(found["tool"]) or {}).get("enabled"):
+                    continue
+                if found["kind"] == "recipe":
+                    if recipe >= RECIPE_NEXT:
+                        continue
+                    recipe += 1
+                picks.append({"tool": found["tool"], "why": found["why"]})
+            if picks:
+                out[cell["id"]] = picks
+        return out
+    except Exception:  # noqa: BLE001 -- the page always opens; the row is a suggestion
+        import logging
+
+        logging.getLogger(__name__).exception("suggested next steps")
+        return {}
+
+
 def _offer_fixes(document, work, status, availability, said=None) -> None:
     """C2 (UX-10, UX-11): each blocked row's way forward, named, and the rows
     this data is not for. Adds to `availability` in place:
@@ -625,7 +668,9 @@ def view(notebook_id, guide=True, check=False) -> dict:
            # Every data object's roles: a guided stage is done when its result
            # exists in any of them.
            "workflow_roles": {**{k: v for _, r in works.values() for k, v in r.items()}, **roles},
-           "catalog": modes.catalog(said), "data_type": data_type, "next": modes.next_steps(said),
+           "catalog": modes.catalog(said), "data_type": data_type,
+           # "Suggested next" under each finished step, from the graph (WP39).
+           "next_by_cell": _next_by_cell(document, start, status, availability, said),
            # UX-11: Custom analysis's start cards for this kind of data.
            "start": modes.start_cards((data_type or {}).get("mode")),
            "running": runner.active(notebook_id), "warmed": runner.warmed()}

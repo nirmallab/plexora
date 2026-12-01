@@ -24,7 +24,6 @@ from plexora.plugins.scimap.server import datacard, facts, results, tools, units
 from plexora.plugins.scimap.server.adapter import RunError
 
 ROOT = Path(__file__).resolve().parents[1]
-TWO_SCALES = ROOT / "audit/review/r1/qa-data/inputs/two_scales.h5ad"
 CELLS = ROOT / "static/scimapCells.js"
 
 
@@ -77,12 +76,16 @@ def test_qa_data_16_one_pixel_size_keeps_pixels_and_needs_no_conversion():
 
 
 def test_qa_data_16_two_scales_with_no_pixel_size_is_refused_with_a_plain_reason():
-    """two_scales.h5ad: one tissue model, image A in µm and image B x20, no unit recorded. The spatial steps
-    are refused until each image has its pixel size; nothing is pooled."""
-    import anndata as ad
-
-    adata = ad.read_h5ad(TWO_SCALES)
-    spaced = facts.spacing(adata.obs[["X_centroid", "Y_centroid"]].to_numpy(float), adata.obs["imageid"].to_numpy())
+    """two_scales: one tissue model, image A in µm and image B x20, no unit recorded. The spatial steps
+    are refused until each image has its pixel size; nothing is pooled. (Built here: the review's
+    two_scales.h5ad was a gitignored scratch input.)"""
+    rng = np.random.default_rng(16)
+    side = 40
+    grid = np.stack(np.meshgrid(np.arange(side), np.arange(side)), -1).reshape(-1, 2) * 10.0
+    tissue = grid + rng.normal(0, 1.5, grid.shape)              # cells about 10 µm apart
+    xy = np.vstack([tissue, tissue * 20.0])                       # image B: the same tissue, x20
+    images = np.array(["scaleA_um"] * len(tissue) + ["scaleB_px"] * len(tissue))
+    spaced = facts.spacing(xy, images)
     document = _doc("two_scales")
     work = _imaging(images=["scaleA_um", "scaleB_px"], pixel_size={"two_scales": None}, spacing=spaced)
     found = units.scale(document, work)
