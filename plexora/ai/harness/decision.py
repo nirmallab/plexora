@@ -99,6 +99,17 @@ KEEP_WARM_MIN_TOKENS = 4_000
 KEEP_WARM_HIT_SHARE = 0.9
 #: The whole user turn of a prefix-only keep-warm ping.
 KEEP_WARM_TEXT = "Keep-alive: reply with anything."
+#: A declared run may make so many calls (the gateway's envelope: QC 3 per
+#: channel + 10), and a keep-warm ping is one. At most this share of them go
+#: on pings, and none once fewer than `KEEP_WARM_RESERVE` of them are left:
+#: idle lanes each pinging their own worker took 39 of a 163-call QC run's
+#: calls, and the run paused `run_envelope_exceeded` with 12 candidates and
+#: its final review to go (LSP35766A, 2026-12-01).
+KEEP_WARM_ENVELOPE_SHARE = 0.05
+KEEP_WARM_RESERVE = 0.15
+#: Why a paused run's gateway run cannot be resumed on: its calls are spent,
+#: or it was closed or ran out of time (`_open_gateway_run`).
+SPENT_RUN_CODES = ("run_envelope_exceeded", "run_closed")
 #: Seconds between two looks at a session waiting on the user's set-up form
 #: (`DecisionRun._await_setup`): a form takes a person tens of seconds.
 SETUP_POLL_S = 2.0
@@ -256,6 +267,11 @@ class Workflow:
 
     def units_started(self, started: dict, options) -> int:
         return int(started.get("n_units") or len(self.selected(options) or ()) or 1)
+
+    def resume_units(self, state: dict, options) -> int:
+        """The units a resume quoted afresh is declared for, from the
+        session's full status (`DecisionRun._declare_resume`)."""
+        return self.units_started(state, options)
 
     def context_terms(self, invoke, options) -> list | None:
         """The units a free-text note may name (`plexora.ai.context.Term`),
@@ -459,6 +475,11 @@ class QCWorkflow(Workflow):
         # The gateway's QC unit is a channel (catalog.ts FEATURES.qc); the
         # session's own units also count checks, candidates and the final look.
         return max(1, len(started.get("channels") or self.selected(options) or ()))
+
+    def resume_units(self, state, options):
+        # The status names no channel list: its channel units are counted.
+        total = (((state.get("progress") or {}).get("by_type") or {}).get("channel") or {}).get("total")
+        return max(1, int(total)) if total else self.units_started(state, options)
 
     def units_of(self, packet):
         return {f"{u.get('type')}:{u.get('id')}" for u in packet.get("units") or () if isinstance(u, dict)}
@@ -904,6 +925,7 @@ class DecisionRun:
         it is lifted (or the session was stopped). A cancelled job still
         stops the run (`check`), and a halt in another lane ends this one."""
         self._emit("parked", by=paused.get("by"), usage=self.usage())
+        self._release_stagger(lane)
         while True:
             self.check()
             if self._halt is not None:
@@ -913,6 +935,33 @@ class DecisionRun:
             result = self._next(lane, wait_s=0)
             if result.get("state") != "paused" or result.get("by") == "agent":
                 return result
+
+    def _ping_affordable(self) -> bool:
+        """Whether a keep-warm ping may spend one of the declared run's calls
+        (`KEEP_WARM_ENVELOPE_SHARE`, `KEEP_WARM_RESERVE`). A run the gateway
+        has not yet said the envelope of, or an undeclared one, has none to
+        spend."""
+        run = self.gateway_run or {}
+        envelope = int(run.get("envelope_calls") or 0)
+        if envelope <= 0:
+            return True
+        pings = getattr(self, "keep_warm_pings", 0)
+        left = envelope - int(run.get("calls") or 0)
+        return pings < max(1, int(envelope * KEEP_WARM_ENVELOPE_SHARE)) \
+            and left > max(2, int(envelope * KEEP_WARM_RESERVE))
+
+    @staticmethod
+    def _release_stagger(lane: _Lane) -> None:
+        """A lane with nothing to call cannot warm the cache the other lanes
+        were held for (`Scheduler.stagger_first`): they start now. Each task's
+        first call still goes alone (`_await_warm`), so the prefix is written
+        once all the same. Held, a resumed QC run whose lane 0 was told `busy`
+        -- every candidate left waiting on packets the paused run's lane13,
+        lane17 and lane23 held -- never started those lanes, and stood still
+        (LSP35766A, 2026-12-01)."""
+        if lane is not None and lane.on_first_call is not None:
+            warm, lane.on_first_call = lane.on_first_call, None
+            warm()
 
     def _keep_warm(self, lane: _Lane) -> bool:
         """While the run waits, keep the lane's cached prompt alive: once
@@ -935,6 +984,8 @@ class DecisionRun:
             return False
         idle = time.monotonic() - lane.last_call_at
         if idle < KEEP_WARM_AFTER_S or idle >= CACHE_TTL_S:
+            return False
+        if not self._ping_affordable():
             return False
         with self._lock:
             shared = time.monotonic() - self._task_called.get(request.task, 0.0)
@@ -970,6 +1021,9 @@ class DecisionRun:
             lane.warm_off = True
         with self._lock:
             self.charged += response.charged_micro
+            if response.run:
+                # The ping counted against the run's calls: keep the count fresh.
+                self.gateway_run = {**(self.gateway_run or {}), **response.run}
             self.seq += 1
             seq = self.seq
         self.trace.call(self.run_id, worker=lane.worker.index, seq=seq, packet_id=None,
@@ -1051,6 +1105,8 @@ class DecisionRun:
                     self.parallel = min(self.wf.max_lanes, max(1, int(lanes)))
             if self.o.declare_run:
                 self.gateway_run = self._open_gateway_run()
+                if self.gateway_run is None and getattr(self, "spent_run", None):
+                    self._declare_resume()
             self._emit("resumed", run=(self.gateway_run or {}).get("run_id"), usage=self.usage())
             return self._next(self.lanes[0])
         # What is the user's or the values' to say comes first, before any
@@ -1289,17 +1345,87 @@ class DecisionRun:
 
     def _open_gateway_run(self) -> dict | None:
         """The gateway run a paused session was declared under, when the run
-        that paused it left it open: a resume is the same quote, not a second
-        one. None when there is none (the resume then runs undeclared, metered
-        per call)."""
+        that paused it left it open and it can still take calls: a resume is
+        the same quote, not a second one. A run cut off by a restart (its row
+        still `running`, its job gone) left its gateway run open too.
+
+        One that cannot take another call -- its calls spent, closed, or out
+        of time -- is closed here, so what it still held comes back to the
+        wallet, and `self.spent_run` names it: the resume is then quoted
+        afresh (`_start`). Reattached, a resume after `run_envelope_exceeded`
+        was refused at its first call, and held its quote for hours. None when
+        there is none (the resume then runs undeclared, metered per call)."""
         for row in self.trace.runs(limit=200):
             if row["run_id"] == self.run_id or row.get("session_id") != self.session_id:
                 continue
-            if row.get("gateway_run_id") and row.get("status") in KEPT_OPEN:
-                self.trace.update_run(self.run_id, gateway_run_id=row["gateway_run_id"])
-                return {"run_id": row["gateway_run_id"]}
+            run_id = row.get("gateway_run_id")
+            if run_id and (row.get("status") in KEPT_OPEN or self._cut_off(row)):
+                if self._gateway_run_usable(run_id, row):
+                    self.trace.update_run(self.run_id, gateway_run_id=run_id)
+                    return {"run_id": run_id}
+                try:
+                    self.gateway.finish_run(run_id)
+                except GatewayError as exc:
+                    log.info("could not close spent gateway run %s: %s", run_id, exc)
+                self.spent_run = run_id
             break
         return None
+
+    def _declare_resume(self) -> None:
+        """Quote a resume whose paused run's gateway run is spent
+        (`_open_gateway_run`): a new gateway run for the session's units, as a
+        start declares one, so the rest is quoted and capped like the start
+        was. The user pressed Resume on a run paused for it. A session that
+        cannot say its units is resumed undeclared, as before."""
+        try:
+            state = _ok(self._invoke(self.wf.STATUS, {"session_id": self.session_id,
+                                                      "detail": "full"}))
+        except Exception:                 # noqa: BLE001 -- undeclared then
+            return
+        self.units = self.wf.resume_units(state, self.o)
+        self.gateway_run = self.gateway.start_run(self.wf.feature, self.units, self.session_id)
+        self.trace.update_run(self.run_id, gateway_run_id=self.gateway_run.get("run_id"))
+        self._emit("quoted", quote_credits=self.gateway_run.get("quote_credits"),
+                   run=self.gateway_run.get("run_id"), replaces=self.spent_run)
+
+    @staticmethod
+    def _cut_off(row: dict) -> bool:
+        """A row left `running` by a run whose job is no longer running (the
+        server that ran it restarted)."""
+        if row.get("status") != "running":
+            return False
+        from plexora.agent import jobs
+
+        job = jobs.store().get("job_" + str(row["run_id"]).removeprefix("air_"))
+        return job is None or job.get("status") not in ("queued", "running")
+
+    def _gateway_run_usable(self, run_id: str, row: dict) -> bool:
+        """Whether the gateway run can take another call: open, not expired,
+        calls left. Asked of the gateway; when it cannot say, the reasons the
+        session's runs on it paused do (a spent envelope or a closed run is
+        not reused) -- a run cut off by a restart left none of its own, and
+        the run before it may have paused on the very envelope it was
+        reattached to."""
+        import json
+
+        try:
+            run = self.gateway.json("GET", f"/v1/ai/runs/{run_id}")
+        except Exception as exc:          # noqa: BLE001 -- the row's own reason then
+            log.info("could not read gateway run %s: %s", run_id, exc)
+            run = None
+        if isinstance(run, dict) and run.get("status") is not None:
+            calls, envelope = run.get("calls"), run.get("envelope_calls")
+            expires = run.get("expires_at")
+            return run.get("status") == "open" \
+                and (expires is None or float(expires) > time.time() + 60) \
+                and (envelope is None or int(calls or 0) < int(envelope))
+        for other in [row, *self.trace.runs(limit=200)]:
+            if other.get("gateway_run_id") != run_id or other.get("session_id") != self.session_id:
+                continue
+            reason = (json.loads(other.get("summary_json") or "null") or {}).get("reason")
+            if reason in SPENT_RUN_CODES:
+                return False
+        return True
 
     def _loop(self, result: dict, lane: _Lane | None = None) -> tuple[str, str | None]:
         lane = lane or self.lanes[0]
@@ -1322,11 +1448,14 @@ class DecisionRun:
                 continue
             if state == "bulk_running":
                 self._emit("bulk_running", progress=result.get("progress"))
+                self._release_stagger(lane)
                 self._keep_warm(lane)
                 result = self._next(lane)
                 continue
             if state == "busy":
-                # What is left waits on another lane's answer.
+                # What is left waits on another lane's answer -- on a resume,
+                # maybe one of the lanes not yet started (`_release_stagger`).
+                self._release_stagger(lane)
                 self._keep_warm(lane)
                 result = self._next(lane)
                 continue

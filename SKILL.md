@@ -4607,7 +4607,20 @@ deliberately left out and what should be built next.
   at most `WARM_WAIT_S`, so the cached prefix is written once, not per lane),
   keep-warm pings shared per task (after a call whose worker retires, the
   ping is the prefix alone, `KEEP_WARM_TEXT` under the same answer schema,
-  because that worker's history is read by nothing again), a worker of its
+  because that worker's history is read by nothing again) and capped by the
+  declared run's call envelope (`_ping_affordable`: at most
+  `KEEP_WARM_ENVELOPE_SHARE` 5 % of `envelope_calls`, none once fewer than
+  `KEEP_WARM_RESERVE` 15 % are left, because a ping is a call the gateway
+  counts -- QC's envelope is 3 per channel + 10 -- and idle lanes' pings took
+  39 of a 163-call run's calls), a lane told `busy`/`bulk_running` or parked
+  releasing the scheduler's `stagger_first` hold (`_release_stagger`: it has
+  no call to warm the cache with, and a resume whose lane 0 waited on packets
+  other lanes held never started them), a resume reattaching only to a
+  gateway run that can take calls (`_open_gateway_run` asks `GET
+  /v1/ai/runs/<id>`, falling back on the pause reasons of the session's runs
+  on it, `SPENT_RUN_CODES`; a restart-cut-off row, `_cut_off`, counts as
+  paused; a spent run is closed, its hold released, and `_declare_resume`
+  quotes the rest afresh for `Workflow.resume_units`), a worker of its
   own per packet of a `Workflow.solo_kinds` kind (QC `stain_check`,
   `visual_scan`, `final_qc_review`; gating `cell_panel`, `qc_confirm`,
   `t1_strip`), never written to the cache while the task's worker waits

@@ -424,6 +424,39 @@ woken; `resume_bulk` reads the record once; a report with the lock held
 elsewhere is still kept and sent; the record reads back as the standard
 library wrote it).
 
+### The same run: paused on its call envelope, then stuck resuming
+
+The run then paused `run_envelope_exceeded` at 354 of its 612 quoted
+credits. The gateway caps a run's *calls*, not only its credits: QC may make
+3 per channel + 10 (`catalog.ts`), 163 for 51 channels -- and the run had
+made exactly 163, of which 39 were keep-warm pings (all
+`qc.artifact_inspection`, 17 of them in the ten stalled minutes after 16:00,
+when only 3 real calls went out). Each idle lane pinged its own worker's
+history, up to 3 times per idle stretch, though a QC worker retires after
+one candidate and its history is rarely read again. Without the pings the
+run needed ~140 calls and would have fit.
+
+Resume then stood at "resuming" with 0 calls: lane 0 was told `busy` -- the
+12 candidates left all touched the 3 packets lane13, lane17 and lane23 of
+the paused run still held -- and `Scheduler(stagger_first=True)` starts no
+other lane until lane 0's first model call. And it had reattached to the
+spent gateway run (`_open_gateway_run` took any paused run's), whose first
+call would have been refused.
+
+Fixed in the harness (`ai/harness/decision.py`): `_release_stagger` (a lane
+with nothing to call lets the rest start; each task's first call still goes
+alone, `_await_warm`), `_ping_affordable` (pings at most 5 % of a run's
+calls, none once 15 % are left), and a resume reattaches only to a gateway
+run that can take calls -- asked of the gateway, or read from the session's
+pause reasons on it -- else closes it and quotes afresh. Pinned in
+`tests/test_ai_resume_envelope.py`, end to end for both the envelope pause
+and the busy lane 0.
+
+Left to the platform: the gateway counts a `keep_warm` call (`max_tokens`
+1, `context.workflow` `keep_warm`) against the envelope like any other, and
+QC's envelope is sized by channels while its work grows with candidates
+(this image needed ~2.75 calls per channel with 465 candidates).
+
 ## Not done
 
 - **Replicates.** One run per arm throughout; the outcome comparisons are
