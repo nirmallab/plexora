@@ -1108,6 +1108,63 @@ def test_take_over_parks_the_run_detached_and_resume_goes_on_in_the_background(g
     assert engine.store().control(summary["session_id"])["viewer_detached"] is True
 
 
+def _answer_limits(decision):
+    """An on_event that answers every limit question "continue" a moment
+    after the run says it waits on one, as the viewer's card would."""
+    from plexora.plugins.gating.server.autogate import engine
+
+    events = []
+
+    def answer(session_id, requests):
+        keys = {engine.unit_key(r["project"], r["marker"]): decision for r in requests}
+        engine.store().update_control(session_id, lambda control: {"limit_answers": {
+            **(control.get("limit_answers") or {}), **keys}})
+
+    def on_event(event):
+        events.append(event)
+        if event["event"] == "waiting_for_user":
+            threading.Timer(0.2, answer, (event["session_id"], event.get("requests") or [])).start()
+    return events, on_event
+
+
+@pytest.mark.pro
+def test_a_viewer_run_waits_for_the_answer_to_a_limit_question(hard, tmp_path, monkeypatch):
+    """LSP35766A (2026-12-01): once every marker left was asked whether to go
+    on, the run ended `waiting_for_user`, and the user's six "continue" an hour
+    later reached nobody. A run from the viewer now waits for the answer and
+    goes on from it, on the same gateway run."""
+    from plexora.ai.harness import decision
+
+    monkeypatch.setattr(decision, "PARK_POLL_S", 0.05)
+    start = {"budget": {"packets": 1, "images": 2}, "on_limit": "ask", "max_extensions": 1}
+    events, on_event = _answer_limits("continue")
+    with FakeGateway(oracle_brain(hard)) as gateway:
+        summary = GatingRun(GatingOptions(project="gsynth", start_options=start),
+                            gateway=client(gateway), trace=TraceStore(tmp_path / "t.sqlite"),
+                            on_event=on_event).run()
+        runs = len(gateway.runs)
+    assert summary["status"] == "done", summary
+    assert "waiting_for_user" in [e["event"] for e in events]
+    assert runs == 1
+    from plexora.plugins.gating.server.autogate import engine
+
+    final = engine.store().load(summary["session_id"])["units"]
+    granted = [k for k, u in final.items()
+               if any(entry.get("by") == "user" for entry in u.get("limit_log") or ())]
+    assert granted, {k: u.get("limit_log") for k, u in final.items()}
+
+
+@pytest.mark.pro
+def test_a_command_line_run_ends_at_a_limit_question_kept_open(hard, tmp_path):
+    """With nobody to ask (`on_setup: fail`), the run ends there as before:
+    `waiting_for_user`, its gateway run kept open for a resume."""
+    start = {"budget": {"packets": 1, "images": 2}, "on_limit": "ask"}
+    with FakeGateway(oracle_brain(hard)) as gateway:
+        summary = GatingRun(GatingOptions(project="gsynth", start_options=start, on_setup="fail"),
+                            gateway=client(gateway), trace=TraceStore(tmp_path / "t.sqlite")).run()
+    assert summary["status"] == "waiting_for_user", summary
+
+
 @pytest.mark.pro
 def test_a_stop_while_parked_ends_the_run_with_no_further_call(gating, tmp_path, monkeypatch):
     from plexora.ai.harness import decision

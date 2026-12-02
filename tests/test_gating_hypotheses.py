@@ -1403,10 +1403,11 @@ def test_readings_three_own_calls_apart_take_a_third_and_two_of_three_decide():
                         "4": "own_stain", "5": "own_stain", "6": "own_stain"}
 
 
-def _drive_rereads(tmp_path, rereads, *, shy_second=False):
+def _drive_rereads(tmp_path, rereads, *, shy_second=False, **options):
     """A blind-panel session read by a truthful reader; with `shy_second`
     the second reading of a look calls `uncertain` on every cell the first
-    called stained. Returns (stored packets in order, the session record)."""
+    called stained. `options` go to the session's start. Returns (stored
+    packets in order, the session record)."""
     from plexora.plugins.gating.server.autogate import engine as engines
     from tests.test_gating_session import Oracle, ok
 
@@ -1415,7 +1416,7 @@ def _drive_rereads(tmp_path, rereads, *, shy_second=False):
     session = AgentSession()
     started = ok(invoke(session, "gating_session_start", {
         "scope": "project", "project": "gsynth", "markers": list(HARD),
-        "engine": "v5", "panel_rereads": rereads}))
+        "engine": "v5", "panel_rereads": rereads, **options}))
     jobs.drain(120)
     sid = started["session_id"]
     oracle = Oracle(info)
@@ -1488,6 +1489,36 @@ def test_every_look_is_read_again_blind_by_a_reader_of_its_own(tmp_path):
                     [reads[0]["labels"][c["number"]] for c in obs["cells"]]
         assert len(hyp.get("observations") or ()) <= (hyp.get("params") or {}).get("looks_max", 9)
     assert looks
+
+
+@pytest.mark.pro
+def test_a_look_read_again_is_not_another_look_against_the_markers_allowance(tmp_path):
+    """LSP35766A (2026-12-01): each blind reading of a contested look was
+    charged as a look of its own, so three looks read three, two and one
+    times spent the default six, and the user was asked to let six markers
+    go on. With an allowance of one look and `stop` at the limit, every look
+    still gets all its readings, and only first readings are charged to the
+    marker; the session's total counts them all."""
+    issued, record = _drive_rereads(tmp_path, "all", shy_second=True,
+                                    budget={"packets": 1, "images": 2}, on_limit="stop")
+    assert any(s["_panel"].get("read") for _p, s in issued), "no look was read again"
+    looked = 0
+    for unit in record["units"].values():
+        hyp = unit.get("hypotheses") or {}
+        if not hyp.get("observations") and not hyp.get("rereading"):
+            continue
+        marker = unit["marker"]
+        firsts = [p for p, s in issued
+                  if p["units"][0]["marker"] == marker and not s["_panel"].get("read")]
+        # No reading was held back at the limit: the look was read to the end.
+        assert not hyp.get("rereading"), marker
+        assert unit["used"]["packets"] == len(firsts), (marker, unit["used"], len(firsts))
+        for obs in hyp["observations"]:
+            if obs.get("valid", True):
+                looked += 1
+                assert len(obs["reading"]["reads"]) >= 2, marker
+    assert looked
+    assert record["used"]["packets"] >= len(issued)
 
 
 @pytest.mark.pro

@@ -53,7 +53,8 @@ def _allowance(key, description):
 
 class Budget(AgentModel):
     packets: int | None = _allowance("packets", "Looks per marker (first look, beside a "
-                                                "reference, candidates); confirmations "
+                                                "reference, candidates); confirmations, "
+                                                "and a look's second and third readings, "
                                                 "are free.")
     images: int | None = _allowance("images", "Images per marker, over its looks.")
     pixels: int | None = _allowance("pixels", "Image pixels per marker, over its looks.")

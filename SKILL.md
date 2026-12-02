@@ -4424,7 +4424,10 @@ deliberately left out and what should be built next.
   the scale image's axis, and add other anchors' estimates as `peer:`
   candidates). The unit waits in
   `awaiting_panel`; `cell_panel` is a `LOOK_KINDS` member and in
-  `BUDGETED_KINDS`; anything but `resolved` closes for review at the leader
+  `BUDGETED_KINDS` -- but a look's second and third readings
+  (`hypotheses.read_due` > 1) are not charged to the marker's allowance and go
+  out at its limit (`Engine.charges`; counted as looks, three contested looks
+  spent the default six, LSP35766A 2026-12-01); anything but `resolved` closes for review at the leader
   (after one whole-image `qc_confirm` when its reads say the stain could not
   be read, `replan.check_unreadable`: a look >= half `artifact`, or own
   stain <= 25 % with uncertain+artifact >= 50 % and a stain flag named;
@@ -4703,7 +4706,12 @@ deliberately left out and what should be built next.
   `stopPendingRun` (`ai/v1/runs/<id>/control` stop); `watchStart` keeps the
   pending card while `setupWaiting`. The session's own `setup: wait` and
   `_await_setup` (and `_setup_reason` for a run that cannot wait) remain as
-  the backstop, should the set-up change between the two.
+  the backstop, should the set-up change between the two. A limit question
+  (`waiting_for_user`) is waited out the same way under `on_setup: wait`
+  (`DecisionRun._await_answer`, polling at `PARK_POLL_S` with keep-warm, the
+  job's progress "waiting for an answer in the viewer"); ended there, a run's
+  "continue" from the viewer card reached nobody (LSP35766A, 2026-12-01). A
+  command-line run (`on_setup: fail`) still ends `waiting_for_user`, kept open.
   New gating routes
   `get_gate_provenance`, `set_gate_status`, `agent_session/<id>/control`.
   Every estimate here is made on QC-passed cells (`agent/cell_exclusions.py`):
@@ -12526,9 +12534,10 @@ in **5.6 s**.
   invariant) — a
   direction is cleared by a candidate, `keep`, or a look that finds the gate
   about right, never by running out of budget. Only the kinds in
-  `engine.BUDGETED_KINDS` (T2, T3, T4) count against a unit's budget; a
-  technical check, a whole-image confirmation and a transfer check are always
-  issued.
+  `engine.BUDGETED_KINDS` (T2, T3, T4, `cell_panel`) count against a unit's
+  budget, less what `Engine.charges` leaves out (a cell panel's second and
+  third readings); a technical check, a whole-image confirmation and a
+  transfer check are always issued.
 - **Every gated marker ends with a value: a unit closed for review is still
   written.** `manual_review_recommended`, `not_binary` and
   `insufficient_information` (`schemas.REVIEW_WRITE_STATES`, now part of

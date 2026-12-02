@@ -369,6 +369,13 @@ class BaseEngine:
         return bool(budgets.exhausted(unit.get("used") or budgets.empty(),
                                       self.allowance(unit)))
 
+    def charges(self, kind, units) -> bool:
+        """Whether a packet of `kind` for `units` is paid from their
+        allowance (and so waits on it): a budgeted look. A workflow leaves
+        out what is not a new look -- the same look read again by another
+        reader -- which the session's total still counts."""
+        return kind in self.BUDGETED_KINDS
+
     def limit_reached(self, unit, why) -> bool:
         """The unit wants another look but has reached `why`; True when it may
         go on now. The session's policy (`options["on_limit"]`) decides:
@@ -425,7 +432,7 @@ class BaseEngine:
     def wants(self, unit, kind) -> bool:
         """Whether a budgeted look of `kind` may be issued for `unit` now
         (False when the allowance is spent and the limit policy holds it)."""
-        if kind in self.BUDGETED_KINDS and self.over_budget(unit) \
+        if self.charges(kind, [unit]) and self.over_budget(unit) \
                 and not self.limit_reached(unit, "budget"):
             return False
         return True
@@ -739,8 +746,9 @@ class BaseEngine:
                                          fingerprint)
             self._stamp_task(packet, kind, units)
             cost = budgets.packet_cost(packet, sizes)
+            charged = self.charges(kind, units)
             for unit in units:
-                if kind in self.BUDGETED_KINDS:
+                if charged:
                     share = {k: -(-v // max(1, len(units))) for k, v in cost.items()}
                     unit["used"] = budgets.add(unit.get("used") or budgets.empty(), share)
                 unit.setdefault("packets", []).append(packet_id)

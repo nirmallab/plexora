@@ -29,7 +29,10 @@ run PARKS -- its thread waits, probing the session about once a second, and
 goes on from the same packet when the user resumes, on the same gateway run
 and quote. An answer refused because the pause landed while its model call
 was out is submitted again once the pause lifts, so it is never paid twice.
-A stop while parked ends the run as a stop does.
+A stop while parked ends the run as a stop does. A run from the viewer waits
+the same way on a limit question (`waiting_for_user`: every open marker has
+used its allowance and the evidence says to go on) until the user answers
+the card (`_await_answer`); one on a command line ends there, kept open.
 
 The set-up comes before any model (`_collect_setup`). Which column holds the
 cell id, which matrix to gate and whether to log1p it are the user's or the
@@ -550,7 +553,9 @@ class DecisionOptions:
     #: A set-up the project has not finished (a column never confirmed, a
     #: matrix its values leave open): `wait` for the user's answer in the
     #: viewer (a run started there), `fail` saying what is missing (a command
-    #: line, with nobody to ask). Never answered by the model.
+    #: line, with nobody to ask). Never answered by the model. A limit
+    #: question (`waiting_for_user`) is waited for under `wait` too
+    #: (`_await_answer`); under `fail` the run ends there, kept open.
     on_setup: str = "wait"
 
 
@@ -935,6 +940,26 @@ class DecisionRun:
             result = self._next(lane, wait_s=0)
             if result.get("state") != "paused" or result.get("by") == "agent":
                 return result
+
+    def _await_answer(self, lane: _Lane | None, result: dict) -> dict:
+        """Wait for the user's answer to the session's limit questions -- a
+        run from the viewer (`on_setup` `wait`), which shows them as a
+        Continue / Stop card -- and return the session's next result once
+        one is answered (or it was stopped). Ended there instead, the run
+        left the answer nobody to read: LSP35766A (2026-12-01) ended at
+        23:06 with six markers asked, and the user's six "continue" at
+        00:00 changed nothing. A cancelled job or a halt in another lane
+        still ends the wait; a run on a command line ends as before."""
+        self._emit("waiting_for_user", requests=result.get("requests"), usage=self.usage())
+        self._release_stagger(lane)
+        while result.get("state") == "waiting_for_user":
+            self.check()
+            if self._halt is not None:
+                raise self._halt
+            _work.wait(PARK_POLL_S)
+            self._keep_warm(lane)
+            result = self._next(lane, wait_s=0)
+        return result
 
     def _ping_affordable(self) -> bool:
         """Whether a keep-warm ping may spend one of the declared run's calls
@@ -1464,6 +1489,9 @@ class DecisionRun:
             if state in FINISHED:
                 return ("done" if state == "done" else state), None
             if state == "waiting_for_user":
+                if self.o.on_setup == "wait":
+                    result = self._await_answer(lane, result)
+                    continue
                 self._emit("waiting_for_user", requests=result.get("requests"))
                 return "waiting_for_user", "the session needs a person's answer"
             if state == "paused" and result.get("by") != "agent":

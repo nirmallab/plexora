@@ -459,6 +459,23 @@ class Engine(BaseEngine):
         #: draws are recorded against it (`note_partners_drawn`).
         self._rerendering = None
 
+    def charges(self, kind, units) -> bool:
+        """A cell panel read again (`hypotheses.read_due` > 1: the second or
+        third reader of a contested look, VERSION 9) is the look already
+        paid for, shown to a reader that never saw it: the session counts
+        it, the marker's allowance does not, and it goes out at the limit --
+        the look is not read until it has. Its number is the controller's
+        to bound (two more reads a look at most, `looks_max` looks). Counted
+        as looks, three contested looks spent the six of the default
+        allowance, and LSP35766A (2026-12-01) asked the user to continue for
+        six markers -- PDPN after one look read three times, one twice and
+        one once."""
+        from plexora.plugins.gating.server.autogate import hypotheses
+
+        if kind == "cell_panel" and any(hypotheses.read_due(u) > 1 for u in units or ()):
+            return False
+        return super().charges(kind, units)
+
     #: Whether a context sheet drawn now may leave out rows the reader was
     #: already shown (`packets._sheet`, `sheets: trim`). The briefing those
     #: rows are read from is the default reader's (`packets.briefed`), so only
@@ -2632,7 +2649,7 @@ class Engine(BaseEngine):
         if kind == "t4_candidates" and not self.rounds_left(unit) \
                 and not self.limit_reached(unit, "rounds"):
             return None
-        if kind in BUDGETED_KINDS and self.over_budget(unit) \
+        if self.charges(kind, [unit]) and self.over_budget(unit) \
                 and not self.limit_reached(unit, "budget"):
             return None
         return kind

@@ -3001,7 +3001,7 @@
           }
          ],
          "default": 6,
-         "description": "Looks per marker (first look, beside a reference, candidates); confirmations are free."
+         "description": "Looks per marker (first look, beside a reference, candidates); confirmations, and a look's second and third readings, are free."
         },
         "pixels": {
          "anyOf": [

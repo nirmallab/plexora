@@ -207,6 +207,10 @@ class _Relay:
             # The user's pause, in the viewer: the plugin's control route has
             # told the tabs already; the run waits on its thread.
             self.call.progress(None, None, "paused in the viewer")
+        elif name == "waiting_for_user":
+            # A limit question: the session told the tabs (`limit_reached`),
+            # whose card asks it; the run waits for the answer.
+            self.call.progress(None, None, "waiting for an answer in the viewer")
         elif name == "waiting_for_setup":
             self.call.progress(None, None, "waiting for the set-up form in the viewer")
             # Before its session exists the run speaks for itself: the
