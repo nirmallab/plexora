@@ -138,6 +138,36 @@ def test_the_balance_carries_an_estimate_for_the_open_project(client, gateway, s
 
 
 @pytest.mark.pro
+def test_an_estimate_adds_the_gateways_once_per_run_part(client, gateway, scene, monkeypatch):
+    """The gateway quotes a run its once-per-run part (a panel's planning and
+    partner review; QC's visual pass and final review) plus each unit
+    (biocognia-platform catalog.quoteMicro, 2026-12-02): runs went past an
+    estimate of units alone. The launcher's estimate is that quote, so a run
+    fits within what the user was shown; a gateway without the part adds none."""
+    from plexora.ai.harness.gateway import GatewayClient
+
+    real = GatewayClient.pricing
+
+    def with_base(self):
+        prices = real(self)
+        for name, base in (("gating", 40), ("qc", 20)):
+            prices["features"][name]["base_credits"] = base
+        return prices
+
+    plain = client.get("/ai/v1/balance?project=qcsynth").get_json()
+    monkeypatch.setattr(GatewayClient, "pricing", with_base)
+    body = client.get("/ai/v1/balance?project=qcsynth").get_json()
+    estimates = body["estimates"]
+    assert body["features"]["gating"]["base_credits"] == 40
+    channels = len(scene["channels"])
+    assert estimates["qc"]["credits"] == 20 + 12 * channels == plain["estimates"]["qc"]["credits"] + 20
+    for kind, per in (("gating", 25), ("contrast", 25)):
+        units = estimates[kind]["units"]
+        assert estimates[kind]["credits"] == (40 + per * units if units else 0), (kind, estimates[kind])
+    assert estimates["qc_gating"]["credits"] == estimates["qc"]["credits"] + estimates["gating"]["credits"]
+
+
+@pytest.mark.pro
 def test_a_run_started_over_http_qcs_the_image_and_the_tab_hears_it(client, gateway, scene):
     view = _tab(client)
     started = _start(client)

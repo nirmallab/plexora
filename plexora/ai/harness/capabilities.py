@@ -752,7 +752,7 @@ def balance(call, inp):
                                 else account.get("product"), credit),
            "action_url": action_url, "action_label": account.get("action_label"),
            "top_up_url": action_url,
-           "features": {name: {k: f.get(k) for k in ("unit", "credits")}
+           "features": {name: {k: f.get(k) for k in ("unit", "credits", "base_credits")}
                         for name, f in (prices.get("features") or {}).items() if name in ("gating", "qc")}}
     if inp.project:
         estimates = {}
@@ -761,7 +761,11 @@ def balance(call, inp):
             price = (prices.get("features") or {}).get(
                 "gating" if kind == "contrast" else kind) or {}
             units, why, words = counted[kind]
-            credits = int(price.get("credits") or 0) * units
+            # The gateway's quote: a once-per-run part, then each unit
+            # (biocognia-platform catalog.quoteMicro). A gateway from before
+            # the part sends no `base_credits`, and its quote has none.
+            credits = (int(price.get("base_credits") or 0) + int(price.get("credits") or 0) * units
+                       if units else 0)
             unit = "contrast grid" if kind == "contrast" else price.get("unit")
             estimates[kind] = {"units": units, "unit": unit, "credits": credits,
                                "affordable": credits * credit <= out["available_micro"],
@@ -810,7 +814,8 @@ def capabilities():
             purpose="Gate the project's markers or quality-control its image with Plexora AI, inside "
                     "Plexora: the session runs on a job and every decision is a model call, paid from "
                     "the organisation's AI credit wallet. The run is quoted before anything is spent "
-                    "(ai_balance's estimate: the price per marker or channel times their number) and "
+                    "(ai_balance's estimate: a once-per-run part plus the price per marker or channel "
+                    "times their number) and "
                     "the quote is a ceiling -- up to that many credits: each call is metered and the "
                     "run is charged what its calls cost, never more. An open viewer's agent panel "
                     "shows it. Resume a session paused for credit with resume_session.",
