@@ -1414,7 +1414,12 @@ class Engine(BaseEngine):
         unit["state"] = state
         unit["tier"] = tier
         unit.pop("last_manifest", None)
-        unit["reason"] = unit.get("reason") or f"accepted at {tier}"
+        # A reason on record says why the unit was looked at again, not why
+        # it was accepted (LSP35766A Ecadherin, 2026-12-02: accepted from cell
+        # panels with "the audit sheet row looked suspicious" as its reason).
+        before = unit.get("reason")
+        unit["reason"] = f"accepted at {tier}" + (
+            f"; looked at again because {before}" if before else "")
         self.log(event="accepted", unit=unit_key(unit["project"], unit["marker"]),
                  state=state, confidence=confidence, low=unit.get("final"), tier=tier)
         cellcalls.after_write(self, unit)
