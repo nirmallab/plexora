@@ -4199,8 +4199,8 @@ deliberately left out and what should be built next.
   and carrying the reference image's gate to the rest; `reference.background`/
   `align_bg` map an image's background onto another's, `classify_group`,
   `batch_split`, and `carry`/`carry_back` a gate into a member and a member's
-  value back onto the scale image's axis, all for engines v4 and v5), `groups.py`
-  (engines v4 and v5, `docs/internal/GATING_ENGINE_V4.md`: once every image's unit of
+  value back onto the scale image's axis, all for engines v4 to v6), `groups.py`
+  (engines v4 to v6, `docs/internal/GATING_ENGINE_V4.md`: once every image's unit of
   a marker is profiled, `partition` (pure) groups the images whose
   backgrounds align, `build` names each group's scale image and anchors, the
   scale image's unit alone decides the group with looks pooled over the
@@ -4391,13 +4391,18 @@ deliberately left out and what should be built next.
   `hypotheses/` is engine `v3` (first called `candidates`, then `v2`; `v1`,
   first called `classic`, is the rows engine, kept as the alternative; `v4`
   is v3 with a dataset's aligned images gated as groups (`groups.py` above);
-  `v5`, since 2026-11-23 the default for a project and for a dataset
-  (`schemas.DEFAULT_ENGINE`, `schemas.DEFAULT_ENGINE_BY_SCOPE`), is one engine
-  for both scopes: v4's code path, v3 on one image,
-  `tests/test_gating_groups.py::test_v5_on_one_image_is_v3`;
+  `v5` (the default from 2026-11-23) is one engine for both scopes: v4's
+  code path, v3 on one image,
+  `tests/test_gating_groups.py::test_v5_on_one_image_is_v3`; `v6`, since
+  2026-12-03 the default for a project and for a dataset
+  (`schemas.DEFAULT_ENGINE`, `schemas.DEFAULT_ENGINE_BY_SCOPE`;
+  `docs/internal/GATING_ENGINE_V6_PLAN.md`), is v5 followed by the panel
+  screen below, and decides every gate as v5 does (`plexora ai run gating
+  <project> --engine v5` or `SessionOptions.engine` runs v5);
   `schemas.ENGINES`, the earlier names in `schemas.ENGINE_ALIASES` are
-  accepted everywhere, `schemas.panel_engine` is true for v3 to v5 and
-  `schemas.group_engine` for v4 and v5, and a record stored without an engine
+  accepted everywhere, `schemas.panel_engine` is true for v3 to v6,
+  `schemas.group_engine` for v4 to v6 and `schemas.screen_engine` for v6
+  alone, and a record stored without an engine
   resumes as v1; `docs/internal/GATING_ENGINE_V2.md` is v3's architecture
   and where it fails, `docs/internal/bench/CANDIDATES_PLAN.md` pre-registers
   its live bars): a marker that needs a look is decided by blind panels of single
@@ -4454,6 +4459,29 @@ deliberately left out and what should be built next.
   `bivariate.WITHIN["max_orphan"]`; and `Engine.purity_capped` caps
   confidence at low when purity fails again alone after the purity push,
   instead of spending a second `regression_confirm` look.
+  `screen.py` is engine v6's panel screen: once every unit is terminal
+  (`Engine.screen_flags`, from `ready_units` and `next_unit`), each closed
+  marker's gate is judged against the panel's other gates from numbers
+  alone -- an exclusive partner's clear positives it calls, subset/parent
+  nesting, positive references, AUC separation, the image edge -- because a
+  look's reader is at chance on near-gate cells, while a gate that calls
+  half the T cells CD11c-positive is wrong whatever those cells look like.
+  A suspect needs two independent pieces of evidence, and boundary and
+  background evidence never count (`screen.VERSION` "3", `PARAMS` all
+  `[cal]`). It only flags (`screen.start`): nothing is reopened, and no
+  gate, state or confidence changes. Each suspect's unit gets `screen`
+  (`direction` low/high/failed, `suspected` in words from
+  `screen.SUSPECTED`, `why` from `screen.words`). The flag is the first
+  uncertainty line of its review record (`explain._uncertainty` →
+  `screen.note`), and is written into the provenance detail of rows this
+  session wrote (`screen._record`; rows a person locked, approved or
+  excluded are left alone). `record["screen"]` keeps the suspects ranked,
+  and `screen.review_order(record)` puts them first, an accepted gate the
+  screen doubts included, then every other review close (in
+  `gating_session_status`'s brief as `screen.review_order`). The
+  `screen_check` look that reopened suspects failed its bar and was deleted
+  (`docs/internal/GATING_V6_ATTRIBUTION_PLAN.md` 10.3, 10.15). A screen
+  that raises is logged and ends, never the session.
   `scoring.background` uses a floor-valley basis for zero-heavy channels.
   Nothing
   here imports `data_model` —
@@ -4521,7 +4549,7 @@ deliberately left out and what should be built next.
   `transitions.strike_display` keeps the rule after two unusable answers.
   `SessionOptions.display_check` (`vision` | `rule` | `off`,
   `schemas.DISPLAY_CHECKS`; left out, `schemas.DISPLAY_CHECK_DEFAULT` by
-  engine: `vision` for v1, `off` for v3 to v5) — `rule` skips the look and keeps the
+  engine: `vision` for v1, `off` for v3 to v6) — `rule` skips the look and keeps the
   calibration's own window, `off` leaves the step out (`DISPLAY_STATES` has
   `off`); session tests that expect a look
   first pass `display_check="rule"`. The task is `gating.display` in
@@ -5187,7 +5215,7 @@ deliberately left out and what should be built next.
   `BASIC_MIN_SCORE` (0.7) or more as automatic, unapproved regions
   (`region_write.AUTOMATIC_BY`) in a `results.BASIC_ORIGIN` result, runs DNA
   retention where it can, and derives the cells' calls; it never writes over
-  another QC result. Gating engines v3 to v5 run it on an image with no QC
+  another QC result. Gating engines v3 to v6 run it on an image with no QC
   (`SessionOptions.basic_qc`, `autogate/bulk._basic_qc`, before calibration).
   An attribution pass gathers each
   object's per-channel evidence; stage 2 re-reads each merged box at the
@@ -5539,6 +5567,12 @@ deliberately left out and what should be built next.
   close each unit's lattice came); it refuses a truth file whose `kind` is
   `model_gates`, because the lsp11385 reference is a model's run, not a
   person's.
+  `tools/bench_gates/panel_screen.py` (dev only) runs engine v6's panel
+  screen offline and changes nothing: `session <id>` screens a finished
+  session's gates (`--verdicts` scores the list), `truth <project>
+  <truth.json>` takes a person's gates as right and shifts one marker at a
+  time (`--shift`) to see whether the screen names it and which way
+  (`docs/internal/GATING_ENGINE_V6_PLAN.md`; `tests/test_gating_screen.py`).
   `tools/transcript_cost.py` (dev only) turns a Claude Code transcript into a
   token/cost table per model, worker, tool and context band
   (`tests/test_transcript_cost.py`).

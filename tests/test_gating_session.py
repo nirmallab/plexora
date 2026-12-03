@@ -1931,6 +1931,9 @@ def test_a_marker_real_only_within_its_partner_gets_a_conditional_gate(tmp_path)
     unit = units(session, sid)["CD8"]
     assert unit["state"] in ("accepted", "accepted_low_confidence"), unit
     assert unit["confidence"] in ("moderate", "low")
+    # Why it was accepted comes first; the suspicious row is why it was looked at.
+    assert unit["reason"].startswith("accepted at T"), unit["reason"]
+    assert "looked at again because the audit sheet row looked suspicious" in unit["reason"]
     gates = ok(invoke(session, "get_all_gates", {"project": "gsynth"}))
     row = gates["provenance"]["CD8"]
     assert row["method"] == "ai_conditional"

@@ -29,7 +29,7 @@ A cell table with cell-id/x/y roles; image channels and a mask for the looks.
 2. `gating_session_start`: `scope: "project"`, `mode: "apply"`
    (`"propose"` if the user reviews first), `agent` (your model's name),
    `biology` when the user named the tissue or disease, `mirror: true` when
-   they watch a viewer. `engine` is `v5` (blind cell panels, `cell_panel`;
+   they watch a viewer. `engine` is `v6` (blind cell panels, `cell_panel`;
    one image or a dataset) unless the user asks for `v1` (rows); the loop is
    the same. Set-up
    refusals and packets are yours, not a worker's (gating/setup); an
@@ -81,7 +81,8 @@ flags (`gating_report`); markers with `stood_on_failed`; `skipped_markers`
 ## Done when
 
 Every marker has a final state; the user has the report path, a sentence per
-marker not accepted, and the open `questions`.
+marker not accepted, the screen's flagged markers first (`review_order`),
+and the open `questions`.
 
 ## Failure modes
 

@@ -37,9 +37,10 @@ one only when nothing better exists. A parent whose own distribution is weak
 waits for its children (`defer_parents`). A marker that leaned on a reference
 which later failed carries `stood_on_failed`: say so in the report.
 
-## The default engine, `v5`
+## The default engine, `v6`
 
-With engine `v5` (on one image the same as `v3`, first called candidates,
+Engine `v6` decides every marker as `v5` does, then screens the panel
+(below). With either (on one image the same as `v3`, first called candidates,
 then `v2`; across a dataset it runs once per group, gating/dataset) the candidate gates are competing
 hypotheses. Each
 look is a `cell_panel`: numbered cells from the disputed intervals, shuffled,
@@ -87,6 +88,17 @@ likeliest, not the one nearest its start.
 A conditional gate (a `within` answer of engine
 `v1`) or a marker with no candidates gets `v1` looks, whose reading comes with
 the packet.
+
+Once every marker has closed, `v6` screens the panel: each written gate is
+judged against the panel's other gates from the numbers alone -- the clear
+positives of an exclusive partner it calls, a subset or parent it does not
+nest with, a positive reference it leaves out, a stain that does not separate.
+A gate with two independent pieces of evidence against it is flagged: its
+unit carries `screen` (`direction`, `suspected`, `why`), the status lists the
+flagged markers first (`review_order`), and the flag is the first line of the
+marker's review. Nothing is reopened, and no gate, state or confidence
+changes; an accepted gate can be flagged too. Give the user each flagged
+marker as one to look at, with its `why`, never as a wrong gate.
 
 ## How a marker ends, and what is written
 

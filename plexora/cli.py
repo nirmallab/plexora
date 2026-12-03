@@ -1833,6 +1833,9 @@ def _build_ai_parser():
                      help="gating: log1p the values as they are read: on for raw "
                           "intensities, off for values already logged. Alone, it is about X.")
     run.add_argument("--mode", choices=("apply", "propose"), default="apply")
+    run.add_argument("--engine", default=None,
+                     help="gating: the engine (v6 the default: v5, then the panel screen flags suspect "
+                          "gates after the last marker closes).")
     run.add_argument("--capability", default="vision_judgement",
                      choices=("vision_judgement", "vision_routine"),
                      help="The model class that answers packets (default vision_judgement).")

@@ -324,6 +324,10 @@ def _uncertainty(unit, needs_review):
         if text and not any(text in o or o in text for o in out):
             out.append(text)
 
+    from plexora.plugins.gating.server.autogate import screen
+
+    # Engine v6: the panel screen's doubt comes first, an accepted gate's too (`screen.start`).
+    put(screen.note(unit))
     reason = unit.get("reason")
     if needs_review and reason:
         put(reason)

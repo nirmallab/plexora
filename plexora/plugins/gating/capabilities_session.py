@@ -284,16 +284,17 @@ class SessionOptions(AgentModel):
     #: only where the leader has not beaten a rival; closes for review with a
     #: reason when it cannot. v4: v3, with a dataset's aligned images gated as
     #: groups. v5: one engine for both scopes -- v4's groups across a
-    #: dataset, v3 on one image. v1: then candidates beyond the gate. Named by
-    #: none, the scope's (`schemas.DEFAULT_ENGINE_BY_SCOPE`: v5 for both).
+    #: dataset, v3 on one image. v6: v5, then the panel screen's flags. v1:
+    #: then candidates beyond the gate. Named by none, the scope's
+    #: (`schemas.DEFAULT_ENGINE_BY_SCOPE`: v6 for both).
     engine: Literal[schemas.ENGINES] = Field(
         schemas.DEFAULT_ENGINE,
-        description="v5 (the default, for one image and for a dataset): blind panels of "
-                    "single cells labelled one at a time, code picks the candidate gate the "
-                    "labels support, and a dataset's aligned images are decided together; "
-                    "v3: the same for one image, a dataset gated from its reference image; "
-                    "v4: v5's earlier name for a dataset; v1: rows below, at and above the "
-                    "gate. classic (v1), candidates and v2 (v3) are accepted.")
+        description="v6 (default): v5, then each gate checked against the panel, suspects "
+                    "flagged for review; v5: blind panels of single cells labelled one by one, "
+                    "code picks the candidate gate the labels support, a dataset's aligned images "
+                    "decided together; v3: v5 for one image, a dataset gated from its reference "
+                    "image; v4: v5's old dataset name; v1: rows around the gate. "
+                    "classic (v1), candidates, v2 (v3) accepted.")
     #: Folds (also ones that come or go between imaging cycles), tears,
     #: debris, saturation, lost nuclei; no model calls; marked automatic and
     #: unreviewed. Needs the QC plugin.
@@ -2531,6 +2532,12 @@ def _brief(engine, st, session_id, inp):
         out["dataset_progress"] = progress["dataset_progress"]["counts"]
     if inp.reattach_viewer:
         out["mirror"] = record.get("mirror")
+    if record.get("screen"):
+        # Engine v6: the markers a person should look at first, in order.
+        from plexora.plugins.gating.server.autogate import screen
+
+        out["screen"] = {"status": record["screen"].get("status"),
+                         "review_order": screen.review_order(record)[:MAX_LIST]}
     if record["state"] not in schemas.FINISHED_STATES \
             and record["options"].get("reading") == "once":
         out["guide"] = "not sent: guide=true sends the reading guide packets point into"

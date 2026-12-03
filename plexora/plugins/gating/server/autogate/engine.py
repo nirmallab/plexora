@@ -1414,7 +1414,12 @@ class Engine(BaseEngine):
         unit["state"] = state
         unit["tier"] = tier
         unit.pop("last_manifest", None)
-        unit["reason"] = unit.get("reason") or f"accepted at {tier}"
+        # A reason on record says why the unit was looked at again, not why
+        # it was accepted (LSP35766A Ecadherin, 2026-12-02: accepted from cell
+        # panels with "the audit sheet row looked suspicious" as its reason).
+        before = unit.get("reason")
+        unit["reason"] = f"accepted at {tier}" + (
+            f"; looked at again because {before}" if before else "")
         self.log(event="accepted", unit=unit_key(unit["project"], unit["marker"]),
                  state=state, confidence=confidence, low=unit.get("final"), tier=tier)
         cellcalls.after_write(self, unit)
@@ -2514,7 +2519,22 @@ class Engine(BaseEngine):
             return [], "busy"
         if self.waiting_for_user():
             return [], "wait_user"
+        self.screen_flags()
         return [], None
+
+    def screen_flags(self):
+        """Engine v6: once every marker has closed, screen the panel and flag its suspects for review
+        (`screen.start`); nothing is reopened. A screen that fails is logged and ends, never the session."""
+        if not schemas.screen_engine(self.options["engine"]):
+            return
+        from plexora.plugins.gating.server.autogate import screen
+
+        try:
+            screen.start(self)
+        except Exception as exc:
+            self.log(event="screen_error", error=f"{type(exc).__name__}: {exc}"[:300])
+            self.record["screen"] = {"version": screen.VERSION, "status": "done",
+                                     "error": f"{type(exc).__name__}: {exc}"[:300]}
 
     # -- the contrast check (`display_setup`) --
 
@@ -2734,6 +2754,7 @@ class Engine(BaseEngine):
             return "wait_user", waiting
         if self.close_ungrouped():
             return self.next_unit()
+        self.screen_flags()
         return None, []
 
     def close_ungrouped(self) -> bool:
