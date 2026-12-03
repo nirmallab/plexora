@@ -246,7 +246,7 @@ def apply_transfer(engine, packet, answer):
 
 def dataset_summary(engine) -> dict:
     """Per marker: each image's drift class, and the strategy they imply.
-    Engines v4 and v5: each marker's groups instead (`groups.summary`)."""
+    Engines v4 to v6: each marker's groups instead (`groups.summary`)."""
     ref = engine.record.get("reference_image")
     if engine.record.get("groups"):
         from plexora.plugins.gating.server.autogate import groups

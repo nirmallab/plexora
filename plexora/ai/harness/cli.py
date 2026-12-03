@@ -123,6 +123,8 @@ def run_command(args) -> int:
         # --force: a partial marker/channel match is gated on the markers that
         # match (`gating_session_start`'s `force`); none matching still fails.
         start = {"force": True} if getattr(args, "force", False) else {}
+        if getattr(args, "engine", None):
+            start["engine"] = args.engine
         try:
             expression = _expression(args)
         except ValueError as exc:

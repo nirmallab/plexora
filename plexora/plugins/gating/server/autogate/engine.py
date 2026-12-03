@@ -2519,7 +2519,22 @@ class Engine(BaseEngine):
             return [], "busy"
         if self.waiting_for_user():
             return [], "wait_user"
+        self.screen_flags()
         return [], None
+
+    def screen_flags(self):
+        """Engine v6: once every marker has closed, screen the panel and flag its suspects for review
+        (`screen.start`); nothing is reopened. A screen that fails is logged and ends, never the session."""
+        if not schemas.screen_engine(self.options["engine"]):
+            return
+        from plexora.plugins.gating.server.autogate import screen
+
+        try:
+            screen.start(self)
+        except Exception as exc:
+            self.log(event="screen_error", error=f"{type(exc).__name__}: {exc}"[:300])
+            self.record["screen"] = {"version": screen.VERSION, "status": "done",
+                                     "error": f"{type(exc).__name__}: {exc}"[:300]}
 
     # -- the contrast check (`display_setup`) --
 
@@ -2739,6 +2754,7 @@ class Engine(BaseEngine):
             return "wait_user", waiting
         if self.close_ungrouped():
             return self.next_unit()
+        self.screen_flags()
         return None, []
 
     def close_ungrouped(self) -> bool:

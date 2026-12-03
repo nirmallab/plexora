@@ -3144,13 +3144,14 @@
        "type": "string"
       },
       "engine": {
-       "default": "v5",
-       "description": "v5 (the default, for one image and for a dataset): blind panels of single cells labelled one at a time, code picks the candidate gate the labels support, and a dataset's aligned images are decided together; v3: the same for one image, a dataset gated from its reference image; v4: v5's earlier name for a dataset; v1: rows below, at and above the gate. classic (v1), candidates and v2 (v3) are accepted.",
+       "default": "v6",
+       "description": "v6 (default): v5, then each gate checked against the panel, suspects flagged for review; v5: blind panels of single cells labelled one by one, code picks the candidate gate the labels support, a dataset's aligned images decided together; v3: v5 for one image, a dataset gated from its reference image; v4: v5's old dataset name; v1: rows around the gate. classic (v1), candidates, v2 (v3) accepted.",
        "enum": [
         "v1",
         "v3",
         "v4",
-        "v5"
+        "v5",
+        "v6"
        ],
        "type": "string"
       },

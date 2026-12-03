@@ -178,10 +178,14 @@ def _start(session, **options):
 def test_engine_names_and_scope_defaults():
     from plexora.plugins.gating.capabilities_session import SessionOptions
 
-    assert schemas.ENGINES == ("v1", "v3", "v4", "v5")
-    # v5 (2026-11-23): one engine, the default for one image and for a dataset.
-    assert SessionOptions(scope="project", project="p").engine == "v5"
-    assert SessionOptions(scope="dataset", dataset="d").engine == "v5"
+    assert schemas.ENGINES == ("v1", "v3", "v4", "v5", "v6")
+    # v6 (2026-12-03): the default for one image and for a dataset -- v5, one engine for both scopes,
+    # plus the panel screen's flags (`autogate.screen`).
+    assert schemas.panel_engine("v6") and schemas.group_engine("v6") and schemas.screen_engine("v6")
+    assert not schemas.screen_engine("v5")
+    assert SessionOptions(scope="project", project="p").engine == "v6"
+    assert SessionOptions(scope="dataset", dataset="d").engine == "v6"
+    assert SessionOptions(scope="dataset", dataset="d", engine="v5").engine == "v5"
     assert SessionOptions(scope="dataset", dataset="d", engine="v4").engine == "v4"
     assert SessionOptions(scope="project", project="p", engine="v3").engine == "v3"
     assert SessionOptions(scope="project", project="p", engine="v2").engine == "v3"
@@ -223,7 +227,7 @@ def test_a_dataset_is_gated_by_groups(tmp_path, _gating):
             assert agents[project].excess(marker, unit["final"]) <= max(
                 3, 0.02 * len(made[project]["cells"])), unit
     summary = status["dataset"]
-    assert summary["engine"] == "v5"
+    assert summary["engine"] == "v6"
     grouped = [m for m, row in summary["markers"].items() if row["groups"]]
     assert grouped, summary
     # A marker gated as a group: a scale image, members carried as
