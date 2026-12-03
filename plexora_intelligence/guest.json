@@ -3940,7 +3940,7 @@
      "$defs": {
       "QCBiology": {
        "additionalProperties": false,
-       "description": "The sample's tissue and disease in the user's words: shown to every\nstain reading, which judges a marker against where it should be. Gating\ntakes the same words (`gating_session_start`'s `biology`).",
+       "description": "As `gating_session_start`'s `biology`.",
        "properties": {
         "disease": {
          "description": "'colorectal cancer'.",
@@ -4021,7 +4021,7 @@
       },
       "QCChecks": {
        "additionalProperties": false,
-       "description": "The image checks a session runs first: each scores the tissue, you\njudge places sampled across the score (`score_review`). One that cannot\nrun here is skipped and says why.",
+       "description": "A check that cannot run here is skipped and says why.",
        "properties": {
         "artifacts": {
          "description": "The Artifact Detector: folds, tears, debris and saturation, one review per category.",
@@ -4032,7 +4032,7 @@
          "type": "boolean"
         },
         "blur_channels": {
-         "description": "The channels Blur QC scores (default: the session's nuclear channels, else every channel).",
+         "description": "Channels Blur QC scores (default: the nuclear ones, else all).",
          "items": {
           "type": "string"
          },
@@ -4052,11 +4052,11 @@
          "type": "boolean"
         },
         "stain": {
-         "description": "Low quality staining: one picture per marker channel, judged real, weak or failed (a first `failed` read again by a second, blind reader, a third when they differ). Flags only.",
+         "description": "Low quality staining: one picture per marker channel, judged real, weak or failed (a `failed` read again by blind readers). Flags only.",
          "type": "boolean"
         },
         "visual": {
-         "description": "After the checks, one look at the whole tissue on which you outline large artifacts the detectors missed (segment_qc_roi).",
+         "description": "Then one look at the whole tissue, outlining large artifacts the detectors missed (segment_qc_roi).",
          "type": "boolean"
         }
        },
@@ -4073,12 +4073,12 @@
       },
       "agent_tools": {
        "default": true,
-       "description": "Whether whoever answers can call Plexora's tools while a packet is out (the visual pass draws its regions with them). False: the visual pass lists what it sees for a person instead.",
+       "description": "Whether the answerer may call Plexora's tools while a packet is out (the visual pass draws with them); false: it lists what it sees for a person.",
        "type": "boolean"
       },
       "background_roi": {
        "default": true,
-       "description": "Write the glass outside the feathered tissue as one \"QC: Background\" ROI (apply mode). Its cells are noted `background`, never excluded unless the user renames or approves it so.",
+       "description": "Write the glass outside the tissue as one \"QC: Background\" ROI (apply mode); its cells are noted `background`, excluded only once the user approves or renames it.",
        "type": "boolean"
       },
       "biology": {
@@ -4098,7 +4098,7 @@
       },
       "checks": {
        "$ref": "#/$defs/QCChecks",
-       "description": "The image checks run first; you judge places sampled across their scores."
+       "description": "The image checks run first; you judge places sampled across their scores (`score_review`)."
       },
       "custom_thresholds": {
        "additionalProperties": {
@@ -4127,7 +4127,7 @@
        "type": "string"
       },
       "lanes": {
-       "description": "How many packets a harness answering this session keeps out at once (`qc_next(parallel=...)`). Decisions that depend on no answer still out go side by side; the rest wait. 1: one at a time. Default: as many as the image's independent looks can fill.",
+       "description": "Packets a harness keeps out at once (`qc_next(parallel=...)`); only decisions waiting on no answer go side by side. 1: one at a time. Default: what the image's independent looks fill.",
        "maximum": 32,
        "minimum": 1,
        "type": "integer"
@@ -4155,7 +4155,7 @@
       },
       "mode": {
        "default": "apply",
-       "description": "apply: confirmed regions are written as ROIs as they are decided (each receipted and undoable); propose: nothing is written until qc_session_finish(action=commit).",
+       "description": "apply: confirmed regions written as ROIs as decided (receipted, undoable); propose: none until qc_session_finish(action=commit).",
        "enum": [
         "apply",
         "propose"

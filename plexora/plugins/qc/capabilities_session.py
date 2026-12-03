@@ -81,9 +81,7 @@ def _check_default(name, default=True):
 
 
 class QCChecks(AgentModel):
-    """The image checks a session runs first: each scores the tissue, you
-    judge places sampled across the score (`score_review`). One that cannot
-    run here is skipped and says why."""
+    """A check that cannot run here is skipped and says why."""
 
     # What you confirm becomes snug regions and cell calls. Each check
     # supersedes a scan detector: blur the focus one, registration the
@@ -108,28 +106,23 @@ class QCChecks(AgentModel):
     #: cycle, the mean of the channels, where channels agree. Needs magic
     #: select; skipped and said so otherwise.
     visual: bool = Field(default_factory=lambda: _check_default("visual"),
-                         description="After the checks, one look at the whole tissue on which "
-                                     "you outline large artifacts the detectors missed "
-                                     "(segment_qc_roi).")
+                         description="Then one look at the whole tissue, outlining large "
+                                     "artifacts the detectors missed (segment_qc_roi).")
     #: One picture per marker channel (`server/stain.py`): real, weak or
     #: failed. A flag for a person -- it never fails a channel or its cells.
     stain: bool = Field(default_factory=lambda: _check_default("stain"),
                         description="Low quality staining: one picture per marker channel, "
-                                    "judged real, weak or failed (a first `failed` read again "
-                                    "by a second, blind reader, a third when they differ). "
-                                    "Flags only.")
+                                    "judged real, weak or failed (a `failed` read again by "
+                                    "blind readers). Flags only.")
     blur_channels: list[str] | None = Field(
-        None, description="The channels Blur QC scores (default: the session's nuclear "
-                          "channels, else every channel).")
+        None, description="Channels Blur QC scores (default: the nuclear ones, else all).")
     max_pixels: int | None = Field(
         None, ge=1_000_000, description="Skip Segmentation QC on an image of more "
                                         "full-resolution pixels than this.")
 
 
 class QCBiology(AgentModel):
-    """The sample's tissue and disease in the user's words: shown to every
-    stain reading, which judges a marker against where it should be. Gating
-    takes the same words (`gating_session_start`'s `biology`)."""
+    """As `gating_session_start`'s `biology`."""
     tissue: str | None = Field(None, max_length=120, description="'colon', 'lymph node'.")
     disease: str | None = Field(None, max_length=120, description="'colorectal cancer'.")
     notes: str | None = Field(None, max_length=400)
@@ -141,9 +134,8 @@ class QCSessionOptions(AgentModel):
     project: str
     channels: list[str] | None = Field(None, description="Default: every channel of the image.")
     mode: Literal["apply", "propose"] = Field(
-        "apply", description="apply: confirmed regions are written as ROIs as they are "
-                             "decided (each receipted and undoable); propose: nothing is "
-                             "written until qc_session_finish(action=commit).")
+        "apply", description="apply: confirmed regions written as ROIs as decided (receipted, "
+                             "undoable); propose: none until qc_session_finish(action=commit).")
     strictness: Literal["lenient", "standard", "strict", "custom"] = Field(
         "standard", description="How readily a confirmed artifact excludes cells. Changing "
                                 "it later re-derives every call without asking again.")
@@ -191,28 +183,28 @@ class QCSessionOptions(AgentModel):
                                            "microns (default: the class's own, 3-10).")
     #: Default from PLEXORA_QC_CHECKS (all).
     checks: QCChecks = Field(default_factory=QCChecks, description="The image checks run "
-                             "first; you judge places sampled across their scores.")
+                             "first; you judge places sampled across their scores "
+                             "(`score_review`).")
     background_roi: bool = Field(
-        True, description="Write the glass outside the feathered tissue as one \"QC: "
-                          "Background\" ROI (apply mode). Its cells are noted `background`, "
-                          "never excluded unless the user renames or approves it so.")
+        True, description="Write the glass outside the tissue as one \"QC: Background\" ROI "
+                          "(apply mode); its cells are noted `background`, excluded only once "
+                          "the user approves or renames it.")
     biology: QCBiology | None = Field(None, description="The tissue and disease the user "
                                       "named, shown to the stain check: a prior, never a rule.")
     seed: int = 0
     #: Default: from the session's planned work (`lanes_for`), or PLEXORA_QC_LANES.
     lanes: int | None = Field(
         None, ge=1, le=session_tools.MAX_PARALLEL,
-        description="How many packets a harness answering this session keeps out at once "
-                    "(`qc_next(parallel=...)`). Decisions that depend on no answer still out "
-                    "go side by side; the rest wait. 1: one at a time. Default: as many as "
-                    "the image's independent looks can fill.")
+        description="Packets a harness keeps out at once (`qc_next(parallel=...)`); only "
+                    "decisions waiting on no answer go side by side. 1: one at a time. "
+                    "Default: what the image's independent looks fill.")
     #: False for the in-app harness, whose workers answer packets and call no
     #: tool: the visual pass then asks for the places to be listed for a
     #: person rather than drawn (`packets.visual_scan`).
     agent_tools: bool = Field(
-        True, description="Whether whoever answers can call Plexora's tools while a packet "
-                          "is out (the visual pass draws its regions with them). False: the "
-                          "visual pass lists what it sees for a person instead.")
+        True, description="Whether the answerer may call Plexora's tools while a packet is "
+                          "out (the visual pass draws with them); false: it lists what it sees "
+                          "for a person.")
 
 
 #: The fewest and most lanes a session is answered with when the start does
