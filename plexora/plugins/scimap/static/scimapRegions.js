@@ -1,25 +1,27 @@
-// Regions from the viewer: which regions drawn in Plexora become columns,
-// and what happens where two overlap.
+// Regions: the step's few lines in the notebook, the Regions menu, and the trip to the viewer.
 //
-// The regions are the viewer's (one record, the ROI store); this step only
-// chooses. Its run is SCIMAP Pro's hl.syncFromViewer, one call per project.
-// When the regions change in the viewer, the server notes it at once and the
-// step follows when the notebook is idle (notebooks.sync_regions): the
-// pending banner says what changed until it has.
+// The regions are the projects' (one record, the ROI store), whatever made them: drawn in the viewer, drawn on
+// the tissue map, imported from a file. Choosing and editing them happens on the Regions sheet
+// (scimapRegionSheet.js); the step in the column says only what it uses and offers the sheet again. Its run is
+// SCIMAP Pro's hl.syncFromViewer, one call per project. When the regions change in the viewer, the server notes
+// it at once and the step follows when the notebook is idle (notebooks.sync_regions): the pending banner says
+// what changed until it has.
 window.ScimapRegions = (function () {
     "use strict";
 
     const { h, icon, button, n } = window.ScimapDom;
-    const UI = () => window.ScimapUi;
     const setups = new Map();
+    const DRAW_KEY = "plexora:scimap-draw";
+    const ARRIVAL_KEY = "plexora:roi-arrival";
+    const SOURCES = { viewer: "the viewer", notebook: "the tissue map", qupath: "QuPath", omero: "OMERO", geojson: "files" };
 
     function base() {
         const r = document.getElementById("sm_workspace");
         return ((r && r.dataset.base) || "/plugins/scimap").replace(/\/$/, "");
     }
 
-    async function json(path) {
-        const response = await fetch(base() + path);
+    async function json(path, init) {
+        const response = await fetch(base() + path, init);
         let body = null;
         try { body = await response.json(); } catch (err) { body = null; }
         if (!response.ok || !body || body.success === false) {
@@ -28,11 +30,11 @@ window.ScimapRegions = (function () {
         return body;
     }
 
-    function load(cell, ctx, fresh) {
-        const key = cell.id;
+    function load(notebookId, cellId, fresh) {
+        const key = notebookId + "|" + (cellId || "");
         if (fresh || !setups.has(key)) {
-            const promise = json("/api/notebooks/" + encodeURIComponent(ctx.nb.id) + "/regions/setup?cell=" +
-                encodeURIComponent(cell.id)).then((a) => a.setup);
+            const promise = json("/api/notebooks/" + encodeURIComponent(notebookId) + "/regions/setup" +
+                (cellId ? "?cell=" + encodeURIComponent(cellId) : "")).then((a) => a.setup);
             promise.catch(() => setups.delete(key));
             setups.set(key, promise);
         }
@@ -46,24 +48,18 @@ window.ScimapRegions = (function () {
         return n(count) + " " + word + (count === 1 ? "" : "s");
     }
 
-    function categoryRow(cat, picked, images, onToggle) {
-        const on = picked.has(cat.label);
-        const where = Object.keys(cat.images || {}).length;
-        const box = h("input.sm-check", { type: "checkbox", checked: on || null,
-            "aria-label": "Use " + cat.label, onchange: (e) => onToggle(cat.label, e.target.checked) });
-        return h("label.sm-region-row", null,
-            box,
-            h("span.sm-region-swatch", { style: "background:" + (cat.color || "var(--sm-ink-3)") }),
-            h("span.sm-region-name", null, cat.label),
-            h("span.sm-region-meta", null, plural(cat.count, "region") +
-                (images > 1 ? " on " + where + " of " + images + " images" : "") +
-                (cat.solid ? " · " + plural(cat.solid, "3-D region") + " left out" : "")));
+    function sheet(ctx, mode, origin) {
+        const ws = window.__scimap;
+        if (window.ScimapRegionSheet) window.ScimapRegionSheet.open(ws, { mode, origin });
     }
 
-    function form(cell, ctx) {
-        const wrap = h("div.sm-regions", { "data-guide": "regions.form" },
-            h("p.sm-unit", null, "Reading the regions drawn in the viewer…"));
-        load(cell, ctx).then((setup) => paint(wrap, setup, cell, ctx)).catch((err) => {
+    // -- the step's body ---------------------------------------------------------------------------------------
+
+    /** What the step uses, in a few lines, and the way to the sheet. Its settings and an unrun step show the same. */
+    function summary(cell, ctx) {
+        const wrap = h("div.sm-rg-sum", { "data-guide": "regions.form" },
+            h("p.sm-rg-sum-wait", null, h("span.sm-spin"), "Reading the regions…"));
+        load(ctx.nb.id, cell.id).then((setup) => paint(wrap, setup, cell, ctx)).catch((err) => {
             wrap.innerHTML = "";
             wrap.append(h("div.sm-failure", null, h("p", null, err.message)));
         });
@@ -72,73 +68,47 @@ window.ScimapRegions = (function () {
 
     function paint(wrap, setup, cell, ctx) {
         wrap.innerHTML = "";
-        const params = cell.params || {};
-        const plainCats = setup.categories.filter((c) => !c.qc);
-        const qcCats = setup.categories.filter((c) => c.qc);
-        const images = setup.images.length;
-        if (!setup.categories.length) {
-            const project = (setup.images[0] || {}).project;
-            wrap.append(h("div.sm-banner", null, icon("map"),
-                h("span.sm-banner-text", null, h("strong", null, "No regions are drawn in the viewer yet. "),
-                    "Draw them with Regions in the viewer; they come in here by themselves."),
-                project ? button("Open the viewer", { class: "sm-btn-sm", icon: "external",
-                    onclick: () => window.open(ctx.viewerUrl(project), "_blank") }) : null));
-            existing(wrap, setup);
+        const skip = setup.skip || {};
+        const all = (setup.regions || []).filter((r) => !r.qc && !r.solid);
+        const used = all.filter((r) => !(skip[r.project] || []).includes(r.id));
+        const edit = (e) => sheet(ctx, "browse", e && e.currentTarget);
+        if (!all.length) {
+            wrap.append(h("div.sm-rg-sum-empty", null,
+                h("span.sm-rg-sum-icon", null, icon("map")),
+                h("div.sm-rg-sum-text", null, h("strong", null, "No regions yet"),
+                    h("span", null, "Draw them on the tissue map or in the viewer, or import a QuPath or OMERO file.")),
+                h("div.sm-rg-sum-actions", null,
+                    button("Add regions", { kind: "primary", class: "sm-btn-sm", icon: "plus",
+                        onclick: (e) => menu(window.__scimap, e.currentTarget) }))));
             return;
         }
-        const picked = new Set(params.categories || setup.chosen);
-        const qcPicked = new Set(params.qc || setup.qc_chosen);
-        const save = () => ctx.setParams(cell.id, { categories: [...picked], qc: [...qcPicked] });
-
-        wrap.append(h("div.sm-form-label", null, "Regions"),
-            h("div.sm-region-list", { role: "group", "aria-label": "Categories of regions" },
-                plainCats.map((cat) => categoryRow(cat, picked, images, (label, on) => {
-                    if (on) picked.add(label); else picked.delete(label);
-                    save();
-                }))));
-        if (qcCats.length) {
-            wrap.append(h("div.sm-form-label", null, "Quality-control regions",
-                h("span.sm-form-hint", null, " · in a column of their own, " + (params.label || setup.label) + "_qc")),
-            h("div.sm-region-list", { role: "group", "aria-label": "Quality-control regions" },
-                qcCats.map((cat) => categoryRow(cat, qcPicked, images, (label, on) => {
-                    if (on) qcPicked.add(label); else qcPicked.delete(label);
-                    save();
-                }))));
-        }
-        const overlap = UI().segmented({ label: "Where regions overlap",
-            choices: setup.overlaps.map((o) => ({ value: o.value, label: o.label })),
-            value: params.overlap || "combine",
-            onChange: (v) => ctx.setParams(cell.id, { overlap: v }) });
-        wrap.append(h("div.sm-form-label", null, "Where regions overlap",
-            h("span.sm-form-hint", null, " · a cell inside two regions")), overlap.node);
-        const label = h("input.sm-input", { type: "text", value: params.label || setup.label, spellcheck: "false",
-            "aria-label": "Column name", onchange: (e) => ctx.setParams(cell.id, { label: e.target.value.trim() || null }) });
-        wrap.append(h("div.sm-form-label", null, "Column", h("span.sm-form-hint", null,
-            " · the region's category; each region's own name goes in <column>_name")), label);
-
-        // Each image: how many regions, and whether its cells land on it.
-        const rows = setup.images.map((img) => h("div.sm-region-image" + (img.problem ? ".is-warn" : ""), null,
-            h("span.sm-region-name", null, img.name),
-            h("span.sm-region-meta", null, img.regions ? plural(img.regions, "region")
-                : (img.shown ? "No regions · its cells are labelled No regions" : "Shares its project's regions with another image")),
-            img.problem ? h("span.sm-region-warn", { "data-tooltip": img.problem }, icon("warning", "xs"), img.problem) : null));
-        wrap.append(h("div.sm-form-label", null, "Images"), h("div.sm-region-images", null, rows));
-        existing(wrap, setup);
-        wrap.append(h("p.sm-form-hint", null, "A cell is in a region when its centre is. Cells in no region are labelled " +
-            "Outside. Regions drawn, reshaped or deleted in the viewer later update these columns by themselves."));
-        const blocked = setup.images.some((i) => i.problem && i.regions);
-        wrap.append(h("div.sm-form-actions", null, button(cell.run ? "Update the regions" : "Bring the regions in", {
-            class: "sm-btn-primary", icon: "play", disabled: blocked || null,
-            onclick: () => ctx.run(cell.id) })));
+        const images = new Map();
+        used.forEach((r) => images.set(r.image, (images.get(r.image) || 0) + 1));
+        const sources = [...new Set(used.map((r) => r.origin || "viewer"))].map((s) => SOURCES[s] || s);
+        const left = all.length - used.length;
+        const label = ((cell.run || {}).effective || {}).label || (cell.params || {}).label || setup.label;
+        const many = setup.images.length > 1;
+        const chips = [...images.entries()].slice(0, 8).map(([image, count]) =>
+            h("span.sm-rg-chip", null, h("span.sm-rg-chip-name", null, image), h("span.sm-rg-chip-n", null, n(count))));
+        if (images.size > 8) chips.push(h("span.sm-rg-chip.is-more", null, "+" + (images.size - 8)));
+        // h() children: a null is left out (Element.append would write "null").
+        wrap.append(h("div", { style: { display: "contents" } }, h("div.sm-rg-sum-main", null,
+            h("span.sm-rg-sum-icon", null, icon("map")),
+            h("div.sm-rg-sum-text", null,
+                h("strong", null, plural(used.length, "region") + (many ? " on " + plural(images.size, "image") : "")),
+                h("span", null, [left ? left + " left out" : null, sources.length ? "from " + sources.join(", ") : null]
+                    .filter(Boolean).join(" · "))),
+            h("div.sm-rg-sum-actions", null,
+                button("Edit regions", { kind: "primary", class: "sm-btn-sm", icon: "map", onclick: edit }),
+                h("button.sm-icon-btn", { type: "button", "aria-label": "Add regions", "data-tooltip": "Add regions",
+                    onclick: (e) => menu(window.__scimap, e.currentTarget) }, icon("plus")))),
+        many ? h("div.sm-rg-chips", null, chips) : null,
+        h("p.sm-rg-sum-cols", null, "Columns ", h("code", null, label), " · ", h("code", null, label + "_name"),
+            (setup.supports || {}).region_ids && (cell.params || {}).ids ? [" · ", h("code", null, label + "_id")] : null)));
     }
 
-    function existing(wrap, setup) {
-        if (!(setup.existing || []).length) return;
-        const words = { viewer: "from the viewer's Map to cells", qc: "QC regions", named: "named for regions", step: "made by another Regions step" };
-        wrap.append(h("div.sm-banner.is-quiet", null, icon("info"),
-            h("span.sm-banner-text", null, "Already in the data, and usable in every step as they are: ",
-                setup.existing.map((c, i) => h("span", null, i ? ", " : "", h("code", null, c.name), " (" + (words[c.kind] || c.kind) + ")")))));
-    }
+    /** Kept for the cells' settings branch: the sheet is where regions are chosen. */
+    function form(cell, ctx) { return summary(cell, ctx); }
 
     /** The banner of a done step whose regions changed in the viewer. */
     function pendingBanner(cell, ctx) {
@@ -150,5 +120,107 @@ window.ScimapRegions = (function () {
             button("Update now", { class: "sm-btn-sm", onclick: () => ctx.run(cell.id) }));
     }
 
-    return { form, pendingBanner, reset };
+    // -- the Regions menu ------------------------------------------------------------------------------------------
+
+    function menu(ws, anchor) {
+        if (!ws) return;
+        const step = (ws.view.notebook.cells || []).some((c) => c.tool === "regions");
+        const items = [
+            { heading: true, label: "Add regions" },
+            { label: "Draw in the viewer", icon: "external", onSelect: () => drawInViewer(ws, anchor) },
+            { label: "Draw on the tissue map", icon: "lasso", onSelect: () => window.ScimapRegionSheet.open(ws, { mode: "draw", origin: anchor }) },
+            { sep: true },
+            { heading: true, label: "Import regions" },
+            { label: "From Plexora", icon: "map", onSelect: () => window.ScimapRegionSheet.open(ws, { mode: "browse", origin: anchor }) },
+            { label: "From QuPath or OMERO", icon: "upload", onSelect: () => window.ScimapRegionSheet.open(ws, { mode: "import", origin: anchor }) },
+        ];
+        if (step) {
+            items.push({ sep: true });
+            items.push({ label: "Edit regions", icon: "rename", onSelect: () => window.ScimapRegionSheet.open(ws, { mode: "browse", origin: anchor }) });
+        }
+        ws.menu(anchor, items);
+    }
+
+    // -- the trip to the viewer and back ---------------------------------------------------------------------------
+
+    /**
+     * To the viewer with the ROI tool open and the pen in hand. With several images, which one is asked first
+     * (unless `image` names it). The regions already there are noted, so the ones drawn are known on return.
+     */
+    async function drawInViewer(ws, anchor, image, options) {
+        const context = ws.view.notebook.context || {};
+        const projects = context.projects || [];
+        let setup = null;
+        try { setup = await load(ws.notebookId, null, true); } catch (err) { setup = null; }
+        const images = setup ? setup.images : projects.map((p) => ({ name: p, project: p }));
+        const go = (entry) => {
+            const project = entry.project || entry.name;
+            const known = setup ? setup.regions.filter((r) => r.project === project).map((r) => r.id) : null;
+            try {
+                window.sessionStorage.setItem(ARRIVAL_KEY, JSON.stringify({ project, tool: "freehand", at: Date.now(),
+                    edit: Boolean(options && options.edit) }));
+                window.sessionStorage.setItem(DRAW_KEY, JSON.stringify({ notebook_id: ws.notebookId, project, image: entry.name,
+                    known, title: ws.view.notebook.title, at: Date.now() }));
+            } catch (err) { /* the trip still works; nothing is armed */ }
+            const open = window.ScimapRegionSheet && window.ScimapRegionSheet.current;
+            if (open) open.close();
+            ws.lastProject = project;
+            ws.leaveReturn();
+            ws.go(ws.viewerHref(project, "tool=roi"));
+        };
+        const named = image && images.find((i) => i.name === image);
+        if (named || images.length === 1) { go(named || images[0]); return; }
+        if (!anchor) { go(images[0]); return; }
+        window.ScimapUi.pickList(anchor, { title: "Draw on which image?", noun: "images", value: null,
+            items: images.map((i) => ({ value: i.name, label: i.name, hint: i.regions ? plural(i.regions, "region") : "" })),
+            onChange: (v) => go(images.find((i) => i.name === v)) });
+    }
+
+    /**
+     * Back from drawing in the viewer: regions drawn there join by themselves -- a Regions step that exists
+     * follows the viewer (sync), and one is made, and run, only when something was drawn.
+     */
+    async function afterViewer(ws) {
+        let note = null;
+        try { note = JSON.parse(window.sessionStorage.getItem(DRAW_KEY) || "null"); } catch (err) { note = null; }
+        if (!note || note.notebook_id !== ws.notebookId) return;
+        try { window.sessionStorage.removeItem(DRAW_KEY); } catch (err) { /* once is enough */ }
+        if (Date.now() - (note.at || 0) > 6 * 60 * 60 * 1000) return;
+        let setup;
+        try { setup = await load(ws.notebookId, null, true); } catch (err) { return; }
+        const known = new Set(note.known || []);
+        const fresh = setup.regions.filter((r) => r.project === note.project && !known.has(r.id));
+        if (!fresh.length) return;
+        const step = (ws.view.notebook.cells || []).filter((c) => c.tool === "regions").pop();
+        if (step) {
+            ws.toast(plural(fresh.length, "region") + " drawn in the viewer joined Regions.");
+            return;
+        }
+        try {
+            const answer = await json("/api/notebooks/" + encodeURIComponent(ws.notebookId) + "/regions/save", {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ step: {}, run: true }) });
+            reset();
+            ws.apply(answer.view);
+            if (answer.cell) { ws.select(answer.cell); ws.focusCell(answer.cell, true); }
+            ws.toast(plural(fresh.length, "region") + " drawn in the viewer. Labelling the cells…");
+        } catch (err) {
+            ws.toast(err.message);
+        }
+    }
+
+    /** The toast's Undo after a save: the regions as they were, where nobody has changed them since. */
+    async function undoSave(ws) {
+        try {
+            const answer = await json("/api/notebooks/" + encodeURIComponent(ws.notebookId) + "/regions/undo",
+                { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+            reset();
+            ws.apply(answer.view);
+            ws.toast(answer.left && answer.left.length ? "Undone, except on " + answer.left.join(", ") + ", changed since."
+                : "Regions put back as they were.");
+        } catch (err) {
+            ws.toast(err.message);
+        }
+    }
+
+    return { form, summary, pendingBanner, menu, drawInViewer, afterViewer, undoSave, reset };
 })();

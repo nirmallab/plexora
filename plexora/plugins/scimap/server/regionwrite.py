@@ -26,6 +26,13 @@ def _by_image(document, work) -> dict:
     return {image["name"]: image["project"] for image in regions.images_of(document, work)}
 
 
+def _color(value):
+    """A `#rrggbb` colour for a new category, or None."""
+    import re
+
+    return value if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value) else None
+
+
 def _geometry(value):
     if not isinstance(value, dict) or value.get("type") not in ("Polygon", "MultiPolygon"):
         raise RunError("invalid_input", "A region's outline is a polygon.")
@@ -66,6 +73,8 @@ def plan_writes(document, work, body) -> dict:
         entry = {"category": str(item.get("category") or "Region"), "name": str(item.get("name") or ""),
                  "geometry": regions.to_pixels(frame(item.get("image")), _geometry(item.get("geometry"))),
                  "method": "lasso", "origin": {"source": "notebook", "at": time.strftime("%Y-%m-%dT%H:%M:%S")}}
+        if _color(item.get("color")):
+            entry["color"] = _color(item.get("color"))
         slot(item.get("image"))["create"].append(entry)
     for item in body.get("change") or []:
         entry = {"id": str(item.get("id"))}
@@ -82,12 +91,18 @@ def plan_writes(document, work, body) -> dict:
         # Regions from a file the person dropped, placed on one image.
         read = regionfiles.regions_of(document, str(item.get("file") or ""))
         wanted = set(str(i) for i in item.get("ids") or [r["id"] for r in read["regions"]])
+        # Renamed or put in another category on the sheet before saving.
+        names = item.get("names") if isinstance(item.get("names"), dict) else {}
+        categories = item.get("categories") if isinstance(item.get("categories"), dict) else {}
+        colors = item.get("colors") if isinstance(item.get("colors"), dict) else {}
         for region in read["regions"]:
             if region["id"] not in wanted:
                 continue
+            category = str(categories.get(region["id"]) or region.get("category") or read["tool"].capitalize())
             slot(item.get("image"))["create"].append({
-                "category": region.get("category") or read["tool"].capitalize(),
-                "name": region.get("name") or "",
+                **({"color": _color(colors.get(category))} if _color(colors.get(category)) else {}),
+                "category": category,
+                "name": str(names[region["id"]]) if region["id"] in names else (region.get("name") or ""),
                 "geometry": _file_to_pixels(region["full"], item.get("scale"), item.get("offset")),
                 "method": "imported",
                 "origin": {"source": read["tool"], "file": read["name"], "id": region["id"],

@@ -197,7 +197,7 @@ window.ScimapCells = (function () {
     function deleteButton(cell, ctx) {
         const ok = canDelete(cell, ctx);
         const why = cell.state === "running" || cell.state === "queued" ? "Stop the step to delete it"
-            : "Prepare goes last: the other steps read its file";
+            : "Delete the other steps first: they all read Prepare's file";
         return h("button.sm-icon-btn.sm-cell-x", { type: "button", "aria-label": "Delete step",
             "data-tooltip": ok ? "Delete step" : why, disabled: !ok || null,
             onclick: (e) => { e.stopPropagation(); ctx.deleteStep(cell.id); } }, icon("x"));
@@ -1738,6 +1738,8 @@ window.ScimapCells = (function () {
         if (cell.tool === "regions") {
             const pending = window.ScimapRegions.pendingBanner(cell, ctx);
             if (pending) section.append(pending);
+            // What the step uses and the way back to the sheet, above its result.
+            if (!cell.collapsed) section.append(window.ScimapRegions.summary(cell, ctx));
         }
         if (cell.tool === "subset") {
             // Its result is data, not a figure: what it kept and the way onto it.

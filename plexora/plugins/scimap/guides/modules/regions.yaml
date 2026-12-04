@@ -1,16 +1,17 @@
 id: regions
 tool: regions
-title: Regions from the viewer
-summary: Label each {unit} with the region it is in, from the regions drawn in the viewer.
+title: Regions
+summary: Label each {unit} with the region it is in, drawn in the viewer or on the tissue map, or imported.
 done_when: {column: {role: regions}}
 intro:
   what: >-
-    Labels each {unit} with the region it falls in, from the regions drawn in the image viewer.
+    Labels each {unit} with the region it falls in: regions drawn in the image viewer or on the
+    tissue map here, or imported from QuPath or OMERO.
   why: >-
     Regions let you compare parts of the tissue, such as tumor and stroma, in every later step.
   how: >-
-    Draw regions in the viewer first, then press Run here. The labels update when the regions
-    change.
+    Press Regions, draw or import the regions, then Save. The labels update when the regions
+    change in the viewer.
 steps:
   - id: add
     title: Bring in the regions drawn on the tissue
@@ -20,7 +21,9 @@ steps:
         Regions drawn in the viewer, a tumour bed, a margin, a structure someone outlined, are
         kept by the viewer. This step makes them columns, so every step can group, compare or
         subset by them. Nothing is exported or imported by hand.
-      how: Press **Regions** in the bar at the top of the page to add the step.
+      how: >-
+        Press **Regions** in the bar at the top of the page: draw in the viewer or on the tissue
+        map, or bring regions in from Plexora or a QuPath or OMERO file.
     complete: {when: {cell: {tool: regions, is: present}}, on: click}
     bind: {cell: {tool: regions, pick: new}}
     advance: auto
@@ -28,13 +31,12 @@ steps:
       - {label: "hl.syncFromViewer reference", url: "https://pro.scimap.xyz/api/hl/syncFromViewer/"}
       - {label: "hl.addExternalROI reference", url: "https://pro.scimap.xyz/api/hl/addExternalROI/"}
   - id: run
-    title: Choose the regions and bring them in
-    target: {anchor: cell.run, cell: "@add"}
+    title: Choose the regions and label the cells
+    target: {anchor: cell.head, cell: "@add"}
     text:
       how: >-
-        Tick the categories to use. Quality-control regions, when there are any, go in a column of
-        their own. Choose what a {unit} inside two regions is called, then press **Bring the
-        regions in**.
+        On the Regions sheet, tick the regions to use, review the changes, then press **Save and
+        label cells**. **Edit regions** on the step opens the sheet again.
       more: >-
         A {unit} is in a region when its centre is. {Units} in no region are labelled Outside, and
         those of a {sample} with no regions are labelled No regions, so an unannotated {sample} is

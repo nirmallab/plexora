@@ -158,6 +158,8 @@ window.ScimapWorkspace = (function () {
                 requestAnimationFrame(() => Load.phase("paint"));
             }
             this.restoreReturn();
+            // Back from drawing regions in the viewer: what was drawn joins Regions.
+            if (window.ScimapRegions && (this.view.working || {}).exists) window.ScimapRegions.afterViewer(this).catch(() => null);
             if (window.ScimapGuide) window.ScimapGuide.attach(this);
             this.schedulePoll();
             this.watchRecords();
@@ -340,8 +342,8 @@ window.ScimapWorkspace = (function () {
                             tip: this.selectedStepForData() ? "The data the selected step works on" : "The data new steps start on" }),
                     h("span.sm-tbar-rule", { "aria-hidden": "true" }),
                     tbtn("View data", "fileTable", () => this.openDataView(), { disabled: !ready, tip: "Look through the data's tables" }),
-                    tbtn("Regions", "map", () => this.openHelper("regions"), { disabled: !ready, guide: "tool:regions",
-                        tip: "Label cells by the regions drawn in the viewer" }),
+                    tbtn("Regions", "map", (e) => window.ScimapRegions.menu(this, e.currentTarget), { disabled: !ready, guide: "tool:regions",
+                        menu: true, tip: "Draw, import or choose the regions that label cells" }),
                     tbtn("Subset", "filter", () => this.openHelper("subset"), { disabled: !ready, guide: "tool:subset",
                         tip: "Keep the cells that meet your conditions" }),
                     h("span.sm-tbar-rule", { "aria-hidden": "true" }),

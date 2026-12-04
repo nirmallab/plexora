@@ -101,6 +101,9 @@ PLUGIN = Plugin(
         "scimapTable.js",
         # The sheet over the notebook (View data, the Cell Type Builder).
         "scimapSheet.js",
+        # Regions on the sheet: every region of every image, drawn, imported or chosen.
+        "scimapRegionGeom.js",
+        "scimapRegionSheet.js",
         # The Cell Type Builder: the Cell types step's body and the builder on the sheet.
         "scimapBuilder.js",
         "scimapData.js",
@@ -111,7 +114,7 @@ PLUGIN = Plugin(
         "scimapWorkflow.js",
         "scimapWorkspace.js",
     ),
-    styles=("scimap.css", "scimapEmbed.css", "scimapBuilder.css"),
+    styles=("scimap.css", "scimapEmbed.css", "scimapBuilder.css", "scimapRegions.css"),
     # On every viewer page: re-applies the overlay a step put on the image
     # (it persists across the projects of a dataset) and offers the way back
     # to the notebook. Asks the server nothing until a step has been viewed.

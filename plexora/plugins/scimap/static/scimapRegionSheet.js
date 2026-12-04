@@ -1,0 +1,1389 @@
+// Regions: every region of the notebook's images on one sheet, whatever made it.
+//
+// One surface for the four ways in -- regions drawn in the viewer, drawn here over the cells, brought in from
+// Plexora, read from a QuPath or OMERO file -- because they end in one record: the project's ROI store, which the
+// viewer shows too. The sheet edits a working copy (drafts, renames, deletions, the regions left out); nothing is
+// written until Save, which goes through `/regions/save` (server/regionwrite.py) and runs the Regions step.
+//
+// Left: the regions, grouped by image, ticked when the step uses them. Right: the image's cells (WebGL, every
+// cell) with the outlines over them; the lasso and polygon draw new ones. Below the list, Review, then Save.
+// A single-image notebook shows no image controls. Unsaved work survives closing the sheet and switching image:
+// it is kept per notebook until saved or discarded.
+window.ScimapRegionSheet = (function () {
+    "use strict";
+
+    const { h, icon, button, n } = window.ScimapDom;
+    const G = () => window.ScimapRegionGeom;
+    const Kit = () => window.ScimapKit;
+    const UI = () => window.ScimapUi;
+
+    const PALETTE = ["#e4572e", "#3d8bfd", "#2eb67d", "#f2a541", "#9b5de5", "#00a6a6", "#e83f6f", "#6c757d"];
+    const REST = [148, 156, 172, 170];
+    const SOURCES = { viewer: "Viewer", notebook: "Drawn here", qupath: "QuPath", omero: "OMERO", geojson: "File",
+        plexora: "Plexora file" };
+
+    let current = null;
+    // Unsaved work per notebook: the sheet can close (Escape, Back) without losing a drawing.
+    const kept = new Map();
+
+    function base() {
+        const r = document.getElementById("sm_workspace");
+        return ((r && r.dataset.base) || "/plugins/scimap").replace(/\/$/, "");
+    }
+
+    async function json(path, init) {
+        const response = await fetch(base() + path, init);
+        let body = null;
+        try { body = await response.json(); } catch (err) { body = null; }
+        if (!response.ok || !body || body.success === false) {
+            const error = new Error((body && body.message) || ("The server answered " + response.status));
+            error.code = body && body.code;
+            throw error;
+        }
+        return body;
+    }
+
+    async function bin(path) {
+        const response = await fetch(base() + path);
+        if (!response.ok) {
+            let message = "The server answered " + response.status;
+            try { message = (await response.json()).message || message; } catch (err) { /* keep */ }
+            throw new Error(message);
+        }
+        return window.ScimapEmbed.unpack(await response.arrayBuffer());
+    }
+
+    function plural(count, word, many) {
+        return n(count) + " " + (count === 1 ? word : (many || word + "s"));
+    }
+
+    function rgb(hex) {
+        const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+        if (!m) return [120, 130, 150];
+        const v = parseInt(m[1], 16);
+        return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+    }
+
+    // -- the working copy ------------------------------------------------------------------------------------------
+
+    function blank() {
+        return { drafts: new Map(), edits: new Map(), deleted: new Set(), files: new Map(), staged: new Map(),
+            skip: null, label: null, overlap: null, seq: 0, undo: [], redo: [] };
+    }
+
+    /** Is there anything to save? */
+    function dirty(W, setup) {
+        if (W.drafts.size || W.edits.size || W.deleted.size || W.staged.size) return true;
+        if (W.label || W.overlap) return true;
+        if (W.skip) {
+            const was = setup.skip || {};
+            const keys = new Set([...Object.keys(was), ...W.skip.keys()]);
+            for (const p of keys) {
+                const a = new Set(was[p] || []), b = W.skip.get(p) || new Set();
+                if (a.size !== b.size || [...a].some((x) => !b.has(x))) return true;
+            }
+        }
+        return false;
+    }
+
+    // -- open ------------------------------------------------------------------------------------------------------
+
+    /**
+     * `options.mode`: "browse" (the list), "draw" (the lasso in hand) or "import" (the file drop).
+     * `options.origin`: the element it grows out of.
+     */
+    function open(ws, options) {
+        ws = ws || window.__scimap;
+        if (!ws || !ws.view) return null;
+        const o = options || {};
+        if (current) { current.go(o.mode); return current; }
+        if (!(ws.view.working || {}).exists) { ws.toast("Prepare the data first; regions label its cells."); return null; }
+
+        const nbId = ws.notebookId;
+        if (!kept.has(nbId)) kept.set(nbId, blank());
+        const W = kept.get(nbId);
+        const S = { setup: null, image: null, view: "list", search: "", source: "all", focus: null, hover: null,
+            tool: o.mode === "draw" ? "lasso" : "pan", coords: new Map(), counts: new Map(), loaded: new Set(),
+            outlines: new Map(), drawing: null, redraw: null, seq: 0, saving: false, error: null };
+
+        // -- the frame: head, list, map ----------------------------------------------------------------------------
+        const title = window.ScimapSheet.title(icon("map", "sm"), "Regions", "");
+        const shut = h("button.sm-icon-btn.sm-sheet-x", { type: "button", "aria-label": "Close Regions",
+            "data-tooltip": "Close  Esc", onclick: () => close() }, icon("x"));
+        const side = h("aside.sm-rg-side", { "aria-label": "Regions" });
+        const glCanvas = h("canvas.sm-rg-gl", { "aria-hidden": "true" });
+        const ink = h("canvas.sm-rg-ink", { "aria-hidden": "true" });
+        const stage = h("div.sm-rg-stage", { tabindex: "0", "aria-label": "Tissue map: the cells of the image and the regions over them" },
+            glCanvas, ink);
+        const barLeft = h("div.sm-rg-bar.is-left");
+        const barRight = h("div.sm-rg-bar.is-right");
+        const status = h("div.sm-rg-status", { role: "status" });
+        const mapWait = h("div.sm-rg-wait", null, h("span.sm-spin"), "Reading the cells…");
+        const map = h("main.sm-rg-map", null, stage, barLeft, barRight, status, mapWait);
+        const sheet = window.ScimapSheet.open(ws, {
+            label: "Regions", cls: "sm-rg", origin: o.origin,
+            head: [title, h("span.sm-spacer"), shut],
+            body: h("div.sm-rg-body", null, side, map),
+            focus: shut,
+            onEscape: () => escape(),
+            onClose: () => {
+                current = null;
+                window.removeEventListener("resize", onResize);
+                if (S.gl) S.gl.destroy();
+            },
+        });
+        const api = { go, close, get dirty() { return S.setup ? dirty(W, S.setup) : false; } };
+        current = api;
+
+        let gl = null;
+        try {
+            gl = window.ScimapScatterGL.create(glCanvas);
+            S.gl = gl;
+            gl.setStyle({ rest: 0.28, gold: [242, 184, 36, 255], base: 2.4 });
+            gl.onView = () => paintInk();
+        } catch (err) {
+            mapWait.textContent = err.message;
+        }
+        const onResize = () => { if (gl) { gl.redraw(); } };
+        window.addEventListener("resize", onResize);
+
+        function close() { sheet.close(); }
+
+        function go(mode) {
+            if (mode === "import") { S.view = "import"; paintSide(); return; }
+            if (mode === "draw") { S.view = "list"; setTool("lasso"); paintSide(); return; }
+            S.view = "list";
+            paintSide();
+        }
+
+        // Escape: the innermost thing first -- a shape being drawn, the namer, then a side view; else the sheet closes.
+        function escape() {
+            if (S.drawing) { S.drawing = null; paintInk(); paintStatus(); return true; }
+            if (document.querySelector(".sm-rg-namer")) { UI().close(); return true; }
+            if (S.redraw) { S.redraw = null; paintStatus(); return true; }
+            if (S.view !== "list") { S.view = "list"; paintSide(); return true; }
+            return false;
+        }
+
+        // -- loading -------------------------------------------------------------------------------------------------
+        async function load() {
+            side.innerHTML = "";
+            side.append(h("div.sm-rg-loading", null, h("span.sm-spin"), "Reading the regions…"));
+            try {
+                const cell = (ws.view.notebook.cells || []).filter((c) => c.tool === "regions").pop();
+                const answer = await json("/api/notebooks/" + encodeURIComponent(nbId) + "/regions/setup" +
+                    (cell ? "?cell=" + encodeURIComponent(cell.id) : ""));
+                S.setup = answer.setup;
+            } catch (err) {
+                side.innerHTML = "";
+                side.append(h("div.sm-rg-empty", null, icon("warning"), h("p", null, err.message)));
+                return;
+            }
+            const setup = S.setup;
+            S.single = setup.images.length <= 1;
+            S.colors = new Map((setup.categories || []).map((c) => [c.label, c.color]));
+            // Quality-control regions have a column of their own (`<label>_qc`); they are not chosen here.
+            S.byKey = new Map(setup.regions.filter((r) => !r.qc)
+                .map((r) => [r.project + "|" + r.id, Object.assign({ key: r.project + "|" + r.id }, r)]));
+            S.reopened = dirty(W, setup);
+            const picked = O_image();
+            title.setSub(subline());
+            paintSide();
+            if (picked) showImage(picked).then(() => countEvery());
+            if (o.mode === "import") go("import");
+        }
+
+        /** Every other image's counts, one at a time behind the first, so no row waits for its image to be opened. */
+        async function countEvery() {
+            if (!(S.setup.supports && S.setup.supports.region_counts)) return;
+            const nb = "/api/notebooks/" + encodeURIComponent(nbId);
+            for (const image of S.setup.images.filter((i) => i.regions).map((i) => i.name)) {
+                if (S.counts.has(image) || !current) continue;
+                try {
+                    const answer = await json(nb + "/regions/counts?image=" + encodeURIComponent(image));
+                    S.counts.set(image, answer.counts.cells || {});
+                    if (S.view === "list") paintSide();
+                } catch (err) { /* that image's rows keep their dash */ }
+            }
+        }
+
+        function O_image() {
+            const images = S.setup.images;
+            if (o.image && images.some((i) => i.name === o.image)) return o.image;
+            const withRegions = images.find((i) => i.regions);
+            return (withRegions || images[0] || {}).name || null;
+        }
+
+        function subline() {
+            const all = rows().filter((r) => !r.gone);
+            const images = new Set(all.map((r) => r.image)).size;
+            return all.length ? plural(all.length, "region") + (S.single ? "" : " on " + plural(images, "image"))
+                : "Draw regions, or bring them in from a file";
+        }
+
+        function projectOf(image) {
+            return ((S.setup.images || []).find((i) => i.name === image) || {}).project || image;
+        }
+
+        // -- one list of rows: stored regions as edited, drafts, regions staged from files ---------------------------
+        function skipOf(project) {
+            if (W.skip && W.skip.has(project)) return W.skip.get(project);
+            return new Set((S.setup.skip || {})[project] || []);
+        }
+
+        function rows() {
+            const out = [];
+            S.byKey.forEach((r) => {
+                if (W.deleted.has(r.key)) return;
+                const e = W.edits.get(r.key) || {};
+                out.push(Object.assign({}, r, { name: e.name !== undefined ? e.name : r.name, category: e.category || r.category,
+                    geometry: e.geometry || (S.outlines.get(r.key) || {}).geometry || null, edited: Boolean(W.edits.get(r.key)),
+                    used: !skipOf(r.project).has(r.id), kind: "stored",
+                    cells: e.geometry ? e.cells : (S.counts.get(r.image) || {})[r.id] }));
+            });
+            W.drafts.forEach((d) => out.push(Object.assign({}, d, { kind: "draft", used: true, origin: "notebook" })));
+            W.staged.forEach((f) => out.push(Object.assign({}, f, { kind: "file", used: true })));
+            return out;
+        }
+
+        // A new category takes the first palette colour no category has yet, and keeps it when saved.
+        function colorOf(category) {
+            if (S.colors.has(category)) return S.colors.get(category);
+            const taken = new Set([...S.colors.values()].map((c) => String(c).toLowerCase()));
+            const c = PALETTE.find((p) => !taken.has(p)) || PALETTE[S.colors.size % PALETTE.length];
+            S.colors.set(category, c);
+            return c;
+        }
+
+        function label(r) {
+            return r.name || r.category || "Region";
+        }
+
+        // -- undo ------------------------------------------------------------------------------------------------
+        function act(what, redo, undo) {
+            redo();
+            W.undo.push({ what, redo, undo });
+            if (W.undo.length > 100) W.undo.shift();
+            W.redo = [];
+            changed();
+        }
+        function undoLast() {
+            const step = W.undo.pop();
+            if (!step) return;
+            step.undo();
+            W.redo.push(step);
+            changed();
+            ws.toast("Undone: " + step.what + ".");
+        }
+        function redoLast() {
+            const step = W.redo.pop();
+            if (!step) return;
+            step.redo();
+            W.undo.push(step);
+            changed();
+        }
+        function changed() {
+            title.setSub(subline());
+            paintSide();
+            recolor();
+            paintInk();
+            paintBars();
+        }
+
+        function setUsed(list, on) {
+            const before = new Map();
+            list.forEach((r) => before.set(r.project, new Set(skipOf(r.project))));
+            act(on ? "use " + plural(list.length, "region") : "leave out " + plural(list.length, "region"), () => {
+                if (!W.skip) W.skip = new Map();
+                list.forEach((r) => {
+                    const set = new Set(skipOf(r.project));
+                    if (on) set.delete(r.id); else set.add(r.id);
+                    W.skip.set(r.project, set);
+                });
+            }, () => {
+                before.forEach((set, project) => W.skip.set(project, set));
+            });
+        }
+
+        function rename(r, name) {
+            name = String(name || "").trim();
+            if (name === (r.name || "")) return;
+            if (r.kind === "draft") {
+                const was = r.name;
+                act("rename", () => { W.drafts.get(r.key).name = name; }, () => { W.drafts.get(r.key).name = was; });
+            } else if (r.kind === "file") {
+                const was = r.name;
+                act("rename", () => { W.staged.get(r.key).name = name; }, () => { W.staged.get(r.key).name = was; });
+            } else {
+                const was = W.edits.get(r.key);
+                act("rename", () => { W.edits.set(r.key, Object.assign({}, was, { name })); },
+                    () => { if (was) W.edits.set(r.key, was); else W.edits.delete(r.key); });
+            }
+        }
+
+        function recategorize(r, category) {
+            category = String(category || "").trim();
+            if (!category || category === r.category) return;
+            colorOf(category);
+            if (r.kind === "draft" || r.kind === "file") {
+                const map = r.kind === "draft" ? W.drafts : W.staged;
+                const was = r.category;
+                act("change category", () => { map.get(r.key).category = category; map.get(r.key).color = colorOf(category); },
+                    () => { map.get(r.key).category = was; map.get(r.key).color = colorOf(was); });
+            } else {
+                const was = W.edits.get(r.key);
+                act("change category", () => { W.edits.set(r.key, Object.assign({}, was, { category })); },
+                    () => { if (was) W.edits.set(r.key, was); else W.edits.delete(r.key); });
+            }
+        }
+
+        function remove(r) {
+            if (S.focus === r.key) S.focus = null;
+            if (r.kind === "draft") {
+                const was = W.drafts.get(r.key);
+                act("delete " + label(r), () => W.drafts.delete(r.key), () => W.drafts.set(r.key, was));
+            } else if (r.kind === "file") {
+                const was = W.staged.get(r.key);
+                act("remove " + label(r), () => W.staged.delete(r.key), () => W.staged.set(r.key, was));
+            } else {
+                act("delete " + label(r), () => W.deleted.add(r.key), () => W.deleted.delete(r.key));
+            }
+        }
+
+        function reshape(r, geometry) {
+            const xy = (S.coords.get(r.image) || {}).xy;
+            const cells = xy ? G().countInside(xy, geometry) : null;
+            if (r.kind === "draft") {
+                const was = W.drafts.get(r.key);
+                act("redraw " + label(r), () => W.drafts.set(r.key, Object.assign({}, was, { geometry, cells })),
+                    () => W.drafts.set(r.key, was));
+            } else {
+                const was = W.edits.get(r.key);
+                act("redraw " + label(r), () => W.edits.set(r.key, Object.assign({}, was, { geometry, cells })),
+                    () => { if (was) W.edits.set(r.key, was); else W.edits.delete(r.key); });
+            }
+        }
+
+        function addDraft(geometry, name, category) {
+            const xy = (S.coords.get(S.image) || {}).xy;
+            W.seq += 1;
+            const key = "new:" + W.seq + ":" + Date.now().toString(36);
+            const draft = { key, id: key, project: projectOf(S.image), image: S.image, name, category,
+                color: colorOf(category), geometry, cells: xy ? G().countInside(xy, geometry) : null };
+            act("add " + (name || category), () => W.drafts.set(key, draft), () => W.drafts.delete(key));
+            S.focus = key;
+            W.lastCategory = category;
+            changed();
+        }
+
+        // -- the side: list, import, review ------------------------------------------------------------------------
+        function paintSide() {
+            if (!S.setup) return;
+            side.innerHTML = "";
+            if (S.view === "import") return paintImport();
+            if (S.view === "review") return paintReview();
+            paintList();
+        }
+
+        function paintList() {
+            const setup = S.setup;
+            const pick = setup.supports && setup.supports.region_pick;
+            const search = Kit().input({ icon: "search", placeholder: "Search regions", value: S.search, clearable: true,
+                label: "Search regions", className: "sm-rg-search" });
+            search.input.addEventListener("input", () => { S.search = search.input.value; paintRows(); });
+            const sourceBtn = h("button.sm-rg-chipbtn" + (S.source !== "all" ? ".is-on" : ""), { type: "button",
+                "aria-haspopup": "listbox", "data-tooltip": "Show regions from one source",
+                onclick: (e) => {
+                    const present = [...new Set(rows().map((r) => r.origin || "viewer"))];
+                    UI().pickList(e.currentTarget, { title: "Source", noun: "sources",
+                        items: [{ value: "all", label: "All sources" }].concat(present.map((s) => ({ value: s, label: SOURCES[s] || s }))),
+                        value: S.source, onChange: (v) => { S.source = v; paintSide(); } });
+                } }, icon("filter", "xs"), h("span", null, S.source === "all" ? "All" : (SOURCES[S.source] || S.source)));
+            const importBtn = h("button.sm-rg-chipbtn", { type: "button", "data-tooltip": "Bring in regions from a QuPath, OMERO or Plexora file",
+                onclick: () => go("import") }, icon("upload", "xs"), h("span", null, "Import"));
+            side.append(h("div.sm-rg-tools", null, search.node, sourceBtn, importBtn));
+            if (S.reopened && dirty(W, setup)) {
+                // Work left unsaved when the sheet last closed: still here, and said once.
+                side.append(h("p.sm-rg-note", null, icon("history", "xs"),
+                    h("span", null, "Your unsaved changes are kept from before. ",
+                        h("button.sm-rg-link", { type: "button", onclick: () => discard() }, "Discard them"))));
+                S.reopened = false;
+            }
+            const list = h("div.sm-rg-list", { role: "list" });
+            side.append(list);
+            const foot = h("footer.sm-rg-foot");
+            side.append(foot);
+
+            function paintRows() {
+                list.innerHTML = "";
+                const all = rows();
+                if (!all.length) {
+                    list.append(empty());
+                    paintFoot(foot, all, pick);
+                    return;
+                }
+                const q = S.search.trim().toLowerCase();
+                const shown = all.filter((r) => (S.source === "all" || (r.origin || "viewer") === S.source) &&
+                    (!q || (label(r) + " " + r.category + " " + r.image).toLowerCase().includes(q)));
+                const byImage = new Map();
+                S.setup.images.forEach((i) => byImage.set(i.name, []));
+                shown.forEach((r) => { if (!byImage.has(r.image)) byImage.set(r.image, []); byImage.get(r.image).push(r); });
+                byImage.forEach((items, image) => {
+                    if (!items.length && (q || S.source !== "all")) return;
+                    if (!S.single) list.append(groupHead(image, items, pick));
+                    else if (items.length && pick) list.append(singleHead(items));
+                    items.forEach((r) => list.append(row(r, pick)));
+                    if (!items.length && !S.single) {
+                        list.append(h("div.sm-rg-none", null, "No regions on this image"));
+                    }
+                });
+                if (!list.children.length) list.append(h("div.sm-rg-none.is-pad", null, "No regions match."));
+                paintFoot(foot, all, pick);
+            }
+            paintRows();
+            if (!pick && (S.setup.why || {}).region_pick) {
+                side.insertBefore(h("p.sm-rg-note", null, icon("info", "xs"), S.setup.why.region_pick), list);
+            }
+        }
+
+        function empty() {
+            return h("div.sm-rg-empty", null,
+                h("span.sm-rg-empty-icon", null, icon("map")),
+                h("strong", null, "No regions yet"),
+                h("p", null, "Draw around cells on the map, or bring regions in from a file or the viewer."),
+                h("div.sm-rg-empty-actions", null,
+                    button("Draw on the map", { class: "sm-btn-sm", icon: "lasso", onclick: () => setTool("lasso") }),
+                    button("Import a file", { class: "sm-btn-sm", icon: "upload", onclick: () => go("import") }),
+                    button("Draw in the viewer", { class: "sm-btn-sm", icon: "external",
+                        onclick: () => window.ScimapRegions.drawInViewer(ws, null, S.image) })));
+        }
+
+        function groupHead(image, items, pick) {
+            const info = S.setup.images.find((i) => i.name === image) || {};
+            const stored = items.filter((r) => r.kind === "stored");
+            const used = stored.filter((r) => r.used).length;
+            const fresh = items.length - stored.length;
+            const box = pick && stored.length ? Kit().checkbox({ label: "Use every region of " + image,
+                checked: used === stored.length, mixed: used > 0 && used < stored.length,
+                onChange: (on) => setUsed(stored, on) }) : null;
+            const on = image === S.image;
+            return h("div.sm-rg-group" + (on ? ".is-on" : ""), { role: "listitem" },
+                box ? box.node : h("span.sm-rg-gap"),
+                h("button.sm-rg-group-name", { type: "button", "data-tooltip": on ? "On the map" : "Show on the map",
+                    onclick: () => showImage(image) }, icon("image", "xs"), h("span", null, image)),
+                h("span.sm-rg-group-meta", null,
+                    stored.length ? (pick ? used + " of " + stored.length : String(stored.length)) : "",
+                    fresh ? h("span.sm-rg-new", null, "+" + fresh) : null),
+                info.problem ? h("span.sm-rg-warn", { "data-tooltip": info.problem }, icon("warning", "xs")) : null);
+        }
+
+        function singleHead(items) {
+            const stored = items.filter((r) => r.kind === "stored");
+            if (!stored.length) return h("span");
+            const used = stored.filter((r) => r.used).length;
+            const box = Kit().checkbox({ label: "Use every region", checked: used === stored.length,
+                mixed: used > 0 && used < stored.length, onChange: (on) => setUsed(stored, on) });
+            return h("div.sm-rg-group.is-single", null, box.node,
+                h("span.sm-rg-group-label", null, used === stored.length ? "All regions used" : used + " of " + stored.length + " used"));
+        }
+
+        function row(r, pick) {
+            const on = S.focus === r.key;
+            const color = r.color || S.colors.get(r.category) || "#8a94a6";
+            // A new region is used: its tick is shown, fixed, so every row lines up and reads the same.
+            const box = !pick ? h("span.sm-rg-gap")
+                : r.kind === "stored" ? Kit().checkbox({ label: "Use " + label(r), checked: r.used, onChange: (v) => setUsed([r], v) }).node
+                : Kit().checkbox({ label: label(r) + " is used", checked: true, disabled: true }).node;
+            const tag = r.kind === "draft" ? h("span.sm-rg-tag.is-new", null, "New")
+                : r.kind === "file" ? h("span.sm-rg-tag.is-file", null, SOURCES[r.origin] || "File")
+                : r.edited ? h("span.sm-rg-tag", null, "Edited") : null;
+            const source = r.kind === "stored" ? (SOURCES[r.origin] || "Viewer") : null;
+            const count = r.cells === undefined || r.cells === null ? h("span.sm-rg-count.is-none", null, "–")
+                : h("span.sm-rg-count", { "data-tooltip": "Cells inside: a cell is in a region when its centre is" }, n(r.cells));
+            const more = h("button.sm-icon-btn.sm-rg-more", { type: "button", "aria-label": "More for " + label(r),
+                onclick: (e) => { e.stopPropagation(); rowMenu(e.currentTarget, r); } }, icon("dots"));
+            const node = h("div.sm-rg-row" + (on ? ".is-on" : "") + (r.used ? "" : ".is-off"), { role: "listitem", tabindex: "-1",
+                onclick: () => focusRegion(r), ondblclick: (e) => { if (e.target.closest(".sm-rg-name")) editName(node, r); },
+                onmouseenter: () => { S.hover = r.key; paintInk(); }, onmouseleave: () => { S.hover = null; paintInk(); } },
+            box,
+            h("span.sm-rg-swatch", { style: { background: color } }),
+            h("span.sm-rg-text", null,
+                h("span.sm-rg-name", null, label(r)),
+                h("span.sm-rg-sub", null, [r.name ? r.category : null, source].filter(Boolean).join(" · "))),
+            tag, count, more);
+            return node;
+        }
+
+        function editName(node, r) {
+            const field = h("input.sm-rg-rename", { type: "text", value: r.name || "", spellcheck: "false",
+                "aria-label": "Region name", placeholder: r.category });
+            const name = node.querySelector(".sm-rg-name");
+            name.replaceWith(field);
+            field.focus();
+            field.select();
+            let done = false;
+            const finish = (save) => {
+                if (done) return;
+                done = true;
+                if (save && field.value.trim() !== (r.name || "")) rename(r, field.value);
+                else paintSide();
+            };
+            field.addEventListener("keydown", (e) => {
+                if (e.key === "Enter") { e.preventDefault(); finish(true); }
+                if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+            });
+            field.addEventListener("blur", () => finish(true));
+        }
+
+        function rowMenu(anchor, r) {
+            const items = [
+                { label: "Rename", icon: "rename", onSelect: () => {
+                    const node = anchor.closest(".sm-rg-row");
+                    if (node) editName(node, r);
+                } },
+                { label: "Change category", icon: "tag", onSelect: () => pickCategory(anchor, r.category, (c) => recategorize(r, c)) },
+            ];
+            if (r.kind !== "file" && !r.solid) {
+                items.push({ label: "Redraw outline", icon: "lasso", onSelect: () => startRedraw(r) });
+            }
+            if (r.kind === "stored") {
+                items.push({ label: "Edit in the viewer", icon: "external", onSelect: () => window.ScimapRegions.drawInViewer(ws, null, r.image, { edit: true }) });
+            }
+            items.push({ sep: true });
+            items.push({ label: r.kind === "file" ? "Don't import" : "Delete", icon: "trash", danger: true, onSelect: () => remove(r) });
+            ws.menu(anchor, items);
+        }
+
+        function pickCategory(anchor, value, done) {
+            const labels = [...new Set([...(S.setup.categories || []).filter((c) => !c.qc).map((c) => c.label),
+                ...rows().map((r) => r.category)].filter(Boolean))];
+            const field = h("input.sm-input", { type: "text", value: "", placeholder: "New category", spellcheck: "false",
+                "aria-label": "New category" });
+            const pop = h("div.sm-rg-catpop", null,
+                h("div.sm-rg-catpop-list", null, labels.map((c) => h("button.sm-rg-cat" + (c === value ? ".is-on" : ""), {
+                    type: "button", onclick: () => { UI().close(); done(c); } },
+                h("span.sm-rg-swatch", { style: { background: colorOf(c) } }), h("span", null, c)))),
+                h("div.sm-rg-catpop-new", null, field, button("Add", { class: "sm-btn-sm", onclick: () => {
+                    if (field.value.trim()) { UI().close(); done(field.value.trim()); }
+                } })));
+            field.addEventListener("keydown", (e) => {
+                if (e.key === "Enter" && field.value.trim()) { e.preventDefault(); UI().close(); done(field.value.trim()); }
+            });
+            UI().float(anchor, pop, { width: 240, align: "end" });
+        }
+
+        function paintFoot(foot, all, pick) {
+            foot.innerHTML = "";
+            const stored = all.filter((r) => r.kind === "stored");
+            const off = stored.filter((r) => !r.used).length;
+            const fresh = all.length - stored.length;
+            const has = dirty(W, S.setup);
+            const step = Boolean(S.setup.step);
+            const words = [plural(all.length - off, "region") + " used"];
+            if (off) words.push(off + " left out");
+            if (fresh) words.push(fresh + " new");
+            foot.append(h("div.sm-rg-foot-sum", null, h("span", null, words.join(" · ")),
+                has ? h("button.sm-rg-link", { type: "button", onclick: () => discard() }, "Discard changes") : null));
+            const ready = all.length - off > 0;
+            const primary = button(step ? (has ? "Review changes" : "No changes") : "Review and use", {
+                kind: "primary", icon: "arrowR", disabled: !ready || (step && !has) || null,
+                onclick: () => { S.view = "review"; paintSide(); } });
+            foot.append(primary);
+        }
+
+        function discard() {
+            const fresh = blank();
+            Object.assign(W, fresh);
+            S.focus = null;
+            changed();
+        }
+
+        // -- import: QuPath, OMERO and Plexora files -----------------------------------------------------------------
+        function paintImport() {
+            const setup = S.setup;
+            const head = h("div.sm-rg-pane-head", null,
+                h("button.sm-icon-btn", { type: "button", "aria-label": "Back to the regions", onclick: () => { S.view = "list"; paintSide(); } },
+                    icon("chevL")),
+                h("div", null, h("h2", null, "Import regions"),
+                    h("p", null, "QuPath GeoJSON, OMERO ROI CSV, or a Plexora export")));
+            side.append(head);
+            const supported = setup.supports && setup.supports.region_files;
+            if (!supported) {
+                side.append(h("p.sm-rg-note", null, icon("info", "xs"), (setup.why || {}).region_files || "Needs a newer SCIMAP Pro."));
+                return;
+            }
+            const picker = h("input", { type: "file", multiple: true, accept: ".geojson,.json,.csv,.tsv", hidden: true,
+                onchange: () => { [...picker.files].forEach(readFile); picker.value = ""; } });
+            const drop = h("div.sm-rg-drop", { role: "button", tabindex: "0", onclick: () => picker.click(),
+                onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); picker.click(); } } },
+            icon("upload"), h("strong", null, "Drop region files here"), h("span", null, "or click to choose"), picker);
+            ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("is-over"); }));
+            ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("is-over"); }));
+            drop.addEventListener("drop", (e) => [...(e.dataTransfer.files || [])].forEach(readFile));
+            const body = h("div.sm-rg-files");
+            body.append(drop);
+            W.files.forEach((f) => body.append(fileCard(f)));
+            side.append(body);
+            // Only regions that land on their image count: a file placed at the wrong scale adds nothing.
+            const ticked = [...W.files.values()].reduce((s, f) => s + (f.image && f.preview
+                ? [...f.ticked].filter((id) => !(f.preview.off || []).includes(id)).length : 0), 0);
+            side.append(h("footer.sm-rg-foot", null,
+                h("div.sm-rg-foot-sum", null, W.files.size ? plural(ticked, "region") + " to add" : "Nothing read yet"),
+                button(ticked ? "Add " + plural(ticked, "region") : "Add regions", { kind: "primary", icon: "plus",
+                    disabled: !ticked || null, onclick: () => stageFiles() })));
+        }
+
+        async function readFile(file) {
+            const token = "reading:" + Math.random().toString(36).slice(2);
+            W.files.set(token, { token, name: file.name, reading: true, ticked: new Set(), regions: [] });
+            paintSide();
+            const form = new FormData();
+            form.append("file", file, file.name);
+            try {
+                const answer = await json("/api/notebooks/" + encodeURIComponent(nbId) + "/regions/import/parse",
+                    { method: "POST", body: form });
+                const f = answer.file;
+                W.files.delete(token);
+                const entry = { token: f.file, name: f.name, tool: f.tool, regions: f.regions, skipped: f.skipped || {},
+                    image: f.match || (S.single ? (S.setup.images[0] || {}).name : null), scale: 1, offset: [0, 0],
+                    ticked: new Set(f.regions.map((r) => r.id)), preview: null };
+                W.files.set(entry.token, entry);
+                if (entry.image) preview(entry);
+            } catch (err) {
+                W.files.set(token, { token, name: file.name, error: err.message, ticked: new Set(), regions: [] });
+            }
+            paintSide();
+        }
+
+        async function preview(f) {
+            if (!f.image) return;
+            f.previewing = (f.previewing || 0) + 1;
+            const mine = f.previewing;
+            try {
+                const answer = await json("/api/notebooks/" + encodeURIComponent(nbId) + "/regions/import/preview", {
+                    method: "POST", headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ file: f.token, image: f.image, scale: f.scale, offset: f.offset }) });
+                if (mine !== f.previewing) return;
+                f.preview = answer.preview;
+                f.error = null;
+            } catch (err) {
+                if (mine !== f.previewing) return;
+                f.preview = null;
+                f.error = err.message;
+            }
+            if (S.view === "import") paintSide();
+            const show = () => { paintInk(); zoomToFile(f); };
+            if (f.image !== S.image) showImage(f.image).then(show);
+            else show();
+        }
+
+        /** The map on a placed file's regions, so where they land is seen at once. */
+        function zoomToFile(f) {
+            if (!f.preview || !f.preview.matrix) return;
+            const shapes = f.regions.filter((r) => f.ticked.has(r.id)).map((r) => G().transform(r.outline, f.preview.matrix));
+            if (!shapes.length) return;
+            // Placed off the cells (a wrong scale): stay on the cells; the warning says why nothing lands.
+            if ((f.preview.off || []).length) { if (gl) gl.fit(true); return; }
+            const boxes = shapes.map((g) => G().bounds(g)).filter(Boolean);
+            const box = [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])),
+                Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
+            zoomTo({ type: "Polygon", coordinates: [[[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]], [box[0], box[1]]]] });
+        }
+
+        function fileCard(f) {
+            if (f.reading) return h("div.sm-rg-file.is-wait", null, h("span.sm-spin"), h("span", null, "Reading " + f.name + "…"));
+            const remove = h("button.sm-icon-btn", { type: "button", "aria-label": "Remove " + f.name,
+                onclick: () => { W.files.delete(f.token); paintSide(); paintInk(); } }, icon("x"));
+            if (f.error && !f.regions.length) {
+                return h("div.sm-rg-file.is-err", null, h("div.sm-rg-file-head", null, icon("warning", "sm"),
+                    h("strong", null, f.name), remove), h("p", null, f.error));
+            }
+            const skipped = Object.entries(f.skipped || {}).map(([k, v]) => v + " " + k).join(", ");
+            const images = S.setup.images.map((i) => ({ value: i.name, label: i.name }));
+            const where = Kit().select({ label: "Image", items: images, value: f.image || "", empty: "Choose the image",
+                onChange: (v) => { f.image = v; f.preview = null; preview(f); paintSide(); } });
+            const num = (value, aria, step, onChange) => {
+                const field = h("input.sm-input.sm-rg-num", { type: "number", value: String(value), step: String(step),
+                    "aria-label": aria });
+                field.addEventListener("change", () => { const v = parseFloat(field.value); if (isFinite(v)) onChange(v); });
+                return field;
+            };
+            const scale = num(f.scale, "Scale: file pixels per image pixel", 0.05, (v) => { if (v > 0) { f.scale = v; preview(f); } });
+            const ox = num(f.offset[0], "Offset x, in file pixels", 1, (v) => { f.offset = [v, f.offset[1]]; preview(f); });
+            const oy = num(f.offset[1], "Offset y, in file pixels", 1, (v) => { f.offset = [f.offset[0], v]; preview(f); });
+            const p = f.preview;
+            const off = p ? p.off || [] : [];
+            const warn = !f.image ? h("p.sm-rg-filewarn", null, icon("warning", "xs"), "Choose the image these regions were drawn on.")
+                : off.length ? h("p.sm-rg-filewarn", null, icon("warning", "xs"),
+                    off.length + " of " + f.regions.length + " fall mostly off this image. Check the image and the scale.")
+                : f.error ? h("p.sm-rg-filewarn", null, icon("warning", "xs"), f.error) : null;
+            const list = h("div.sm-rg-filelist", null, f.regions.map((r) => {
+                const box = Kit().checkbox({ label: "Add " + (r.name || r.category), checked: f.ticked.has(r.id),
+                    onChange: (v) => { if (v) f.ticked.add(r.id); else f.ticked.delete(r.id); paintSide(); paintInk(); } });
+                const cells = p && p.cells ? p.cells[r.id] : undefined;
+                return h("div.sm-rg-filerow" + (off.includes(r.id) ? ".is-off" : ""), null, box.node,
+                    h("span.sm-rg-swatch", { style: { background: colorOf(r.category || f.tool) } }),
+                    h("span.sm-rg-text", null, h("span.sm-rg-name", null, r.name || r.category || r.id),
+                        h("span.sm-rg-sub", null, r.name ? r.category : "")),
+                    h("span.sm-rg-count" + (cells === undefined ? ".is-none" : ""), null, cells === undefined ? "–" : n(cells)));
+            }));
+            return h("div.sm-rg-file", null,
+                h("div.sm-rg-file-head", null, icon("file", "sm"), h("strong", { title: f.name }, f.name),
+                    h("span.sm-rg-tag.is-file", null, SOURCES[f.tool] || f.tool), remove),
+                h("p.sm-rg-file-meta", null, plural(f.regions.length, "region") + (skipped ? " · skipped " + skipped : "")),
+                h("div.sm-rg-place", null,
+                    h("label", null, h("span", null, "Image"), where.node),
+                    h("label", null, h("span", { "data-tooltip": "File pixels per image pixel: 0.5 when the file was drawn on a half-size image" }, "Scale"), scale),
+                    h("label", null, h("span", null, "Offset"), h("span.sm-rg-pair", null, ox, oy))),
+                warn, list);
+        }
+
+        function stageFiles() {
+            const added = [];
+            W.files.forEach((f) => {
+                if (!f.image || !f.ticked.size || !f.preview) return;
+                const matrix = f.preview.matrix;
+                f.regions.filter((r) => f.ticked.has(r.id) && !(f.preview.off || []).includes(r.id)).forEach((r) => {
+                    const key = "file:" + f.token + ":" + r.id;
+                    const category = r.category || (SOURCES[f.tool] || "Imported");
+                    added.push({ key, id: key, fileId: r.id, token: f.token, scale: f.scale, offset: f.offset,
+                        project: projectOf(f.image), image: f.image, name: r.name || "", category, origin: f.tool,
+                        color: colorOf(category), geometry: G().transform(r.outline, matrix),
+                        cells: f.preview.cells ? f.preview.cells[r.id] : null });
+                });
+            });
+            if (!added.length) return;
+            act("add " + plural(added.length, "region") + " from files",
+                () => added.forEach((a) => W.staged.set(a.key, a)), () => added.forEach((a) => W.staged.delete(a.key)));
+            W.files.clear();
+            S.view = "list";
+            paintSide();
+            const first = added[0];
+            const fit = () => {
+                const boxes = added.filter((a) => a.image === first.image).map((a) => G().bounds(a.geometry)).filter(Boolean);
+                if (!boxes.length) return;
+                zoomTo({ type: "Polygon", coordinates: [[[Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1]))],
+                    [Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))]]] });
+            };
+            if (first.image !== S.image) showImage(first.image).then(fit);
+            else fit();
+        }
+
+        // -- review and save --------------------------------------------------------------------------------------
+        function changesByImage() {
+            const out = new Map();
+            const at = (image) => { if (!out.has(image)) out.set(image, { drawn: 0, files: new Map(), deleted: 0, edited: 0, off: 0, on: 0 }); return out.get(image); };
+            W.drafts.forEach((d) => { at(d.image).drawn += 1; });
+            W.staged.forEach((f) => { const c = at(f.image); c.files.set(f.origin, (c.files.get(f.origin) || 0) + 1); });
+            W.deleted.forEach((k) => { const r = S.byKey.get(k); if (r) at(r.image).deleted += 1; });
+            W.edits.forEach((e, k) => { const r = S.byKey.get(k); if (r && !W.deleted.has(k)) at(r.image).edited += 1; });
+            S.byKey.forEach((r) => {
+                if (W.deleted.has(r.key)) return;
+                const was = new Set((S.setup.skip || {})[r.project] || []).has(r.id);
+                const now = skipOf(r.project).has(r.id);
+                if (now && !was) at(r.image).off += 1;
+                if (!now && was) at(r.image).on += 1;
+            });
+            return out;
+        }
+
+        function paintReview() {
+            const head = h("div.sm-rg-pane-head", null,
+                h("button.sm-icon-btn", { type: "button", "aria-label": "Back to the regions", onclick: () => { S.view = "list"; paintSide(); } },
+                    icon("chevL")),
+                h("div", null, h("h2", null, "Review"), h("p", null, "What Save writes, and the columns it labels")));
+            side.append(head);
+            const body = h("div.sm-rg-review");
+            const changes = changesByImage();
+            if (!changes.size) {
+                body.append(h("p.sm-rg-none.is-pad", null, S.setup.step ? "No changes to the regions." : "Every region as it is."));
+            }
+            changes.forEach((c, image) => {
+                const lines = [];
+                if (c.drawn) lines.push(["plus", plural(c.drawn, "region") + " drawn here", "is-add"]);
+                c.files.forEach((count, tool) => lines.push(["upload", plural(count, "region") + " from " + (SOURCES[tool] || tool), "is-add"]));
+                if (c.edited) lines.push(["rename", plural(c.edited, "region") + " renamed or redrawn", ""]);
+                if (c.deleted) lines.push(["trash", plural(c.deleted, "region") + " deleted, here and in the viewer", "is-del"]);
+                if (c.off) lines.push(["eye", plural(c.off, "region") + " left out", "is-off"]);
+                if (c.on) lines.push(["check", plural(c.on, "region") + " used again", ""]);
+                body.append(h("section.sm-rg-change", null,
+                    S.single ? null : h("h3", null, icon("image", "xs"), image),
+                    h("ul", null, lines.map(([ic, text, cls]) => h("li" + (cls ? "." + cls : ""), null, icon(ic, "xs"), text)))));
+            });
+            // The columns: name and overlap, set once, rarely changed.
+            const labelNow = W.label || S.setup.label;
+            const field = h("input.sm-input", { type: "text", value: labelNow, spellcheck: "false", "aria-label": "Column name",
+                onchange: (e) => { const v = e.target.value.trim(); W.label = v && v !== S.setup.label ? v : null; paintSide(); } });
+            const seg = UI().segmented({ label: "Where regions overlap", value: W.overlap || S.setup.overlap || "combine",
+                choices: (S.setup.overlaps || []).map((x) => ({ value: x.value, label: x.label })),
+                onChange: (v) => { W.overlap = v !== (S.setup.overlap || "combine") ? v : null; } });
+            const ids = S.setup.supports && S.setup.supports.region_ids;
+            body.append(h("section.sm-rg-settings", null,
+                h("h3", null, "Columns"),
+                h("label.sm-rg-field", null, h("span", null, "Name"), field),
+                h("p.sm-rg-hint", null, "Writes ", h("code", null, labelNow), " (category), ", h("code", null, labelNow + "_name"),
+                    ids ? [" and ", h("code", null, labelNow + "_id")] : null, ". A cell is in a region when its centre is."),
+                h("div.sm-rg-field", null, h("span", null, "Where regions overlap"), seg.node)));
+            if (W.deleted.size) {
+                body.append(h("p.sm-rg-note.is-warn", null, icon("warning", "xs"),
+                    "Deleted regions are removed from the project, so the viewer no longer shows them either. Undo after saving puts them back."));
+            }
+            side.append(body);
+            const save = button(S.saving ? "Saving…" : "Save and label cells", { kind: "primary", icon: "check",
+                disabled: S.saving || null, onclick: () => saveAll() });
+            side.append(h("footer.sm-rg-foot", null,
+                button("Back", { onclick: () => { S.view = "list"; paintSide(); } }),
+                S.error ? h("span.sm-rg-err", { role: "alert" }, S.error) : h("span.sm-spacer"),
+                save));
+        }
+
+        function body() {
+            const create = [];
+            W.drafts.forEach((d) => create.push({ image: d.image, name: d.name, category: d.category, geometry: d.geometry,
+                color: colorOf(d.category) }));
+            const change = [];
+            W.edits.forEach((e, k) => {
+                const r = S.byKey.get(k);
+                if (!r || W.deleted.has(k)) return;
+                const item = { image: r.image, id: r.id };
+                if (e.name !== undefined) item.name = e.name;
+                if (e.category) item.category = e.category;
+                if (e.geometry) item.geometry = e.geometry;
+                change.push(item);
+            });
+            const del = [];
+            W.deleted.forEach((k) => { const r = S.byKey.get(k); if (r) del.push({ image: r.image, id: r.id }); });
+            const files = new Map();
+            W.staged.forEach((f) => {
+                const key = f.token + "|" + f.image;
+                if (!files.has(key)) files.set(key, { file: f.token, image: f.image, scale: f.scale, offset: f.offset, ids: [], names: {}, categories: {}, colors: {} });
+                const entry = files.get(key);
+                entry.ids.push(f.fileId);
+                entry.names[f.fileId] = f.name;
+                entry.categories[f.fileId] = f.category;
+                entry.colors[f.category] = colorOf(f.category);
+            });
+            const step = {};
+            if (W.skip) {
+                const skip = {};
+                W.skip.forEach((set, project) => { if (set.size) skip[project] = [...set]; });
+                // Regions deleted now are not left out: there is nothing to leave.
+                Object.keys(skip).forEach((p) => { skip[p] = skip[p].filter((id) => !W.deleted.has(p + "|" + id)); });
+                step.skip = skip;
+            }
+            if (W.label) step.label = W.label;
+            if (W.overlap) step.overlap = W.overlap;
+            return { create, change, delete: del, files: [...files.values()], step, run: true };
+        }
+
+        async function saveAll() {
+            S.saving = true;
+            S.error = null;
+            paintSide();
+            try {
+                const answer = await json("/api/notebooks/" + encodeURIComponent(nbId) + "/regions/save", {
+                    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body()) });
+                kept.delete(nbId);
+                if (window.ScimapRegions) window.ScimapRegions.reset();
+                const wrote = Object.values(answer.saved || {}).reduce((s, x) => s + x.created.length + x.changed.length + x.deleted.length, 0);
+                close();
+                ws.apply(answer.view);
+                if (answer.cell) { ws.select(answer.cell); ws.focusCell(answer.cell, true); }
+                const ran = answer.ran && answer.ran.error ? " " + answer.ran.error : " Labelling the cells…";
+                ws.toast((wrote ? "Regions saved." : "Choices saved.") + ran,
+                    wrote ? { label: "Undo", run: () => window.ScimapRegions.undoSave(ws) } : null);
+            } catch (err) {
+                S.saving = false;
+                S.error = err.message;
+                paintSide();
+            }
+        }
+
+        // -- the map -----------------------------------------------------------------------------------------------
+        async function showImage(image) {
+            if (!image || !gl) return;
+            S.image = image;
+            S.drawing = null;
+            const mine = ++S.seq;
+            mapWait.hidden = false;
+            mapWait.textContent = "";
+            mapWait.append(h("span.sm-spin"), "Reading the cells of " + image + "…");
+            paintBars();
+            paintSide();
+            try {
+                if (!S.coords.has(image)) {
+                    const q = "key=spatial" + (S.single && !(ws.view.working || {}).image_column ? "" : "&image=" + encodeURIComponent(image));
+                    const got = await bin("/api/notebooks/" + encodeURIComponent(nbId) + "/embedding/coords?" + q);
+                    S.coords.set(image, { xy: got.arrays.xy, extent: got.meta.extent, yDown: got.meta.y_down !== false });
+                }
+                if (mine !== S.seq) return;
+                const c = S.coords.get(image);
+                gl.setPoints(c.xy, c.extent, c.yDown);
+                mapWait.hidden = true;
+                recolor();
+                await loadOutlines(image, mine);
+            } catch (err) {
+                if (mine !== S.seq) return;
+                mapWait.textContent = err.message;
+            }
+        }
+
+        async function loadOutlines(image, mine) {
+            const nb = "/api/notebooks/" + encodeURIComponent(nbId);
+            if (!S.loaded.has(image)) {
+                const answer = await json(nb + "/regions/outlines?image=" + encodeURIComponent(image));
+                const project = answer.outlines.project;
+                answer.outlines.features.forEach((f) => S.outlines.set(project + "|" + f.id, f));
+                (answer.outlines.categories || []).forEach((c) => { if (!S.colors.has(c.label)) S.colors.set(c.label, c.color); });
+                S.loaded.add(image);
+            }
+            if (mine !== S.seq) return;
+            paintSide();
+            recolor();
+            paintInk();
+            if (!S.counts.has(image)) {
+                const supported = S.setup.supports && S.setup.supports.region_counts;
+                try {
+                    if (supported) {
+                        const answer = await json(nb + "/regions/counts?image=" + encodeURIComponent(image));
+                        S.counts.set(image, answer.counts.cells || {});
+                    } else {
+                        // Without hl.rois.count: the same centre rule over the outlines drawn here.
+                        const xy = S.coords.get(image).xy;
+                        const cells = {};
+                        S.byKey.forEach((r) => {
+                            const g = (S.outlines.get(r.key) || {}).geometry;
+                            if (r.image === image && g) cells[r.id] = G().countInside(xy, g);
+                        });
+                        S.counts.set(image, cells);
+                    }
+                } catch (err) { S.counts.set(image, {}); }
+                if (S.view === "list") paintSide();
+            }
+        }
+
+        /** Cells coloured by the region they will be labelled with; the focused region's in gold. */
+        function recolor() {
+            const c = S.coords.get(S.image);
+            if (!gl || !c) return;
+            const count = c.xy.length >> 1;
+            const colors = new Uint8Array(count * 4);
+            for (let i = 0; i < count; i += 1) colors.set(REST, i * 4);
+            const here = rows().filter((r) => r.image === S.image && r.geometry);
+            here.filter((r) => r.used).forEach((r) => {
+                const m = G().mask(c.xy, r.geometry);
+                const [cr, cg, cb] = rgb(r.color || colorOf(r.category));
+                for (let i = 0; i < count; i += 1) {
+                    if (m[i]) { colors[i * 4] = cr; colors[i * 4 + 1] = cg; colors[i * 4 + 2] = cb; colors[i * 4 + 3] = 235; }
+                }
+            });
+            gl.setColors(colors);
+            const focused = here.find((r) => r.key === S.focus);
+            const flags = new Uint8Array(count);
+            if (focused) {
+                const m = G().mask(c.xy, focused.geometry);
+                for (let i = 0; i < count; i += 1) if (m[i]) flags[i] = 2;
+            }
+            gl.setFlags(flags, Boolean(focused));
+            paintStatus();
+        }
+
+        function focusRegion(r) {
+            S.focus = r.key;
+            const go = () => {
+                recolor();
+                paintInk();
+                paintSide();
+                const fresh = rows().find((x) => x.key === r.key);
+                if (fresh && fresh.geometry) zoomTo(fresh.geometry);
+            };
+            if (r.image !== S.image) showImage(r.image).then(go);
+            else go();
+        }
+
+        function zoomTo(geometry) {
+            const b = G().bounds(geometry);
+            if (!b || !gl) return;
+            const w = glCanvas.clientWidth || 1, hh = glCanvas.clientHeight || 1;
+            const span = gl.unitsPerPixel() * gl.view.zoom;
+            const need = Math.max((b[2] - b[0]) / (w * 0.55), (b[3] - b[1]) / (hh * 0.55), span / 400);
+            gl.animateTo({ cx: (b[0] + b[2]) / 2, cy: (b[1] + b[3]) / 2, zoom: Math.min(60, Math.max(0.5, span / need)) }, 260);
+        }
+
+        function paintInk() {
+            if (!gl) return;
+            const dpr = window.devicePixelRatio || 1;
+            const w = Math.max(1, Math.round(stage.clientWidth * dpr)), hh = Math.max(1, Math.round(stage.clientHeight * dpr));
+            if (ink.width !== w || ink.height !== hh) { ink.width = w; ink.height = hh; }
+            const g = ink.getContext("2d");
+            g.setTransform(dpr, 0, 0, dpr, 0, 0);
+            g.clearRect(0, 0, w, hh);
+            if (!S.coords.has(S.image)) return;
+            const trace = (geometry) => {
+                g.beginPath();
+                G().rings(geometry).forEach((ring) => {
+                    ring.forEach(([x, y], i) => {
+                        const [sx, sy] = gl.toScreen(x, y);
+                        if (i) g.lineTo(sx, sy); else g.moveTo(sx, sy);
+                    });
+                    g.closePath();
+                });
+            };
+            const here = rows().filter((r) => r.image === S.image && r.geometry);
+            // Left-out first, so the used ones draw over them.
+            here.sort((a, b) => Number(a.used) - Number(b.used) || Number(a.key === S.focus) - Number(b.key === S.focus));
+            here.forEach((r) => {
+                const color = r.color || colorOf(r.category);
+                const strong = r.key === S.focus || r.key === S.hover;
+                trace(r.geometry);
+                g.setLineDash(r.used ? (r.kind === "stored" ? [] : [6, 4]) : [3, 4]);
+                if (r.used) {
+                    g.globalAlpha = strong ? 0.16 : 0.07;
+                    g.fillStyle = color;
+                    g.fill("evenodd");
+                }
+                g.globalAlpha = r.used ? 1 : 0.55;
+                g.lineWidth = strong ? 2.6 : 1.6;
+                g.strokeStyle = r.used ? color : "#8a94a6";
+                g.stroke();
+                g.globalAlpha = 1;
+                g.setLineDash([]);
+                if (strong || r.kind !== "stored") labelAt(g, r, color);
+            });
+            // A file being placed: its outlines, dashed, before they are added.
+            if (S.view === "import") {
+                W.files.forEach((f) => {
+                    if (f.image !== S.image || !f.preview) return;
+                    f.regions.forEach((r) => {
+                        if (!f.ticked.has(r.id)) return;
+                        trace(G().transform(r.outline, f.preview.matrix));
+                        g.setLineDash([5, 4]);
+                        g.lineWidth = 1.6;
+                        g.strokeStyle = (f.preview.off || []).includes(r.id) ? "#d64545" : "#0284c7";
+                        g.stroke();
+                        g.setLineDash([]);
+                    });
+                });
+            }
+            // A closed shape waiting for its name.
+            if (S.pending) {
+                trace(S.pending);
+                g.fillStyle = "rgba(2, 132, 199, 0.12)";
+                g.fill("evenodd");
+                g.strokeStyle = "#0284c7";
+                g.lineWidth = 2;
+                g.stroke();
+            }
+            // The shape being drawn.
+            if (S.drawing && S.drawing.path.length) {
+                g.beginPath();
+                S.drawing.path.forEach(([x, y], i) => {
+                    const [sx, sy] = gl.toScreen(x, y);
+                    if (i) g.lineTo(sx, sy); else g.moveTo(sx, sy);
+                });
+                if (S.drawing.kind === "polygon" && S.drawing.pointer) {
+                    const [px, py] = gl.toScreen(S.drawing.pointer[0], S.drawing.pointer[1]);
+                    g.lineTo(px, py);
+                }
+                g.lineWidth = 2;
+                g.strokeStyle = "#1d2939";
+                g.setLineDash(S.drawing.kind === "polygon" ? [] : [5, 3]);
+                g.stroke();
+                g.setLineDash([]);
+                if (S.drawing.kind === "polygon") {
+                    S.drawing.path.forEach(([x, y], i) => {
+                        const [sx, sy] = gl.toScreen(x, y);
+                        g.beginPath();
+                        g.arc(sx, sy, i === 0 ? 5 : 3, 0, Math.PI * 2);
+                        g.fillStyle = i === 0 ? "#ffffff" : "#1d2939";
+                        g.strokeStyle = "#1d2939";
+                        g.lineWidth = 1.5;
+                        g.fill();
+                        g.stroke();
+                    });
+                }
+            }
+        }
+
+        function labelAt(g, r, color) {
+            const c = G().centre(r.geometry);
+            if (!c) return;
+            const [sx, sy] = gl.toScreen(c[0], c[1]);
+            const text = label(r);
+            g.font = "600 11.5px 'Source Sans Pro', 'Source Sans 3', system-ui, sans-serif";
+            const wText = g.measureText(text).width;
+            const pad = 6, hBox = 20;
+            g.fillStyle = "rgba(255,255,255,0.94)";
+            g.strokeStyle = color;
+            g.lineWidth = 1;
+            const x = sx - wText / 2 - pad - 5, y = sy - hBox / 2;
+            if (g.roundRect) { g.beginPath(); g.roundRect(x, y, wText + pad * 2 + 10, hBox, 10); g.fill(); g.stroke(); }
+            else { g.fillRect(x, y, wText + pad * 2 + 10, hBox); }
+            g.fillStyle = color;
+            g.beginPath();
+            g.arc(x + pad + 2, sy, 3.5, 0, Math.PI * 2);
+            g.fill();
+            g.fillStyle = "#1d2939";
+            g.textBaseline = "middle";
+            g.fillText(text, x + pad + 10, sy + 0.5);
+        }
+
+        // -- the bars on the map ------------------------------------------------------------------------------------
+        function paintBars() {
+            barLeft.innerHTML = "";
+            barRight.innerHTML = "";
+            if (!S.setup) return;
+            if (!S.single) {
+                const names = S.setup.images.map((i) => i.name);
+                const at = names.indexOf(S.image);
+                const step = (d) => { const next = names[(at + d + names.length) % names.length]; if (next) showImage(next); };
+                barLeft.append(h("div.sm-rg-imgsw", null,
+                    h("button.sm-icon-btn", { type: "button", "aria-label": "Previous image", onclick: () => step(-1) }, icon("chevL")),
+                    h("button.sm-rg-imgname", { type: "button", "aria-haspopup": "listbox", onclick: (e) => {
+                        UI().pickList(e.currentTarget, { title: "Image", noun: "images", value: S.image,
+                            items: S.setup.images.map((i) => ({ value: i.name, label: i.name, hint: i.regions ? plural(i.regions, "region") : "" })),
+                            onChange: (v) => showImage(v) });
+                    } }, icon("image", "xs"), h("span", null, S.image || "Image"), h("span.sm-rg-imgof", null, (at + 1) + " / " + names.length),
+                    icon("chevD", "xs")),
+                    h("button.sm-icon-btn", { type: "button", "aria-label": "Next image", onclick: () => step(1) }, icon("chevR"))));
+            }
+            const tools = UI().segmented({ label: "Map tool", value: S.tool, className: "sm-rg-toolseg",
+                choices: [{ value: "pan", icon: "grip", tip: "Move and pick  V" }, { value: "lasso", icon: "lasso", tip: "Lasso: drag around cells  L" },
+                    { value: "polygon", icon: "pen", tip: "Polygon: click the corners, click the first to close  P" }],
+                onChange: (v) => setTool(v) });
+            barRight.append(tools.node,
+                h("span.sm-rg-barrule"),
+                h("button.sm-icon-btn", { type: "button", "aria-label": "Undo", "data-tooltip": W.undo.length ? "Undo " + W.undo[W.undo.length - 1].what + "  ⌘Z" : "Nothing to undo",
+                    disabled: !W.undo.length || null, onclick: () => undoLast() }, icon("undo")),
+                h("button.sm-icon-btn", { type: "button", "aria-label": "Redo", "data-tooltip": "Redo  ⇧⌘Z", disabled: !W.redo.length || null,
+                    onclick: () => redoLast() }, icon("redo")),
+                h("span.sm-rg-barrule"),
+                h("button.sm-icon-btn", { type: "button", "aria-label": "Fit the image", "data-tooltip": "Fit  F",
+                    onclick: () => gl && gl.fit(true) }, icon("full")));
+        }
+
+        function setTool(tool) {
+            S.tool = tool;
+            S.drawing = null;
+            stage.dataset.tool = tool;
+            paintBars();
+            paintStatus();
+            paintInk();
+        }
+
+        function startRedraw(r) {
+            S.redraw = r.key;
+            if (r.image !== S.image) showImage(r.image);
+            setTool("lasso");
+        }
+
+        function paintStatus() {
+            status.innerHTML = "";
+            let text = null;
+            if (S.redraw) {
+                const r = rows().find((x) => x.key === S.redraw);
+                text = [icon("lasso", "xs"), "Draw the new outline of ", h("strong", null, r ? label(r) : "the region"), h("span.sm-rg-key", null, "Esc cancels")];
+            } else if (S.tool === "lasso") {
+                text = [icon("lasso", "xs"), "Drag around the cells of a region", h("span.sm-rg-key", null, "Space pans")];
+            } else if (S.tool === "polygon") {
+                text = [icon("pen", "xs"), S.drawing ? "Click the first corner to close" : "Click the corners of a region", h("span.sm-rg-key", null, "Esc cancels")];
+            } else {
+                const r = rows().find((x) => x.key === S.focus && x.image === S.image);
+                if (r) text = [h("span.sm-rg-swatch", { style: { background: r.color || colorOf(r.category) } }), h("strong", null, label(r)),
+                    r.cells !== undefined && r.cells !== null ? " · " + plural(r.cells, "cell") : ""];
+            }
+            status.hidden = !text;
+            if (text) status.append(...text);
+        }
+
+        // -- pointer: pan, pick, lasso, polygon -------------------------------------------------------------------
+        let press = null;
+        let spaceHeld = false;
+        const local = (e) => { const b = stage.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+
+        stage.addEventListener("wheel", (e) => {
+            if (!gl) return;
+            e.preventDefault();
+            const [x, y] = local(e);
+            gl.zoomAt(x, y, Math.exp(-e.deltaY * 0.0015));
+        }, { passive: false });
+
+        stage.addEventListener("pointerdown", (e) => {
+            if (!gl || !S.coords.has(S.image) || e.button !== 0) return;
+            stage.focus({ preventScroll: true });
+            const [x, y] = local(e);
+            const drawing = (S.tool === "lasso" || S.tool === "polygon") && !spaceHeld;
+            if (drawing && S.tool === "polygon") {
+                const p = gl.toData(x, y);
+                if (!S.drawing) S.drawing = { kind: "polygon", path: [p] };
+                else {
+                    const [fx, fy] = gl.toScreen(S.drawing.path[0][0], S.drawing.path[0][1]);
+                    if (S.drawing.path.length >= 3 && Math.hypot(fx - x, fy - y) < 9) { finish(S.drawing.path.slice()); return; }
+                    S.drawing.path.push(p);
+                }
+                paintInk();
+                paintStatus();
+                return;
+            }
+            stage.setPointerCapture(e.pointerId);
+            press = { x, y, moved: false, lasso: drawing && S.tool === "lasso" };
+            if (press.lasso) S.drawing = { kind: "lasso", path: [gl.toData(x, y)] };
+        });
+
+        stage.addEventListener("pointermove", (e) => {
+            if (!gl) return;
+            const [x, y] = local(e);
+            if (S.drawing && S.drawing.kind === "polygon") { S.drawing.pointer = gl.toData(x, y); paintInk(); }
+            if (!press) return;
+            if (Math.hypot(x - press.x, y - press.y) > 3) press.moved = true;
+            if (press.lasso) {
+                const last = S.drawing.path[S.drawing.path.length - 1];
+                const p = gl.toData(x, y);
+                const [lx, ly] = gl.toScreen(last[0], last[1]);
+                if (Math.hypot(lx - x, ly - y) >= 2) { S.drawing.path.push(p); paintInk(); }
+            } else {
+                gl.panBy(x - press.x, y - press.y);
+                press.x = x;
+                press.y = y;
+            }
+        });
+
+        stage.addEventListener("pointerup", (e) => {
+            if (!press) return;
+            const was = press;
+            press = null;
+            if (was.lasso) {
+                const path = S.drawing ? S.drawing.path.slice() : [];
+                S.drawing = null;
+                if (path.length >= 3 && was.moved) finish(path);
+                else paintInk();
+                return;
+            }
+            if (!was.moved) pick(local(e));
+        });
+
+        stage.addEventListener("dblclick", (e) => {
+            if (S.drawing && S.drawing.kind === "polygon" && S.drawing.path.length >= 3) { e.preventDefault(); finish(S.drawing.path.slice()); }
+        });
+
+        stage.addEventListener("keydown", (e) => {
+            const typing = /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
+            if (typing) return;
+            if (e.key === " ") { spaceHeld = true; stage.dataset.pan = "1"; e.preventDefault(); return; }
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+            const key = e.key.toLowerCase();
+            if (key === "v") setTool("pan");
+            else if (key === "l") setTool("lasso");
+            else if (key === "p") setTool("polygon");
+            else if (key === "f" && gl) gl.fit(true);
+            else if ((e.key === "Delete" || e.key === "Backspace") && S.focus) {
+                const r = rows().find((x) => x.key === S.focus);
+                if (r) { e.preventDefault(); remove(r); }
+            }
+        });
+        stage.addEventListener("keyup", (e) => { if (e.key === " ") { spaceHeld = false; delete stage.dataset.pan; } });
+
+        // Undo and redo anywhere on the sheet but in a text field.
+        sheet.el.addEventListener("keydown", (e) => {
+            if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
+            if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.shiftKey) redoLast(); else undoLast();
+        });
+
+        function pick(at) {
+            const [dx, dy] = gl.toData(at[0], at[1]);
+            const here = rows().filter((r) => r.image === S.image && r.geometry);
+            // The smallest region under the pointer: one drawn inside another stays pickable.
+            const hit = here.filter((r) => { const b = G().bounds(r.geometry); return b && dx >= b[0] && dx <= b[2] && dy >= b[1] && dy <= b[3]
+                && G().inside(dx, dy, G().rings(r.geometry)); })
+                .sort((a, b) => G().area(a.geometry) - G().area(b.geometry))[0];
+            S.focus = hit ? hit.key : null;
+            recolor();
+            paintInk();
+            paintSide();
+            if (hit) {
+                const node = side.querySelector(".sm-rg-row.is-on");
+                if (node) node.scrollIntoView({ block: "nearest" });
+            }
+        }
+
+        function finish(path) {
+            S.drawing = null;
+            const geometry = G().polygon(path, gl.unitsPerPixel() * 1.2);
+            paintInk();
+            if (!geometry) { ws.toast("Too small to be a region."); return; }
+            if (S.redraw) {
+                const r = rows().find((x) => x.key === S.redraw);
+                S.redraw = null;
+                if (r) reshape(r, geometry);
+                setTool("pan");
+                return;
+            }
+            namer(geometry);
+        }
+
+        /** Name a closed shape: by the shape, on the map, with the count already there. */
+        function namer(geometry) {
+            const xy = (S.coords.get(S.image) || {}).xy;
+            const cells = xy ? G().countInside(xy, geometry) : null;
+            const existing = rows().filter((r) => r.image === S.image).length;
+            let category = W.lastCategory || ((S.setup.categories || []).find((c) => !c.qc) || {}).label || "Region";
+            const name = h("input.sm-input", { type: "text", value: "", placeholder: "Region " + (existing + 1),
+                spellcheck: "false", "aria-label": "Region name" });
+            const catBtn = h("button.sm-rg-catbtn", { type: "button", "aria-haspopup": "dialog" });
+            const paintCat = () => {
+                catBtn.innerHTML = "";
+                catBtn.append(h("span.sm-rg-swatch", { style: { background: colorOf(category) } }), h("span", null, category), icon("chevD", "xs"));
+            };
+            paintCat();
+            const add = () => {
+                const chosen = name.value.trim();
+                UI().close();
+                addDraft(geometry, chosen, category);
+            };
+            catBtn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const list = h("div.sm-rg-catlist");
+                const labels = [...new Set([...(S.setup.categories || []).filter((c) => !c.qc).map((c) => c.label),
+                    ...rows().map((r) => r.category)].filter(Boolean))];
+                labels.forEach((c) => list.append(h("button.sm-rg-cat" + (c === category ? ".is-on" : ""), { type: "button",
+                    onclick: () => { category = c; paintCat(); list.remove(); name.focus(); } },
+                h("span.sm-rg-swatch", { style: { background: colorOf(c) } }), h("span", null, c))));
+                const fresh = h("input.sm-input", { type: "text", placeholder: "New category", spellcheck: "false", "aria-label": "New category" });
+                fresh.addEventListener("keydown", (k) => {
+                    if (k.key === "Enter" && fresh.value.trim()) { k.preventDefault(); k.stopPropagation(); category = fresh.value.trim(); paintCat(); list.remove(); name.focus(); }
+                });
+                list.append(fresh);
+                const old = pop.querySelector(".sm-rg-catlist");
+                if (old) old.remove();
+                else { catBtn.after(list); fresh.focus(); }
+            });
+            name.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+            const pop = h("div.sm-rg-namer", { role: "dialog", "aria-label": "Name the new region" },
+                h("div.sm-rg-namer-head", null, h("strong", null, "New region"),
+                    h("span", null, cells === null ? "" : plural(cells, "cell") + " inside")),
+                h("label.sm-rg-field", null, h("span", null, "Name"), name),
+                h("div.sm-rg-field", null, h("span", null, "Category"), catBtn),
+                h("div.sm-rg-namer-actions", null,
+                    button("Discard", { class: "sm-btn-sm", onclick: () => { UI().close(); paintInk(); } }),
+                    button("Add region", { class: "sm-btn-sm", kind: "primary", icon: "plus", onclick: add })));
+            // Anchored at the shape's right edge.
+            const b = G().bounds(geometry);
+            const [sx, sy] = gl.toScreen(b[2], (b[1] + b[3]) / 2);
+            const anchor = h("span.sm-rg-anchor", { style: { left: Math.min(stage.clientWidth - 8, Math.max(8, sx)) + "px", top: Math.max(8, Math.min(stage.clientHeight - 8, sy)) + "px" } });
+            stage.parentNode.append(anchor);
+            // The shape stays drawn while it is named.
+            S.pending = geometry;
+            UI().float(anchor, pop, { width: 260, onClose: () => { anchor.remove(); S.pending = null; paintInk(); } });
+            setTimeout(() => name.focus(), 0);
+            paintInk();
+        }
+
+        load();
+        return api;
+    }
+
+    return { open, get current() { return current; }, hasWork: (id) => { const w = kept.get(id); return Boolean(w && (w.drafts.size || w.staged.size || w.edits.size || w.deleted.size)); } };
+})();
