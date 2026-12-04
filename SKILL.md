@@ -9144,6 +9144,56 @@ spans projects and needs the width.
   `scimapCells.js`, and `scimapWorkspace.js`'s Save data dialog in place of
   the Export button. `install.NEEDS` `regions` and `subset` need SCIMAP Pro
   0.1.31; guide modules `regions.yaml`, `subset.yaml`.
+- **Subsets are a tree of definitions** (`server/subsets.py`,
+  `document["subsets"]` = `{v, nodes: [{id, parent, name, expr, cell,
+  system, data, note}]}`): a node keeps its parent's cells that meet its own
+  filter, and is only a definition until it is used, because counting a
+  filter is cheap and writing a file is not. Subset steps from before the
+  tree and Measured cells (`s_valid` / `d_valid`) become nodes on read
+  (`ensure`, in memory; nothing is written until the tree changes). A node is
+  read from its nearest BUILT ancestor (`base_of`), so a column made on a
+  subset's own file is read where it was made; its backing Subset step's
+  filter is the chain below that base (`effective`), in the flat `{column:
+  rule}` form when it can be (`flat`). `normalise` refuses a cycle and
+  dropping a built node that steps work on. `evaluate` counts through
+  SCIMAP Pro's `tl.subsetTree`, one call per base, and maps the selected
+  node's mask back to All cells' rows through each file's `source_row`.
+  `changed` is the out-of-date check, DERIVED (the chain recorded at build
+  against the tree now; a build from before the tree is judged on its own
+  filter only), hooked into `notebooks._upstream`. `notebooks.py`: op
+  `set_subsets` (the whole tree; the page's undo re-sends it),
+  `view()["subsets"]` (with `tree`, `install.supports("subset_tree")`, and
+  `why`), `use_subset` (makes the node's Subset step once and runs it when
+  missing or out of date), `subset_fields` (a node's base, or a data id),
+  `subset_evaluate`; `_run_cell` moves a node's step onto its current base
+  (`_onto_base`) and runs out-of-date or missing subset builds first
+  (`_subset_builds_first`). `subsetstep.plan` hands a node to `_node_plan`
+  (records `data.node` and `data.chain`, inputs from the columns read), and
+  the export writes the filter as a Python literal (`_literal`), not JSON,
+  so the script runs as it reads. Routes `POST .../subsets/evaluate` (a
+  PXB1 frame: meta and the packed mask), `GET .../subsets/fields` (`?node=`
+  or `?data=`), `POST .../subsets/use`. `install.NEEDS["subset_tree"]` needs
+  SCIMAP Pro 0.1.35 (`tl.subsetTree`); without it the old inline Subset form
+  stays. Client: `static/scimapSubsetSheet.js` (the Subsets sheet: a d3
+  tree top-down, node cards, undo, keys, live counts, the map),
+  `static/scimapSubsetFilter.js` (the expression model and typed row editor;
+  its `words()` must equal `subsets.words`, which a test checks in Node),
+  `static/scimapSubsetMap.js` (a floating ScatterGL tissue map; a lasso
+  becomes a polygon leaf in obs coordinates), `static/scimapSubsets.css`
+  (every selector `.sm-workspace .sb-*` or `.sb-*`). The top bar's
+  "Subsets" calls `ws.openSubsets()`, and a tree node's Subset step card
+  shows "Open in Subsets". A popover in the sheet goes through
+  `ScimapUi.float`, never `ws.menu`, which sits under the sheet.
+- **A table on a data node is fetched once and worked on here**
+  (`server/fetch.py`), because the notebook reads tables by path with this
+  machine's SCIMAP Pro. `working.prepare` fetches before planning, into
+  `<results>/sources/<project>/`, recorded in `sources.json` beside the
+  notebook index, and fetches again only when the node's size or mtime
+  changed; `context.table_of` reads a fetched project from its copy. The
+  node side is `server/tableops.py` (`scimap.source_info`, streamed
+  `scimap.source`), which a node imports alone, so it imports nothing of the
+  notebook or SCIMAP Pro. csv, parquet and AnnData tables on a node are
+  supported; a Xenium run on a node is not yet.
 - **Image identity goes through `server/images.py`, and nowhere else**,
   because the working file's image column (`work["image_column"]`:
   `imageid` when Prepare wrote it, the file's own column such as
@@ -9208,8 +9258,8 @@ spans projects and needs the width.
   `io.readWindow` (at most `MAX_ROWS` x `MAX_COLS`); while a step writes the
   file the answer is "busy", never a half-written read.
 - **The shared sheet** (`static/scimapSheet.js`, `window.ScimapSheet`) is
-  the one panel under the notebook header, used by View data and the Cell
-  Type Builder; it grows out of the clicked element. While open the body is
+  the one panel under the notebook header, used by View data, the Cell
+  Type Builder and Subsets; it grows out of the clicked element. While open the body is
   inert, Tab stays inside and Escape closes it. Back closes it through a
   capture-phase `popstate` listener on window, because the router answers
   every popstate by remounting the notebook. A sheet opened over another
@@ -9338,7 +9388,7 @@ spans projects and needs the width.
   Pro; `tests/test_wp38_older_scimappro.py` stubs an older release to hold
   that.
 - A change under `static/` means bumping `VERSION` in
-  `plexora/plugins/scimap/__init__.py` (now `"20261201_premerge1"`), the
+  `plexora/plugins/scimap/__init__.py` (now `"20261204b_subsettree"`), the
   `?v=` rule in Key Invariants, or the browser keeps the old file.
 - Tests: `plexora/plugins/scimap/tests/test_region_step.py`,
   `test_data_objects.py`, `test_notebook_foundations.py`, `test_workflow.py`,
@@ -9352,6 +9402,10 @@ spans projects and needs the width.
   `test_lineage.py`, `test_two_phase_commit.py`, `test_runs_and_sync.py`,
   `test_headlines.py`, `test_sidebar_reading.py`, `test_data_card.py`,
   `test_wp38_older_scimappro.py` and the per-work-package `test_wp*.py`.
+  The subset tree added `test_subset_tree_model.py`,
+  `test_subset_tree_flow.py` and `test_scimap_on_a_node.py` (a real node
+  process, `tests/node_harness.py`); the flow tests skip unless a SCIMAP Pro
+  with `tl.subsetTree` is first on `PYTHONPATH`.
 - `audit/` holds the redesign's review rounds (`review/r1`..`r5`), its
   proposal and the build records `build/WP00.md`..`WP38.md`; no server code
   reads it, though `test_sidebar_reading.py` reads the biologist drafts in
