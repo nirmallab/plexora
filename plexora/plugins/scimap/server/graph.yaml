@@ -116,8 +116,8 @@ tools:
     waives:
       "mode:spatialTranscriptomics": the regions are the viewer's drawn ROIs, read on any data with a linked image
     next:
-      - {tool: region_enrichment, why: Which cell types each region holds more of.}
-      - {tool: subset, why: Keep the cells of one region.}
+      - {tool: region_enrichment, why: Which cell types each ROI holds more of.}
+      - {tool: subset, why: Keep the cells of one ROI.}
     alternatives: []
     not_for: []
 
@@ -479,7 +479,7 @@ tools:
     needs:
       - id: regions
         if: {role: regions}
-        reason: Requires regions
+        reason: Requires ROIs
         fix: regions
         covers: ["obs:ROI"]
     uses:
@@ -490,9 +490,9 @@ tools:
       "obs:imageid": imageId is passed from the working record
       "obs:phenotype": the cell-label column is chosen in the step's form, from any labels or regions
     next:
-      - {tool: region_expression, why: Test what differs in expression between two regions.}
+      - {tool: region_expression, why: Test what differs in expression between two ROIs.}
     alternatives:
-      - {tool: composition, why: Shares per region without a test.}
+      - {tool: composition, why: Shares per ROI without a test.}
     not_for: []
 
   region_expression:
@@ -500,7 +500,7 @@ tools:
     needs:
       - id: regions
         if: {role: regions}
-        reason: Requires regions
+        reason: Requires ROIs
         fix: regions
         covers: ["obs:ROI"]
     uses:

@@ -141,7 +141,7 @@ def test_regions_follow_the_viewer_and_make_a_subset(client):
     assert step["versions"] == 1, "following the viewer replaces the version"
     assert set(_values(client, nb, "ROI")) == {"Tumor", "Outside"}
     reader = next(c for c in view["notebook"]["cells"] if c["id"] == composition)
-    assert reader["state"] == "outdated" and reader["stale"]["reason"] == "The regions changed in the viewer."
+    assert reader["state"] == "outdated" and reader["stale"]["reason"] == "The ROIs changed in the viewer."
 
     # A subset of the tumour, and a step switched onto it.
     count = _ok(client.post(f"/plugins/scimap/api/notebooks/{nb}/subset/count", json={"where": {"ROI": ["Tumor"]}}))

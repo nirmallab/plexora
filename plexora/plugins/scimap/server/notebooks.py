@@ -2274,7 +2274,7 @@ def sync_regions(notebook_id) -> dict:
             continue
         updates[cell["id"]] = {"regions_seen": now_digest, "regions_pending": {
             "fingerprint": change["fingerprint"], "diff": change["diff"],
-            "text": _regions.describe_diff(change["diff"]) or "Regions changed", "at": time.time()}}
+            "text": _regions.describe_diff(change["diff"]) or "ROIs changed", "at": time.time()}}
 
     if updates:
         def change_fn(doc):

@@ -178,7 +178,7 @@ def after_run(document, cell, run, previous, name) -> None:
     elif run.get("auto"):
         # Following the viewer: the columns are new, the version is not.
         # A reader with read tokens sees the new content stamp itself.
-        mark_readers(document, columns_made(run), "The regions changed in the viewer.", skip=cell["id"],
+        mark_readers(document, columns_made(run), "The ROIs changed in the viewer.", skip=cell["id"],
                      untracked=True)
     else:
         label = label_of(run)
@@ -648,7 +648,7 @@ def _cause(document, lin, token, current, data_id, record=None):
         if _writes_of(cell).get(sec) == current:
             run = shown_run(cell)
             if run.get("auto"):
-                return "The regions changed in the viewer."
+                return "The ROIs changed in the viewer."
             at = time.strftime("%H:%M", time.localtime(run.get("finished_at") or time.time()))
             if cell is owner:
                 return f"{_name_of(cell)} was rerun at {at}."

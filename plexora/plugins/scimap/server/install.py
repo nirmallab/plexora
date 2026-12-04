@@ -99,16 +99,16 @@ NEEDS = {
                      "Strict cell-type rules need SCIMAP Pro 0.1.35 or newer (tl.autoPhenotype with workflow)."),
     "labels": (("tl.labelCells", None), "Naming chosen cells needs a newer SCIMAP Pro (tl.labelCells)."),
     "regions": (("hl.syncFromViewer", "regionOptions"),
-                "Regions needs SCIMAP Pro 0.1.31 or newer (hl.syncFromViewer with regionOptions)."),
+                "ROIs need SCIMAP Pro 0.1.31 or newer (hl.syncFromViewer with regionOptions)."),
     "subset": (("tl.subset", None), "Subset needs SCIMAP Pro 0.1.31 or newer (tl.subset)."),
     # The Regions sheet: single regions ticked or left out, each cell's region id, regions from a QuPath or
     # OMERO file, and the cells inside each region counted as the run counts them.
     "region_pick": (("hl.addExternalROI", "excludeRegions"),
-                    "Choosing single regions needs SCIMAP Pro 0.1.35 or newer; whole categories still work."),
-    "region_ids": (("hl.addExternalROI", "idLabel"), "Needs SCIMAP Pro 0.1.35 or newer (region ids)."),
+                    "Choosing single ROIs needs SCIMAP Pro 0.1.35 or newer; whole categories still work."),
+    "region_ids": (("hl.addExternalROI", "idLabel"), "Needs SCIMAP Pro 0.1.35 or newer (ROI ids)."),
     "region_files": (("hl.rois.read", None),
-                     "Regions from QuPath or OMERO files need SCIMAP Pro 0.1.35 or newer (hl.rois)."),
-    "region_counts": (("hl.rois.count", None), "Cell counts per region need SCIMAP Pro 0.1.35 or newer."),
+                     "ROIs from external tools' files need SCIMAP Pro 0.1.35 or newer (hl.rois)."),
+    "region_counts": (("hl.rois.count", None), "Cell counts per ROI need SCIMAP Pro 0.1.35 or newer."),
     # Check quality folds Plexora's image QC and the size and nuclear-stain
     # cut-offs into its one column of reasons (`tl.labelCells(where=)`).
     "quality_checks": (("tl.labelCells", "where"),

@@ -1132,7 +1132,7 @@ def _regions(tool_id, view_id, body, opts, entry, mode):
     facts = []
     if tool_id == "region_expression":
         ranked = sorted((r for r in rows if _finite(r.get("logFC")) is not None), key=lambda r: -abs(r["logFC"]))
-        target, ref = contract.get("target") or "the target region", contract.get("reference") or "the reference"
+        target, ref = contract.get("target") or "the target ROI", contract.get("reference") or "the reference"
         for r in ranked[:2]:
             x = math.exp(abs(float(r["logFC"])))
             word = "higher" if r["logFC"] > 0 else "lower"
@@ -1146,13 +1146,13 @@ def _regions(tool_id, view_id, body, opts, entry, mode):
             _fact(f"{contract.get('passing') or 0} {w['features']} pass an adjusted p below 0.05.") \
             if "passing" in contract else None
         lead = ranked[0] if ranked else None
-        could = _could(f"{lead.get('feature')} may follow what the region is; drawn regions and the cells in them are "
-                       "chosen, so check it in a second region.", marker=str(lead.get("feature"))) if lead else None
+        could = _could(f"{lead.get('feature')} may follow what the ROI is; drawn ROIs and the cells in them are "
+                       "chosen, so check it in a second ROI.", marker=str(lead.get("feature"))) if lead else None
         return _fit(facts, [caveat, _unit(body, mode) if contract.get("drawn_by_hand") else None], could)
     readable = [r for r in rows if _finite(r.get("log2Ratio")) is not None and not headlines._floored(r)]  # noqa: SLF001
     up = max((r for r in readable if r["log2Ratio"] > 0), key=lambda r: r["log2Ratio"], default=None)
     down = min((r for r in readable if r["log2Ratio"] < 0), key=lambda r: r["log2Ratio"], default=None)
-    tip = "Observed over expected count (log ratio); expected from the region's size and the image's mix."
+    tip = "Observed over expected count (log ratio); expected from the ROI's size and the image's mix."
     for r, word in ((up, "more"), (down, "less")):
         if r is None:
             continue
@@ -1168,7 +1168,7 @@ def _regions(tool_id, view_id, body, opts, entry, mode):
         caveats.append(_fact(f"Left out for too few {w['units']}: {_and(small[:3])}."))
     caveats.append(_unit(body, mode) if contract.get("drawn_by_hand") else None)
     lead = up or down
-    could = _could(f"{lead.get('feature')} may gather in {lead.get('roi')}; a region drawn by eye, and cells side by "
+    could = _could(f"{lead.get('feature')} may gather in {lead.get('roi')}; an ROI drawn by eye, and cells side by "
                    "side in it, are not independent.", group=str(lead.get("feature"))) if lead else None
     return _fit(facts, caveats, could)
 

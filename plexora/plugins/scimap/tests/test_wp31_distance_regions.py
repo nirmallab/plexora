@@ -372,7 +372,7 @@ def test_biologist_r5_12_a_category_holding_named_regions_asks_category_or_name(
                                                 "exclude": ["Outside", "No regions"]}, label="roiByCategory")
     eff = {"label": "roiByCategory", "inputs": {"roi": "ROI", "source": "ct"}, "kwargs": {"roi": "ROI"}}
     body = results.summarize("region_enrichment", eff, zoned, _work(zoned, images=["i0", "i1", "i2", "i3"]))
-    assert "Imported holds 2 named regions (Stroma, Tumour), pooled here: compare by category or by region " \
+    assert "Imported holds 2 named ROIs (Stroma, Tumour), pooled here: compare by category or by ROI " \
            "name?" in body["headline"]["rest"]
     assert body["contract"]["pooled_names"] == {"Imported": ["Stroma", "Tumour"]}
     field = next(f for f in tools.TOOLS["region_enrichment"]["fields"] if f["name"] == "by_name")

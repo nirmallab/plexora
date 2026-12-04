@@ -60,7 +60,7 @@ window.ScimapRegions = (function () {
     /** What the step uses, in a few lines, and the way to the sheet. Its settings and an unrun step show the same. */
     function summary(cell, ctx) {
         const wrap = h("div.sm-rg-sum", { "data-guide": "regions.form" },
-            h("p.sm-rg-sum-wait", null, h("span.sm-spin"), "Reading the regions…"));
+            h("p.sm-rg-sum-wait", null, h("span.sm-spin"), "Reading the ROIs…"));
         load(ctx.nb.id, cell.id).then((setup) => paint(wrap, setup, cell, ctx)).catch((err) => {
             wrap.innerHTML = "";
             wrap.append(h("div.sm-failure", null, h("p", null, err.message)));
@@ -78,10 +78,10 @@ window.ScimapRegions = (function () {
         if (!all.length) {
             wrap.append(h("div.sm-rg-sum-empty", null,
                 h("span.sm-rg-sum-icon", null, icon("map")),
-                h("div.sm-rg-sum-text", null, h("strong", null, "No regions yet"),
+                h("div.sm-rg-sum-text", null, h("strong", null, "No ROIs yet"),
                     h("span", null, "Draw them over the cells or in the viewer, or import them.")),
                 h("div.sm-rg-sum-actions", null,
-                    button("Add regions", { kind: "primary", class: "sm-btn-sm", icon: "plus", onclick: edit }))));
+                    button("Add ROIs", { kind: "primary", class: "sm-btn-sm", icon: "plus", onclick: edit }))));
             return;
         }
         const images = new Map();
@@ -97,11 +97,11 @@ window.ScimapRegions = (function () {
         wrap.append(h("div", { style: { display: "contents" } }, h("div.sm-rg-sum-main", null,
             h("span.sm-rg-sum-icon", null, icon("map")),
             h("div.sm-rg-sum-text", null,
-                h("strong", null, plural(used.length, "region") + (many ? " on " + plural(images.size, "image") : "")),
+                h("strong", null, plural(used.length, "ROI") + (many ? " on " + plural(images.size, "image") : "")),
                 h("span", null, [left ? n(left) + " more in Plexora" : null, sources.length ? "from " + sources.join(", ") : null]
                     .filter(Boolean).join(" · "))),
             h("div.sm-rg-sum-actions", null,
-                button("Edit regions", { kind: "primary", class: "sm-btn-sm", icon: "map", onclick: edit }))),
+                button("Edit ROIs", { kind: "primary", class: "sm-btn-sm", icon: "map", onclick: edit }))),
         many ? h("div.sm-rg-chips", null, chips) : null,
         h("p.sm-rg-sum-cols", null, "Columns ", h("code", null, label), " · ", h("code", null, label + "_name"),
             (setup.supports || {}).region_ids && (cell.params || {}).ids ? [" · ", h("code", null, label + "_id")] : null)));
@@ -115,8 +115,8 @@ window.ScimapRegions = (function () {
         const pending = cell.pending;
         if (!pending) return null;
         return h("div.sm-banner.sm-regions-pending", { role: "status" }, icon("refresh"),
-            h("span.sm-banner-text", null, h("strong", null, "The regions changed in the viewer: "),
-                (pending.text || "regions changed") + ". The columns update when the notebook is idle."),
+            h("span.sm-banner-text", null, h("strong", null, "The ROIs changed in the viewer: "),
+                (pending.text || "ROIs changed") + ". The columns update when the notebook is idle."),
             button("Update now", { class: "sm-btn-sm", onclick: () => ctx.run(cell.id) }));
     }
 
@@ -161,7 +161,7 @@ window.ScimapRegions = (function () {
         if (named || images.length === 1) { go(named || images[0]); return; }
         if (!anchor) { go(images[0]); return; }
         window.ScimapUi.pickList(anchor, { title: "Draw on which image?", noun: "images", value: null,
-            items: images.map((i) => ({ value: i.name, label: i.name, hint: i.regions ? plural(i.regions, "region") : "" })),
+            items: images.map((i) => ({ value: i.name, label: i.name, hint: i.regions ? plural(i.regions, "ROI") : "" })),
             onChange: (v) => go(images.find((i) => i.name === v)) });
     }
 
@@ -182,7 +182,7 @@ window.ScimapRegions = (function () {
         if (!fresh.length) return;
         const step = (ws.view.notebook.cells || []).filter((c) => c.tool === "regions").pop();
         if (step) {
-            ws.toast(plural(fresh.length, "region") + " drawn in the viewer joined Regions.");
+            ws.toast(plural(fresh.length, "ROI") + " drawn in the viewer joined ROIs.");
             return;
         }
         // The step starts with what was just drawn: regions that were there before stay in Plexora, to import.
@@ -200,7 +200,7 @@ window.ScimapRegions = (function () {
             reset();
             ws.apply(answer.view);
             if (answer.cell) { ws.select(answer.cell); ws.focusCell(answer.cell, true); }
-            ws.toast(plural(fresh.length, "region") + " drawn in the viewer. Labelling the cells…");
+            ws.toast(plural(fresh.length, "ROI") + " drawn in the viewer. Labelling the cells…");
         } catch (err) {
             ws.toast(err.message);
         }
@@ -214,7 +214,7 @@ window.ScimapRegions = (function () {
             reset();
             ws.apply(answer.view);
             ws.toast(answer.left && answer.left.length ? "Undone, except on " + answer.left.join(", ") + ", changed since."
-                : "Regions put back as they were.");
+                : "ROIs put back as they were.");
         } catch (err) {
             ws.toast(err.message);
         }

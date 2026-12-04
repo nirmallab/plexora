@@ -806,7 +806,7 @@ def regions_import_parse(notebook_id):
 
     upload = request.files.get("file")
     if upload is None:
-        raise RunError("invalid_input", "Choose a region file.")
+        raise RunError("invalid_input", "Choose an ROI file.")
     return _ok(file=regionfiles.parse(notebook_id, upload.filename, upload.read(regionfiles.MAX_BYTES + 1)))
 
 

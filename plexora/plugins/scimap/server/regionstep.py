@@ -19,7 +19,7 @@ from __future__ import annotations
 from plexora.plugins.scimap.server import regions
 
 #: How a cell inside two regions is labelled, in the form's words.
-OVERLAPS = (("combine", "Both names"), ("smallest", "Smallest region"), ("order", "Category order"))
+OVERLAPS = (("combine", "Both names"), ("smallest", "Smallest ROI"), ("order", "Category order"))
 
 
 def _own_outputs(document, cell_id) -> list:
@@ -58,7 +58,7 @@ def setup(notebook_id, cell_id=None) -> dict:
         share = shares.get(image["name"])
         problem = frame.get("error") or (
             f"Only {share:.0%} of {image['name']}'s cells land on its image with these coordinates; "
-            "its regions would label the wrong cells." if share is not None and share < regions.MIN_ON_IMAGE
+            "its ROIs would label the wrong cells." if share is not None and share < regions.MIN_ON_IMAGE
             and image["regions"] else "")
         images.append({**image, "on_image": share, "problem": problem})
     return {
@@ -89,9 +89,9 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
     plain, qc = regions.selected(p, inv)
     if not plain and not qc:
         if not inv["categories"]:
-            raise ValueError("There are no regions yet. Add some with Regions: draw them in the viewer or on "
+            raise ValueError("There are no ROIs yet. Add some with ROIs: draw them in the viewer or on "
                              "the tissue map, or bring them in from a file.")
-        raise ValueError("Choose at least one category of regions.")
+        raise ValueError("Choose at least one category of ROIs.")
     own = _own_outputs(document, cell_id) if cell_id else []
     label = str(p.get("label") or "").strip() or regions.free_label(regions.DEFAULT_LABEL, work, own)
     taken = {c["name"] for c in work.get("columns") or []} - set(own)
@@ -128,7 +128,7 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
         for image, share in shares.items():
             if share is not None and share < regions.MIN_ON_IMAGE and counts.get(image):
                 raise ValueError(f"Only {share:.0%} of {image}'s cells land on its image with these coordinates, "
-                                 "so its regions would label the wrong cells. Check the project's pixel size "
+                                 "so its ROIs would label the wrong cells. Check the project's pixel size "
                                  "or its table correction in the viewer.")
     shown = {i["name"] for i in inv["images"] if i["shown"]}
     by_project = {}
@@ -160,11 +160,11 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
         if qc:
             calls.append(call(project, names, f"{label}_qc", qc, None))
     if not calls:
-        raise ValueError("No image of this notebook has regions to use.")
+        raise ValueError("No image of this notebook has ROIs to use.")
     main = calls[-1]
     rows = regions.features(document, work, plain + qc, skip)
     if not rows and skip:
-        raise ValueError("Every region is left out. Tick at least one region.")
+        raise ValueError("Every ROI is left out. Tick at least one ROI.")
     outputs = (([f"obs:{label}", f"obs:{label}_name"] + ([f"obs:{label}_id"] if ids else [])) if plain else []) \
         + ([f"obs:{label}_qc"] if qc else [])
     used = {"fingerprint": regions.fingerprint(rows), "features": rows,

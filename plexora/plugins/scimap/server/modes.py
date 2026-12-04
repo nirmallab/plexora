@@ -84,12 +84,12 @@ TEXT = {
     "compare": {"summary": "Whether the share of each {identity} differs between groups of samples, counting "
                            "each sample once.",
                 "fields": {"source": {"label": "{Unit} labels"}}},
-    "regions": {"summary": "Labels each {unit} with the region it is in. Draw regions in the viewer or on the tissue "
-                           "map, or bring them in from Plexora, QuPath or OMERO. Follows the viewer: a region drawn, "
+    "regions": {"summary": "Labels each {unit} with the ROI it is in. Draw ROIs in the viewer or on the tissue "
+                           "map, or bring them in from Plexora or external tools. Follows the viewer: an ROI drawn, "
                            "reshaped or deleted there updates the labels."},
     "subset": {"summary": "Keeps the {units} that meet your conditions, as data of its own for the steps that "
                           "follow. Nothing is deleted."},
-    "region_enrichment": {"summary": "Which {identity}s are over- or under-represented in each region, "
+    "region_enrichment": {"summary": "Which {identity}s are over- or under-represented in each ROI, "
                                      "{sample} by {sample}.",
                           "fields": {"source": {"label": "{Unit} labels"}}},
     "quality": {"summary": "Flags {units} in regions Plexora's image QC left out, {units} whose position looks "

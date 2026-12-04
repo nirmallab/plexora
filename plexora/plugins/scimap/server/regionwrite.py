@@ -35,7 +35,7 @@ def _color(value):
 
 def _geometry(value):
     if not isinstance(value, dict) or value.get("type") not in ("Polygon", "MultiPolygon"):
-        raise RunError("invalid_input", "A region's outline is a polygon.")
+        raise RunError("invalid_input", "An ROI's outline is a polygon.")
     return value
 
 

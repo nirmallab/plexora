@@ -111,8 +111,8 @@ def _call_lines(cell, run, work, document=None):
     if tool_id == "regions":
         # Regions are read out of Plexora; outside it there is no viewer to
         # ask, so the script says so and keeps the calls for a run inside.
-        lines = ["# The regions were read out of Plexora's viewer. These calls need Plexora running;",
-                 "# elsewhere, export the regions as GeoJSON and use sm.hl.addExternalROI."]
+        lines = ["# The ROIs were read out of Plexora's viewer. These calls need Plexora running;",
+                 "# elsewhere, export the ROIs as GeoJSON and use sm.hl.addExternalROI."]
         for step in [*(effective.get("before") or []), {"key": key, "kwargs": kwargs}]:
             call = {k: v for k, v in (step.get("kwargs") or {}).items() if k != "peer"}
             lines.append(f"sm.{step['key']}(adata, {_args(call, lines)})")

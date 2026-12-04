@@ -76,7 +76,7 @@ def parse(notebook_id, filename, data: bytes) -> dict:
     name = Path(str(filename or "regions.geojson")).name
     suffix = Path(name).suffix.lower()
     if suffix not in _SUFFIXES:
-        raise RunError("invalid_input", f"{name}: a region file is .geojson, .json or .csv (OMERO).")
+        raise RunError("invalid_input", f"{name}: an ROI file is .geojson, .json or .csv (OMERO).")
     if len(data) > MAX_BYTES:
         raise RunError("invalid_input", f"{name} is larger than {MAX_BYTES // (1024 * 1024)} MB.")
     token = uuid.uuid4().hex[:12]
@@ -96,11 +96,11 @@ def parse(notebook_id, filename, data: bytes) -> dict:
 
 def _path_of(document, token) -> Path:
     if not re.fullmatch(r"[0-9a-f]{12}", token or ""):
-        raise RunError("invalid_input", "That region file is not one this notebook kept.")
+        raise RunError("invalid_input", "That ROI file is not one this notebook kept.")
     folder = store.notebook_dir(document["id"]) / "region_files"
     found = [p for p in folder.glob(f"{token}.*") if not p.name.endswith(".meta.json")] if folder.exists() else []
     if not found:
-        raise RunError("invalid_input", "That region file is gone; drop it again.")
+        raise RunError("invalid_input", "That ROI file is gone; drop it again.")
     return found[0]
 
 

@@ -120,7 +120,7 @@ window.ScimapRegionSheet = (function () {
         if (!ws || !ws.view) return null;
         const o = options || {};
         if (current) { current.go(o.mode); return current; }
-        if (!(ws.view.working || {}).exists) { ws.toast("Prepare the data first; regions label its cells."); return null; }
+        if (!(ws.view.working || {}).exists) { ws.toast("Prepare the data first; ROIs label its cells."); return null; }
 
         const nbId = ws.notebookId;
         if (!kept.has(nbId)) kept.set(nbId, blank());
@@ -131,13 +131,13 @@ window.ScimapRegionSheet = (function () {
             base: new Map(), info: null, colorBy: "", colorData: new Map(), colorSeq: 0, point: readPoint(), adding: new Set() };
 
         // -- the frame: head, list, map ----------------------------------------------------------------------------
-        const title = window.ScimapSheet.title(icon("map", "sm"), "Regions", "");
-        const shut = h("button.sm-icon-btn.sm-sheet-x", { type: "button", "aria-label": "Close Regions",
+        const title = window.ScimapSheet.title(icon("map", "sm"), "ROIs", "");
+        const shut = h("button.sm-icon-btn.sm-sheet-x", { type: "button", "aria-label": "Close ROIs",
             "data-tooltip": "Close  Esc", onclick: () => close() }, icon("x"));
-        const side = h("aside.sm-rg-side", { "aria-label": "Regions" });
+        const side = h("aside.sm-rg-side", { "aria-label": "ROIs" });
         const glCanvas = h("canvas.sm-rg-gl", { "aria-hidden": "true" });
         const ink = h("canvas.sm-rg-ink", { "aria-hidden": "true" });
-        const stage = h("div.sm-rg-stage", { tabindex: "0", "aria-label": "Tissue map: the cells of the image and the regions over them" },
+        const stage = h("div.sm-rg-stage", { tabindex: "0", "aria-label": "Tissue map: the cells of the image and the ROIs over them" },
             glCanvas, ink);
         const barLeft = h("div.sm-rg-bar.is-left");
         const barRight = h("div.sm-rg-bar.is-right");
@@ -148,7 +148,7 @@ window.ScimapRegionSheet = (function () {
         const mapWait = h("div.sm-rg-wait", null, h("span.sm-spin"), "Reading the cells…");
         const map = h("main.sm-rg-map", null, stage, barLeft, barRight, barColor, barSize, status, mapWait);
         const sheet = window.ScimapSheet.open(ws, {
-            label: "Regions", cls: "sm-rg", origin: o.origin,
+            label: "ROIs", cls: "sm-rg", origin: o.origin,
             head: [title, h("span.sm-spacer"), shut],
             body: h("div.sm-rg-body", null, side, map),
             focus: shut,
@@ -197,7 +197,7 @@ window.ScimapRegionSheet = (function () {
         // -- loading -------------------------------------------------------------------------------------------------
         async function load() {
             side.innerHTML = "";
-            side.append(h("div.sm-rg-loading", null, h("span.sm-spin"), "Reading the regions…"));
+            side.append(h("div.sm-rg-loading", null, h("span.sm-spin"), "Reading the ROIs…"));
             try {
                 const cell = (ws.view.notebook.cells || []).filter((c) => c.tool === "regions").pop();
                 const answer = await json("/api/notebooks/" + encodeURIComponent(nbId) + "/regions/setup" +
@@ -270,8 +270,8 @@ window.ScimapRegionSheet = (function () {
         function subline() {
             const all = rows().filter((r) => !r.gone);
             const images = new Set(all.map((r) => r.image)).size;
-            return all.length ? plural(all.length, "region") + (S.single ? "" : " on " + plural(images, "image"))
-                : "Draw regions on the map, or import them";
+            return all.length ? plural(all.length, "ROI") + (S.single ? "" : " on " + plural(images, "image"))
+                : "Draw ROIs on the map, or import them";
         }
 
         function projectOf(image) {
@@ -356,7 +356,7 @@ window.ScimapRegionSheet = (function () {
         function setUsed(list, on) {
             const before = new Map();
             list.forEach((r) => before.set(r.project, new Set(skipOf(r.project))));
-            act(on ? "use " + plural(list.length, "region") : "leave out " + plural(list.length, "region"), () => {
+            act(on ? "use " + plural(list.length, "ROI") : "leave out " + plural(list.length, "ROI"), () => {
                 if (!W.skip) W.skip = new Map();
                 list.forEach((r) => {
                     const set = new Set(skipOf(r.project));
@@ -456,21 +456,21 @@ window.ScimapRegionSheet = (function () {
                 h("span.sm-rg-import-label", null, "Import"),
                 h("div.sm-rg-import-btns", null,
                     h("button.sm-rg-importbtn", { type: "button", onclick: () => go("plexora"),
-                        "data-tooltip": "Regions drawn in the Plexora viewer, on every image of this analysis" },
+                        "data-tooltip": "ROIs drawn in the Plexora viewer, on every image of this analysis" },
                     icon("map", "xs"), h("span.sm-rg-importtext", null, "From Plexora"), free ? h("span.sm-rg-importn", null, n(free)) : null),
                     h("button.sm-rg-importbtn", { type: "button", onclick: () => go("import"),
-                        "data-tooltip": "QuPath GeoJSON, OMERO ROI CSV, or a Plexora export" },
-                    icon("upload", "xs"), h("span.sm-rg-importtext", null, "From QuPath or OMERO"))));
+                        "data-tooltip": "ROI files from other tools" },
+                    icon("upload", "xs"), h("span.sm-rg-importtext", null, "From external tools"))));
         }
 
         function paintList() {
             const setup = S.setup;
             const pick = setup.supports && setup.supports.region_pick;
-            const search = Kit().input({ icon: "search", placeholder: "Search regions", value: S.search, clearable: true,
-                label: "Search regions", className: "sm-rg-search" });
+            const search = Kit().input({ icon: "search", placeholder: "Search ROIs", value: S.search, clearable: true,
+                label: "Search ROIs", className: "sm-rg-search" });
             search.input.addEventListener("input", () => { S.search = search.input.value; paintRows(); });
             const sourceBtn = h("button.sm-rg-chipbtn" + (S.source !== "all" ? ".is-on" : ""), { type: "button",
-                "aria-haspopup": "listbox", "data-tooltip": "Show regions from one source",
+                "aria-haspopup": "listbox", "data-tooltip": "Show ROIs from one source",
                 onclick: (e) => {
                     const present = [...new Set(rows().map((r) => r.origin || "viewer"))];
                     UI().pickList(e.currentTarget, { title: "Source", noun: "sources",
@@ -512,10 +512,10 @@ window.ScimapRegionSheet = (function () {
                     else if (items.length && pick) list.append(singleHead(items));
                     items.forEach((r) => list.append(row(r, pick)));
                     if (!items.length && !S.single) {
-                        list.append(h("div.sm-rg-none", null, "No regions on this image"));
+                        list.append(h("div.sm-rg-none", null, "No ROIs on this image"));
                     }
                 });
-                if (!list.children.length) list.append(h("div.sm-rg-none.is-pad", null, "No regions match."));
+                if (!list.children.length) list.append(h("div.sm-rg-none.is-pad", null, "No ROIs match."));
                 paintFoot(foot, all, pick);
             }
             paintRows();
@@ -527,8 +527,8 @@ window.ScimapRegionSheet = (function () {
         function empty() {
             return h("div.sm-rg-empty", null,
                 h("span.sm-rg-empty-icon", null, icon("map")),
-                h("strong", null, "No regions yet"),
-                h("p", null, "Draw around cells on the map with the lasso or polygon, or import regions above."),
+                h("strong", null, "No ROIs yet"),
+                h("p", null, "Draw around cells on the map with the lasso or polygon, or import ROIs above."),
                 button("Start drawing", { class: "sm-btn-sm", kind: "primary", icon: "lasso", onclick: () => setTool("lasso") }));
         }
 
@@ -537,7 +537,7 @@ window.ScimapRegionSheet = (function () {
             const stored = items.filter((r) => r.kind === "stored");
             const used = stored.filter((r) => r.used).length;
             const fresh = items.length - stored.length;
-            const box = pick && stored.length ? Kit().checkbox({ label: "Use every region of " + image,
+            const box = pick && stored.length ? Kit().checkbox({ label: "Use every ROI of " + image,
                 checked: used === stored.length, mixed: used > 0 && used < stored.length,
                 onChange: (on) => setUsed(stored, on) }) : null;
             const on = image === S.image;
@@ -555,10 +555,10 @@ window.ScimapRegionSheet = (function () {
             const stored = items.filter((r) => r.kind === "stored");
             if (!stored.length) return h("span");
             const used = stored.filter((r) => r.used).length;
-            const box = Kit().checkbox({ label: "Use every region", checked: used === stored.length,
+            const box = Kit().checkbox({ label: "Use every ROI", checked: used === stored.length,
                 mixed: used > 0 && used < stored.length, onChange: (on) => setUsed(stored, on) });
             return h("div.sm-rg-group.is-single", null, box.node,
-                h("span.sm-rg-group-label", null, used === stored.length ? "All regions used" : used + " of " + stored.length + " used"));
+                h("span.sm-rg-group-label", null, used === stored.length ? "All ROIs used" : used + " of " + stored.length + " used"));
         }
 
         function row(r, pick) {
@@ -574,7 +574,7 @@ window.ScimapRegionSheet = (function () {
                 : r.qc ? h("span.sm-rg-tag", { "data-tooltip": "Quality control: labels its own column" }, "QC") : null;
             const source = r.kind === "stored" ? (SOURCES[r.origin] || "Viewer") : null;
             const count = r.cells === undefined || r.cells === null ? h("span.sm-rg-count.is-none", null, "–")
-                : h("span.sm-rg-count", { "data-tooltip": "Cells inside: a cell is in a region when its centre is" }, n(r.cells));
+                : h("span.sm-rg-count", { "data-tooltip": "Cells inside: a cell is in an ROI when its centre is" }, n(r.cells));
             const more = h("button.sm-icon-btn.sm-rg-more", { type: "button", "aria-label": "More for " + label(r),
                 onclick: (e) => { e.stopPropagation(); rowMenu(e.currentTarget, r); } }, icon("dots"));
             const node = h("div.sm-rg-row" + (on ? ".is-on" : "") + (r.used ? "" : ".is-off"), { role: "listitem", tabindex: "-1",
@@ -591,7 +591,7 @@ window.ScimapRegionSheet = (function () {
 
         function editName(node, r) {
             const field = h("input.sm-rg-rename", { type: "text", value: r.name || "", spellcheck: "false",
-                "aria-label": "Region name", placeholder: r.category });
+                "aria-label": "ROI name", placeholder: r.category });
             const name = node.querySelector(".sm-rg-name");
             name.replaceWith(field);
             field.focus();
@@ -654,7 +654,7 @@ window.ScimapRegionSheet = (function () {
             const fresh = all.length - stored.length;
             const has = dirty(W, S.setup);
             const step = Boolean(S.setup.step);
-            const words = [plural(all.length - off, "region") + " used"];
+            const words = [plural(all.length - off, "ROI") + " used"];
             if (off) words.push(off + " left out");
             if (fresh) words.push(fresh + " new");
             foot.append(h("div.sm-rg-foot-sum", null, h("span", null, words.join(" · ")),
@@ -684,17 +684,17 @@ window.ScimapRegionSheet = (function () {
 
         function paintPlexora() {
             const head = h("div.sm-rg-pane-head", null,
-                h("button.sm-icon-btn", { type: "button", "aria-label": "Back to the regions", onclick: () => back() }, icon("chevL")),
+                h("button.sm-icon-btn", { type: "button", "aria-label": "Back to the ROIs", onclick: () => back() }, icon("chevL")),
                 h("div", null, h("h2", null, "Import from Plexora"),
-                    h("p", null, S.single ? "Regions drawn in the viewer on this image" : "Regions drawn in the viewer, on every image")));
+                    h("p", null, S.single ? "ROIs drawn in the viewer on this image" : "ROIs drawn in the viewer, on every image")));
             side.append(head);
             const free = available();
             const inList = [...S.byKey.values()].filter((r) => !W.deleted.has(r.key) && listed(r));
             if (!free.length) {
                 side.append(h("div.sm-rg-empty", null,
                     h("span.sm-rg-empty-icon", null, icon("map")),
-                    h("strong", null, inList.length ? "Every Plexora region is in the list" : "No regions in Plexora yet"),
-                    h("p", null, inList.length ? plural(inList.length, "region") + " from the viewer " + (inList.length === 1 ? "is" : "are") + " already here."
+                    h("strong", null, inList.length ? "Every Plexora ROI is in the list" : "No ROIs in Plexora yet"),
+                    h("p", null, inList.length ? plural(inList.length, "ROI") + " from the viewer " + (inList.length === 1 ? "is" : "are") + " already here."
                         : "Draw them in the image viewer, or on the map here."),
                     inList.length ? button("Back to the list", { class: "sm-btn-sm", onclick: () => back() })
                         : button("Draw in image viewer", { class: "sm-btn-sm", icon: "external",
@@ -710,7 +710,7 @@ window.ScimapRegionSheet = (function () {
                 const items = byImage.get(image);
                 const ticked = items.filter((r) => S.adding.has(r.key)).length;
                 const toggle = (list, on) => { list.forEach((r) => { if (on) S.adding.add(r.key); else S.adding.delete(r.key); }); paintSide(); paintInk(); };
-                const box = Kit().checkbox({ label: "Import every region of " + image, checked: ticked === items.length,
+                const box = Kit().checkbox({ label: "Import every ROI of " + image, checked: ticked === items.length,
                     mixed: ticked > 0 && ticked < items.length, onChange: (on) => toggle(items, on) });
                 list.append(h("div.sm-rg-group" + (image === S.image ? ".is-on" : ""), { role: "listitem" }, box.node,
                     h("button.sm-rg-group-name", { type: "button", "data-tooltip": image === S.image ? "On the map" : "Show on the map",
@@ -731,9 +731,9 @@ window.ScimapRegionSheet = (function () {
             side.append(list);
             const count = S.adding.size;
             side.append(h("footer.sm-rg-foot", null,
-                h("div.sm-rg-foot-sum", null, h("span", null, plural(free.length, "region") + " in Plexora"
+                h("div.sm-rg-foot-sum", null, h("span", null, plural(free.length, "ROI") + " in Plexora"
                     + (S.single ? "" : " on " + plural(order.length, "image")))),
-                button(count ? "Import " + plural(count, "region") : "Import regions", { kind: "primary", icon: "plus",
+                button(count ? "Import " + plural(count, "ROI") : "Import ROIs", { kind: "primary", icon: "plus",
                     disabled: !count || null, onclick: () => addFromPlexora() })));
         }
 
@@ -760,7 +760,7 @@ window.ScimapRegionSheet = (function () {
             const picked = [...S.adding].map((k) => S.byKey.get(k)).filter(Boolean);
             if (!picked.length) return;
             const before = W.skip ? new Map([...W.skip].map(([p, s]) => [p, new Set(s)])) : null;
-            act("import " + plural(picked.length, "region") + " from Plexora", () => {
+            act("import " + plural(picked.length, "ROI") + " from Plexora", () => {
                 if (!W.skip) W.skip = new Map();
                 picked.forEach((r) => {
                     const set = new Set(skipOf(r.project));
@@ -782,10 +782,10 @@ window.ScimapRegionSheet = (function () {
         function paintImport() {
             const setup = S.setup;
             const head = h("div.sm-rg-pane-head", null,
-                h("button.sm-icon-btn", { type: "button", "aria-label": "Back to the regions", onclick: () => { S.view = "list"; paintSide(); } },
+                h("button.sm-icon-btn", { type: "button", "aria-label": "Back to the ROIs", onclick: () => { S.view = "list"; paintSide(); } },
                     icon("chevL")),
-                h("div", null, h("h2", null, "Import regions"),
-                    h("p", null, "QuPath GeoJSON, OMERO ROI CSV, or a Plexora export")));
+                h("div", null, h("h2", null, "Import from external tools"),
+                    h("p", null, "QuPath and OMERO are currently supported")));
             side.append(head);
             const supported = setup.supports && setup.supports.region_files;
             if (!supported) {
@@ -796,7 +796,7 @@ window.ScimapRegionSheet = (function () {
                 onchange: () => { [...picker.files].forEach(readFile); picker.value = ""; } });
             const drop = h("div.sm-rg-drop", { role: "button", tabindex: "0", onclick: () => picker.click(),
                 onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); picker.click(); } } },
-            icon("upload"), h("strong", null, "Drop region files here"), h("span", null, "or click to choose"), picker);
+            icon("upload"), h("strong", null, "Drop ROI files here"), h("span", null, "or click to choose"), picker);
             ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("is-over"); }));
             ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("is-over"); }));
             drop.addEventListener("drop", (e) => [...(e.dataTransfer.files || [])].forEach(readFile));
@@ -808,8 +808,8 @@ window.ScimapRegionSheet = (function () {
             const ticked = [...W.files.values()].reduce((s, f) => s + (f.image && f.preview
                 ? [...f.ticked].filter((id) => !(f.preview.off || []).includes(id)).length : 0), 0);
             side.append(h("footer.sm-rg-foot", null,
-                h("div.sm-rg-foot-sum", null, W.files.size ? plural(ticked, "region") + " to add" : "Nothing read yet"),
-                button(ticked ? "Add " + plural(ticked, "region") : "Add regions", { kind: "primary", icon: "plus",
+                h("div.sm-rg-foot-sum", null, W.files.size ? plural(ticked, "ROI") + " to add" : "Nothing read yet"),
+                button(ticked ? "Add " + plural(ticked, "ROI") : "Add ROIs", { kind: "primary", icon: "plus",
                     disabled: !ticked || null, onclick: () => stageFiles() })));
         }
 
@@ -893,7 +893,7 @@ window.ScimapRegionSheet = (function () {
             const oy = num(f.offset[1], "Offset y, in file pixels", 1, (v) => { f.offset = [f.offset[0], v]; preview(f); });
             const p = f.preview;
             const off = p ? p.off || [] : [];
-            const warn = !f.image ? h("p.sm-rg-filewarn", null, icon("warning", "xs"), "Choose the image these regions were drawn on.")
+            const warn = !f.image ? h("p.sm-rg-filewarn", null, icon("warning", "xs"), "Choose the image these ROIs were drawn on.")
                 : off.length ? h("p.sm-rg-filewarn", null, icon("warning", "xs"),
                     off.length + " of " + f.regions.length + " fall mostly off this image. Check the image and the scale.")
                 : f.error ? h("p.sm-rg-filewarn", null, icon("warning", "xs"), f.error) : null;
@@ -910,7 +910,7 @@ window.ScimapRegionSheet = (function () {
             return h("div.sm-rg-file", null,
                 h("div.sm-rg-file-head", null, icon("file", "sm"), h("strong", { title: f.name }, f.name),
                     h("span.sm-rg-tag.is-file", null, SOURCES[f.tool] || f.tool), remove),
-                h("p.sm-rg-file-meta", null, plural(f.regions.length, "region") + (skipped ? " · skipped " + skipped : "")),
+                h("p.sm-rg-file-meta", null, plural(f.regions.length, "ROI") + (skipped ? " · skipped " + skipped : "")),
                 h("div.sm-rg-place", null,
                     h("label", null, h("span", null, "Image"), where.node),
                     h("label", null, h("span", { "data-tooltip": "File pixels per image pixel: 0.5 when the file was drawn on a half-size image" }, "Scale"), scale),
@@ -933,7 +933,7 @@ window.ScimapRegionSheet = (function () {
                 });
             });
             if (!added.length) return;
-            act("add " + plural(added.length, "region") + " from files",
+            act("add " + plural(added.length, "ROI") + " from files",
                 () => added.forEach((a) => W.staged.set(a.key, a)), () => added.forEach((a) => W.staged.delete(a.key)));
             W.files.clear();
             S.view = "list";
@@ -969,23 +969,23 @@ window.ScimapRegionSheet = (function () {
 
         function paintReview() {
             const head = h("div.sm-rg-pane-head", null,
-                h("button.sm-icon-btn", { type: "button", "aria-label": "Back to the regions", onclick: () => { S.view = "list"; paintSide(); } },
+                h("button.sm-icon-btn", { type: "button", "aria-label": "Back to the ROIs", onclick: () => { S.view = "list"; paintSide(); } },
                     icon("chevL")),
                 h("div", null, h("h2", null, "Review"), h("p", null, "What Save writes, and the columns it labels")));
             side.append(head);
             const body = h("div.sm-rg-review");
             const changes = changesByImage();
             if (!changes.size) {
-                body.append(h("p.sm-rg-none.is-pad", null, S.setup.step ? "No changes to the regions." : "Every region as it is."));
+                body.append(h("p.sm-rg-none.is-pad", null, S.setup.step ? "No changes to the ROIs." : "Every ROI as it is."));
             }
             changes.forEach((c, image) => {
                 const lines = [];
-                if (c.drawn) lines.push(["plus", plural(c.drawn, "region") + " drawn here", "is-add"]);
-                c.files.forEach((count, tool) => lines.push(["upload", plural(count, "region") + " from " + (SOURCES[tool] || tool), "is-add"]));
-                if (c.edited) lines.push(["rename", plural(c.edited, "region") + " renamed or redrawn", ""]);
-                if (c.deleted) lines.push(["trash", plural(c.deleted, "region") + " deleted, here and in the viewer", "is-del"]);
-                if (c.off) lines.push(["eye", plural(c.off, "region") + " left out", "is-off"]);
-                if (c.on) lines.push(["map", plural(c.on, "region") + " from Plexora", "is-add"]);
+                if (c.drawn) lines.push(["plus", plural(c.drawn, "ROI") + " drawn here", "is-add"]);
+                c.files.forEach((count, tool) => lines.push(["upload", plural(count, "ROI") + " from " + (SOURCES[tool] || tool), "is-add"]));
+                if (c.edited) lines.push(["rename", plural(c.edited, "ROI") + " renamed or redrawn", ""]);
+                if (c.deleted) lines.push(["trash", plural(c.deleted, "ROI") + " deleted, here and in the viewer", "is-del"]);
+                if (c.off) lines.push(["eye", plural(c.off, "ROI") + " left out", "is-off"]);
+                if (c.on) lines.push(["map", plural(c.on, "ROI") + " from Plexora", "is-add"]);
                 body.append(h("section.sm-rg-change", null,
                     S.single ? null : h("h3", null, icon("image", "xs"), image),
                     h("ul", null, lines.map(([ic, text, cls]) => h("li" + (cls ? "." + cls : ""), null, icon(ic, "xs"), text)))));
@@ -994,7 +994,7 @@ window.ScimapRegionSheet = (function () {
             const labelNow = W.label || S.setup.label;
             const field = h("input.sm-input", { type: "text", value: labelNow, spellcheck: "false", "aria-label": "Column name",
                 onchange: (e) => { const v = e.target.value.trim(); W.label = v && v !== S.setup.label ? v : null; paintSide(); } });
-            const seg = UI().segmented({ label: "Where regions overlap", value: W.overlap || S.setup.overlap || "combine",
+            const seg = UI().segmented({ label: "Where ROIs overlap", value: W.overlap || S.setup.overlap || "combine",
                 choices: (S.setup.overlaps || []).map((x) => ({ value: x.value, label: x.label })),
                 onChange: (v) => { W.overlap = v !== (S.setup.overlap || "combine") ? v : null; } });
             const ids = S.setup.supports && S.setup.supports.region_ids;
@@ -1003,12 +1003,12 @@ window.ScimapRegionSheet = (function () {
                 h("label.sm-rg-field", null, h("span", null, "Name"), field),
                 h("p.sm-rg-hint", null, "Writes ", h("code", null, labelNow), " (category), ", h("code", null, labelNow + "_name"),
                     ids ? [" and ", h("code", null, labelNow + "_id")] : null,
-                    rows().some((r) => r.qc && r.used) ? [", and quality-control regions in ", h("code", null, labelNow + "_qc")] : null,
-                    ". A cell is in a region when its centre is."),
-                h("div.sm-rg-field", null, h("span", null, "Where regions overlap"), seg.node)));
+                    rows().some((r) => r.qc && r.used) ? [", and quality-control ROIs in ", h("code", null, labelNow + "_qc")] : null,
+                    ". A cell is in an ROI when its centre is."),
+                h("div.sm-rg-field", null, h("span", null, "Where ROIs overlap"), seg.node)));
             if (W.deleted.size) {
                 body.append(h("p.sm-rg-note.is-warn", null, icon("warning", "xs"),
-                    "Deleted regions are removed from the project, so the viewer no longer shows them either. Undo after saving puts them back."));
+                    "Deleted ROIs are removed from the project, so the viewer no longer shows them either. Undo after saving puts them back."));
             }
             side.append(body);
             const save = button(S.saving ? "Saving…" : "Save and label cells", { kind: "primary", icon: "check",
@@ -1079,7 +1079,7 @@ window.ScimapRegionSheet = (function () {
                 ws.apply(answer.view);
                 if (answer.cell) { ws.select(answer.cell); ws.focusCell(answer.cell, true); }
                 const ran = answer.ran && answer.ran.error ? " " + answer.ran.error : " Labelling the cells…";
-                ws.toast((wrote ? "Regions saved." : "Choices saved.") + ran,
+                ws.toast((wrote ? "ROIs saved." : "Choices saved.") + ran,
                     wrote ? { label: "Undo", run: () => window.ScimapRegions.undoSave(ws) } : null);
             } catch (err) {
                 S.saving = false;
@@ -1243,7 +1243,7 @@ window.ScimapRegionSheet = (function () {
             }
             if (picker) {
                 picker.setGroups([
-                    { title: null, items: [{ value: "", label: "Regions" }] },
+                    { title: null, items: [{ value: "", label: "ROIs" }] },
                     { title: "Labels", items: (c.labels || []).map((v) => ({ value: v, label: v, mono: true })) },
                     { title: "Metadata", items: (c.metadata || []).filter((v) => v !== image || !S.single)
                         .map((v) => ({ value: v, label: v, mono: true })) },
@@ -1451,7 +1451,7 @@ window.ScimapRegionSheet = (function () {
                     h("button.sm-icon-btn", { type: "button", "aria-label": "Previous image", onclick: () => step(-1) }, icon("chevL")),
                     h("button.sm-rg-imgname", { type: "button", "aria-haspopup": "listbox", onclick: (e) => {
                         UI().pickList(e.currentTarget, { title: "Image", noun: "images", value: S.image,
-                            items: S.setup.images.map((i) => ({ value: i.name, label: i.name, hint: i.regions ? plural(i.regions, "region") : "" })),
+                            items: S.setup.images.map((i) => ({ value: i.name, label: i.name, hint: i.regions ? plural(i.regions, "ROI") : "" })),
                             onChange: (v) => showImage(v) });
                     } }, icon("image", "xs"), h("span", null, S.image || "Image"), h("span.sm-rg-imgof", null, (at + 1) + " / " + names.length),
                     icon("chevD", "xs")),
@@ -1497,11 +1497,11 @@ window.ScimapRegionSheet = (function () {
             let text = null;
             if (S.redraw) {
                 const r = rows().find((x) => x.key === S.redraw);
-                text = [icon("lasso", "xs"), "Draw the new outline of ", h("strong", null, r ? label(r) : "the region"), h("span.sm-rg-key", null, "Esc cancels")];
+                text = [icon("lasso", "xs"), "Draw the new outline of ", h("strong", null, r ? label(r) : "the ROI"), h("span.sm-rg-key", null, "Esc cancels")];
             } else if (S.tool === "lasso") {
-                text = [icon("lasso", "xs"), "Drag around the cells of a region", h("span.sm-rg-key", null, "Space pans")];
+                text = [icon("lasso", "xs"), "Drag around the cells of an ROI", h("span.sm-rg-key", null, "Space pans")];
             } else if (S.tool === "polygon") {
-                text = [icon("pen", "xs"), S.drawing ? "Click the first corner to close" : "Click the corners of a region", h("span.sm-rg-key", null, "Esc cancels")];
+                text = [icon("pen", "xs"), S.drawing ? "Click the first corner to close" : "Click the corners of an ROI", h("span.sm-rg-key", null, "Esc cancels")];
             } else {
                 const r = rows().find((x) => x.key === S.focus && x.image === S.image);
                 if (r) text = [h("span.sm-rg-swatch", { style: { background: r.color || colorOf(r.category) } }), h("strong", null, label(r)),
@@ -1628,7 +1628,7 @@ window.ScimapRegionSheet = (function () {
             S.drawing = null;
             const geometry = G().polygon(path, gl.unitsPerPixel() * 1.2);
             paintInk();
-            if (!geometry) { ws.toast("Too small to be a region."); return; }
+            if (!geometry) { ws.toast("Too small to be an ROI."); return; }
             if (S.redraw) {
                 const r = rows().find((x) => x.key === S.redraw);
                 S.redraw = null;
@@ -1645,8 +1645,8 @@ window.ScimapRegionSheet = (function () {
             const cells = xy ? G().countInside(xy, geometry) : null;
             const existing = rows().filter((r) => r.image === S.image).length;
             let category = W.lastCategory || ((S.setup.categories || []).find((c) => !c.qc) || {}).label || "Region";
-            const name = h("input.sm-input", { type: "text", value: "", placeholder: "Region " + (existing + 1),
-                spellcheck: "false", "aria-label": "Region name" });
+            const name = h("input.sm-input", { type: "text", value: "", placeholder: "ROI " + (existing + 1),
+                spellcheck: "false", "aria-label": "ROI name" });
             const catBtn = h("button.sm-rg-catbtn", { type: "button", "aria-haspopup": "dialog" });
             const paintCat = () => {
                 catBtn.innerHTML = "";
@@ -1676,14 +1676,14 @@ window.ScimapRegionSheet = (function () {
                 else { catBtn.after(list); fresh.focus(); }
             });
             name.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
-            const pop = h("div.sm-rg-namer", { role: "dialog", "aria-label": "Name the new region" },
-                h("div.sm-rg-namer-head", null, h("strong", null, "New region"),
+            const pop = h("div.sm-rg-namer", { role: "dialog", "aria-label": "Name the new ROI" },
+                h("div.sm-rg-namer-head", null, h("strong", null, "New ROI"),
                     h("span", null, cells === null ? "" : plural(cells, "cell") + " inside")),
                 h("label.sm-rg-field", null, h("span", null, "Name"), name),
                 h("div.sm-rg-field", null, h("span", null, "Category"), catBtn),
                 h("div.sm-rg-namer-actions", null,
                     button("Discard", { class: "sm-btn-sm", onclick: () => { UI().close(); paintInk(); } }),
-                    button("Add region", { class: "sm-btn-sm", kind: "primary", icon: "plus", onclick: add })));
+                    button("Add ROI", { class: "sm-btn-sm", kind: "primary", icon: "plus", onclick: add })));
             // Anchored at the shape's right edge.
             const b = G().bounds(geometry);
             const [sx, sy] = gl.toScreen(b[2], (b[1] + b[3]) / 2);

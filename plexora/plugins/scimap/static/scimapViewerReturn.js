@@ -174,7 +174,7 @@
         let drawing = null;
         try { drawing = JSON.parse(window.sessionStorage.getItem(DRAW_KEY) || "null"); } catch (err) { drawing = null; }
         if (drawing && drawing.project === here && Date.now() - (drawing.at || 0) < 6 * 60 * 60 * 1000) {
-            card({ kind: "draw", notebook_id: drawing.notebook_id, title: "Drawing regions",
+            card({ kind: "draw", notebook_id: drawing.notebook_id, title: "Drawing ROIs",
                 rest: " · for " + (drawing.title || "the notebook") + ". They join when you go back." }, true);
             return;
         }
