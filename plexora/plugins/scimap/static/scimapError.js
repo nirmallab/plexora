@@ -53,7 +53,7 @@ window.ScimapError = (function () {
         if ((kind === "licence" || kind === "license") && ws.licenceDialog) { ws.licenceDialog(); return true; }
         if ((kind === "prepare" || kind === "setup") && ws.openSetup) { ws.openSetup(target || "review"); return true; }
         if (kind === "viewer" && ws.openViewer) { ws.openViewer(); return true; }
-        if ((kind === "tool" || kind === "step") && target && ws.pickTool) { ws.pickTool(target); return true; }
+        if ((kind === "tool" || kind === "step") && target && ws.pickTool) { ws.pickTool(target, { stage: false }); return true; }
         // BEGINNER-R5-06: a step added as it stands ("Show composition per image by condition").
         if (kind === "add_step" && target && ws.addTool) { ws.addTool(target, action.params || {}); return true; }
         if (kind === "stage" && target && window.ScimapWorkflow) { window.ScimapWorkflow.open(ws, target); return true; }

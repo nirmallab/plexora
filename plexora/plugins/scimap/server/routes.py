@@ -203,7 +203,8 @@ def patch_notebook(notebook_id):
         raise RunError("invalid_input", "expected a list of operations")
     view = notebooks.apply_ops(notebook_id, ops, body.get("revision"))
     created = [op.get("_created") for op in ops if op.get("_created")]
-    return _ok(view=view, created=created)
+    replaced = [op.get("_replaced") for op in ops if op.get("_replaced")]
+    return _ok(view=view, created=created, replaced=replaced)
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>", methods=["DELETE"])

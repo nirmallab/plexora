@@ -180,7 +180,7 @@ window.ScimapSheet = (function () {
             }
             if (e.key !== "Escape" || e.defaultPrevented) return;
             // A popover, a menu or a dialog over the sheet answers Escape first.
-            if (document.querySelector(".sm-ui-pop, .sm-dialog, .sm-ctb-pop")) return;
+            if (document.querySelector(".sm-ui-pop, .sm-dialog, .sm-ctb-pop, .sm-menu, .sm-vpick")) return;
             if (o.onEscape && o.onEscape(e)) return;
             e.preventDefault();
             e.stopPropagation();

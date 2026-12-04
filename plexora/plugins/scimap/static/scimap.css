@@ -10279,3 +10279,18 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 .sm-read-inres-item.is-on { background: var(--sm-ui-fill); }
 .sm-read-tip { color: var(--text-muted); display: inline-flex; margin-left: 4px; vertical-align: -2px; }
 .sm-read-tip .sm-ic { height: 12px; width: 12px; }
+
+/* The step's delete, last in its head: paired with the menu, red only on hover. */
+.sm-cell-head .sm-icon-btn.sm-cell-x {
+    margin-left: -6px;
+}
+
+.sm-cell-head .sm-icon-btn.sm-cell-x .sm-ic {
+    height: 14px;
+    width: 14px;
+}
+
+.sm-cell-head .sm-icon-btn.sm-cell-x:hover:not(:disabled) {
+    background: rgba(214, 69, 69, 0.1);
+    color: var(--accent-danger);
+}
