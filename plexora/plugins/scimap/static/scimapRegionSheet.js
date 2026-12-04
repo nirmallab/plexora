@@ -155,6 +155,8 @@ window.ScimapRegionSheet = (function () {
             onEscape: () => escape(),
             onClose: () => {
                 current = null;
+                // Closed by hand (or saved): a refresh no longer brings it back.
+                if (window.ScimapRegions) window.ScimapRegions.forgetSheet();
                 window.removeEventListener("resize", onResize);
                 if (picker) picker.destroy();
                 if (S.gl) S.gl.destroy();
@@ -171,6 +173,9 @@ window.ScimapRegionSheet = (function () {
             load();
         }
         current = api;
+        // Open: a refresh, or the way back from the viewer, opens it again on its image.
+        const remember = () => { if (window.ScimapRegions) window.ScimapRegions.keepSheet(ws); };
+        remember();
 
         let gl = null;
         try {
@@ -1089,29 +1094,7 @@ window.ScimapRegionSheet = (function () {
                     cols.map(([c, what], i) => [i ? ", " : "", h("code", null, c), " (" + what + ")"]),
                     ". A cell is in an ROI when its centre is; otherwise “Outside”."));
 
-            // 2. What changes.
-            body.append(h("h3.sm-rg-rtitle", null, "Changes"));
-            if (!changes.size) {
-                body.append(h("p.sm-rg-rnone", null, S.setup.step ? "No changes to the ROIs." : "The ROIs as they are."));
-            }
-            changes.forEach((c, image) => {
-                const lines = [];
-                if (c.drawn) lines.push(["plus", plural(c.drawn, "ROI") + " drawn here", "is-add"]);
-                c.files.forEach((count, tool) => lines.push(["upload", plural(count, "ROI") + " from " + (SOURCES[tool] || tool), "is-add"]));
-                if (c.edited) lines.push(["rename", plural(c.edited, "ROI") + " renamed or redrawn", ""]);
-                if (c.deleted) lines.push(["trash", plural(c.deleted, "ROI") + " deleted, here and in the viewer", "is-del"]);
-                if (c.off) lines.push(["eye", plural(c.off, "ROI") + " left out", "is-off"]);
-                if (c.on) lines.push(["map", plural(c.on, "ROI") + " from Plexora", "is-add"]);
-                body.append(h("section.sm-rg-change", null,
-                    S.single ? null : h("h3", null, icon("image", "xs"), image),
-                    h("ul", null, lines.map(([ic, text, cls]) => h("li" + (cls ? "." + cls : ""), null, icon(ic, "xs"), text)))));
-            });
-            if (W.deleted.size) {
-                body.append(h("p.sm-rg-note.is-warn.is-flush", null, icon("warning", "xs"),
-                    "Deleted ROIs leave the project, so the viewer no longer shows them either."));
-            }
-
-            // 3. Where ROIs overlap: the choice, and what it means, in a line under it.
+            // 2. Where ROIs overlap: the choice, and what it means, in a line under it.
             const OVERLAP_WHAT = {
                 combine: "A cell in two ROIs gets both names, joined (TLS_Tumor), so overlaps stay visible.",
                 smallest: "A cell in two ROIs gets the smaller one: a structure drawn inside a compartment.",
@@ -1123,6 +1106,47 @@ window.ScimapRegionSheet = (function () {
                 choices: (S.setup.overlaps || []).map((x) => ({ value: x.value, label: x.label })),
                 onChange: (v) => { overlapNow = v; W.overlap = v !== (S.setup.overlap || "combine") ? v : null; what.textContent = OVERLAP_WHAT[v] || ""; } });
             body.append(h("h3.sm-rg-rtitle", null, "Where ROIs overlap"), h("section.sm-rg-rcard", null, seg.node, what));
+
+            // 3. What changes, summed over every image: one line per kind, however large the cohort. The images it
+            // touches fold below it, closed.
+            body.append(h("h3.sm-rg-rtitle", null, "Changes"));
+            if (!changes.size) {
+                body.append(h("p.sm-rg-rnone", null, S.setup.step ? "No changes to the ROIs." : "The ROIs as they are."));
+            } else {
+                const sum = { drawn: 0, edited: 0, deleted: 0, off: 0, on: 0, files: new Map() };
+                changes.forEach((c) => {
+                    ["drawn", "edited", "deleted", "off", "on"].forEach((k) => { sum[k] += c[k]; });
+                    c.files.forEach((count, tool) => sum.files.set(tool, (sum.files.get(tool) || 0) + count));
+                });
+                const lines = [];
+                if (sum.on) lines.push(["map", plural(sum.on, "ROI") + " from Plexora", "is-add"]);
+                if (sum.drawn) lines.push(["plus", plural(sum.drawn, "ROI") + " drawn here", "is-add"]);
+                sum.files.forEach((count, tool) => lines.push(["upload", plural(count, "ROI") + " from " + (SOURCES[tool] || tool), "is-add"]));
+                if (sum.edited) lines.push(["rename", plural(sum.edited, "ROI") + " renamed or redrawn", ""]);
+                if (sum.off) lines.push(["eye", plural(sum.off, "ROI") + " left out", "is-off"]);
+                if (sum.deleted) lines.push(["trash", plural(sum.deleted, "ROI") + " deleted, here and in the viewer", "is-del"]);
+                const card = h("section.sm-rg-change", null,
+                    h("ul", null, lines.map(([ic, text, cls]) => h("li" + (cls ? "." + cls : ""), null, icon(ic, "xs"), text))));
+                if (!S.single) {
+                    // Per image, on demand: one short line each.
+                    const per = [...changes.entries()].map(([image, c]) => {
+                        const bits = [];
+                        const add = c.drawn + c.on + [...c.files.values()].reduce((a, b) => a + b, 0);
+                        if (add) bits.push("+" + n(add));
+                        if (c.edited) bits.push(n(c.edited) + " edited");
+                        if (c.off) bits.push(n(c.off) + " left out");
+                        if (c.deleted) bits.push("−" + n(c.deleted));
+                        return h("li", null, h("span.sm-rg-perimg-name", null, image), h("span.sm-rg-perimg-n", null, bits.join(" · ")));
+                    });
+                    card.append(h("details.sm-rg-perimg", null,
+                        h("summary", null, "On " + plural(changes.size, "image")), h("ul", null, per)));
+                }
+                body.append(card);
+            }
+            if (W.deleted.size) {
+                body.append(h("p.sm-rg-note.is-warn.is-flush", null, icon("warning", "xs"),
+                    "Deleted ROIs leave the project, so the viewer no longer shows them either."));
+            }
 
             // What Save does, in order: the last thing read before the button.
             const images = new Set(used.map((r) => r.image)).size;
@@ -1214,6 +1238,7 @@ window.ScimapRegionSheet = (function () {
         async function showImage(image) {
             if (!image || !gl) return;
             S.image = image;
+            remember();
             S.drawing = null;
             const mine = ++S.seq;
             mapWait.hidden = false;

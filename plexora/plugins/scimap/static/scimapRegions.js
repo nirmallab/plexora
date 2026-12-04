@@ -206,9 +206,9 @@ window.ScimapRegions = (function () {
                 window.sessionStorage.setItem(DRAW_KEY, JSON.stringify({ notebook_id: ws.notebookId, project, image: entry.name,
                     known, title: ws.view.notebook.title, at: Date.now() }));
             } catch (err) { /* the trip still works; nothing is armed */ }
-            keepSheet(ws, entry.name);
             const open = window.ScimapRegionSheet && window.ScimapRegionSheet.current;
             if (open) open.close();
+            keepSheet(ws, entry.name);
             ws.lastProject = project;
             ws.leaveReturn();
             ws.go(ws.viewerHref(project, "tool=roi"));
@@ -251,6 +251,10 @@ window.ScimapRegions = (function () {
             setTimeout(released, 6000);
         }
     } catch (err) { /* shown as usual */ }
+
+    function forgetSheet() {
+        try { window.sessionStorage.removeItem(SHEET_KEY); } catch (err) { /* nothing kept */ }
+    }
 
     function reopenSheet(ws) {
         let note = null;
@@ -328,5 +332,5 @@ window.ScimapRegions = (function () {
         }
     }
 
-    return { form, summary, pendingBanner, menu, drawInViewer, afterViewer, keepSheet, undoSave, reset };
+    return { form, summary, pendingBanner, menu, drawInViewer, afterViewer, keepSheet, forgetSheet, undoSave, reset };
 })();

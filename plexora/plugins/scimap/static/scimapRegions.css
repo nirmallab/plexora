@@ -410,3 +410,17 @@
     .sm-rg-row, .sm-rg-chipbtn, .sm-rg-drop, .sm-rg-importbtn { transition: none; }
 }
 .sm-rg-showall:hover { color: var(--accent-channel-strong); }
+
+/* Review: the changes per image, folded under the summed lines. */
+.sm-rg-perimg { border-top: 1px solid var(--sm-rule); margin-top: 8px; padding-top: 6px; }
+.sm-rg-perimg summary {
+    color: var(--text-muted); cursor: pointer; font-size: 11.5px; font-weight: 600; list-style: none; user-select: none;
+}
+.sm-rg-perimg summary::-webkit-details-marker { display: none; }
+.sm-rg-perimg summary::before { content: "›"; display: inline-block; margin-right: 6px; transition: transform var(--sm-fast) var(--sm-ease); }
+.sm-rg-perimg[open] summary::before { transform: rotate(90deg); }
+.sm-rg-perimg summary:hover { color: var(--sm-ink); }
+.sm-rg-change .sm-rg-perimg ul { gap: 2px; margin-top: 6px; max-height: 168px; overflow: auto; }
+.sm-rg-change .sm-rg-perimg li { color: var(--text-secondary); font-size: 11.5px; justify-content: space-between; }
+.sm-rg-perimg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-rg-perimg-n { color: var(--text-muted); flex: none; font-variant-numeric: tabular-nums; }
