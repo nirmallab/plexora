@@ -9103,7 +9103,8 @@ spans projects and needs the width.
   plexora.plugins.scimap.server import guide; print(guide.validate_all())"`
   must print `[]`. Tests: `plexora/plugins/scimap/tests/
   test_guide_engine_server.py`, `test_guide_flow.py`.
-- **Regions from the viewer** (tool `regions`, `server/regionstep.py`
+- **Regions** (tool `regions`, named "Regions from the viewer" before the
+  Regions sheet; `server/regionstep.py`
   `setup`/`plan`/`current`): the ROI store is the one record of a region, so
   the step never labels a cell itself -- its run is one
   `hl.syncFromViewer(what="regions", regionOptions=...)` per project.
@@ -9124,6 +9125,53 @@ spans projects and needs the width.
   the default; `region_enrichment` (`sp.roiEnrichment`) and
   `region_expression` (`sp.roiPseudobulkDE`) read it. Route `GET
   /api/notebooks/<id>/regions/setup`; client `static/scimapRegions.js`.
+- **The Regions sheet** puts every region of the notebook's images on one
+  sheet -- drawn over the cells, imported from a file, or chosen -- and still
+  ends every region in the project's ROI store, because that stays the one
+  record the viewer shows and edits too; the notebook keeps only its choices.
+  `server/regionwrite.py` `save` is the sheet's one write: per project one
+  `roi.service.save_regions` (create/change/delete as one revision, so one
+  undo in the viewer; locked regions refused, never skipped) and
+  `service.broadcast`, then the step's params (`skip`, `label`, `overlap`;
+  a new step gets `ids` where supported), then its run; `undo` applies the
+  last save's receipts (`document["regions_undo"]`) to each project nobody
+  changed since. `server/regionfiles.py` keeps a dropped QuPath, OMERO or
+  Plexora file in `<notebook>/region_files/` and reads and counts it only
+  through SCIMAP Pro (`hl.rois.read`, `hl.rois.count`), the same reading and
+  point-in-polygon test the run uses, so a count shown before saving is the
+  count the run writes. Three frames meet there: the working file's
+  coordinates (the sheet draws in them; `regions.to_pixels`/`from_pixels`
+  map them through `regions.frames`), the image's level-0 pixels (the store's),
+  and a file's own pixels (`file = scale * pixel + offset`, confirmed by the
+  person). `regionstep.setup` adds `regions` (`regions.listing`), `skip`,
+  `overlap`, `supports` and `why`; `plan` turns `skip` (`{project: [ids]}`,
+  `regions.skipped`) into `excludeRegions` -- passed only when something is
+  left out, so an older step's call and identity stay as they were -- and
+  `ids` into `idLabel` (`<label>_id`). `install.NEEDS` `region_pick`,
+  `region_ids`, `region_files`, `region_counts` need SCIMAP Pro 0.1.35
+  (unreleased at this writing), and `_MODULES` answers `hl.rois.` from the
+  package. Routes `GET /api/notebooks/<id>/regions/outlines|counts?image=`,
+  `POST .../regions/import/parse|import/preview|save|undo`. Client:
+  `scimapRegionSheet.js` (the sheet), `scimapRegionGeom.js` (pure polygon
+  maths: even-odd `inside`, so a hole leaves its cells out as shapely does),
+  `scimapRegions.css`, and `scimapRegions.js` (the step's summary, menu,
+  `undoSave`, and `drawInViewer`/`afterViewer`, which hand off through
+  sessionStorage `plexora:scimap-draw` and `plexora:roi-arrival`). ROI side:
+  schema `origin` (`ORIGIN_SOURCES`, provenance only, absent on regions drawn
+  in the viewer so older documents are unchanged) and `FEATURE_METHODS`
+  `lasso`/`imported`, both carried by `geojson.py`; `service.outlines`
+  (thinned for drawing, the stored shape untouched); and
+  `roiSidebarController.takeArrival`, which reads `plexora:roi-arrival` once,
+  for its project, within 10 minutes, and opens with the pen in hand.
+- **Step heads and staged picks**: every step head ends in a one-click delete
+  X (`scimapCells.deleteButton`; "Delete step" left the step menu). A tool
+  picked from the list is added `staged` (`add_cell` `staged`); picking
+  another while it is unused (`notebooks.is_unused`: no run, no job, no
+  setting changed, not moved) replaces it in place through `replace_staged`,
+  with no Undo entry, because there was nothing in it to keep. A
+  `set_params` with `auto` (a form's own first save) keeps it staged; an
+  agent's or a follow-up's step is never staged, and an error's own fix
+  passes `pickTool(tool, {stage: false})`.
 - **Data objects and Subset** (tool `subset`, `server/subsetstep.py`):
   `tl.subset` runs with `adapter.execute(..., derives=True)` -- it writes a
   new file and only reads the working file -- and its file becomes a data
@@ -9338,7 +9386,7 @@ spans projects and needs the width.
   Pro; `tests/test_wp38_older_scimappro.py` stubs an older release to hold
   that.
 - A change under `static/` means bumping `VERSION` in
-  `plexora/plugins/scimap/__init__.py` (now `"20261201_premerge1"`), the
+  `plexora/plugins/scimap/__init__.py` (now `"20261203_regionsheet"`), the
   `?v=` rule in Key Invariants, or the browser keeps the old file.
 - Tests: `plexora/plugins/scimap/tests/test_region_step.py`,
   `test_data_objects.py`, `test_notebook_foundations.py`, `test_workflow.py`,
@@ -9346,7 +9394,12 @@ spans projects and needs the width.
   Pro 0.1.31 installed -- `tl.subset`/`regionOptions`, `pp.flagInvalid`/
   `io.checkData` -- and skip without it, so a green scimap run on an older
   release has not exercised them),
-  `plexora/plugins/roi/tests/test_roi_save_is_broadcast.py`. The redesign
+  `plexora/plugins/roi/tests/test_roi_save_is_broadcast.py`. The Regions
+  sheet added `test_staged_step.py`, `test_region_sheet_server.py`,
+  `test_region_sheet_flow.py`, `test_region_sheet_client.py` and
+  `plexora/plugins/roi/tests/test_roi_notebook_regions.py`; the region tests
+  need a SCIMAP Pro with `hl.rois` (0.1.35) importable -- until it ships, a
+  local `scimappro-rois` checkout on `PYTHONPATH`. The redesign
   added `test_graph_registry.py` (the availability parity test and every
   SCIMAP Pro function classified once), `test_read_tokens.py`,
   `test_lineage.py`, `test_two_phase_commit.py`, `test_runs_and_sync.py`,

@@ -598,18 +598,18 @@
           "tool_panel_slot": "roi/panel.html"
         },
         "active_tool_scripts": [
-          "/plugins/roi/static/roiApi.js?v=20261128_regions1",
-          "/plugins/roi/static/roiGeometry.js?v=20261128_regions1",
-          "/plugins/roi/static/roiState.js?v=20261128_regions1",
-          "/plugins/roi/static/roiRenderer.js?v=20261128_regions1",
-          "/plugins/roi/static/roiTools.js?v=20261128_regions1",
-          "/plugins/roi/static/roiTree.js?v=20261128_regions1",
-          "/plugins/roi/static/roiSidebarController.js?v=20261128_regions1",
-          "/plugins/roi/static/roiFigureBridge.js?v=20261128_regions1",
-          "/plugins/roi/static/roiAgentBridge.js?v=20261128_regions1"
+          "/plugins/roi/static/roiApi.js?v=20261203_regionsheet",
+          "/plugins/roi/static/roiGeometry.js?v=20261203_regionsheet",
+          "/plugins/roi/static/roiState.js?v=20261203_regionsheet",
+          "/plugins/roi/static/roiRenderer.js?v=20261203_regionsheet",
+          "/plugins/roi/static/roiTools.js?v=20261203_regionsheet",
+          "/plugins/roi/static/roiTree.js?v=20261203_regionsheet",
+          "/plugins/roi/static/roiSidebarController.js?v=20261203_regionsheet",
+          "/plugins/roi/static/roiFigureBridge.js?v=20261203_regionsheet",
+          "/plugins/roi/static/roiAgentBridge.js?v=20261203_regionsheet"
         ],
         "active_tool_styles": [
-          "/plugins/roi/static/roi.css?v=20261128_regions1"
+          "/plugins/roi/static/roi.css?v=20261203_regionsheet"
         ],
         "available_tools": [
           {
@@ -890,15 +890,15 @@
         "/client/src/js/views/toolLoader.js?v=20261127_tutorials",
         "/client/src/js/services/pageBoot.js?v=20260825_app_shell",
         "/client/src/js/services/appRouter.js?v=20261109_webperf",
-        "/plugins/roi/static/roiApi.js?v=20261128_regions1",
-        "/plugins/roi/static/roiGeometry.js?v=20261128_regions1",
-        "/plugins/roi/static/roiState.js?v=20261128_regions1",
-        "/plugins/roi/static/roiRenderer.js?v=20261128_regions1",
-        "/plugins/roi/static/roiTools.js?v=20261128_regions1",
-        "/plugins/roi/static/roiTree.js?v=20261128_regions1",
-        "/plugins/roi/static/roiSidebarController.js?v=20261128_regions1",
-        "/plugins/roi/static/roiFigureBridge.js?v=20261128_regions1",
-        "/plugins/roi/static/roiAgentBridge.js?v=20261128_regions1",
+        "/plugins/roi/static/roiApi.js?v=20261203_regionsheet",
+        "/plugins/roi/static/roiGeometry.js?v=20261203_regionsheet",
+        "/plugins/roi/static/roiState.js?v=20261203_regionsheet",
+        "/plugins/roi/static/roiRenderer.js?v=20261203_regionsheet",
+        "/plugins/roi/static/roiTools.js?v=20261203_regionsheet",
+        "/plugins/roi/static/roiTree.js?v=20261203_regionsheet",
+        "/plugins/roi/static/roiSidebarController.js?v=20261203_regionsheet",
+        "/plugins/roi/static/roiFigureBridge.js?v=20261203_regionsheet",
+        "/plugins/roi/static/roiAgentBridge.js?v=20261203_regionsheet",
         "/client/src/js/services/viewerLoader.js?v=20260915_center_loader",
         "/client/src/js/services/firstView.js?v=20261111_first_load",
         "/client/src/js/services/viewSnapshot.js?v=20261004_magic_select",
@@ -969,7 +969,7 @@
         "/client/src/css/quickView.css?v=20261021_native_drop",
         "/client/src/css/agentPanel.css?v=20261124_parallel_looks",
         "/client/src/css/chatPanel.css?v=20261011_fold",
-        "/plugins/roi/static/roi.css?v=20261128_regions1"
+        "/plugins/roi/static/roi.css?v=20261203_regionsheet"
       ],
       "tool_mounts": [
         [
