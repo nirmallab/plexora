@@ -464,6 +464,51 @@ await checkAsync("a script the document already ran is not run again", async () 
         + "any file declaring a top-level class");
 });
 
+await checkAsync("a fragment's scripts load side by side, and an inline one waits for those before it", async () => {
+    // 38 scripts on the SCIMAP notebook's first visit: awaiting each before
+    // inserting the next was one round trip apiece. They go in together now,
+    // async=false keeping the order they run in.
+    const app = boot({
+        fragments: {
+            "/notebook": '<div id="nb"></div>'
+                + '<script src="/static/a.js?v=1"></script>'
+                + '<script src="/static/b.js?v=1"></script>'
+                + '<script>window.inlineRan = true</script>'
+                + '<script src="/static/c.js?v=1"></script>',
+        },
+    });
+    const loaded = [];
+    const events = [];
+    const name = (node) => new URL(node.src).pathname.split("/").pop();
+    const headAppend = app.head.appendChild;
+    app.head.appendChild = (child) => {
+        if (child.tagName === "SCRIPT" && child.getAttribute("src")) {
+            assert.equal(child.async, false, "a fragment script was inserted async");
+            events.push(`insert ${name(child)} after [${loaded.join(",")}]`);
+            const done = child.onload;
+            child.onload = () => { loaded.push(name(child)); done(); };
+        }
+        return headAppend(child);
+    };
+    const hostAppend = app.pageHost.appendChild;
+    app.pageHost.appendChild = (child) => {
+        // A new <script> (the parsed one, moved in with the markup, never runs).
+        if (child.tagName === "SCRIPT" && !child.getAttribute("src") && !child.parent) {
+            events.push(`inline after [${loaded.join(",")}]`);
+        }
+        return hostAppend(child);
+    };
+    app.click({ href: "/notebook" });
+    await settle();
+    assert.deepEqual(events, [
+        "insert a.js after []",
+        "insert b.js after []",
+        "inline after [a.js,b.js]",
+        "insert c.js after [a.js,b.js]",
+    ]);
+    assert.equal(app.log.booted, 1, "the controllers ran before the last script loaded");
+});
+
 await checkAsync("a script a tool loaded after the router started is not run again", async () => {
     // Figure Builder's scripts arrive by views/toolLoader.js once the viewer
     // is up, after the router listed what the document had; /figures names
