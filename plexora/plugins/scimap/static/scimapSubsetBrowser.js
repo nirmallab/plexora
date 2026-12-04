@@ -97,7 +97,7 @@ window.ScimapSubsetBrowser = (function () {
     function open(host, options) {
         const o = options || {};
         const fields = o.fields || { columns: [], markers: [], layers: [] };
-        const markersMode = o.mode === "markers";
+        const markersMode = false;
         const layers = ["X", ...(fields.layers || []).filter((l) => l !== fields.gated && l !== "X")];
         let layer = layers.includes("log") ? "log" : "X";
         let items = catalogue(fields, o.gated, layer);
@@ -107,13 +107,18 @@ window.ScimapSubsetBrowser = (function () {
 
         const body = h("div.sbb-body");
         const close = h("button.sbb-x", { type: "button", "aria-label": "Close", onclick: () => shut() }, icon("x", "sm"));
-        const title = h("strong", null, markersMode ? "Markers to keep" : "Add a condition");
-        const sub = h("span", null, markersMode ? "adata.var · of those " + (o.parentName || "its parent") + " keeps"
-            : "Counts within " + (o.parentName || "All cells"));
-        const panel = h("section.sbb" + (markersMode ? ".is-markers" : ""), { role: "dialog", "aria-label": markersMode ? "Markers to keep" : "Add a condition" },
-            h("header.sbb-head", null, h("div.sbb-title", null, title, sub), close), body);
+        const title = h("strong", null, o.title || "Subset");
+        const sub = h("span", null, "From " + (o.parentName || "All cells"));
+        const tabs = h("div.sbb-parts", { role: "tablist" });
+        const count = h("span.sbb-count");
+        const foot = h("footer.sbb-foot", null, count, h("span.sbb-grow"),
+            h("button.sbb-btn.is-primary", { type: "button", onclick: () => shut() }, "Done"));
+        const panel = h("section.sbb", { role: "dialog", "aria-label": "Edit " + (o.title || "subset") },
+            h("header.sbb-head", null, h("div.sbb-title", null, title, sub), close), tabs, body, foot);
         const scrim = h("div.sbb-scrim", { onclick: () => shut() });
         host.append(scrim, panel);
+        let tab = o.tab === "markers" ? "markers" : "cells";
+        let pending = null;   // what a chosen condition goes to (a new row, or a row set again)
 
         const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
             entries.forEach((e) => { if (e.isIntersecting && e.target._item && e.target._item.profile) wanted.add(e.target._item); });
@@ -155,7 +160,9 @@ window.ScimapSubsetBrowser = (function () {
             const counts = {};
             items.forEach((it) => { counts[it.kind] = (counts[it.kind] || 0) + 1; });
             const search = searchField("Search every column and marker", (q) => { if (q) stepList(null, q); }, null);
-            body.append(search.node);
+            body.append(h("div.sbb-steprow", null,
+                h("button.sbb-back", { type: "button", "aria-label": "Back to the cells", onclick: () => showCells() }, icon("chevL", "sm")),
+                h("strong", null, "Add a condition"), h("span.sbb-label", null, "Step 1 of 3 · what to keep cells by")), search.node);
             const used = recent().map((k) => items.find((it) => JSON.stringify(it.variable) === k)).filter(Boolean).slice(0, 5);
             if (used.length) {
                 body.append(h("div.sbb-recent", null, h("span", null, "Recent"),
@@ -188,6 +195,7 @@ window.ScimapSubsetBrowser = (function () {
             const head = h("div.sbb-steprow", null,
                 h("button.sbb-back", { type: "button", "aria-label": "Back", onclick: () => stepKinds() }, icon("chevL", "sm")),
                 h("strong", null, kind ? KINDS[kind].title : "Everything"));
+            lastKind = kind;
             if (kind === "markers" && layers.length > 1) {
                 head.append(h("span.sbb-grow"), h("span.sbb-label", null, "Values"), ...layers.map((l) => h("button.sbb-seg" + (l === layer ? ".is-on" : ""), {
                     type: "button", onclick: () => { layer = l; items = catalogue(fields, o.gated, layer); stepList(kind, q); } }, l)));
@@ -263,15 +271,17 @@ window.ScimapSubsetBrowser = (function () {
 
         function pick(it) {
             remember(it.variable);
-            shut();
-            o.onPick(it.variable);
+            const done = pending;
+            if (it.variable.type === "polygon") { if (done) done({ draw: true }); return; }
+            stepSet(it.variable, null, done, it.kind);
         }
 
         // -- markers to keep: adata.var ----------------------------------------------------------------
 
         const names = fields.markers || [];
-        const picked = new Set(markersMode ? (o.selected || names) : []);
-        const foot = h("footer.sbb-foot");
+        const picked = new Set((o.markers && o.markers.selected) || names);
+        let pickedAtOpen = [...picked].sort().join("\n");
+        let lastKind = null;
         const varInfo = fields.var || { names: [], columns: [] };
         const varColumns = (varInfo.names || []).length ? (varInfo.columns || []) : [];
 
@@ -284,7 +294,7 @@ window.ScimapSubsetBrowser = (function () {
                     h("button.sbb-tab" + (tab === "var" ? ".is-on" : ""), { type: "button", role: "tab", onclick: () => stepMarkers("var") }, "By a column of adata.var")));
             }
             if (tab === "var") byColumn(); else byName();
-            paintFoot();
+            paintMarkersBar();
         }
 
         function byName() {
@@ -302,7 +312,7 @@ window.ScimapSubsetBrowser = (function () {
                             if (picked.has(m)) picked.delete(m); else picked.add(m);
                             node.classList.toggle("is-on", picked.has(m));
                             node.setAttribute("aria-checked", picked.has(m) ? "true" : "false");
-                            paintFoot();
+                            paintMarkersBar();
                         },
                         onkeydown: (e) => arrows(e, ".sbb-row") },
                     h("i.sbb-check", null, icon("check", "xs")), h("span.sbb-rname", null, m));
@@ -396,24 +406,183 @@ window.ScimapSubsetBrowser = (function () {
             say();
         }
 
-        function paintFoot() {
-            foot.textContent = "";
-            const put = (...kids) => foot.append(...kids.filter(Boolean));
-            put(h("span.sbb-count", null, picked.size + " of " + names.length + " markers"),
+        /** The markers' bar: how many are kept, All, None. */
+        function paintMarkersBar() {
+            const bar = body.querySelector(".sbb-mbar") || h("div.sbb-mbar");
+            bar.textContent = "";
+            bar.append(h("span.sbb-mcount", null, picked.size + " of " + names.length + " markers kept"),
                 h("button.sbb-link", { type: "button", onclick: () => { names.forEach((m) => picked.add(m)); stepMarkers("name"); } }, "All"),
-                h("button.sbb-link", { type: "button", onclick: () => { picked.clear(); stepMarkers("name"); } }, "None"),
-                h("span.sbb-grow"),
-                h("button.sbb-btn", { type: "button", onclick: () => shut() }, "Cancel"),
-                h("button.sbb-btn.is-primary", { type: "button", disabled: picked.size ? null : true, onclick: () => {
-                    const list = names.filter((m) => picked.has(m));
-                    shut();
-                    o.onMarkers(list.length === names.length ? null : list);
-                } }, "Done"));
+                h("button.sbb-link", { type: "button", onclick: () => { picked.clear(); stepMarkers("name"); } }, "None"));
+            if (!bar.isConnected) body.prepend(bar);
+            paintTabs();
+        }
+
+        /** The markers chosen, given to the sheet when they changed (leaving the tab, or Done). */
+        function commitMarkers() {
+            const now = [...picked].sort().join("\n");
+            if (now === pickedAtOpen || !picked.size || !o.markers) return;
+            pickedAtOpen = now;
+            const list = names.filter((m) => picked.has(m));
+            o.markers.onChange(list.length === names.length ? null : list);
+        }
+
+        // -- the panel's two parts ------------------------------------------------------------------------
+
+        function paintTabs() {
+            tabs.textContent = "";
+            const conditions = editor ? editor.count() : 0;
+            const part = (id, n, name, slot, say) => h("button.sbb-part" + (tab === id ? ".is-on" : ""), { type: "button", role: "tab",
+                "aria-selected": tab === id ? "true" : "false", onclick: () => setTab(id) },
+            h("span.sbb-part-n", null, String(n)), h("span.sbb-part-text", null, h("strong", null, name, h("span", null, slot)), h("span", null, say)));
+            tabs.append(part("cells", 1, "Cells", "adata.obs", conditions ? plural(conditions, "condition") : "Every cell of its parent"),
+                part("markers", 2, "Markers", "adata.var", picked.size === names.length ? "All " + names.length : picked.size + " of " + names.length));
+        }
+
+        function setTab(next) {
+            if (tab === "markers" && next !== "markers") commitMarkers();
+            tab = next;
+            if (tab === "markers") stepMarkers("name"); else showCells();
+            paintTabs();
+        }
+
+        // -- cells: the conditions, set in steps -----------------------------------------------------------
+
+        let editor = null;
+        function showCells() {
+            if (observer) observer.disconnect();
+            body.textContent = "";
+            tab = "cells";
+            const host = h("div.sbb-cells");
+            body.append(host);
+            editor = window.ScimapSubsetFilter.editor(host, {
+                fields: () => fields, gated: () => o.gated, parentName: () => o.parentName || "All cells",
+                onChange: (group) => { o.filter.onChange(group); paintTabs(); },
+                pickVariable: (anchor, done) => { pending = done; stepKinds(); },
+                editRow: (row, done) => { pending = done; stepSet(window.ScimapSubsetFilter.variableOf(row.leaf, o.gated), row, done, null); },
+                drawOnMap: (row, after) => {
+                    panel.hidden = true; scrim.hidden = true;
+                    o.drawOnMap(row, () => { panel.hidden = false; scrim.hidden = false; after(); showCells(); });
+                },
+            });
+            editor.set(o.filter.group);
+            paintTabs();
+        }
+
+        // -- step 3: set the condition --------------------------------------------------------------------
+
+        function stepSet(variable, row, done, kind) {
+            const F = window.ScimapSubsetFilter;
+            if (observer) observer.disconnect();
+            body.textContent = "";
+            const made = { leaf: row ? JSON.parse(JSON.stringify(row.leaf)) : F.leafFor(variable, o.gated), neg: row ? Boolean(row.neg) : false };
+            const name = variable.type === "gate" ? variable.name + " gate" : variable.name;
+            body.append(h("div.sbb-steprow", null,
+                h("button.sbb-back", { type: "button", "aria-label": "Back", onclick: () => (row ? showCells() : stepList(kind || lastKind, "")) }, icon("chevL", "sm")),
+                h("strong", null, name), h("span.sbb-label", null, row ? "Change the condition" : "Step 3 of 3 · which cells")));
+            const ops = h("div.sbb-ops");
+            const value = h("div.sbb-value");
+            const preview = h("p.sbb-preview");
+            const apply = h("button.sbb-btn.is-primary", { type: "button", onclick: () => { if (F.complete(made.leaf)) { const d = done; if (d) d(made); showCells(); } } },
+                row ? "Save the condition" : "Add the condition");
+            body.append(ops, value, preview, h("div.sbb-steprow", null, h("span.sbb-grow"),
+                h("button.sbb-btn", { type: "button", onclick: () => showCells() }, "Cancel"), apply));
+            const profileKey = variable.type === "obs" ? { obs: variable.name }
+                : variable.type === "marker" ? Object.assign({ marker: variable.name }, variable.layer ? { layer: variable.layer } : {})
+                    : variable.type === "gate" ? { marker: variable.name, layer: o.gated } : null;
+            let summary = null;
+            if (profileKey && o.profile) {
+                o.profile([profileKey], { bins: 48, maxCategories: 300 }).then((answer) => { summary = answer[0] || null; paintValue(); }).catch(() => {});
+            }
+            let previewTimer = 0;
+            const ask = () => {
+                apply.disabled = !F.complete(made.leaf);
+                clearTimeout(previewTimer);
+                if (!F.complete(made.leaf) || !o.preview) { preview.textContent = ""; return; }
+                previewTimer = setTimeout(async () => {
+                    const alone = made.neg ? { not: made.leaf } : made.leaf;
+                    try {
+                        const found = await o.preview(alone, editor ? editor.exprWith(row, made) : alone);
+                        preview.textContent = "";
+                        preview.append(h("b", null, found.alone.toLocaleString()), " of " + found.of.toLocaleString() + " cells meet it",
+                            found.combined !== found.alone ? h("span", null, " · " + found.combined.toLocaleString() + " with the other conditions") : null);
+                    } catch (err) { preview.textContent = ""; }
+                }, 180);
+            };
+            function paintOps() {
+                ops.textContent = "";
+                const list = F.operators(variable, fields);
+                const at = F.operatorOf({ leaf: made.leaf, neg: made.neg }, fields, o.gated);
+                list.forEach((op) => ops.append(h("button.sbb-seg" + (op.id === at ? ".is-on" : ""), { type: "button", onclick: () => {
+                    const r = { leaf: made.leaf, neg: made.neg };
+                    F.applyOperator(r, op.id);
+                    made.leaf = r.leaf; made.neg = r.neg;
+                    paintOps(); paintValue();
+                } }, op.label)));
+                if (variable.type !== "gate" && variable.type !== "polygon") {
+                    ops.append(h("span.sbb-grow"), h("button.sbb-link" + (made.neg ? ".is-on" : ""), { type: "button",
+                        onclick: () => { made.neg = !made.neg; paintOps(); ask(); } }, made.neg ? "Leaving these out" : "Leave these out instead"));
+                }
+            }
+            function paintValue() {
+                value.textContent = "";
+                const op = F.operatorOf({ leaf: made.leaf, neg: made.neg }, fields, o.gated);
+                const leaf = made.leaf;
+                if (variable.type === "gate") {
+                    const s = positive(summary);
+                    value.append(h("p.sbb-note", null, s === null ? "" : Math.round(s * 100) + "% of the cells in " + (o.parentName || "All cells") + " are positive by the gate."));
+                } else if (op === "any" || op === "none") {
+                    const key = op === "none" ? "not" : "in";
+                    const picked2 = new Set((leaf[key] || []).map(String));
+                    const counted = summary && summary.kind === "category" ? summary.values : [];
+                    const colors = ((fields.columns || []).find((c) => c.name === variable.name) || {}).colors || {};
+                    const known = counted.map((v) => v.value);
+                    (((fields.columns || []).find((c) => c.name === variable.name) || {}).categories || []).forEach((v) => { if (!known.includes(String(v))) known.push(String(v)); });
+                    const byValue = new Map(counted.map((v) => [v.value, v]));
+                    const max = Math.max(1, ...counted.map((v) => v.kept));
+                    let q = "";
+                    const list = h("div.sbb-rows");
+                    const paintList = () => {
+                        list.textContent = "";
+                        known.filter((v) => !q || v.toLowerCase().includes(q)).forEach((v) => {
+                            const c = byValue.get(v);
+                            const node = h("button.sbb-row.sbb-checkrow.sbb-valrow" + (picked2.has(v) ? ".is-on" : ""), { type: "button", role: "checkbox",
+                                onclick: () => { if (picked2.has(v)) picked2.delete(v); else picked2.add(v); leaf[key] = known.filter((x) => picked2.has(x)); node.classList.toggle("is-on"); ask(); } },
+                            h("i.sbb-check", null, icon("check", "xs")),
+                            h("span.sbb-rname", null, colors[v] ? h("i.sbb-swatch", { style: { background: colors[v] } }) : null, v),
+                            h("span.sbb-vbar", null, h("i", { style: { width: c ? Math.round(100 * c.kept / max) + "%" : "0%" } })),
+                            h("span.sbb-rsub", null, c ? c.kept.toLocaleString() : ""));
+                            list.append(node);
+                        });
+                    };
+                    if (known.length > 10) value.append(searchField("Find a value", (x) => { q = x; paintList(); }, null).node);
+                    value.append(h("p.sbb-note", null, summary ? "Cells in " + (o.parentName || "All cells") : "Counting…"), list);
+                    paintList();
+                } else if (op === "between" || op === "atLeast" || op === "atMost") {
+                    const set = (a, b) => { if (op !== "atMost") leaf.min = a; if (op !== "atLeast") leaf.max = b; paintValue(); ask(); };
+                    value.append(F.histogram(summary, op === "atMost" ? null : leaf.min, op === "atLeast" ? null : leaf.max, set, op, 120));
+                    const field = (which) => {
+                        const input = h("input.sbb-num", { type: "text", inputmode: "decimal", value: leaf[which] === null || leaf[which] === undefined ? "" : String(leaf[which]),
+                            placeholder: which === "min" ? "from" : "to" });
+                        input.addEventListener("change", () => { const v = input.value.trim() === "" ? null : Number(input.value); if (v === null || Number.isFinite(v)) { leaf[which] = v; paintValue(); ask(); } });
+                        return input;
+                    };
+                    value.append(h("div.sbb-steprow", null, op !== "atMost" ? field("min") : null, op === "between" ? h("span.sbb-label", null, "to") : null, op !== "atLeast" ? field("max") : null));
+                } else if (op === "contains" || op === "oneOf") {
+                    const input = h("input.sbb-num.is-wide", { type: "text", placeholder: op === "contains" ? "Text" : "Values, separated by commas",
+                        value: op === "contains" ? (leaf.contains || "") : (leaf.in || []).join(", ") });
+                    input.addEventListener("input", () => { if (op === "contains") leaf.contains = input.value.trim(); else leaf.in = input.value.split(",").map((x) => x.trim()).filter(Boolean); ask(); });
+                    value.append(input);
+                }
+                ask();
+            }
+            paintOps();
+            paintValue();
         }
 
         let closed = false;
         function shut() {
             if (closed) return;
+            commitMarkers();
             closed = true;
             if (observer) observer.disconnect();
             clearTimeout(timer);
@@ -424,8 +593,16 @@ window.ScimapSubsetBrowser = (function () {
             if (out) { out.onfinish = done; setTimeout(done, 200); } else done();
         }
 
-        if (markersMode) { panel.append(foot); stepMarkers("name"); } else stepKinds();
-        return { close: shut, el: panel };
+        if (tab === "markers") stepMarkers("name"); else showCells();
+        // A new subset opens on Add a condition: the editor's own link, so the condition lands as any other.
+        if (o.add && tab === "cells") { const link = body.querySelector(".sb-adds .sb-link"); if (link) link.click(); }
+        return {
+            close: shut, el: panel,
+            /** The subset's count, from the sheet's counts: the footer's line. */
+            setCount(text) { count.textContent = text || ""; },
+            /** Open a condition of the card for setting again. */
+            edit(row) { if (editor) { setTab("cells"); } },
+        };
     }
 
     return { open, __test: { catalogue } };

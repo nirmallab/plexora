@@ -343,6 +343,8 @@ window.ScimapSubsetSheet = (function () {
 
         const snapshot = () => JSON.stringify({ nodes: S.nodes, sel: S.sel });
         function restore(text) {
+            // The panel edits the subset as it was: it closes, and opens again on the restored one.
+            if (S.browser) S.browser.close();
             const s = JSON.parse(text);
             S.nodes = s.nodes; S.sel = s.sel && find(s.sel) ? s.sel : null;
             afterChange(true);
@@ -397,7 +399,7 @@ window.ScimapSubsetSheet = (function () {
         async function evaluate() {
             const seq = ++S.seq;
             const parent = S.sel ? (find(S.sel) || {}).parent || null : null;
-            const asked = S.sel && editor ? editor.variables() : [];
+            const asked = [];
             const describe = asked.slice(0, 8).map((v) => Object.assign({ node: parent, bins: 40 },
                 v.obs ? { obs: v.obs } : { marker: v.marker, layer: v.layer || null }));
             try {
@@ -423,7 +425,7 @@ window.ScimapSubsetSheet = (function () {
             }
             draw();
             paintResult();
-            if (editor) editor.refresh(S.summaries);
+            if (S.browser && S.sel) S.browser.setCount(countLine(S.sel));
             paintHead();
         }
 
@@ -448,10 +450,6 @@ window.ScimapSubsetSheet = (function () {
             return fields;
         }
 
-        function pickVariable(anchor, done) {
-            openBrowser({ mode: "variable", fields: fieldsFor(S.sel), onPick: done });
-        }
-
         // -- the card on the left: the selected node ---------------------------------------------------
 
         let editor = null, resultNode = null, editorFor = null;
@@ -473,20 +471,11 @@ window.ScimapSubsetSheet = (function () {
             if (n.system) {
                 filterBox.append(h("p.sb-note", null, "Made by Prepare: every cell except those with unmeasured values. It cannot be edited; add subsets beneath it."));
                 card.append(filterBox);
-            } else if (locked(n.id)) {
-                card.append(part(1, "Cells", "adata.obs", "Keep the cells where"), readOnly(n),
-                    h("button.sb-btn.sb-edit", { type: "button", onclick: () => askEdit(n.id) }, icon("rename", "xs"), h("span", null, "Edit")));
             } else {
-                card.append(part(1, "Cells", "adata.obs", "Keep the cells where"), filterBox);
-                editor = F().editor(filterBox, {
-                    fields: () => S.fields.get(baseOf(S.sel)) || S.fields.get("main"),
-                    gated, parentName: () => (parent ? parent.name : "All cells"),
-                    onChange: (group) => { const expr = F().toExpr(group); change(() => { find(S.sel).expr = expr; }, true); },
-                    pickVariable: (anchor, done) => loadFields(baseOf(S.sel)).then(() => pickVariable(anchor, done)),
-                    drawOnMap: (row, after) => drawShape(row, after),
-                });
-                editor.set(F().fromExpr(n.expr));
-                loadFields(baseOf(S.sel)).then(() => { if (editor && editorFor === n.id) editor.refresh(S.summaries); });
+                const summary = readOnly(n);
+                summary.classList.add("is-link");
+                summary.addEventListener("click", () => editNode(n.id, "cells"));
+                card.append(part(1, "Cells", "adata.obs", "Keep the cells where"), summary);
             }
             if (!n.system) {
                 const markers = markersSection(n);
@@ -499,6 +488,9 @@ window.ScimapSubsetSheet = (function () {
             resultNode = h("div.sb-result");
             card.append(resultNode);
             paintResult();
+            if (!n.system) {
+                card.append(h("button.sb-btn.sb-edit", { type: "button", onclick: () => editNode(n.id, "cells") }, icon("rename", "xs"), h("span", null, "Edit cells and markers")));
+            }
             card.append(h("div.sb-card-foot", null,
                 h("button.sb-btn.is-primary.sb-use", { type: "button", onclick: () => use(n.id) }, icon("play", "xs"), h("span", null, "Use for analysis")),
                 h("button.sb-btn.sb-save", { type: "button", disabled: n.system ? true : null, onclick: () => saveNode(n.id) }, icon("save", "xs"), h("span", null, "Save…"))));
@@ -601,36 +593,62 @@ window.ScimapSubsetSheet = (function () {
                 part(2, "Markers", "adata.var", "Keep these markers"),
                 h("div.sb-markers-row", null, h("span.sb-markers-text", null, text),
                     own ? h("button.sb-link", { type: "button", onclick: () => guard(n.id, () => change(() => { delete find(n.id).markers; })) }, "Keep all") : null,
-                    h("button.sb-btn.sb-choose", { type: "button", onclick: () => guard(n.id, () => chooseMarkers(n.id)) }, h("span", null, "Choose markers"))));
+                    h("button.sb-btn.sb-choose", { type: "button", onclick: () => editNode(n.id, "markers") }, h("span", null, "Choose"))));
         }
 
-        function chooseMarkers(id) {
+        /** Edit a subset in the panel: its cells and its markers. A subset steps work on asks first. */
+        function editNode(id, tabName, add) {
+            const n = find(id);
+            if (!n || n.system) return;
+            guard(id, () => openPanel(id, tabName, add));
+        }
+
+        function openPanel(id, tabName, add) {
+            if (S.browser) S.browser.close();
+            const n = find(id);
+            const parent = n.parent ? find(n.parent) : null;
+            const group = F().fromExpr(n.expr);
             loadFields(baseOf(id)).then(() => {
+                if (S.closed || S.sel !== id) return;
                 const fields = fieldsFor(id);
-                const node = find(id);
-                openBrowser({ mode: "markers", fields, selected: keptOf(id) || fields.markers,
-                    onMarkers: (list) => change(() => {
-                        const n = find(id);
-                        // All of what its parent keeps: nothing of its own to say.
-                        if (!list || list.length === (fields.markers || []).length) delete n.markers; else n.markers = list;
-                    }) }, node && node.parent ? find(node.parent).name : "All cells");
+                S.browser = window.ScimapSubsetBrowser.open(body, {
+                    title: n.name, parentName: parent ? parent.name : "All cells", fields, gated: gated(), tab: tabName, add,
+                    filter: { group, onChange: (g) => { const expr = F().toExpr(g); change(() => { find(id).expr = expr; }); } },
+                    markers: { selected: keptOf(id) || fields.markers,
+                        onChange: (list) => change(() => { const x = find(id); if (!list) delete x.markers; else x.markers = list; }) },
+                    profile: async (variables, extra) => {
+                        const response = await fetch(window.ScimapApi.url("/api/notebooks/" + encodeURIComponent(nbId) + "/subsets/profile"), {
+                            method: "POST", headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify(Object.assign({ nodes: S.nodes.map(wire), node: n.parent || null, variables, bins: 16 }, extra || {})) });
+                        const answer = await response.json();
+                        return answer.profiles || [];
+                    },
+                    preview: (alone, combined) => previewCounts(n, alone, combined),
+                    drawOnMap: (row, after) => drawShape(row, after),
+                    onClose: () => { S.browser = null; },
+                });
+                S.browser.setCount(countLine(id));
             });
         }
 
-        function openBrowser(options, parentName) {
-            if (S.browser) S.browser.close();
-            const parent = S.sel ? (find(S.sel) || {}).parent || null : null;
-            S.browser = window.ScimapSubsetBrowser.open(body, Object.assign({
-                gated: gated(), parentName: parentName || (parent ? find(parent).name : "All cells"),
-                profile: async (variables) => {
-                    const response = await fetch(window.ScimapApi.url("/api/notebooks/" + encodeURIComponent(nbId) + "/subsets/profile"), {
-                        method: "POST", headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ nodes: S.nodes.map(wire), node: parent, variables, bins: 16 }) });
-                    const answer = await response.json();
-                    return answer.profiles || [];
-                },
-                onClose: () => { S.browser = null; if (editor) setTimeout(() => editor && editor.settle(), 0); },
-            }, options));
+        function countLine(id) {
+            const c = S.counts.nodes[id] || {};
+            const n = find(id);
+            const parent = n && n.parent ? find(n.parent) : null;
+            return c.kept === undefined || c.kept === null ? "" : fmt(c.kept) + " cells · " + pct(c.share) + " of " + (parent ? parent.name : "All cells");
+        }
+
+        /** How many cells a condition keeps on its own, and with the subset's others, within the parent. */
+        async function previewCounts(n, alone, combined) {
+            const extra = [{ id: "__alone", parent: n.parent || null, name: "", expr: alone },
+                { id: "__with", parent: n.parent || null, name: "", expr: combined }];
+            const response = await fetch(window.ScimapApi.url("/api/notebooks/" + encodeURIComponent(nbId) + "/subsets/evaluate"), {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ nodes: [...S.nodes.map(wire), ...extra] }) });
+            if (!response.ok) throw new Error("not counted");
+            const { meta } = window.ScimapEmbed.unpack(await response.arrayBuffer());
+            const a = meta.nodes.__alone || {}, b = meta.nodes.__with || {};
+            return { alone: a.kept || 0, combined: b.kept || 0, of: a.ofParent || 0 };
         }
 
         function paintCardHead(box) {
@@ -709,8 +727,9 @@ window.ScimapSubsetSheet = (function () {
             draw();
             paintCard();
             evaluateSoon();
-            // Selecting opens it for editing; a subset steps work on asks first.
-            if (id && locked(id) && !(find(id) || {}).system) askEdit(id);
+            // Selecting opens it for editing in the panel; a subset steps work on asks first.
+            if (S.browser) S.browser.close();
+            if (id && !(find(id) || {}).system) editNode(id, "cells");
         }
 
         /** Where a new subset goes when none is chosen: under Measured cells when Prepare left cells out. */
@@ -725,10 +744,7 @@ window.ScimapSubsetSheet = (function () {
             const node = { id: newId(), parent: parent || null, name: nameFor(parent), expr: null, cell: null };
             if (parent) S.collapsed.delete(parent);
             change(() => { S.nodes.push(node); S.sel = node.id; });
-            requestAnimationFrame(() => {
-                const b = card.querySelector(".sb-adds .sb-link");
-                if (b) b.click();
-            });
+            openPanel(node.id, "cells", true);
         }
 
         function duplicate(id) {
@@ -944,7 +960,7 @@ window.ScimapSubsetSheet = (function () {
         paintHead();
         requestAnimationFrame(() => { fit(false); evaluate(); });
         // Opened onto a subset steps work on (from its step card): it asks before editing.
-        if (S.sel && locked(S.sel) && !(find(S.sel) || {}).system) setTimeout(() => { if (!S.closed && S.sel) askEdit(S.sel); }, 500);
+        if (S.sel && !(find(S.sel) || {}).system) setTimeout(() => { if (!S.closed && S.sel) editNode(S.sel, "cells"); }, 500);
         return api;
     }
 

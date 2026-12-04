@@ -245,6 +245,88 @@ window.ScimapSubsetFilter = (function () {
         else if (op === "oneOf") row.leaf = Object.assign(base, { in: picked.slice() });
     }
 
+    /** A variable's histogram within the parent (dark) over every cell (light); a drag sets the range. */
+    function histogram(summary, lo, hi, onRange, op, height) {
+        const { h } = window.ScimapDom;
+        const W = 300, H = 46;
+        const svgNS = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(svgNS, "svg");
+        svg.setAttribute("class", "sb-hist");
+        svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+        svg.setAttribute("preserveAspectRatio", "none");
+        if (!summary || summary.kind !== "number" || !summary.edges || !summary.edges.length) {
+            const wrap = h("div.sb-hist-wrap.is-empty", null, summary === null ? "Counting…" : "No values to draw");
+            return wrap;
+        }
+        const edges = summary.edges, n = summary.total.length;
+        const x0 = edges[0], x1 = edges[edges.length - 1], span = (x1 - x0) || 1;
+        const peak = Math.max(1, ...summary.total);
+        const peakIn = Math.max(1, ...summary.kept);
+        const px = (v) => ((v - x0) / span) * W;
+        const sel = document.createElementNS(svgNS, "rect");
+        sel.setAttribute("class", "sb-hist-sel");
+        const a = lo === null || lo === undefined ? x0 : Math.max(x0, Math.min(x1, lo));
+        const b = hi === null || hi === undefined ? x1 : Math.max(x0, Math.min(x1, hi));
+        sel.setAttribute("x", px(a));
+        sel.setAttribute("width", Math.max(0, px(b) - px(a)));
+        sel.setAttribute("y", 0);
+        sel.setAttribute("height", H);
+        if (lo !== null && lo !== undefined || hi !== null && hi !== undefined) svg.append(sel);
+        for (let i = 0; i < n; i += 1) {
+            const bw = W / n;
+            const all = document.createElementNS(svgNS, "rect");
+            all.setAttribute("class", "sb-hist-all");
+            const ha = (Math.sqrt(summary.total[i] / peak)) * (H - 2);
+            all.setAttribute("x", i * bw + 0.5); all.setAttribute("width", Math.max(0.5, bw - 1));
+            all.setAttribute("y", H - ha); all.setAttribute("height", ha);
+            const mid = (edges[i] + edges[i + 1]) / 2;
+            const inRange = mid >= a && mid <= b;
+            const part = document.createElementNS(svgNS, "rect");
+            part.setAttribute("class", "sb-hist-in" + (inRange ? " is-kept" : ""));
+            const hp = (Math.sqrt(summary.kept[i] / peakIn)) * (H - 2) * (summary.kept[i] ? 1 : 0);
+            part.setAttribute("x", i * bw + 0.5); part.setAttribute("width", Math.max(0.5, bw - 1));
+            part.setAttribute("y", H - hp); part.setAttribute("height", hp);
+            svg.append(all, part);
+        }
+        const short = (v) => String(+Number(v).toPrecision(3));
+        const ticks = h("div.sb-hist-ticks", null, h("span", null, short(x0)), h("span", null, short(x1)));
+        const wrap = h("div.sb-hist-wrap", { "data-tooltip": "Drag across to set the range" }, svg, ticks);
+        // Drag across the chart to set the range.
+        svg.addEventListener("pointerdown", (e) => {
+            const box = svg.getBoundingClientRect();
+            const at = (ev) => x0 + Math.max(0, Math.min(1, (ev.clientX - box.left) / box.width)) * span;
+            const start = at(e);
+            svg.setPointerCapture(e.pointerId);
+            let last = start;
+            const round = (v) => +v.toPrecision(4);
+            const move = (ev) => {
+                last = at(ev);
+                const p = Math.min(start, last), q = Math.max(start, last);
+                if (!svg.contains(sel)) svg.prepend(sel);
+                const pp = op === "atMost" ? x0 : p, qq = op === "atLeast" ? x1 : q;
+                sel.setAttribute("x", px(pp)); sel.setAttribute("width", Math.max(1, px(qq) - px(pp)));
+            };
+            const up = () => {
+                svg.removeEventListener("pointermove", move);
+                svg.removeEventListener("pointerup", up);
+                const p = Math.min(start, last), q = Math.max(start, last);
+                if (Math.abs(q - p) < span / 400) {
+                    // A click: the side nearest the click moves there.
+                    if (op === "atLeast") onRange(round(start), null);
+                    else if (op === "atMost") onRange(null, round(start));
+                    else onRange(lo !== null && lo !== undefined && Math.abs(start - lo) < Math.abs(start - (hi ?? x1)) ? round(start) : (lo ?? null),
+                        lo !== null && lo !== undefined && Math.abs(start - lo) < Math.abs(start - (hi ?? x1)) ? (hi ?? null) : round(start));
+                    return;
+                }
+                onRange(op === "atMost" ? null : round(p), op === "atLeast" ? null : round(q));
+            };
+            svg.addEventListener("pointermove", move);
+            svg.addEventListener("pointerup", up);
+            move(e);
+        });
+        return wrap;
+    }
+
     // -- the editor ------------------------------------------------------------------
 
     function editor(host, ctx) {
@@ -337,263 +419,57 @@ window.ScimapSubsetFilter = (function () {
         }
 
         function addRow(group, anchor) {
-            ctx.pickVariable(anchor, (variable) => {
-                const row = { kind: "row", neg: false, leaf: leafFor(variable, ctx.gated()), _new: true };
-                group.items.push(row);
-                if (variable.type === "polygon") { ctx.drawOnMap(row, () => { changed(); paint(); }); }
+            // The condition is set in the panel (scimapSubsetBrowser.js), in steps; the card only lists it.
+            ctx.pickVariable(anchor, (made) => {
+                if (made.draw) {
+                    const row = { kind: "row", neg: false, leaf: { polygon: [] } };
+                    group.items.push(row);
+                    ctx.drawOnMap(row, () => { changed(); paint(); });
+                    paint();
+                    return;
+                }
+                group.items.push({ kind: "row", neg: Boolean(made.neg), leaf: made.leaf, _new: true });
                 changed();
                 paint();
-                requestAnimationFrame(() => {
-                    const added = host.querySelector(".sb-row.is-new .sb-value button, .sb-row.is-new input");
-                    if (added && variable.type === "obs" && columnKind(fields(), variable.name) === "category") added.click();
-                    else if (added) added.focus();
-                });
-            });
+            }, null);
         }
 
+        /** One condition, as one line of the summary: what it reads in words. A click sets it again in the panel. */
         function rowNode(row, group) {
             const gated = ctx.gated();
-            const variable = variableOf(row.leaf, gated);
-            const op = operatorOf(row, fields(), gated);
-            const ops = operators(variable, fields());
-            const name = variable.type === "polygon" ? "Drawn on the map" : variable.name;
-            const tag = variable.type === "marker" ? (variable.layer ? "marker · " + variable.layer : "marker")
-                : variable.type === "gate" ? "gate" : null;
-            const node = h("div.sb-row" + (row._new ? ".is-new" : "") + (row.neg && variable.type !== "gate" ? ".is-not" : ""));
+            const expr = row.leaf && complete(row.leaf) ? (row.neg ? { not: row.leaf } : row.leaf) : null;
+            const node = h("div.sb-row.sb-sumrow" + (row._new ? ".is-new" : "") + (expr ? "" : ".is-unset"));
             row._new = false;
-            const head = h("div.sb-row-head",
-                null,
-                row.neg && variable.type !== "gate" ? h("span.sb-not-tag", null, "Not") : null,
-                h("button.sb-var", { type: "button", "data-tooltip": "Change what this reads",
-                    onclick: (e) => ctx.pickVariable(e.currentTarget, (v) => {
-                        row.leaf = leafFor(v, gated);
-                        if (v.type === "polygon") ctx.drawOnMap(row, () => { changed(); paint(); });
-                        changed(); paint(); }) },
-                h("span.sb-var-name", null, name), tag ? h("span.sb-var-tag", null, tag) : null),
-                ops.length > 1 ? h("button.sb-op", { type: "button", onclick: (e) => menu(e.currentTarget, ops.map((o) => ({
-                    label: o.label, current: o.id === op, onSelect: () => { applyOperator(row, o.id); changed(); paint(); } }))) },
-                h("span", null, (ops.find((o) => o.id === op) || ops[0]).label), icon("chevD", "xs"))
-                    : h("span.sb-op.is-static", null, ops[0].label),
-                h("span.sb-grow"),
-                iconBtn("dots", "Condition", (e) => menu(e.currentTarget, [
-                    variable.type === "gate" ? null : { label: row.neg ? "Keep the cells it describes" : "Leave out the cells it describes",
+            const open = h("button.sb-sumtext", { type: "button", "data-tooltip": "Change this condition",
+                onclick: () => ctx.editRow(row, (made) => {
+                    if (made.draw) { ctx.drawOnMap(row, () => { changed(); paint(); }); return; }
+                    row.leaf = made.leaf; row.neg = Boolean(made.neg); changed(); paint();
+                }) },
+            h("span", null, expr ? words(expr, gated) : "Not set yet: choose its values"), icon("rename", "xs"));
+            node.append(open, iconBtn("dots", "Condition", (e) => menu(e.currentTarget, [
+                leafKind(row.leaf) === "marker" && row.leaf.layer === (gated || "gated") ? null
+                    : { label: row.neg ? "Keep the cells it describes" : "Leave out the cells it describes",
                         icon: "swap", onSelect: () => { row.neg = !row.neg; changed(); paint(); } },
-                    { label: "Duplicate", icon: "copy", onSelect: () => {
-                        group.items.splice(group.items.indexOf(row) + 1, 0, JSON.parse(JSON.stringify(row))); changed(); paint(); } },
-                    { label: "Remove", icon: "trash", danger: true, onSelect: () => removeItem(row) }].filter(Boolean))));
-            node.append(head);
-            const body = valueNode(row, variable, op);
-            if (body) node.append(body);
+                { label: "Duplicate", icon: "copy", onSelect: () => {
+                    group.items.splice(group.items.indexOf(row) + 1, 0, JSON.parse(JSON.stringify(row))); changed(); paint(); } },
+                { label: "Remove", icon: "trash", danger: true, onSelect: () => removeItem(row) }].filter(Boolean))));
             return node;
         }
 
-        function summaryFor(variable) {
-            const key = variable.type === "obs" ? "obs:" + variable.name
-                : variable.type === "marker" ? "marker:" + (variable.layer || "X") + ":" + variable.name : null;
-            return key ? summaries.get(key) || null : null;
-        }
-
-        function valueNode(row, variable, op) {
-            const leaf = row.leaf;
-            if (variable.type === "gate") return null;
-            if (op === "has" || op === "hasNot") return null;
-            if (variable.type === "polygon") {
-                const n = (leaf.polygon || []).length;
-                return h("div.sb-value.sb-shape", null,
-                    h("span", null, n ? (leaf.image !== undefined && leaf.image !== null ? "On " + leaf.image + ", " : "") + n + " points" : "Draw a shape on the map"),
-                    h("button.sb-link", { type: "button", onclick: () => ctx.drawOnMap(row, () => { changed(); paint(); }) },
-                        icon("lasso", "xs"), h("span", null, n ? "Draw again" : "Draw")));
-            }
-            if (op === "contains") {
-                const input = h("input.sb-input", { type: "text", value: leaf.contains || "", placeholder: "Text", spellcheck: "false",
-                    onchange: () => { leaf.contains = input.value.trim(); changed(); },
-                    onkeydown: (e) => { if (e.key === "Enter") input.blur(); } });
-                return h("div.sb-value", null, input);
-            }
-            if (op === "oneOf") {
-                const input = h("input.sb-input", { type: "text", value: (leaf.in || []).join(", "), placeholder: "Values, separated by commas",
-                    onchange: () => { leaf.in = input.value.split(",").map((s) => s.trim()).filter(Boolean); changed(); },
-                    onkeydown: (e) => { if (e.key === "Enter") input.blur(); } });
-                return h("div.sb-value", null, input);
-            }
-            if (op === "any" || op === "none") return categoryNode(row, variable, op);
-            return rangeNode(row, variable, op);
-        }
-
-        function categoryNode(row, variable, op) {
-            const leaf = row.leaf;
-            const key = op === "none" ? "not" : "in";
-            const picked = (leaf[key] || []).map(String);
-            const column = (fields().columns || []).find((c) => c.name === variable.name) || {};
-            const colors = column.colors || {};
-            const shown = picked.slice(0, 4);
-            const chips = shown.map((v) => h("span.sb-chip", null,
-                colors[v] ? h("i.sb-swatch", { style: { background: colors[v] } }) : null, h("span", null, v),
-                h("button.sb-chip-x", { type: "button", "aria-label": "Remove " + v,
-                    onclick: (e) => { e.stopPropagation(); leaf[key] = picked.filter((x) => x !== v); changed(); paint(); } }, icon("x", "xs"))));
-            const more = picked.length > shown.length ? h("span.sb-chip.is-more", null, "+" + (picked.length - shown.length)) : null;
-            const open = h("button.sb-pick", { type: "button", onclick: (e) => pickValues(e.currentTarget, row, variable, key) },
-                picked.length ? icon("plus", "xs") : null, h("span", null, picked.length ? "" : "Choose values"));
-            return h("div.sb-value.sb-chips", { onclick: (e) => { if (e.target === e.currentTarget) open.click(); } }, ...chips, more, open);
-        }
-
-        function pickValues(anchor, row, variable, key) {
-            const leaf = row.leaf;
-            const column = (fields().columns || []).find((c) => c.name === variable.name) || {};
-            let counted = null, known = [], byValue = new Map(), max = 1;
-            const read = () => {
-                const summary = summaryFor(variable);
-                counted = summary && summary.kind === "category" ? summary.values : null;
-                known = counted ? counted.map((v) => v.value) : [];
-                (column.categories || []).forEach((v) => { if (!known.includes(String(v))) known.push(String(v)); });
-                byValue = new Map((counted || []).map((v) => [v.value, v]));
-                max = Math.max(1, ...(counted || []).map((v) => v.kept));
-            };
-            read();
-            const picked = new Set((leaf[key] || []).map(String));
-            let query = "";
-            const list = h("div.sb-vlist", { role: "listbox", "aria-multiselectable": "true" });
-            const search = h("input.sb-input.sb-vsearch", { type: "search", placeholder: "Search " + variable.name, spellcheck: "false",
-                oninput: () => { query = search.value.toLowerCase(); paintList(); } });
-            const colors = column.colors || {};
-            function paintList() {
-                list.textContent = "";
-                const shown = known.filter((v) => !query || v.toLowerCase().includes(query));
-                if (!shown.length) list.append(h("div.sb-vempty", null, "No value matches."));
-                shown.forEach((v) => {
-                    const c = byValue.get(v);
-                    const on = picked.has(v);
-                    list.append(h("button.sb-vrow" + (on ? ".is-on" : ""), { type: "button", role: "option", "aria-selected": on ? "true" : "false",
-                        onclick: () => { if (picked.has(v)) picked.delete(v); else picked.add(v); leaf[key] = known.filter((x) => picked.has(x)); changed(); paintList(); held = true; } },
-                    h("span.sb-check", null, on ? icon("check", "xs") : null),
-                    colors[v] ? h("i.sb-swatch", { style: { background: colors[v] } }) : null,
-                    h("span.sb-vname", null, v),
-                    c ? h("span.sb-vbar", null, h("i", { style: { width: Math.round(100 * c.kept / max) + "%" } })) : null,
-                    h("span.sb-vcount", null, c ? c.kept.toLocaleString() : "")));
-                });
-            }
-            paintList();
-            const note = h("span.sb-vnote", null, counted ? "cells in " + ctx.parentName() : "Counting…");
-            const node = h("div.sb-vpick", null,
-                h("div.sb-vhead", null, h("strong", null, variable.name), note),
-                known.length > 7 ? search : null, list,
-                h("div.sb-vfoot", null,
-                    h("button.sb-link", { type: "button", onclick: () => { known.forEach((v) => picked.add(v)); leaf[key] = known.slice(); changed(); paintList(); held = true; } }, "All"),
-                    h("button.sb-link", { type: "button", onclick: () => { picked.clear(); leaf[key] = []; changed(); paintList(); held = true; } }, "None")));
-            UI().float(anchor, node, floatOptions(300, () => { read(); note.textContent = counted ? "cells in " + ctx.parentName() : ""; paintList(); }));
-            if (known.length > 7) requestAnimationFrame(() => search.focus());
-        }
-
-        function rangeNode(row, variable, op) {
-            const leaf = row.leaf;
-            const summary = summaryFor(variable);
-            const lo = op === "atMost" ? null : leaf.min, hi = op === "atLeast" ? null : leaf.max;
-            const field = (which, value) => {
-                const input = h("input.sb-input.sb-num", { type: "text", inputmode: "decimal", value: value === null || value === undefined ? "" : num(value),
-                    placeholder: which === "min" ? "from" : "to", "aria-label": which === "min" ? "Lowest value kept" : "Highest value kept",
-                    onchange: () => {
-                        const v = input.value.trim() === "" ? null : Number(input.value);
-                        if (v !== null && !Number.isFinite(v)) { input.value = leaf[which] ?? ""; return; }
-                        leaf[which] = v; changed(); paint(); },
-                    onkeydown: (e) => { if (e.key === "Enter") input.blur(); } });
-                return input;
-            };
-            const inputs = h("div.sb-range-in", null,
-                op !== "atMost" ? field("min", lo) : null,
-                op === "between" ? h("span.sb-dash", null, "–") : null,
-                op !== "atLeast" ? field("max", hi) : null);
-            const chart = histogram(summary, lo, hi, (a, b) => {
-                if (op !== "atMost") leaf.min = a;
-                if (op !== "atLeast") leaf.max = b;
-                changed(); paint();
-            }, op);
-            return h("div.sb-value.sb-range", null, chart, inputs);
-        }
-
-        /** The variable's histogram within the parent (dark) over every cell (light); a drag sets the range. */
-        function histogram(summary, lo, hi, onRange, op) {
-            const W = 300, H = 46;
-            const svgNS = "http://www.w3.org/2000/svg";
-            const svg = document.createElementNS(svgNS, "svg");
-            svg.setAttribute("class", "sb-hist");
-            svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-            svg.setAttribute("preserveAspectRatio", "none");
-            if (!summary || summary.kind !== "number" || !summary.edges || !summary.edges.length) {
-                const wrap = h("div.sb-hist-wrap.is-empty", null, summary === null ? "Counting…" : "No values to draw");
-                return wrap;
-            }
-            const edges = summary.edges, n = summary.total.length;
-            const x0 = edges[0], x1 = edges[edges.length - 1], span = (x1 - x0) || 1;
-            const peak = Math.max(1, ...summary.total);
-            const peakIn = Math.max(1, ...summary.kept);
-            const px = (v) => ((v - x0) / span) * W;
-            const sel = document.createElementNS(svgNS, "rect");
-            sel.setAttribute("class", "sb-hist-sel");
-            const a = lo === null || lo === undefined ? x0 : Math.max(x0, Math.min(x1, lo));
-            const b = hi === null || hi === undefined ? x1 : Math.max(x0, Math.min(x1, hi));
-            sel.setAttribute("x", px(a));
-            sel.setAttribute("width", Math.max(0, px(b) - px(a)));
-            sel.setAttribute("y", 0);
-            sel.setAttribute("height", H);
-            if (lo !== null && lo !== undefined || hi !== null && hi !== undefined) svg.append(sel);
-            for (let i = 0; i < n; i += 1) {
-                const bw = W / n;
-                const all = document.createElementNS(svgNS, "rect");
-                all.setAttribute("class", "sb-hist-all");
-                const ha = (Math.sqrt(summary.total[i] / peak)) * (H - 2);
-                all.setAttribute("x", i * bw + 0.5); all.setAttribute("width", Math.max(0.5, bw - 1));
-                all.setAttribute("y", H - ha); all.setAttribute("height", ha);
-                const mid = (edges[i] + edges[i + 1]) / 2;
-                const inRange = mid >= a && mid <= b;
-                const part = document.createElementNS(svgNS, "rect");
-                part.setAttribute("class", "sb-hist-in" + (inRange ? " is-kept" : ""));
-                const hp = (Math.sqrt(summary.kept[i] / peakIn)) * (H - 2) * (summary.kept[i] ? 1 : 0);
-                part.setAttribute("x", i * bw + 0.5); part.setAttribute("width", Math.max(0.5, bw - 1));
-                part.setAttribute("y", H - hp); part.setAttribute("height", hp);
-                svg.append(all, part);
-            }
-            const short = (v) => String(+Number(v).toPrecision(3));
-            const ticks = h("div.sb-hist-ticks", null, h("span", null, short(x0)), h("span", null, short(x1)));
-            const wrap = h("div.sb-hist-wrap", { "data-tooltip": "Drag across to set the range" }, svg, ticks);
-            // Drag across the chart to set the range.
-            svg.addEventListener("pointerdown", (e) => {
-                const box = svg.getBoundingClientRect();
-                const at = (ev) => x0 + Math.max(0, Math.min(1, (ev.clientX - box.left) / box.width)) * span;
-                const start = at(e);
-                svg.setPointerCapture(e.pointerId);
-                let last = start;
-                const round = (v) => +v.toPrecision(4);
-                const move = (ev) => {
-                    last = at(ev);
-                    const p = Math.min(start, last), q = Math.max(start, last);
-                    if (!svg.contains(sel)) svg.prepend(sel);
-                    const pp = op === "atMost" ? x0 : p, qq = op === "atLeast" ? x1 : q;
-                    sel.setAttribute("x", px(pp)); sel.setAttribute("width", Math.max(1, px(qq) - px(pp)));
-                };
-                const up = () => {
-                    svg.removeEventListener("pointermove", move);
-                    svg.removeEventListener("pointerup", up);
-                    const p = Math.min(start, last), q = Math.max(start, last);
-                    if (Math.abs(q - p) < span / 400) {
-                        // A click: the side nearest the click moves there.
-                        if (op === "atLeast") onRange(round(start), null);
-                        else if (op === "atMost") onRange(null, round(start));
-                        else onRange(lo !== null && lo !== undefined && Math.abs(start - lo) < Math.abs(start - (hi ?? x1)) ? round(start) : (lo ?? null),
-                            lo !== null && lo !== undefined && Math.abs(start - lo) < Math.abs(start - (hi ?? x1)) ? (hi ?? null) : round(start));
-                        return;
-                    }
-                    onRange(op === "atMost" ? null : round(p), op === "atLeast" ? null : round(q));
-                };
-                svg.addEventListener("pointermove", move);
-                svg.addEventListener("pointerup", up);
-                move(e);
-            });
-            return wrap;
-        }
 
         return {
             set(group) { root = group; paint(); },
             get() { return root; },
+            /** How many conditions the filter holds. */
+            count() { let n = 0; const walk = (g) => g.items.forEach((x) => { if (x.kind === "group") walk(x); else n += 1; }); walk(root); return n; },
+            /** The whole filter with `row` set to `made` (or `made` added when `row` is null). */
+            exprWith(row, made) {
+                const swap = (g) => ({ ...g, items: g.items.map((x) => (x === row ? { kind: "row", neg: Boolean(made.neg), leaf: made.leaf }
+                    : x.kind === "group" ? swap(x) : x)) });
+                const next = swap(root);
+                if (!row) next.items = [...next.items, { kind: "row", neg: Boolean(made.neg), leaf: made.leaf }];
+                return toExpr(next);
+            },
             refresh(next) {
                 summaries = next || summaries;
                 if (live && live.update) live.update();
@@ -619,6 +495,7 @@ window.ScimapSubsetFilter = (function () {
         };
     }
 
-    return { fromExpr, toExpr, asExpression, isExpression, leafKind, words, editor,
+    return { fromExpr, toExpr, asExpression, isExpression, leafKind, words, editor, histogram,
+        operators, operatorOf, applyOperator, leafFor, variableOf, complete, columnKind,
         __test: { operators, operatorOf, applyOperator, leafFor, variableOf, complete } };
 })();

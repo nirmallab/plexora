@@ -872,9 +872,10 @@ def subsets_profile(notebook_id):
     body = _body()
     nodes = body.get("nodes") if isinstance(body.get("nodes"), list) else []
     variables = body.get("variables") if isinstance(body.get("variables"), list) else []
-    bins = max(4, min(40, int(body.get("bins") or 16)))
+    bins = max(4, min(60, int(body.get("bins") or 16)))
+    most = max(1, min(500, int(body.get("maxCategories") or 12)))
     describe = [{**{k: v[k] for k in ("obs", "marker", "layer") if k in v}, "node": body.get("node") or None,
-                 "bins": bins, "maxCategories": 12} for v in variables[:64] if isinstance(v, dict)]
+                 "bins": bins, "maxCategories": most} for v in variables[:64] if isinstance(v, dict)]
     from plexora.plugins.scimap.server import subsets
 
     meta, _ = subsets.evaluate(notebook_id, nodes, describe=describe)
