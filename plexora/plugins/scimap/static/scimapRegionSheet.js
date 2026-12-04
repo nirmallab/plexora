@@ -1,0 +1,1888 @@
+// Regions: every region of the notebook's images on one sheet, whatever made it.
+//
+// One surface for the four ways in -- regions drawn in the viewer, drawn here over the cells, brought in from
+// Plexora, read from a QuPath or OMERO file -- because they end in one record: the project's ROI store, which the
+// viewer shows too. The sheet edits a working copy (drafts, renames, deletions, the regions left out); nothing is
+// written until Save, which goes through `/regions/save` (server/regionwrite.py) and runs the Regions step.
+//
+// Left: the regions, grouped by image, ticked when the step uses them. Right: the image's cells (WebGL, every
+// cell) with the outlines over them; the lasso and polygon draw new ones. Below the list, Review, then Save.
+// A single-image notebook shows no image controls. Unsaved work survives closing the sheet and switching image:
+// it is kept per notebook until saved or discarded.
+window.ScimapRegionSheet = (function () {
+    "use strict";
+
+    const { h, icon, button, n } = window.ScimapDom;
+    const G = () => window.ScimapRegionGeom;
+    const Kit = () => window.ScimapKit;
+    const UI = () => window.ScimapUi;
+
+    const PALETTE = ["#e4572e", "#3d8bfd", "#2eb67d", "#f2a541", "#9b5de5", "#00a6a6", "#e83f6f", "#6c757d"];
+    const REST = [148, 156, 172, 170];
+    const SOURCES = { viewer: "Viewer", notebook: "Drawn here", qupath: "QuPath", omero: "OMERO", geojson: "File",
+        plexora: "Plexora file" };
+
+    let current = null;
+    // Unsaved work per notebook: the sheet can close (Escape, Back) without losing a drawing.
+    const kept = new Map();
+
+    function base() {
+        const r = document.getElementById("sm_workspace");
+        return ((r && r.dataset.base) || "/plugins/scimap").replace(/\/$/, "");
+    }
+
+    async function json(path, init) {
+        const response = await fetch(base() + path, init);
+        let body = null;
+        try { body = await response.json(); } catch (err) { body = null; }
+        if (!response.ok || !body || body.success === false) {
+            const error = new Error((body && body.message) || ("The server answered " + response.status));
+            error.code = body && body.code;
+            throw error;
+        }
+        return body;
+    }
+
+    async function bin(path) {
+        const response = await fetch(base() + path);
+        if (!response.ok) {
+            let message = "The server answered " + response.status;
+            try { message = (await response.json()).message || message; } catch (err) { /* keep */ }
+            throw new Error(message);
+        }
+        return window.ScimapEmbed.unpack(await response.arrayBuffer());
+    }
+
+    function plural(count, word, many) {
+        return n(count) + " " + (count === 1 ? word : (many || word + "s"));
+    }
+
+    function rgb(hex) {
+        const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+        if (!m) return [120, 130, 150];
+        const v = parseInt(m[1], 16);
+        return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+    }
+
+    // -- the working copy ------------------------------------------------------------------------------------------
+
+    function blank() {
+        // `shown`: Plexora regions brought into this analysis since it was last saved.
+        return { drafts: new Map(), edits: new Map(), deleted: new Set(), files: new Map(), staged: new Map(),
+            shown: new Set(), skip: null, label: null, overlap: null, seq: 0, undo: [], redo: [] };
+    }
+
+    // The map's point size, kept per person: a display choice, not the notebook's.
+    const POINT_KEY = "plexora:scimap-regions:point";
+    function readPoint() {
+        try { const v = parseFloat(window.localStorage.getItem(POINT_KEY)); return v >= 0.3 && v <= 3 ? v : 1; } catch (err) { return 1; }
+    }
+    function writePoint(v) {
+        try { window.localStorage.setItem(POINT_KEY, String(v)); } catch (err) { /* this session only */ }
+    }
+
+    // The boards' continuous ramp (scimapEmbed.js RAMP), as a 256-step table.
+    const RAMP = ["#2b1d55", "#4a2a7a", "#7c3a8f", "#b0457f", "#e5525b", "#f6905a", "#fbd55b"];
+    const RAMP_LUT = (function () {
+        const out = new Uint8Array(256 * 3);
+        const stops = RAMP.map((c) => rgb(c));
+        for (let i = 0; i < 256; i += 1) {
+            const t = (i / 255) * (stops.length - 1);
+            const k = Math.min(stops.length - 2, Math.floor(t)), f = t - k;
+            for (let j = 0; j < 3; j += 1) out[i * 3 + j] = Math.round(stops[k][j] + (stops[k + 1][j] - stops[k][j]) * f);
+        }
+        return out;
+    })();
+
+    /** Is there anything to save? */
+    function dirty(W, setup) {
+        if (W.drafts.size || W.edits.size || W.deleted.size || W.staged.size || W.shown.size) return true;
+        if (W.label || W.overlap) return true;
+        if (W.skip) {
+            const was = setup.skip || {};
+            const keys = new Set([...Object.keys(was), ...W.skip.keys()]);
+            for (const p of keys) {
+                const a = new Set(was[p] || []), b = W.skip.get(p) || new Set();
+                if (a.size !== b.size || [...a].some((x) => !b.has(x))) return true;
+            }
+        }
+        return false;
+    }
+
+    // -- open ------------------------------------------------------------------------------------------------------
+
+    /**
+     * `options.mode`: "browse" (the list), "draw" (the lasso in hand) or "import" (the file drop).
+     * `options.origin`: the element it grows out of.
+     */
+    function open(ws, options) {
+        ws = ws || window.__scimap;
+        if (!ws || !ws.view) return null;
+        const o = options || {};
+        if (current) { current.go(o.mode); return current; }
+        if (!(ws.view.working || {}).exists) { ws.toast("Prepare the data first; ROIs label its cells."); return null; }
+
+        const nbId = ws.notebookId;
+        if (!kept.has(nbId)) kept.set(nbId, blank());
+        const W = kept.get(nbId);
+        const S = { setup: null, image: null, view: "list", search: "", source: "all", focus: null, hover: null,
+            tool: o.mode === "draw" ? "lasso" : "pan", coords: new Map(), counts: new Map(), loaded: new Set(),
+            outlines: new Map(), drawing: null, redraw: null, seq: 0, saving: false, error: null,
+            base: new Map(), info: null, colorBy: "", colorData: new Map(), colorSeq: 0, point: readPoint(), adding: new Set() };
+
+        // -- the frame: head, list, map ----------------------------------------------------------------------------
+        const title = window.ScimapSheet.title(icon("map", "sm"), "ROIs", "");
+        const shut = h("button.sm-icon-btn.sm-sheet-x", { type: "button", "aria-label": "Close ROIs",
+            "data-tooltip": "Close  Esc", onclick: () => close() }, icon("x"));
+        const side = h("aside.sm-rg-side", { "aria-label": "ROIs" });
+        const glCanvas = h("canvas.sm-rg-gl", { "aria-hidden": "true" });
+        const ink = h("canvas.sm-rg-ink", { "aria-hidden": "true" });
+        const stage = h("div.sm-rg-stage", { tabindex: "0", "aria-label": "Tissue map: the cells of the image and the ROIs over them" },
+            glCanvas, ink);
+        const barLeft = h("div.sm-rg-bar.is-left");
+        const barRight = h("div.sm-rg-bar.is-right");
+        // Below: what the cells are coloured by (left), their size (right). Always there.
+        const barColor = h("div.sm-rg-dock.is-left");
+        const barSize = h("div.sm-rg-dock.is-right");
+        const status = h("div.sm-rg-status", { role: "status" });
+        const mapWait = h("div.sm-rg-wait", null, h("span.sm-spin"), "Reading the cells…");
+        const map = h("main.sm-rg-map", null, stage, barLeft, barRight, barColor, barSize, status, mapWait);
+        const sheet = window.ScimapSheet.open(ws, {
+            label: "ROIs", cls: "sm-rg", origin: o.origin, instant: Boolean(o.instant),
+            head: [title, h("span.sm-spacer"), shut],
+            body: h("div.sm-rg-body", null, side, map),
+            focus: shut,
+            onEscape: () => escape(),
+            onClose: () => {
+                current = null;
+                // Closed by hand (or saved): a refresh no longer brings it back.
+                if (window.ScimapRegions) window.ScimapRegions.forgetSheet();
+                window.removeEventListener("resize", onResize);
+                if (picker) picker.destroy();
+                if (S.gl) S.gl.destroy();
+            },
+        });
+        const api = { go, close, reload, get image() { return S.image; }, get dirty() { return S.setup ? dirty(W, S.setup) : false; } };
+        /** Read the ROIs again (new ones joined from the viewer), keeping the image and the unsaved work. */
+        function reload() {
+            S.base = new Map();
+            S.loaded.clear();
+            S.outlines.clear();
+            S.counts.clear();
+            o.image = S.image || o.image;
+            load();
+        }
+        current = api;
+        // Open: a refresh, or the way back from the viewer, opens it again on its image.
+        const remember = () => { if (window.ScimapRegions) window.ScimapRegions.keepSheet(ws); };
+        remember();
+
+        let gl = null;
+        try {
+            gl = window.ScimapScatterGL.create(glCanvas);
+            S.gl = gl;
+            gl.setStyle({ rest: 0.28, gold: [242, 184, 36, 255], base: 2.4, scale: S.point });
+            gl.onView = () => paintInk();
+        } catch (err) {
+            mapWait.textContent = err.message;
+        }
+        const onResize = () => { if (gl) { gl.redraw(); } };
+        window.addEventListener("resize", onResize);
+
+        function close() { sheet.close(); }
+
+        function go(mode) {
+            if (mode === "import") { S.view = "import"; paintSide(); return; }
+            if (mode === "plexora") { openPlexora(); return; }
+            if (mode === "draw") { S.view = "list"; setTool("lasso"); paintSide(); return; }
+            S.view = "list";
+            paintSide();
+        }
+
+        // Escape: the innermost thing first -- a shape being drawn, the namer, then a side view; else the sheet closes.
+        function escape() {
+            if (S.drawing) { S.drawing = null; paintInk(); paintStatus(); return true; }
+            if (document.querySelector(".sm-rg-namer")) { UI().close(); return true; }
+            if (S.redraw) { S.redraw = null; paintStatus(); return true; }
+            if (S.view !== "list") { back(); return true; }
+            return false;
+        }
+
+        // -- loading -------------------------------------------------------------------------------------------------
+        async function load() {
+            side.innerHTML = "";
+            side.append(h("div.sm-rg-loading", null, h("span.sm-spin"), "Reading the ROIs…"));
+            try {
+                const cell = (ws.view.notebook.cells || []).filter((c) => c.tool === "regions").pop();
+                const answer = await json("/api/notebooks/" + encodeURIComponent(nbId) + "/regions/setup" +
+                    (cell ? "?cell=" + encodeURIComponent(cell.id) : ""));
+                S.setup = answer.setup;
+            } catch (err) {
+                side.innerHTML = "";
+                side.append(h("div.sm-rg-empty", null, icon("warning"), h("p", null, err.message)));
+                return;
+            }
+            const setup = S.setup;
+            S.single = setup.images.length <= 1;
+            S.colors = new Map((setup.categories || []).map((c) => [c.label, c.color]));
+            // Every region, quality-control ones too: those label their own column (`<label>_qc`), by category.
+            S.byKey = new Map(setup.regions
+                .map((r) => [r.project + "|" + r.id, Object.assign({ key: r.project + "|" + r.id }, r)]));
+            // What the analysis uses as it opens: the step's choice, or -- before there is a step -- nothing yet:
+            // the viewer's regions come in through "Import from Plexora", where they can be chosen.
+            S.pick = Boolean(setup.supports && setup.supports.region_pick);
+            const qcUsed = new Set(setup.qc_chosen || []);
+            S.byKey.forEach((r) => {
+                if (!S.base.has(r.project)) S.base.set(r.project, new Set());
+                const out = setup.step ? new Set((setup.skip || {})[r.project] || []).has(r.id) || (r.qc && !qcUsed.has(r.category))
+                    : S.pick || r.qc;
+                if (out) S.base.get(r.project).add(r.id);
+            });
+            S.reopened = dirty(W, setup);
+            const picked = O_image();
+            title.setSub(subline());
+            paintSide();
+            paintDock();
+            loadInfo();
+            if (picked) showImage(picked).then(() => countEvery());
+            if (o.mode === "import" || o.mode === "plexora") go(o.mode);
+        }
+
+        /** The colour-by choices: the working file's labels, metadata and markers (the UMAP's own list). */
+        async function loadInfo() {
+            try {
+                const answer = await json("/api/notebooks/" + encodeURIComponent(nbId) + "/embedding");
+                S.info = answer.embedding;
+            } catch (err) { S.info = null; }
+            if (current === api) paintDock();
+        }
+
+        /** Every other image's counts, one at a time behind the first, so no row waits for its image to be opened. */
+        async function countEvery() {
+            if (!(S.setup.supports && S.setup.supports.region_counts)) return;
+            const nb = "/api/notebooks/" + encodeURIComponent(nbId);
+            for (const image of S.setup.images.filter((i) => i.regions).map((i) => i.name)) {
+                if (S.counts.has(image) || !current) continue;
+                try {
+                    const answer = await json(nb + "/regions/counts?image=" + encodeURIComponent(image));
+                    S.counts.set(image, answer.counts.cells || {});
+                    if (S.view === "list") paintSide();
+                } catch (err) { /* that image's rows keep their dash */ }
+            }
+        }
+
+        function O_image() {
+            const images = S.setup.images;
+            if (o.image && images.some((i) => i.name === o.image)) return o.image;
+            // The image the notebook was last on (the viewer's, after a trip there).
+            const active = o.project && images.find((i) => i.project === o.project);
+            if (active) return active.name;
+            const withRegions = images.find((i) => i.regions);
+            return (withRegions || images[0] || {}).name || null;
+        }
+
+        function subline() {
+            const all = rows().filter((r) => !r.gone);
+            const images = new Set(all.map((r) => r.image)).size;
+            return all.length ? plural(all.length, "ROI") + (S.single ? "" : " on " + plural(images, "image"))
+                : "Draw ROIs on the map, or import them";
+        }
+
+        function projectOf(image) {
+            return ((S.setup.images || []).find((i) => i.name === image) || {}).project || image;
+        }
+
+        // -- one list of rows: stored regions as edited, drafts, regions staged from files ---------------------------
+        function skipOf(project) {
+            if (W.skip && W.skip.has(project)) return W.skip.get(project);
+            return new Set(S.base.get(project) || []);
+        }
+
+        /** In the analysis's list: used when the sheet opened, or brought in from Plexora since. */
+        function listed(r) {
+            return !(S.base.get(r.project) || new Set()).has(r.id) || W.shown.has(r.key) || W.edits.has(r.key);
+        }
+
+        /** Plexora's regions not in the list yet: what "Import from Plexora" offers. */
+        function available() {
+            return [...S.byKey.values()].filter((r) => !W.deleted.has(r.key) && !listed(r));
+        }
+
+        function rows() {
+            const out = [];
+            S.byKey.forEach((r) => {
+                if (W.deleted.has(r.key) || !listed(r)) return;
+                const e = W.edits.get(r.key) || {};
+                out.push(Object.assign({}, r, { name: e.name !== undefined ? e.name : r.name, category: e.category || r.category,
+                    geometry: e.geometry || (S.outlines.get(r.key) || {}).geometry || null, edited: Boolean(W.edits.get(r.key)),
+                    used: !skipOf(r.project).has(r.id), kind: "stored",
+                    cells: e.geometry ? e.cells : (S.counts.get(r.image) || {})[r.id] }));
+            });
+            W.drafts.forEach((d) => out.push(Object.assign({}, d, { kind: "draft", used: true, origin: "notebook" })));
+            W.staged.forEach((f) => out.push(Object.assign({}, f, { kind: "file", used: true })));
+            return out;
+        }
+
+        // A new category takes the first palette colour no category has yet, and keeps it when saved.
+        function colorOf(category) {
+            if (S.colors.has(category)) return S.colors.get(category);
+            const taken = new Set([...S.colors.values()].map((c) => String(c).toLowerCase()));
+            const c = PALETTE.find((p) => !taken.has(p)) || PALETTE[S.colors.size % PALETTE.length];
+            S.colors.set(category, c);
+            return c;
+        }
+
+        function label(r) {
+            return r.name || r.category || "Region";
+        }
+
+        // -- undo ------------------------------------------------------------------------------------------------
+        function act(what, redo, undo) {
+            redo();
+            W.undo.push({ what, redo, undo });
+            if (W.undo.length > 100) W.undo.shift();
+            W.redo = [];
+            changed();
+        }
+        function undoLast() {
+            const step = W.undo.pop();
+            if (!step) return;
+            step.undo();
+            W.redo.push(step);
+            changed();
+            ws.toast("Undone: " + step.what + ".");
+        }
+        function redoLast() {
+            const step = W.redo.pop();
+            if (!step) return;
+            step.redo();
+            W.undo.push(step);
+            changed();
+        }
+        function changed() {
+            title.setSub(subline());
+            paintSide();
+            recolor();
+            paintInk();
+            paintBars();
+        }
+
+        function setUsed(list, on) {
+            const before = new Map();
+            list.forEach((r) => before.set(r.project, new Set(skipOf(r.project))));
+            act(on ? "use " + plural(list.length, "ROI") : "leave out " + plural(list.length, "ROI"), () => {
+                if (!W.skip) W.skip = new Map();
+                list.forEach((r) => {
+                    const set = new Set(skipOf(r.project));
+                    if (on) set.delete(r.id); else set.add(r.id);
+                    W.skip.set(r.project, set);
+                });
+            }, () => {
+                before.forEach((set, project) => W.skip.set(project, set));
+            });
+        }
+
+        function rename(r, name) {
+            name = String(name || "").trim();
+            if (name === (r.name || "")) return;
+            if (r.kind === "draft") {
+                const was = r.name;
+                act("rename", () => { W.drafts.get(r.key).name = name; }, () => { W.drafts.get(r.key).name = was; });
+            } else if (r.kind === "file") {
+                const was = r.name;
+                act("rename", () => { W.staged.get(r.key).name = name; }, () => { W.staged.get(r.key).name = was; });
+            } else {
+                const was = W.edits.get(r.key);
+                act("rename", () => { W.edits.set(r.key, Object.assign({}, was, { name })); },
+                    () => { if (was) W.edits.set(r.key, was); else W.edits.delete(r.key); });
+            }
+        }
+
+        function recategorize(r, category) {
+            category = String(category || "").trim();
+            if (!category || category === r.category) return;
+            colorOf(category);
+            if (r.kind === "draft" || r.kind === "file") {
+                const map = r.kind === "draft" ? W.drafts : W.staged;
+                const was = r.category;
+                act("change category", () => { map.get(r.key).category = category; map.get(r.key).color = colorOf(category); },
+                    () => { map.get(r.key).category = was; map.get(r.key).color = colorOf(was); });
+            } else {
+                const was = W.edits.get(r.key);
+                act("change category", () => { W.edits.set(r.key, Object.assign({}, was, { category })); },
+                    () => { if (was) W.edits.set(r.key, was); else W.edits.delete(r.key); });
+            }
+        }
+
+        function remove(r) {
+            if (S.focus === r.key) S.focus = null;
+            if (r.kind === "draft") {
+                const was = W.drafts.get(r.key);
+                act("delete " + label(r), () => W.drafts.delete(r.key), () => W.drafts.set(r.key, was));
+            } else if (r.kind === "file") {
+                const was = W.staged.get(r.key);
+                act("remove " + label(r), () => W.staged.delete(r.key), () => W.staged.set(r.key, was));
+            } else {
+                act("delete " + label(r), () => W.deleted.add(r.key), () => W.deleted.delete(r.key));
+            }
+        }
+
+        function reshape(r, geometry) {
+            const xy = (S.coords.get(r.image) || {}).xy;
+            const cells = xy ? G().countInside(xy, geometry) : null;
+            if (r.kind === "draft") {
+                const was = W.drafts.get(r.key);
+                act("redraw " + label(r), () => W.drafts.set(r.key, Object.assign({}, was, { geometry, cells })),
+                    () => W.drafts.set(r.key, was));
+            } else {
+                const was = W.edits.get(r.key);
+                act("redraw " + label(r), () => W.edits.set(r.key, Object.assign({}, was, { geometry, cells })),
+                    () => { if (was) W.edits.set(r.key, was); else W.edits.delete(r.key); });
+            }
+        }
+
+        function addDraft(geometry, name, category) {
+            const xy = (S.coords.get(S.image) || {}).xy;
+            W.seq += 1;
+            const key = "new:" + W.seq + ":" + Date.now().toString(36);
+            const draft = { key, id: key, project: projectOf(S.image), image: S.image, name, category,
+                color: colorOf(category), geometry, cells: xy ? G().countInside(xy, geometry) : null };
+            act("add " + (name || category), () => W.drafts.set(key, draft), () => W.drafts.delete(key));
+            S.focus = key;
+            W.lastCategory = category;
+            changed();
+        }
+
+        // -- the side: list, import, review ------------------------------------------------------------------------
+        function paintSide() {
+            if (!S.setup) return;
+            side.innerHTML = "";
+            if (S.view === "import") return paintImport();
+            if (S.view === "plexora") return paintPlexora();
+            if (S.view === "review") return paintReview();
+            paintList();
+        }
+
+        /** The two ways regions come in from elsewhere, side by side above the list. */
+        function importRow() {
+            const free = available().length;
+            return h("div.sm-rg-import", null,
+                h("span.sm-rg-import-label", null, "Import"),
+                h("div.sm-rg-import-btns", null,
+                    h("button.sm-rg-importbtn", { type: "button", onclick: () => go("plexora"),
+                        "data-tooltip": "ROIs drawn in the Plexora viewer, on every image of this analysis" },
+                    icon("map", "xs"), h("span.sm-rg-importtext", null, "From Plexora"), free ? h("span.sm-rg-importn", null, n(free)) : null),
+                    h("button.sm-rg-importbtn", { type: "button", onclick: () => go("import"),
+                        "data-tooltip": "ROI files from other tools" },
+                    icon("upload", "xs"), h("span.sm-rg-importtext", null, "From external tools"))));
+        }
+
+        function paintList() {
+            const setup = S.setup;
+            const pick = setup.supports && setup.supports.region_pick;
+            const search = Kit().input({ icon: "search", placeholder: "Search ROIs", value: S.search, clearable: true,
+                label: "Search ROIs", className: "sm-rg-search" });
+            search.input.addEventListener("input", () => { S.search = search.input.value; paintRows(); });
+            const sourceBtn = h("button.sm-rg-chipbtn" + (S.source !== "all" ? ".is-on" : ""), { type: "button",
+                "aria-haspopup": "listbox", "data-tooltip": "Show ROIs from one source",
+                onclick: (e) => {
+                    const present = [...new Set(rows().map((r) => r.origin || "viewer"))];
+                    UI().pickList(e.currentTarget, { title: "Source", noun: "sources",
+                        items: [{ value: "all", label: "All sources" }].concat(present.map((s) => ({ value: s, label: SOURCES[s] || s }))),
+                        value: S.source, onChange: (v) => { S.source = v; paintSide(); } });
+                } }, icon("filter", "xs"), h("span", null, S.source === "all" ? "All" : (SOURCES[S.source] || S.source)));
+            side.append(importRow());
+            if (rows().length) side.append(h("div.sm-rg-tools", null, search.node, sourceBtn));
+            if (S.reopened && dirty(W, setup)) {
+                // Work left unsaved when the sheet last closed: still here, and said once.
+                side.append(h("p.sm-rg-note", null, icon("history", "xs"),
+                    h("span", null, "Your unsaved changes are kept from before. ",
+                        h("button.sm-rg-link", { type: "button", onclick: () => discard() }, "Discard them"))));
+                S.reopened = false;
+            }
+            const list = h("div.sm-rg-list", { role: "list" });
+            side.append(list);
+            const foot = h("footer.sm-rg-foot");
+            side.append(foot);
+
+            function paintRows() {
+                list.innerHTML = "";
+                const all = rows();
+                if (!all.length) {
+                    list.append(empty());
+                    paintFoot(foot, all, pick);
+                    return;
+                }
+                const q = S.search.trim().toLowerCase();
+                const shown = all.filter((r) => (S.source === "all" || (r.origin || "viewer") === S.source) &&
+                    (!q || (label(r) + " " + r.category + " " + r.image).toLowerCase().includes(q)));
+                const byImage = new Map();
+                S.setup.images.forEach((i) => byImage.set(i.name, []));
+                shown.forEach((r) => { if (!byImage.has(r.image)) byImage.set(r.image, []); byImage.get(r.image).push(r); });
+                list.classList.toggle("is-multi", !S.single);
+                let nth = 0;
+                byImage.forEach((items, image) => {
+                    // An image with nothing in the list yet shows only while it is on the map.
+                    if (!items.length && (q || S.source !== "all" || image !== S.image)) return;
+                    if (!S.single) {
+                        // Images fold too: the first starts open, the rest folded.
+                        const imageOpen = imageIsOpen(image, nth === 0) || Boolean(q);
+                        nth += 1;
+                        list.append(groupHead(image, items, pick, imageOpen));
+                        if (!imageOpen) return;
+                    } else if (items.length && pick) list.append(singleHead(items));
+                    // Each category folds; its ROIs are under it, each one on or off by itself.
+                    categories(items).forEach(([category, members]) => {
+                        const fold = foldKey(image, category);
+                        const open = isOpen(fold, members.length) || Boolean(q);
+                        const stored = members.filter((r) => r.kind === "stored");
+                        const used = stored.filter((r) => r.used).length;
+                        const box = !pick ? null : stored.length ? Kit().checkbox({ label: "Use every ROI of " + category,
+                            checked: used === stored.length, mixed: used > 0 && used < stored.length, onChange: (on) => setUsed(stored, on) })
+                            : Kit().checkbox({ label: category + " is used", checked: true, disabled: true });
+                        const on = members.filter((r) => r.used).length;
+                        list.append(catHead({ fold, open, category, box, members,
+                            meta: pick ? on + " of " + members.length : String(members.length), off: on === 0 }));
+                        if (open) members.forEach((r, i) => list.append(row(r, pick, unnamed(r, i))));
+                    });
+                    if (!items.length && !S.single) {
+                        list.append(h("div.sm-rg-none", null, "No ROIs on this image"));
+                    }
+                });
+                if (!list.children.length) list.append(h("div.sm-rg-none.is-pad", null, "No ROIs match."));
+                paintFoot(foot, all, pick);
+            }
+            paintRows();
+            if (!pick && (S.setup.why || {}).region_pick) {
+                side.insertBefore(h("p.sm-rg-note", null, icon("info", "xs"), S.setup.why.region_pick), list);
+            }
+        }
+
+        function empty() {
+            return h("div.sm-rg-empty", null,
+                h("span.sm-rg-empty-icon", null, icon("map")),
+                h("strong", null, "No ROIs yet"),
+                h("p", null, "Draw around cells on the map with the lasso or polygon, or import ROIs above."),
+                button("Start drawing", { class: "sm-btn-sm", kind: "primary", icon: "lasso", onclick: () => setTool("lasso") }));
+        }
+
+        function imageIsOpen(image, first) {
+            if (!S.folds) S.folds = new Map();
+            const key = "image|" + S.view + "|" + image;
+            return S.folds.has(key) ? S.folds.get(key) : first;
+        }
+
+        function imageFold(image, open) {
+            return h("button.sm-icon-btn.sm-rg-fold" + (open ? ".is-unfolded" : ""), { type: "button", "aria-expanded": String(open),
+                "aria-label": (open ? "Fold " : "Unfold ") + image,
+                onclick: () => { S.folds.set("image|" + S.view + "|" + image, !open); paintSide(); } }, icon("chevR", "xs"));
+        }
+
+        function groupHead(image, items, pick, open) {
+            const info = S.setup.images.find((i) => i.name === image) || {};
+            const stored = items.filter((r) => r.kind === "stored");
+            const used = stored.filter((r) => r.used).length;
+            const fresh = items.length - stored.length;
+            const box = pick && stored.length ? Kit().checkbox({ label: "Use every ROI of " + image,
+                checked: used === stored.length, mixed: used > 0 && used < stored.length,
+                onChange: (on) => setUsed(stored, on) }) : null;
+            const on = image === S.image;
+            return h("div.sm-rg-group" + (on ? ".is-on" : ""), { role: "listitem" },
+                imageFold(image, open),
+                box ? box.node : h("span.sm-rg-gap"),
+                h("button.sm-rg-group-name", { type: "button", "data-tooltip": on ? "On the map" : "Show on the map",
+                    onclick: () => showImage(image) }, icon("image", "xs"), h("span", null, image)),
+                h("span.sm-rg-group-meta", null,
+                    stored.length ? (pick ? used + " of " + stored.length : String(stored.length)) : "",
+                    fresh ? h("span.sm-rg-new", null, "+" + fresh) : null),
+                info.problem ? h("span.sm-rg-warn", { "data-tooltip": info.problem }, icon("warning", "xs")) : null);
+        }
+
+        function singleHead(items) {
+            const stored = items.filter((r) => r.kind === "stored");
+            if (!stored.length) return h("span");
+            const used = stored.filter((r) => r.used).length;
+            const box = Kit().checkbox({ label: "Use every ROI", checked: used === stored.length,
+                mixed: used > 0 && used < stored.length, onChange: (on) => setUsed(stored, on) });
+            return h("div.sm-rg-group.is-single", null, box.node,
+                h("span.sm-rg-group-label", null, used === stored.length ? "All ROIs used" : used + " of " + stored.length + " used"));
+        }
+
+        // -- categories: image > category (folds) > ROI ----------------------------------------------------------
+        /** `[[category, rows]]`, in the order each category first appears. */
+        function categories(items) {
+            const out = new Map();
+            items.forEach((r) => { const c = r.category || "ROI"; if (!out.has(c)) out.set(c, []); out.get(c).push(r); });
+            return [...out.entries()];
+        }
+
+        function foldKey(image, category) { return S.view + "|" + image + "|" + category; }
+
+        /** Every category starts folded; its arrow opens it. */
+        function isOpen(key) {
+            if (!S.folds) S.folds = new Map();
+            return S.folds.get(key) === true;
+        }
+
+        /** A ROI with no name of its own reads by its place in its category. */
+        function unnamed(r, i) { return r.name ? null : "ROI " + (i + 1); }
+
+        function catHead(o) {
+            const color = (o.members[0] && o.members[0].color) || colorOf(o.category);
+            const toggle = () => { S.folds.set(o.fold, !o.open); paintSide(); };
+            const cells = o.members.reduce((s, r) => (r.cells === undefined || r.cells === null || !r.used && !o.importing ? s : s + r.cells), 0);
+            const known = o.members.some((r) => r.cells !== undefined && r.cells !== null);
+            return h("div.sm-rg-cathead" + (o.off ? ".is-off" : ""), { role: "listitem" },
+                h("button.sm-icon-btn.sm-rg-fold" + (o.open ? ".is-unfolded" : ""), { type: "button", "aria-expanded": String(o.open),
+                    "aria-label": (o.open ? "Fold " : "Unfold ") + o.category, onclick: toggle }, icon("chevR", "xs")),
+                o.box ? o.box.node : h("span.sm-rg-gap"),
+                h("span.sm-rg-swatch", { style: { background: color } }),
+                h("button.sm-rg-catname", { type: "button", onclick: toggle },
+                    h("span", null, o.category), o.members.some((r) => r.qc) ? h("span.sm-rg-tag", null, "QC") : null),
+                h("span.sm-rg-group-meta", null, o.meta),
+                h("span.sm-rg-count" + (known ? "" : ".is-none"), { "data-tooltip": "Cells inside the ROIs that are on" }, known ? n(cells) : "–"));
+        }
+
+        function row(r, pick, display) {
+            const on = S.focus === r.key;
+            const color = r.color || S.colors.get(r.category) || "#8a94a6";
+            // A new region is used: its tick is shown, fixed, so every row lines up and reads the same.
+            const box = !pick ? h("span.sm-rg-gap")
+                : r.kind === "stored" ? Kit().checkbox({ label: "Use " + label(r), checked: r.used, onChange: (v) => setUsed([r], v) }).node
+                : Kit().checkbox({ label: label(r) + " is used", checked: true, disabled: true }).node;
+            const tag = r.kind === "draft" ? h("span.sm-rg-tag.is-new", null, "New")
+                : r.kind === "file" ? h("span.sm-rg-tag.is-file", null, SOURCES[r.origin] || "File")
+                : r.edited ? h("span.sm-rg-tag", null, "Edited") : null;
+            const source = r.kind === "stored" ? (SOURCES[r.origin] || "Viewer") : null;
+            const count = r.cells === undefined || r.cells === null ? h("span.sm-rg-count.is-none", null, "–")
+                : h("span.sm-rg-count", { "data-tooltip": "Cells inside: a cell is in an ROI when its centre is" }, n(r.cells));
+            const more = h("button.sm-icon-btn.sm-rg-more", { type: "button", "aria-label": "More for " + label(r),
+                onclick: (e) => { e.stopPropagation(); rowMenu(e.currentTarget, r); } }, icon("dots"));
+            const node = h("div.sm-rg-row.is-child" + (on ? ".is-on" : "") + (r.used ? "" : ".is-off"), { role: "listitem", tabindex: "-1",
+                onclick: () => focusRegion(r), ondblclick: (e) => { if (e.target.closest(".sm-rg-name")) editName(node, r); },
+                onmouseenter: () => { S.hover = r.key; paintInk(); }, onmouseleave: () => { S.hover = null; paintInk(); } },
+            box,
+            h("span.sm-rg-swatch", { style: { background: color } }),
+            h("span.sm-rg-text", null,
+                h("span.sm-rg-name", null, display || label(r)),
+                h("span.sm-rg-sub", null, source || "")),
+            tag, count, more);
+            return node;
+        }
+
+        function editName(node, r) {
+            const field = h("input.sm-rg-rename", { type: "text", value: r.name || "", spellcheck: "false",
+                "aria-label": "ROI name", placeholder: r.category });
+            const name = node.querySelector(".sm-rg-name");
+            name.replaceWith(field);
+            field.focus();
+            field.select();
+            let done = false;
+            const finish = (save) => {
+                if (done) return;
+                done = true;
+                if (save && field.value.trim() !== (r.name || "")) rename(r, field.value);
+                else paintSide();
+            };
+            field.addEventListener("keydown", (e) => {
+                if (e.key === "Enter") { e.preventDefault(); finish(true); }
+                if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+            });
+            field.addEventListener("blur", () => finish(true));
+        }
+
+        function rowMenu(anchor, r) {
+            const items = [
+                { label: "Rename", icon: "rename", onSelect: () => {
+                    const node = anchor.closest(".sm-rg-row");
+                    if (node) editName(node, r);
+                } },
+                { label: "Change category", icon: "tag", onSelect: () => pickCategory(anchor, r.category, (c) => recategorize(r, c)) },
+            ];
+            if (r.kind !== "file" && !r.solid) {
+                items.push({ label: "Redraw outline", icon: "lasso", onSelect: () => startRedraw(r) });
+            }
+            if (r.kind === "stored") {
+                items.push({ label: "Edit in the viewer", icon: "external", onSelect: () => window.ScimapRegions.drawInViewer(ws, null, r.image, { edit: true }) });
+            }
+            items.push({ sep: true });
+            items.push({ label: r.kind === "file" ? "Don't import" : "Delete", icon: "trash", danger: true, onSelect: () => remove(r) });
+            ws.menu(anchor, items);
+        }
+
+        function pickCategory(anchor, value, done) {
+            const labels = [...new Set([...(S.setup.categories || []).filter((c) => !c.qc).map((c) => c.label),
+                ...rows().filter((r) => !r.qc).map((r) => r.category)].filter(Boolean))];
+            const field = h("input.sm-input", { type: "text", value: "", placeholder: "New category", spellcheck: "false",
+                "aria-label": "New category" });
+            const pop = h("div.sm-rg-catpop", null,
+                h("div.sm-rg-catpop-list", null, labels.map((c) => h("button.sm-rg-cat" + (c === value ? ".is-on" : ""), {
+                    type: "button", onclick: () => { UI().close(); done(c); } },
+                h("span.sm-rg-swatch", { style: { background: colorOf(c) } }), h("span", null, c)))),
+                h("div.sm-rg-catpop-new", null, field, button("Add", { class: "sm-btn-sm", onclick: () => {
+                    if (field.value.trim()) { UI().close(); done(field.value.trim()); }
+                } })));
+            field.addEventListener("keydown", (e) => {
+                if (e.key === "Enter" && field.value.trim()) { e.preventDefault(); UI().close(); done(field.value.trim()); }
+            });
+            UI().float(anchor, pop, { width: 240, align: "end" });
+        }
+
+        function paintFoot(foot, all, pick) {
+            foot.innerHTML = "";
+            const stored = all.filter((r) => r.kind === "stored");
+            const off = stored.filter((r) => !r.used).length;
+            const fresh = all.length - stored.length;
+            const has = dirty(W, S.setup);
+            const step = Boolean(S.setup.step);
+            const words = [plural(all.length - off, "ROI") + " used"];
+            if (off) words.push(off + " left out");
+            if (fresh) words.push(fresh + " new");
+            foot.append(h("div.sm-rg-foot-sum", null, h("span", null, words.join(" · ")),
+                has ? h("button.sm-rg-link", { type: "button", onclick: () => discard() }, "Discard changes") : null));
+            const ready = all.length - off > 0;
+            const primary = button(step ? (has ? "Review changes" : "No changes") : "Review and use", {
+                kind: "primary", icon: "arrowR", disabled: !ready || (step && !has) || null,
+                onclick: () => { S.view = "review"; paintSide(); } });
+            foot.append(primary);
+        }
+
+        function discard() {
+            const fresh = blank();
+            Object.assign(W, fresh);
+            S.focus = null;
+            changed();
+        }
+
+        // -- import from Plexora: the viewer's regions, every image of the cohort -----------------------------------
+        function openPlexora() {
+            // Every region not in the list yet starts ticked: bringing them all in is the common case.
+            S.adding = new Set(available().map((r) => r.key));
+            S.view = "plexora";
+            paintSide();
+            paintInk();
+        }
+
+        function paintPlexora() {
+            const head = h("div.sm-rg-pane-head", null,
+                h("button.sm-icon-btn", { type: "button", "aria-label": "Back to the ROIs", onclick: () => back() }, icon("chevL")),
+                h("div", null, h("h2", null, "Import from Plexora"),
+                    h("p", null, S.single ? "ROIs drawn in the viewer on this image" : "ROIs drawn in the viewer, on every image")));
+            side.append(head);
+            const free = available();
+            const inList = [...S.byKey.values()].filter((r) => !W.deleted.has(r.key) && listed(r));
+            if (!free.length) {
+                side.append(h("div.sm-rg-empty", null,
+                    h("span.sm-rg-empty-icon", null, icon("map")),
+                    h("strong", null, inList.length ? "Every Plexora ROI is in the list" : "No ROIs in Plexora yet"),
+                    h("p", null, inList.length ? plural(inList.length, "ROI") + " from the viewer " + (inList.length === 1 ? "is" : "are") + " already here."
+                        : "Draw them in the image viewer, or on the map here."),
+                    inList.length ? button("Back to the list", { class: "sm-btn-sm", onclick: () => back() })
+                        : button("Draw in image viewer", { class: "sm-btn-sm", icon: "external",
+                            onclick: () => window.ScimapRegions.drawInViewer(ws, null, S.image) })));
+                return;
+            }
+            const list = h("div.sm-rg-list.is-pane", { role: "list" });
+            const byImage = new Map();
+            free.forEach((r) => { if (!byImage.has(r.image)) byImage.set(r.image, []); byImage.get(r.image).push(r); });
+            const order = S.setup.images.map((i) => i.name).filter((name) => byImage.has(name));
+            byImage.forEach((_, image) => { if (!order.includes(image)) order.push(image); });
+            list.classList.toggle("is-multi", !S.single);
+            order.forEach((image, nth) => {
+                const items = byImage.get(image);
+                const ticked = items.filter((r) => S.adding.has(r.key)).length;
+                const toggle = (list, on) => { list.forEach((r) => { if (on) S.adding.add(r.key); else S.adding.delete(r.key); }); paintSide(); paintInk(); };
+                const box = Kit().checkbox({ label: "Import every ROI of " + image, checked: ticked === items.length,
+                    mixed: ticked > 0 && ticked < items.length, onChange: (on) => toggle(items, on) });
+                const imageOpen = S.single || imageIsOpen(image, nth === 0);
+                list.append(h("div.sm-rg-group" + (image === S.image ? ".is-on" : ""), { role: "listitem" },
+                    S.single ? null : imageFold(image, imageOpen), box.node,
+                    h("button.sm-rg-group-name", { type: "button", "data-tooltip": image === S.image ? "On the map" : "Show on the map",
+                        onclick: () => showImage(image) }, icon("image", "xs"), h("span", null, image)),
+                    h("span.sm-rg-group-meta", null, ticked + " of " + items.length)));
+                if (!imageOpen) return;
+                categories(items).forEach(([category, members]) => {
+                    const fold = foldKey(image, category);
+                    const open = isOpen(fold, members.length);
+                    const on = members.filter((r) => S.adding.has(r.key)).length;
+                    const box = Kit().checkbox({ label: "Import every ROI of " + category, checked: on === members.length,
+                        mixed: on > 0 && on < members.length, onChange: (v) => toggle(members, v) });
+                    const counted = members.map((r) => Object.assign({}, r, { used: S.adding.has(r.key), cells: (S.counts.get(r.image) || {})[r.id] }));
+                    list.append(catHead({ fold, open, category, box, members: counted, meta: on + " of " + members.length, off: on === 0 }));
+                    if (!open) return;
+                    members.forEach((r, i) => {
+                        const cells = (S.counts.get(r.image) || {})[r.id];
+                        const one = Kit().checkbox({ label: "Import " + label(r), checked: S.adding.has(r.key), onChange: (v) => toggle([r], v) });
+                        list.append(h("div.sm-rg-row.is-child" + (S.adding.has(r.key) ? "" : ".is-off") + (S.focus === r.key ? ".is-on" : ""), {
+                            role: "listitem", onclick: (e) => { if (!e.target.closest(".sm-kit-check, input, label")) peek(r); } },
+                        one.node,
+                        h("span.sm-rg-swatch", { style: { background: r.color || colorOf(r.category) } }),
+                        h("span.sm-rg-text", null, h("span.sm-rg-name", null, unnamed(r, i) || label(r)),
+                            h("span.sm-rg-sub", null, SOURCES[r.origin] || "")),
+                        h("span.sm-rg-count" + (cells === undefined ? ".is-none" : ""), null, cells === undefined ? "–" : n(cells))));
+                    });
+                });
+            });
+            side.append(list);
+            const count = S.adding.size;
+            side.append(h("footer.sm-rg-foot", null,
+                h("div.sm-rg-foot-sum", null, h("span", null, plural(free.length, "ROI") + " in Plexora"
+                    + (S.single ? "" : " on " + plural(order.length, "image")))),
+                button(count ? "Import " + plural(count, "ROI") : "Import ROIs", { kind: "primary", icon: "plus",
+                    disabled: !count || null, onclick: () => addFromPlexora() })));
+        }
+
+        function back() {
+            S.view = "list";
+            paintSide();
+            paintInk();
+        }
+
+        /** A region of the Plexora list on the map, before it is imported. */
+        function peek(r) {
+            S.focus = r.key;
+            const show = () => {
+                paintSide();
+                paintInk();
+                const g = (S.outlines.get(r.key) || {}).geometry;
+                if (g) zoomTo(g);
+            };
+            if (r.image !== S.image) showImage(r.image).then(show);
+            else show();
+        }
+
+        function addFromPlexora() {
+            const picked = [...S.adding].map((k) => S.byKey.get(k)).filter(Boolean);
+            if (!picked.length) return;
+            const before = W.skip ? new Map([...W.skip].map(([p, s]) => [p, new Set(s)])) : null;
+            act("import " + plural(picked.length, "ROI") + " from Plexora", () => {
+                if (!W.skip) W.skip = new Map();
+                picked.forEach((r) => {
+                    const set = new Set(skipOf(r.project));
+                    set.delete(r.id);
+                    W.skip.set(r.project, set);
+                    W.shown.add(r.key);
+                });
+            }, () => {
+                W.skip = before ? new Map([...before].map(([p, s]) => [p, new Set(s)])) : null;
+                picked.forEach((r) => W.shown.delete(r.key));
+            });
+            S.adding = new Set();
+            S.view = "list";
+            paintSide();
+            paintInk();
+        }
+
+        // -- import: QuPath, OMERO and Plexora files -----------------------------------------------------------------
+        function paintImport() {
+            const setup = S.setup;
+            const head = h("div.sm-rg-pane-head", null,
+                h("button.sm-icon-btn", { type: "button", "aria-label": "Back to the ROIs", onclick: () => { S.view = "list"; paintSide(); } },
+                    icon("chevL")),
+                h("div", null, h("h2", null, "Import from external tools"),
+                    h("p", null, "QuPath and OMERO are currently supported")));
+            side.append(head);
+            const supported = setup.supports && setup.supports.region_files;
+            if (!supported) {
+                side.append(h("p.sm-rg-note", null, icon("info", "xs"), (setup.why || {}).region_files || "Needs a newer SCIMAP Pro."));
+                return;
+            }
+            const picker = h("input", { type: "file", multiple: true, accept: ".geojson,.json,.csv,.tsv", hidden: true,
+                onchange: () => { [...picker.files].forEach(readFile); picker.value = ""; } });
+            const drop = h("div.sm-rg-drop", { role: "button", tabindex: "0", onclick: () => picker.click(),
+                onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); picker.click(); } } },
+            icon("upload"), h("strong", null, "Drop ROI files here"), h("span", null, "or click to choose"), picker);
+            ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("is-over"); }));
+            ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("is-over"); }));
+            drop.addEventListener("drop", (e) => [...(e.dataTransfer.files || [])].forEach(readFile));
+            const body = h("div.sm-rg-files");
+            body.append(drop);
+            W.files.forEach((f) => body.append(fileCard(f)));
+            side.append(body);
+            // Only regions that land on their image count: a file placed at the wrong scale adds nothing.
+            const ticked = [...W.files.values()].reduce((s, f) => s + (f.image && f.preview
+                ? [...f.ticked].filter((id) => !(f.preview.off || []).includes(id)).length : 0), 0);
+            side.append(h("footer.sm-rg-foot", null,
+                h("div.sm-rg-foot-sum", null, W.files.size ? plural(ticked, "ROI") + " to add" : "Nothing read yet"),
+                button(ticked ? "Add " + plural(ticked, "ROI") : "Add ROIs", { kind: "primary", icon: "plus",
+                    disabled: !ticked || null, onclick: () => stageFiles() })));
+        }
+
+        async function readFile(file) {
+            const token = "reading:" + Math.random().toString(36).slice(2);
+            W.files.set(token, { token, name: file.name, reading: true, ticked: new Set(), regions: [] });
+            paintSide();
+            const form = new FormData();
+            form.append("file", file, file.name);
+            try {
+                const answer = await json("/api/notebooks/" + encodeURIComponent(nbId) + "/regions/import/parse",
+                    { method: "POST", body: form });
+                const f = answer.file;
+                W.files.delete(token);
+                const entry = { token: f.file, name: f.name, tool: f.tool, regions: f.regions, skipped: f.skipped || {},
+                    image: f.match || (S.single ? (S.setup.images[0] || {}).name : null), scale: 1, offset: [0, 0],
+                    ticked: new Set(f.regions.map((r) => r.id)), preview: null };
+                W.files.set(entry.token, entry);
+                if (entry.image) preview(entry);
+            } catch (err) {
+                W.files.set(token, { token, name: file.name, error: err.message, ticked: new Set(), regions: [] });
+            }
+            paintSide();
+        }
+
+        async function preview(f) {
+            if (!f.image) return;
+            f.previewing = (f.previewing || 0) + 1;
+            const mine = f.previewing;
+            try {
+                const answer = await json("/api/notebooks/" + encodeURIComponent(nbId) + "/regions/import/preview", {
+                    method: "POST", headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ file: f.token, image: f.image, scale: f.scale, offset: f.offset }) });
+                if (mine !== f.previewing) return;
+                f.preview = answer.preview;
+                f.error = null;
+            } catch (err) {
+                if (mine !== f.previewing) return;
+                f.preview = null;
+                f.error = err.message;
+            }
+            if (S.view === "import") paintSide();
+            const show = () => { paintInk(); zoomToFile(f); };
+            if (f.image !== S.image) showImage(f.image).then(show);
+            else show();
+        }
+
+        /** The map on a placed file's regions, so where they land is seen at once. */
+        function zoomToFile(f) {
+            if (!f.preview || !f.preview.matrix) return;
+            const shapes = f.regions.filter((r) => f.ticked.has(r.id)).map((r) => G().transform(r.outline, f.preview.matrix));
+            if (!shapes.length) return;
+            // Placed off the cells (a wrong scale): stay on the cells; the warning says why nothing lands.
+            if ((f.preview.off || []).length) { if (gl) gl.fit(true); return; }
+            const boxes = shapes.map((g) => G().bounds(g)).filter(Boolean);
+            const box = [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])),
+                Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
+            zoomTo({ type: "Polygon", coordinates: [[[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]], [box[0], box[1]]]] });
+        }
+
+        function fileCard(f) {
+            if (f.reading) return h("div.sm-rg-file.is-wait", null, h("span.sm-spin"), h("span", null, "Reading " + f.name + "…"));
+            const remove = h("button.sm-icon-btn", { type: "button", "aria-label": "Remove " + f.name,
+                onclick: () => { W.files.delete(f.token); paintSide(); paintInk(); } }, icon("x"));
+            if (f.error && !f.regions.length) {
+                return h("div.sm-rg-file.is-err", null, h("div.sm-rg-file-head", null, icon("warning", "sm"),
+                    h("strong", null, f.name), remove), h("p", null, f.error));
+            }
+            const skipped = Object.entries(f.skipped || {}).map(([k, v]) => v + " " + k).join(", ");
+            const images = S.setup.images.map((i) => ({ value: i.name, label: i.name }));
+            const where = Kit().select({ label: "Image", items: images, value: f.image || "", empty: "Choose the image",
+                onChange: (v) => { f.image = v; f.preview = null; preview(f); paintSide(); } });
+            const num = (value, aria, step, onChange) => {
+                const field = h("input.sm-input.sm-rg-num", { type: "number", value: String(value), step: String(step),
+                    "aria-label": aria });
+                field.addEventListener("change", () => { const v = parseFloat(field.value); if (isFinite(v)) onChange(v); });
+                return field;
+            };
+            const scale = num(f.scale, "Scale: file pixels per image pixel", 0.05, (v) => { if (v > 0) { f.scale = v; preview(f); } });
+            const ox = num(f.offset[0], "Offset x, in file pixels", 1, (v) => { f.offset = [v, f.offset[1]]; preview(f); });
+            const oy = num(f.offset[1], "Offset y, in file pixels", 1, (v) => { f.offset = [f.offset[0], v]; preview(f); });
+            const p = f.preview;
+            const off = p ? p.off || [] : [];
+            const warn = !f.image ? h("p.sm-rg-filewarn", null, icon("warning", "xs"), "Choose the image these ROIs were drawn on.")
+                : off.length ? h("p.sm-rg-filewarn", null, icon("warning", "xs"),
+                    off.length + " of " + f.regions.length + " fall mostly off this image. Check the image and the scale.")
+                : f.error ? h("p.sm-rg-filewarn", null, icon("warning", "xs"), f.error) : null;
+            const list = h("div.sm-rg-filelist", null, f.regions.map((r) => {
+                const box = Kit().checkbox({ label: "Add " + (r.name || r.category), checked: f.ticked.has(r.id),
+                    onChange: (v) => { if (v) f.ticked.add(r.id); else f.ticked.delete(r.id); paintSide(); paintInk(); } });
+                const cells = p && p.cells ? p.cells[r.id] : undefined;
+                return h("div.sm-rg-filerow" + (off.includes(r.id) ? ".is-off" : ""), null, box.node,
+                    h("span.sm-rg-swatch", { style: { background: colorOf(r.category || f.tool) } }),
+                    h("span.sm-rg-text", null, h("span.sm-rg-name", null, r.name || r.category || r.id),
+                        h("span.sm-rg-sub", null, r.name ? r.category : "")),
+                    h("span.sm-rg-count" + (cells === undefined ? ".is-none" : ""), null, cells === undefined ? "–" : n(cells)));
+            }));
+            return h("div.sm-rg-file", null,
+                h("div.sm-rg-file-head", null, icon("file", "sm"), h("strong", { title: f.name }, f.name),
+                    h("span.sm-rg-tag.is-file", null, SOURCES[f.tool] || f.tool), remove),
+                h("p.sm-rg-file-meta", null, plural(f.regions.length, "ROI") + (skipped ? " · skipped " + skipped : "")),
+                h("div.sm-rg-place", null,
+                    h("label", null, h("span", null, "Image"), where.node),
+                    h("label", null, h("span", { "data-tooltip": "File pixels per image pixel: 0.5 when the file was drawn on a half-size image" }, "Scale"), scale),
+                    h("label", null, h("span", null, "Offset"), h("span.sm-rg-pair", null, ox, oy))),
+                warn, list);
+        }
+
+        function stageFiles() {
+            const added = [];
+            W.files.forEach((f) => {
+                if (!f.image || !f.ticked.size || !f.preview) return;
+                const matrix = f.preview.matrix;
+                f.regions.filter((r) => f.ticked.has(r.id) && !(f.preview.off || []).includes(r.id)).forEach((r) => {
+                    const key = "file:" + f.token + ":" + r.id;
+                    const category = r.category || (SOURCES[f.tool] || "Imported");
+                    added.push({ key, id: key, fileId: r.id, token: f.token, scale: f.scale, offset: f.offset,
+                        project: projectOf(f.image), image: f.image, name: r.name || "", category, origin: f.tool,
+                        color: colorOf(category), geometry: G().transform(r.outline, matrix),
+                        cells: f.preview.cells ? f.preview.cells[r.id] : null });
+                });
+            });
+            if (!added.length) return;
+            act("add " + plural(added.length, "ROI") + " from files",
+                () => added.forEach((a) => W.staged.set(a.key, a)), () => added.forEach((a) => W.staged.delete(a.key)));
+            W.files.clear();
+            S.view = "list";
+            paintSide();
+            const first = added[0];
+            const fit = () => {
+                const boxes = added.filter((a) => a.image === first.image).map((a) => G().bounds(a.geometry)).filter(Boolean);
+                if (!boxes.length) return;
+                zoomTo({ type: "Polygon", coordinates: [[[Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1]))],
+                    [Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))]]] });
+            };
+            if (first.image !== S.image) showImage(first.image).then(fit);
+            else fit();
+        }
+
+        // -- review and save --------------------------------------------------------------------------------------
+        function changesByImage() {
+            const out = new Map();
+            const at = (image) => { if (!out.has(image)) out.set(image, { drawn: 0, files: new Map(), deleted: 0, edited: 0, off: 0, on: 0 }); return out.get(image); };
+            W.drafts.forEach((d) => { at(d.image).drawn += 1; });
+            W.staged.forEach((f) => { const c = at(f.image); c.files.set(f.origin, (c.files.get(f.origin) || 0) + 1); });
+            W.deleted.forEach((k) => { const r = S.byKey.get(k); if (r) at(r.image).deleted += 1; });
+            W.edits.forEach((e, k) => { const r = S.byKey.get(k); if (r && !W.deleted.has(k)) at(r.image).edited += 1; });
+            S.byKey.forEach((r) => {
+                if (W.deleted.has(r.key)) return;
+                const was = (S.base.get(r.project) || new Set()).has(r.id);
+                const now = skipOf(r.project).has(r.id);
+                if (now && !was) at(r.image).off += 1;
+                if (!now && was) at(r.image).on += 1;
+            });
+            return out;
+        }
+
+        function paintReview() {
+            const head = h("div.sm-rg-pane-head", null,
+                h("button.sm-icon-btn", { type: "button", "aria-label": "Back to the ROIs", onclick: () => { S.view = "list"; paintSide(); } },
+                    icon("chevL")),
+                h("div", null, h("h2", null, "Review"), h("p", null, "What Save writes, and the columns it labels")));
+            side.append(head);
+            const body = h("div.sm-rg-review");
+            const changes = changesByImage();
+            const used = rows().filter((r) => r.used);
+            const plainUsed = used.some((r) => !r.qc), qcUsed = used.some((r) => r.qc);
+            // 1. Where the ROIs go: the column, asked first, with what each column it writes holds, quietly under it.
+            const labelNow = W.label || S.setup.label;
+            const field = h("input.sm-input", { type: "text", value: labelNow, spellcheck: "false",
+                "aria-label": "Column to save the ROIs in" });
+            const commit = () => { const v = field.value.trim(); W.label = v && v !== S.setup.label ? v : null; paintSide(); };
+            field.addEventListener("change", commit);
+            field.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } });
+            const ids = S.setup.supports && S.setup.supports.region_ids;
+            const cols = [];
+            if (plainUsed) {
+                cols.push([labelNow, "category"], [labelNow + "_name", "name"]);
+                if (ids) cols.push([labelNow + "_id", "id"]);
+            }
+            if (qcUsed) cols.push([labelNow + "_qc", "quality control"]);
+            body.append(h("h3.sm-rg-rtitle.is-ask", null, "Which column do you want to save the ROIs in?"),
+                h("div.sm-rg-namefield", null, field,
+                    h("button.sm-rg-enter", { type: "button", "aria-label": "Use this name", "data-tooltip": "Use this name  ↵",
+                        onclick: commit }, icon("enter", "xs"))),
+                h("p.sm-rg-colnote", null, "Writes ",
+                    cols.map(([c, what], i) => [i ? ", " : "", h("code", null, c), " (" + what + ")"]),
+                    ". A cell is in an ROI when its centre is; otherwise “Outside”."));
+
+            // 2. Where ROIs overlap: the choice, and what it means, in a line under it.
+            const OVERLAP_WHAT = {
+                combine: "A cell in two ROIs gets both names, joined (TLS_Tumor), so overlaps stay visible.",
+                smallest: "A cell in two ROIs gets the smaller one: a structure drawn inside a compartment.",
+                order: "A cell in two ROIs gets the one whose category comes first.",
+            };
+            let overlapNow = W.overlap || S.setup.overlap || "combine";
+            const what = h("p.sm-rg-hint", null, OVERLAP_WHAT[overlapNow] || "");
+            const seg = UI().segmented({ label: "Where ROIs overlap", value: overlapNow,
+                choices: (S.setup.overlaps || []).map((x) => ({ value: x.value, label: x.label })),
+                onChange: (v) => { overlapNow = v; W.overlap = v !== (S.setup.overlap || "combine") ? v : null; what.textContent = OVERLAP_WHAT[v] || ""; } });
+            body.append(h("h3.sm-rg-rtitle", null, "Where ROIs overlap"), h("section.sm-rg-rcard", null, seg.node, what));
+
+            // 3. What changes, summed over every image: one line per kind, however large the cohort. The images it
+            // touches fold below it, closed.
+            body.append(h("h3.sm-rg-rtitle", null, "Changes"));
+            if (!changes.size) {
+                body.append(h("p.sm-rg-rnone", null, S.setup.step ? "No changes to the ROIs." : "The ROIs as they are."));
+            } else {
+                const sum = { drawn: 0, edited: 0, deleted: 0, off: 0, on: 0, files: new Map() };
+                changes.forEach((c) => {
+                    ["drawn", "edited", "deleted", "off", "on"].forEach((k) => { sum[k] += c[k]; });
+                    c.files.forEach((count, tool) => sum.files.set(tool, (sum.files.get(tool) || 0) + count));
+                });
+                const lines = [];
+                if (sum.on) lines.push(["map", plural(sum.on, "ROI") + " from Plexora", "is-add"]);
+                if (sum.drawn) lines.push(["plus", plural(sum.drawn, "ROI") + " drawn here", "is-add"]);
+                sum.files.forEach((count, tool) => lines.push(["upload", plural(count, "ROI") + " from " + (SOURCES[tool] || tool), "is-add"]));
+                if (sum.edited) lines.push(["rename", plural(sum.edited, "ROI") + " renamed or redrawn", ""]);
+                if (sum.off) lines.push(["eye", plural(sum.off, "ROI") + " left out", "is-off"]);
+                if (sum.deleted) lines.push(["trash", plural(sum.deleted, "ROI") + " deleted, here and in the viewer", "is-del"]);
+                const card = h("section.sm-rg-change", null,
+                    h("ul", null, lines.map(([ic, text, cls]) => h("li" + (cls ? "." + cls : ""), null, icon(ic, "xs"), text))));
+                if (!S.single) {
+                    // Per image, on demand: one short line each.
+                    const per = [...changes.entries()].map(([image, c]) => {
+                        const bits = [];
+                        const add = c.drawn + c.on + [...c.files.values()].reduce((a, b) => a + b, 0);
+                        if (add) bits.push("+" + n(add));
+                        if (c.edited) bits.push(n(c.edited) + " edited");
+                        if (c.off) bits.push(n(c.off) + " left out");
+                        if (c.deleted) bits.push("−" + n(c.deleted));
+                        return h("li", null, h("span.sm-rg-perimg-name", null, image), h("span.sm-rg-perimg-n", null, bits.join(" · ")));
+                    });
+                    card.append(h("details.sm-rg-perimg", null,
+                        h("summary", null, "On " + plural(changes.size, "image")), h("ul", null, per)));
+                }
+                body.append(card);
+            }
+            if (W.deleted.size) {
+                body.append(h("p.sm-rg-note.is-warn.is-flush", null, icon("warning", "xs"),
+                    "Deleted ROIs leave the project, so the viewer no longer shows them either."));
+            }
+
+            // What Save does, in order: the last thing read before the button.
+            const images = new Set(used.map((r) => r.image)).size;
+            const adds = [...changes.values()].reduce((s, c) => s + c.drawn + [...c.files.values()].reduce((a, b) => a + b, 0), 0);
+            body.append(h("h3.sm-rg-rtitle", null, "Save"),
+                h("ol.sm-rg-steps", null,
+                    adds || W.deleted.size || W.edits.size ? h("li", null, "Writes the changes to Plexora's ROIs; the viewer shows them too.") : null,
+                    h("li", null, "Labels every cell by the " + plural(used.length, "ROI") + (S.single ? "" : " on " + plural(images, "image")) + " in use."),
+                    h("li", null, "Undo is offered right after.")));
+            side.append(body);
+            const save = button(S.saving ? "Saving…" : "Save and label cells", { kind: "primary", icon: "check",
+                disabled: S.saving || null, onclick: () => saveAll() });
+            side.append(h("footer.sm-rg-foot", null,
+                button("Back", { onclick: () => { S.view = "list"; paintSide(); } }),
+                S.error ? h("span.sm-rg-err", { role: "alert" }, S.error) : h("span.sm-spacer"),
+                save));
+        }
+
+        function body() {
+            const create = [];
+            W.drafts.forEach((d) => create.push({ image: d.image, name: d.name, category: d.category, geometry: d.geometry,
+                color: colorOf(d.category) }));
+            const change = [];
+            W.edits.forEach((e, k) => {
+                const r = S.byKey.get(k);
+                if (!r || W.deleted.has(k)) return;
+                const item = { image: r.image, id: r.id };
+                if (e.name !== undefined) item.name = e.name;
+                if (e.category) item.category = e.category;
+                if (e.geometry) item.geometry = e.geometry;
+                change.push(item);
+            });
+            const del = [];
+            W.deleted.forEach((k) => { const r = S.byKey.get(k); if (r) del.push({ image: r.image, id: r.id }); });
+            const files = new Map();
+            W.staged.forEach((f) => {
+                const key = f.token + "|" + f.image;
+                if (!files.has(key)) files.set(key, { file: f.token, image: f.image, scale: f.scale, offset: f.offset, ids: [], names: {}, categories: {}, colors: {} });
+                const entry = files.get(key);
+                entry.ids.push(f.fileId);
+                entry.names[f.fileId] = f.name;
+                entry.categories[f.fileId] = f.category;
+                entry.colors[f.category] = colorOf(f.category);
+            });
+            const step = {};
+            // Before there is a step, every Plexora region not imported is left out, so it is always sent.
+            // Quality-control regions are used by category, in their own column: the categories with one in use.
+            const qc = [...new Set(rows().filter((r) => r.qc && r.used).map((r) => r.category))].sort();
+            if (qc.length || (S.setup.qc_chosen || []).length) step.qc = qc;
+            if (S.pick && (W.skip || !S.setup.step)) {
+                const skip = {};
+                new Set([...S.base.keys(), ...(W.skip ? W.skip.keys() : [])]).forEach((project) => {
+                    const set = skipOf(project);
+                    if (set.size) skip[project] = [...set];
+                });
+                // Regions deleted now are not left out: there is nothing to leave.
+                Object.keys(skip).forEach((p) => { skip[p] = skip[p].filter((id) => !W.deleted.has(p + "|" + id)); });
+                step.skip = skip;
+            }
+            if (W.label) step.label = W.label;
+            if (W.overlap) step.overlap = W.overlap;
+            return { create, change, delete: del, files: [...files.values()], step, run: true };
+        }
+
+        async function saveAll() {
+            S.saving = true;
+            S.error = null;
+            paintSide();
+            try {
+                const answer = await json("/api/notebooks/" + encodeURIComponent(nbId) + "/regions/save", {
+                    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body()) });
+                kept.delete(nbId);
+                if (window.ScimapRegions) window.ScimapRegions.reset();
+                const wrote = Object.values(answer.saved || {}).reduce((s, x) => s + x.created.length + x.changed.length + x.deleted.length, 0);
+                close();
+                ws.apply(answer.view);
+                if (answer.cell) { ws.select(answer.cell); ws.focusCell(answer.cell, true); }
+                const ran = answer.ran && answer.ran.error ? " " + answer.ran.error : " Labelling the cells…";
+                ws.toast((wrote ? "ROIs saved." : "Choices saved.") + ran,
+                    wrote ? { label: "Undo", run: () => window.ScimapRegions.undoSave(ws) } : null);
+            } catch (err) {
+                S.saving = false;
+                S.error = err.message;
+                paintSide();
+            }
+        }
+
+        // -- the map -----------------------------------------------------------------------------------------------
+        async function showImage(image) {
+            if (!image || !gl) return;
+            S.image = image;
+            remember();
+            S.drawing = null;
+            const mine = ++S.seq;
+            mapWait.hidden = false;
+            mapWait.textContent = "";
+            mapWait.append(h("span.sm-spin"), "Reading the cells of " + image + "…");
+            paintBars();
+            paintSide();
+            try {
+                if (!S.coords.has(image)) {
+                    const q = "key=spatial" + (S.single && !(ws.view.working || {}).image_column ? "" : "&image=" + encodeURIComponent(image));
+                    const got = await bin("/api/notebooks/" + encodeURIComponent(nbId) + "/embedding/coords?" + q);
+                    S.coords.set(image, { xy: got.arrays.xy, extent: got.meta.extent, yDown: got.meta.y_down !== false });
+                }
+                if (mine !== S.seq) return;
+                const c = S.coords.get(image);
+                gl.setPoints(c.xy, c.extent, c.yDown);
+                mapWait.hidden = true;
+                recolor();
+                await loadOutlines(image, mine);
+            } catch (err) {
+                if (mine !== S.seq) return;
+                mapWait.textContent = err.message;
+            }
+        }
+
+        async function loadOutlines(image, mine) {
+            const nb = "/api/notebooks/" + encodeURIComponent(nbId);
+            if (!S.loaded.has(image)) {
+                const answer = await json(nb + "/regions/outlines?image=" + encodeURIComponent(image));
+                const project = answer.outlines.project;
+                answer.outlines.features.forEach((f) => S.outlines.set(project + "|" + f.id, f));
+                (answer.outlines.categories || []).forEach((c) => { if (!S.colors.has(c.label)) S.colors.set(c.label, c.color); });
+                S.loaded.add(image);
+            }
+            if (mine !== S.seq) return;
+            paintSide();
+            recolor();
+            paintInk();
+            if (!S.counts.has(image)) {
+                const supported = S.setup.supports && S.setup.supports.region_counts;
+                try {
+                    if (supported) {
+                        const answer = await json(nb + "/regions/counts?image=" + encodeURIComponent(image));
+                        S.counts.set(image, answer.counts.cells || {});
+                    } else {
+                        // Without hl.rois.count: the same centre rule over the outlines drawn here.
+                        const xy = S.coords.get(image).xy;
+                        const cells = {};
+                        S.byKey.forEach((r) => {
+                            const g = (S.outlines.get(r.key) || {}).geometry;
+                            if (r.image === image && g) cells[r.id] = G().countInside(xy, g);
+                        });
+                        S.counts.set(image, cells);
+                    }
+                } catch (err) { S.counts.set(image, {}); }
+                if (S.view === "list") paintSide();
+            }
+        }
+
+        /** Cells coloured by the region they will be labelled with; the focused region's in gold. */
+        function recolor() {
+            const c = S.coords.get(S.image);
+            if (!gl || !c) return;
+            const count = c.xy.length >> 1;
+            const here = rows().filter((r) => r.image === S.image && r.geometry);
+            const by = S.colorBy && S.colorData.get(S.colorBy);
+            const colors = by && by.values.length === count ? columnColors(by, count) : new Uint8Array(count * 4);
+            if (!by) for (let i = 0; i < count; i += 1) colors.set(REST, i * 4);
+            // Coloured by a column, the regions are their outlines; else their cells take the region's colour.
+            if (!by) here.filter((r) => r.used).forEach((r) => {
+                const m = G().mask(c.xy, r.geometry);
+                const [cr, cg, cb] = rgb(r.color || colorOf(r.category));
+                for (let i = 0; i < count; i += 1) {
+                    if (m[i]) { colors[i * 4] = cr; colors[i * 4 + 1] = cg; colors[i * 4 + 2] = cb; colors[i * 4 + 3] = 235; }
+                }
+            });
+            gl.setColors(colors);
+            const focused = here.find((r) => r.key === S.focus);
+            const flags = new Uint8Array(count);
+            if (focused) {
+                const m = G().mask(c.xy, focused.geometry);
+                for (let i = 0; i < count; i += 1) if (m[i]) flags[i] = 2;
+            }
+            gl.setFlags(flags, Boolean(focused));
+            paintStatus();
+        }
+
+        /** Every cell's colour from a column: a group's colour, or the ramp over a marker's 1st-99th percentile. */
+        function columnColors(by, count) {
+            const out = new Uint8Array(count * 4);
+            const none = [201, 206, 216];
+            const v = by.values, meta = by.meta;
+            if (meta.kind === "category") {
+                const table = (meta.colors || []).map((x) => rgb(x));
+                const off = new Uint8Array(65536);
+                hiddenOf(S.colorBy).forEach((code) => { off[code] = 1; });
+                for (let i = 0, o = 0; i < count; i += 1, o += 4) {
+                    const code = v[i];
+                    if (off[code]) continue;   // alpha 0: not drawn
+                    const col = code === 0xFFFF ? none : table[code] || none;
+                    out[o] = col[0]; out[o + 1] = col[1]; out[o + 2] = col[2]; out[o + 3] = code === 0xFFFF ? 110 : 225;
+                }
+                return out;
+            }
+            const [lo, hi] = meta.range || [0, 1];
+            const span = hi > lo ? hi - lo : 1;
+            for (let i = 0, o = 0; i < count; i += 1, o += 4) {
+                const x = v[i];
+                if (!(x === x)) { out[o] = none[0]; out[o + 1] = none[1]; out[o + 2] = none[2]; out[o + 3] = 90; continue; }
+                const k = Math.max(0, Math.min(255, Math.round(((x - lo) / span) * 255))) * 3;
+                out[o] = RAMP_LUT[k]; out[o + 1] = RAMP_LUT[k + 1]; out[o + 2] = RAMP_LUT[k + 2]; out[o + 3] = 225;
+            }
+            return out;
+        }
+
+        async function setColorBy(column) {
+            S.colorBy = column || "";
+            const mine = ++S.colorSeq;
+            if (S.colorBy && !S.colorData.has(S.colorBy)) {
+                paintDock(true);
+                try {
+                    const got = await bin("/api/notebooks/" + encodeURIComponent(nbId) + "/embedding/color?column=" + encodeURIComponent(S.colorBy));
+                    S.colorData.set(S.colorBy, { meta: got.meta, values: got.arrays.values });
+                    if (S.colorData.size > 6) S.colorData.delete(S.colorData.keys().next().value);
+                } catch (err) {
+                    if (mine !== S.colorSeq) return;
+                    ws.toast(err.message);
+                    S.colorBy = "";
+                }
+            }
+            if (mine !== S.colorSeq) return;
+            paintDock();
+            recolor();
+        }
+
+        function setPoint(v) {
+            S.point = Math.max(0.3, Math.min(3, v));
+            writePoint(S.point);
+            if (gl) gl.setStyle({ scale: S.point });
+        }
+
+        // -- the dock under the map: colour by (left), point size (right) ------------------------------------------
+        let picker = null;
+        // The picker cannot pick an empty value: colouring by the ROIs themselves has a name of its own.
+        const BY_ROI = "__rois__";
+        function paintDock(loading) {
+            if (!S.setup) return;
+            const c = (S.info && S.info.columns) || {};
+            const image = (S.info && S.info.image_column) || null;
+            if (!picker && window.ScimapPicker) {
+                picker = window.ScimapPicker.create({ theme: "light", ariaLabel: "Color cells by", title: "Color by",
+                    className: "sm-rg-pick", searchPlaceholder: "Search columns and markers", accordion: true, menuWidth: 260,
+                    emptyText: "No column matches", icon: icon("layers", "xs"), onChange: (v) => setColorBy(v === BY_ROI ? "" : v) });
+            }
+            if (picker) {
+                picker.setGroups([
+                    { title: null, items: [{ value: BY_ROI, label: "ROIs" }] },
+                    { title: "Labels", items: (c.labels || []).map((v) => ({ value: v, label: v, mono: true })) },
+                    { title: "Metadata", items: (c.metadata || []).filter((v) => v !== image || !S.single)
+                        .map((v) => ({ value: v, label: v, mono: true })) },
+                    { title: "Markers", items: (c.markers || []).map((v) => ({ value: v, label: v, mono: true, ramp: RAMP })) },
+                ].filter((g) => g.items.length));
+                picker.setValue(S.colorBy || BY_ROI);
+            }
+            barColor.innerHTML = "";
+            const by = S.colorBy && S.colorData.get(S.colorBy);
+            const legend = loading ? h("span.sm-rg-legend", null, h("span.sm-spin")) : by ? legendOf(by.meta) : null;
+            barColor.append(h("div.sm-rg-dockrow", null, h("span.sm-rg-docklabel", null, "Color"), picker ? picker.root : null));
+            if (legend) barColor.append(legend);
+            if (!barSize.firstChild) {
+                // The viewer's own slider (core views/slider.js): its rail, thumb, halo and typeable number.
+                const mount = h("div.sm-rg-slider");
+                barSize.append(h("span.sm-rg-docktitle", null, "Point size"), mount);
+                if (typeof window.PlexoraSlider === "function") {
+                    new window.PlexoraSlider(mount, { min: 0.3, max: 3, step: 0.1, value: S.point, decimals: 1, unit: "×",
+                        ariaLabel: "Point size", onInput: (v) => setPoint(Number(v)), onChange: (v) => setPoint(Number(v)) });
+                } else {
+                    const range = h("input.sm-rg-range", { type: "range", min: "0.3", max: "3", step: "0.1", value: String(S.point),
+                        "aria-label": "Point size" });
+                    range.addEventListener("input", () => setPoint(parseFloat(range.value)));
+                    mount.append(range);
+                }
+            }
+        }
+
+        /** The groups of a column turned off on the map, kept per column while the sheet is open. */
+        function hiddenOf(column) {
+            if (!S.hidden) S.hidden = new Map();
+            if (!S.hidden.has(column)) S.hidden.set(column, new Set());
+            return S.hidden.get(column);
+        }
+
+        function legendOf(meta) {
+            if (meta.kind === "category") {
+                // Each group turns on and off: its cells leave the map. Alt-click shows that group alone.
+                const cats = meta.categories || [];
+                const off = hiddenOf(S.colorBy);
+                const order = cats.map((name, i) => i).sort((a, b) => (meta.counts[b] || 0) - (meta.counts[a] || 0));
+                const flip = (i, alone) => {
+                    if (alone) {
+                        const only = off.size === cats.length - 1 && !off.has(i);
+                        off.clear();
+                        if (!only) cats.forEach((_, k) => { if (k !== i) off.add(k); });
+                    } else if (off.has(i)) off.delete(i);
+                    else off.add(i);
+                    paintDock();
+                    recolor();
+                };
+                return h("div.sm-rg-legend.is-cats", null,
+                    off.size ? h("button.sm-rg-link.sm-rg-showall", { type: "button", onclick: () => { off.clear(); paintDock(); recolor(); } },
+                        "Show all " + n(cats.length)) : null,
+                    order.map((i) => h("button.sm-rg-legrow" + (off.has(i) ? ".is-off" : ""), { type: "button", "aria-pressed": String(!off.has(i)),
+                        "data-tooltip": (off.has(i) ? "Show " : "Hide ") + cats[i] + " · Alt-click: only this",
+                        onclick: (e) => flip(i, e.altKey) },
+                    h("span.sm-rg-swatch", { style: { background: meta.colors[i] } }), h("span.sm-rg-legname", null, cats[i]),
+                    h("span.sm-rg-legn", null, n(meta.counts[i] || 0)))));
+            }
+            const fmt = (x) => Math.abs(x) >= 100 ? Math.round(x).toString() : Number(x.toPrecision(3)).toString();
+            return h("div.sm-rg-legend", null, h("span.sm-rg-legn", null, fmt(meta.range[0])),
+                h("span.sm-rg-ramp", { style: { background: "linear-gradient(90deg," + RAMP.join(",") + ")" } }),
+                h("span.sm-rg-legn", null, fmt(meta.range[1])));
+        }
+
+        function focusRegion(r) {
+            S.focus = r.key;
+            const go = () => {
+                recolor();
+                paintInk();
+                paintSide();
+                const fresh = rows().find((x) => x.key === r.key);
+                if (fresh && fresh.geometry) zoomTo(fresh.geometry);
+            };
+            if (r.image !== S.image) showImage(r.image).then(go);
+            else go();
+        }
+
+        function zoomTo(geometry) {
+            const b = G().bounds(geometry);
+            if (!b || !gl) return;
+            const w = glCanvas.clientWidth || 1, hh = glCanvas.clientHeight || 1;
+            const span = gl.unitsPerPixel() * gl.view.zoom;
+            const need = Math.max((b[2] - b[0]) / (w * 0.55), (b[3] - b[1]) / (hh * 0.55), span / 400);
+            gl.animateTo({ cx: (b[0] + b[2]) / 2, cy: (b[1] + b[3]) / 2, zoom: Math.min(60, Math.max(0.5, span / need)) }, 260);
+        }
+
+        function paintInk() {
+            if (!gl) return;
+            const dpr = window.devicePixelRatio || 1;
+            const w = Math.max(1, Math.round(stage.clientWidth * dpr)), hh = Math.max(1, Math.round(stage.clientHeight * dpr));
+            if (ink.width !== w || ink.height !== hh) { ink.width = w; ink.height = hh; }
+            const g = ink.getContext("2d");
+            g.setTransform(dpr, 0, 0, dpr, 0, 0);
+            g.clearRect(0, 0, w, hh);
+            if (!S.coords.has(S.image)) return;
+            const trace = (geometry) => {
+                g.beginPath();
+                G().rings(geometry).forEach((ring) => {
+                    ring.forEach(([x, y], i) => {
+                        const [sx, sy] = gl.toScreen(x, y);
+                        if (i) g.lineTo(sx, sy); else g.moveTo(sx, sy);
+                    });
+                    g.closePath();
+                });
+            };
+            // A ROI that is turned off is gone from the map: no colour, no outline.
+            const here = rows().filter((r) => r.image === S.image && r.geometry && r.used);
+            here.sort((a, b) => Number(a.key === S.focus) - Number(b.key === S.focus));
+            here.forEach((r) => {
+                const color = r.color || colorOf(r.category);
+                const strong = r.key === S.focus || r.key === S.hover;
+                trace(r.geometry);
+                g.setLineDash(r.used ? (r.kind === "stored" ? [] : [6, 4]) : [3, 4]);
+                if (r.used) {
+                    g.globalAlpha = strong ? 0.16 : 0.07;
+                    g.fillStyle = color;
+                    g.fill("evenodd");
+                }
+                g.globalAlpha = r.used ? 1 : 0.55;
+                g.lineWidth = strong ? 2.6 : 1.6;
+                g.strokeStyle = r.used ? color : "#8a94a6";
+                g.stroke();
+                g.globalAlpha = 1;
+                g.setLineDash([]);
+                if (strong || r.kind !== "stored") labelAt(g, r, color);
+            });
+            // A file being placed: its outlines, dashed, before they are added.
+            if (S.view === "import") {
+                W.files.forEach((f) => {
+                    if (f.image !== S.image || !f.preview) return;
+                    f.regions.forEach((r) => {
+                        if (!f.ticked.has(r.id)) return;
+                        trace(G().transform(r.outline, f.preview.matrix));
+                        g.setLineDash([5, 4]);
+                        g.lineWidth = 1.6;
+                        g.strokeStyle = (f.preview.off || []).includes(r.id) ? "#d64545" : "#0284c7";
+                        g.stroke();
+                        g.setLineDash([]);
+                    });
+                });
+            }
+            // Import from Plexora: the ticked ROIs on offer, dashed in their colour. Unticked ones are not drawn.
+            if (S.view === "plexora") {
+                available().filter((r) => r.image === S.image && S.adding.has(r.key)).forEach((r) => {
+                    const geometry = (S.outlines.get(r.key) || {}).geometry;
+                    if (!geometry) return;
+                    const color = r.color || colorOf(r.category);
+                    trace(geometry);
+                    g.globalAlpha = r.key === S.focus ? 0.16 : 0.06;
+                    g.fillStyle = color;
+                    g.fill("evenodd");
+                    g.globalAlpha = 1;
+                    g.setLineDash([6, 4]);
+                    g.lineWidth = r.key === S.focus ? 2.6 : 1.6;
+                    g.strokeStyle = color;
+                    g.stroke();
+                    g.setLineDash([]);
+                    g.globalAlpha = 1;
+                    if (r.key === S.focus) labelAt(g, r, color);
+                });
+            }
+            // A closed shape waiting for its name.
+            if (S.pending) {
+                trace(S.pending);
+                g.fillStyle = "rgba(2, 132, 199, 0.12)";
+                g.fill("evenodd");
+                g.strokeStyle = "#0284c7";
+                g.lineWidth = 2;
+                g.stroke();
+            }
+            // The shape being drawn.
+            if (S.drawing && S.drawing.path.length) {
+                g.beginPath();
+                S.drawing.path.forEach(([x, y], i) => {
+                    const [sx, sy] = gl.toScreen(x, y);
+                    if (i) g.lineTo(sx, sy); else g.moveTo(sx, sy);
+                });
+                if (S.drawing.kind === "polygon" && S.drawing.pointer) {
+                    const [px, py] = gl.toScreen(S.drawing.pointer[0], S.drawing.pointer[1]);
+                    g.lineTo(px, py);
+                }
+                g.lineWidth = 2;
+                g.strokeStyle = "#1d2939";
+                g.setLineDash(S.drawing.kind === "polygon" ? [] : [5, 3]);
+                g.stroke();
+                g.setLineDash([]);
+                if (S.drawing.kind === "polygon") {
+                    S.drawing.path.forEach(([x, y], i) => {
+                        const [sx, sy] = gl.toScreen(x, y);
+                        g.beginPath();
+                        g.arc(sx, sy, i === 0 ? 5 : 3, 0, Math.PI * 2);
+                        g.fillStyle = i === 0 ? "#ffffff" : "#1d2939";
+                        g.strokeStyle = "#1d2939";
+                        g.lineWidth = 1.5;
+                        g.fill();
+                        g.stroke();
+                    });
+                }
+            }
+        }
+
+        function labelAt(g, r, color) {
+            const c = G().centre(r.geometry);
+            if (!c) return;
+            const [sx, sy] = gl.toScreen(c[0], c[1]);
+            const text = label(r);
+            g.font = "600 11.5px 'Source Sans Pro', 'Source Sans 3', system-ui, sans-serif";
+            const wText = g.measureText(text).width;
+            const pad = 6, hBox = 20;
+            g.fillStyle = "rgba(255,255,255,0.94)";
+            g.strokeStyle = color;
+            g.lineWidth = 1;
+            const x = sx - wText / 2 - pad - 5, y = sy - hBox / 2;
+            if (g.roundRect) { g.beginPath(); g.roundRect(x, y, wText + pad * 2 + 10, hBox, 10); g.fill(); g.stroke(); }
+            else { g.fillRect(x, y, wText + pad * 2 + 10, hBox); }
+            g.fillStyle = color;
+            g.beginPath();
+            g.arc(x + pad + 2, sy, 3.5, 0, Math.PI * 2);
+            g.fill();
+            g.fillStyle = "#1d2939";
+            g.textBaseline = "middle";
+            g.fillText(text, x + pad + 10, sy + 0.5);
+        }
+
+        // -- the bars on the map ------------------------------------------------------------------------------------
+        function paintBars() {
+            barLeft.innerHTML = "";
+            barRight.innerHTML = "";
+            if (!S.setup) return;
+            if (!S.single) {
+                const names = S.setup.images.map((i) => i.name);
+                const at = names.indexOf(S.image);
+                const step = (d) => { const next = names[(at + d + names.length) % names.length]; if (next) showImage(next); };
+                barLeft.append(h("div.sm-rg-imgsw", null,
+                    h("button.sm-icon-btn", { type: "button", "aria-label": "Previous image", onclick: () => step(-1) }, icon("chevL")),
+                    h("button.sm-rg-imgname", { type: "button", "aria-haspopup": "listbox", onclick: (e) => {
+                        UI().pickList(e.currentTarget, { title: "Image", noun: "images", value: S.image,
+                            items: S.setup.images.map((i) => ({ value: i.name, label: i.name, hint: i.regions ? plural(i.regions, "ROI") : "" })),
+                            onChange: (v) => showImage(v) });
+                    } }, icon("image", "xs"), h("span", null, S.image || "Image"), h("span.sm-rg-imgof", null, (at + 1) + " / " + names.length),
+                    icon("chevD", "xs")),
+                    h("button.sm-icon-btn", { type: "button", "aria-label": "Next image", onclick: () => step(1) }, icon("chevR"))));
+            }
+            const tools = UI().segmented({ label: "Map tool", value: S.tool, className: "sm-rg-toolseg",
+                choices: [{ value: "pan", icon: "grip", tip: "Move and pick  V" }, { value: "lasso", icon: "lasso", tip: "Lasso: drag around cells  L" },
+                    { value: "polygon", icon: "pen", tip: "Polygon: click the corners, click the first to close  P" }],
+                onChange: (v) => setTool(v) });
+            barRight.append(tools.node,
+                h("span.sm-rg-barrule"),
+                h("button.sm-icon-btn", { type: "button", "aria-label": "Undo", "data-tooltip": W.undo.length ? "Undo " + W.undo[W.undo.length - 1].what + "  ⌘Z" : "Nothing to undo",
+                    disabled: !W.undo.length || null, onclick: () => undoLast() }, icon("undo")),
+                h("button.sm-icon-btn", { type: "button", "aria-label": "Redo", "data-tooltip": "Redo  ⇧⌘Z", disabled: !W.redo.length || null,
+                    onclick: () => redoLast() }, icon("redo")),
+                h("span.sm-rg-barrule"),
+                h("button.sm-icon-btn", { type: "button", "aria-label": "Fit the image", "data-tooltip": "Fit  F",
+                    onclick: () => gl && gl.fit(true) }, icon("full")),
+                h("span.sm-rg-barrule"),
+                // The other way to draw: on the image itself, with the viewer's tools. Unsaved work here is kept.
+                h("button.sm-rg-barbtn", { type: "button", "data-tooltip": "Draw on " + (S.image || "the image") + " in the image viewer",
+                    onclick: () => window.ScimapRegions.drawInViewer(ws, null, S.image) },
+                icon("external", "xs"), h("span", null, "Draw in image viewer")));
+        }
+
+        function setTool(tool) {
+            S.tool = tool;
+            S.drawing = null;
+            stage.dataset.tool = tool;
+            paintBars();
+            paintStatus();
+            paintInk();
+        }
+
+        function startRedraw(r) {
+            S.redraw = r.key;
+            if (r.image !== S.image) showImage(r.image);
+            setTool("lasso");
+        }
+
+        function paintStatus() {
+            status.innerHTML = "";
+            let text = null;
+            if (S.redraw) {
+                const r = rows().find((x) => x.key === S.redraw);
+                text = [icon("lasso", "xs"), "Draw the new outline of ", h("strong", null, r ? label(r) : "the ROI"), h("span.sm-rg-key", null, "Esc cancels")];
+            } else if (S.tool === "lasso") {
+                text = [icon("lasso", "xs"), "Drag around the cells of an ROI", h("span.sm-rg-key", null, "Space pans")];
+            } else if (S.tool === "polygon") {
+                text = [icon("pen", "xs"), S.drawing ? "Click the first corner to close" : "Click the corners of an ROI", h("span.sm-rg-key", null, "Esc cancels")];
+            } else {
+                const r = rows().find((x) => x.key === S.focus && x.image === S.image);
+                if (r) text = [h("span.sm-rg-swatch", { style: { background: r.color || colorOf(r.category) } }), h("strong", null, label(r)),
+                    r.cells !== undefined && r.cells !== null ? " · " + plural(r.cells, "cell") : ""];
+            }
+            status.hidden = !text;
+            if (text) status.append(...text);
+        }
+
+        // -- pointer: pan, pick, lasso, polygon -------------------------------------------------------------------
+        let press = null;
+        let spaceHeld = false;
+        const local = (e) => { const b = stage.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+
+        stage.addEventListener("wheel", (e) => {
+            if (!gl) return;
+            e.preventDefault();
+            const [x, y] = local(e);
+            gl.zoomAt(x, y, Math.exp(-e.deltaY * 0.0015));
+        }, { passive: false });
+
+        stage.addEventListener("pointerdown", (e) => {
+            if (!gl || !S.coords.has(S.image) || e.button !== 0) return;
+            stage.focus({ preventScroll: true });
+            const [x, y] = local(e);
+            const drawing = (S.tool === "lasso" || S.tool === "polygon") && !spaceHeld;
+            if (drawing && S.tool === "polygon") {
+                const p = gl.toData(x, y);
+                if (!S.drawing) S.drawing = { kind: "polygon", path: [p] };
+                else {
+                    const [fx, fy] = gl.toScreen(S.drawing.path[0][0], S.drawing.path[0][1]);
+                    if (S.drawing.path.length >= 3 && Math.hypot(fx - x, fy - y) < 9) { finish(S.drawing.path.slice()); return; }
+                    S.drawing.path.push(p);
+                }
+                paintInk();
+                paintStatus();
+                return;
+            }
+            stage.setPointerCapture(e.pointerId);
+            press = { x, y, moved: false, lasso: drawing && S.tool === "lasso" };
+            if (press.lasso) S.drawing = { kind: "lasso", path: [gl.toData(x, y)] };
+        });
+
+        stage.addEventListener("pointermove", (e) => {
+            if (!gl) return;
+            const [x, y] = local(e);
+            if (S.drawing && S.drawing.kind === "polygon") { S.drawing.pointer = gl.toData(x, y); paintInk(); }
+            if (!press) return;
+            if (Math.hypot(x - press.x, y - press.y) > 3) press.moved = true;
+            if (press.lasso) {
+                const last = S.drawing.path[S.drawing.path.length - 1];
+                const p = gl.toData(x, y);
+                const [lx, ly] = gl.toScreen(last[0], last[1]);
+                if (Math.hypot(lx - x, ly - y) >= 2) { S.drawing.path.push(p); paintInk(); }
+            } else {
+                gl.panBy(x - press.x, y - press.y);
+                press.x = x;
+                press.y = y;
+            }
+        });
+
+        stage.addEventListener("pointerup", (e) => {
+            if (!press) return;
+            const was = press;
+            press = null;
+            if (was.lasso) {
+                const path = S.drawing ? S.drawing.path.slice() : [];
+                S.drawing = null;
+                if (path.length >= 3 && was.moved) finish(path);
+                else paintInk();
+                return;
+            }
+            if (!was.moved) pick(local(e));
+        });
+
+        stage.addEventListener("dblclick", (e) => {
+            if (S.drawing && S.drawing.kind === "polygon" && S.drawing.path.length >= 3) { e.preventDefault(); finish(S.drawing.path.slice()); }
+        });
+
+        stage.addEventListener("keydown", (e) => {
+            const typing = /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
+            if (typing) return;
+            if (e.key === " ") { spaceHeld = true; stage.dataset.pan = "1"; e.preventDefault(); return; }
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+            const key = e.key.toLowerCase();
+            if (key === "v") setTool("pan");
+            else if (key === "l") setTool("lasso");
+            else if (key === "p") setTool("polygon");
+            else if (key === "f" && gl) gl.fit(true);
+            else if ((e.key === "Delete" || e.key === "Backspace") && S.focus) {
+                const r = rows().find((x) => x.key === S.focus);
+                if (r) { e.preventDefault(); remove(r); }
+            }
+        });
+        stage.addEventListener("keyup", (e) => { if (e.key === " ") { spaceHeld = false; delete stage.dataset.pan; } });
+
+        // Undo and redo anywhere on the sheet but in a text field.
+        sheet.el.addEventListener("keydown", (e) => {
+            if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
+            if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.shiftKey) redoLast(); else undoLast();
+        });
+
+        function pick(at) {
+            const [dx, dy] = gl.toData(at[0], at[1]);
+            const here = rows().filter((r) => r.image === S.image && r.geometry && r.used);
+            // The smallest region under the pointer: one drawn inside another stays pickable.
+            const hit = here.filter((r) => { const b = G().bounds(r.geometry); return b && dx >= b[0] && dx <= b[2] && dy >= b[1] && dy <= b[3]
+                && G().inside(dx, dy, G().rings(r.geometry)); })
+                .sort((a, b) => G().area(a.geometry) - G().area(b.geometry))[0];
+            S.focus = hit ? hit.key : null;
+            recolor();
+            paintInk();
+            paintSide();
+            if (hit) {
+                const node = side.querySelector(".sm-rg-row.is-on");
+                if (node) node.scrollIntoView({ block: "nearest" });
+            }
+        }
+
+        function finish(path) {
+            S.drawing = null;
+            const geometry = G().polygon(path, gl.unitsPerPixel() * 1.2);
+            paintInk();
+            if (!geometry) { ws.toast("Too small to be an ROI."); return; }
+            if (S.redraw) {
+                const r = rows().find((x) => x.key === S.redraw);
+                S.redraw = null;
+                if (r) reshape(r, geometry);
+                setTool("pan");
+                return;
+            }
+            namer(geometry);
+        }
+
+        /** Name a closed shape: by the shape, on the map, with the count already there. */
+        function namer(geometry) {
+            const xy = (S.coords.get(S.image) || {}).xy;
+            const cells = xy ? G().countInside(xy, geometry) : null;
+            const existing = rows().filter((r) => r.image === S.image).length;
+            let category = W.lastCategory || ((S.setup.categories || []).find((c) => !c.qc) || {}).label || "Region";
+            const name = h("input.sm-input", { type: "text", value: "", placeholder: "ROI " + (existing + 1),
+                spellcheck: "false", "aria-label": "ROI name" });
+            const catBtn = h("button.sm-rg-catbtn", { type: "button", "aria-haspopup": "dialog" });
+            const paintCat = () => {
+                catBtn.innerHTML = "";
+                catBtn.append(h("span.sm-rg-swatch", { style: { background: colorOf(category) } }), h("span", null, category), icon("chevD", "xs"));
+            };
+            paintCat();
+            const add = () => {
+                const chosen = name.value.trim();
+                UI().close();
+                addDraft(geometry, chosen, category);
+            };
+            catBtn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const list = h("div.sm-rg-catlist");
+                const labels = [...new Set([...(S.setup.categories || []).filter((c) => !c.qc).map((c) => c.label),
+                    ...rows().filter((r) => !r.qc).map((r) => r.category)].filter(Boolean))];
+                labels.forEach((c) => list.append(h("button.sm-rg-cat" + (c === category ? ".is-on" : ""), { type: "button",
+                    onclick: () => { category = c; paintCat(); list.remove(); name.focus(); } },
+                h("span.sm-rg-swatch", { style: { background: colorOf(c) } }), h("span", null, c))));
+                const fresh = h("input.sm-input", { type: "text", placeholder: "New category", spellcheck: "false", "aria-label": "New category" });
+                fresh.addEventListener("keydown", (k) => {
+                    if (k.key === "Enter" && fresh.value.trim()) { k.preventDefault(); k.stopPropagation(); category = fresh.value.trim(); paintCat(); list.remove(); name.focus(); }
+                });
+                list.append(fresh);
+                const old = pop.querySelector(".sm-rg-catlist");
+                if (old) old.remove();
+                else { catBtn.after(list); fresh.focus(); }
+            });
+            name.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+            const pop = h("div.sm-rg-namer", { role: "dialog", "aria-label": "Name the new ROI" },
+                h("div.sm-rg-namer-head", null, h("strong", null, "New ROI"),
+                    h("span", null, cells === null ? "" : plural(cells, "cell") + " inside")),
+                h("label.sm-rg-field", null, h("span", null, "Name"), name),
+                h("div.sm-rg-field", null, h("span", null, "Category"), catBtn),
+                h("div.sm-rg-namer-actions", null,
+                    button("Discard", { class: "sm-btn-sm", onclick: () => { UI().close(); paintInk(); } }),
+                    button("Add ROI", { class: "sm-btn-sm", kind: "primary", icon: "plus", onclick: add })));
+            // Anchored at the shape's right edge.
+            const b = G().bounds(geometry);
+            const [sx, sy] = gl.toScreen(b[2], (b[1] + b[3]) / 2);
+            const anchor = h("span.sm-rg-anchor", { style: { left: Math.min(stage.clientWidth - 8, Math.max(8, sx)) + "px", top: Math.max(8, Math.min(stage.clientHeight - 8, sy)) + "px" } });
+            stage.parentNode.append(anchor);
+            // The shape stays drawn while it is named.
+            S.pending = geometry;
+            UI().float(anchor, pop, { width: 260, onClose: () => { anchor.remove(); S.pending = null; paintInk(); } });
+            setTimeout(() => name.focus(), 0);
+            paintInk();
+        }
+
+        load();
+        return api;
+    }
+
+    return { open, get current() { return current; }, hasWork: (id) => { const w = kept.get(id); return Boolean(w && (w.drafts.size || w.staged.size || w.edits.size || w.deleted.size)); } };
+})();

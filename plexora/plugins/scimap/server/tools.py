@@ -317,9 +317,10 @@ TOOLS = {
                    _f("label", "Result name", "label", None)],
     },
     "regions": {
-        "name": "Regions from the viewer", "icon": "map", "call": "hl.syncFromViewer", "produces": "regions",
-        "summary": "Labels each cell with the region it is in, from the regions drawn in the viewer. "
-                   "Follows the viewer: a region drawn, reshaped or deleted there updates the labels.",
+        "name": "ROIs", "icon": "map", "call": "hl.syncFromViewer", "produces": "regions",
+        "summary": "Labels each cell with the ROI it is in. Draw ROIs in the viewer or on the tissue map, "
+                   "or bring them in from Plexora or external tools. Follows the viewer: an ROI drawn, reshaped "
+                   "or deleted there updates the labels.",
         "fields": [],
     },
     "subset": {
@@ -329,33 +330,33 @@ TOOLS = {
         "fields": [],
     },
     "region_enrichment": {
-        "name": "Cell types by region", "icon": "pie", "call": "sp.roiEnrichment", "produces": "table",
-        "summary": "Which cell types are over- or under-represented in each region, image by image.",
-        "fields": [_f("roi", "Regions", "column", None, role="regions"),
-                   # BIOLOGIST-R5-12: a Regions category can hold several named regions.
+        "name": "Cell types by ROI", "icon": "pie", "call": "sp.roiEnrichment", "produces": "table",
+        "summary": "Which cell types are over- or under-represented in each ROI, image by image.",
+        "fields": [_f("roi", "ROIs", "column", None, role="regions"),
+                   # BIOLOGIST-R5-12: an ROIs category can hold several named ROIs.
                    _f("by_name", "Compare by", "segmented", "category",
-                      choices=[["category", "Category"], ["name", "Region name"]],
-                      help="A category of regions (Imported) can hold several named regions (Zone A, Zone B): "
-                           "Category pools them, Region name compares each."),
+                      choices=[["category", "Category"], ["name", "ROI name"]],
+                      help="A category of ROIs (Imported) can hold several named ROIs (Zone A, Zone B): "
+                           "Category pools them, ROI name compares each."),
                    _f("source", "Cell labels", "column", None, role="labels"),
                    _f("min_cells", "Fewest cells", "number", 10, min=1, max=1000, step=1, group="advanced",
-                      help="A region with fewer cells than this is left out."),
+                      help="An ROI with fewer cells than this is left out."),
                    _f("label", "Result name", "label", None)],
     },
     "region_expression": {
-        "name": "Expression between regions", "icon": "compare", "call": "sp.roiPseudobulkDE",
+        "name": "Expression between ROIs", "icon": "compare", "call": "sp.roiPseudobulkDE",
         "produces": "table",
-        "summary": "Which markers differ between two regions, each sample counted once.",
-        "fields": [_f("roi", "Regions", "column", None, role="regions"),
+        "summary": "Which markers differ between two ROIs, each sample counted once.",
+        "fields": [_f("roi", "ROIs", "column", None, role="regions"),
                    _f("by_name", "Compare by", "segmented", "category",
-                      choices=[["category", "Category"], ["name", "Region name"]],
-                      help="A category of regions (Imported) can hold several named regions (Zone A, Zone B): "
-                           "Category pools them, Region name compares each."),
-                   _f("target", "Region", "text", None, help="The region to test, as the Regions column names it."),
-                   _f("reference", "Against", "text", None, help="The region to compare it with."),
+                      choices=[["category", "Category"], ["name", "ROI name"]],
+                      help="A category of ROIs (Imported) can hold several named ROIs (Zone A, Zone B): "
+                           "Category pools them, ROI name compares each."),
+                   _f("target", "ROI", "text", None, help="The ROI to test, as the ROIs column names it."),
+                   _f("reference", "Against", "text", None, help="The ROI to compare it with."),
                    _f("by_type", "Within each cell type", "toggle", True,
-                      help="Compare the regions within each cell type, which is usually the question worth "
-                           "asking. Off pools every cell of a region."),
+                      help="Compare the ROIs within each cell type, which is usually the question worth "
+                           "asking. Off pools every cell of an ROI."),
                    # DEFENDER-R2-01: which labels, named and pinned, never the latest in silence.
                    _f("labels", "Cell labels", "column", None, role="labels", optional=True,
                       show_if={"by_type": True},
@@ -396,7 +397,7 @@ TOOLS = {
 
 #: Which tool's result a "Requires …" reason names.
 ROLE_WORDS = {"clusters": "clusters", "neighborhoods": "neighborhoods", "labels": "cell labels",
-              "regions": "regions (Regions from the viewer)",
+              "regions": "ROIs",
               "clusters_first": "clusters or neighborhoods", "samples": "a sample column with two groups or more",
               "replicates": "another sample column", "labels_states": "cell labels",
               "result": "a Spatial distance or Cell-cell interaction step"}
@@ -1475,7 +1476,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             raise ValueError(gone(p["roi"], "regions"))
         roi = p.get("roi") or (_latest(found, document) if found else None)
         if roi is None:
-            raise ValueError(f"{tool['name']} needs regions first: run Regions from the viewer.")
+            raise ValueError(f"{tool['name']} needs regions first: add them with Regions.")
         inputs["roi"] = roi
         # BIOLOGIST-R5-12: compare the named regions of a category one by one.
         if p.get("by_name") == "name" and f"{roi}_name" in found:
@@ -1488,9 +1489,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             target = str(p.get("target") or "").strip()
             reference = str(p.get("reference") or "").strip()
             if not target or not reference:
-                raise ValueError("Name the region to test and the region to compare it with.")
+                raise ValueError("Name the ROI to test and the ROI to compare it with.")
             if target == reference:
-                raise ValueError("Compare a region with a different one.")
+                raise ValueError("Compare an ROI with a different one.")
             replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
             kwargs = {"roiColumn": roi, "target": target, "reference": reference,
                       "replicateBy": replicate, "label": label}
@@ -1830,7 +1831,7 @@ def counts_layer(work):
         return "raw"
     if kinds.get("X") == "counts" or (not kinds.get("X") and not (work or {}).get("x_logged")):
         return None
-    raise ValueError("Expression between regions sums raw counts, and this data holds none (only logged values).")
+    raise ValueError("Expression between ROIs sums raw counts, and this data holds none (only logged values).")
 
 
 def _latest(choices, document):
@@ -2239,9 +2240,9 @@ def chips(tool_id, eff, work, ran=None) -> list:
         used = eff.get("regions") or {}
         cats = list(used.get("categories") or [])
         n = len(used.get("features") or [])
-        out += [f"{n} region" + ("" if n == 1 else "s"),
+        out += [f"{n} ROI" + ("" if n == 1 else "s"),
                 (", ".join(cats[:3]) + (f" and {len(cats) - 3} more" if len(cats) > 3 else "")) if cats else "QC only",
-                {"combine": "Overlaps: both names", "smallest": "Overlaps: smallest region",
+                {"combine": "Overlaps: both names", "smallest": "Overlaps: smallest ROI",
                  "order": "Overlaps: category order"}.get(used.get("overlap"), "Overlaps: both names")]
         if used.get("qc"):
             out.append(f"QC in {eff.get('label')}_qc")

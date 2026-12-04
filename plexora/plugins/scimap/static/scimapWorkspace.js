@@ -222,6 +222,8 @@ window.ScimapWorkspace = (function () {
             }
             ViewCache.write(this.notebookId, this.view);
             this.restoreReturn();
+            // Back from drawing regions in the viewer: what was drawn joins Regions.
+            if (window.ScimapRegions && (this.view.working || {}).exists) window.ScimapRegions.afterViewer(this).catch(() => null);
             if (window.ScimapGuide) window.ScimapGuide.attach(this);
             this.schedulePoll();
             this.watchRecords();
@@ -431,8 +433,8 @@ window.ScimapWorkspace = (function () {
                 type: "button", "aria-haspopup": "menu", "aria-label": context.name + ": switch project or dataset",
                 onclick: (e) => this.projectPicker(e.currentTarget),
             }, icon(context.kind === "dataset" ? "layers" : "image"),
+            // The icon says dataset or project; the data picker in the middle says which data is in use.
             h("span.sm-chip-name", { "data-tooltip": context.name.length > 24 ? context.name : null }, context.name),
-            h("span.sm-kind.sm-kind-" + context.kind, null, context.kind === "dataset" ? "Dataset" : "Project"),
             this.statsNode(),
             icon("chevD", "sm"));
             this.savedNode = h("span.sm-saved", { role: "status", "aria-live": "polite" });
@@ -461,18 +463,25 @@ window.ScimapWorkspace = (function () {
                             tip: this.selectedStepForData() ? "The data the selected step works on" : "The data new steps start on" }),
                     h("span.sm-tbar-rule", { "aria-hidden": "true" }),
                     tbtn("View data", "fileTable", () => this.openDataView(), { disabled: !ready, tip: "Look through the data's tables" }),
-                    tbtn("Regions", "map", () => this.openHelper("regions"), { disabled: !ready, guide: "tool:regions",
-                        tip: "Label cells by the regions drawn in the viewer" }),
+                    tbtn("ROIs", "map", (e) => window.ScimapRegions.menu(this, e.currentTarget), { disabled: !ready, guide: "tool:regions",
+                        tip: "Draw, import or choose the ROIs that label cells" }),
                     tbtn("Subset", "filter", () => this.openHelper("subset"), { disabled: !ready, guide: "tool:subset",
-                        tip: "Keep the cells that meet your conditions" }),
-                    h("span.sm-tbar-rule", { "aria-hidden": "true" }),
-                    tbtn("Data settings", "sliders", () => this.openDataSettings(), { disabled: !ready, tip: "Coordinates and image matching" }),
-                    tbtn("Save data", "save", () => this.saveDataDialog(), { disabled: !ready, tip: "Keep the data, subsets included, among your files" }));
+                        tip: "Keep the cells that meet your conditions" }));
             }
 
+            // Right: what leaves the notebook (Save data), the notebook itself, then the viewer. Data settings
+            // live in Prepare's head, with the data they set.
+            // Both as icons: the notebook's title is already over its steps; each says its name on hover.
+            const save = this.setupOpen ? null : h("button.sm-tbtn.is-icon", { type: "button", "aria-label": "Save data",
+                "data-tooltip": Boolean(w.exists) ? "Save data: keep it, subsets included, among your files" : "Save data: prepare the data first",
+                "data-tooltip-placement": "bottom", disabled: !w.exists || null, onclick: () => this.saveDataDialog() },
+            icon("save", "sm"));
             const right = h("div.sm-head-side.sm-head-end", null,
-                h("button.sm-chip-btn.sm-nb-chip", { type: "button", "aria-haspopup": "menu", onclick: (e) => this.notebookMenu(e.currentTarget) },
-                    icon("book"), h("span.sm-chip-name", null, this.view.notebook.title), icon("chevD", "sm")),
+                save,
+                h("button.sm-tbtn.is-icon.sm-nb-menu", { type: "button", "aria-haspopup": "menu",
+                    "aria-label": "Notebook: " + this.view.notebook.title, "data-tooltip": "Notebook: " + this.view.notebook.title,
+                    "data-tooltip-placement": "bottom", onclick: (e) => this.notebookMenu(e.currentTarget) },
+                icon("book", "sm"), h("span.sm-tbtn-chev", null, icon("chevD", "xs"))),
                 h("span.sm-vrule"),
                 button("Image viewer", { kind: "primary", icon: "image", onclick: () => this.openViewer() }));
             this.inspectorButton = null;
@@ -511,27 +520,28 @@ window.ScimapWorkspace = (function () {
             return data.find((d) => d.id === id) || data.find((d) => d.id === "main") || null;
         }
 
-        /** "352K cells · 4 images", or "Tumor · 48K of 352K cells · 3 of 4 images"; exact on hover. */
+        /** Short: "4 images · 352K cells" of the data in use (its name is in the data picker); the rest on hover. */
         statsNode() {
             const F = window.ScimapFormat;
             const w = this.view.working || {};
             const context = this.view.notebook.context;
             const out = h("span.sm-chip-meta.sm-head-stats");
-            if (context.kind === "dataset") out.append(context.projects.length + " projects · ");
             if (!w.exists) {
-                out.append("Not prepared yet");
+                out.append(F.countNode((context.projects || []).length, "image"), " · not prepared");
                 return out;
             }
             const total = w.n_cells;
             const images = (w.images || []).length;
             const entry = this.dataEntry();
             if (!entry || entry.kind === "main") {
-                out.append(F.countNode(total, "cell"), " · ", F.countNode(images, "image"));
+                out.append(F.countNode(images, "image"), " · ", F.countNode(total, "cell"));
                 return out;
             }
-            const some = entry.images ? entry.images.length : (entry.n_images !== undefined ? entry.n_images : null);
-            out.append(h("span.sm-head-data", null, entry.name), " · ", F.countNode(entry.n_cells), " of ", F.countNode(total, "cell"));
-            if (some !== null) out.append(" · ", F.countNode(some), " of ", F.countNode(images, "image"));
+            const some = entry.images ? entry.images.length : (entry.n_images !== undefined ? entry.n_images : images);
+            out.append(F.countNode(some, "image"), " · ", F.countNode(entry.n_cells, "cell"));
+            out.setAttribute("data-tooltip", entry.name + ": " + Number(entry.n_cells).toLocaleString() + " of "
+                + Number(total).toLocaleString() + " cells, " + some + " of " + images + " images");
+            out.setAttribute("data-tooltip-placement", "bottom");
             return out;
         }
 
@@ -1182,7 +1192,9 @@ window.ScimapWorkspace = (function () {
             setTimeout(() => this.reflow(), 220);
         }
 
-        pickTool(toolId) {
+        // A tool picked on the page. `opts.stage` false (an error's own fix)
+        // adds a step that a later pick never replaces.
+        pickTool(toolId, opts) {
             const a = this.view.availability[toolId] || {};
             if (toolId === "gating") {
                 this.openViewer({ tool: "gating" });
@@ -1214,7 +1226,7 @@ window.ScimapWorkspace = (function () {
                     return;
                 }
             }
-            this.addTool(toolId, {});
+            this.addTool(toolId, {}, null, { stage: !(opts && opts.stage === false) });
         }
 
         paintColumn() {
@@ -1353,7 +1365,7 @@ window.ScimapWorkspace = (function () {
             }
             const a = this.view.availability;
             const card = (id, iconName, title, text) => h("button", { type: "button", disabled: !(a[id] && a[id].enabled) || null, "data-guide": "suggest:" + id,
-                title: a[id] && a[id].reason ? a[id].reason : null, onclick: () => this.addTool(id, {}) },
+                title: a[id] && a[id].reason ? a[id].reason : null, onclick: () => this.addTool(id, {}, null, { stage: true }) },
             h("strong", null, icon(iconName), title), h("span", null, text));
             const w = this.view.working;
             const empty = h("div.sm-empty", null,
@@ -1398,7 +1410,9 @@ window.ScimapWorkspace = (function () {
                 return Cells().render(cell, this.ctx());
             } catch (err) {
                 console.error(err); // eslint-disable-line no-console
-                return h("section.sm-cell", null, h("div.sm-cell-head", null, "This step could not be drawn: " + err.message));
+                return h("section.sm-cell", { "data-cell": cell.id }, h("div.sm-cell-head", null,
+                    h("span.sm-cell-sub", null, "This step could not be drawn: " + err.message), h("span.sm-spacer"),
+                    Cells().deleteButton(cell, this.ctx())));
             }
         }
 
@@ -1447,7 +1461,7 @@ window.ScimapWorkspace = (function () {
                 local: (id) => this.local(id),
                 rerender: (id, animate) => this.rerender(id, animate),
                 op: (op, o) => this.op(op, o),
-                setParams: (id, params, immediate) => this.setParams(id, params, immediate),
+                setParams: (id, params, immediate, auto) => this.setParams(id, params, immediate, auto),
                 setDraft: (id, text) => {
                     const node = this.cellNodes.get(id);
                     const pill = node && node.querySelector(".sm-cell-head .sm-state");
@@ -1456,7 +1470,7 @@ window.ScimapWorkspace = (function () {
                 },
                 run: (id, body) => this.run(id, body),
                 cancel: (id) => this.cancel(id),
-                addTool: (tool, params, after) => this.addTool(tool, params, after),
+                addTool: (tool, params, after, opts) => this.addTool(tool, params, after, opts),
                 result: (id, runId) => this.result(id, runId),
                 colors: (id, column) => API.colors(this.notebookId, id, column).then((a) => a.colors),
                 stability: (id, compute) => API.stability(this.notebookId, id, compute).then((a) => a.stability),
@@ -1838,8 +1852,13 @@ window.ScimapWorkspace = (function () {
             }
         }
 
-        setParams(cellId, params, immediate) {
+        // `auto`: a form's own save (defaults it filled in), not the person's
+        // change, so a step picked and left untouched stays replaceable.
+        setParams(cellId, params, immediate, auto) {
             const merged = Object.assign(this.pending.get(cellId) || {}, params);
+            if (!this.pendingAuto) this.pendingAuto = new Set();
+            if (auto && !this.pending.has(cellId)) this.pendingAuto.add(cellId);
+            else if (!auto) this.pendingAuto.delete(cellId);
             this.pending.set(cellId, merged);
             const cell = this.view.notebook.cells.find((c) => c.id === cellId);
             if (cell) Object.assign(cell.params, params);
@@ -1852,8 +1871,11 @@ window.ScimapWorkspace = (function () {
             clearTimeout(this.flushTimer);
             if (!this.pending.size) return;
             const sent = new Map(this.pending);
-            const ops = Array.from(sent.entries()).map(([id, params]) => ({ op: "set_params", id, params }));
+            const auto = this.pendingAuto || new Set();
+            const ops = Array.from(sent.entries()).map(([id, params]) =>
+                (auto.has(id) ? { op: "set_params", id, params, auto: true } : { op: "set_params", id, params }));
             this.pending.clear();
+            auto.clear();
             try {
                 const answer = await this.patchOps(ops);
                 this.view = answer.view;
@@ -1895,15 +1917,47 @@ window.ScimapWorkspace = (function () {
             }
         }
 
-        async addTool(toolId, params, after) {
+        /** The step the last tool pick added, while it is still unused (the
+         *  server's `staged`: no run, no setting changed, not moved). */
+        unusedPick() {
+            const cells = this.view.notebook.cells;
+            const mine = cells.find((c) => c.id === this.stagedId);
+            const found = mine && mine.staged ? mine : cells.filter((c) => c.staged).pop();
+            if (!found || found.run || found.job_id || ["running", "queued"].includes(found.state)) return null;
+            return found;
+        }
+
+        // `opts.stage`: a tool picked from the list. Picked in place of an
+        // unused pick, it takes that step's place instead of adding another,
+        // so only steps in use stay in the column.
+        async addTool(toolId, params, after, opts) {
             this.followDataCurrent();
             const op = { op: "add_cell", tool: toolId, params: params || {}, after: after || null };
+            let prior = null;
+            if (opts && opts.stage && toolId !== "prepare") {
+                op.staged = true;
+                // Typing not yet saved counts as use: send it first.
+                if (this.pending.size) await this.flush();
+                prior = this.unusedPick();
+                if (prior && prior.tool === toolId && !after && !Object.keys(params || {}).length) {
+                    // The same tool again: the step already there is the one.
+                    this.select(prior.id);
+                    this.focusCell(prior.id, true);
+                    return prior.id;
+                }
+                if (prior) op.replace_staged = prior.id;
+            }
             // The data the top bar's picker names, unless it is the server's own choice already.
             const known = (this.view.data || []).some((d) => d.id === this.dataCurrent);
             if (known && this.dataCurrent !== (this.view.notebook.data_current || "main")) op.data_id = this.dataCurrent;
             const answer = await this.op(op);
             const id = answer && answer.created && answer.created[0];
             if (!id) return;
+            if (op.staged) this.stagedId = id;
+            if (prior && (answer.replaced || []).includes(prior.id)) {
+                // Same slot, same selection: the new tool simply stands where the old one stood.
+                if (this.selectedId === prior.id) this.select(id);
+            }
             const others = this.view.notebook.cells.filter((c) => c.id !== id && !c.collapsed &&
                 c.state !== "running" && c.state !== "queued");
             if (others.length) {
@@ -2111,6 +2165,8 @@ window.ScimapWorkspace = (function () {
         }
 
         leaveReturn() {
+            // The ROI sheet, when open, opens again on the way back.
+            if (window.ScimapRegions) window.ScimapRegions.keepSheet(this);
             try {
                 window.sessionStorage.setItem(RETURN_KEY, JSON.stringify({
                     notebook_id: this.notebookId, href: window.location.pathname,
@@ -2416,7 +2472,9 @@ window.ScimapWorkspace = (function () {
                 const next = this.view.notebook.cells[Math.min(index, this.view.notebook.cells.length - 1)];
                 this.select(next ? next.id : null);
             }
-            this.toast(this.tools[cell.tool].name + " deleted.", { label: "Undo", run: () => this.undoDelete(cellId) });
+            if (this.stagedId === cellId) this.stagedId = null;
+            const name = (this.tools[cell.tool] || {}).name || "Step";
+            this.toast(name + " deleted.", { label: "Undo", run: () => this.undoDelete(cellId) });
         }
 
         async undoDelete(cellId) {
@@ -2928,6 +2986,9 @@ window.ScimapWorkspace = (function () {
             if (!this.view || !this.sidebar) return;
             // A popover's keys are its own (scimapUi.js: arrows, Space, Undo).
             if (e.target && e.target.closest && e.target.closest(".sm-ui-pop")) return;
+            // A sheet over the notebook (View data, Regions, the builder) owns
+            // the keyboard: D D must not delete a step nobody can see.
+            if (window.ScimapSheet && window.ScimapSheet.current) return;
             const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || "") ||
                 Boolean(e.target && e.target.isContentEditable);
             const plain = !typing && !e.metaKey && !e.ctrlKey && !e.altKey;

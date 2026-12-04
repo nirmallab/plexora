@@ -116,7 +116,7 @@ def test_architecture_r2_05_regions_from_the_viewer_mark_their_readers():
     regions["run"].update(auto=True, outputs=["obs:ROI", "obs:ROI_name"])
     doc["cells"].append(regions)
     lineage.after_run(doc, regions, regions["run"], regions["run"], "Regions")
-    assert _marked(doc) == {"x": "The regions changed in the viewer."}
+    assert _marked(doc) == {"x": "The ROIs changed in the viewer."}
     assert doc["cells"][4]["stale"]["input"] == "ROI"
 
 

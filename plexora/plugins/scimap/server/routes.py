@@ -205,7 +205,8 @@ def patch_notebook(notebook_id):
         raise RunError("invalid_input", "expected a list of operations")
     view = notebooks.apply_ops(notebook_id, ops, body.get("revision"))
     created = [op.get("_created") for op in ops if op.get("_created")]
-    return _ok(view=view, created=created)
+    replaced = [op.get("_replaced") for op in ops if op.get("_replaced")]
+    return _ok(view=view, created=created, replaced=replaced)
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>", methods=["DELETE"])
@@ -779,6 +780,79 @@ def regions_setup(notebook_id):
     from plexora.plugins.scimap.server import regionstep
 
     return _ok(setup=regionstep.setup(notebook_id, request.args.get("cell") or None))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/regions/outlines", methods=["GET"])
+@_guarded
+def regions_outlines(notebook_id):
+    """One image's stored regions, outlined over its cells (the working file's coordinates)."""
+    from plexora.plugins.scimap.server import regionfiles
+
+    return _ok(outlines=regionfiles.outlines(notebook_id, request.args.get("image") or ""))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/regions/outcome", methods=["GET"])
+@_guarded
+def regions_outcome(notebook_id):
+    """What a done Regions step wrote: cells per ROI category and name, and outside."""
+    from plexora.plugins.scimap.server import regionstep
+
+    return _ok(outcome=regionstep.outcome(notebook_id, request.args.get("cell") or ""))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/regions/counts", methods=["GET"])
+@_guarded
+def regions_counts(notebook_id):
+    """The cells inside each stored region of one image, as the step's run counts them."""
+    from plexora.plugins.scimap.server import regionfiles
+
+    return _ok(counts=regionfiles.counts(notebook_id, request.args.get("image") or ""))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/regions/import/parse", methods=["POST"])
+@_guarded
+def regions_import_parse(notebook_id):
+    """A dropped QuPath, OMERO or Plexora file, kept with the notebook and read by SCIMAP Pro."""
+    from plexora.plugins.scimap.server import regionfiles
+
+    upload = request.files.get("file")
+    if upload is None:
+        raise RunError("invalid_input", "Choose an ROI file.")
+    return _ok(file=regionfiles.parse(notebook_id, upload.filename, upload.read(regionfiles.MAX_BYTES + 1)))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/regions/import/preview", methods=["POST"])
+@_guarded
+def regions_import_preview(notebook_id):
+    """A kept file placed on one image: cells per region, and the regions off the image."""
+    from plexora.plugins.scimap.server import regionfiles
+
+    body = _body()
+    offset = body.get("offset") if isinstance(body.get("offset"), list) and len(body["offset"]) == 2 else (0, 0)
+    try:
+        scale = float(body.get("scale") or 1.0)
+    except (TypeError, ValueError):
+        raise RunError("invalid_input", "The scale is a number.")
+    return _ok(preview=regionfiles.preview(notebook_id, str(body.get("file") or ""), str(body.get("image") or ""),
+                                           scale, offset))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/regions/save", methods=["POST"])
+@_guarded
+def regions_save(notebook_id):
+    """The Regions sheet's save: regions into each project, choices into the step, then its run."""
+    from plexora.plugins.scimap.server import regionwrite
+
+    return _ok(**regionwrite.save(notebook_id, _body()))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/regions/undo", methods=["POST"])
+@_guarded
+def regions_undo(notebook_id):
+    """The last save's regions, put back where nobody changed them since."""
+    from plexora.plugins.scimap.server import regionwrite
+
+    return _ok(**regionwrite.undo(notebook_id))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/settings", methods=["GET"])

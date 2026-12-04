@@ -1421,6 +1421,14 @@ def apply_ops(notebook_id, ops, expected_revision=None) -> dict:
                 found = next((c for c in document["cells"] if c["id"] == target), None)
                 if found is not None:
                     found["edited_rev"] = int(document.get("revision") or 0) + 1
+                    # A setting the person changed makes the step theirs; a
+                    # form's own first save (`auto`) does not.
+                    if not op.get("auto"):
+                        found.pop("staged", None)
+            elif target and op.get("op") == "move_cell":
+                found = next((c for c in document["cells"] if c["id"] == target), None)
+                if found is not None:
+                    found.pop("staged", None)
     store.mutate(notebook_id, change)
     for op in ops or []:
         if op.get("_move"):
@@ -1430,6 +1438,14 @@ def apply_ops(notebook_id, ops, expected_revision=None) -> dict:
             except OSError:
                 pass
     return view(notebook_id)
+
+
+def is_unused(document, cell) -> bool:
+    """A step the page added from the tool list that was never used: no
+    run, no job, no setting changed, not moved. Picking another tool
+    replaces it."""
+    return bool(cell.get("staged") and not cell.get("run") and not cell.get("job_id")
+                and not runner.find(document["id"], cell["id"]))
 
 
 def _find(document, cell_id):
@@ -1451,8 +1467,20 @@ def _apply(document, op):
             raise RunError("invalid_input", f"unknown tool {tool_id!r}")
         from plexora.plugins.scimap.server import workflow
 
+        # A tool picked on the page in place of the last pick nobody used:
+        # the unused step gives up its place to the new one, with no Undo
+        # entry (there was nothing in it to keep).
+        replaced_at = None
+        old = next((c for c in document["cells"] if c["id"] == op.get("replace_staged")), None)
+        if old is not None and is_unused(document, old):
+            replaced_at = document["cells"].index(old)
+            document["cells"].remove(old)
+            op["_replaced"] = old["id"]
         workflow.check_add(document, tool_id)
         cell = _new_cell(tool_id, op.get("params"))
+        # Only a page's tool pick is staged; an agent's or a follow-up's step never is.
+        if op.get("staged") and tool_id != "prepare":
+            cell["staged"] = True
         # A radius from the cells' own spacing, for new steps only (PR-6).
         if "radius" in {f["name"] for f in tools.TOOLS[tool_id].get("fields", [])} \
                 and "radius" not in (op.get("params") or {}):
@@ -1474,7 +1502,9 @@ def _apply(document, op):
             cell["switch_after"] = [str(s) for s in op["switch"] if str(s) in known][:50]
         after = op.get("after")
         index = len(document["cells"])
-        if after:
+        if replaced_at is not None:
+            index = replaced_at
+        elif after:
             for i, c in enumerate(document["cells"]):
                 if c["id"] == after:
                     index = i + 1
@@ -2321,7 +2351,7 @@ def sync_regions(notebook_id) -> dict:
             continue
         updates[cell["id"]] = {"regions_seen": now_digest, "regions_pending": {
             "fingerprint": change["fingerprint"], "diff": change["diff"],
-            "text": _regions.describe_diff(change["diff"]) or "Regions changed", "at": time.time()}}
+            "text": _regions.describe_diff(change["diff"]) or "ROIs changed", "at": time.time()}}
 
     if updates:
         def change_fn(doc):

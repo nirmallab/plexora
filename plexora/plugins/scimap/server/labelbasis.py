@@ -21,7 +21,7 @@ CONSEQUENCE = {
     "interaction": "contacts between cells of one kind are under-counted",
     "distance": "distances between cells of one kind read longer",
     "neighborhoods": "each neighborhood's mix partly reflects the labelling",
-    "region_enrichment": "a kind's share in a region partly reflects the labelling",
+    "region_enrichment": "a kind's share in an ROI partly reflects the labelling",
     "svg": "patterns within a type partly reflect the labelling",
 }
 

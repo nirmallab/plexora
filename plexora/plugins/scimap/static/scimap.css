@@ -10279,3 +10279,28 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 .sm-read-inres-item.is-on { background: var(--sm-ui-fill); }
 .sm-read-tip { color: var(--text-muted); display: inline-flex; margin-left: 4px; vertical-align: -2px; }
 .sm-read-tip .sm-ic { height: 12px; width: 12px; }
+
+/* The step's delete, last in its head: paired with the menu, red only on hover. */
+.sm-cell-head .sm-icon-btn.sm-cell-x {
+    margin-left: -6px;
+}
+
+.sm-cell-head .sm-icon-btn.sm-cell-x .sm-ic {
+    height: 14px;
+    width: 14px;
+}
+
+.sm-cell-head .sm-icon-btn.sm-cell-x:hover:not(:disabled) {
+    background: rgba(214, 69, 69, 0.1);
+    color: var(--accent-danger);
+}
+
+/* Prepare's head: Data settings, a small chip beside the working file's name. */
+.sm-cell-head .sm-data-settings {
+    color: var(--text-secondary); flex: none; font-size: 12px; font-weight: 600; gap: 5px; height: 26px; padding: 0 9px 0 8px;
+}
+.sm-cell-head .sm-data-settings:hover { color: var(--sm-ink); }
+
+/* The top bar's Save data sits at the right, before the notebook. */
+.sm-head-end > .sm-tbtn { flex: none; }
+.sm-head-end > .sm-tbtn.is-icon { gap: 2px; padding: 0 7px; }

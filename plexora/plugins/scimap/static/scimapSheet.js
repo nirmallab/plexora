@@ -138,7 +138,9 @@ window.ScimapSheet = (function () {
         }
 
         // -- in -------------------------------------------------------------------------------------------------
-        if (RM.matches) {
+        if (o.instant) {
+            // Put back as it was (the way back from the viewer): already there, no entrance.
+        } else if (RM.matches) {
             anim(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 120 });
             if (!replacing) anim(scrim, [{ opacity: 0 }, { opacity: 1 }], { duration: 120 });
         } else if (replacing) {
@@ -180,7 +182,7 @@ window.ScimapSheet = (function () {
             }
             if (e.key !== "Escape" || e.defaultPrevented) return;
             // A popover, a menu or a dialog over the sheet answers Escape first.
-            if (document.querySelector(".sm-ui-pop, .sm-dialog, .sm-ctb-pop")) return;
+            if (document.querySelector(".sm-ui-pop, .sm-dialog, .sm-ctb-pop, .sm-menu, .sm-vpick")) return;
             if (o.onEscape && o.onEscape(e)) return;
             e.preventDefault();
             e.stopPropagation();

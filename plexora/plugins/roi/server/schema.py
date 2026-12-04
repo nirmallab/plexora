@@ -83,8 +83,13 @@ MAX_FEATURES = 100_000
 
 FEATURE_FIELDS = (
     "id", "category_id", "name", "locked", "visible", "created_at", "updated_at",
-    "geometry", "flags", "source_roi_id", "notes", "extent", "solid",
+    "geometry", "flags", "source_roi_id", "notes", "extent", "solid", "origin",
 )
+
+#: Where a region was first made, when not drawn in this viewer: the analysis
+#: notebook's tissue map, or a file from another tool. Absent on everything
+#: drawn here, so a document written before it existed is unchanged.
+ORIGIN_SOURCES = ("viewer", "notebook", "qupath", "omero", "geojson")
 
 #: Which planes of a z-stack a region covers (plexora/server/volume). "all" is
 #: what every region on a flat image means and what every region drawn before
@@ -282,7 +287,22 @@ def normalize_feature(raw):
         extent = solid_extent(solid)
     if extent is not None:
         feature["extent"] = extent
+    origin = normalize_origin(raw.get("origin"))
+    if origin is not None:
+        feature["origin"] = origin
     return feature
+
+
+def normalize_origin(raw):
+    """`{source, file?, id?, at?}` or None: provenance, never acted on."""
+    if not isinstance(raw, dict) or raw.get("source") not in ORIGIN_SOURCES:
+        return None
+    origin = {"source": raw["source"]}
+    for key in ("file", "id", "at"):
+        value = clean_text(raw.get(key))
+        if value:
+            origin[key] = value
+    return origin
 
 
 def _plane_index(value, what):
@@ -434,7 +454,9 @@ def solid_scale(solid, plane):
 #: How a shape was first drawn, kept as `flags.method`. "sam" is magic select
 #: (the technical value; people only ever read "magic select"). Absent on
 #: shapes drawn before it was recorded, which read as unknown, not freehand.
-FEATURE_METHODS = ("freehand", "polygon", "rectangle", "ellipse", "sam")
+#: "lasso" is the analysis notebook's tissue map; "imported" a file from
+#: another tool (`origin` says which).
+FEATURE_METHODS = ("freehand", "polygon", "rectangle", "ellipse", "sam", "lasso", "imported")
 
 
 def normalize_flags(raw):

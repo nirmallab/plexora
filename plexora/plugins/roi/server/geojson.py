@@ -92,6 +92,11 @@ def export_document(state, datasource, plugin_version, image_key=schema.DEFAULT_
                 # outline on each plane, or an ellipsoid's middle plane and
                 # half-depth. The feature's geometry is its footprint.
                 **({"solid": feature["solid"]} if feature.get("solid") else {}),
+                # Which tool drew it, and where it was made when not here (the
+                # notebook's tissue map, a QuPath or OMERO file).
+                **({"method": feature["flags"]["method"]}
+                   if (feature.get("flags") or {}).get("method") else {}),
+                **({"origin": feature["origin"]} if feature.get("origin") else {}),
             },
         })
 
@@ -220,7 +225,8 @@ def import_features(state, document, image_key=schema.DEFAULT_IMAGE):
             "locked": bool(properties.get("locked", False)),
             "visible": bool(properties.get("visible", True)),
             "geometry": validate_geometry(raw.get("geometry")),
-            "flags": schema.normalize_flags(raw.get("flags")),
+            "flags": schema.normalize_flags(raw.get("flags") or {"method": properties.get("method")}),
+            "origin": schema.normalize_origin(properties.get("origin")),
             # The id it had where it came from. Kept because it is the only
             # thread back to the source project once ids are regenerated, and
             # somebody reconciling two exports will want it.

@@ -1878,13 +1878,13 @@ function paramsOf() {
     unknown: S.settings.unknown, conflict: S.settings.conflict, likely: S.settings.likely,
     rules: rows.rules, states: rows.states };
 }
-function save(soon = true) {
+function save(soon = true, auto = false) {
   const L = CUR; if (!L || !L.ctx || !L.S || L.S !== S) return;
   const p = paramsOf(), key = JSON.stringify(p);
   if (key === L.savedKey) return;
   L.savedKey = key;
   if (L.values) Object.assign(L.values, p);
-  L.ctx.setParams(L.cell.id, p, soon);
+  L.ctx.setParams(L.cell.id, p, soon, auto);
   checkSoon(L);
 }
 /* SCIMAP Pro checks the workflow as it would run it (POST /celltypes/check): each problem lands on its cell type */
@@ -1938,7 +1938,7 @@ function step(cell, ctx, values) {
         L.S = newState(values); use(L); L.savedKey = JSON.stringify(paramsOf());
         // a new step reads the knowledge base for the tissue gating was given, and keeps it for the run
         const said = L.data.fresh ? L.data.sample || {} : {};
-        if (said.tissue || said.disease) { S.tissue = said.tissue || null; S.disease = said.disease || null; save(); }
+        if (said.tissue || said.disease) { S.tissue = said.tissue || null; S.disease = said.disease || null; save(true, true); }
         checkSoon(L);
       }
       renderStep();

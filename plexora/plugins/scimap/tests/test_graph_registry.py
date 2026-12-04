@@ -112,7 +112,7 @@ def _legacy_availability(tool_id, document, work, status) -> dict:
         if needed == "clusters_first":
             return off("Requires clusters or neighborhoods", "cluster")
         if needed == "regions":
-            return off("Requires regions", "regions")
+            return off("Requires ROIs", "regions")
         return off("Requires cell labels", "cluster")
     return {"enabled": True, "reason": "", "link": None}
 
@@ -337,7 +337,7 @@ def test_plan_4_3_evaluate_says_not_applicable_blocked_or_available(monkeypatch)
     imaging = graph.evaluate(graph.Context({"cells": []}, WORKS["imaging"]))
     assert imaging["normalize"]["state"] == "not_applicable"
     assert imaging["cluster"]["state"] == "available"
-    assert imaging["region_enrichment"] == {"state": "blocked", "reasons": ["Requires regions"],
+    assert imaging["region_enrichment"] == {"state": "blocked", "reasons": ["Requires ROIs"],
                                             "fixes": ["regions"], "needs": ["regions"]}
     counts = graph.evaluate(graph.Context({"cells": []}, WORKS["counts"]))
     assert counts["cluster"]["reasons"] == ["Requires normalized counts", "Requires PCA & neighbors"]

@@ -1,26 +1,29 @@
 id: regions
 tool: regions
-title: Regions from the viewer
-summary: Label each {unit} with the region it is in, from the regions drawn in the viewer.
+title: ROIs
+summary: Label each {unit} with the ROI it is in, drawn in the viewer or on the tissue map, or imported.
 done_when: {column: {role: regions}}
 intro:
   what: >-
-    Labels each {unit} with the region it falls in, from the regions drawn in the image viewer.
+    Labels each {unit} with the ROI it falls in: ROIs drawn in the image viewer or on the
+    tissue map here, or imported from external tools (QuPath and OMERO are currently supported).
   why: >-
-    Regions let you compare parts of the tissue, such as tumor and stroma, in every later step.
+    ROIs let you compare parts of the tissue, such as tumor and stroma, in every later step.
   how: >-
-    Draw regions in the viewer first, then press Run here. The labels update when the regions
-    change.
+    Press ROIs, draw or import the ROIs, then Save. The labels update when the ROIs
+    change in the viewer.
 steps:
   - id: add
-    title: Bring in the regions drawn on the tissue
+    title: Bring in the ROIs drawn on the tissue
     target: {anchor: tool, tool: regions}
     text:
       why: >-
-        Regions drawn in the viewer, a tumour bed, a margin, a structure someone outlined, are
+        ROIs drawn in the viewer, a tumour bed, a margin, a structure someone outlined, are
         kept by the viewer. This step makes them columns, so every step can group, compare or
         subset by them. Nothing is exported or imported by hand.
-      how: Press **Regions** in the bar at the top of the page to add the step.
+      how: >-
+        Press **ROIs** in the bar at the top of the page: draw in the viewer or on the tissue
+        map, or bring ROIs in from Plexora or an external tool's file (QuPath and OMERO are currently supported).
     complete: {when: {cell: {tool: regions, is: present}}, on: click}
     bind: {cell: {tool: regions, pick: new}}
     advance: auto
@@ -28,19 +31,18 @@ steps:
       - {label: "hl.syncFromViewer reference", url: "https://pro.scimap.xyz/api/hl/syncFromViewer/"}
       - {label: "hl.addExternalROI reference", url: "https://pro.scimap.xyz/api/hl/addExternalROI/"}
   - id: run
-    title: Choose the regions and bring them in
-    target: {anchor: cell.run, cell: "@add"}
+    title: Choose the ROIs and label the cells
+    target: {anchor: cell.head, cell: "@add"}
     text:
       how: >-
-        Tick the categories to use. Quality-control regions, when there are any, go in a column of
-        their own. Choose what a {unit} inside two regions is called, then press **Bring the
-        regions in**.
+        On the ROIs sheet, tick the ROIs to use, review the changes, then press **Save and
+        label cells**. **Edit ROIs** on the step opens the sheet again.
       more: >-
-        A {unit} is in a region when its centre is. {Units} in no region are labelled Outside, and
-        those of a {sample} with no regions are labelled No regions, so an unannotated {sample} is
-        never counted as outside. When the regions are drawn, reshaped or deleted in the viewer
+        A {unit} is in an ROI when its centre is. {Units} in no ROI are labelled Outside, and
+        those of a {sample} with no ROIs are labelled No regions, so an unannotated {sample} is
+        never counted as outside. When the ROIs are drawn, reshaped or deleted in the viewer
         later, the columns follow by themselves once the notebook is idle, and the steps that read
         them are marked outdated.
-      done: The regions are in the step's columns.
+      done: The ROIs are in the step's columns.
     complete: {when: {cell: {ref: "@add", is: result}}, on: click}
     advance: auto

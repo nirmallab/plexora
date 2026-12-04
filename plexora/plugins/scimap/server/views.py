@@ -951,9 +951,9 @@ CATALOGUE["svg"] = (
 
 # BIOLOGIST-R5-12: Cell types by region opens on each region's log2 observed / expected bars, the median over
 # images, grey under the count floor; p ranks within an image and is not drawn (SCIMAP Pro pl.volcano(kind="bars")).
-REGION_BARS_TITLE = "Cell types in each region against the whole image (log2 observed / expected)"
+REGION_BARS_TITLE = "Cell types in each ROI against the whole image (log2 observed / expected)"
 CATALOGUE["regions"] = (
-    View("bars", "Bars", "Each region's cell types against the whole image", "hbars", "volcano",
+    View("bars", "Bars", "Each ROI's cell types against the whole image", "hbars", "volcano",
          lambda c, o: dict(label=c.label, kind="bars", groupBy="roi", names="feature"),
          lambda c, o: REGION_BARS_TITLE),
     TABLE,

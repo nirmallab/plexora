@@ -197,7 +197,7 @@ window.ScimapWorkflow = (function () {
             ws.pickTool(tool);
             return;
         }
-        const id = await ws.addTool(tool, {});
+        const id = await ws.addTool(tool, {}, null, { stage: true });
         if (id) grow(ws, id, from);
     }
 

@@ -683,8 +683,8 @@ def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None, 
         # BIOLOGIST-R5-12: a category holding several named regions is pooled; say so and how to split it.
         cat, names = next(iter(pooled.items()))
         listed = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
-        rest += (f" {cat} holds {len(names)} named regions ({listed}), pooled here: compare by category or by "
-                 "region name? Set Compare by to Region name to compare them one by one.")
+        rest += (f" {cat} holds {len(names)} named ROIs ({listed}), pooled here: compare by category or by "
+                 "ROI name? Set Compare by to ROI name to compare them one by one.")
         contract["pooled_names"] = {k: list(v) for k, v in pooled.items()}
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
 

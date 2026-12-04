@@ -105,8 +105,9 @@ window.ScimapCells = (function () {
             cog.classList.add("sm-cog", "is-on");
             cog.setAttribute("aria-pressed", "true");
             parts.push(h("span.sm-spacer"), cog);
-            parts.push(button("Close settings", { icon: "x", class: "sm-btn-sm",
+            parts.push(button("Close settings", { class: "sm-btn-sm",
                 onclick: () => { local.settings = false; ctx.rerender(cell.id, true); } }));
+            parts.push(deleteButton(cell, ctx));
             return h("div.sm-cell-head", null, parts);
         }
         if (label && cell.tool !== "prepare" && cell.tool !== "composition" && cell.tool !== "expression") {
@@ -141,8 +142,14 @@ window.ScimapCells = (function () {
             onclick: () => ctx.viewInViewer(cell.id, imageBody()),
         }, icon("tv"));
         if (tv) parts.push(tv);
-        // Prepare's settings are the setup, reached from its menu and the top
-        // bar's Data settings; a cog here as well was the same thing twice.
+        // Prepare's head carries the data settings (coordinates, image matching): they set the data it prepared.
+        if (cell.tool === "prepare" && ctx.work.exists && cell.state !== "running" && cell.state !== "queued") {
+            const ds = h("button.sm-chip-btn.sm-data-settings", { type: "button", "data-tooltip": "Coordinates and image matching",
+                onclick: (e) => { e.stopPropagation(); if (window.__scimap) window.__scimap.openDataSettings(); } },
+            icon("sliders", "xs"), h("span", null, "Data settings"));
+            parts.push(ds);
+        }
+        // Prepare's own settings are the setup, reached from its menu.
         if (cell.state !== "running" && cell.state !== "queued" && cell.tool !== "gate" && cell.tool !== "prepare" && cell.run) {
             const cog = iconButton("cog", "Settings", (e) => { e.stopPropagation(); openSettings(cell, ctx); });
             cog.classList.add("sm-cog");
@@ -187,7 +194,19 @@ window.ScimapCells = (function () {
             const menu = iconButton("dots", "Step menu", (e) => stepMenu(e.currentTarget, cell, ctx));
             parts.push(menu);
         }
+        parts.push(deleteButton(cell, ctx));
         return h("div.sm-cell-head", null, parts);
+    }
+
+    /** The step's own delete, last in its head: one click, no question,
+     *  undone by the toast, Z, or "Restore a deleted step". */
+    function deleteButton(cell, ctx) {
+        const ok = canDelete(cell, ctx);
+        const why = cell.state === "running" || cell.state === "queued" ? "Stop the step to delete it"
+            : "Delete the other steps first: they all read Prepare's file";
+        return h("button.sm-icon-btn.sm-cell-x", { type: "button", "aria-label": "Delete step",
+            "data-tooltip": ok ? "Delete step" : why, disabled: !ok || null,
+            onclick: (e) => { e.stopPropagation(); ctx.deleteStep(cell.id); } }, icon("x"));
     }
 
     /** The data a step works on, once the notebook has more than the prepared
@@ -425,9 +444,6 @@ window.ScimapCells = (function () {
                      onSelect: () => ctx.op({ op: "set_collapsed", id: cell.id, collapsed: !cell.collapsed }) });
         items.push({ label: "Duplicate", icon: "copy",
                      onSelect: () => ctx.addTool(cell.tool, cell.params, cell.id) });
-        items.push({ sep: true });
-        items.push({ label: "Delete step", icon: "trash", danger: true, hint: "D D", disabled: !canDelete(cell, ctx),
-                     onSelect: () => ctx.deleteStep(cell.id) });
         ctx.menu(anchor, items);
     }
 
@@ -1613,7 +1629,10 @@ window.ScimapCells = (function () {
 
     function renderStep(cell, ctx) {
         const tool = ctx.tools[cell.tool];
-        if (!tool) return h("section.sm-cell", null, h("div.sm-cell-head", null, "Unknown step"));
+        if (!tool) {
+            return h("section.sm-cell", { "data-cell": cell.id }, h("div.sm-cell-head", null,
+                h("h2.sm-cell-title", null, "Unknown step"), h("span.sm-spacer"), deleteButton(cell, ctx)));
+        }
         const local = ctx.local(cell.id);
         const run = shownRun(cell);
         const busy = cell.state === "running" || cell.state === "queued";
@@ -1725,6 +1744,8 @@ window.ScimapCells = (function () {
         if (cell.tool === "regions") {
             const pending = window.ScimapRegions.pendingBanner(cell, ctx);
             if (pending) section.append(pending);
+            // What the step uses and the way back to the sheet, above its result.
+            if (!cell.collapsed) section.append(window.ScimapRegions.summary(cell, ctx));
         }
         if (cell.tool === "subset") {
             // Its result is data, not a figure: what it kept and the way onto it.
@@ -1773,5 +1794,5 @@ window.ScimapCells = (function () {
         return section;
     }
 
-    return { render, shownRun, nextSteps, nextPart, statePill, canDelete, openSettings, failure, rulesEditor, leaveOutWords, scopeWords };
+    return { render, shownRun, nextSteps, nextPart, statePill, canDelete, deleteButton, openSettings, failure, rulesEditor, leaveOutWords, scopeWords };
 })();

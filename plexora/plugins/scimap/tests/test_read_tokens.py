@@ -78,7 +78,7 @@ def test_architect_r4_02_a_regions_auto_rerun_outdates_a_reader_and_a_reused_rer
     sections["obs:ROI"] = {"stamp": "s2"}
     shown = view_of(document, "c_e")
     assert shown["state"] == "outdated"
-    assert shown["stale"]["reason"] == "The regions changed in the viewer."
+    assert shown["stale"]["reason"] == "The ROIs changed in the viewer."
     assert shown["derived"]["state"] == "outdated"
 
 

@@ -17,6 +17,8 @@
     window.__scimapReturn = true;
 
     const RETURN_KEY = "plexora:scimap-return";
+    // Left by the notebook's "Draw in the viewer" (scimapRegions.js).
+    const DRAW_KEY = "plexora:scimap-draw";
     const ANNOTATION = "scimap";
 
     function url(path) {
@@ -127,7 +129,8 @@
         rest.className = "sm-r-rest";
         const where = overlay.context && overlay.context.kind === "dataset"
             ? " · on every image of " + overlay.context.name : "";
-        rest.textContent = (coloured ? "" : " · open Cell Explorer and color by SCIMAP") + where;
+        rest.textContent = overlay.rest !== undefined ? overlay.rest
+            : (coloured ? "" : " · open Cell Explorer and color by SCIMAP") + where;
         text.append(strong, rest);
 
         const back = document.createElement("button");
@@ -146,11 +149,13 @@
         const close = document.createElement("button");
         close.type = "button";
         close.className = "sm-r-close";
-        close.setAttribute("aria-label", "Stop showing the SCIMAP result");
-        close.title = "Stop showing the SCIMAP result";
+        const drawing = overlay.kind === "draw";
+        close.setAttribute("aria-label", drawing ? "Hide" : "Stop showing the SCIMAP result");
+        close.title = drawing ? "Hide" : "Stop showing the SCIMAP result";
         close.innerHTML = CLOSE;
         close.addEventListener("click", async () => {
             remove(true);
+            if (drawing) return;
             try {
                 await fetch(url("/plugins/scimap/api/overlay"), { method: "DELETE" });
             } catch (err) { /* it will be offered again next load */ }
@@ -165,6 +170,14 @@
         // The image last open in the viewer: the notebook's tissue plots start
         // on it when it belongs to their data (scimapImagePick.js).
         try { window.localStorage.setItem("plexora.scimap.viewerProject", here); } catch (err) { /* a preference */ }
+        // Sent here from the notebook to draw regions: the way back, whether or not a step is being viewed.
+        let drawing = null;
+        try { drawing = JSON.parse(window.sessionStorage.getItem(DRAW_KEY) || "null"); } catch (err) { drawing = null; }
+        if (drawing && drawing.project === here && Date.now() - (drawing.at || 0) < 6 * 60 * 60 * 1000) {
+            card({ kind: "draw", notebook_id: drawing.notebook_id, title: "Drawing ROIs",
+                rest: " · for " + (drawing.title || "the notebook") + ". They join when you go back." }, true);
+            return;
+        }
         let overlay = null;
         try {
             const response = await fetch(url("/plugins/scimap/api/overlay"));

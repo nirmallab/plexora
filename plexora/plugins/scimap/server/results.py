@@ -1559,7 +1559,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
                                 "rest": body["headline"]["rest"].rstrip() + " " + " ".join(said)}
     elif tool_id == "region_enrichment":
         roi = kwargs.get("roiColumn") or kwargs.get("roi") or (eff.get("inputs") or {}).get("roi")
-        body = region_table(path, label, "log2Ratio", "region–cell type pairs over- or under-represented",
+        body = region_table(path, label, "log2Ratio", "ROI–cell type pairs over- or under-represented",
                             f"in {roi}, each image on its own",
                             headline=lambda rows, params: headlines.region_enrichment(
                                 rows, roi, hand=drawn, too_small=(params or {}).get("tooSmall"),

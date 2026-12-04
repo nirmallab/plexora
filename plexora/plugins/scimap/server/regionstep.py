@@ -19,7 +19,7 @@ from __future__ import annotations
 from plexora.plugins.scimap.server import regions
 
 #: How a cell inside two regions is labelled, in the form's words.
-OVERLAPS = (("combine", "Both names"), ("smallest", "Smallest region"), ("order", "Category order"))
+OVERLAPS = (("combine", "Both names"), ("smallest", "Smallest ROI"), ("order", "Category order"))
 
 
 def _own_outputs(document, cell_id) -> list:
@@ -50,13 +50,15 @@ def setup(notebook_id, cell_id=None) -> dict:
             if cell.get("id") == cell_id:
                 params = cell.get("params") or {}
     plain, qc = regions.selected(params, inv)
+    from plexora.plugins.scimap.server import install
+
     images = []
     for image in inv["images"]:
         frame = made.get(image["name"]) or {}
         share = shares.get(image["name"])
         problem = frame.get("error") or (
             f"Only {share:.0%} of {image['name']}'s cells land on its image with these coordinates; "
-            "its regions would label the wrong cells." if share is not None and share < regions.MIN_ON_IMAGE
+            "its ROIs would label the wrong cells." if share is not None and share < regions.MIN_ON_IMAGE
             and image["regions"] else "")
         images.append({**image, "on_image": share, "problem": problem})
     return {
@@ -69,6 +71,15 @@ def setup(notebook_id, cell_id=None) -> dict:
         "overlaps": [{"value": v, "label": t} for v, t in OVERLAPS],
         "unit": "µm" if (work or {}).get("coordinates") == "um" else "px",
         "digest": regions.digest(document),
+        # The Regions sheet: every region, what the step leaves out, and what
+        # the installed SCIMAP Pro can do (`why` says what it cannot).
+        "regions": regions.listing(document, work),
+        "skip": {p: sorted(ids) for p, ids in regions.skipped(params).items()},
+        "overlap": params.get("overlap") or "combine",
+        "step": cell_id,
+        "supports": {k: install.supports(k) for k in ("region_pick", "region_ids", "region_files",
+                                                      "region_counts")},
+        "why": {k: install.why_not(k) for k in ("region_pick", "region_files", "region_counts")},
     }
 
 
@@ -78,13 +89,20 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
     plain, qc = regions.selected(p, inv)
     if not plain and not qc:
         if not inv["categories"]:
-            raise ValueError("No regions are drawn in the viewer yet. Draw some with Regions in the viewer, "
-                             "then run this step.")
-        raise ValueError("Choose at least one category of regions.")
+            raise ValueError("There are no ROIs yet. Add some with ROIs: draw them in the viewer or on "
+                             "the tissue map, or bring them in from a file.")
+        raise ValueError("Choose at least one category of ROIs.")
     own = _own_outputs(document, cell_id) if cell_id else []
     label = str(p.get("label") or "").strip() or regions.free_label(regions.DEFAULT_LABEL, work, own)
     taken = {c["name"] for c in work.get("columns") or []} - set(own)
-    for name in (label, f"{label}_name", f"{label}_qc"):
+    from plexora.plugins.scimap.server import install
+
+    skip = regions.skipped(p)
+    if skip and not install.supports("region_pick"):
+        raise ValueError(install.why_not("region_pick"))
+    # Each cell's region id: new steps ask for it, where SCIMAP Pro can write it.
+    ids = bool(p.get("ids")) and install.supports("region_ids")
+    for name in (label, f"{label}_name", f"{label}_qc") + ((f"{label}_id",) if ids else ()):
         if name in taken:
             raise ValueError(f"The working file has a column named {name} that this step did not make; "
                              "choose another name.")
@@ -110,7 +128,7 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
         for image, share in shares.items():
             if share is not None and share < regions.MIN_ON_IMAGE and counts.get(image):
                 raise ValueError(f"Only {share:.0%} of {image}'s cells land on its image with these coordinates, "
-                                 "so its regions would label the wrong cells. Check the project's pixel size "
+                                 "so its ROIs would label the wrong cells. Check the project's pixel size "
                                  "or its table correction in the viewer.")
     shown = {i["name"] for i in inv["images"] if i["shown"]}
     by_project = {}
@@ -124,6 +142,12 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
                    "transform": {n: made[n]["xy"] for n in names if "xy" in (made.get(n) or {})}}
         if name_column:
             options["nameLabel"] = name_column
+            if ids:
+                options["idLabel"] = f"{column}_id"
+        # Only when something is left out: an option that is not passed keeps
+        # an older step's call, and its identity, as it was.
+        if skip.get(project):
+            options["excludeRegions"] = sorted(skip[project])
         return {"key": "hl.syncFromViewer", "label": None,
                 "kwargs": {"what": ["regions"], "viewer": "plexora", "project": project, "subset": names,
                            "imageId": image_column, "regionsLabel": column, "regionsBy": "category",
@@ -135,14 +159,88 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
             calls.append(call(project, names, label, plain, f"{label}_name"))
         if qc:
             calls.append(call(project, names, f"{label}_qc", qc, None))
+    if not calls:
+        raise ValueError("No image of this notebook has ROIs to use.")
     main = calls[-1]
-    rows = regions.features(document, work, plain + qc)
-    outputs = ([f"obs:{label}", f"obs:{label}_name"] if plain else []) + ([f"obs:{label}_qc"] if qc else [])
+    rows = regions.features(document, work, plain + qc, skip)
+    if not rows and skip:
+        raise ValueError("Every ROI is left out. Tick at least one ROI.")
+    outputs = (([f"obs:{label}", f"obs:{label}_name"] + ([f"obs:{label}_id"] if ids else [])) if plain else []) \
+        + ([f"obs:{label}_qc"] if qc else [])
+    used = {"fingerprint": regions.fingerprint(rows), "features": rows,
+            "digest": regions.digest(document), "categories": plain, "qc": qc, "overlap": overlap}
+    if skip:
+        used["skip"] = {project: sorted(found) for project, found in skip.items()}
     return {"key": main["key"], "kwargs": main["kwargs"], "label": label, "before": calls[:-1],
-            "inputs": {}, "writes_columns": outputs,
-            "regions": {"fingerprint": regions.fingerprint(rows), "features": rows,
-                        "digest": regions.digest(document), "categories": plain, "qc": qc,
-                        "overlap": overlap}}
+            "inputs": {}, "writes_columns": outputs, "regions": used}
+
+
+_OUTCOMES: dict = {}
+
+
+def outcome(notebook_id, cell_id) -> dict | None:
+    """What a done step wrote, read back from the working file: per column, the
+    cells in each category and in each named ROI, and the cells in none.
+
+    `{label, cells, images, columns: [{name, kind, groups: [{label, cells, color}],
+    outside, none}], names: [{label, category, cells}]}`; None before a run.
+    Kept per (file, mtime, run) so the step's body costs one read per run.
+    """
+    import numpy as np
+
+    from plexora.plugins.scimap.server import notebooks, results, store
+
+    document = store.load(notebook_id)
+    cell = next((c for c in document.get("cells") or [] if c.get("id") == cell_id), None)
+    run = (cell or {}).get("run") or {}
+    if run.get("status") != "done":
+        return None
+    work = notebooks.work_of(document)
+    path = work.get("path")
+    if not path or not work.get("exists"):
+        return None
+    effective = run.get("effective") or {}
+    label = str(effective.get("label") or (cell.get("params") or {}).get("label") or regions.DEFAULT_LABEL)
+    key = (str(path), work.get("mtime"), run.get("finished_at") or run.get("job_id"), label)
+    if key in _OUTCOMES:
+        return _OUTCOMES[key]
+    used = effective.get("regions") or {}
+    names = {c["name"] for c in work.get("columns") or []}
+    inv = regions.inventory(document, work)
+    colors = {c["label"]: c.get("color") for c in inv.get("categories") or []}
+    empty = {regions.OUTSIDE, regions.NO_REGIONS, "", "nan", "None"}
+
+    def counted(column):
+        values = np.asarray(results.obs_column(path, column)).astype(str)
+        labels, counts = np.unique(values, return_counts=True)
+        return {str(k): int(v) for k, v in zip(labels, counts)}
+
+    total = int(work.get("n_cells") or 0)
+    columns = []
+    for name, kind in ((label, "regions"), (f"{label}_qc", "qc")):
+        if name not in names:
+            continue
+        found = counted(name)
+        total = total or sum(found.values())
+        groups = sorted(({"label": k, "cells": v, "color": colors.get(k)} for k, v in found.items() if k not in empty),
+                        key=lambda g: -g["cells"])
+        columns.append({"name": name, "kind": kind, "groups": groups,
+                        "outside": int(found.get(regions.OUTSIDE, 0)), "none": int(found.get(regions.NO_REGIONS, 0))})
+    per_name = []
+    if f"{label}_name" in names:
+        found = counted(f"{label}_name")
+        # A feature row: [image, id, hash, name, category].
+        category_of = {str(f[3] or ""): f[4] for f in used.get("features") or [] if len(f) > 4}
+        per_name = sorted(({"label": k, "category": category_of.get(k), "cells": v} for k, v in found.items()
+                           if k not in empty), key=lambda g: -g["cells"])
+    images = {str(f[0]) for f in used.get("features") or [] if f}
+    out = {"label": label, "cells": total, "images": len(images), "rois": len(used.get("features") or []),
+           "columns": columns, "names": per_name[:50], "written": [c for c in (label, f"{label}_name", f"{label}_id",
+                                                                             f"{label}_qc") if c in names]}
+    if len(_OUTCOMES) > 32:
+        _OUTCOMES.clear()
+    _OUTCOMES[key] = out
+    return out
 
 
 def current(document, work, cell) -> dict | None:
@@ -152,7 +250,8 @@ def current(document, work, cell) -> dict | None:
     used = (run.get("effective") or {}).get("regions") or {}
     if run.get("status") != "done" or not used:
         return None
-    rows = regions.features(document, work, list(used.get("categories") or []) + list(used.get("qc") or []))
+    rows = regions.features(document, work, list(used.get("categories") or []) + list(used.get("qc") or []),
+                            regions.skipped(cell.get("params")))
     now = regions.fingerprint(rows)
     if now == used.get("fingerprint"):
         return None
