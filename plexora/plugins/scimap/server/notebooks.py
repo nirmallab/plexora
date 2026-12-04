@@ -3024,14 +3024,18 @@ def subsetstep_data_id(cell_id) -> str:
     return subsetstep.data_id(cell_id)
 
 
-def subset_fields(notebook_id, node_id=None) -> dict:
+def subset_fields(notebook_id, node_id=None, data_id=None) -> dict:
     """What a node's filter can read: the columns, markers and layers of the
-    data it is read from (its base), with each column's kind and role."""
+    data it is read from (its base, or `data_id` named outright), with each
+    column's kind and role."""
     from plexora.plugins.scimap.server import subsets
 
     document = store.load(notebook_id)
     nodes = subsets.nodes_of(document)
-    base = subsets.base_of(document, nodes, node_id)[0] if node_id and subsets.find(nodes, node_id) else MAIN
+    if data_id and data_object(document, data_id) is not None:
+        base = data_id
+    else:
+        base = subsets.base_of(document, nodes, node_id)[0] if node_id and subsets.find(nodes, node_id) else MAIN
     work = work_of(document, base)
     if not work.get("exists"):
         raise RunError("precondition_missing", "Prepare the data first." if base == MAIN

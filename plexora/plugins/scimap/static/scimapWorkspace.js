@@ -342,8 +342,8 @@ window.ScimapWorkspace = (function () {
                     tbtn("View data", "fileTable", () => this.openDataView(), { disabled: !ready, tip: "Look through the data's tables" }),
                     tbtn("Regions", "map", () => this.openHelper("regions"), { disabled: !ready, guide: "tool:regions",
                         tip: "Label cells by the regions drawn in the viewer" }),
-                    tbtn("Subset", "filter", () => this.openHelper("subset"), { disabled: !ready, guide: "tool:subset",
-                        tip: "Keep the cells that meet your conditions" }),
+                    tbtn("Subsets", "filter", (e) => this.openSubsets(e.currentTarget), { disabled: !ready, guide: "tool:subset",
+                        tip: "Subsets of the cells, by any column, marker, gate or shape" }),
                     h("span.sm-tbar-rule", { "aria-hidden": "true" }),
                     tbtn("Data settings", "sliders", () => this.openDataSettings(), { disabled: !ready, tip: "Coordinates and image matching" }),
                     tbtn("Save data", "save", () => this.saveDataDialog(), { disabled: !ready, tip: "Keep the data, subsets included, among your files" }));
@@ -447,6 +447,19 @@ window.ScimapWorkspace = (function () {
                 return;
             }
             this.pickTool(tool);
+        }
+
+        /** Subsets (scimapSubsetSheet.js): the tree of subsets on the sheet. With a SCIMAP Pro that cannot
+         *  count a tree (before 0.1.35), the Subset step's own form, as before. `node` selects one. */
+        openSubsets(origin, node) {
+            const Sheet = window.ScimapSubsetSheet;
+            if (!Sheet || !Sheet.available(this)) {
+                const why = (this.view.subsets || {}).why;
+                if (why) this.toast(why);
+                this.openHelper("subset");
+                return;
+            }
+            Sheet.open(this, { origin, node });
         }
 
         /** Edit data settings: the page's one dialog (scimapChecks.js

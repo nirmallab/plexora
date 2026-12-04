@@ -866,7 +866,8 @@ def subsets_evaluate(notebook_id):
 @scimap_bp.route("/api/notebooks/<notebook_id>/subsets/fields", methods=["GET"])
 @_guarded
 def subsets_fields(notebook_id):
-    return _ok(fields=notebooks.subset_fields(notebook_id, request.args.get("node") or None))
+    return _ok(fields=notebooks.subset_fields(notebook_id, request.args.get("node") or None,
+                                              request.args.get("data") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/subsets/use", methods=["POST"])

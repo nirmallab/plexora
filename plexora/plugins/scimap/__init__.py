@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261201_graphnext2"
+VERSION = "20261204_subsettree"
 
 
 def _blueprint():
@@ -103,6 +103,10 @@ PLUGIN = Plugin(
         "scimapSheet.js",
         # The Cell Type Builder: the Cell types step's body and the builder on the sheet.
         "scimapBuilder.js",
+        # Subsets: the tree of subsets on the sheet, its filters and the floating tissue map.
+        "scimapSubsetFilter.js",
+        "scimapSubsetMap.js",
+        "scimapSubsetSheet.js",
         "scimapData.js",
         "scimapColumns.js",
         "scimapSetup.js",
@@ -111,7 +115,7 @@ PLUGIN = Plugin(
         "scimapWorkflow.js",
         "scimapWorkspace.js",
     ),
-    styles=("scimap.css", "scimapEmbed.css", "scimapBuilder.css"),
+    styles=("scimap.css", "scimapEmbed.css", "scimapBuilder.css", "scimapSubsets.css"),
     # On every viewer page: re-applies the overlay a step put on the image
     # (it persists across the projects of a dataset) and offers the way back
     # to the notebook. Asks the server nothing until a step has been viewed.

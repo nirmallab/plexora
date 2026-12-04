@@ -540,7 +540,11 @@ def view(document) -> dict:
                  "users": len(users_of(document, node)) if found else 0,
                  "base": base_of(document, nodes, node["id"])[0]}
         out.append(entry)
-    return {"v": VERSION, "nodes": out}
+    from plexora.plugins.scimap.server import install
+
+    # Whether this SCIMAP Pro counts a tree (0.1.35): without it the Subset step's own form stays.
+    return {"v": VERSION, "nodes": out, "tree": install.supports("subset_tree"),
+            "why": "" if install.supports("subset_tree") else install.why_not("subset_tree")}
 
 
 # -- counting ---------------------------------------------------------------------
