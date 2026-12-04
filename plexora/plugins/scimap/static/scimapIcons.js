@@ -33,6 +33,7 @@ window.ScimapIcons = (function () {
         chevD: '<path d="m6 9 6 6 6-6"/>',
         chevR: '<path d="m9 6 6 6-6 6"/>',
         chevL: '<path d="m15 6-6 6 6 6"/>',
+        enter: '<path d="M20 5v6a4 4 0 0 1-4 4H5"/><path d="m9 10-5 5 5 5"/>',
         check: '<path d="M20 6 9 17l-5-5"/>',
         search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
         panelClose: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M16 10l-2 2 2 2"/>',

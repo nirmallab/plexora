@@ -1067,7 +1067,29 @@ window.ScimapRegionSheet = (function () {
             const changes = changesByImage();
             const used = rows().filter((r) => r.used);
             const plainUsed = used.some((r) => !r.qc), qcUsed = used.some((r) => r.qc);
-            // 1. What changes.
+            // 1. Where the ROIs go: the column, asked first, with what each column it writes holds, quietly under it.
+            const labelNow = W.label || S.setup.label;
+            const field = h("input.sm-input", { type: "text", value: labelNow, spellcheck: "false",
+                "aria-label": "Column to save the ROIs in" });
+            const commit = () => { const v = field.value.trim(); W.label = v && v !== S.setup.label ? v : null; paintSide(); };
+            field.addEventListener("change", commit);
+            field.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } });
+            const ids = S.setup.supports && S.setup.supports.region_ids;
+            const cols = [];
+            if (plainUsed) {
+                cols.push([labelNow, "category"], [labelNow + "_name", "name"]);
+                if (ids) cols.push([labelNow + "_id", "id"]);
+            }
+            if (qcUsed) cols.push([labelNow + "_qc", "quality control"]);
+            body.append(h("h3.sm-rg-rtitle.is-ask", null, "Which column do you want to save the ROIs in?"),
+                h("div.sm-rg-namefield", null, field,
+                    h("button.sm-rg-enter", { type: "button", "aria-label": "Use this name", "data-tooltip": "Use this name  ↵",
+                        onclick: commit }, icon("enter", "xs"))),
+                h("p.sm-rg-colnote", null, "Writes ",
+                    cols.map(([c, what], i) => [i ? ", " : "", h("code", null, c), " (" + what + ")"]),
+                    ". A cell is in an ROI when its centre is; otherwise “Outside”."));
+
+            // 2. What changes.
             body.append(h("h3.sm-rg-rtitle", null, "Changes"));
             if (!changes.size) {
                 body.append(h("p.sm-rg-rnone", null, S.setup.step ? "No changes to the ROIs." : "The ROIs as they are."));
@@ -1088,23 +1110,6 @@ window.ScimapRegionSheet = (function () {
                 body.append(h("p.sm-rg-note.is-warn.is-flush", null, icon("warning", "xs"),
                     "Deleted ROIs leave the project, so the viewer no longer shows them either."));
             }
-
-            // 2. The columns each cell gets: one line each, with what it holds.
-            const labelNow = W.label || S.setup.label;
-            const field = h("input.sm-input", { type: "text", value: labelNow, spellcheck: "false", "aria-label": "Column name",
-                onchange: (e) => { const v = e.target.value.trim(); W.label = v && v !== S.setup.label ? v : null; paintSide(); } });
-            const ids = S.setup.supports && S.setup.supports.region_ids;
-            const cols = [];
-            if (plainUsed) {
-                cols.push([labelNow, "the category of the ROI the cell is in"], [labelNow + "_name", "the ROI's name"]);
-                if (ids) cols.push([labelNow + "_id", "the ROI's id, unique per image"]);
-            }
-            if (qcUsed) cols.push([labelNow + "_qc", "the quality-control category"]);
-            body.append(h("h3.sm-rg-rtitle", null, "Columns"),
-                h("section.sm-rg-rcard", null,
-                    h("label.sm-rg-field", null, h("span", null, "Name"), field),
-                    h("dl.sm-rg-cols", null, cols.map(([c, what]) => [h("dt", null, h("code", null, c)), h("dd", null, what)])),
-                    h("p.sm-rg-hint", null, "A cell is in an ROI when its centre is; outside every ROI it reads “Outside”.")));
 
             // 3. Where ROIs overlap: the choice, and what it means, in a line under it.
             const OVERLAP_WHAT = {

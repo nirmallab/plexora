@@ -210,10 +210,18 @@
 .sm-rg-rcard { border: 1px solid var(--border-subtle); border-radius: 10px; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
 .sm-rg-rcard .sm-input { height: 30px; width: 100%; }
 .sm-rg-rcard .sm-rg-hint { margin: 0; }
-.sm-rg-cols { display: grid; font-size: 12px; gap: 4px 10px; grid-template-columns: max-content minmax(0, 1fr); margin: 0; }
-.sm-rg-cols dt { margin: 0; }
-.sm-rg-cols dd { color: var(--text-secondary); margin: 0; }
-.sm-rg-cols code { background: var(--surface-2); border-radius: 4px; color: var(--sm-ink); font-family: var(--sm-mono); font-size: 11px; padding: 0 4px; }
+/* The column, asked first: the name field with an Enter at its end, then a quiet line of what it writes. */
+.sm-rg-rtitle.is-ask { color: var(--sm-ink); font-size: 13px; font-weight: 650; letter-spacing: 0; text-transform: none; }
+.sm-rg-namefield { position: relative; }
+.sm-rg-namefield .sm-input { height: 32px; padding-right: 36px; width: 100%; }
+.sm-rg-enter {
+    align-items: center; background: none; border: 0; border-radius: 6px; color: var(--text-muted); cursor: pointer; display: inline-flex;
+    height: 24px; justify-content: center; position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 26px;
+}
+.sm-rg-enter:hover { background: var(--sm-hover); color: var(--sm-ink); }
+.sm-rg-enter:focus-visible { box-shadow: var(--sm-focus-ring); outline: 0; }
+.sm-rg-colnote { color: var(--text-muted); font-size: 11px; line-height: 15px; margin: -2px 0 0; }
+.sm-rg-colnote code { font-family: var(--sm-mono); font-size: 10.5px; }
 .sm-rg-steps { color: var(--text-secondary); display: flex; flex-direction: column; font-size: 12.5px; gap: 4px; line-height: 17px; margin: 0; padding-left: 18px; }
 .sm-rg-steps li::marker { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .sm-rg-note.is-flush { margin: 0; }
