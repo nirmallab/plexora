@@ -510,7 +510,20 @@ window.ScimapRegionSheet = (function () {
                     if (!items.length && (q || S.source !== "all" || image !== S.image)) return;
                     if (!S.single) list.append(groupHead(image, items, pick));
                     else if (items.length && pick) list.append(singleHead(items));
-                    items.forEach((r) => list.append(row(r, pick)));
+                    // Each category folds; its ROIs are under it, each one on or off by itself.
+                    categories(items).forEach(([category, members]) => {
+                        const fold = foldKey(image, category);
+                        const open = isOpen(fold, members.length) || Boolean(q);
+                        const stored = members.filter((r) => r.kind === "stored");
+                        const used = stored.filter((r) => r.used).length;
+                        const box = !pick ? null : stored.length ? Kit().checkbox({ label: "Use every ROI of " + category,
+                            checked: used === stored.length, mixed: used > 0 && used < stored.length, onChange: (on) => setUsed(stored, on) })
+                            : Kit().checkbox({ label: category + " is used", checked: true, disabled: true });
+                        const on = members.filter((r) => r.used).length;
+                        list.append(catHead({ fold, open, category, box, members,
+                            meta: pick ? on + " of " + members.length : String(members.length), off: on === 0 }));
+                        if (open) members.forEach((r, i) => list.append(row(r, pick, unnamed(r, i))));
+                    });
                     if (!items.length && !S.single) {
                         list.append(h("div.sm-rg-none", null, "No ROIs on this image"));
                     }
@@ -561,7 +574,42 @@ window.ScimapRegionSheet = (function () {
                 h("span.sm-rg-group-label", null, used === stored.length ? "All ROIs used" : used + " of " + stored.length + " used"));
         }
 
-        function row(r, pick) {
+        // -- categories: image > category (folds) > ROI ----------------------------------------------------------
+        /** `[[category, rows]]`, in the order each category first appears. */
+        function categories(items) {
+            const out = new Map();
+            items.forEach((r) => { const c = r.category || "ROI"; if (!out.has(c)) out.set(c, []); out.get(c).push(r); });
+            return [...out.entries()];
+        }
+
+        function foldKey(image, category) { return S.view + "|" + image + "|" + category; }
+
+        /** Open unless folded by hand; a long category starts folded. */
+        function isOpen(key, size) {
+            if (!S.folds) S.folds = new Map();
+            return S.folds.has(key) ? S.folds.get(key) : size <= 6;
+        }
+
+        /** A ROI with no name of its own reads by its place in its category. */
+        function unnamed(r, i) { return r.name ? null : "ROI " + (i + 1); }
+
+        function catHead(o) {
+            const color = (o.members[0] && o.members[0].color) || colorOf(o.category);
+            const toggle = () => { S.folds.set(o.fold, !o.open); paintSide(); };
+            const cells = o.members.reduce((s, r) => (r.cells === undefined || r.cells === null || !r.used && !o.importing ? s : s + r.cells), 0);
+            const known = o.members.some((r) => r.cells !== undefined && r.cells !== null);
+            return h("div.sm-rg-cathead" + (o.off ? ".is-off" : ""), { role: "listitem" },
+                h("button.sm-icon-btn.sm-rg-fold" + (o.open ? ".is-unfolded" : ""), { type: "button", "aria-expanded": String(o.open),
+                    "aria-label": (o.open ? "Fold " : "Unfold ") + o.category, onclick: toggle }, icon("chevR", "xs")),
+                o.box ? o.box.node : h("span.sm-rg-gap"),
+                h("span.sm-rg-swatch", { style: { background: color } }),
+                h("button.sm-rg-catname", { type: "button", onclick: toggle },
+                    h("span", null, o.category), o.members.some((r) => r.qc) ? h("span.sm-rg-tag", null, "QC") : null),
+                h("span.sm-rg-group-meta", null, o.meta),
+                h("span.sm-rg-count" + (known ? "" : ".is-none"), { "data-tooltip": "Cells inside the ROIs that are on" }, known ? n(cells) : "–"));
+        }
+
+        function row(r, pick, display) {
             const on = S.focus === r.key;
             const color = r.color || S.colors.get(r.category) || "#8a94a6";
             // A new region is used: its tick is shown, fixed, so every row lines up and reads the same.
@@ -570,21 +618,20 @@ window.ScimapRegionSheet = (function () {
                 : Kit().checkbox({ label: label(r) + " is used", checked: true, disabled: true }).node;
             const tag = r.kind === "draft" ? h("span.sm-rg-tag.is-new", null, "New")
                 : r.kind === "file" ? h("span.sm-rg-tag.is-file", null, SOURCES[r.origin] || "File")
-                : r.edited ? h("span.sm-rg-tag", null, "Edited")
-                : r.qc ? h("span.sm-rg-tag", { "data-tooltip": "Quality control: labels its own column" }, "QC") : null;
+                : r.edited ? h("span.sm-rg-tag", null, "Edited") : null;
             const source = r.kind === "stored" ? (SOURCES[r.origin] || "Viewer") : null;
             const count = r.cells === undefined || r.cells === null ? h("span.sm-rg-count.is-none", null, "–")
                 : h("span.sm-rg-count", { "data-tooltip": "Cells inside: a cell is in an ROI when its centre is" }, n(r.cells));
             const more = h("button.sm-icon-btn.sm-rg-more", { type: "button", "aria-label": "More for " + label(r),
                 onclick: (e) => { e.stopPropagation(); rowMenu(e.currentTarget, r); } }, icon("dots"));
-            const node = h("div.sm-rg-row" + (on ? ".is-on" : "") + (r.used ? "" : ".is-off"), { role: "listitem", tabindex: "-1",
+            const node = h("div.sm-rg-row.is-child" + (on ? ".is-on" : "") + (r.used ? "" : ".is-off"), { role: "listitem", tabindex: "-1",
                 onclick: () => focusRegion(r), ondblclick: (e) => { if (e.target.closest(".sm-rg-name")) editName(node, r); },
                 onmouseenter: () => { S.hover = r.key; paintInk(); }, onmouseleave: () => { S.hover = null; paintInk(); } },
             box,
             h("span.sm-rg-swatch", { style: { background: color } }),
             h("span.sm-rg-text", null,
-                h("span.sm-rg-name", null, label(r)),
-                h("span.sm-rg-sub", null, [r.name ? r.category : null, source].filter(Boolean).join(" · "))),
+                h("span.sm-rg-name", null, display || label(r)),
+                h("span.sm-rg-sub", null, source || "")),
             tag, count, more);
             return node;
         }
@@ -716,16 +763,26 @@ window.ScimapRegionSheet = (function () {
                     h("button.sm-rg-group-name", { type: "button", "data-tooltip": image === S.image ? "On the map" : "Show on the map",
                         onclick: () => showImage(image) }, icon("image", "xs"), h("span", null, image)),
                     h("span.sm-rg-group-meta", null, ticked + " of " + items.length)));
-                items.forEach((r) => {
-                    const cells = (S.counts.get(r.image) || {})[r.id];
-                    const one = Kit().checkbox({ label: "Import " + label(r), checked: S.adding.has(r.key), onChange: (on) => toggle([r], on) });
-                    list.append(h("div.sm-rg-row" + (S.adding.has(r.key) ? "" : ".is-off") + (S.focus === r.key ? ".is-on" : ""), {
-                        role: "listitem", onclick: (e) => { if (!e.target.closest(".sm-check, input, label")) peek(r); } },
-                    one.node,
-                    h("span.sm-rg-swatch", { style: { background: r.color || colorOf(r.category) } }),
-                    h("span.sm-rg-text", null, h("span.sm-rg-name", null, label(r)),
-                        h("span.sm-rg-sub", null, [r.name ? r.category : null, SOURCES[r.origin] || null].filter(Boolean).join(" · "))),
-                    h("span.sm-rg-count" + (cells === undefined ? ".is-none" : ""), null, cells === undefined ? "–" : n(cells))));
+                categories(items).forEach(([category, members]) => {
+                    const fold = foldKey(image, category);
+                    const open = isOpen(fold, members.length);
+                    const on = members.filter((r) => S.adding.has(r.key)).length;
+                    const box = Kit().checkbox({ label: "Import every ROI of " + category, checked: on === members.length,
+                        mixed: on > 0 && on < members.length, onChange: (v) => toggle(members, v) });
+                    const counted = members.map((r) => Object.assign({}, r, { used: S.adding.has(r.key), cells: (S.counts.get(r.image) || {})[r.id] }));
+                    list.append(catHead({ fold, open, category, box, members: counted, meta: on + " of " + members.length, off: on === 0 }));
+                    if (!open) return;
+                    members.forEach((r, i) => {
+                        const cells = (S.counts.get(r.image) || {})[r.id];
+                        const one = Kit().checkbox({ label: "Import " + label(r), checked: S.adding.has(r.key), onChange: (v) => toggle([r], v) });
+                        list.append(h("div.sm-rg-row.is-child" + (S.adding.has(r.key) ? "" : ".is-off") + (S.focus === r.key ? ".is-on" : ""), {
+                            role: "listitem", onclick: (e) => { if (!e.target.closest(".sm-kit-check, input, label")) peek(r); } },
+                        one.node,
+                        h("span.sm-rg-swatch", { style: { background: r.color || colorOf(r.category) } }),
+                        h("span.sm-rg-text", null, h("span.sm-rg-name", null, unnamed(r, i) || label(r)),
+                            h("span.sm-rg-sub", null, SOURCES[r.origin] || "")),
+                        h("span.sm-rg-count" + (cells === undefined ? ".is-none" : ""), null, cells === undefined ? "–" : n(cells))));
+                    });
                 });
             });
             side.append(list);
@@ -1320,9 +1377,9 @@ window.ScimapRegionSheet = (function () {
                     g.closePath();
                 });
             };
-            const here = rows().filter((r) => r.image === S.image && r.geometry);
-            // Left-out first, so the used ones draw over them.
-            here.sort((a, b) => Number(a.used) - Number(b.used) || Number(a.key === S.focus) - Number(b.key === S.focus));
+            // A ROI that is turned off is gone from the map: no colour, no outline.
+            const here = rows().filter((r) => r.image === S.image && r.geometry && r.used);
+            here.sort((a, b) => Number(a.key === S.focus) - Number(b.key === S.focus));
             here.forEach((r) => {
                 const color = r.color || colorOf(r.category);
                 const strong = r.key === S.focus || r.key === S.hover;
@@ -1609,7 +1666,7 @@ window.ScimapRegionSheet = (function () {
 
         function pick(at) {
             const [dx, dy] = gl.toData(at[0], at[1]);
-            const here = rows().filter((r) => r.image === S.image && r.geometry);
+            const here = rows().filter((r) => r.image === S.image && r.geometry && r.used);
             // The smallest region under the pointer: one drawn inside another stays pickable.
             const hit = here.filter((r) => { const b = G().bounds(r.geometry); return b && dx >= b[0] && dx <= b[2] && dy >= b[1] && dy <= b[3]
                 && G().inside(dx, dy, G().rings(r.geometry)); })
