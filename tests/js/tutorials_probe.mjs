@@ -32,6 +32,9 @@ async function check(name, fn) {
     }
 }
 
+// A newcomer by default: offered the tutorials Plexora had when they started.
+const NEWCOMER_OFFERS = ["core.getting-started", "core.tool-setup", "core.t", "gating.thresholding"];
+
 function page({ platform = "MacIntel", tutorials = {}, guideSession = null } = {}) {
     const win = new EventTarget();
     const body = new EventTarget();
@@ -58,6 +61,7 @@ function page({ platform = "MacIntel", tutorials = {}, guideSession = null } = {
         readyState: "complete",
         hidden: false,
         scripts: [],
+        addEventListener() {}, removeEventListener() {},
         getElementById: () => null,
         querySelector: () => null,
         querySelectorAll: () => [],
@@ -65,7 +69,7 @@ function page({ platform = "MacIntel", tutorials = {}, guideSession = null } = {
     };
     Object.assign(win, {
         window: win, document, navigator: { platform },
-        flaskVariables: { datasource: "", tutorials: { auto: true, offered: [], never: [], seen: [], started: [], active: null, ...tutorials } },
+        flaskVariables: { datasource: "", tutorials: { auto: true, offered: [], never: [], seen: [], started: [], active: null, existing: false, offers: NEWCOMER_OFFERS, ...tutorials } },
         sessionStorage: { getItem: (k) => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) },
         setTimeout, clearTimeout, setInterval, clearInterval,
         requestAnimationFrame: (fn) => setTimeout(fn, 0),
@@ -157,6 +161,9 @@ await check("an offer is made once: not when switched off, offered, turned off, 
     assert.equal(may({ never: ["gating.thresholding"] }), false);
     assert.equal(may({ started: ["gating.thresholding"] }), false);
     assert.equal(may({ active: "core.getting-started" }), false);
+    assert.equal(may({ existing: true }), false, "someone returning is never offered");
+    assert.equal(may({ existing: undefined }), false, "no answer is not a newcomer");
+    assert.equal(may({ offers: ["core.getting-started"] }), false, "a tutorial added by an update is not offered");
     const p = page();
     p.win.sessionStorage.setItem("plexora:tutorial-offered-here", "1");
     assert.equal(p.api._internal.mayOffer("gating.thresholding"), false, "one offer per page");

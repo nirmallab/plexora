@@ -363,6 +363,8 @@
         noticeProjection(state) {
             if (state.mode !== "slab" || this._noticed) return;
             this._noticed = true;
+            // A newcomer's note: the desktop's port, so this origin's storage, changes between runs.
+            if (global.flaskVariables?.tutorials?.existing !== false) return;
             let seen = false;
             try {
                 seen = global.localStorage?.getItem("plexora.depth.projectionNotice") === "1";

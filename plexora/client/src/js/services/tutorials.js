@@ -14,9 +14,13 @@
  * - THE HOSTS: the viewer, the home page, Samples and Settings. A plugin page registers its own.
  * - REVEAL: what a step opens on its way in (a tool, the sidebar, a layer card, a menu); a plugin adds
  *   its own names (`reveal("gating.threshold", fn)`).
- * - OFFERS: the first viewer visit of a new user, and the first open of a tool that has a tutorial, show
- *   a small offer card (Start / Not now / Don't show again). Nothing starts by itself, an offer is shown
- *   once, one at a time, never over a dialog or a running tutorial, never with the switch off.
+ * - OFFERS: for a newcomer only (`flaskVariables.tutorials.existing === false`, decided once by
+ *   server/tutorials.py newcomer_decision): their first viewer visit, and the first open of a tool that has
+ *   a tutorial, show a small offer card (Start / Not now / Don't show again); the tool-setup walk starts
+ *   with the first requirements form. Only tutorials Plexora had when they started (`offers`): one an
+ *   update adds is never pushed. An offer is shown once, one at a time, never over a dialog or a running
+ *   tutorial, never with the switch off. Someone returning -- after an update, on another machine, in the
+ *   website after the app -- is never offered anything.
  * - ENTRY POINTS: Help > Guided Tutorials (the browser, views/tutorialBrowser.js, loaded on first use),
  *   a compass button on each tool card that has a tutorial, `start(id)` for anyone (Plexora AI included).
  *
@@ -981,6 +985,9 @@
     function mayOffer(id) {
         const t = fv();
         if (!id || t.auto === false || t.active) return false;
+        // Offers are for a newcomer only, and only of the tutorials Plexora had when they started: one an
+        // update adds waits in Help.
+        if (t.existing !== false || !(t.offers || []).includes(id)) return false;
         if ((t.offered || []).includes(id) || (t.never || []).includes(id) || (t.started || []).includes(id)) return false;
         // One offer per page: a second waits for the next visit.
         if (quiet(() => global.sessionStorage.getItem(OFFERED_KEY), null) === "1") return false;
@@ -1011,10 +1018,7 @@
                         JSON.stringify({ name: ds, href: global.location.pathname + global.location.search }));
                 } catch (error) { /* none */ }
             }
-            if (fv().existing) {
-                discoverTutorials();
-                return;
-            }
+            if (fv().existing !== false) return;
             viewerReady().then(() => offerSoon(FIRST_RUN));
             return;
         }
@@ -1362,6 +1366,7 @@
     function onRequirementsShown() {
         const t = fv();
         if (!guide || t.auto === false || guide.session()) return;
+        if (t.existing !== false || !(t.offers || []).includes(TOOL_SETUP)) return;
         if ((t.started || []).includes(TOOL_SETUP) || (t.never || []).includes(TOOL_SETUP)) return;
         t.started = [...(t.started || []), TOOL_SETUP];
         global.setTimeout(() => start(TOOL_SETUP, { skipAbout: true }), 250);
@@ -1400,7 +1405,8 @@
 
     /** A one-time, dismissible note pointing at something new. One per page, never during a tutorial. */
     function discover(spec) {
-        if (!spec || !spec.id || discoverCard || fv().auto === false) return false;
+        // A "new here" note is news to a newcomer only: someone returning after an update is not stopped.
+        if (!spec || !spec.id || discoverCard || fv().auto === false || fv().existing !== false) return false;
         if ((fv().seen || []).includes(spec.id) || (guide && guide.session())) return false;
         const target = typeof spec.target === "string" ? doc().querySelector(spec.target) : spec.target;
         if (!shown(target)) return false;
@@ -1440,16 +1446,6 @@
         discoverCard = layer;
         global.requestAnimationFrame(() => card.classList.add("is-in"));
         return true;
-    }
-
-    function discoverTutorials() {
-        global.setTimeout(() => discover({
-            id: "discover.tutorials",
-            target: "#navbarHelpDropdown",
-            title: "Guided Tutorials",
-            text: "Short walkthroughs for every tool are under Help.",
-            action: { label: "Show tutorials", run: () => browse() },
-        }), 2500);
     }
 
     // -- wiring ----------------------------------------------------------------------

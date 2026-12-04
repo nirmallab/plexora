@@ -418,35 +418,88 @@ def test_a_new_version_shows_as_updated_and_is_not_offered_again(client):
     assert items["core.import"]["offered"] is True
 
 
-def test_the_page_is_told_whether_to_offer_and_someone_who_had_projects_is_an_existing_user():
+@pytest.fixture()
+def no_signals(monkeypatch):
+    """No licence and no older project on this machine, whatever the test machine holds."""
+    monkeypatch.setattr(tutorials, "_licensed", lambda: False)
+    monkeypatch.setattr(tutorials, "_project_before", lambda ms: False)
+
+
+def _decide(datasources):
+    summary = tutorials.page_summary(datasources, plexora.app)
+    decided = summary.pop("decided", None)
+    if decided:
+        tutorials.remember(decided)
+    return summary
+
+
+def test_someone_with_projects_is_returning_and_is_never_offered_anything(no_signals):
     from plexora import paths
 
     paths.write_settings({})
-    first = tutorials.page_summary(["a project"], plexora.app)
-    assert first["existing"] is True and first.pop("unfixed") is True
-    tutorials.remember_existing(True)
-    # Fixed once: a later answer does not change it, and progress writes keep it.
+    first = _decide(["a project"])
+    assert first["existing"] is True and first["offers"] == []
+    # Final: an empty library later (projects deleted, an update) does not make them new again.
     again = tutorials.page_summary([], plexora.app)
-    assert again["existing"] is True and "unfixed" not in again
+    assert again["existing"] is True and "decided" not in again and again["offers"] == []
     tutorials.apply_ops([{"op": "seen", "id": "x"}], plexora.app)
     assert tutorials.page_summary([], plexora.app)["existing"] is True
     assert tutorials.page_summary([], plexora.app)["index"]["tools"].get("gating")
 
 
-def test_with_no_project_left_the_home_page_offers_the_tour_again():
-    """Someone who deleted the example (their only project) sees "New to Plexora?" again, even though
-    they started the tour before; × on that row and "Don't show again" still hold."""
+def test_a_first_page_with_no_sign_of_use_is_a_newcomer_offered_what_plexora_had_then(no_signals):
     from plexora import paths
 
     paths.write_settings({})
-    tutorials.remember_existing(False)
+    first = _decide([])
+    assert first["existing"] is False and "core.getting-started" in first["offers"]
+    stored = paths.read_settings()["tutorials"]
+    assert stored["existing"] is False and stored["newcomer"]["at"] > 0
+    # Their own first import keeps them new; progress writes keep the record.
     tutorials.apply_ops([{"op": "start", "guide": "core.getting-started"}], plexora.app)
-    assert tutorials.page_summary([], plexora.app)["empty"] is True
-    assert tutorials.page_summary(["exemplar-001"], plexora.app)["empty"] is False
-    assert "core.getting-started" in tutorials.page_summary([], plexora.app)["started"]
+    later = _decide(["their first project"])
+    assert later["existing"] is False and "decided" not in later
+    # A tutorial an update adds is not in their offers.
+    stored = paths.read_settings()
+    stored["tutorials"]["newcomer"]["tutorials"].remove("core.getting-started")
+    paths.write_settings(stored)
+    assert "core.getting-started" not in tutorials.page_summary([], plexora.app)["offers"]
+
+
+def test_someone_recorded_new_by_an_older_version_who_has_used_plexora_is_returning(no_signals):
+    from plexora import paths
+
+    paths.write_settings({"tutorials": {"existing": False, "offered": {"core.getting-started": 1}}})
+    assert _decide([])["existing"] is True
+    paths.write_settings({"tutorials": {"existing": False}})
+    assert _decide(["a project"])["existing"] is True
+
+
+def test_a_connected_licence_is_a_returning_user(no_signals, monkeypatch):
+    from plexora import paths
+
+    paths.write_settings({})
+    monkeypatch.setattr(tutorials, "_licensed", lambda: True)
+    assert _decide([])["existing"] is True
+
+
+def test_a_newcomer_turns_returning_when_an_older_project_appears(no_signals, monkeypatch):
+    """The website's first page has no library; the shared folder granted later holds earlier work."""
+    from plexora import paths
+
+    paths.write_settings({})
+    assert _decide([])["existing"] is False
+    monkeypatch.setattr(tutorials, "_project_before", lambda ms: True)
+    assert _decide(["old project"])["existing"] is True
+    monkeypatch.setattr(tutorials, "_project_before", lambda ms: False)
+    assert tutorials.page_summary([], plexora.app)["existing"] is True
+
+
+def test_the_home_page_row_is_for_a_newcomer_only():
     template = (ROOT / "plexora" / "client" / "templates" / "index.html").read_text(encoding="utf-8")
     condition = template[template.index("{% if tut.auto"):template.index('<section class="plx-tutorial-home"')]
-    assert "tut.empty or" in condition and "'home.welcome' not in" in condition and "tut.never" in condition
+    assert "not tut.existing" in condition and "tut.empty" not in condition
+    assert "'home.welcome' not in" in condition and "tut.never" in condition
 
 
 def test_flask_variables_carry_the_summary(client):

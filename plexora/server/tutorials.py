@@ -904,6 +904,10 @@ def normal(progress) -> dict:
             out[key] = {k: v for k, v in value.items() if isinstance(k, str)}
     if isinstance(p.get("existing"), bool):
         out["existing"] = p["existing"]
+    newcomer = p.get("newcomer")
+    if isinstance(newcomer, dict) and isinstance(newcomer.get("tutorials"), list):
+        out["newcomer"] = {"at": float(newcomer.get("at") or 0),
+                           "tutorials": [t for t in newcomer["tutorials"] if isinstance(t, str)]}
     return out
 
 
@@ -1044,34 +1048,107 @@ def page_summary(datasources=None, app=None) -> dict:
     p = normal(stored)
     prefs = settings.get("guide")
     auto = not (isinstance(prefs, dict) and prefs.get("auto") is False)
-    fixed = isinstance(stored, dict) and "existing" in stored
-    existing = bool(stored["existing"]) if fixed else bool(datasources)
+    decided = newcomer_decision(p, datasources, app)
+    newcomer = decided.get("newcomer") if decided else p.get("newcomer")
+    existing = not newcomer
     out = {"auto": auto, "offered": sorted(p["offered"]), "never": sorted(p["never"]),
            "seen": sorted(p["seen"]), "active": p["active"], "hidden": p["hidden"], "existing": existing,
            "started": sorted(gid for gid, e in p["guides"].items() if e.get("started")),
-           # No project at all now (a new user, or one who deleted the example): the home page offers
-           # the tour again, whatever was started before.
-           "empty": datasources is not None and not list(datasources)}
+           # The tutorials a newcomer may be offered by themselves: those Plexora had when they started.
+           # One added by a later update waits in Help.
+           "offers": sorted(newcomer["tutorials"]) if newcomer else []}
     try:
         out["index"] = page_index(app)
     except Exception:  # noqa: BLE001 -- no index offers nothing; the browser still lists every tutorial
         log.exception("tutorials: page index")
         out["index"] = {"tools": {}, "pages": {}}
-    if not fixed:
-        out["unfixed"] = True
+    if decided:
+        out["decided"] = decided
     return out
 
 
-def remember_existing(existing: bool) -> None:
-    """Fix the first answer to "used Plexora before tutorials existed", so it does not change once the
-    new user has imported their first project."""
+# -- new or returning --------------------------------------------------------------------------------------------
+#
+# Onboarding is for someone using Plexora for the first time, never for someone who has used it before: not
+# after an update, not on a second machine, not in the website after the desktop app. The answer is taken
+# once, at the first page, and then only ever turns from new to returning.
+
+#: Slack for a project folder made in the same minute the newcomer was recorded (the example project).
+_PROJECT_SLACK_S = 60.0
+
+
+def _licensed() -> bool:
+    """A connected Pro or trial licence: this person set Plexora up at account.biocognia.com before."""
+    try:
+        from plexora import licensing
+
+        return bool(licensing.peek().licensed)
+    except Exception:  # noqa: BLE001 -- no licence answer is not a signal either way
+        return False
+
+
+def _project_before(ms: float) -> bool:
+    """A project folder older than `ms`: work from before this newcomer, e.g. a library on a synced folder
+    or the shared Documents/Plexora folder, granted to the website after its first page."""
+    from plexora.server.models.project import config_names
+
+    limit = ms / 1000.0 - _PROJECT_SLACK_S
+    for root in paths.roots():
+        for name in config_names(paths.config_path(root)):
+            try:
+                st = paths.project_dir(name, root).stat()
+            except OSError:
+                continue
+            if getattr(st, "st_birthtime", st.st_mtime) < limit:
+                return True
+    return False
+
+
+def _used_before(p: dict, datasources) -> bool:
+    return bool(datasources) or bool(p["guides"] or p["offered"] or p["never"] or p["seen"]) or _licensed()
+
+
+def newcomer_decision(p: dict, datasources, app=None):
+    """What to record about this person, or None when nothing changes.
+
+    `{"existing": True}` for someone who has used Plexora; `{"existing": False, "newcomer": {...}}` for a
+    first page with no sign of earlier use. A newcomer turns returning once a project appears that predates
+    them (a licence bought after starting is their own new step, not a sign)."""
+    newcomer = p.get("newcomer")
+    if p.get("existing") is True:
+        return None
+    if newcomer:
+        if _project_before(float(newcomer.get("at") or 0)):
+            return {"existing": True}
+        return None
+    # Not decided yet: a fresh install, or someone recorded as new by an older version (its `existing:
+    # false` meant only "no project when tutorials arrived").
+    if _used_before(p, datasources):
+        return {"existing": True}
+    try:
+        ids = sorted(load(app).tutorials)
+    except Exception:  # noqa: BLE001 -- no catalogue: nothing to offer
+        log.exception("tutorials: newcomer catalogue")
+        ids = []
+    return {"existing": False, "newcomer": {"at": guides.now_ms(), "tutorials": ids}}
+
+
+def remember(decided: dict) -> None:
+    """Record `newcomer_decision`'s answer. Returning is final; a newcomer is recorded once."""
     with paths.settings_lock():
         settings = paths.read_settings()
         stored = settings.get(SETTINGS_KEY)
-        if isinstance(stored, dict) and "existing" in stored:
-            return
         progress = stored if isinstance(stored, dict) else normal(None)
-        progress["existing"] = bool(existing)
+        if progress.get("existing") is True:
+            return
+        if decided.get("existing"):
+            progress["existing"] = True
+            progress.pop("newcomer", None)
+        elif not progress.get("newcomer"):
+            progress["existing"] = False
+            progress["newcomer"] = decided["newcomer"]
+        else:
+            return
         settings[SETTINGS_KEY] = progress
         paths.write_settings(settings)
 
@@ -1117,5 +1194,5 @@ def _overlap(words, hay):
 
 
 __all__ = ["CORE_DIR", "Context", "InvalidOps", "LEVELS", "UnknownTutorial", "apply_ops", "catalog", "find",
-           "load", "merge", "normal", "page_index", "page_summary", "read_progress", "remember_existing", "resolve",
+           "load", "merge", "normal", "page_index", "page_summary", "newcomer_decision", "read_progress", "remember", "resolve",
            "static_state", "validate_all"]

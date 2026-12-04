@@ -250,11 +250,12 @@ def _tutorials_summary():
         from plexora.server import tutorials
 
         summary = tutorials.page_summary(get_config_names(), app)
-        if summary.pop('unfixed', False):
-            # Whether this person used Plexora before tutorials existed is
-            # answered once, at the first page after the update -- before a new
-            # user's first import can make them look like an old one.
-            tutorials.remember_existing(summary['existing'])
+        decided = summary.pop('decided', None)
+        if decided:
+            # New or returning is answered at the first page -- before a new
+            # user's first import can make them look like a returning one --
+            # and afterwards only ever turns returning.
+            tutorials.remember(decided)
         summary['sample'] = _sample_summary()
         return summary
     except Exception:

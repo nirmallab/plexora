@@ -590,7 +590,7 @@
    whose boot adds the first channels. #}
 <script src="{{ data.base_url }}/client/src/js/services/channelFade.js?v=20261013_znav" defer></script>
 <script src="{{ data.base_url }}/client/src/js/services/viewControls.js?v=20261115_timeline" defer></script>
-<script src="{{ data.base_url }}/client/src/js/views/depthStrip.js?v=20261115_timeline" defer></script>
+<script src="{{ data.base_url }}/client/src/js/views/depthStrip.js?v=20261204_newcomer" defer></script>
 <script src="{{ data.base_url }}/client/src/js/views/depthSettings.js?v=20261022_bookmarks" defer></script>
 <script src="{{ data.base_url }}/client/src/js/views/depthTools.js?v=20261022_views2" defer></script>
 <script src="{{ data.base_url }}/client/src/js/views/volumeCamera.js?v=20261010_layout" defer></script>
@@ -792,12 +792,11 @@
 
         {# A first-time user's way into Guided Tutorials (services/tutorials.js):
            the tour of the viewer, started here at "open an image", or the sample
-           image to take it on. For someone who had no projects when tutorials
-           arrived while the tour was never started, and for anyone with no
-           project at all now (the example deleted); never when the tour was
-           turned off, and only with automatic offers on. × hides it for good. #}
+           image to take it on. Only for a newcomer (server/tutorials.py
+           newcomer_decision) who has not started the tour; never when the tour
+           was turned off, and only with automatic offers on. × hides it for good. #}
         {% set tut = data.tutorials or {} %}
-        {% if tut.auto and (tut.empty or (not tut.existing and 'core.getting-started' not in (tut.started or [])))
+        {% if tut.auto and not tut.existing and 'core.getting-started' not in (tut.started or [])
               and 'core.getting-started' not in (tut.never or []) and 'home.welcome' not in (tut.seen or []) %}
         <section class="plx-tutorial-home" id="home_tutorial" aria-labelledby="home_tutorial_title">
             <span class="plx-tutorial-home-icon" aria-hidden="true"><span class="fas fa-compass"></span></span>

@@ -47,7 +47,6 @@
         "tutorials": {
           "active": null,
           "auto": true,
-          "empty": false,
           "existing": true,
           "hidden": false,
           "index": {
@@ -58,6 +57,7 @@
           },
           "never": [],
           "offered": [],
+          "offers": [],
           "sample": {
             "id": "exemplar-001",
             "project": null
@@ -218,7 +218,7 @@
         "/client/src/js/services/guidePlacement.js?v=20261128_tour",
         "/client/src/js/views/guideOverlay.js?v=20261128_lav9",
         "/client/src/js/services/guide.js?v=20261128_lav9",
-        "/client/src/js/services/tutorials.js?v=20261128_about",
+        "/client/src/js/services/tutorials.js?v=20261204_newcomer",
         "/client/src/js/services/proFeature.js?v=20261030_account",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
         "/client/src/js/views/datasetPicker.js?v=20260918_import_dataset",
@@ -276,7 +276,6 @@
         "tutorials": {
           "active": null,
           "auto": true,
-          "empty": false,
           "existing": true,
           "hidden": false,
           "index": {
@@ -287,6 +286,7 @@
           },
           "never": [],
           "offered": [],
+          "offers": [],
           "sample": {
             "id": "exemplar-001",
             "project": null
@@ -479,7 +479,7 @@
         "/client/src/js/services/guidePlacement.js?v=20261128_tour",
         "/client/src/js/views/guideOverlay.js?v=20261128_lav9",
         "/client/src/js/services/guide.js?v=20261128_lav9",
-        "/client/src/js/services/tutorials.js?v=20261128_about",
+        "/client/src/js/services/tutorials.js?v=20261204_newcomer",
         "/client/src/js/services/proFeature.js?v=20261030_account",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
         "/client/src/js/views/datasetPicker.js?v=20260918_import_dataset",
@@ -522,7 +522,7 @@
         "/client/src/js/services/viewerPrefs.js?v=20261115_timeline",
         "/client/src/js/services/channelFade.js?v=20261013_znav",
         "/client/src/js/services/viewControls.js?v=20261115_timeline",
-        "/client/src/js/views/depthStrip.js?v=20261115_timeline",
+        "/client/src/js/views/depthStrip.js?v=20261204_newcomer",
         "/client/src/js/views/depthSettings.js?v=20261022_bookmarks",
         "/client/src/js/views/depthTools.js?v=20261022_views2",
         "/client/src/js/views/volumeCamera.js?v=20261010_layout",
@@ -608,7 +608,6 @@
         "tutorials": {
           "active": null,
           "auto": true,
-          "empty": false,
           "existing": true,
           "hidden": false,
           "index": {
@@ -619,6 +618,7 @@
           },
           "never": [],
           "offered": [],
+          "offers": [],
           "sample": {
             "id": "exemplar-001",
             "project": null
@@ -811,7 +811,7 @@
         "/client/src/js/services/guidePlacement.js?v=20261128_tour",
         "/client/src/js/views/guideOverlay.js?v=20261128_lav9",
         "/client/src/js/services/guide.js?v=20261128_lav9",
-        "/client/src/js/services/tutorials.js?v=20261128_about",
+        "/client/src/js/services/tutorials.js?v=20261204_newcomer",
         "/client/src/js/services/proFeature.js?v=20261030_account",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
         "/client/src/js/views/datasetPicker.js?v=20260918_import_dataset",
@@ -854,7 +854,7 @@
         "/client/src/js/services/viewerPrefs.js?v=20261115_timeline",
         "/client/src/js/services/channelFade.js?v=20261013_znav",
         "/client/src/js/services/viewControls.js?v=20261115_timeline",
-        "/client/src/js/views/depthStrip.js?v=20261115_timeline",
+        "/client/src/js/views/depthStrip.js?v=20261204_newcomer",
         "/client/src/js/views/depthSettings.js?v=20261022_bookmarks",
         "/client/src/js/views/depthTools.js?v=20261022_views2",
         "/client/src/js/views/volumeCamera.js?v=20261010_layout",
