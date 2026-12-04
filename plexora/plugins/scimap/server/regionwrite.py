@@ -146,6 +146,9 @@ def save(notebook_id, body) -> dict:
         known = set(_by_image(document, work).values())
         params["skip"] = {str(p): sorted({str(i) for i in ids}) for p, ids in (step.get("skip") or {}).items()
                           if str(p) in known and isinstance(ids, list) and ids}
+    if isinstance(step.get("qc"), list):
+        # Quality-control regions label `<label>_qc`, by category.
+        params["qc"] = sorted({str(c) for c in step["qc"] if str(c).strip()})
     if step.get("label"):
         params["label"] = str(step["label"])
     if step.get("overlap") in ("combine", "smallest", "order"):

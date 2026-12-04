@@ -211,15 +211,18 @@ window.ScimapRegionSheet = (function () {
             const setup = S.setup;
             S.single = setup.images.length <= 1;
             S.colors = new Map((setup.categories || []).map((c) => [c.label, c.color]));
-            // Quality-control regions have a column of their own (`<label>_qc`); they are not chosen here.
-            S.byKey = new Map(setup.regions.filter((r) => !r.qc)
+            // Every region, quality-control ones too: those label their own column (`<label>_qc`), by category.
+            S.byKey = new Map(setup.regions
                 .map((r) => [r.project + "|" + r.id, Object.assign({ key: r.project + "|" + r.id }, r)]));
             // What the analysis uses as it opens: the step's choice, or -- before there is a step -- nothing yet:
             // the viewer's regions come in through "Import from Plexora", where they can be chosen.
             S.pick = Boolean(setup.supports && setup.supports.region_pick);
+            const qcUsed = new Set(setup.qc_chosen || []);
             S.byKey.forEach((r) => {
                 if (!S.base.has(r.project)) S.base.set(r.project, new Set());
-                if (setup.step ? new Set((setup.skip || {})[r.project] || []).has(r.id) : S.pick) S.base.get(r.project).add(r.id);
+                const out = setup.step ? new Set((setup.skip || {})[r.project] || []).has(r.id) || (r.qc && !qcUsed.has(r.category))
+                    : S.pick || r.qc;
+                if (out) S.base.get(r.project).add(r.id);
             });
             S.reopened = dirty(W, setup);
             const picked = O_image();
@@ -567,7 +570,8 @@ window.ScimapRegionSheet = (function () {
                 : Kit().checkbox({ label: label(r) + " is used", checked: true, disabled: true }).node;
             const tag = r.kind === "draft" ? h("span.sm-rg-tag.is-new", null, "New")
                 : r.kind === "file" ? h("span.sm-rg-tag.is-file", null, SOURCES[r.origin] || "File")
-                : r.edited ? h("span.sm-rg-tag", null, "Edited") : null;
+                : r.edited ? h("span.sm-rg-tag", null, "Edited")
+                : r.qc ? h("span.sm-rg-tag", { "data-tooltip": "Quality control: labels its own column" }, "QC") : null;
             const source = r.kind === "stored" ? (SOURCES[r.origin] || "Viewer") : null;
             const count = r.cells === undefined || r.cells === null ? h("span.sm-rg-count.is-none", null, "–")
                 : h("span.sm-rg-count", { "data-tooltip": "Cells inside: a cell is in a region when its centre is" }, n(r.cells));
@@ -627,7 +631,7 @@ window.ScimapRegionSheet = (function () {
 
         function pickCategory(anchor, value, done) {
             const labels = [...new Set([...(S.setup.categories || []).filter((c) => !c.qc).map((c) => c.label),
-                ...rows().map((r) => r.category)].filter(Boolean))];
+                ...rows().filter((r) => !r.qc).map((r) => r.category)].filter(Boolean))];
             const field = h("input.sm-input", { type: "text", value: "", placeholder: "New category", spellcheck: "false",
                 "aria-label": "New category" });
             const pop = h("div.sm-rg-catpop", null,
@@ -998,7 +1002,9 @@ window.ScimapRegionSheet = (function () {
                 h("h3", null, "Columns"),
                 h("label.sm-rg-field", null, h("span", null, "Name"), field),
                 h("p.sm-rg-hint", null, "Writes ", h("code", null, labelNow), " (category), ", h("code", null, labelNow + "_name"),
-                    ids ? [" and ", h("code", null, labelNow + "_id")] : null, ". A cell is in a region when its centre is."),
+                    ids ? [" and ", h("code", null, labelNow + "_id")] : null,
+                    rows().some((r) => r.qc && r.used) ? [", and quality-control regions in ", h("code", null, labelNow + "_qc")] : null,
+                    ". A cell is in a region when its centre is."),
                 h("div.sm-rg-field", null, h("span", null, "Where regions overlap"), seg.node)));
             if (W.deleted.size) {
                 body.append(h("p.sm-rg-note.is-warn", null, icon("warning", "xs"),
@@ -1041,7 +1047,10 @@ window.ScimapRegionSheet = (function () {
             });
             const step = {};
             // Before there is a step, every Plexora region not imported is left out, so it is always sent.
-            if (W.skip || (!S.setup.step && S.pick)) {
+            // Quality-control regions are used by category, in their own column: the categories with one in use.
+            const qc = [...new Set(rows().filter((r) => r.qc && r.used).map((r) => r.category))].sort();
+            if (qc.length || (S.setup.qc_chosen || []).length) step.qc = qc;
+            if (S.pick && (W.skip || !S.setup.step)) {
                 const skip = {};
                 new Set([...S.base.keys(), ...(W.skip ? W.skip.keys() : [])]).forEach((project) => {
                     const set = skipOf(project);
@@ -1653,7 +1662,7 @@ window.ScimapRegionSheet = (function () {
                 e.stopPropagation();
                 const list = h("div.sm-rg-catlist");
                 const labels = [...new Set([...(S.setup.categories || []).filter((c) => !c.qc).map((c) => c.label),
-                    ...rows().map((r) => r.category)].filter(Boolean))];
+                    ...rows().filter((r) => !r.qc).map((r) => r.category)].filter(Boolean))];
                 labels.forEach((c) => list.append(h("button.sm-rg-cat" + (c === category ? ".is-on" : ""), { type: "button",
                     onclick: () => { category = c; paintCat(); list.remove(); name.focus(); } },
                 h("span.sm-rg-swatch", { style: { background: colorOf(c) } }), h("span", null, c))));

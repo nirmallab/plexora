@@ -71,8 +71,9 @@ window.ScimapRegions = (function () {
     function paint(wrap, setup, cell, ctx) {
         wrap.innerHTML = "";
         const skip = setup.skip || {};
-        const all = (setup.regions || []).filter((r) => !r.qc && !r.solid);
-        const used = all.filter((r) => !(skip[r.project] || []).includes(r.id));
+        const all = (setup.regions || []).filter((r) => !r.solid);
+        const qc = new Set(setup.qc_chosen || []);
+        const used = all.filter((r) => !(skip[r.project] || []).includes(r.id) && (!r.qc || qc.has(r.category)));
         const edit = (e) => sheet(ctx, "browse", e && e.currentTarget);
         if (!all.length) {
             wrap.append(h("div.sm-rg-sum-empty", null,
@@ -189,7 +190,7 @@ window.ScimapRegions = (function () {
         if ((setup.supports || {}).region_pick) {
             const drawn = new Set(fresh.map((r) => r.project + "|" + r.id));
             choices.skip = {};
-            setup.regions.filter((r) => !r.qc && !drawn.has(r.project + "|" + r.id)).forEach((r) => {
+            setup.regions.filter((r) => !drawn.has(r.project + "|" + r.id)).forEach((r) => {
                 (choices.skip[r.project] = choices.skip[r.project] || []).push(r.id);
             });
         }
