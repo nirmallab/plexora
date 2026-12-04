@@ -3052,12 +3052,64 @@ def subset_fields(notebook_id, node_id=None, data_id=None) -> dict:
         columns.append(entry)
     return {"base": base, "base_name": (data_object(document, base) or {}).get("name") or "All cells",
             "columns": columns, "markers": [str(m) for m in work.get("markers") or []],
+            # adata.var: its columns, one value per marker, so markers can be chosen by them.
+            "var": _var_table(work),
             "layers": [str(layer) for layer in work.get("layers") or []],
             "gated": tools.GATED_LAYER if tools.GATED_LAYER in (work.get("layers") or []) else None,
             "stains": work.get("stains") or [],
             "image_column": work.get("image_column"), "x_column": work.get("x_column"),
             "y_column": work.get("y_column"), "images": [str(i) for i in work.get("images") or []],
             "n_cells": work.get("n_cells")}
+
+
+_var_cache: dict = {}
+
+
+def _var_table(work) -> dict:
+    """`{names, columns: [{name, kind, values}]}`: adata.var's columns, read
+    through SCIMAP Pro's store, at most VAR_COLUMNS of them over VAR_ROWS markers
+    (a wider var is chosen by name). Cached on the file's time."""
+    import numpy as np
+
+    path = work.get("path")
+    if not path:
+        return {"names": [], "columns": []}
+    key = (path, work.get("mtime"))
+    if key in _var_cache:
+        return _var_cache[key]
+    out = {"names": [], "columns": []}
+    try:
+        from scimappro._store import openTable
+
+        with _reading(path):
+            table = openTable(str(path), path="", writable=False)
+            try:
+                names = [str(v) for v in table.varNames]
+                out["names"] = names
+                if len(names) <= VAR_ROWS:
+                    for column in list(table.varColumnNames())[:VAR_COLUMNS]:
+                        values = table.varColumn(column).values
+                        array = np.asarray(values)
+                        if array.dtype.kind in "biuf" and array.dtype.kind != "b":
+                            numbers = [None if not np.isfinite(v) else float(v) for v in array.astype(float)]
+                            out["columns"].append({"name": str(column), "kind": "number", "values": numbers})
+                        else:
+                            text = [str(v) for v in values]
+                            if len(set(text)) <= 200:
+                                out["columns"].append({"name": str(column), "kind": "category", "values": text})
+            finally:
+                table.close()
+    except Exception:  # noqa: BLE001 -- markers are still chosen by name
+        pass
+    if len(_var_cache) > 8:
+        _var_cache.clear()
+    _var_cache[key] = out
+    return out
+
+
+#: The most var columns, and markers, sent to choose markers by.
+VAR_COLUMNS = 40
+VAR_ROWS = 30000
 
 
 def subset_evaluate(notebook_id, nodes, selected=None, describe=None) -> bytes:

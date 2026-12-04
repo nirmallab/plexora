@@ -474,10 +474,10 @@ window.ScimapSubsetSheet = (function () {
                 filterBox.append(h("p.sb-note", null, "Made by Prepare: every cell except those with unmeasured values. It cannot be edited; add subsets beneath it."));
                 card.append(filterBox);
             } else if (locked(n.id)) {
-                card.append(h("div.sb-section-label", null, "Keep the cells where"), readOnly(n),
+                card.append(part(1, "Cells", "adata.obs", "Keep the cells where"), readOnly(n),
                     h("button.sb-btn.sb-edit", { type: "button", onclick: () => askEdit(n.id) }, icon("rename", "xs"), h("span", null, "Edit")));
             } else {
-                card.append(h("div.sb-section-label", null, "Keep the cells where"), filterBox);
+                card.append(part(1, "Cells", "adata.obs", "Keep the cells where"), filterBox);
                 editor = F().editor(filterBox, {
                     fields: () => S.fields.get(baseOf(S.sel)) || S.fields.get("main"),
                     gated, parentName: () => (parent ? parent.name : "All cells"),
@@ -488,7 +488,14 @@ window.ScimapSubsetSheet = (function () {
                 editor.set(F().fromExpr(n.expr));
                 loadFields(baseOf(S.sel)).then(() => { if (editor && editorFor === n.id) editor.refresh(S.summaries); });
             }
-            if (!n.system) card.append(markersSection(n));
+            if (!n.system) {
+                const markers = markersSection(n);
+                card.append(markers);
+                // Its count needs the base's markers, read once.
+                if (!S.fields.has(baseOf(n.id))) loadFields(baseOf(n.id)).then(() => {
+                    if (editorFor === n.id && markers.isConnected) markers.replaceWith(markersSection(n));
+                });
+            }
             resultNode = h("div.sb-result");
             card.append(resultNode);
             paintResult();
@@ -575,6 +582,12 @@ window.ScimapSubsetSheet = (function () {
             return Object.assign({}, base, { markers: (base.markers || []).filter((m) => kept.includes(m)) });
         }
 
+        /** A numbered part of the card: "1 Cells · adata.obs", what it does beneath. */
+        function part(number, name, slot, say) {
+            return h("div.sb-part", null, h("span.sb-part-n", null, String(number)),
+                h("div.sb-part-text", null, h("strong", null, name, h("span", null, slot)), h("span", null, say)));
+        }
+
         function markersSection(n) {
             const parent = n.parent ? find(n.parent) : null;
             const offered = fieldsFor(n.id).markers || [];
@@ -585,10 +598,10 @@ window.ScimapSubsetSheet = (function () {
             else if (!own) text = mine.length + " markers, as " + (parent ? parent.name : "its parent") + " keeps";
             else text = mine.length + " of " + offered.length + ": " + mine.slice(0, 6).join(", ") + (mine.length > 6 ? ", …" : "");
             return h("div.sb-markers", null,
-                h("div.sb-section-label", null, "Markers"),
+                part(2, "Markers", "adata.var", "Keep these markers"),
                 h("div.sb-markers-row", null, h("span.sb-markers-text", null, text),
                     own ? h("button.sb-link", { type: "button", onclick: () => guard(n.id, () => change(() => { delete find(n.id).markers; })) }, "Keep all") : null,
-                    h("button.sb-link", { type: "button", onclick: () => guard(n.id, () => chooseMarkers(n.id)) }, icon("grid", "xs"), h("span", null, "Choose"))));
+                    h("button.sb-btn.sb-choose", { type: "button", onclick: () => guard(n.id, () => chooseMarkers(n.id)) }, h("span", null, "Choose markers"))));
         }
 
         function chooseMarkers(id) {
