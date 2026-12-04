@@ -50,6 +50,8 @@ def setup(notebook_id, cell_id=None) -> dict:
             if cell.get("id") == cell_id:
                 params = cell.get("params") or {}
     plain, qc = regions.selected(params, inv)
+    from plexora.plugins.scimap.server import install
+
     images = []
     for image in inv["images"]:
         frame = made.get(image["name"]) or {}
@@ -69,6 +71,15 @@ def setup(notebook_id, cell_id=None) -> dict:
         "overlaps": [{"value": v, "label": t} for v, t in OVERLAPS],
         "unit": "µm" if (work or {}).get("coordinates") == "um" else "px",
         "digest": regions.digest(document),
+        # The Regions sheet: every region, what the step leaves out, and what
+        # the installed SCIMAP Pro can do (`why` says what it cannot).
+        "regions": regions.listing(document, work),
+        "skip": {p: sorted(ids) for p, ids in regions.skipped(params).items()},
+        "overlap": params.get("overlap") or "combine",
+        "step": cell_id,
+        "supports": {k: install.supports(k) for k in ("region_pick", "region_ids", "region_files",
+                                                      "region_counts")},
+        "why": {k: install.why_not(k) for k in ("region_pick", "region_files", "region_counts")},
     }
 
 
@@ -78,13 +89,20 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
     plain, qc = regions.selected(p, inv)
     if not plain and not qc:
         if not inv["categories"]:
-            raise ValueError("No regions are drawn in the viewer yet. Draw some with Regions in the viewer, "
-                             "then run this step.")
+            raise ValueError("There are no regions yet. Add some with Regions: draw them in the viewer or on "
+                             "the tissue map, or bring them in from a file.")
         raise ValueError("Choose at least one category of regions.")
     own = _own_outputs(document, cell_id) if cell_id else []
     label = str(p.get("label") or "").strip() or regions.free_label(regions.DEFAULT_LABEL, work, own)
     taken = {c["name"] for c in work.get("columns") or []} - set(own)
-    for name in (label, f"{label}_name", f"{label}_qc"):
+    from plexora.plugins.scimap.server import install
+
+    skip = regions.skipped(p)
+    if skip and not install.supports("region_pick"):
+        raise ValueError(install.why_not("region_pick"))
+    # Each cell's region id: new steps ask for it, where SCIMAP Pro can write it.
+    ids = bool(p.get("ids")) and install.supports("region_ids")
+    for name in (label, f"{label}_name", f"{label}_qc") + ((f"{label}_id",) if ids else ()):
         if name in taken:
             raise ValueError(f"The working file has a column named {name} that this step did not make; "
                              "choose another name.")
@@ -124,6 +142,12 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
                    "transform": {n: made[n]["xy"] for n in names if "xy" in (made.get(n) or {})}}
         if name_column:
             options["nameLabel"] = name_column
+            if ids:
+                options["idLabel"] = f"{column}_id"
+        # Only when something is left out: an option that is not passed keeps
+        # an older step's call, and its identity, as it was.
+        if skip.get(project):
+            options["excludeRegions"] = sorted(skip[project])
         return {"key": "hl.syncFromViewer", "label": None,
                 "kwargs": {"what": ["regions"], "viewer": "plexora", "project": project, "subset": names,
                            "imageId": image_column, "regionsLabel": column, "regionsBy": "category",
@@ -135,14 +159,20 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
             calls.append(call(project, names, label, plain, f"{label}_name"))
         if qc:
             calls.append(call(project, names, f"{label}_qc", qc, None))
+    if not calls:
+        raise ValueError("No image of this notebook has regions to use.")
     main = calls[-1]
-    rows = regions.features(document, work, plain + qc)
-    outputs = ([f"obs:{label}", f"obs:{label}_name"] if plain else []) + ([f"obs:{label}_qc"] if qc else [])
+    rows = regions.features(document, work, plain + qc, skip)
+    if not rows and skip:
+        raise ValueError("Every region is left out. Tick at least one region.")
+    outputs = (([f"obs:{label}", f"obs:{label}_name"] + ([f"obs:{label}_id"] if ids else [])) if plain else []) \
+        + ([f"obs:{label}_qc"] if qc else [])
+    used = {"fingerprint": regions.fingerprint(rows), "features": rows,
+            "digest": regions.digest(document), "categories": plain, "qc": qc, "overlap": overlap}
+    if skip:
+        used["skip"] = {project: sorted(found) for project, found in skip.items()}
     return {"key": main["key"], "kwargs": main["kwargs"], "label": label, "before": calls[:-1],
-            "inputs": {}, "writes_columns": outputs,
-            "regions": {"fingerprint": regions.fingerprint(rows), "features": rows,
-                        "digest": regions.digest(document), "categories": plain, "qc": qc,
-                        "overlap": overlap}}
+            "inputs": {}, "writes_columns": outputs, "regions": used}
 
 
 def current(document, work, cell) -> dict | None:
@@ -152,7 +182,8 @@ def current(document, work, cell) -> dict | None:
     used = (run.get("effective") or {}).get("regions") or {}
     if run.get("status") != "done" or not used:
         return None
-    rows = regions.features(document, work, list(used.get("categories") or []) + list(used.get("qc") or []))
+    rows = regions.features(document, work, list(used.get("categories") or []) + list(used.get("qc") or []),
+                            regions.skipped(cell.get("params")))
     now = regions.fingerprint(rows)
     if now == used.get("fingerprint"):
         return None

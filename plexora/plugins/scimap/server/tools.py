@@ -317,9 +317,10 @@ TOOLS = {
                    _f("label", "Result name", "label", None)],
     },
     "regions": {
-        "name": "Regions from the viewer", "icon": "map", "call": "hl.syncFromViewer", "produces": "regions",
-        "summary": "Labels each cell with the region it is in, from the regions drawn in the viewer. "
-                   "Follows the viewer: a region drawn, reshaped or deleted there updates the labels.",
+        "name": "Regions", "icon": "map", "call": "hl.syncFromViewer", "produces": "regions",
+        "summary": "Labels each cell with the region it is in. Draw regions in the viewer or on the tissue map, "
+                   "or bring them in from Plexora, QuPath or OMERO. Follows the viewer: a region drawn, reshaped "
+                   "or deleted there updates the labels.",
         "fields": [],
     },
     "subset": {
@@ -396,7 +397,7 @@ TOOLS = {
 
 #: Which tool's result a "Requires …" reason names.
 ROLE_WORDS = {"clusters": "clusters", "neighborhoods": "neighborhoods", "labels": "cell labels",
-              "regions": "regions (Regions from the viewer)",
+              "regions": "regions (Regions)",
               "clusters_first": "clusters or neighborhoods", "samples": "a sample column with two groups or more",
               "replicates": "another sample column", "labels_states": "cell labels",
               "result": "a Spatial distance or Cell-cell interaction step"}
@@ -1475,7 +1476,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             raise ValueError(gone(p["roi"], "regions"))
         roi = p.get("roi") or (_latest(found, document) if found else None)
         if roi is None:
-            raise ValueError(f"{tool['name']} needs regions first: run Regions from the viewer.")
+            raise ValueError(f"{tool['name']} needs regions first: add them with Regions.")
         inputs["roi"] = roi
         # BIOLOGIST-R5-12: compare the named regions of a category one by one.
         if p.get("by_name") == "name" and f"{roi}_name" in found:

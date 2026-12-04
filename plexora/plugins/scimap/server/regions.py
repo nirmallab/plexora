@@ -142,10 +142,80 @@ def selected(params, inv) -> tuple[list, list]:
     return plain, qc
 
 
-def features(document, work, categories) -> list:
+def listing(document, work) -> list:
+    """Every region of every image, one row each, for the Regions sheet:
+    `{id, project, image, name, category, color, qc, method, origin, solid}`.
+    A region is its project's (ids are unique within a project only), placed
+    on the image value its project's image shows."""
+    primaries = _primaries(document, work)
+    rows = []
+    seen = set()
+    for image in images_of(document, work):
+        project = image["project"]
+        if project in seen:
+            continue
+        seen.add(project)
+        shown = primaries.get(project)
+        found = _inventory_of(project)
+        labels = {c["id"]: c for c in found["categories"]}
+        for feature in found["features"]:
+            category = labels.get(feature["category_id"]) or {"label": feature["category_id"]}
+            rows.append({"id": feature["id"], "project": project, "image": shown,
+                         "name": feature.get("name") or "", "category": category["label"],
+                         "color": category.get("color"), "qc": bool(category.get("qc")),
+                         "method": feature.get("method"), "origin": feature.get("origin") or "viewer",
+                         "solid": bool(feature.get("solid")), "hash": feature["hash"]})
+    return rows
+
+
+def skipped(params) -> dict:
+    """`{project: set(ids)}`: the regions a step leaves out (`skip`)."""
+    out = {}
+    for project, ids in ((params or {}).get("skip") or {}).items():
+        if isinstance(ids, list) and ids:
+            out[str(project)] = {str(i) for i in ids}
+    return out
+
+
+# -- one region's outline between the image's pixels and the working file ----------
+
+
+def _affine(matrix, geometry):
+    (a, b, c), (d, e, f) = matrix
+
+    def ring(points):
+        return [[a * float(x) + b * float(y) + c, d * float(x) + e * float(y) + f] for x, y, *_ in points]
+
+    if geometry["type"] == "Polygon":
+        return {"type": "Polygon", "coordinates": [ring(r) for r in geometry["coordinates"]]}
+    return {"type": "MultiPolygon", "coordinates": [[ring(r) for r in p] for p in geometry["coordinates"]]}
+
+
+def inverse(matrix):
+    """The 2x3 affine that undoes `matrix`."""
+    import numpy as np
+
+    full = np.vstack([np.asarray(matrix, dtype=float), [0.0, 0.0, 1.0]])
+    back = np.linalg.inv(full)
+    return [list(map(float, back[0])), list(map(float, back[1]))]
+
+
+def to_pixels(frame, geometry):
+    """An outline drawn over the working file's cells, in the image's pixels."""
+    return _affine(frame["xy"], geometry)
+
+
+def from_pixels(frame, geometry):
+    """A stored outline (image pixels), in the working file's coordinates."""
+    return _affine(inverse(frame["xy"]), geometry)
+
+
+def features(document, work, categories, skip=None) -> list:
     """`[[image, id, hash, name, category]]` of the regions in `categories`
-    (labels), sorted: what a step's labels are made from."""
+    (labels), sorted: what a step's labels are made from. `skip`
+    (`{project: ids}`) leaves single regions out."""
     wanted = set(categories)
+    skip = skip or {}
     rows = []
     images = images_of(document, work)
     primaries = _primaries(document, work)
@@ -160,6 +230,8 @@ def features(document, work, categories) -> list:
         labels = {c["id"]: c["label"] for c in found["categories"]}
         for feature in found["features"]:
             label = labels.get(feature["category_id"], feature["category_id"])
+            if feature["id"] in skip.get(project, ()):
+                continue
             if label in wanted and not feature.get("solid"):
                 rows.append([shown, feature["id"], feature["hash"], feature["name"], label])
     return sorted(rows)

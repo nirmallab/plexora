@@ -88,7 +88,7 @@ def test_microns_are_placed_on_the_image_through_the_pixel_size():
 
 def test_no_regions_drawn_is_said_plainly(monkeypatch):
     monkeypatch.setattr(regions, "_inventory_of", lambda project: {"revision": 0, "categories": [], "features": []})
-    with pytest.raises(ValueError, match="No regions are drawn"):
+    with pytest.raises(ValueError, match="no regions yet"):
         regionstep.plan(DOCUMENT, WORK, {}, "imageid")
 
 
