@@ -290,7 +290,7 @@ window.ScimapSubsetFilter = (function () {
         }
         const short = (v) => String(+Number(v).toPrecision(3));
         const ticks = h("div.sb-hist-ticks", null, h("span", null, short(x0)), h("span", null, short(x1)));
-        const wrap = h("div.sb-hist-wrap", { "data-tooltip": "Drag across to set the range" }, svg, ticks);
+        const wrap = h("div.sb-hist-wrap", { "aria-label": "Drag across to set the range" }, svg, ticks);
         // Drag across the chart to set the range.
         svg.addEventListener("pointerdown", (e) => {
             const box = svg.getBoundingClientRect();
@@ -440,7 +440,7 @@ window.ScimapSubsetFilter = (function () {
             const expr = row.leaf && complete(row.leaf) ? (row.neg ? { not: row.leaf } : row.leaf) : null;
             const node = h("div.sb-row.sb-sumrow" + (row._new ? ".is-new" : "") + (expr ? "" : ".is-unset"));
             row._new = false;
-            const open = h("button.sb-sumtext", { type: "button", "data-tooltip": "Change this condition",
+            const open = h("button.sb-sumtext", { type: "button", "aria-label": "Change this condition",
                 onclick: () => ctx.editRow(row, (made) => {
                     if (made.draw) { ctx.drawOnMap(row, () => { changed(); paint(); }); return; }
                     row.leaf = made.leaf; row.neg = Boolean(made.neg); changed(); paint();

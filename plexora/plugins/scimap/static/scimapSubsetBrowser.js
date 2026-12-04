@@ -236,10 +236,7 @@ window.ScimapSubsetBrowser = (function () {
         function row(it) {
             const node = h("button.sbb-row", { type: "button", "data-key": it.key, onclick: () => pick(it),
                 onkeydown: (e) => arrows(e, ".sbb-row") },
-            h("span.sbb-rname", null, it.label), h("span.sbb-rsub", null, it.hint || ""), h("span.sbb-rviz"));
-            node._item = it;
-            fill(node, it);
-            if (observer && it.profile && !profiles.has(it.key)) observer.observe(node);
+            h("span.sbb-rname", null, it.label), h("span.sbb-rsub", null, it.hint || ""));
             return node;
         }
 
@@ -306,26 +303,36 @@ window.ScimapSubsetBrowser = (function () {
 
         function byName() {
             let q = "";
-            const list = h("div.sbb-rows.is-dense");
+            const grid = h("div.sbb-mgrid", { role: "group", "aria-label": "Markers" });
             const search = searchField("Find a marker", (value) => { q = value; paint(); }, null);
             body.append(h("div.sbb-steprow", null, search.node,
-                h("button.sbb-link", { type: "button", onclick: () => pasteBox() }, "Paste a list")), list);
+                h("button.sbb-link", { type: "button", onclick: () => pasteBox() }, "Paste a list")), grid);
+            let drag = null;   // {on}: what a drag sets every pill it crosses to
+            const set = (pill, m, on) => {
+                if (on) picked.add(m); else picked.delete(m);
+                pill.classList.toggle("is-on", on);
+                pill.setAttribute("aria-checked", on ? "true" : "false");
+            };
+            const up = () => { if (drag) { drag = null; paintMarkersBar(); } window.removeEventListener("pointerup", up); };
             function paint() {
-                list.textContent = "";
+                grid.textContent = "";
                 names.filter((m) => !q || m.toLowerCase().includes(q)).forEach((m) => {
-                    const node = h("button.sbb-row.sbb-checkrow" + (picked.has(m) ? ".is-on" : ""), { type: "button", role: "checkbox",
-                        "aria-checked": picked.has(m) ? "true" : "false",
-                        onclick: () => {
-                            if (picked.has(m)) picked.delete(m); else picked.add(m);
-                            node.classList.toggle("is-on", picked.has(m));
-                            node.setAttribute("aria-checked", picked.has(m) ? "true" : "false");
-                            paintMarkersBar();
-                        },
-                        onkeydown: (e) => arrows(e, ".sbb-row") },
-                    h("i.sbb-check", null, icon("check", "xs")), h("span.sbb-rname", null, m));
-                    list.append(node);
+                    const pill = h("button.sbb-mpill" + (picked.has(m) ? ".is-on" : ""), { type: "button", role: "checkbox",
+                        "aria-checked": picked.has(m) ? "true" : "false" }, h("i.sbb-dot", null, icon("check", "xs")), h("span", null, m));
+                    pill.addEventListener("pointerdown", (e) => {
+                        if (e.button !== 0) return;
+                        e.preventDefault();
+                        drag = { on: !picked.has(m) };
+                        set(pill, m, drag.on);
+                        window.addEventListener("pointerup", up);
+                    });
+                    pill.addEventListener("pointerenter", () => { if (drag) set(pill, m, drag.on); });
+                    pill.addEventListener("keydown", (e) => {
+                        if (e.key === " " || e.key === "Enter") { e.preventDefault(); set(pill, m, !picked.has(m)); paintMarkersBar(); }
+                    });
+                    grid.append(pill);
                 });
-                if (!list.children.length) list.append(h("div.sbb-empty", null, "No marker matches “" + q + "”."));
+                if (!grid.children.length) grid.append(h("div.sbb-empty", null, "No marker matches “" + q + "”."));
             }
             paint();
             requestAnimationFrame(() => search.input.focus());
@@ -500,6 +507,7 @@ window.ScimapSubsetBrowser = (function () {
                 : variable.type === "marker" ? Object.assign({ marker: variable.name }, variable.layer ? { layer: variable.layer } : {})
                     : variable.type === "gate" ? { marker: variable.name, layer: o.gated } : null;
             let summary = null;
+            let currentOp = F.operatorOf({ leaf: made.leaf, neg: made.neg }, fields, o.gated);
             if (profileKey && o.profile) {
                 o.profile([profileKey], { bins: 48, maxCategories: 300 }).then((answer) => { summary = answer[0] || null; paintValue(); }).catch(() => {});
             }
@@ -513,29 +521,32 @@ window.ScimapSubsetBrowser = (function () {
                     try {
                         const found = await o.preview(alone, editor ? editor.exprWith(row, made) : alone);
                         preview.textContent = "";
-                        preview.append(h("b", null, found.alone.toLocaleString()), " of " + found.of.toLocaleString() + " cells meet it",
-                            found.combined !== found.alone ? h("span", null, " · " + found.combined.toLocaleString() + " with the other conditions") : null);
+                        preview.append(...[h("b", null, found.alone.toLocaleString()), " of " + found.of.toLocaleString() + " cells meet it",
+                            found.combined !== found.alone ? h("span", null, " · " + found.combined.toLocaleString() + " with the other conditions") : null].filter(Boolean));
                     } catch (err) { preview.textContent = ""; }
                 }, 180);
             };
             function paintOps() {
                 ops.textContent = "";
                 const list = F.operators(variable, fields);
-                const at = F.operatorOf({ leaf: made.leaf, neg: made.neg }, fields, o.gated);
-                list.forEach((op) => ops.append(h("button.sbb-seg" + (op.id === at ? ".is-on" : ""), { type: "button", onclick: () => {
-                    const r = { leaf: made.leaf, neg: made.neg };
-                    F.applyOperator(r, op.id);
-                    made.leaf = r.leaf; made.neg = r.neg;
-                    paintOps(); paintValue();
-                } }, op.label)));
+                const segs = h("div.sbb-segs", { role: "radiogroup" });
+                list.forEach((op) => segs.append(h("button.sbb-seg" + (op.id === currentOp ? ".is-on" : ""), { type: "button", role: "radio",
+                    "aria-checked": op.id === currentOp ? "true" : "false", onclick: () => {
+                        const r = { leaf: made.leaf, neg: made.neg };
+                        F.applyOperator(r, op.id);
+                        made.leaf = r.leaf; made.neg = r.neg; currentOp = op.id;
+                        paintOps(); paintValue();
+                    } }, op.label)));
+                if (list.length > 1) ops.append(segs);
                 if (variable.type !== "gate" && variable.type !== "polygon") {
-                    ops.append(h("span.sbb-grow"), h("button.sbb-link" + (made.neg ? ".is-on" : ""), { type: "button",
-                        onclick: () => { made.neg = !made.neg; paintOps(); ask(); } }, made.neg ? "Leaving these out" : "Leave these out instead"));
+                    ops.append(h("span.sbb-grow"), h("button.sbb-toggle" + (made.neg ? ".is-on" : ""), { type: "button", role: "switch",
+                        "aria-checked": made.neg ? "true" : "false", onclick: () => { made.neg = !made.neg; paintOps(); ask(); } },
+                    h("i"), h("span", null, "Leave these out")));
                 }
             }
             function paintValue() {
                 value.textContent = "";
-                const op = F.operatorOf({ leaf: made.leaf, neg: made.neg }, fields, o.gated);
+                const op = currentOp;
                 const leaf = made.leaf;
                 if (variable.type === "gate") {
                     const s = positive(summary);
@@ -569,14 +580,17 @@ window.ScimapSubsetBrowser = (function () {
                     paintList();
                 } else if (op === "between" || op === "atLeast" || op === "atMost") {
                     const set = (a, b) => { if (op !== "atMost") leaf.min = a; if (op !== "atLeast") leaf.max = b; paintValue(); ask(); };
-                    value.append(F.histogram(summary, op === "atMost" ? null : leaf.min, op === "atLeast" ? null : leaf.max, set, op, 120));
+                    value.append(F.histogram(summary, op === "atMost" ? null : leaf.min, op === "atLeast" ? null : leaf.max, set, op, 80));
                     const field = (which) => {
                         const input = h("input.sbb-num", { type: "text", inputmode: "decimal", value: leaf[which] === null || leaf[which] === undefined ? "" : String(leaf[which]),
-                            placeholder: which === "min" ? "from" : "to" });
+                            placeholder: "—", "aria-label": which === "min" ? "From" : "To" });
                         input.addEventListener("change", () => { const v = input.value.trim() === "" ? null : Number(input.value); if (v === null || Number.isFinite(v)) { leaf[which] = v; paintValue(); ask(); } });
+                        input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); });
                         return input;
                     };
-                    value.append(h("div.sbb-steprow", null, op !== "atMost" ? field("min") : null, op === "between" ? h("span.sbb-label", null, "to") : null, op !== "atLeast" ? field("max") : null));
+                    const put = (...kids) => h("div.sbb-range", null, ...kids.filter(Boolean));
+                    value.append(put(op !== "atMost" ? h("span.sbb-label", null, op === "atLeast" ? "At least" : "From") : null, op !== "atMost" ? field("min") : null,
+                        op !== "atLeast" ? h("span.sbb-label", null, op === "atMost" ? "At most" : "to") : null, op !== "atLeast" ? field("max") : null));
                 } else if (op === "contains" || op === "oneOf") {
                     const input = h("input.sbb-num.is-wide", { type: "text", placeholder: op === "contains" ? "Text" : "Values, separated by commas",
                         value: op === "contains" ? (leaf.contains || "") : (leaf.in || []).join(", ") });
