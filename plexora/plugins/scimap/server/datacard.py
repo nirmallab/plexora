@@ -70,10 +70,13 @@ def _file_key(work):
         return None
 
 
-def _cached(name, work, compute):
+def _cached(name, work, compute, where=None, depends=()):
     """`compute()` once per working file and modification time; while a step writes the file, the last
-    answer for it (or None)."""
-    from plexora.plugins.scimap.server import working
+    answer for it (or None). Another reader holding the file is waited for (`working.read_lock`).
+
+    `where` (`keep.folder`) keeps the answer on disk too, under the file's key and `depends` (what else
+    `compute` reads), so it outlives a restart."""
+    from plexora.plugins.scimap.server import keep, working
 
     key = _file_key(work)
     if key is None:
@@ -81,11 +84,22 @@ def _cached(name, work, compute):
     with _lock:
         if (name, key) in _cache:
             return _cache[(name, key)]
-    held = working._file_lock(key[0])
-    if not held.acquire(blocking=False):
+    file_key = keep.file_key(key[0]) if where is not None else None
+    kept_key = [file_key, name, list(depends)] if file_key and file_key[1] == key[1] else None
+    kept_name = f"{name}:{key[0]}"
+    kept = keep.load(where, kept_name, kept_key)
+    if kept is not None:
+        with _lock:
+            _cache[(name, key)] = kept
+        return kept
+    held = working.read_lock(key[0])
+    if held is None:
         with _lock:
             return next((v for (n, k), v in _cache.items() if n == name and k[0] == key[0]), None)
     try:
+        with _lock:
+            if (name, key) in _cache:  # another request read it while this one waited
+                return _cache[(name, key)]
         value = compute()
     except Exception:  # noqa: BLE001 -- a fact that cannot be read leaves its row as recorded
         value = None
@@ -95,6 +109,8 @@ def _cached(name, work, compute):
         if len(_cache) > 64:
             _cache.clear()
         _cache[(name, key)] = value
+    if value is not None:
+        keep.save(where, kept_name, kept_key, value)
     return value
 
 
@@ -107,9 +123,9 @@ def _ledger(work):
     return _cached("existing", work, read)
 
 
-def _spacing(work):
+def _spacing(work, where=None):
     """The spacing Prepare measured on every position; for a file prepared before it did, measured now on
-    the file (a sample, when Prepare sampled)."""
+    the file (a sample, when Prepare sampled), and kept in `where` (`keep.folder`) when given."""
     if (work or {}).get("spacing"):
         return work["spacing"]
     from plexora.plugins.scimap.server import working
@@ -120,7 +136,8 @@ def _spacing(work):
         if found and work.get("sample"):
             found["measured"] = "the prepared cells, a sample"
         return found
-    return _cached("spacing", work, read)
+    return _cached("spacing", work, read, where=where,
+                   depends=[work.get(k) for k in ("x_column", "y_column", "image_column", "sample")])
 
 
 def _picture(work, limit=160):
@@ -263,14 +280,15 @@ def _pixel_size(work):
     return sizes.pop() if len(sizes) == 1 else None
 
 
-def positions(work, mode=None) -> dict:
-    """The positions row's facts: the recorded unit, its source, and the spacing check."""
+def positions(work, mode=None, where=None) -> dict:
+    """The positions row's facts: the recorded unit, its source, and the spacing check (`where`: the
+    notebook's `keep.folder`)."""
     from plexora.plugins.scimap.server import facts
 
     unit = work.get("coordinates") or "px"
     pixel = _pixel_size(work)
     scale = work.get("microns_per_unit") or (1.0 if unit == "um" else pixel)
-    spaced = _spacing(work)
+    spaced = _spacing(work, where)
     check = facts.plausibility(spaced, unit, scale, pixel_size=pixel, mode=mode)
     source = ("your change" if work.get("coordinates_by") == "user" else
               "the reader's record" if work.get("coordinates_from") == "reader" else
@@ -305,7 +323,9 @@ def build(document, work, mode=None) -> dict | None:
         note += " · a random sample"
     rows.append({"key": "cells", "label": "Cells", "value": f"{n_cells:,}", "note": note, "state": "ok"})
 
-    where = positions(work, mode)
+    from plexora.plugins.scimap.server import keep
+
+    where = positions(work, mode, keep.folder(document.get("id")))
     unit = where["unit"]
     word = UNIT_WORDS.get(unit, "not recorded")
     low, high = where["band"]

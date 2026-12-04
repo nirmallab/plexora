@@ -1241,6 +1241,8 @@ def notebook_by_id(notebook_id):
     if not store.exists(notebook_id):
         return redirect(f"{PLUGIN.url_prefix}/notebook")
     runner.warm()
+    # The page's first view reads the working file: start reading it now, while the page loads.
+    notebooks.warm_open(notebook_id)
     return render_template("scimap/workspace.html", data=_page_data(notebook_id=notebook_id))
 
 

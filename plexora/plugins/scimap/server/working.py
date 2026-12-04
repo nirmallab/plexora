@@ -951,13 +951,19 @@ def _uns_safe(record):
 # -- reading it back ------------------------------------------------------
 
 
-def describe(path, refresh=False, image_column=None) -> dict:
+def describe(path, refresh=False, image_column=None, keep=None) -> dict:
     """`{n_cells, markers, images, image_counts, columns: [{name, kind,
     categories, n}]}` for the working file, cached on its modification time.
 
     `images` are the values of `image_column`: the column the working record
     names (an AnnData used in place keeps its own, such as `section_id`),
-    `imageid` when none is given."""
+    `imageid` when none is given.
+
+    `keep` is a notebook's folder for readings (`keep.folder`): the
+    description is kept there too, so the first open after a restart does
+    not read the file again."""
+    from plexora.plugins.scimap.server import keep as _keep
+
     path = str(path)
     image_column = str(image_column or IMAGE_COLUMN)
     try:
@@ -965,19 +971,46 @@ def describe(path, refresh=False, image_column=None) -> dict:
     except FileNotFoundError:
         return {"exists": False}
     key = (path, image_column)
+    name = f"describe:{image_column}:{path}"
     with _meta_lock:
         hit = _meta_cache.get(key)
-        if hit and hit[0] == stamp and not refresh:
-            return hit[1]
+    if hit and hit[0] == stamp and not refresh:
+        if keep is not None:
+            _keep.save(keep, name, _kept_key(path, stamp, image_column), hit[1])
+        return hit[1]
+    if keep is not None and not refresh:
+        kept = _keep.load(keep, name, _kept_key(path, stamp, image_column))
+        if isinstance(kept, dict) and kept.get("mtime") == stamp:
+            with _meta_lock:
+                _meta_cache[key] = (stamp, kept)
+            return kept
     lock = _file_lock(path)
     if hit is None:
         lock.acquire()
     elif not lock.acquire(blocking=False):
         return hit[1]  # a step is writing: the last description stands
     try:
-        return _describe(path, stamp, image_column)
+        if not refresh:
+            with _meta_lock:
+                again = _meta_cache.get(key)
+            if again and again[0] == stamp and again is not hit:
+                return again[1]  # another reader described it while this one waited
+        info = _describe(path, stamp, image_column)
     finally:
         lock.release()
+    if keep is not None:
+        _keep.save(keep, name, _kept_key(path, stamp, image_column), info)
+    return info
+
+
+def _kept_key(path, stamp, image_column):
+    """The key a description is kept on disk under: the file as `keep.file_key` names it, at `stamp`."""
+    from plexora.plugins.scimap.server import keep as _keep
+
+    found = _keep.file_key(path)
+    if found is None or found[1] != stamp:
+        return None  # the file moved on since `stamp`: keep nothing
+    return [*found, image_column]
 
 
 def _describe(path, stamp, image_column=IMAGE_COLUMN) -> dict:

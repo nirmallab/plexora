@@ -305,3 +305,197 @@ def test_the_big_file_shape_describes_the_same(tmp_path):
     adata.write_h5ad(path)
     expected = _old_describe(path)
     assert json.dumps(working._describe_parts(path, expected["mtime"], "imageid")) == json.dumps(expected)
+
+
+# -- kept on disk beside the notebook (a restart does not make the next open cold) -----------------------------
+
+
+def _notebook():
+    from plexora.plugins.scimap.server import store
+
+    made = store.create({"title": "open speed", "cells": [],
+                         "context": {"kind": "project", "id": "p", "name": "p", "projects": ["p"]}})
+    return made["id"]
+
+
+def _restart():
+    """What a restart forgets: every in-memory reading."""
+    from plexora.plugins.scimap.server import datacard, keep, modes
+
+    working._meta_cache.clear()
+    modes._cache.clear()
+    modes._last.clear()
+    datacard._cache.clear()
+    keep._written.clear()
+
+
+def _touch(path):
+    import os
+
+    stat = os.stat(path)
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+
+
+def test_keep_round_trip_and_misses():
+    from plexora.plugins.scimap.server import keep
+
+    nb = _notebook()
+    where = keep.folder(nb)
+    assert where is not None and keep.folder("nb_000000000000") is None and keep.folder(None) is None
+    value = {"a": [1, 2.5, None, "x"], "nan": float("nan"), "ok": True}
+    assert keep.save(where, "thing:/data/a.h5ad", ["/data/a.h5ad", 1, 2], value)
+    got = keep.load(where, "thing:/data/a.h5ad", ["/data/a.h5ad", 1, 2])
+    assert got["a"] == value["a"] and got["ok"] is True and got["nan"] != got["nan"]
+    keep._written.clear()
+    assert keep.load(where, "thing:/data/a.h5ad", ["/data/a.h5ad", 1, 3]) is None  # the file moved on
+    assert keep.load(where, "thing:/data/b.h5ad", ["/data/a.h5ad", 1, 2]) is None  # another reading
+    # What JSON would not give back as it was is never kept.
+    assert not keep.save(where, "tuple", ["k"], {"a": (1, 2)})
+    assert not keep.save(where, "numpy", ["k"], {"a": np.int64(3)})
+    assert keep.load(where, "tuple", ["k"]) is None and keep.load(where, "numpy", ["k"]) is None
+    # A release change is a miss.
+    keep.releases()
+    keep._releases[0] = -1
+    try:
+        assert keep.load(where, "thing:/data/a.h5ad", ["/data/a.h5ad", 1, 2]) is None
+    finally:
+        keep._releases.clear()
+
+
+def test_describe_is_read_from_disk_after_a_restart_until_the_file_changes(tmp_path, monkeypatch):
+    from plexora.plugins.scimap.server import keep
+
+    path = _write(tmp_path / "w.h5ad")
+    where = keep.folder(_notebook())
+    first = working.describe(path, keep=where)
+    assert list(where.glob("describe-*.json"))
+    _restart()
+    calls = []
+    real = working._describe
+
+    def counted(*a, **k):
+        calls.append(a)
+        return real(*a, **k)
+
+    monkeypatch.setattr(working, "_describe", counted)
+    assert working.describe(path, keep=where) == first and calls == []
+    _touch(path)
+    _restart()
+    again = working.describe(path, keep=where)
+    assert len(calls) == 1 and again["mtime"] != first["mtime"]
+    _restart()
+    assert working.describe(path, keep=where) == again and len(calls) == 1
+
+
+def test_a_description_made_after_a_step_reaches_the_disk_on_the_next_view(tmp_path):
+    """A step refreshes the description in memory as it lets go of the file (no notebook folder there);
+    the next view's describe keeps it."""
+    from plexora.plugins.scimap.server import keep
+
+    path = _write(tmp_path / "w.h5ad")
+    where = keep.folder(_notebook())
+    working.describe(path, keep=where)
+    with working.writing(path):
+        _touch(path)
+    fresh = working.describe(path, keep=where)
+    _restart()
+    assert keep.load(where, f"describe:imageid:{path}", working._kept_key(path, fresh["mtime"], "imageid")) == fresh
+
+
+def test_two_readers_describe_a_file_once(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    path = _write(tmp_path / "w.h5ad")
+    calls = []
+    real = working._describe_parts
+
+    def slow(*a, **k):
+        calls.append(a)
+        time.sleep(0.3)
+        return real(*a, **k)
+
+    monkeypatch.setattr(working, "_describe_parts", slow)
+    _restart()
+    out = []
+    threads = [threading.Thread(target=lambda: out.append(working.describe(path))) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(calls) == 1 and out[0] == out[1]
+
+
+def test_scimap_pros_reading_is_kept_and_read_back_after_a_restart(tmp_path, monkeypatch):
+    from plexora.plugins.scimap.server import modes
+
+    path = _write(tmp_path / "w.h5ad")
+    nb = _notebook()
+    document = {"id": nb, "context": {"kind": "project", "id": "p", "projects": ["p"]}}
+    work = {"exists": True, "path": path, "markers": ["M0", "M1"]}
+    calls = []
+
+    def reading(p, context, n_features):
+        calls.append(p)
+        return {"facts": {"mode": "imaging", "n_features": n_features}, "states": {"cluster": "ready"},
+                "recipe": {"template": "imaging"}}, True
+
+    monkeypatch.setattr(modes, "_reading", reading)
+    _restart()
+    first = modes.advice(document, work)
+    _restart()
+    assert modes.advice(document, work) == first and len(calls) == 1
+    _touch(path)
+    _restart()
+    modes.advice(document, work)
+    assert len(calls) == 2
+    # A reading SCIMAP Pro could not make (the fallback) is not kept.
+    monkeypatch.setattr(modes, "_reading", lambda p, c, n: (calls.append(p) or {"facts": {"mode": "imaging"},
+                                                                                   "states": {}, "recipe": {}}, False))
+    _touch(path)
+    _restart()
+    modes.advice(document, work)
+    _restart()
+    modes.advice(document, work)
+    assert len(calls) == 4
+
+
+def test_the_cells_spacing_is_kept_too(tmp_path, monkeypatch):
+    from plexora.plugins.scimap.server import datacard, keep
+
+    path = _write(tmp_path / "w.h5ad")
+    where = keep.folder(_notebook())
+    work = {"exists": True, "path": path, "x_column": "X_centroid", "y_column": "Y_centroid",
+            "image_column": "imageid"}
+    first = datacard._spacing(work, where)
+    assert first and first["median"] > 0
+    _restart()
+    monkeypatch.setattr(working, "_file_spacing", lambda *a: pytest.fail("read the file again"))
+    assert datacard._spacing(work, where) == first
+    # Another column is another reading.
+    _restart()
+    with pytest.raises(pytest.fail.Exception):
+        datacard._spacing({**work, "image_column": "leiden"}, where)
+
+
+def test_opening_the_page_reads_the_working_file_in_the_background(tmp_path, monkeypatch):
+    from plexora.plugins.scimap.server import notebooks, store
+
+    path = _write(tmp_path / "w.h5ad")
+    nb = _notebook()
+    store.mutate(nb, lambda d: d.update(working={"path": path, "image_column": "imageid",
+                                                 "x_column": "X_centroid", "y_column": "Y_centroid"}))
+    _restart()
+    assert notebooks.warm_open(nb) is None  # off in a test run unless asked for
+    monkeypatch.setattr(notebooks, "WARM_OPEN", True)
+    try:
+        thread = notebooks.warm_open(nb)
+        assert thread is not None
+    finally:
+        notebooks.join_warm()
+    assert not thread.is_alive()
+    stamp = working._meta_cache[(path, "imageid")][0]
+    assert stamp == __import__("os").stat(path).st_mtime_ns
+    monkeypatch.setattr(working, "_describe", lambda *a: pytest.fail("described twice"))
+    assert notebooks.work_of(store.load(nb))["n_cells"] == 3000
+
