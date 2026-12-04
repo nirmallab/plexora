@@ -852,6 +852,32 @@ def subset_preview(notebook_id):
                                                 image=body.get("image"), by=body.get("by")))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/subsets/evaluate", methods=["POST"])
+@_guarded
+def subsets_evaluate(notebook_id):
+    """The Subset sheet's counts: the tree as the page holds it, unsaved edits and all."""
+    body = _body()
+    nodes = body.get("nodes") if isinstance(body.get("nodes"), list) else []
+    describe = body.get("describe") if isinstance(body.get("describe"), list) else []
+    return _binary(notebooks.subset_evaluate(notebook_id, nodes, selected=body.get("selected") or None,
+                                             describe=describe[:8]))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/subsets/fields", methods=["GET"])
+@_guarded
+def subsets_fields(notebook_id):
+    return _ok(fields=notebooks.subset_fields(notebook_id, request.args.get("node") or None))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/subsets/use", methods=["POST"])
+@_guarded
+def subsets_use(notebook_id):
+    body = _body()
+    steps = body.get("steps") if isinstance(body.get("steps"), list) else []
+    used = notebooks.use_subset(notebook_id, str(body.get("node") or ""), steps=steps)
+    return _ok(**used, view=notebooks.view(notebook_id))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/dataview/structure", methods=["GET"])
 @_guarded
 def dataview_structure(notebook_id):

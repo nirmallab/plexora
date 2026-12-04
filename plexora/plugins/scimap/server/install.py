@@ -101,6 +101,10 @@ NEEDS = {
     "regions": (("hl.syncFromViewer", "regionOptions"),
                 "Regions from the viewer needs SCIMAP Pro 0.1.31 or newer (hl.syncFromViewer with regionOptions)."),
     "subset": (("tl.subset", None), "Subset needs SCIMAP Pro 0.1.31 or newer (tl.subset)."),
+    # The Subset sheet: a tree of subsets counted live, filters on markers and drawn shapes,
+    # and/or/not (`tl.subsetTree`, and `tl.subset` taking expressions, both 0.1.35).
+    "subset_tree": (("tl.subsetTree", None),
+                    "The subset tree needs SCIMAP Pro 0.1.35 or newer (tl.subsetTree)."),
     # Check quality folds Plexora's image QC and the size and nuclear-stain
     # cut-offs into its one column of reasons (`tl.labelCells(where=)`).
     "quality_checks": (("tl.labelCells", "where"),
