@@ -27,6 +27,19 @@ window.ScimapSubsetSheet = (function () {
 
     let open_ = null;
 
+    // What is open (the sheet, the selected subset, its panel's part), kept for a reload of the page.
+    const KEY = (nbId) => "scimap.subsets.open." + nbId;
+    function keep(nbId, state) {
+        try { if (state) sessionStorage.setItem(KEY(nbId), JSON.stringify(state)); else sessionStorage.removeItem(KEY(nbId)); } catch (err) { /* not kept */ }
+    }
+    /** The page was reloaded with the sheet open: it opens again where it was. */
+    function restore(ws) {
+        let state = null;
+        try { state = JSON.parse(sessionStorage.getItem(KEY(ws.notebookId)) || "null"); } catch (err) { state = null; }
+        if (!state || !available(ws) || open_) return;
+        open(ws, { node: state.sel || null, panel: state.panel || null });
+    }
+
     // Element.append() writes null as the text "null"; h() skips it. This does as h() does.
     const put = (el, ...kids) => el.append(...kids.filter((k) => k !== null && k !== undefined && k !== false));
 
@@ -91,7 +104,7 @@ window.ScimapSubsetSheet = (function () {
                 if (S.sel) { select(null); return true; }
                 return false;
             },
-            onClose: () => { flush(); S.closed = true; clearInterval(poll); },
+            onClose: () => { if (S.browser) S.browser.close(); flush(); S.closed = true; clearInterval(poll); keep(nbId, null); },
             onClosed: () => { if (map) map.destroy(); open_ = null; ws.apply(ws.view); },
         });
 
@@ -239,7 +252,7 @@ window.ScimapSubsetSheet = (function () {
                             { duration: 280, delay: el._delay || 0, easing: EASE_OUT, fill: "backwards" });
                     });
                 }
-                el.onclick = (e) => { if (e.target.closest("button")) return; select(d.data.id === ROOT ? null : d.data.id); };
+                el.onclick = (e) => { e.stopPropagation(); if (e.target.closest("button")) return; select(d.data.id === ROOT ? null : d.data.id); };
                 el.ondblclick = (e) => { if (d.data.id !== ROOT && !d.data.n.system && !e.target.closest("button")) rename(d.data.id); };
                 el.onpointerdown = d.data.id === ROOT || d.data.n.system ? null : (e) => dragStart(e, d.data.id, el);
                 el.oncontextmenu = d.data.id === ROOT ? null : (e) => { e.preventDefault(); nodeMenu(pointAt(e), d.data.id); };
@@ -625,10 +638,34 @@ window.ScimapSubsetSheet = (function () {
                     },
                     preview: (alone, combined) => previewCounts(n, alone, combined),
                     drawOnMap: (row, after) => drawShape(row, after),
-                    onClose: () => { S.browser = null; },
+                    onTab: (t) => remember(t),
+                    onClose: () => {
+                        S.browser = null;
+                        // A subset made here and left with nothing of its own is not made at all.
+                        const x = find(id);
+                        if (add && x && !x.expr && !Array.isArray(x.markers) && !S.closed) discard(id);
+                        if (!S.closed) remember(null);
+                    },
                 });
                 S.browser.setCount(countLine(id));
+                remember(tabName || "cells");
             });
+        }
+
+        /** Note what is open now, for a reload. */
+        function remember(panelTab) { if (!S.closed) keep(nbId, { sel: S.sel, panel: panelTab === undefined ? (S.browser ? "cells" : null) : panelTab }); }
+
+        /** Drop a subset made and left empty, with the undo step that made it. */
+        function discard(id) {
+            const x = find(id);
+            if (!x) return;
+            S.nodes = S.nodes.filter((n) => n.id !== id);
+            if (S.undo.length) {
+                const last = JSON.parse(S.undo[S.undo.length - 1]);
+                if (!(last.nodes || []).some((n) => n.id === id)) S.undo.pop();
+            }
+            if (S.sel === id) S.sel = x.parent || null;
+            draw(); paintCard(); paintHead(); evaluateSoon(); persistSoon();
         }
 
         function countLine(id) {
@@ -729,6 +766,7 @@ window.ScimapSubsetSheet = (function () {
             evaluateSoon();
             // Selecting opens it for editing in the panel; a subset steps work on asks first.
             if (S.browser) S.browser.close();
+            remember(null);
             if (id && !(find(id) || {}).system) editNode(id, "cells");
         }
 
@@ -960,9 +998,11 @@ window.ScimapSubsetSheet = (function () {
         paintHead();
         requestAnimationFrame(() => { fit(false); evaluate(); });
         // Opened onto a subset steps work on (from its step card): it asks before editing.
-        if (S.sel && !(find(S.sel) || {}).system) setTimeout(() => { if (!S.closed && S.sel) editNode(S.sel, "cells"); }, 500);
+        // Opened on a subset (its step card, a reload): its panel opens too, on the part it was on.
+        if (S.sel && !(find(S.sel) || {}).system) setTimeout(() => { if (!S.closed && S.sel) editNode(S.sel, o.panel || "cells"); }, 500);
+        remember(null);
         return api;
     }
 
-    return { open, available };
+    return { open, available, restore };
 })();

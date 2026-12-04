@@ -647,6 +647,11 @@ window.ScimapWorkspace = (function () {
             this.clear();
             const nb = this.view.notebook;
             if (window.ScimapImagePick) window.ScimapImagePick.bind(this);
+            // The Subsets sheet was open when the page was reloaded: it opens again (scimapSubsetSheet.js).
+            if (!this.subsetsRestored && window.ScimapSubsetSheet && !this.setupOpen) {
+                this.subsetsRestored = true;
+                setTimeout(() => { if (!this.destroyed) window.ScimapSubsetSheet.restore(this); }, 300);
+            }
             const top = this.header("project", { notebook: true, actions: true });
             this.root.append(top);
             if (window.ScimapLoad) window.ScimapLoad.under(top);

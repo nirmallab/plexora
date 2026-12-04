@@ -105,7 +105,14 @@ window.ScimapSubsetBrowser = (function () {
         const wanted = new Set();
         let timer = 0;
 
-        const body = h("div.sbb-body");
+        // Each part keeps its own pane: a condition half set survives a visit to the markers.
+        const scroller = h("div.sbb-body");
+        const cellsPane = h("div.sbb-pane");
+        const markersPane = h("div.sbb-pane");
+        scroller.append(cellsPane, markersPane);
+        let body = cellsPane;
+        const useCells = () => { body = cellsPane; cellsPane.textContent = ""; cellsPane.hidden = false; markersPane.hidden = true; };
+        const useMarkers = () => { body = markersPane; markersPane.textContent = ""; markersPane.hidden = false; cellsPane.hidden = true; };
         const close = h("button.sbb-x", { type: "button", "aria-label": "Close", onclick: () => shut() }, icon("x", "sm"));
         const title = h("strong", null, o.title || "Subset");
         const sub = h("span", null, "From " + (o.parentName || "All cells"));
@@ -114,7 +121,7 @@ window.ScimapSubsetBrowser = (function () {
         const foot = h("footer.sbb-foot", null, count, h("span.sbb-grow"),
             h("button.sbb-btn.is-primary", { type: "button", onclick: () => shut() }, "Done"));
         const panel = h("section.sbb", { role: "dialog", "aria-label": "Edit " + (o.title || "subset") },
-            h("header.sbb-head", null, h("div.sbb-title", null, title, sub), close), tabs, body, foot);
+            h("header.sbb-head", null, h("div.sbb-title", null, title, sub), close), tabs, scroller, foot);
         const scrim = h("div.sbb-scrim", { onclick: () => shut() });
         host.append(scrim, panel);
         let tab = o.tab === "markers" ? "markers" : "cells";
@@ -123,7 +130,7 @@ window.ScimapSubsetBrowser = (function () {
         const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
             entries.forEach((e) => { if (e.isIntersecting && e.target._item && e.target._item.profile) wanted.add(e.target._item); });
             if (wanted.size) { clearTimeout(timer); timer = setTimeout(load, 80); }
-        }, { root: body, rootMargin: "80px" }) : null;
+        }, { root: scroller, rootMargin: "80px" }) : null;
 
         async function load() {
             const batch = [...wanted].filter((it) => !profiles.has(it.key)).slice(0, 48);
@@ -133,7 +140,7 @@ window.ScimapSubsetBrowser = (function () {
             let answer = [];
             try { answer = await o.profile(batch.map((it) => it.profile)); } catch (err) { answer = []; }
             batch.forEach((it, i) => profiles.set(it.key, answer[i] || false));
-            batch.forEach((it) => { const row = body.querySelector(`[data-key="${CSS.escape(it.key)}"]`); if (row) fill(row, it); });
+            batch.forEach((it) => { const row = scroller.querySelector(`[data-key="${CSS.escape(it.key)}"]`); if (row) fill(row, it); });
         }
 
         function searchField(placeholder, onInput, onEnter) {
@@ -156,7 +163,7 @@ window.ScimapSubsetBrowser = (function () {
 
         function stepKinds() {
             if (observer) observer.disconnect();
-            body.textContent = "";
+            useCells();
             const counts = {};
             items.forEach((it) => { counts[it.kind] = (counts[it.kind] || 0) + 1; });
             const search = searchField("Search every column and marker", (q) => { if (q) stepList(null, q); }, null);
@@ -190,7 +197,7 @@ window.ScimapSubsetBrowser = (function () {
 
         function stepList(kind, query) {
             if (observer) observer.disconnect();
-            body.textContent = "";
+            useCells();
             let q = query || "";
             const head = h("div.sbb-steprow", null,
                 h("button.sbb-back", { type: "button", "aria-label": "Back", onclick: () => stepKinds() }, icon("chevL", "sm")),
@@ -287,7 +294,7 @@ window.ScimapSubsetBrowser = (function () {
 
         function stepMarkers(tab) {
             if (observer) observer.disconnect();
-            body.textContent = "";
+            useMarkers();
             if (varColumns.length) {
                 body.append(h("div.sbb-tabs", { role: "tablist" },
                     h("button.sbb-tab" + (tab !== "var" ? ".is-on" : ""), { type: "button", role: "tab", onclick: () => stepMarkers("name") }, "By name"),
@@ -325,7 +332,7 @@ window.ScimapSubsetBrowser = (function () {
         }
 
         function pasteBox() {
-            body.textContent = "";
+            useMarkers();
             const area = h("textarea.sbb-paste", { placeholder: "CD4, CD8, CD45 (commas, spaces or one per line)", spellcheck: "false" });
             const note = h("p.sbb-note");
             const lower = new Map(names.map((m) => [m.toLowerCase(), m]));
@@ -358,7 +365,7 @@ window.ScimapSubsetBrowser = (function () {
 
         function byValue(c) {
             if (observer) observer.disconnect();
-            body.textContent = "";
+            useMarkers();
             const index = (varInfo.names || []).map((m, i) => [m, i]).filter(([m]) => names.includes(m));
             let chosen = [];
             const result = h("p.sbb-note");
@@ -441,8 +448,11 @@ window.ScimapSubsetBrowser = (function () {
         function setTab(next) {
             if (tab === "markers" && next !== "markers") commitMarkers();
             tab = next;
-            if (tab === "markers") stepMarkers("name"); else showCells();
+            if (tab === "markers") {
+                if (markersPane.childElementCount) { body = markersPane; markersPane.hidden = false; cellsPane.hidden = true; } else stepMarkers("name");
+            } else if (cellsPane.childElementCount) { body = cellsPane; cellsPane.hidden = false; markersPane.hidden = true; } else showCells();
             paintTabs();
+            if (o.onTab) o.onTab(tab);
         }
 
         // -- cells: the conditions, set in steps -----------------------------------------------------------
@@ -450,7 +460,7 @@ window.ScimapSubsetBrowser = (function () {
         let editor = null;
         function showCells() {
             if (observer) observer.disconnect();
-            body.textContent = "";
+            useCells();
             tab = "cells";
             const host = h("div.sbb-cells");
             body.append(host);
@@ -473,7 +483,7 @@ window.ScimapSubsetBrowser = (function () {
         function stepSet(variable, row, done, kind) {
             const F = window.ScimapSubsetFilter;
             if (observer) observer.disconnect();
-            body.textContent = "";
+            useCells();
             const made = { leaf: row ? JSON.parse(JSON.stringify(row.leaf)) : F.leafFor(variable, o.gated), neg: row ? Boolean(row.neg) : false };
             const name = variable.type === "gate" ? variable.name + " gate" : variable.name;
             body.append(h("div.sbb-steprow", null,
