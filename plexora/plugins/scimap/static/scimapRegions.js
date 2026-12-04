@@ -90,21 +90,76 @@ window.ScimapRegions = (function () {
         const left = all.length - used.length;
         const label = ((cell.run || {}).effective || {}).label || (cell.params || {}).label || setup.label;
         const many = setup.images.length > 1;
-        const chips = [...images.entries()].slice(0, 8).map(([image, count]) =>
-            h("span.sm-rg-chip", null, h("span.sm-rg-chip-name", null, image), h("span.sm-rg-chip-n", null, n(count))));
-        if (images.size > 8) chips.push(h("span.sm-rg-chip.is-more", null, "+" + (images.size - 8)));
-        // h() children: a null is left out (Element.append would write "null").
-        wrap.append(h("div", { style: { display: "contents" } }, h("div.sm-rg-sum-main", null,
+        const done = (cell.run || {}).status === "done";
+        const head = h("div.sm-rg-sum-main", null,
             h("span.sm-rg-sum-icon", null, icon("map")),
             h("div.sm-rg-sum-text", null,
-                h("strong", null, plural(used.length, "ROI") + (many ? " on " + plural(images.size, "image") : "")),
-                h("span", null, [left ? n(left) + " more in Plexora" : null, sources.length ? "from " + sources.join(", ") : null]
+                h("strong", null, (done ? "Cells labelled by " : "") + plural(used.length, "ROI") + (many ? " on " + plural(images.size, "image") : "")),
+                h("span", null, [sources.length ? "From " + sources.join(", ") : null, left ? n(left) + " more in Plexora, not used" : null]
                     .filter(Boolean).join(" · "))),
             h("div.sm-rg-sum-actions", null,
-                button("Edit ROIs", { kind: "primary", class: "sm-btn-sm", icon: "map", onclick: edit }))),
-        many ? h("div.sm-rg-chips", null, chips) : null,
-        h("p.sm-rg-sum-cols", null, "Columns ", h("code", null, label), " · ", h("code", null, label + "_name"),
-            (setup.supports || {}).region_ids && (cell.params || {}).ids ? [" · ", h("code", null, label + "_id")] : null)));
+                button("Edit ROIs", { kind: "primary", class: "sm-btn-sm", icon: "map", onclick: edit })));
+        const body = h("div.sm-rg-out");
+        wrap.append(head, body);
+        if (!done) {
+            body.append(h("p.sm-rg-sum-cols", null, "Run the step to label each cell by the ROI its centre is in."));
+            return;
+        }
+        body.append(h("p.sm-rg-sum-wait", null, h("span.sm-spin"), "Counting the labelled cells…"));
+        outcome(ctx.nb.id, cell).then((out) => {
+            body.innerHTML = "";
+            if (!out) return;
+            out.columns.forEach((col) => body.append(outcomeBlock(col, out)));
+            if (out.names.length > 1) body.append(namesBlock(out));
+            body.append(h("p.sm-rg-sum-cols", null, "Wrote ", ...out.written.flatMap((c, i) => (i ? [" · ", h("code", null, c)] : [h("code", null, c)])),
+                " · a cell is in an ROI when its centre is"));
+        }).catch((err) => { body.innerHTML = ""; body.append(h("p.sm-rg-sum-cols", null, err.message)); });
+    }
+
+    const outcomes = new Map();
+    function outcome(notebookId, cell) {
+        const key = notebookId + "|" + cell.id + "|" + ((cell.run || {}).finished_at || "");
+        if (!outcomes.has(key)) {
+            const p = json("/api/notebooks/" + encodeURIComponent(notebookId) + "/regions/outcome?cell=" + encodeURIComponent(cell.id))
+                .then((a) => a.outcome);
+            p.catch(() => outcomes.delete(key));
+            outcomes.set(key, p);
+        }
+        return outcomes.get(key);
+    }
+
+    function pct(part, whole) {
+        if (!whole) return "";
+        const v = (100 * part) / whole;
+        return (v > 0 && v < 0.1 ? "<0.1" : v.toFixed(v < 10 ? 1 : 0)) + "%";
+    }
+
+    /** One column's result: cells per category as bars, and the cells outside every ROI. */
+    function outcomeBlock(col, out) {
+        const top = Math.max(1, ...col.groups.map((g) => g.cells));
+        const inside = col.groups.reduce((s, g) => s + g.cells, 0);
+        const line = (swatch, name, cells, muted) => h("div.sm-rg-bar-row" + (muted ? ".is-muted" : ""), null,
+            swatch, h("span.sm-rg-bar-name", null, name),
+            h("span.sm-rg-bar-track", null, h("span.sm-rg-bar-fill", { style: { width: Math.max(1, (100 * cells) / top) + "%",
+                background: muted ? null : (swatch && swatch.style.background) || null } })),
+            h("span.sm-rg-bar-n", null, n(cells)), h("span.sm-rg-bar-pct", null, pct(cells, out.cells)));
+        return h("section.sm-rg-outcol", null,
+            h("div.sm-rg-outhead", null, h("strong", null, col.kind === "qc" ? "Quality-control ROIs" : "ROIs"),
+                h("code", null, col.name),
+                h("span", null, n(inside) + " of " + n(out.cells) + " cells inside (" + pct(inside, out.cells) + ")")),
+            col.groups.map((g) => line(h("span.sm-rg-swatch", { style: { background: g.color || "#8a94a6" } }), g.label, g.cells, false)),
+            col.outside ? line(h("span.sm-rg-swatch.is-none"), "Outside every ROI", col.outside, true) : null,
+            col.none ? line(h("span.sm-rg-swatch.is-none"), "Image with no ROIs", col.none, true) : null);
+    }
+
+    /** Cells in each named ROI, the largest first. */
+    function namesBlock(out) {
+        const shown = out.names.slice(0, 8);
+        return h("section.sm-rg-outcol", null,
+            h("div.sm-rg-outhead", null, h("strong", null, "By ROI"), h("code", null, out.label + "_name")),
+            h("div.sm-rg-chips.is-flat", null, shown.map((r) => h("span.sm-rg-chip", null,
+                h("span.sm-rg-chip-name", null, r.label), h("span.sm-rg-chip-n", null, n(r.cells)))),
+            out.names.length > 8 ? h("span.sm-rg-chip.is-more", null, "+" + (out.names.length - 8)) : null));
     }
 
     /** Kept for the cells' settings branch: the sheet is where regions are chosen. */

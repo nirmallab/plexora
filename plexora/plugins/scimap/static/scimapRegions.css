@@ -337,6 +337,28 @@
 .sm-rg-chip.is-more { color: var(--text-muted); }
 .sm-rg-sum-cols { color: var(--text-muted); font-size: 11.5px; margin: 0 0 0 46px; }
 
+/* What the run wrote: per column, a bar per category, then the cells outside. Under the head, one step in. */
+.sm-rg-out { display: flex; flex-direction: column; gap: 12px; }
+.sm-rg-out > .sm-rg-sum-wait, .sm-rg-out > .sm-rg-sum-cols { margin-left: 46px; }
+.sm-rg-outcol { display: flex; flex-direction: column; gap: 4px; margin-left: 46px; max-width: 640px; }
+.sm-rg-outhead { align-items: baseline; display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 2px; }
+.sm-rg-outhead strong { color: var(--sm-ink); font-size: 12.5px; font-weight: 650; }
+.sm-rg-outhead code { background: var(--surface-2); border-radius: 4px; color: var(--sm-ink); font-family: var(--sm-mono); font-size: 11px; padding: 0 4px; }
+.sm-rg-outhead span { color: var(--text-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.sm-rg-bar-row {
+    align-items: center; display: grid; font-size: 12px; gap: 8px; grid-template-columns: 10px minmax(90px, 200px) minmax(60px, 1fr) 64px 44px;
+    min-height: 20px;
+}
+.sm-rg-bar-name { color: var(--sm-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-rg-bar-track { background: var(--surface-2); border-radius: 3px; height: 6px; overflow: hidden; }
+.sm-rg-bar-fill { background: var(--accent-channel); border-radius: 3px; display: block; height: 100%; }
+.sm-rg-bar-n { color: var(--text-secondary); font-variant-numeric: tabular-nums; text-align: right; }
+.sm-rg-bar-pct { color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; }
+.sm-rg-bar-row.is-muted .sm-rg-bar-name { color: var(--text-muted); }
+.sm-rg-bar-row.is-muted .sm-rg-bar-fill { background: var(--border-strong); }
+.sm-rg-swatch.is-none { background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); }
+.sm-rg-chips.is-flat { margin-left: 0; }
+
 @media (max-width: 900px) {
     .sm-rg-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 44vh) minmax(0, 1fr); }
     .sm-rg-side { border-bottom: 1px solid var(--border-subtle); border-right: 0; order: 2; }

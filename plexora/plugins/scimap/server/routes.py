@@ -789,6 +789,15 @@ def regions_outlines(notebook_id):
     return _ok(outlines=regionfiles.outlines(notebook_id, request.args.get("image") or ""))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/regions/outcome", methods=["GET"])
+@_guarded
+def regions_outcome(notebook_id):
+    """What a done Regions step wrote: cells per ROI category and name, and outside."""
+    from plexora.plugins.scimap.server import regionstep
+
+    return _ok(outcome=regionstep.outcome(notebook_id, request.args.get("cell") or ""))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/regions/counts", methods=["GET"])
 @_guarded
 def regions_counts(notebook_id):

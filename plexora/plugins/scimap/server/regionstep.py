@@ -175,6 +175,74 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
             "inputs": {}, "writes_columns": outputs, "regions": used}
 
 
+_OUTCOMES: dict = {}
+
+
+def outcome(notebook_id, cell_id) -> dict | None:
+    """What a done step wrote, read back from the working file: per column, the
+    cells in each category and in each named ROI, and the cells in none.
+
+    `{label, cells, images, columns: [{name, kind, groups: [{label, cells, color}],
+    outside, none}], names: [{label, category, cells}]}`; None before a run.
+    Kept per (file, mtime, run) so the step's body costs one read per run.
+    """
+    import numpy as np
+
+    from plexora.plugins.scimap.server import notebooks, results, store
+
+    document = store.load(notebook_id)
+    cell = next((c for c in document.get("cells") or [] if c.get("id") == cell_id), None)
+    run = (cell or {}).get("run") or {}
+    if run.get("status") != "done":
+        return None
+    work = notebooks.work_of(document)
+    path = work.get("path")
+    if not path or not work.get("exists"):
+        return None
+    effective = run.get("effective") or {}
+    label = str(effective.get("label") or (cell.get("params") or {}).get("label") or regions.DEFAULT_LABEL)
+    key = (str(path), work.get("mtime"), run.get("finished_at") or run.get("job_id"), label)
+    if key in _OUTCOMES:
+        return _OUTCOMES[key]
+    used = effective.get("regions") or {}
+    names = {c["name"] for c in work.get("columns") or []}
+    inv = regions.inventory(document, work)
+    colors = {c["label"]: c.get("color") for c in inv.get("categories") or []}
+    empty = {regions.OUTSIDE, regions.NO_REGIONS, "", "nan", "None"}
+
+    def counted(column):
+        values = np.asarray(results.obs_column(path, column)).astype(str)
+        labels, counts = np.unique(values, return_counts=True)
+        return {str(k): int(v) for k, v in zip(labels, counts)}
+
+    total = int(work.get("n_cells") or 0)
+    columns = []
+    for name, kind in ((label, "regions"), (f"{label}_qc", "qc")):
+        if name not in names:
+            continue
+        found = counted(name)
+        total = total or sum(found.values())
+        groups = sorted(({"label": k, "cells": v, "color": colors.get(k)} for k, v in found.items() if k not in empty),
+                        key=lambda g: -g["cells"])
+        columns.append({"name": name, "kind": kind, "groups": groups,
+                        "outside": int(found.get(regions.OUTSIDE, 0)), "none": int(found.get(regions.NO_REGIONS, 0))})
+    per_name = []
+    if f"{label}_name" in names:
+        found = counted(f"{label}_name")
+        # A feature row: [image, id, hash, name, category].
+        category_of = {str(f[3] or ""): f[4] for f in used.get("features") or [] if len(f) > 4}
+        per_name = sorted(({"label": k, "category": category_of.get(k), "cells": v} for k, v in found.items()
+                           if k not in empty), key=lambda g: -g["cells"])
+    images = {str(f[0]) for f in used.get("features") or [] if f}
+    out = {"label": label, "cells": total, "images": len(images), "rois": len(used.get("features") or []),
+           "columns": columns, "names": per_name[:50], "written": [c for c in (label, f"{label}_name", f"{label}_id",
+                                                                             f"{label}_qc") if c in names]}
+    if len(_OUTCOMES) > 32:
+        _OUTCOMES.clear()
+    _OUTCOMES[key] = out
+    return out
+
+
 def current(document, work, cell) -> dict | None:
     """`{fingerprint, features, diff}` of the regions a done step uses now,
     or None when they are the ones it ran with (or it has not run)."""
