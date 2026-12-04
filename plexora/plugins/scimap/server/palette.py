@@ -87,7 +87,7 @@ def colors(path, column) -> dict[str, str]:
         if key in _cache:
             return _cache[key]
     series, stored = _read(path, column)
-    out = assign(series, stored)
+    out = assign(distinct(series), stored)
     with _lock:
         if len(_cache) > 64:
             _cache.clear()
@@ -95,8 +95,33 @@ def colors(path, column) -> dict[str, str]:
     return out
 
 
+def distinct(series):
+    """`series` cut to one row per distinct value, for `assign`: the colours depend on which values there
+    are, never on how many cells hold each, and SCIMAP Pro's rule walks every row in Python (seconds on a
+    file of a few hundred thousand cells). A categorical keeps its declared categories (used or not) and
+    its missing value; a text or yes/no column keeps one row per value. Anything else is returned whole:
+    pandas counts 1, 1.0 and True (or 0.0 and -0.0) as one value, which are different names here."""
+    import numpy as np
+    import pandas as pd
+
+    if not isinstance(series, pd.Series):
+        return series
+    dtype = series.dtype
+    if isinstance(dtype, pd.CategoricalDtype):
+        tally = np.bincount(np.asarray(series.cat.codes, dtype=np.int64) + 1, minlength=len(dtype.categories) + 1)
+        return pd.Series(pd.Categorical.from_codes(np.flatnonzero(tally) - 1, dtype=dtype))
+    if not (pd.api.types.is_bool_dtype(dtype) or isinstance(dtype, pd.StringDtype) or dtype == object):
+        return series
+    values = pd.unique(series.array)
+    if dtype == object and not all(isinstance(v, str) or v is None or (isinstance(v, float) and v != v)
+                                   for v in values):
+        return series
+    return pd.Series(values, dtype=dtype)
+
+
 def assign(series, stored=None) -> dict[str, str]:
-    """SCIMAP Pro's colours for the categories of `series` (a pandas Series)."""
+    """SCIMAP Pro's colours for the categories of `series` (a pandas Series; `distinct(series)` gives the
+    same colours, faster)."""
     try:
         from scimappro.pl._theme import categoryColors, categoryOrder
 

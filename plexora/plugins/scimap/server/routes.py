@@ -191,7 +191,9 @@ def own_copy(notebook_id):
 def get_notebook(notebook_id):
     # `?check=1`: the page opened or came back into focus; look for writes
     # made outside Plexora first (ARCHITECTURE-R5-05).
-    return _ok(view=notebooks.view(notebook_id, check=request.args.get("check") == "1"))
+    # `?guide_catalog=1`: the page opening asks for the guide catalogue with it (`GET .../guide`'s answer).
+    return _ok(view=notebooks.view(notebook_id, check=request.args.get("check") == "1",
+                                   guide_catalog=request.args.get("guide_catalog") == "1"))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>", methods=["PATCH"])
@@ -1241,6 +1243,8 @@ def notebook_by_id(notebook_id):
     if not store.exists(notebook_id):
         return redirect(f"{PLUGIN.url_prefix}/notebook")
     runner.warm()
+    # The page's first view reads the working file: start reading it now, while the page loads.
+    notebooks.warm_open(notebook_id)
     return render_template("scimap/workspace.html", data=_page_data(notebook_id=notebook_id))
 
 

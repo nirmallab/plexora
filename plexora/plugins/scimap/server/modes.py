@@ -128,7 +128,12 @@ _lock = threading.Lock()
 def advice(document, work) -> dict:
     """`{facts, states, recipe}` for the notebook's data, from SCIMAP Pro; cached on the data's file, its state,
     Plexora's records and the person's correction. `states` and `recipe` are empty when SCIMAP Pro has not read
-    the data (no file yet, or a release without `sm.ai.roadmap`)."""
+    the data (no file yet, or a release without `sm.ai.roadmap`).
+
+    A full reading of a file is also kept beside the notebook (`keep`), under the file's path, modification
+    time and size, the context and the feature count: the first open after a restart answers from there."""
+    from plexora.plugins.scimap.server import keep
+
     infos = _infos(document)
     context = facts.context_for(infos, override=document.get("data_type"), working=document.get("working"))
     path = _data_path(work, infos)
@@ -143,6 +148,14 @@ def advice(document, work) -> dict:
     with _lock:
         if key in _cache:
             return _cache[key]
+    n_features = _n_features(work, infos)
+    where = keep.folder(document.get("id")) if path else None
+    file_key = keep.file_key(path) if where is not None else None
+    kept_key = [file_key, context, n_features] if file_key and file_key[1] == mtime else None
+    name = f"advice:{path}"
+    kept = keep.load(where, name, kept_key)
+    if isinstance(kept, dict) and set(kept) == {"facts", "states", "recipe"}:
+        return _remember(key, path, kept)
     # SCIMAP Pro opens the file to read it. While a step writes it, HDF5
     # refuses that step's write if anyone else holds a handle: never read
     # it then; answer from the last reading of this file instead.
@@ -155,10 +168,24 @@ def advice(document, work) -> dict:
             with _lock:
                 return _last.get(path) or {"facts": None, "states": {}, "recipe": {}}
     try:
-        found = _read(path, context, work, infos)
+        with _lock:
+            if key in _cache:  # another request read it while this one waited
+                return _cache[key]
+        # Or kept it: the same file and context read under other records (a project opened meanwhile).
+        kept = keep.load(where, name, kept_key)
+        if isinstance(kept, dict) and set(kept) == {"facts", "states", "recipe"}:
+            return _remember(key, path, kept)
+        found, complete = _reading(path, context, n_features)
+        # Kept before the file is let go of: a request waiting on it finds this reading, not none.
+        if complete:
+            keep.save(where, name, kept_key, found)
+        return _remember(key, path, found)
     finally:
         if held is not None:
             held.release()
+
+
+def _remember(key, path, found) -> dict:
     with _lock:
         if len(_cache) > 32:
             _cache.clear()
@@ -168,12 +195,21 @@ def advice(document, work) -> dict:
     return found
 
 
+def _n_features(work, infos):
+    counts = {len(i.get("markers") or ()) for i in infos if i.get("markers")}
+    return len((work or {}).get("markers") or ()) or (counts.pop() if len(counts) == 1 else None)
+
+
 def _read(path, context, work, infos) -> dict:
+    return _reading(path, context, _n_features(work, infos))[0]
+
+
+def _reading(path, context, n_features) -> tuple[dict, bool]:
+    """`(advice, complete)`: complete when SCIMAP Pro read the file, so the reading may be kept."""
     from plexora.plugins.scimap.server import install
 
-    counts = {len(i.get("markers") or ()) for i in infos if i.get("markers")}
-    n_features = len((work or {}).get("markers") or ()) or (counts.pop() if len(counts) == 1 else None)
     out = {"facts": None, "states": {}, "recipe": {}}
+    complete = False
     if path and install.supports("advice"):
         try:
             import scimappro as sm
@@ -182,11 +218,13 @@ def _read(path, context, work, infos) -> dict:
             out["facts"] = facts.reduce(resolved.get("dataset_facts") or {})
             out["states"] = {k: v.get("state") for k, v in (resolved.get("states") or {}).items()}
             out["recipe"] = _recipe(sm, path, context)
+            complete = True
         except Exception:  # noqa: BLE001 -- the notebook still opens, with every tool listed
             out["facts"] = None
     if out["facts"] is None:
         out["facts"] = facts.detect(None, context=context, n_features=n_features)
-    return out
+        complete = False
+    return out, complete
 
 
 _recipes: dict = {}

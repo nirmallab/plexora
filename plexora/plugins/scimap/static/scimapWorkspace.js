@@ -26,6 +26,46 @@ window.ScimapWorkspace = (function () {
         return null;
     }
 
+    // The last view this tab drew of each notebook, for its next visit (Back to
+    // analysis, a reload): drawn at once while the server answers. This tab's
+    // only (sessionStorage), the three most recent notebooks, and none that is
+    // too large to be worth it. A store that refuses is no store.
+    const ViewCache = {
+        PREFIX: "plexora.scimap.view.",
+        INDEX: "plexora.scimap.views",
+        KEEP: 3,
+        LIMIT: 1500000,
+        read(id) {
+            try {
+                const kept = JSON.parse(window.sessionStorage.getItem(this.PREFIX + id) || "null");
+                return kept && kept.view && kept.view.notebook && kept.view.notebook.id === id ? kept.view : null;
+            } catch (err) { return null; }
+        },
+        write(id, view) {
+            if (!id || !view || !view.notebook) return;
+            try {
+                // The guide's catalogue is asked for afresh on every visit.
+                const text = JSON.stringify({ at: Date.now(), view: Object.assign({}, view, { guide_catalog: undefined }) });
+                const s = window.sessionStorage;
+                let ids = [];
+                try { ids = JSON.parse(s.getItem(this.INDEX) || "[]").filter((x) => typeof x === "string"); } catch (e) { ids = []; }
+                ids = [id].concat(ids.filter((x) => x !== id));
+                if (text.length > this.LIMIT) {
+                    s.removeItem(this.PREFIX + id);
+                    ids = ids.slice(1);
+                } else {
+                    ids.slice(this.KEEP).forEach((x) => s.removeItem(this.PREFIX + x));
+                    ids = ids.slice(0, this.KEEP);
+                    s.setItem(this.PREFIX + id, text);
+                }
+                s.setItem(this.INDEX, JSON.stringify(ids));
+            } catch (err) {
+                // Full or refused: drop this notebook's copy rather than keep an old one.
+                try { window.sessionStorage.removeItem(this.PREFIX + id); } catch (e) { /* nothing kept */ }
+            }
+        },
+    };
+
     class Workspace {
         constructor(root) {
             this.root = root;
@@ -63,7 +103,10 @@ window.ScimapWorkspace = (function () {
                 // script meanwhile (ARCHITECTURE-R5-05).
                 if (!document.hidden) this.checkOutside();
             };
-            this.onHide = () => this.flush();
+            this.onHide = () => {
+                this.flush();
+                if (this.view && !this.stale && !this.destroyed) ViewCache.write(this.notebookId, this.view);
+            };
         }
 
         // The notebook's own catalogue arrives with every view: the tools that
@@ -98,6 +141,13 @@ window.ScimapWorkspace = (function () {
             // boot's phases move its bar (scimapLoad.js).
             const Load = window.ScimapLoad;
             if (Load) Load.start(this.root);
+            // The notebook's view is asked for beside the status and the tools,
+            // not after them: on a large file it is the slow one. Opening, it
+            // looks for writes made outside Plexora (ARCHITECTURE-R5-05), and
+            // brings the guide catalogue so the guide need not ask again.
+            const viewing = this.notebookId ? API.view(this.notebookId, true, { guideCatalog: true }) : null;
+            this.fresh = viewing ? viewing.then((a) => a.view) : Promise.resolve(null);
+            this.fresh.catch(() => null);
             try {
                 const [status, tools] = await Promise.all([API.status(), API.tools()]);
                 this.status = status.status;
@@ -123,12 +173,12 @@ window.ScimapWorkspace = (function () {
                 return;
             }
             if (this.needsLicenceChoice()) {
-                await this.loadView().catch(() => null);
+                this.view = await this.fresh.catch(() => null);
                 if (Load) Load.stop();
                 this.renderLicence();
                 return;
             }
-            await this.openNotebook();
+            await this.openNotebook(viewing);
         }
 
         needsLicenceChoice() {
@@ -136,27 +186,41 @@ window.ScimapWorkspace = (function () {
             return !lic.licensed && store(STARTER_KEY) !== "1";
         }
 
-        async openNotebook() {
+        /** `viewing`: the boot's request for the view, already under way. The
+         *  last view this tab drew of the notebook (ViewCache) is drawn at
+         *  once while it comes, then replaced by it; until then nothing is
+         *  written (API.hold) and the head says "Updating". */
+        async openNotebook(viewing) {
             const Load = window.ScimapLoad;
+            const cached = viewing ? ViewCache.read(this.notebookId) : null;
+            let drawn = false;
+            if (cached && this.drawsFromCache(cached)) {
+                this.ready = new Promise((resolve) => { this.settleReady = resolve; });
+                API.hold(this.ready);
+                this.stale = true;
+                this.root.classList.add("sm-stale");
+                this.draw(cached);
+                drawn = true;
+            }
+            let fresh;
             try {
                 // Opening: look for writes made outside Plexora (ARCHITECTURE-R5-05).
-                await this.loadView(true);
+                fresh = viewing ? (await viewing).view : await this.loadView(true);
             } catch (err) {
+                this.unstale();
                 if (Load) Load.stop();
                 this.renderError(err);
                 return;
             }
-            if (Load) Load.phase("view", "Drawing the steps…");
-            this.dataCurrent = this.view.notebook.data_current || "main";
-            this.serverCurrent = this.dataCurrent;
-            this.setupOpen = this.wantsSetup();
-            this.renderShell();
-            // The setup draws once its data has come (renderSetup reports the
-            // "setup" phase); the notebook is drawn now.
-            if (!this.setupOpen && Load) {
-                Load.phase("setup");
-                requestAnimationFrame(() => Load.phase("paint"));
+            if (drawn && this.sameShell(fresh)) {
+                // The drawn steps take the server's answer in place, as a poll's.
+                this.unstale();
+                this.apply(fresh);
+            } else {
+                this.unstale();
+                this.draw(fresh);
             }
+            ViewCache.write(this.notebookId, this.view);
             this.restoreReturn();
             if (window.ScimapGuide) window.ScimapGuide.attach(this);
             this.schedulePoll();
@@ -175,6 +239,60 @@ window.ScimapWorkspace = (function () {
             }
             // Data the notebook made or saved, whose file has moved since.
             if (!this.setupOpen) this.checkMissingData();
+        }
+
+        /** Draw the page for `view`: the setup or the notebook. */
+        draw(view) {
+            const Load = window.ScimapLoad;
+            this.view = view;
+            if (Load) Load.phase("view", "Drawing the steps…");
+            this.dataCurrent = this.view.notebook.data_current || "main";
+            this.serverCurrent = this.dataCurrent;
+            this.setupOpen = this.wantsSetup();
+            this.renderShell();
+            // The setup draws once its data has come (renderSetup reports the
+            // "setup" phase); the notebook is drawn now.
+            if (!this.setupOpen && Load) {
+                Load.phase("setup");
+                requestAnimationFrame(() => Load.phase("paint"));
+            }
+        }
+
+        /** A remembered view is drawn only as the notebook itself: never the
+         *  setup, a question asked first (data choice, Guided or Custom), or a
+         *  notebook with a step running (its progress is the server's). */
+        drawsFromCache(view) {
+            const nb = view && view.notebook;
+            if (!nb || !Array.isArray(nb.cells) || nb.data_choice) return false;
+            const wf = view.workflow || {};
+            if (window.ScimapWorkflow && wf.mode === null && !wf.legacy && !wf.error) return false;
+            if ((view.running || []).length || nb.cells.some((c) => c.state === "queued" || c.state === "running")) return false;
+            const was = this._view;
+            this._view = view;
+            const setup = this.wantsSetup();
+            this._view = was;
+            return !setup;
+        }
+
+        /** Whether the fresh view draws the same page as the remembered one
+         *  did: the notebook (not the setup), on the same data. */
+        sameShell(view) {
+            if (!view || !view.notebook || this.setupOpen) return false;
+            const was = this._view;
+            this._view = view;
+            const setup = this.wantsSetup();
+            this._view = was;
+            return !setup && (view.notebook.data_current || "main") === this.dataCurrent;
+        }
+
+        /** The remembered view has been replaced: writes go out again. */
+        unstale() {
+            if (!this.stale) return;
+            this.stale = false;
+            this.root.classList.remove("sm-stale");
+            if (this.settleReady) this.settleReady();
+            this.settleReady = null;
+            this.paintSaved();
         }
 
         // A notebook whose data was never prepared opens on the setup; one that
@@ -208,6 +326,9 @@ window.ScimapWorkspace = (function () {
         }
 
         destroy() {
+            // Kept for this tab's next visit (Back to analysis, a reload): drawn at once while the server answers.
+            if (this.view && !this.stale) ViewCache.write(this.notebookId, this.view);
+            this.unstale();
             this.destroyed = true;
             if (window.ScimapGuide) window.ScimapGuide.detach(this);
             this.flush();
@@ -873,7 +994,8 @@ window.ScimapWorkspace = (function () {
             if (!this.savedNode) return;
             this.savedNode.innerHTML = "";
             this.savedNode.classList.toggle("is-failed", this.saveState === "failed");
-            if (this.saveState === "saving") this.savedNode.append("Saving…");
+            if (this.stale) this.savedNode.append("Updating…");
+            else if (this.saveState === "saving") this.savedNode.append("Saving…");
             else if (this.saveState === "failed") this.savedNode.append("Not saved");
             else this.savedNode.append(icon("check", "xs"), "Saved");
         }
@@ -1621,6 +1743,8 @@ window.ScimapWorkspace = (function () {
          *  reload, show its new settings, and apply this window's change on top,
          *  once (the person's own edit is never dropped). */
         async patchOps(ops) {
+            // Drawn from a remembered view: the revision is the server's once it has answered.
+            if (this.stale) await this.ready;
             try {
                 return await API.patch(this.notebookId, ops, this.revision());
             } catch (err) {
@@ -1809,6 +1933,7 @@ window.ScimapWorkspace = (function () {
                 this.toast("Not saved yet. Reconnecting…");
                 return;
             }
+            if (this.stale) await this.ready;
             const local = this.local(cellId);
             local.editing = false;
             local.notice = null;

@@ -22,6 +22,15 @@ window.ScimapApi = (function () {
     }
 
     let base = "";
+    //: While the page draws a remembered view (scimapWorkspace.js ViewCache),
+    //: writes wait for the server's own answer: `hold(promise)`.
+    let held = null;
+
+    function hold(promise) {
+        const settled = Promise.resolve(promise).then(() => null, () => null);
+        held = settled;
+        settled.then(() => { if (held === settled) held = null; });
+    }
 
     function setBase(url) {
         base = String(url || "").replace(/\/$/, "");
@@ -32,6 +41,7 @@ window.ScimapApi = (function () {
     }
 
     async function request(method, path, body, options) {
+        if (held && method !== "GET") await held;
         const init = { method, headers: {} };
         if (body instanceof FormData) {
             init.body = body;
@@ -59,6 +69,7 @@ window.ScimapApi = (function () {
     return {
         Refusal,
         setBase,
+        hold,
         url,
         // The answer is kept: `ScimapApi.needs` says which features wait for a
         // newer SCIMAP Pro, for views that have no status of their own.
@@ -77,7 +88,11 @@ window.ScimapApi = (function () {
         ownCopy: (id) => request("POST", nb(id) + "/own_copy", {}),
         // `check`: the page opened or came back into focus; the server looks
         // for writes made to the working file outside Plexora first.
-        view: (id, check) => request("GET", nb(id) + (check ? "?check=1" : "")),
+        // `options.guideCatalog`: the guide catalogue comes with it (the boot's).
+        view: (id, check, options) => {
+            const query = [check ? "check=1" : "", options && options.guideCatalog ? "guide_catalog=1" : ""].filter(Boolean);
+            return request("GET", nb(id) + (query.length ? "?" + query.join("&") : ""));
+        },
         patch: (id, ops, revision) => request("PATCH", nb(id), { ops, revision }),
         remove: (id) => request("DELETE", nb(id)),
         duplicate: (id) => request("POST", nb(id) + "/duplicate", {}),

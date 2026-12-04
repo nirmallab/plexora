@@ -169,10 +169,14 @@ window.ScimapGuide = (function () {
 
     // -- the notebook's ways in -------------------------------------------------
 
-    async function refreshCatalog() {
+    async function refreshCatalog(first) {
         if (!live()) return;
         try {
-            const answer = await window.ScimapApi.guideCatalog(ws.notebookId);
+            // On attach, the catalogue the boot's view brought (once); after that, asked for.
+            const brought = first && ws.fresh ? await ws.fresh.catch(() => null) : null;
+            if (first && ws) ws.fresh = null;
+            const answer = brought && brought.guide_catalog && brought.notebook && brought.notebook.id === ws.notebookId
+                ? brought.guide_catalog : await window.ScimapApi.guideCatalog(ws.notebookId);
             catalog = answer.catalog || null;
             progress = answer.progress || null;
         } catch (err) {
@@ -340,7 +344,7 @@ window.ScimapGuide = (function () {
             ws._guideListening = true;
             g.on("change", () => paintHeader());
         }
-        refreshCatalog().then(() => {
+        refreshCatalog(true).then(() => {
             if (!live()) return;
             if (lastView && lastView.guide && lastView.guide.state) g.push(PROVIDER, ws.notebookId, lastView.guide.state);
             const s = g.session ? g.session() : null;

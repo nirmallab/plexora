@@ -264,7 +264,9 @@ def work_of(document, data_id=None) -> dict:
     path = record.get("path")
     if not path:
         return {"exists": False}
-    info = working.describe(path, image_column=record.get("image_column"))
+    from plexora.plugins.scimap.server import keep
+
+    info = working.describe(path, image_column=record.get("image_column"), keep=keep.folder(document.get("id")))
     if not info.get("exists"):
         return {**record, "exists": False, "missing": True}
     if not record.get("image_column"):
@@ -286,6 +288,62 @@ def work_of(document, data_id=None) -> dict:
     except Exception:  # noqa: BLE001 -- the steps then read the coordinates as they are
         work["spatial_scale"] = None
     return work
+
+
+#: Whether opening a notebook's page reads its working file in the background (`warm_open`). None: yes,
+#: except in a test run, whose temporary folders such a thread could outlive and write into.
+WARM_OPEN = None
+_warming: dict = {}
+_warming_lock = threading.Lock()
+
+
+def warm_open(notebook_id):
+    """Read what the page's first view needs -- the working file's description and colours, SCIMAP Pro's
+    reading of it, the cells' spacing -- on a thread of its own while the page loads, so the view finds it
+    in memory (or on disk, `keep`). One thread per notebook at a time; returns it, or None when off."""
+    import sys
+
+    allowed = WARM_OPEN if WARM_OPEN is not None else not (
+        "pytest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST"))
+    if not allowed or not store.valid_id(notebook_id):
+        return None
+    with _warming_lock:
+        running = _warming.get(notebook_id)
+        if running is not None and running.is_alive():
+            return running
+        thread = threading.Thread(target=_warm_work, args=(notebook_id,), name=f"scimap-open-{notebook_id}",
+                                  daemon=True)
+        _warming[notebook_id] = thread
+    thread.start()
+    return thread
+
+
+def join_warm(timeout=60.0) -> None:
+    """Wait for every `warm_open` thread (a test that turned them on, before its folders go)."""
+    with _warming_lock:
+        threads = list(_warming.values())
+    for thread in threads:
+        thread.join(timeout)
+
+
+def _warm_work(notebook_id) -> None:
+    import logging
+
+    try:
+        from plexora.plugins.scimap.server import datacard, keep
+
+        document = store.load(notebook_id)
+        work = work_of(document)
+        if work.get("exists"):
+            datacard._spacing(work, keep.folder(notebook_id))
+        # The bridge the opening view's outside-write check asks (its import: a quarter second, once).
+        commit._bridge()
+    except Exception:  # noqa: BLE001 -- an optimisation: the view reads whatever this did not
+        logging.getLogger(__name__).debug("warming notebook %s", notebook_id, exc_info=True)
+    finally:
+        with _warming_lock:
+            if _warming.get(notebook_id) is threading.current_thread():
+                _warming.pop(notebook_id, None)
 
 
 def _notebook_colors(document, work) -> dict:
@@ -581,7 +639,7 @@ def _check_outside(notebook_id, document, work) -> list:
     return found
 
 
-def view(notebook_id, guide=True, check=False) -> dict:
+def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
     """Everything the page draws: the document with each step's derived state,
     the working file, the tools' availability and the licence.
 
@@ -590,7 +648,9 @@ def view(notebook_id, guide=True, check=False) -> dict:
     none active the only cost is one read of the stored progress. `guide`
     False leaves it out (the guide routes compute it themselves). `check`
     (the page opening, or coming back into focus) looks for writes made to
-    the working file outside Plexora first (`_check_outside`)."""
+    the working file outside Plexora first (`_check_outside`). `guide_catalog`
+    (the page opening) adds the guide catalogue as `GET .../guide` answers it,
+    from this view rather than another one."""
     from plexora.plugins.scimap.server import data as _data
 
     document = _data.sync(store.load(notebook_id))
@@ -714,7 +774,24 @@ def view(notebook_id, guide=True, check=False) -> dict:
             out["checks"] = validate.report(document, work)
         except Exception:  # noqa: BLE001 -- the report never stops the notebook from opening
             out["checks"] = None
+    if guide_catalog:
+        _guide_catalog_into(out, notebook_id)
     return out
+
+
+def _guide_catalog_into(out, notebook_id) -> None:
+    """`out["guide_catalog"]`: `{catalog, progress}`, what `GET .../guide` answers, read from this view's
+    notebook, working file and bits -- the same inputs that route reads from a view of its own."""
+    from plexora.plugins.scimap.server import guide as _guide
+
+    try:
+        progress = _guide.progress_of(notebook_id)
+        out["guide_catalog"] = {"catalog": _guide.catalog(out["notebook"], out["working"], guide_bits(out), progress),
+                                "progress": progress}
+    except Exception:  # noqa: BLE001 -- the page asks the guide route instead
+        import logging
+
+        logging.getLogger(__name__).exception("guide catalogue for %s", notebook_id)
 
 
 def check_again(notebook_id) -> dict:

@@ -271,7 +271,7 @@ window.PlexoraRouter = (function () {
         scripts.forEach((node) => node.remove());
 
         pageHost.hidden = false;
-        for (const node of scripts) await runScript(node);
+        await runScripts(scripts);
 
         // Controllers whose file was already loaded get no script tag to run,
         // so this is the only thing that mounts them on a second visit.
@@ -320,11 +320,35 @@ window.PlexoraRouter = (function () {
     }
 
     /**
+     * Run a fragment's scripts in the order the page wrote them.
+     *
+     * Every external script up to the next inline one is inserted at once, with
+     * async=false (runScript): the browser fetches them side by side and runs
+     * them in the order they were inserted. Awaiting each before inserting the
+     * next cost one round trip per script -- 38 of them on the SCIMAP notebook's
+     * first visit. An inline script still waits for every script before it, as
+     * it would in the page, and the controllers wait for all of them.
+     */
+    async function runScripts(nodes) {
+        let loading = [];
+        for (const node of nodes) {
+            if (node.getAttribute("src")) {
+                loading.push(runScript(node));
+                continue;
+            }
+            await Promise.all(loading);
+            loading = [];
+            await runScript(node);
+        }
+        await Promise.all(loading);
+    }
+
+    /**
      * Run one of a fragment's scripts, once.
      *
-     * External scripts are awaited so the next one -- and the controllers that
-     * follow -- see what this one defined. Inline scripts run in place, where
-     * the elements they reach for already are.
+     * An external script resolves once it has loaded, so what follows it -- an
+     * inline script, the controllers -- sees what it defined. Inline scripts
+     * run in place, where the elements they reach for already are.
      */
     function runScript(node) {
         const src = node.getAttribute("src");

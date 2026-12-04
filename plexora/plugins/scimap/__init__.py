@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261201_graphnext2"
+VERSION = "20261204_openspeed"
 
 
 def _blueprint():
