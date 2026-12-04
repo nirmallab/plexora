@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261204i_subsettree"
+VERSION = "20261204j_subsettree"
 
 
 def _blueprint():

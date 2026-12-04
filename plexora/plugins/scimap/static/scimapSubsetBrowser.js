@@ -190,7 +190,7 @@ window.ScimapSubsetBrowser = (function () {
                 icon("chevR", "xs")));
             });
             body.append(list);
-            requestAnimationFrame(() => search.input.focus());
+            // The search waits to be clicked: the kinds and the list are read first.
         }
 
         // -- step 2: which one ----------------------------------------------------------------------------
@@ -230,7 +230,7 @@ window.ScimapSubsetBrowser = (function () {
                 });
             }
             paintRows();
-            requestAnimationFrame(() => search.input.focus());
+            // The search waits to be clicked: the kinds and the list are read first.
         }
 
         function row(it) {
