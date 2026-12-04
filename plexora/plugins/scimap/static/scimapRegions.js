@@ -206,6 +206,7 @@ window.ScimapRegions = (function () {
                 window.sessionStorage.setItem(DRAW_KEY, JSON.stringify({ notebook_id: ws.notebookId, project, image: entry.name,
                     known, title: ws.view.notebook.title, at: Date.now() }));
             } catch (err) { /* the trip still works; nothing is armed */ }
+            keepSheet(ws, entry.name);
             const open = window.ScimapRegionSheet && window.ScimapRegionSheet.current;
             if (open) open.close();
             ws.lastProject = project;
@@ -224,7 +225,37 @@ window.ScimapRegions = (function () {
      * Back from drawing in the viewer: regions drawn there join by themselves -- a Regions step that exists
      * follows the viewer (sync), and one is made, and run, only when something was drawn.
      */
+    // -- the sheet across a trip to the viewer -----------------------------------------------------------------
+    const SHEET_KEY = "plexora:scimap-roi-sheet";
+
+    /** Leaving for the viewer with the ROI sheet open: note it (and its image), so the way back opens it again. */
+    function keepSheet(ws, image) {
+        const open = window.ScimapRegionSheet && window.ScimapRegionSheet.current;
+        if (!open && !image) return;
+        try {
+            window.sessionStorage.setItem(SHEET_KEY, JSON.stringify({ notebook_id: ws.notebookId,
+                image: image || open.image || null, at: Date.now() }));
+        } catch (err) { /* the sheet just stays closed */ }
+    }
+
+    function reopenSheet(ws) {
+        let note = null;
+        try {
+            note = JSON.parse(window.sessionStorage.getItem(SHEET_KEY) || "null");
+            window.sessionStorage.removeItem(SHEET_KEY);
+        } catch (err) { note = null; }
+        if (!note || note.notebook_id !== ws.notebookId || Date.now() - (note.at || 0) > 6 * 60 * 60 * 1000) return;
+        if (window.ScimapRegionSheet && !window.ScimapRegionSheet.current) {
+            window.ScimapRegionSheet.open(ws, { mode: "browse", image: note.image || null });
+        }
+    }
+
+    /** Back from the viewer: new ROIs join (below), then the sheet opens again if it was open on the way out. */
     async function afterViewer(ws) {
+        try { await joinDrawn(ws); } finally { reopenSheet(ws); }
+    }
+
+    async function joinDrawn(ws) {
         let note = null;
         try { note = JSON.parse(window.sessionStorage.getItem(DRAW_KEY) || "null"); } catch (err) { note = null; }
         if (!note || note.notebook_id !== ws.notebookId) return;
@@ -275,5 +306,5 @@ window.ScimapRegions = (function () {
         }
     }
 
-    return { form, summary, pendingBanner, menu, drawInViewer, afterViewer, undoSave, reset };
+    return { form, summary, pendingBanner, menu, drawInViewer, afterViewer, keepSheet, undoSave, reset };
 })();

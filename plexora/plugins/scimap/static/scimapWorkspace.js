@@ -2032,6 +2032,8 @@ window.ScimapWorkspace = (function () {
         }
 
         leaveReturn() {
+            // The ROI sheet, when open, opens again on the way back.
+            if (window.ScimapRegions) window.ScimapRegions.keepSheet(this);
             try {
                 window.sessionStorage.setItem(RETURN_KEY, JSON.stringify({
                     notebook_id: this.notebookId, href: window.location.pathname,

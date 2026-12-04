@@ -200,7 +200,12 @@ window.ScimapPicker = (function () {
             this.input.addEventListener("input", () => { this.query = this.input.value.trim().toLowerCase(); this.paintList(true); });
             this.input.addEventListener("keydown", (e) => this.key(e));
             menu.addEventListener("pointerdown", (e) => e.stopPropagation());
-            this.onOutside = (e) => { if (!this.root.contains(e.target)) this.close(); };
+            // Capture phase runs before the menu's own handlers, so the menu is checked here too: a press on a
+            // group title (accordion) or the search field must not close it.
+            this.onOutside = (e) => {
+                if (this.root.contains(e.target) || (this.menu && this.menu.contains(e.target))) return;
+                this.close();
+            };
             this.onScroll = (e) => { if (!menu.contains(e.target)) this.place(); };
             this.onResize = () => this.place();
             document.addEventListener("pointerdown", this.onOutside, true);

@@ -160,7 +160,7 @@ window.ScimapRegionSheet = (function () {
                 if (S.gl) S.gl.destroy();
             },
         });
-        const api = { go, close, get dirty() { return S.setup ? dirty(W, S.setup) : false; } };
+        const api = { go, close, get image() { return S.image; }, get dirty() { return S.setup ? dirty(W, S.setup) : false; } };
         current = api;
 
         let gl = null;
@@ -505,11 +505,18 @@ window.ScimapRegionSheet = (function () {
                 const byImage = new Map();
                 S.setup.images.forEach((i) => byImage.set(i.name, []));
                 shown.forEach((r) => { if (!byImage.has(r.image)) byImage.set(r.image, []); byImage.get(r.image).push(r); });
+                list.classList.toggle("is-multi", !S.single);
+                let nth = 0;
                 byImage.forEach((items, image) => {
                     // An image with nothing in the list yet shows only while it is on the map.
                     if (!items.length && (q || S.source !== "all" || image !== S.image)) return;
-                    if (!S.single) list.append(groupHead(image, items, pick));
-                    else if (items.length && pick) list.append(singleHead(items));
+                    if (!S.single) {
+                        // Images fold too: the first starts open, the rest folded.
+                        const imageOpen = imageIsOpen(image, nth === 0) || Boolean(q);
+                        nth += 1;
+                        list.append(groupHead(image, items, pick, imageOpen));
+                        if (!imageOpen) return;
+                    } else if (items.length && pick) list.append(singleHead(items));
                     // Each category folds; its ROIs are under it, each one on or off by itself.
                     categories(items).forEach(([category, members]) => {
                         const fold = foldKey(image, category);
@@ -545,7 +552,19 @@ window.ScimapRegionSheet = (function () {
                 button("Start drawing", { class: "sm-btn-sm", kind: "primary", icon: "lasso", onclick: () => setTool("lasso") }));
         }
 
-        function groupHead(image, items, pick) {
+        function imageIsOpen(image, first) {
+            if (!S.folds) S.folds = new Map();
+            const key = "image|" + S.view + "|" + image;
+            return S.folds.has(key) ? S.folds.get(key) : first;
+        }
+
+        function imageFold(image, open) {
+            return h("button.sm-icon-btn.sm-rg-fold" + (open ? ".is-unfolded" : ""), { type: "button", "aria-expanded": String(open),
+                "aria-label": (open ? "Fold " : "Unfold ") + image,
+                onclick: () => { S.folds.set("image|" + S.view + "|" + image, !open); paintSide(); } }, icon("chevR", "xs"));
+        }
+
+        function groupHead(image, items, pick, open) {
             const info = S.setup.images.find((i) => i.name === image) || {};
             const stored = items.filter((r) => r.kind === "stored");
             const used = stored.filter((r) => r.used).length;
@@ -555,6 +574,7 @@ window.ScimapRegionSheet = (function () {
                 onChange: (on) => setUsed(stored, on) }) : null;
             const on = image === S.image;
             return h("div.sm-rg-group" + (on ? ".is-on" : ""), { role: "listitem" },
+                imageFold(image, open),
                 box ? box.node : h("span.sm-rg-gap"),
                 h("button.sm-rg-group-name", { type: "button", "data-tooltip": on ? "On the map" : "Show on the map",
                     onclick: () => showImage(image) }, icon("image", "xs"), h("span", null, image)),
@@ -753,16 +773,20 @@ window.ScimapRegionSheet = (function () {
             free.forEach((r) => { if (!byImage.has(r.image)) byImage.set(r.image, []); byImage.get(r.image).push(r); });
             const order = S.setup.images.map((i) => i.name).filter((name) => byImage.has(name));
             byImage.forEach((_, image) => { if (!order.includes(image)) order.push(image); });
-            order.forEach((image) => {
+            list.classList.toggle("is-multi", !S.single);
+            order.forEach((image, nth) => {
                 const items = byImage.get(image);
                 const ticked = items.filter((r) => S.adding.has(r.key)).length;
                 const toggle = (list, on) => { list.forEach((r) => { if (on) S.adding.add(r.key); else S.adding.delete(r.key); }); paintSide(); paintInk(); };
                 const box = Kit().checkbox({ label: "Import every ROI of " + image, checked: ticked === items.length,
                     mixed: ticked > 0 && ticked < items.length, onChange: (on) => toggle(items, on) });
-                list.append(h("div.sm-rg-group" + (image === S.image ? ".is-on" : ""), { role: "listitem" }, box.node,
+                const imageOpen = S.single || imageIsOpen(image, nth === 0);
+                list.append(h("div.sm-rg-group" + (image === S.image ? ".is-on" : ""), { role: "listitem" },
+                    S.single ? null : imageFold(image, imageOpen), box.node,
                     h("button.sm-rg-group-name", { type: "button", "data-tooltip": image === S.image ? "On the map" : "Show on the map",
                         onclick: () => showImage(image) }, icon("image", "xs"), h("span", null, image)),
                     h("span.sm-rg-group-meta", null, ticked + " of " + items.length)));
+                if (!imageOpen) return;
                 categories(items).forEach(([category, members]) => {
                     const fold = foldKey(image, category);
                     const open = isOpen(fold, members.length);
@@ -1289,6 +1313,8 @@ window.ScimapRegionSheet = (function () {
 
         // -- the dock under the map: colour by (left), point size (right) ------------------------------------------
         let picker = null;
+        // The picker cannot pick an empty value: colouring by the ROIs themselves has a name of its own.
+        const BY_ROI = "__rois__";
         function paintDock(loading) {
             if (!S.setup) return;
             const c = (S.info && S.info.columns) || {};
@@ -1296,17 +1322,17 @@ window.ScimapRegionSheet = (function () {
             if (!picker && window.ScimapPicker) {
                 picker = window.ScimapPicker.create({ theme: "light", ariaLabel: "Color cells by", title: "Color by",
                     className: "sm-rg-pick", searchPlaceholder: "Search columns and markers", accordion: true, menuWidth: 260,
-                    emptyText: "No column matches", icon: icon("layers", "xs"), onChange: (v) => setColorBy(v) });
+                    emptyText: "No column matches", icon: icon("layers", "xs"), onChange: (v) => setColorBy(v === BY_ROI ? "" : v) });
             }
             if (picker) {
                 picker.setGroups([
-                    { title: null, items: [{ value: "", label: "ROIs" }] },
+                    { title: null, items: [{ value: BY_ROI, label: "ROIs" }] },
                     { title: "Labels", items: (c.labels || []).map((v) => ({ value: v, label: v, mono: true })) },
                     { title: "Metadata", items: (c.metadata || []).filter((v) => v !== image || !S.single)
                         .map((v) => ({ value: v, label: v, mono: true })) },
                     { title: "Markers", items: (c.markers || []).map((v) => ({ value: v, label: v, mono: true, ramp: RAMP })) },
                 ].filter((g) => g.items.length));
-                picker.setValue(S.colorBy);
+                picker.setValue(S.colorBy || BY_ROI);
             }
             barColor.innerHTML = "";
             const by = S.colorBy && S.colorData.get(S.colorBy);
