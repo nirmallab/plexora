@@ -879,7 +879,9 @@ window.ScimapSubsetSheet = (function () {
                 ws.apply(body.view);
                 S.nodes.forEach((x) => { const f = (body.view.subsets.nodes || []).find((y) => y.id === x.id); if (f) x.cell = f.cell || null; });
                 draw(); paintCard(false);
-                ws.toast(body.job_id ? "Building " + n.name + "; new steps start on it." : "New steps start on " + n.name + ".");
+                // Chosen: the window closes, and a short note says which subset the steps now work on.
+                api.close();
+                ws.toast(n.name + " is selected for analysis" + (body.job_id ? "; it is being built." : "."));
             } catch (err) {
                 ws.toast(err.message);
             }
