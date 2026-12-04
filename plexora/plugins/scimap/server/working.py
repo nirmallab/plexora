@@ -983,7 +983,7 @@ def _describe(path, stamp, image_column=IMAGE_COLUMN) -> dict:
                     stored = backed.uns.get(f"{name}_colors") if f"{name}_colors" in backed.uns else None
                     columns.append({"name": str(name), "kind": "category", "n": int(len(counts)),
                                     "categories": [str(c) for c in _natural(counts.index)],
-                                    "colors": palette.assign(series, None if stored is None
+                                    "colors": palette.assign(palette.distinct(series), None if stored is None
                                                              else [str(v) for v in list(stored)])})
                 else:
                     columns.append({"name": str(name), "kind": "id", "n": int(len(counts))})
