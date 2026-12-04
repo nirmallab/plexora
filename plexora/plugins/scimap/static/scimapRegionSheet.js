@@ -1314,11 +1314,18 @@ window.ScimapRegionSheet = (function () {
             barColor.append(h("div.sm-rg-dockrow", null, h("span.sm-rg-docklabel", null, "Color"), picker ? picker.root : null));
             if (legend) barColor.append(legend);
             if (!barSize.firstChild) {
-                const out = h("output.sm-rg-pointval", null, S.point.toFixed(1) + "×");
-                const range = h("input.sm-rg-range", { type: "range", min: "0.3", max: "3", step: "0.1", value: String(S.point),
-                    "aria-label": "Point size" });
-                range.addEventListener("input", () => { setPoint(parseFloat(range.value)); out.textContent = S.point.toFixed(1) + "×"; });
-                barSize.append(h("span.sm-rg-docklabel", { "data-tooltip": "Point size" }, icon("dots", "xs")), range, out);
+                // The viewer's own slider (core views/slider.js): its rail, thumb, halo and typeable number.
+                const mount = h("div.sm-rg-slider");
+                barSize.append(h("span.sm-rg-docktitle", null, "Point size"), mount);
+                if (typeof window.PlexoraSlider === "function") {
+                    new window.PlexoraSlider(mount, { min: 0.3, max: 3, step: 0.1, value: S.point, decimals: 1, unit: "×",
+                        ariaLabel: "Point size", onInput: (v) => setPoint(Number(v)), onChange: (v) => setPoint(Number(v)) });
+                } else {
+                    const range = h("input.sm-rg-range", { type: "range", min: "0.3", max: "3", step: "0.1", value: String(S.point),
+                        "aria-label": "Point size" });
+                    range.addEventListener("input", () => setPoint(parseFloat(range.value)));
+                    mount.append(range);
+                }
             }
         }
 
