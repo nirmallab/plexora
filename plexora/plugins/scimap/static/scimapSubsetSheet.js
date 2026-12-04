@@ -576,6 +576,11 @@ window.ScimapSubsetSheet = (function () {
         function paintResult() {
             if (!resultNode || !S.sel) return;
             const n = find(S.sel);
+            const from = card.querySelector(".sb-from-count");
+            if (from && n) {
+                const p = n.parent ? find(n.parent) : null;
+                from.textContent = fmt(p ? (S.counts.nodes[p.id] || {}).kept : S.counts.total) + " cells";
+            }
             const c = S.counts.nodes[S.sel] || {};
             resultNode.textContent = "";
             if (S.error) { resultNode.append(h("p.sb-error", null, S.error)); return; }
