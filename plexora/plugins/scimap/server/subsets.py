@@ -307,6 +307,17 @@ def effective(document, nodes, node_id) -> dict | None:
     return flat(combine(n.get("expr") for n in chain))
 
 
+def markers_of(nodes, node_id) -> list | None:
+    """The markers a node keeps: those every node on its path keeps (None: all)."""
+    kept = None
+    for node in path_of(nodes, node_id):
+        if node.get("markers") is None:
+            continue
+        mine = [str(m) for m in node["markers"]]
+        kept = mine if kept is None else [m for m in kept if m in set(mine)]
+    return kept
+
+
 def chain_of(nodes, node_id) -> list:
     """Every filter from the top of the tree down to the node, as recorded with
     a build: a change to any of them outdates the build."""
@@ -465,6 +476,11 @@ def normalise(document, given, *, strict=True) -> list:
         name = re.sub(r"\s+", " ", str(raw.get("name") or "").strip())[:60] or "Subset"
         node = {"id": node_id, "parent": raw.get("parent") or None, "name": name,
                 "expr": copy.deepcopy(expr), "cell": existing.get("cell")}
+        markers = raw.get("markers")
+        if markers is not None:
+            if not isinstance(markers, list) or not markers:
+                raise ValueError(f"{name}: keep at least one marker, or all of them.")
+            node["markers"] = list(dict.fromkeys(str(m) for m in markers))[:20000]
         if isinstance(raw.get("note"), dict):
             node["note"] = {k: v for k, v in raw["note"].items() if isinstance(k, str)}
         out.append(node)
@@ -534,7 +550,9 @@ def view(document) -> dict:
     out = []
     for node in nodes:
         found = built(document, node)
+        kept = markers_of(nodes, node["id"])
         entry = {**node, "words": words(node.get("expr"), gated=gated), "status": status(document, node),
+                 "kept_markers": kept,
                  "data_id": data_id_of_node(document, node) if found else None,
                  "n_cells": (found or {}).get("n_cells"), "path": (found or {}).get("path"),
                  "users": len(users_of(document, node)) if found else 0,
@@ -588,7 +606,7 @@ def evaluate(notebook_id, given, *, selected=None, describe=None) -> tuple:
         else:
             base, node = notebooks.MAIN, None
         groups.setdefault(base, [])
-        asked.append((base, {**{k: item[k] for k in ("obs", "marker", "layer", "bins") if k in item},
+        asked.append((base, {**{k: item[k] for k in ("obs", "marker", "layer", "bins", "maxCategories") if k in item},
                              "node": node}))
     out = {"total": total, "nodes": {}, "describe": [None] * len(asked), "selected": selected,
            "stamp": main.get("mtime")}
@@ -736,6 +754,9 @@ def changed(document, cell, shown) -> dict | None:
         return None
     data = ((shown.get("effective") or {}).get("data") or {})
     recorded = data.get("chain")
+    kept = markers_of(nodes, node["id"])
+    if recorded is not None and sorted(data.get("markers") or []) != sorted(kept or []):
+        return {"reason": f"The markers {node['name']} keeps changed."}
     if recorded is None:
         before = (shown.get("params") or {}).get("where")
         if before is None or _same(as_expression(before), as_expression(node.get("expr"))):

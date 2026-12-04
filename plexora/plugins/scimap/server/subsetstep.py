@@ -189,12 +189,22 @@ def _node_plan(document, work, p, cell_id) -> dict:
     name = node["name"]
     path = target(document, cell_id, name)
     kwargs = {"where": where, "label": _slug(name), "outputDir": path, "layers": carried_layers(work)}
+    wanted = subsets.markers_of(nodes, node["id"])
+    kept = wanted
+    if kept is not None:
+        if not install.supports("subset_markers"):
+            raise RunError("not_available", install.why_not("subset_markers"))
+        have = {str(m) for m in work.get("markers") or ()}
+        kept = [m for m in kept if not have or m in have]
+        if not kept:
+            raise ValueError(f"None of the markers {name} keeps is in the data it is made from.")
+        kwargs["markers"] = kept
     return {"key": "tl.subset", "kwargs": kwargs, "label": None, "before": [],
             "inputs": {f"where:{column}": column for column in subsets.columns_read(where)},
             "derives": True, "conditions": [subsets.words(node.get("expr"))],
             "data": {"id": data_id(cell_id), "name": name, "path": path, "where": where,
                      "source": work.get("data_id") or "main", "node": node["id"],
-                     "chain": subsets.chain_of(nodes, node["id"])}}
+                     "chain": subsets.chain_of(nodes, node["id"]), "markers": wanted}}
 
 
 def count(document, work, where) -> int:

@@ -36,6 +36,7 @@ window.ScimapSubsetSheet = (function () {
 
     function wire(node) {
         const out = { id: node.id, parent: node.parent || null, name: node.name, expr: node.expr || null };
+        if (Array.isArray(node.markers)) out.markers = node.markers.slice();
         if (node.note) out.note = node.note;
         if (node.system) out.system = true;
         return out;
@@ -53,7 +54,7 @@ window.ScimapSubsetSheet = (function () {
         const nbId = ws.notebookId;
         const S = {
             nodes: ((ws.view.subsets || {}).nodes || []).map((n) => Object.assign(wire(n), { cell: n.cell || null })),
-            sel: o.node || null, counts: { total: (ws.view.working || {}).n_cells || null, nodes: {} },
+            sel: o.node || null, unlocked: new Set(), browser: null, confirm: null, counts: { total: (ws.view.working || {}).n_cells || null, nodes: {} },
             summaries: new Map(), undo: [], redo: [], fields: new Map(), seq: 0, closed: false, error: "",
             collapsed: new Set(), lastView: ws.view,
         };
@@ -84,6 +85,8 @@ window.ScimapSubsetSheet = (function () {
         const sheet = window.ScimapSheet.open(ws, {
             label: "Subsets", cls: "sb-sheet", origin: o.origin, head, body,
             onEscape: (e) => {
+                if (S.browser) { S.browser.close(); return true; }
+                if (S.confirm) { S.confirm.cancel(); return true; }
                 if (renaming) { renaming.cancel(); return true; }
                 if (S.sel) { select(null); return true; }
                 return false;
@@ -182,7 +185,8 @@ window.ScimapSubsetSheet = (function () {
                     h("span.sb-mark", { "data-tooltip": word + ": " + tip, "aria-label": word })),
                 h("div.sb-count", null, h("b", null, err ? "–" : fmt(c.kept)), h("span", null, err ? "" : pct(c.share))),
                 h("div.sb-bar", null, h("i", { style: { width: err || c.share === undefined || c.share === null ? "0%" : Math.max(1, Math.round(c.share * 100)) + "%" } })),
-                h("div.sb-rule" + (n.expr ? "" : ".is-muted"), { "data-tooltip": err || null }, err ? err : F().words(n.expr, gated())),
+                h("div.sb-rule" + (n.expr ? "" : ".is-muted"), { "data-tooltip": err || null }, err ? err
+                    : F().words(n.expr, gated()) + (keptOf(n.id) ? " · " + keptOf(n.id).length + " markers" : "")),
                 kids ? h("button.sb-fold" + (shut ? ".is-shut" : ""), { type: "button", "aria-label": shut ? "Expand" : "Collapse",
                     onclick: (e) => { e.stopPropagation(); shut ? S.collapsed.delete(n.id) : S.collapsed.add(n.id); draw(); } },
                 shut ? "+" + descendants(n.id).length : icon("minus", "xs")) : null,
@@ -323,9 +327,12 @@ window.ScimapSubsetSheet = (function () {
                 const swallow = (x) => { x.stopPropagation(); x.preventDefault(); };
                 document.addEventListener("click", swallow, true); setTimeout(() => document.removeEventListener("click", swallow, true), 0);
                 if (cancel || !over) return;
-                change(() => { find(id).parent = over === ROOT ? null : over; });
-                const node = find(id);
-                ws.toast(node.name + " is now taken from " + (node.parent ? find(node.parent).name : "All cells") + ".");
+                const to = over;
+                guard(id, () => {
+                    change(() => { find(id).parent = to === ROOT ? null : to; });
+                    const node = find(id);
+                    ws.toast(node.name + " is now taken from " + (node.parent ? find(node.parent).name : "All cells") + ".");
+                });
             };
             const up = () => end(false);
             const kd = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); end(true); } };
@@ -442,54 +449,7 @@ window.ScimapSubsetSheet = (function () {
         }
 
         function pickVariable(anchor, done) {
-            const base = baseOf(S.sel);
-            const fields = S.fields.get(base) || { columns: [], markers: [], layers: [] };
-            const roleGroup = { labels: "Cell types and clusters", clusters: "Cell types and clusters", regions: "ROIs",
-                samples: "Samples", flags: "Quality", neighborhoods: "Neighborhoods", same: "Cell types and clusters" };
-            const skip = new Set([fields.x_column, fields.y_column].filter(Boolean));
-            const groups = new Map();
-            const add = (group, item) => { if (!groups.has(group)) groups.set(group, []); groups.get(group).push(item); };
-            (fields.columns || []).forEach((c) => {
-                const group = c.kind === "category" ? roleGroup[c.role] || (c.name === fields.image_column ? "Images" : "Metadata")
-                    : c.kind === "number" ? (skip.has(c.name) ? "Position" : "Measurements") : "Text";
-                const hint = c.kind === "category" ? (c.n ? c.n + " values" : "") : c.kind === "number" ? "number" : "text";
-                add(group, { label: c.name, hint, variable: { type: "obs", name: c.name } });
-            });
-            const layers = ["X", ...(fields.layers || []).filter((l) => l !== fields.gated && l !== "X")];
-            let layer = layers.includes("log") ? "log" : "X";
-            (fields.markers || []).forEach((m) => add("Markers", { label: m, marker: true, variable: { type: "marker", name: m } }));
-            if (fields.gated) (fields.markers || []).filter((m) => !(fields.stains || []).includes(m))
-                .forEach((m) => add("Gates", { label: m + " gate", hint: "positive or negative", variable: { type: "gate", name: m } }));
-            add("Drawn on the map", { label: "A shape on the tissue", hint: "lasso", variable: { type: "polygon" } });
-            const order = ["Cell types and clusters", "ROIs", "Markers", "Gates", "Measurements", "Samples", "Images", "Metadata", "Quality",
-                "Neighborhoods", "Position", "Text", "Drawn on the map"];
-            let query = "";
-            const list = h("div.sb-vars", { role: "listbox" });
-            const search = h("input.sb-input.sb-vsearch", { type: "search", placeholder: "Find a column, marker or gate", spellcheck: "false",
-                oninput: () => { query = search.value.trim().toLowerCase(); paint(); },
-                onkeydown: (e) => { if (e.key === "Enter") { const first = list.querySelector(".sb-var-item"); if (first) first.click(); } } });
-            const layerSeg = layers.length > 1 ? UI().segmented({ label: "Marker values from", value: layer,
-                choices: layers.map((l) => ({ value: l, label: l === "X" ? "X" : l })), onChange: (v) => { layer = v; } }) : null;
-            function paint() {
-                list.textContent = "";
-                let shown = 0;
-                order.filter((g) => groups.has(g)).forEach((g) => {
-                    const items = groups.get(g).filter((it) => !query || it.label.toLowerCase().includes(query));
-                    if (!items.length) return;
-                    list.append(h("div.sb-var-group", null, g, g === "Markers" && layerSeg ? layerSeg.node : null));
-                    items.slice(0, query ? 200 : g === "Markers" || g === "Gates" ? 60 : 200).forEach((it) => {
-                        shown += 1;
-                        list.append(h("button.sb-var-item", { type: "button", role: "option",
-                            onclick: () => { UI().close(); const v = Object.assign({}, it.variable);
-                                if (v.type === "marker") v.layer = layer === "X" ? null : layer; done(v); } },
-                        h("span", null, it.label), it.hint ? h("span.sb-var-hint", null, it.hint) : null));
-                    });
-                });
-                if (!shown) list.append(h("div.sb-vempty", null, "Nothing matches."));
-            }
-            paint();
-            UI().float(anchor, h("div.sb-varpick", null, search, list), { width: 320, onClose: () => { if (editor) setTimeout(() => editor && editor.settle(), 0); } });
-            requestAnimationFrame(() => search.focus());
+            openBrowser({ mode: "variable", fields: fieldsFor(S.sel), onPick: done });
         }
 
         // -- the card on the left: the selected node ---------------------------------------------------
@@ -513,6 +473,9 @@ window.ScimapSubsetSheet = (function () {
             if (n.system) {
                 filterBox.append(h("p.sb-note", null, "Made by Prepare: every cell except those with unmeasured values. It cannot be edited; add subsets beneath it."));
                 card.append(filterBox);
+            } else if (locked(n.id)) {
+                card.append(h("div.sb-section-label", null, "Keep the cells where"), readOnly(n),
+                    h("button.sb-btn.sb-edit", { type: "button", onclick: () => askEdit(n.id) }, icon("rename", "xs"), h("span", null, "Edit")));
             } else {
                 card.append(h("div.sb-section-label", null, "Keep the cells where"), filterBox);
                 editor = F().editor(filterBox, {
@@ -525,12 +488,136 @@ window.ScimapSubsetSheet = (function () {
                 editor.set(F().fromExpr(n.expr));
                 loadFields(baseOf(S.sel)).then(() => { if (editor && editorFor === n.id) editor.refresh(S.summaries); });
             }
+            if (!n.system) card.append(markersSection(n));
             resultNode = h("div.sb-result");
             card.append(resultNode);
             paintResult();
             card.append(h("div.sb-card-foot", null,
                 h("button.sb-btn.is-primary.sb-use", { type: "button", onclick: () => use(n.id) }, icon("play", "xs"), h("span", null, "Use for analysis")),
                 h("button.sb-btn.sb-save", { type: "button", disabled: n.system ? true : null, onclick: () => saveNode(n.id) }, icon("save", "xs"), h("span", null, "Save…"))));
+        }
+
+        // -- used subsets: a warning before their cells change ------------------------------------------
+
+        /** The steps working on a subset or on any subset below it (editing it changes their cells). */
+        function usedBelow(id) {
+            const list = [find(id), ...descendants(id)].filter(Boolean);
+            const used = list.filter((x) => facts(x.id).users);
+            return { users: used.reduce((a, x) => a + facts(x.id).users, 0), nodes: used };
+        }
+        function locked(id) { return Boolean(id && usedBelow(id).users && !S.unlocked.has(id)); }
+        function guard(id, run) { if (!locked(id)) { run(); return; } askEdit(id, run); }
+
+        function askEdit(id, run) {
+            const n = find(id);
+            const { users, nodes } = usedBelow(id);
+            const below = nodes.filter((x) => x.id !== id);
+            const scrim = h("div.sb-confirm-scrim");
+            const ok = h("button.sb-btn.is-primary", { type: "button" }, "Edit anyway");
+            const no = h("button.sb-btn", { type: "button" }, "Only look");
+            const box = h("div.sb-confirm", { role: "alertdialog", "aria-modal": "true", "aria-label": n.name + " is used in analysis" },
+                h("div.sb-confirm-icon", null, icon("warning", "sm")),
+                h("div.sb-confirm-text", null,
+                    h("strong", null, n.name + " is used in analysis"),
+                    h("p", null, users + " step" + (users === 1 ? " works" : "s work") + " on " + (below.length && !nodes.some((x) => x.id === id)
+                        ? "subsets below it (" + below.map((x) => x.name).join(", ") + ")"
+                        : n.name + (below.length ? " and the subsets below it" : "")) + ". "
+                        + "Changing what it keeps puts " + (users === 1 ? "that step" : "them") + " out of date: "
+                        + (users === 1 ? "it runs" : "they run") + " again on the new cells."),
+                    h("div.sb-confirm-actions", null, no, ok)));
+            body.append(scrim, box);
+            requestAnimationFrame(() => ok.focus());
+            const finish = (edit) => {
+                S.confirm = null; scrim.remove(); box.remove();
+                if (!edit) { paintCard(); return; }
+                S.unlocked.add(id);
+                if (run) run(); else paintCard();
+            };
+            S.confirm = { cancel: () => finish(false) };
+            ok.onclick = () => finish(true);
+            no.onclick = () => finish(false);
+            scrim.onclick = () => finish(false);
+        }
+
+        function readOnly(n) {
+            const e = F().asExpression(n.expr);
+            const parts = !e ? [] : Object.keys(e).length === 1 && Array.isArray(e.all) ? e.all : [e];
+            const join = e && Object.keys(e).length === 1 && Array.isArray(e.any) ? "or" : "and";
+            const list = e && join === "or" ? e.any : parts;
+            const box = h("div.sb-readonly");
+            if (!list.length) box.append(h("div.sb-ro-row.is-muted", null, "Every cell of its parent"));
+            list.forEach((x, i) => {
+                if (i) box.append(h("div.sb-join", null, join));
+                box.append(h("div.sb-ro-row", null, F().words(x, gated())));
+            });
+            return box;
+        }
+
+        // -- the markers a subset keeps ---------------------------------------------------------------
+
+        /** The markers a node keeps: those every node on its path keeps (null: all). The server's markers_of. */
+        function keptOf(id) {
+            if (!id) return null;
+            let kept = null;
+            pathOf(id).forEach((x) => {
+                if (!Array.isArray(x.markers)) return;
+                kept = kept === null ? x.markers.slice() : kept.filter((m) => x.markers.includes(m));
+            });
+            return kept;
+        }
+
+        /** The fields a node's filter reads: its base's, markers limited to those its parent keeps. */
+        function fieldsFor(id) {
+            const base = S.fields.get(baseOf(id)) || S.fields.get("main") || { columns: [], markers: [], layers: [] };
+            const parent = id ? (find(id) || {}).parent : null;
+            const kept = keptOf(parent);
+            if (!kept) return base;
+            return Object.assign({}, base, { markers: (base.markers || []).filter((m) => kept.includes(m)) });
+        }
+
+        function markersSection(n) {
+            const parent = n.parent ? find(n.parent) : null;
+            const offered = fieldsFor(n.id).markers || [];
+            const mine = keptOf(n.id);
+            const own = Array.isArray(n.markers);
+            let text;
+            if (!mine) text = "All " + offered.length + " markers";
+            else if (!own) text = mine.length + " markers, as " + (parent ? parent.name : "its parent") + " keeps";
+            else text = mine.length + " of " + offered.length + ": " + mine.slice(0, 6).join(", ") + (mine.length > 6 ? ", …" : "");
+            return h("div.sb-markers", null,
+                h("div.sb-section-label", null, "Markers"),
+                h("div.sb-markers-row", null, h("span.sb-markers-text", null, text),
+                    own ? h("button.sb-link", { type: "button", onclick: () => guard(n.id, () => change(() => { delete find(n.id).markers; })) }, "Keep all") : null,
+                    h("button.sb-link", { type: "button", onclick: () => guard(n.id, () => chooseMarkers(n.id)) }, icon("grid", "xs"), h("span", null, "Choose"))));
+        }
+
+        function chooseMarkers(id) {
+            loadFields(baseOf(id)).then(() => {
+                const fields = fieldsFor(id);
+                const node = find(id);
+                openBrowser({ mode: "markers", fields, selected: keptOf(id) || fields.markers,
+                    onMarkers: (list) => change(() => {
+                        const n = find(id);
+                        // All of what its parent keeps: nothing of its own to say.
+                        if (!list || list.length === (fields.markers || []).length) delete n.markers; else n.markers = list;
+                    }) }, node && node.parent ? find(node.parent).name : "All cells");
+            });
+        }
+
+        function openBrowser(options, parentName) {
+            if (S.browser) S.browser.close();
+            const parent = S.sel ? (find(S.sel) || {}).parent || null : null;
+            S.browser = window.ScimapSubsetBrowser.open(body, Object.assign({
+                gated: gated(), parentName: parentName || (parent ? find(parent).name : "All cells"),
+                profile: async (variables) => {
+                    const response = await fetch(window.ScimapApi.url("/api/notebooks/" + encodeURIComponent(nbId) + "/subsets/profile"), {
+                        method: "POST", headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ nodes: S.nodes.map(wire), node: parent, variables, bins: 16 }) });
+                    const answer = await response.json();
+                    return answer.profiles || [];
+                },
+                onClose: () => { S.browser = null; if (editor) setTimeout(() => editor && editor.settle(), 0); },
+            }, options));
         }
 
         function paintCardHead(box) {
@@ -609,6 +696,8 @@ window.ScimapSubsetSheet = (function () {
             draw();
             paintCard();
             evaluateSoon();
+            // Selecting opens it for editing; a subset steps work on asks first.
+            if (id && locked(id) && !(find(id) || {}).system) askEdit(id);
         }
 
         /** Where a new subset goes when none is chosen: under Measured cells when Prepare left cells out. */
@@ -778,12 +867,12 @@ window.ScimapSubsetSheet = (function () {
             const leaf = polygonLeaf(polygon, image);
             const items = [];
             if (S.sel && !(find(S.sel) || {}).system) {
-                items.push({ label: "Add to the filter of " + find(S.sel).name, icon: "plus", onSelect: () => {
+                items.push({ label: "Add to the filter of " + find(S.sel).name, icon: "plus", onSelect: () => guard(S.sel, () => {
                     const n = find(S.sel);
                     const group = F().fromExpr(n.expr);
                     group.items.push({ kind: "row", neg: false, leaf });
                     change(() => { n.expr = F().toExpr(group); });
-                    map.clearShape(); } });
+                    map.clearShape(); }) });
             }
             items.push({ label: "New subset of " + (S.sel ? find(S.sel).name : "All cells"), icon: "filter", onSelect: () => {
                 const node = { id: newId(), parent: S.sel || null, name: nameFor(S.sel), expr: leaf, cell: null };
@@ -841,6 +930,8 @@ window.ScimapSubsetSheet = (function () {
         paintCard();
         paintHead();
         requestAnimationFrame(() => { fit(false); evaluate(); });
+        // Opened onto a subset steps work on (from its step card): it asks before editing.
+        if (S.sel && locked(S.sel) && !(find(S.sel) || {}).system) setTimeout(() => { if (!S.closed && S.sel) askEdit(S.sel); }, 500);
         return api;
     }
 

@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261204b_subsettree"
+VERSION = "20261204c_subsettree"
 
 
 def _blueprint():
@@ -106,6 +106,7 @@ PLUGIN = Plugin(
         # Subsets: the tree of subsets on the sheet, its filters and the floating tissue map.
         "scimapSubsetFilter.js",
         "scimapSubsetMap.js",
+        "scimapSubsetBrowser.js",
         "scimapSubsetSheet.js",
         "scimapData.js",
         "scimapColumns.js",

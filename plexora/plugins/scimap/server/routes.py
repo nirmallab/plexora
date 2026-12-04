@@ -865,6 +865,22 @@ def subsets_evaluate(notebook_id):
                                              describe=describe[:8]))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/subsets/profile", methods=["POST"])
+@_guarded
+def subsets_profile(notebook_id):
+    """Small histograms or value counts of many variables within one node, for the variable browser."""
+    body = _body()
+    nodes = body.get("nodes") if isinstance(body.get("nodes"), list) else []
+    variables = body.get("variables") if isinstance(body.get("variables"), list) else []
+    bins = max(4, min(40, int(body.get("bins") or 16)))
+    describe = [{**{k: v[k] for k in ("obs", "marker", "layer") if k in v}, "node": body.get("node") or None,
+                 "bins": bins, "maxCategories": 12} for v in variables[:64] if isinstance(v, dict)]
+    from plexora.plugins.scimap.server import subsets
+
+    meta, _ = subsets.evaluate(notebook_id, nodes, describe=describe)
+    return _ok(profiles=meta.get("describe") or [])
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/subsets/fields", methods=["GET"])
 @_guarded
 def subsets_fields(notebook_id):

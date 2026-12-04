@@ -166,7 +166,7 @@ def test_the_sheet_is_loaded_and_its_css_scoped():
     from plexora.plugins.scimap import PLUGIN
 
     scripts = list(PLUGIN.scripts)
-    for name in ("scimapSubsetFilter.js", "scimapSubsetMap.js", "scimapSubsetSheet.js"):
+    for name in ("scimapSubsetFilter.js", "scimapSubsetMap.js", "scimapSubsetBrowser.js", "scimapSubsetSheet.js"):
         assert name in scripts and scripts.index(name) > scripts.index("scimapSheet.js")
     assert "scimapSubsets.css" in PLUGIN.styles
     css = (STATIC / "scimapSubsets.css").read_text()
@@ -176,4 +176,40 @@ def test_the_sheet_is_loaded_and_its_css_scoped():
         for part in selector.split(","):
             part = part.strip()
             if part and not part.startswith(("from", "to", "@")):
-                assert part.startswith((".sm-workspace .sb-", ".sb-")), part
+                assert part.startswith((".sm-workspace .sb-", ".sm-workspace .sbb", ".sb-")), part
+
+
+def test_the_markers_a_subset_keeps_narrow_down_the_tree():
+    nodes = [{"id": "a", "parent": None, "name": "A", "expr": None, "markers": ["CD3", "CD4", "CD8", "CD45"]},
+             {"id": "b", "parent": "a", "name": "B", "expr": None},
+             {"id": "c", "parent": "b", "name": "C", "expr": None, "markers": ["CD8", "CD45", "PD1"]}]
+    assert subsets.markers_of(nodes, "a") == ["CD3", "CD4", "CD8", "CD45"]
+    assert subsets.markers_of(nodes, "b") == ["CD3", "CD4", "CD8", "CD45"]
+    assert subsets.markers_of(nodes, "c") == ["CD8", "CD45"]
+    assert subsets.markers_of([{"id": "x", "parent": None, "name": "X"}], "x") is None
+    kept = subsets.normalise(doc(), [{"id": "a", "name": "A", "markers": ["CD3", "CD3", "CD8"]}])
+    assert kept[0]["markers"] == ["CD3", "CD8"]
+    with pytest.raises(ValueError, match="at least one marker"):
+        subsets.normalise(doc(), [{"id": "a", "name": "A", "markers": []}])
+
+
+def test_a_build_is_out_of_date_when_its_markers_change():
+    nodes = [{"id": "k", "parent": None, "name": "Kept", "expr": {"ROI": ["T"]}, "cell": "c1", "markers": ["CD3", "CD8"]}]
+    cell = {"id": "c1", "tool": "subset", "params": {"node": "k"}}
+    shown = {"effective": {"data": {"chain": subsets.chain_of(nodes, "k"), "markers": ["CD3", "CD8"]}}}
+    assert subsets.changed(doc(nodes, cells=[cell]), cell, shown) is None
+    fewer = [dict(nodes[0], markers=["CD8"])]
+    assert "markers Kept keeps" in subsets.changed(doc(fewer, cells=[cell]), cell, shown)["reason"]
+
+
+def test_the_build_passes_the_markers_to_tl_subset(monkeypatch, tmp_path):
+    from plexora.plugins.scimap.server import install, store, subsetstep
+
+    monkeypatch.setattr(store, "notebook_dir", lambda notebook_id: tmp_path)
+    monkeypatch.setattr(install, "supports", lambda feature: True)
+    nodes = [{"id": "k", "parent": None, "name": "Kept", "expr": {"ROI": ["T"]}, "markers": ["CD8", "CD3", "GONE"]}]
+    work = {"exists": True, "path": "/tmp/w.h5ad", "n_cells": 10, "markers": ["CD3", "CD8", "CD20"], "data_id": "main",
+            "columns": [{"name": "ROI", "kind": "category", "n": 2}]}
+    plan = subsetstep.plan(doc(nodes), work, {"node": "k"}, "c9")
+    assert plan["kwargs"]["markers"] == ["CD8", "CD3"]
+    assert plan["data"]["markers"] == ["CD8", "CD3", "GONE"]
