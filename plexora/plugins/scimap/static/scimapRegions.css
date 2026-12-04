@@ -4,7 +4,7 @@
    holds (a count, a tag). */
 
 /* Back from the viewer with the ROI sheet open: the notebook stays hidden until the sheet is back. */
-html.sm-roi-sheet-coming .sm-body { visibility: hidden; }
+.sm-workspace.sm-roi-sheet-coming .sm-body { visibility: hidden; }
 
 /* Menus opened from a sheet sit over it (the sheet is 1250, a menu 1200 elsewhere). */
 .sm-workspace:has(.sm-sheet) .sm-menu { z-index: 1310; }

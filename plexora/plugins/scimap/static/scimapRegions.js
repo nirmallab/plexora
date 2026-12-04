@@ -241,11 +241,13 @@ window.ScimapRegions = (function () {
 
     // On the way back the notebook is not shown before the sheet: the page stays blank under the loader until
     // the sheet is back in place (or a few seconds pass), so it reads as one step, not two.
-    function released() { document.documentElement.classList.remove(COMING); }
+    function holder() { return document.getElementById("sm_workspace"); }
+    function released() { const r = holder(); if (r) r.classList.remove(COMING); }
     try {
         const note = JSON.parse(window.sessionStorage.getItem(SHEET_KEY) || "null");
         if (note && note.href === window.location.pathname && Date.now() - (note.at || 0) < 6 * 60 * 60 * 1000) {
-            document.documentElement.classList.add(COMING);
+            const r = holder();
+            if (r) r.classList.add(COMING);
             setTimeout(released, 6000);
         }
     } catch (err) { /* shown as usual */ }
