@@ -569,18 +569,38 @@ def _table_spacing(info):
         return None
 
 
+def obs_columns(path, names):
+    """The obs columns of an h5ad among `names` (those it has), as a DataFrame in the file's row order (not
+    indexed by cell name). Only these columns are read; a layout anndata's element reader cannot take
+    apart is read whole."""
+    import pandas as pd
+
+    names = [str(c) for c in dict.fromkeys(names) if c]
+    try:
+        import h5py
+        from anndata.io import read_elem
+
+        with h5py.File(str(path), "r") as f:
+            group = f["obs"]
+            order = [str(c) for c in group.attrs["column-order"]]
+            found = {c: read_elem(group[c]) for c in names if c in order}
+        return pd.DataFrame(found, columns=[c for c in names if c in found])
+    except Exception:  # noqa: BLE001
+        import anndata as ad
+
+        backed = ad.read_h5ad(str(path), backed="r")
+        try:
+            return backed.obs[[c for c in names if c in backed.obs.columns]]
+        finally:
+            backed.file.close()
+
+
 def _file_spacing(path, x, y, image):
     """`facts.spacing` of a file's positions, read from its obs (two or three columns)."""
-    import anndata as ad
-
-    backed = ad.read_h5ad(str(path), backed="r")
     try:
-        columns = [c for c in (x, y, image) if c and c in backed.obs.columns]
-        obs = backed.obs[columns]
-    except Exception:  # noqa: BLE001
+        obs = obs_columns(path, (x, y, image))
+    except KeyError:
         return None
-    finally:
-        backed.file.close()
     spaced = _obs_spacing(obs, x=x or X_COLUMN, y=y or Y_COLUMN, image=image or IMAGE_COLUMN)
     return {**spaced, "measured": "every position in the file"} if spaced else None
 
@@ -961,52 +981,152 @@ def describe(path, refresh=False, image_column=None) -> dict:
 
 
 def _describe(path, stamp, image_column=IMAGE_COLUMN) -> dict:
-    import anndata as ad
-    import pandas as pd
-
-    backed = ad.read_h5ad(path, backed="r")
     try:
-        obs = backed.obs
-        markers = [str(v) for v in backed.var_names]
-        columns = []
-        for name in obs.columns:
-            series = obs[name]
-            if isinstance(series.dtype, pd.CategoricalDtype) or series.dtype == object or \
-                    pd.api.types.is_bool_dtype(series):
-                # Missing values are not a group: a label column leaves the
-                # cells nobody labelled empty, and "nan" is not a label.
-                cats = series.dropna().astype(str)
-                counts = cats.value_counts()
-                if len(counts) <= 200:
-                    from plexora.plugins.scimap.server import palette
-
-                    stored = backed.uns.get(f"{name}_colors") if f"{name}_colors" in backed.uns else None
-                    columns.append({"name": str(name), "kind": "category", "n": int(len(counts)),
-                                    "categories": [str(c) for c in _natural(counts.index)],
-                                    "colors": palette.assign(palette.distinct(series), None if stored is None
-                                                             else [str(v) for v in list(stored)])})
-                else:
-                    columns.append({"name": str(name), "kind": "id", "n": int(len(counts))})
-            else:
-                columns.append({"name": str(name), "kind": "number"})
-        image_counts = {}
-        if image_column in obs.columns:
-            image_counts = {str(k): int(v) for k, v in obs[image_column].astype(str).value_counts().items()}
-        images = sorted(image_counts)
-        info = {"exists": True, "n_cells": int(backed.n_obs), "markers": markers,
-                "images": images, "image_counts": image_counts, "columns": columns, "obsm": [str(k) for k in backed.obsm.keys()],
-                # The graphs too: a step whose graph is gone needs fixing (QA-R5-06).
-                "obsp": [str(k) for k in backed.obsp.keys()],
-                "uns": [str(k) for k in backed.uns.keys()], "mtime": stamp,
-                "size": os.path.getsize(path), **_matrix_facts(backed)}
-    finally:
-        backed.file.close()
+        info = _describe_parts(path, stamp, image_column)
+    except Exception:  # noqa: BLE001 -- a layout anndata's element reader cannot take apart: read it whole
+        info = _describe_backed(path, stamp, image_column)
     with _meta_lock:
         _meta_cache[(path, image_column)] = (stamp, info)
     return info
 
 
+def _describe_parts(path, stamp, image_column) -> dict:
+    """`_describe` from the parts it needs, read with h5py: obs, the var names, the keys of obsm, obsp, uns
+    and layers, the few uns values it reads (colours, the record) and the first rows of X. A backed
+    `read_h5ad` reads every graph, layer, embedding and uns value besides (seconds on a large file)."""
+    import h5py
+    import pandas as pd
+    from anndata.io import read_elem, sparse_dataset
+
+    with h5py.File(path, "r") as f:
+        # obs column by column, as anndata reads it, without the cell names (the index) nothing here reads.
+        group = f["obs"]
+        order = [str(c) for c in group.attrs["column-order"]]
+        obs = pd.DataFrame({c: read_elem(group[c]) for c in order}, columns=order)
+        if not order:
+            obs = pd.DataFrame(index=pd.RangeIndex(group[group.attrs["_index"]].shape[0]))
+        var = f["var"]
+        index = var.attrs["_index"]
+        markers = [str(v) for v in read_elem(var[index])]
+        uns = f["uns"] if "uns" in f else None
+        values = {}
+
+        def uns_get(key):
+            if uns is None or key not in uns:
+                return None
+            if key not in values:
+                values[key] = read_elem(uns[key])
+            return values[key]
+
+        def keys(name):
+            return [str(k) for k in f[name].keys()] if name in f else []
+
+        n_obs = int(obs.shape[0])
+
+        def sample():
+            node = f["X"]
+            rows = min(n_obs, 2000)
+            return sparse_dataset(node)[:rows] if isinstance(node, h5py.Group) else node[:rows]
+
+        info = {"exists": True, "n_cells": n_obs, "markers": markers,
+                # The graphs too: a step whose graph is gone needs fixing (QA-R5-06).
+                **_obs_facts(obs, uns_get, image_column), "obsm": keys("obsm"), "obsp": keys("obsp"),
+                "uns": keys("uns"), "mtime": stamp, "size": os.path.getsize(path),
+                **_matrix_facts_of("raw" in f, keys("layers"), uns_get, sample)}
+    return info
+
+
+def _describe_backed(path, stamp, image_column) -> dict:
+    import anndata as ad
+
+    backed = ad.read_h5ad(path, backed="r")
+    try:
+        def uns_get(key):
+            return backed.uns.get(key) if key in backed.uns else None
+
+        info = {"exists": True, "n_cells": int(backed.n_obs), "markers": [str(v) for v in backed.var_names],
+                **_obs_facts(backed.obs, uns_get, image_column), "obsm": [str(k) for k in backed.obsm.keys()],
+                "obsp": [str(k) for k in backed.obsp.keys()],
+                "uns": [str(k) for k in backed.uns.keys()], "mtime": stamp,
+                "size": os.path.getsize(path), **_matrix_facts(backed)}
+    finally:
+        backed.file.close()
+    return info
+
+
+def _obs_facts(obs, uns_get, image_column) -> dict:
+    """`{columns, images, image_counts}` of `describe`, from obs; `uns_get(key)` reads one uns value (a
+    column's stored colours) or None."""
+    import pandas as pd
+
+    from plexora.plugins.scimap.server import palette
+
+    columns = []
+    for name in obs.columns:
+        series = obs[name]
+        if isinstance(series.dtype, pd.CategoricalDtype) or series.dtype == object or \
+                pd.api.types.is_bool_dtype(series):
+            # Missing values are not a group: a label column leaves the
+            # cells nobody labelled empty, and "nan" is not a label.
+            counts = _text_counts(series, dropna=True)
+            if len(counts) <= 200:
+                stored = uns_get(f"{name}_colors")
+                columns.append({"name": str(name), "kind": "category", "n": int(len(counts)),
+                                "categories": [str(c) for c in _natural(counts.index)],
+                                "colors": palette.assign(palette.distinct(series), None if stored is None
+                                                         else [str(v) for v in list(stored)])})
+            else:
+                columns.append({"name": str(name), "kind": "id", "n": int(len(counts))})
+        else:
+            columns.append({"name": str(name), "kind": "number"})
+    image_counts = {}
+    if image_column in obs.columns:
+        image_counts = {str(k): int(v) for k, v in _text_counts(obs[image_column]).items()}
+    return {"images": sorted(image_counts), "image_counts": image_counts, "columns": columns}
+
+
+def _text_counts(series, dropna=False):
+    """`series.astype(str).value_counts()` (of `series.dropna()` when `dropna`): the same counts in the
+    same order -- most cells first, a tie in the order the values first appear. A categorical is counted
+    on its codes, so its few categories are turned into text rather than every cell."""
+    import numpy as np
+    import pandas as pd
+
+    if not isinstance(series.dtype, pd.CategoricalDtype):
+        return (series.dropna() if dropna else series).astype(str).value_counts()
+    codes = np.asarray(series.cat.codes, dtype=np.int64)
+    if dropna:
+        codes = codes[codes >= 0]
+    slots = len(series.cat.categories) + 1  # slot 0: missing
+    tally = np.bincount(codes + 1, minlength=slots)
+    first = np.full(slots, len(codes), dtype=np.int64)
+    np.minimum.at(first, codes + 1, np.arange(len(codes), dtype=np.int64))
+    present = np.flatnonzero(tally)
+    present = present[np.argsort(first[present], kind="stable")]
+    counts = tally[present]
+    present = present - 1
+    names = pd.Series(pd.Categorical.from_codes(present, dtype=series.dtype)).astype(str)
+    keep = names.notna().to_numpy()
+    out = pd.Series(counts[keep], index=pd.Index(names[keep].to_numpy(), dtype=names.dtype), name="count")
+    if not out.index.is_unique:  # two categories that read as the same text are one value
+        out = out.groupby(level=0, sort=False).sum()
+    return out.sort_values(ascending=False, kind="stable")
+
+
 def _matrix_facts(backed) -> dict:
+    has_raw = backed.raw is not None
+    layers = [k for k in (backed.layers.keys() if backed.layers is not None else []) if k is not None]
+
+    def uns_get(key):
+        return backed.uns.get(key)
+
+    def sample():
+        return backed.X[: min(int(backed.n_obs), 2000)]
+
+    return _matrix_facts_of(has_raw, layers, uns_get, sample)
+
+
+def _matrix_facts_of(has_raw, layer_keys, uns_get, sample) -> dict:
     """Which expression matrix the analysis functions should read, and whether
     it still needs logging.
 
@@ -1015,13 +1135,15 @@ def _matrix_facts(backed) -> dict:
     (`readIntensityTable(log=True)` keeps them in `.raw`). An AnnData made
     anywhere else may carry no raw layer, and the default then refuses with
     "This dataset has no raw layer" -- so the steps pass `layer` and `log`
-    explicitly from these facts.
+    explicitly from these facts. `uns_get(key)` reads one uns value (None
+    when absent); `sample()` the first rows of X.
     """
-    has_raw = backed.raw is not None or "raw" in (backed.layers.keys() if backed.layers is not None else [])
+    layer_keys = [k for k in layer_keys if k is not None]
+    has_raw = has_raw or "raw" in layer_keys
     logged = None
     try:
-        record = next((backed.uns.get(k) for k in RECORD_KEYS if isinstance(backed.uns.get(k), str)), None) \
-            or backed.uns.get("plexora")
+        record = next((uns_get(k) for k in RECORD_KEYS if isinstance(uns_get(k), str)), None) \
+            or uns_get("plexora")
         if isinstance(record, str):
             import json
 
@@ -1040,16 +1162,15 @@ def _matrix_facts(backed) -> dict:
         try:
             import numpy as np
 
-            sample = backed.X[: min(int(backed.n_obs), 2000)]
-            sample = sample.toarray() if hasattr(sample, "toarray") else np.asarray(sample)
-            finite = sample[np.isfinite(sample)]
+            rows = sample()
+            rows = rows.toarray() if hasattr(rows, "toarray") else np.asarray(rows)
+            finite = rows[np.isfinite(rows)]
             # log1p of 16-bit intensities stays under ~11; raw intensities do not.
             logged = bool(finite.size) and float(finite.min()) >= 0 and float(finite.max()) <= 30
         except Exception:  # noqa: BLE001
             logged = False
     # A key of None is the reader's name for X itself, not a layer.
-    named = [str(k) for k in (backed.layers.keys() if backed.layers is not None else [])
-             if k is not None and str(k) != "raw"]
+    named = [str(k) for k in layer_keys if str(k) != "raw"]
     layers = (["raw"] if has_raw else []) + ["X"] + named
     return {"raw": bool(has_raw), "x_logged": bool(logged), "layers": layers}
 

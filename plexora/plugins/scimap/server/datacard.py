@@ -127,16 +127,13 @@ def _picture(work, limit=160):
     """The cells nearest the middle of the largest image, in the coordinates' own units: what the page draws
     at each reading of the unit when it asks."""
     def read():
-        import anndata as ad
         import numpy as np
+
+        from plexora.plugins.scimap.server import working
 
         x, y, image = work.get("x_column") or "X_centroid", work.get("y_column") or "Y_centroid", \
             work.get("image_column") or "imageid"
-        backed = ad.read_h5ad(str(work["path"]), backed="r")
-        try:
-            obs = backed.obs[[c for c in (x, y, image) if c in backed.obs.columns]]
-        finally:
-            backed.file.close()
+        obs = working.obs_columns(work["path"], (x, y, image))
         if x not in obs.columns or y not in obs.columns:
             return None
         if image in obs.columns:
