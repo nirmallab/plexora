@@ -23,7 +23,8 @@ from plexora.plugins.roi.server import mapping, schema
 from plexora.plugins.roi.server.repository import ConflictError, ROIRepository
 
 __all__ = ["ConflictError", "cells_in_roi", "create_roi", "delete_roi", "delete_rois",
-           "digest", "get_roi", "inventory", "list_rois", "update_roi", "summarize"]
+           "digest", "get_roi", "inventory", "list_rois", "outlines", "save_regions",
+           "update_roi", "summarize"]
 
 
 def new_id(prefix="roi"):
@@ -63,6 +64,8 @@ def summarize(feature, categories, *, max_vertices=None):
         # Which tool drew it (schema.FEATURE_METHODS); None for shapes drawn
         # before that was recorded.
         "method": (feature.get("flags") or {}).get("method"),
+        # Where it was made when not in this viewer (the notebook, a file).
+        "origin": dict(feature["origin"]) if feature.get("origin") else None,
         # Which planes of a z-stack it covers; "all" on a flat image.
         "extent": dict(feature.get("extent") or {"kind": "all"}),
         # Its shape through those planes, in brief (the outlines themselves
@@ -222,6 +225,9 @@ def inventory(project):
             "name": feature.get("name") or "",
             "category_id": feature["category_id"],
             "hash": _shape_hash(feature["geometry"]),
+            **({"origin": feature["origin"]["source"]} if feature.get("origin") else {}),
+            **({"method": feature["flags"]["method"]}
+               if (feature.get("flags") or {}).get("method") else {}),
             **({"planes": list(schema.extent_planes(feature["extent"]))}
                if feature.get("extent") and schema.extent_planes(feature["extent"]) else {}),
             **({"solid": True} if feature.get("solid") else {}),
@@ -398,6 +404,146 @@ def delete_rois(ds, roi_ids, *, base_revision=None):
         return base, base, deleted
     after = repo.apply(base, [{"op": "roi.bulk_delete", "ids": list(deleted)}])
     return base, after, deleted
+
+
+def outlines(project, *, budget=200, ids=None):
+    """Every region's outline, simplified for drawing over a map of cells.
+
+    Each outline keeps about `budget` vertices (the largest ring's share),
+    enough to see a region on a scatter of the whole slide; the stored shape is
+    untouched. Returns {revision, categories, features: [{id, name,
+    category_id, method, origin, locked, bounds, geometry}]}. `ids` limits it to those regions.
+    """
+    state = ROIRepository(project).load()
+    wanted = set(ids) if ids is not None else None
+    out = []
+    for feature in _features(state):
+        if wanted is not None and feature["id"] not in wanted:
+            continue
+        geometry = feature["geometry"]
+        out.append({
+            "id": feature["id"],
+            "name": feature.get("name") or "",
+            "category_id": feature["category_id"],
+            "method": (feature.get("flags") or {}).get("method"),
+            "origin": dict(feature["origin"]) if feature.get("origin") else None,
+            "locked": bool(feature.get("locked")),
+            "solid": bool(feature.get("solid")),
+            "bounds": list(geometry_rules.geometry_bounds(geometry) or []),
+            "geometry": _thinned(geometry, budget),
+        })
+    return {"revision": state["revision"],
+            "categories": [{"id": c["id"], "label": c["label"], "color": c.get("color"),
+                            "qc": str(c["id"]).startswith("qc_"), "locked": bool(c.get("locked"))}
+                           for c in state["categories"]],
+            "features": out}
+
+
+def _thinned(geometry, budget):
+    """Every `k`-th vertex of each ring, so the whole outline has about
+    `budget` vertices; rings stay closed and keep at least four points."""
+    count = geometry_rules.vertex_count(geometry)
+    if not budget or count <= budget:
+        return geometry
+    step = max(1, count // budget)
+
+    def ring(points):
+        if len(points) <= 8:
+            return points
+        kept = points[:-1][::step]
+        if len(kept) < 4:
+            kept = points[:-1][::max(1, (len(points) - 1) // 4)]
+        return kept + [kept[0]]
+
+    if geometry["type"] == geometry_rules.POLYGON:
+        return {"type": geometry["type"], "coordinates": [ring(r) for r in geometry["coordinates"]]}
+    return {"type": geometry["type"],
+            "coordinates": [[ring(r) for r in polygon] for polygon in geometry["coordinates"]]}
+
+
+def save_regions(project, *, create=(), change=(), delete=(), base_revision=None):
+    """The analysis notebook's one write to a project's regions: new regions,
+    changes and deletions together, as one revision (one undo in the panel).
+
+    `create`: [{category (a label), name, geometry, method, origin, color?}];
+    `change`: [{id, name?, category?, geometry?}]; `delete`: [ids]. Locked
+    regions cannot be reshaped or deleted (the panel's rule): they are
+    refused, never skipped in silence.
+
+    Returns {before, after, created: [ids], changed: [ids], deleted: [ids],
+    undo: ops}. `undo` reverses the write (`ROIRepository.apply(after, undo)`):
+    the new regions deleted, the deleted ones made again, the changed ones put
+    back.
+    """
+    repo = ROIRepository(project)
+    state = repo.load()
+    base = state["revision"] if base_revision is None else base_revision
+    features = {feature["id"]: feature for feature in _features(state)}
+    ops, undo, created, changed = [], [], [], []
+    for item in create or ():
+        category_id, category_ops = _resolve_category(state, item.get("category") or "Region",
+                                                      item.get("color"))
+        if category_ops:
+            ops.extend(category_ops)
+            # The next region of this label finds the category just made.
+            state["categories"].append(category_ops[0]["category"])
+        feature = {"id": new_id(), "category_id": category_id,
+                   "name": schema.clean_text(item.get("name")),
+                   "geometry": geometry_rules.validate_geometry(item.get("geometry"))}
+        if item.get("method"):
+            feature["flags"] = schema.normalize_flags({"method": item["method"]})
+        origin = schema.normalize_origin(item.get("origin"))
+        if origin:
+            feature["origin"] = origin
+        created.append(feature)
+    if created:
+        ops.append({"op": "roi.bulk_create", "features": created})
+        undo.append({"op": "roi.bulk_delete", "ids": [f["id"] for f in created]})
+    for item in change or ():
+        feature = features.get(item.get("id"))
+        if feature is None:
+            raise ValueError(f"no region {item.get('id')!r} in {project!r}")
+        changes, back = {}, {}
+        if "name" in item:
+            changes["name"] = schema.clean_text(item["name"])
+            back["name"] = feature.get("name") or ""
+        if item.get("category"):
+            category_id, category_ops = _resolve_category(state, item["category"])
+            if category_ops:
+                ops.extend(category_ops)
+                state["categories"].append(category_ops[0]["category"])
+            changes["category_id"] = category_id
+            back["category_id"] = feature["category_id"]
+        if changes:
+            ops.append({"op": "roi.update_properties", "id": feature["id"], "changes": changes})
+            undo.append({"op": "roi.update_properties", "id": feature["id"], "changes": back})
+        if item.get("geometry"):
+            ops.append({"op": "roi.update_geometry", "id": feature["id"],
+                        "geometry": geometry_rules.validate_geometry(item["geometry"])})
+            undo.append({"op": "roi.update_geometry", "id": feature["id"], "geometry": feature["geometry"]})
+        if changes or item.get("geometry"):
+            changed.append(feature["id"])
+    deleted = [roi_id for roi_id in dict.fromkeys(delete or ()) if roi_id in features]
+    if deleted:
+        ops.append({"op": "roi.bulk_delete", "ids": deleted})
+        undo.append({"op": "roi.bulk_create", "features": [features[i] for i in deleted]})
+    if not ops:
+        return {"before": base, "after": base, "created": [], "changed": [], "deleted": [], "undo": []}
+    after = repo.apply(base, ops)
+    # Undone last-first: a region deleted and one made in the same write come back in order.
+    return {"before": base, "after": after, "created": [f["id"] for f in created],
+            "changed": changed, "deleted": deleted, "undo": list(reversed(undo))}
+
+
+def broadcast(project, revision):
+    """Tell the viewers showing `project` that its regions changed, as the
+    panel's own saves do (routes._broadcast)."""
+    try:
+        from plexora import api
+
+        api.notify_viewers(project, "roi", "roi.saved", {"revision": revision})
+    except Exception:  # noqa: BLE001 - a broadcast never fails the save
+        pass
 
 
 def cells_in_roi(ds, roi_id, *, max_ids=1_000, keep=None):

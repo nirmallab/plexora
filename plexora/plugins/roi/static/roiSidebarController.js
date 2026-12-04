@@ -117,7 +117,10 @@ class RoiSidebarController {
         this.render();
         // Only while the panel is the one on screen: this is the restore hook,
         // and it runs for every project opened, ROI panel or not.
-        if (window.PlexoraToolLoader?.activeTool() === "roi") this.ensureDefaultCategory();
+        if (window.PlexoraToolLoader?.activeTool() === "roi") {
+            this.ensureDefaultCategory();
+            this.takeArrival();
+        }
     }
 
     /** Called by toolLoader when this panel becomes the selected one. */
@@ -127,6 +130,35 @@ class RoiSidebarController {
         this.render();
         this.syncToolbar();
         this.ensureDefaultCategory();
+        this.takeArrival();
+    }
+
+    /**
+     * Sent here to draw (the analysis notebook's "Draw in the viewer"): the
+     * pen is in hand and the category it named is the active one, so the
+     * first drag on the image is a region. Read once, for this project only,
+     * and only when fresh: a later visit opens the panel as usual.
+     */
+    takeArrival() {
+        let intent = null;
+        try {
+            intent = JSON.parse(sessionStorage.getItem(RoiSidebarController.ARRIVAL_KEY) || "null");
+        } catch (error) { intent = null; }
+        if (!intent || intent.project !== this.ctx.datasource) return;
+        try { sessionStorage.removeItem(RoiSidebarController.ARRIVAL_KEY); } catch (error) { /* private window */ }
+        if (!intent.at || Date.now() - intent.at > 10 * 60 * 1000) return;
+        const apply = () => {
+            if (!this.store.loaded || !this.store.editable) return;
+            const wanted = String(intent.category || "").trim().toLowerCase();
+            const found = wanted && this.store.categories.find((c) => String(c.label).toLowerCase() === wanted);
+            if (found) this.store.setActiveCategory(found.id);
+            if (!this.tools.armed) this.tools.arm();
+            this.tools.setTool(intent.tool === "polygon" ? "polygon" : "freehand");
+            this.syncToolbar();
+            this.notify("Draw a region on the image. It joins the notebook when you go back.");
+        };
+        if (this.store.loaded) apply();
+        else this.store.load().then(apply).catch(() => null);
     }
 
     /** The tools bar is on the image exactly while the tools are armed: a
@@ -1468,6 +1500,10 @@ RoiSidebarController.PALETTE = [
 
 //: The category a project with none is given (ensureDefaultCategory).
 RoiSidebarController.DEFAULT_CATEGORY = "Undefined";
+
+//: Where the analysis notebook leaves {project, tool, category, at} when it
+//: sends someone here to draw (takeArrival).
+RoiSidebarController.ARRIVAL_KEY = "plexora:roi-arrival";
 
 
 if (window.Plexora) {
