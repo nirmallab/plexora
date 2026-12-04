@@ -138,7 +138,9 @@ window.ScimapSheet = (function () {
         }
 
         // -- in -------------------------------------------------------------------------------------------------
-        if (RM.matches) {
+        if (o.instant) {
+            // Put back as it was (the way back from the viewer): already there, no entrance.
+        } else if (RM.matches) {
             anim(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 120 });
             if (!replacing) anim(scrim, [{ opacity: 0 }, { opacity: 1 }], { duration: 120 });
         } else if (replacing) {

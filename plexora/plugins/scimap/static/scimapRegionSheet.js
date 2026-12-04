@@ -148,7 +148,7 @@ window.ScimapRegionSheet = (function () {
         const mapWait = h("div.sm-rg-wait", null, h("span.sm-spin"), "Reading the cells…");
         const map = h("main.sm-rg-map", null, stage, barLeft, barRight, barColor, barSize, status, mapWait);
         const sheet = window.ScimapSheet.open(ws, {
-            label: "ROIs", cls: "sm-rg", origin: o.origin,
+            label: "ROIs", cls: "sm-rg", origin: o.origin, instant: Boolean(o.instant),
             head: [title, h("span.sm-spacer"), shut],
             body: h("div.sm-rg-body", null, side, map),
             focus: shut,
@@ -160,7 +160,16 @@ window.ScimapRegionSheet = (function () {
                 if (S.gl) S.gl.destroy();
             },
         });
-        const api = { go, close, get image() { return S.image; }, get dirty() { return S.setup ? dirty(W, S.setup) : false; } };
+        const api = { go, close, reload, get image() { return S.image; }, get dirty() { return S.setup ? dirty(W, S.setup) : false; } };
+        /** Read the ROIs again (new ones joined from the viewer), keeping the image and the unsaved work. */
+        function reload() {
+            S.base = new Map();
+            S.loaded.clear();
+            S.outlines.clear();
+            S.counts.clear();
+            o.image = S.image || o.image;
+            load();
+        }
         current = api;
 
         let gl = null;
@@ -1056,8 +1065,12 @@ window.ScimapRegionSheet = (function () {
             side.append(head);
             const body = h("div.sm-rg-review");
             const changes = changesByImage();
+            const used = rows().filter((r) => r.used);
+            const plainUsed = used.some((r) => !r.qc), qcUsed = used.some((r) => r.qc);
+            // 1. What changes.
+            body.append(h("h3.sm-rg-rtitle", null, "Changes"));
             if (!changes.size) {
-                body.append(h("p.sm-rg-none.is-pad", null, S.setup.step ? "No changes to the ROIs." : "Every ROI as it is."));
+                body.append(h("p.sm-rg-rnone", null, S.setup.step ? "No changes to the ROIs." : "The ROIs as they are."));
             }
             changes.forEach((c, image) => {
                 const lines = [];
@@ -1071,26 +1084,49 @@ window.ScimapRegionSheet = (function () {
                     S.single ? null : h("h3", null, icon("image", "xs"), image),
                     h("ul", null, lines.map(([ic, text, cls]) => h("li" + (cls ? "." + cls : ""), null, icon(ic, "xs"), text)))));
             });
-            // The columns: name and overlap, set once, rarely changed.
+            if (W.deleted.size) {
+                body.append(h("p.sm-rg-note.is-warn.is-flush", null, icon("warning", "xs"),
+                    "Deleted ROIs leave the project, so the viewer no longer shows them either."));
+            }
+
+            // 2. The columns each cell gets: one line each, with what it holds.
             const labelNow = W.label || S.setup.label;
             const field = h("input.sm-input", { type: "text", value: labelNow, spellcheck: "false", "aria-label": "Column name",
                 onchange: (e) => { const v = e.target.value.trim(); W.label = v && v !== S.setup.label ? v : null; paintSide(); } });
-            const seg = UI().segmented({ label: "Where ROIs overlap", value: W.overlap || S.setup.overlap || "combine",
-                choices: (S.setup.overlaps || []).map((x) => ({ value: x.value, label: x.label })),
-                onChange: (v) => { W.overlap = v !== (S.setup.overlap || "combine") ? v : null; } });
             const ids = S.setup.supports && S.setup.supports.region_ids;
-            body.append(h("section.sm-rg-settings", null,
-                h("h3", null, "Columns"),
-                h("label.sm-rg-field", null, h("span", null, "Name"), field),
-                h("p.sm-rg-hint", null, "Writes ", h("code", null, labelNow), " (category), ", h("code", null, labelNow + "_name"),
-                    ids ? [" and ", h("code", null, labelNow + "_id")] : null,
-                    rows().some((r) => r.qc && r.used) ? [", and quality-control ROIs in ", h("code", null, labelNow + "_qc")] : null,
-                    ". A cell is in an ROI when its centre is."),
-                h("div.sm-rg-field", null, h("span", null, "Where ROIs overlap"), seg.node)));
-            if (W.deleted.size) {
-                body.append(h("p.sm-rg-note.is-warn", null, icon("warning", "xs"),
-                    "Deleted ROIs are removed from the project, so the viewer no longer shows them either. Undo after saving puts them back."));
+            const cols = [];
+            if (plainUsed) {
+                cols.push([labelNow, "the category of the ROI the cell is in"], [labelNow + "_name", "the ROI's name"]);
+                if (ids) cols.push([labelNow + "_id", "the ROI's id, unique per image"]);
             }
+            if (qcUsed) cols.push([labelNow + "_qc", "the quality-control category"]);
+            body.append(h("h3.sm-rg-rtitle", null, "Columns"),
+                h("section.sm-rg-rcard", null,
+                    h("label.sm-rg-field", null, h("span", null, "Name"), field),
+                    h("dl.sm-rg-cols", null, cols.map(([c, what]) => [h("dt", null, h("code", null, c)), h("dd", null, what)])),
+                    h("p.sm-rg-hint", null, "A cell is in an ROI when its centre is; outside every ROI it reads “Outside”.")));
+
+            // 3. Where ROIs overlap: the choice, and what it means, in a line under it.
+            const OVERLAP_WHAT = {
+                combine: "A cell in two ROIs gets both names, joined (TLS_Tumor), so overlaps stay visible.",
+                smallest: "A cell in two ROIs gets the smaller one: a structure drawn inside a compartment.",
+                order: "A cell in two ROIs gets the one whose category comes first.",
+            };
+            let overlapNow = W.overlap || S.setup.overlap || "combine";
+            const what = h("p.sm-rg-hint", null, OVERLAP_WHAT[overlapNow] || "");
+            const seg = UI().segmented({ label: "Where ROIs overlap", value: overlapNow,
+                choices: (S.setup.overlaps || []).map((x) => ({ value: x.value, label: x.label })),
+                onChange: (v) => { overlapNow = v; W.overlap = v !== (S.setup.overlap || "combine") ? v : null; what.textContent = OVERLAP_WHAT[v] || ""; } });
+            body.append(h("h3.sm-rg-rtitle", null, "Where ROIs overlap"), h("section.sm-rg-rcard", null, seg.node, what));
+
+            // What Save does, in order: the last thing read before the button.
+            const images = new Set(used.map((r) => r.image)).size;
+            const adds = [...changes.values()].reduce((s, c) => s + c.drawn + [...c.files.values()].reduce((a, b) => a + b, 0), 0);
+            body.append(h("h3.sm-rg-rtitle", null, "Save"),
+                h("ol.sm-rg-steps", null,
+                    adds || W.deleted.size || W.edits.size ? h("li", null, "Writes the changes to Plexora's ROIs; the viewer shows them too.") : null,
+                    h("li", null, "Labels every cell by the " + plural(used.length, "ROI") + (S.single ? "" : " on " + plural(images, "image")) + " in use."),
+                    h("li", null, "Undo is offered right after.")));
             side.append(body);
             const save = button(S.saving ? "Saving…" : "Save and label cells", { kind: "primary", icon: "check",
                 disabled: S.saving || null, onclick: () => saveAll() });
@@ -1267,8 +1303,11 @@ window.ScimapRegionSheet = (function () {
             const v = by.values, meta = by.meta;
             if (meta.kind === "category") {
                 const table = (meta.colors || []).map((x) => rgb(x));
+                const off = new Uint8Array(65536);
+                hiddenOf(S.colorBy).forEach((code) => { off[code] = 1; });
                 for (let i = 0, o = 0; i < count; i += 1, o += 4) {
                     const code = v[i];
+                    if (off[code]) continue;   // alpha 0: not drawn
                     const col = code === 0xFFFF ? none : table[code] || none;
                     out[o] = col[0]; out[o + 1] = col[1]; out[o + 2] = col[2]; out[o + 3] = code === 0xFFFF ? 110 : 225;
                 }
@@ -1355,11 +1394,35 @@ window.ScimapRegionSheet = (function () {
             }
         }
 
+        /** The groups of a column turned off on the map, kept per column while the sheet is open. */
+        function hiddenOf(column) {
+            if (!S.hidden) S.hidden = new Map();
+            if (!S.hidden.has(column)) S.hidden.set(column, new Set());
+            return S.hidden.get(column);
+        }
+
         function legendOf(meta) {
             if (meta.kind === "category") {
+                // Each group turns on and off: its cells leave the map. Alt-click shows that group alone.
                 const cats = meta.categories || [];
+                const off = hiddenOf(S.colorBy);
                 const order = cats.map((name, i) => i).sort((a, b) => (meta.counts[b] || 0) - (meta.counts[a] || 0));
-                return h("div.sm-rg-legend.is-cats", null, order.map((i) => h("span.sm-rg-legrow", null,
+                const flip = (i, alone) => {
+                    if (alone) {
+                        const only = off.size === cats.length - 1 && !off.has(i);
+                        off.clear();
+                        if (!only) cats.forEach((_, k) => { if (k !== i) off.add(k); });
+                    } else if (off.has(i)) off.delete(i);
+                    else off.add(i);
+                    paintDock();
+                    recolor();
+                };
+                return h("div.sm-rg-legend.is-cats", null,
+                    off.size ? h("button.sm-rg-link.sm-rg-showall", { type: "button", onclick: () => { off.clear(); paintDock(); recolor(); } },
+                        "Show all " + n(cats.length)) : null,
+                    order.map((i) => h("button.sm-rg-legrow" + (off.has(i) ? ".is-off" : ""), { type: "button", "aria-pressed": String(!off.has(i)),
+                        "data-tooltip": (off.has(i) ? "Show " : "Hide ") + cats[i] + " · Alt-click: only this",
+                        onclick: (e) => flip(i, e.altKey) },
                     h("span.sm-rg-swatch", { style: { background: meta.colors[i] } }), h("span.sm-rg-legname", null, cats[i]),
                     h("span.sm-rg-legn", null, n(meta.counts[i] || 0)))));
             }

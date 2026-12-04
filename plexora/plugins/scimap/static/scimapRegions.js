@@ -227,16 +227,28 @@ window.ScimapRegions = (function () {
      */
     // -- the sheet across a trip to the viewer -----------------------------------------------------------------
     const SHEET_KEY = "plexora:scimap-roi-sheet";
+    const COMING = "sm-roi-sheet-coming";
 
     /** Leaving for the viewer with the ROI sheet open: note it (and its image), so the way back opens it again. */
     function keepSheet(ws, image) {
         const open = window.ScimapRegionSheet && window.ScimapRegionSheet.current;
         if (!open && !image) return;
         try {
-            window.sessionStorage.setItem(SHEET_KEY, JSON.stringify({ notebook_id: ws.notebookId,
+            window.sessionStorage.setItem(SHEET_KEY, JSON.stringify({ notebook_id: ws.notebookId, href: window.location.pathname,
                 image: image || open.image || null, at: Date.now() }));
         } catch (err) { /* the sheet just stays closed */ }
     }
+
+    // On the way back the notebook is not shown before the sheet: the page stays blank under the loader until
+    // the sheet is back in place (or a few seconds pass), so it reads as one step, not two.
+    function released() { document.documentElement.classList.remove(COMING); }
+    try {
+        const note = JSON.parse(window.sessionStorage.getItem(SHEET_KEY) || "null");
+        if (note && note.href === window.location.pathname && Date.now() - (note.at || 0) < 6 * 60 * 60 * 1000) {
+            document.documentElement.classList.add(COMING);
+            setTimeout(released, 6000);
+        }
+    } catch (err) { /* shown as usual */ }
 
     function reopenSheet(ws) {
         let note = null;
@@ -244,15 +256,21 @@ window.ScimapRegions = (function () {
             note = JSON.parse(window.sessionStorage.getItem(SHEET_KEY) || "null");
             window.sessionStorage.removeItem(SHEET_KEY);
         } catch (err) { note = null; }
-        if (!note || note.notebook_id !== ws.notebookId || Date.now() - (note.at || 0) > 6 * 60 * 60 * 1000) return;
-        if (window.ScimapRegionSheet && !window.ScimapRegionSheet.current) {
-            window.ScimapRegionSheet.open(ws, { mode: "browse", image: note.image || null });
+        if (note && note.notebook_id === ws.notebookId && Date.now() - (note.at || 0) <= 6 * 60 * 60 * 1000
+            && window.ScimapRegionSheet && !window.ScimapRegionSheet.current) {
+            window.ScimapRegionSheet.open(ws, { mode: "browse", image: note.image || null, instant: true });
         }
+        released();
     }
 
     /** Back from the viewer: new ROIs join (below), then the sheet opens again if it was open on the way out. */
     async function afterViewer(ws) {
-        try { await joinDrawn(ws); } finally { reopenSheet(ws); }
+        // The sheet first, at once; when the ROIs drawn there made a new step, it reads them again.
+        reopenSheet(ws);
+        if (await joinDrawn(ws)) {
+            const open = window.ScimapRegionSheet && window.ScimapRegionSheet.current;
+            if (open && open.reload) open.reload();
+        }
     }
 
     async function joinDrawn(ws) {
@@ -287,9 +305,11 @@ window.ScimapRegions = (function () {
             ws.apply(answer.view);
             if (answer.cell) { ws.select(answer.cell); ws.focusCell(answer.cell, true); }
             ws.toast(plural(fresh.length, "ROI") + " drawn in the viewer. Labelling the cells…");
+            return true;
         } catch (err) {
             ws.toast(err.message);
         }
+        return false;
     }
 
     /** The toast's Undo after a save: the regions as they were, where nobody has changed them since. */
