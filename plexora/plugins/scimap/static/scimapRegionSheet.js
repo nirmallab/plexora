@@ -584,10 +584,10 @@ window.ScimapRegionSheet = (function () {
 
         function foldKey(image, category) { return S.view + "|" + image + "|" + category; }
 
-        /** Open unless folded by hand; a long category starts folded. */
-        function isOpen(key, size) {
+        /** Every category starts folded; its arrow opens it. */
+        function isOpen(key) {
             if (!S.folds) S.folds = new Map();
-            return S.folds.has(key) ? S.folds.get(key) : size <= 6;
+            return S.folds.get(key) === true;
         }
 
         /** A ROI with no name of its own reads by its place in its category. */
@@ -1413,19 +1413,20 @@ window.ScimapRegionSheet = (function () {
                     });
                 });
             }
-            // Import from Plexora: the regions on offer, dashed in their colour; unticked ones grey.
+            // Import from Plexora: the ticked ROIs on offer, dashed in their colour. Unticked ones are not drawn.
             if (S.view === "plexora") {
-                available().filter((r) => r.image === S.image).forEach((r) => {
+                available().filter((r) => r.image === S.image && S.adding.has(r.key)).forEach((r) => {
                     const geometry = (S.outlines.get(r.key) || {}).geometry;
                     if (!geometry) return;
-                    const on = S.adding.has(r.key);
                     const color = r.color || colorOf(r.category);
                     trace(geometry);
-                    if (on) { g.globalAlpha = r.key === S.focus ? 0.16 : 0.06; g.fillStyle = color; g.fill("evenodd"); }
-                    g.globalAlpha = on ? 1 : 0.5;
+                    g.globalAlpha = r.key === S.focus ? 0.16 : 0.06;
+                    g.fillStyle = color;
+                    g.fill("evenodd");
+                    g.globalAlpha = 1;
                     g.setLineDash([6, 4]);
                     g.lineWidth = r.key === S.focus ? 2.6 : 1.6;
-                    g.strokeStyle = on ? color : "#8a94a6";
+                    g.strokeStyle = color;
                     g.stroke();
                     g.setLineDash([]);
                     g.globalAlpha = 1;
