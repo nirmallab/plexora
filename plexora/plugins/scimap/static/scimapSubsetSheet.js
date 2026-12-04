@@ -445,7 +445,7 @@ window.ScimapSubsetSheet = (function () {
             const base = baseOf(S.sel);
             const fields = S.fields.get(base) || { columns: [], markers: [], layers: [] };
             const roleGroup = { labels: "Cell types and clusters", clusters: "Cell types and clusters", regions: "ROIs",
-                samples: "Samples", flags: "Quality", neighborhoods: "Neighbourhoods", same: "Cell types and clusters" };
+                samples: "Samples", flags: "Quality", neighborhoods: "Neighborhoods", same: "Cell types and clusters" };
             const skip = new Set([fields.x_column, fields.y_column].filter(Boolean));
             const groups = new Map();
             const add = (group, item) => { if (!groups.has(group)) groups.set(group, []); groups.get(group).push(item); };
@@ -462,7 +462,7 @@ window.ScimapSubsetSheet = (function () {
                 .forEach((m) => add("Gates", { label: m + " gate", hint: "positive or negative", variable: { type: "gate", name: m } }));
             add("Drawn on the map", { label: "A shape on the tissue", hint: "lasso", variable: { type: "polygon" } });
             const order = ["Cell types and clusters", "ROIs", "Markers", "Gates", "Measurements", "Samples", "Images", "Metadata", "Quality",
-                "Neighbourhoods", "Position", "Text", "Drawn on the map"];
+                "Neighborhoods", "Position", "Text", "Drawn on the map"];
             let query = "";
             const list = h("div.sb-vars", { role: "listbox" });
             const search = h("input.sb-input.sb-vsearch", { type: "search", placeholder: "Find a column, marker or gate", spellcheck: "false",

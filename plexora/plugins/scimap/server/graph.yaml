@@ -556,6 +556,7 @@ functions:
     io.describeData: the data view (dataview.py)
     io.readWindow: the data view (dataview.py)
     io.writeH5ad: Save data
+    tl.subsetTree: the Subsets sheet counts its tree live (subsets.py)
     pp.flagInvalid: Prepare leaves invalid cells out (validate.py)
     pp.coordinatesFromObsm: positions held in obsm (settings.py)
     pp.micronCoordinates: spatial steps on images in pixels of different sizes (units.py, WP29)
