@@ -67,13 +67,36 @@ window.ScimapRegionSheet = (function () {
     // -- the working copy ------------------------------------------------------------------------------------------
 
     function blank() {
+        // `shown`: Plexora regions brought into this analysis since it was last saved.
         return { drafts: new Map(), edits: new Map(), deleted: new Set(), files: new Map(), staged: new Map(),
-            skip: null, label: null, overlap: null, seq: 0, undo: [], redo: [] };
+            shown: new Set(), skip: null, label: null, overlap: null, seq: 0, undo: [], redo: [] };
     }
+
+    // The map's point size, kept per person: a display choice, not the notebook's.
+    const POINT_KEY = "plexora:scimap-regions:point";
+    function readPoint() {
+        try { const v = parseFloat(window.localStorage.getItem(POINT_KEY)); return v >= 0.3 && v <= 3 ? v : 1; } catch (err) { return 1; }
+    }
+    function writePoint(v) {
+        try { window.localStorage.setItem(POINT_KEY, String(v)); } catch (err) { /* this session only */ }
+    }
+
+    // The boards' continuous ramp (scimapEmbed.js RAMP), as a 256-step table.
+    const RAMP = ["#2b1d55", "#4a2a7a", "#7c3a8f", "#b0457f", "#e5525b", "#f6905a", "#fbd55b"];
+    const RAMP_LUT = (function () {
+        const out = new Uint8Array(256 * 3);
+        const stops = RAMP.map((c) => rgb(c));
+        for (let i = 0; i < 256; i += 1) {
+            const t = (i / 255) * (stops.length - 1);
+            const k = Math.min(stops.length - 2, Math.floor(t)), f = t - k;
+            for (let j = 0; j < 3; j += 1) out[i * 3 + j] = Math.round(stops[k][j] + (stops[k + 1][j] - stops[k][j]) * f);
+        }
+        return out;
+    })();
 
     /** Is there anything to save? */
     function dirty(W, setup) {
-        if (W.drafts.size || W.edits.size || W.deleted.size || W.staged.size) return true;
+        if (W.drafts.size || W.edits.size || W.deleted.size || W.staged.size || W.shown.size) return true;
         if (W.label || W.overlap) return true;
         if (W.skip) {
             const was = setup.skip || {};
@@ -104,7 +127,8 @@ window.ScimapRegionSheet = (function () {
         const W = kept.get(nbId);
         const S = { setup: null, image: null, view: "list", search: "", source: "all", focus: null, hover: null,
             tool: o.mode === "draw" ? "lasso" : "pan", coords: new Map(), counts: new Map(), loaded: new Set(),
-            outlines: new Map(), drawing: null, redraw: null, seq: 0, saving: false, error: null };
+            outlines: new Map(), drawing: null, redraw: null, seq: 0, saving: false, error: null,
+            base: new Map(), info: null, colorBy: "", colorData: new Map(), colorSeq: 0, point: readPoint(), adding: new Set() };
 
         // -- the frame: head, list, map ----------------------------------------------------------------------------
         const title = window.ScimapSheet.title(icon("map", "sm"), "Regions", "");
@@ -117,9 +141,12 @@ window.ScimapRegionSheet = (function () {
             glCanvas, ink);
         const barLeft = h("div.sm-rg-bar.is-left");
         const barRight = h("div.sm-rg-bar.is-right");
+        // Below: what the cells are coloured by (left), their size (right). Always there.
+        const barColor = h("div.sm-rg-dock.is-left");
+        const barSize = h("div.sm-rg-dock.is-right");
         const status = h("div.sm-rg-status", { role: "status" });
         const mapWait = h("div.sm-rg-wait", null, h("span.sm-spin"), "Reading the cells…");
-        const map = h("main.sm-rg-map", null, stage, barLeft, barRight, status, mapWait);
+        const map = h("main.sm-rg-map", null, stage, barLeft, barRight, barColor, barSize, status, mapWait);
         const sheet = window.ScimapSheet.open(ws, {
             label: "Regions", cls: "sm-rg", origin: o.origin,
             head: [title, h("span.sm-spacer"), shut],
@@ -129,6 +156,7 @@ window.ScimapRegionSheet = (function () {
             onClose: () => {
                 current = null;
                 window.removeEventListener("resize", onResize);
+                if (picker) picker.destroy();
                 if (S.gl) S.gl.destroy();
             },
         });
@@ -139,7 +167,7 @@ window.ScimapRegionSheet = (function () {
         try {
             gl = window.ScimapScatterGL.create(glCanvas);
             S.gl = gl;
-            gl.setStyle({ rest: 0.28, gold: [242, 184, 36, 255], base: 2.4 });
+            gl.setStyle({ rest: 0.28, gold: [242, 184, 36, 255], base: 2.4, scale: S.point });
             gl.onView = () => paintInk();
         } catch (err) {
             mapWait.textContent = err.message;
@@ -151,6 +179,7 @@ window.ScimapRegionSheet = (function () {
 
         function go(mode) {
             if (mode === "import") { S.view = "import"; paintSide(); return; }
+            if (mode === "plexora") { openPlexora(); return; }
             if (mode === "draw") { S.view = "list"; setTool("lasso"); paintSide(); return; }
             S.view = "list";
             paintSide();
@@ -161,7 +190,7 @@ window.ScimapRegionSheet = (function () {
             if (S.drawing) { S.drawing = null; paintInk(); paintStatus(); return true; }
             if (document.querySelector(".sm-rg-namer")) { UI().close(); return true; }
             if (S.redraw) { S.redraw = null; paintStatus(); return true; }
-            if (S.view !== "list") { S.view = "list"; paintSide(); return true; }
+            if (S.view !== "list") { back(); return true; }
             return false;
         }
 
@@ -185,12 +214,30 @@ window.ScimapRegionSheet = (function () {
             // Quality-control regions have a column of their own (`<label>_qc`); they are not chosen here.
             S.byKey = new Map(setup.regions.filter((r) => !r.qc)
                 .map((r) => [r.project + "|" + r.id, Object.assign({ key: r.project + "|" + r.id }, r)]));
+            // What the analysis uses as it opens: the step's choice, or -- before there is a step -- nothing yet:
+            // the viewer's regions come in through "Import from Plexora", where they can be chosen.
+            S.pick = Boolean(setup.supports && setup.supports.region_pick);
+            S.byKey.forEach((r) => {
+                if (!S.base.has(r.project)) S.base.set(r.project, new Set());
+                if (setup.step ? new Set((setup.skip || {})[r.project] || []).has(r.id) : S.pick) S.base.get(r.project).add(r.id);
+            });
             S.reopened = dirty(W, setup);
             const picked = O_image();
             title.setSub(subline());
             paintSide();
+            paintDock();
+            loadInfo();
             if (picked) showImage(picked).then(() => countEvery());
-            if (o.mode === "import") go("import");
+            if (o.mode === "import" || o.mode === "plexora") go(o.mode);
+        }
+
+        /** The colour-by choices: the working file's labels, metadata and markers (the UMAP's own list). */
+        async function loadInfo() {
+            try {
+                const answer = await json("/api/notebooks/" + encodeURIComponent(nbId) + "/embedding");
+                S.info = answer.embedding;
+            } catch (err) { S.info = null; }
+            if (current === api) paintDock();
         }
 
         /** Every other image's counts, one at a time behind the first, so no row waits for its image to be opened. */
@@ -210,6 +257,9 @@ window.ScimapRegionSheet = (function () {
         function O_image() {
             const images = S.setup.images;
             if (o.image && images.some((i) => i.name === o.image)) return o.image;
+            // The image the notebook was last on (the viewer's, after a trip there).
+            const active = o.project && images.find((i) => i.project === o.project);
+            if (active) return active.name;
             const withRegions = images.find((i) => i.regions);
             return (withRegions || images[0] || {}).name || null;
         }
@@ -218,7 +268,7 @@ window.ScimapRegionSheet = (function () {
             const all = rows().filter((r) => !r.gone);
             const images = new Set(all.map((r) => r.image)).size;
             return all.length ? plural(all.length, "region") + (S.single ? "" : " on " + plural(images, "image"))
-                : "Draw regions, or bring them in from a file";
+                : "Draw regions on the map, or import them";
         }
 
         function projectOf(image) {
@@ -228,13 +278,23 @@ window.ScimapRegionSheet = (function () {
         // -- one list of rows: stored regions as edited, drafts, regions staged from files ---------------------------
         function skipOf(project) {
             if (W.skip && W.skip.has(project)) return W.skip.get(project);
-            return new Set((S.setup.skip || {})[project] || []);
+            return new Set(S.base.get(project) || []);
+        }
+
+        /** In the analysis's list: used when the sheet opened, or brought in from Plexora since. */
+        function listed(r) {
+            return !(S.base.get(r.project) || new Set()).has(r.id) || W.shown.has(r.key) || W.edits.has(r.key);
+        }
+
+        /** Plexora's regions not in the list yet: what "Import from Plexora" offers. */
+        function available() {
+            return [...S.byKey.values()].filter((r) => !W.deleted.has(r.key) && !listed(r));
         }
 
         function rows() {
             const out = [];
             S.byKey.forEach((r) => {
-                if (W.deleted.has(r.key)) return;
+                if (W.deleted.has(r.key) || !listed(r)) return;
                 const e = W.edits.get(r.key) || {};
                 out.push(Object.assign({}, r, { name: e.name !== undefined ? e.name : r.name, category: e.category || r.category,
                     geometry: e.geometry || (S.outlines.get(r.key) || {}).geometry || null, edited: Boolean(W.edits.get(r.key)),
@@ -381,8 +441,23 @@ window.ScimapRegionSheet = (function () {
             if (!S.setup) return;
             side.innerHTML = "";
             if (S.view === "import") return paintImport();
+            if (S.view === "plexora") return paintPlexora();
             if (S.view === "review") return paintReview();
             paintList();
+        }
+
+        /** The two ways regions come in from elsewhere, side by side above the list. */
+        function importRow() {
+            const free = available().length;
+            return h("div.sm-rg-import", null,
+                h("span.sm-rg-import-label", null, "Import"),
+                h("div.sm-rg-import-btns", null,
+                    h("button.sm-rg-importbtn", { type: "button", onclick: () => go("plexora"),
+                        "data-tooltip": "Regions drawn in the Plexora viewer, on every image of this analysis" },
+                    icon("map", "xs"), h("span.sm-rg-importtext", null, "From Plexora"), free ? h("span.sm-rg-importn", null, n(free)) : null),
+                    h("button.sm-rg-importbtn", { type: "button", onclick: () => go("import"),
+                        "data-tooltip": "QuPath GeoJSON, OMERO ROI CSV, or a Plexora export" },
+                    icon("upload", "xs"), h("span.sm-rg-importtext", null, "From QuPath or OMERO"))));
         }
 
         function paintList() {
@@ -399,9 +474,8 @@ window.ScimapRegionSheet = (function () {
                         items: [{ value: "all", label: "All sources" }].concat(present.map((s) => ({ value: s, label: SOURCES[s] || s }))),
                         value: S.source, onChange: (v) => { S.source = v; paintSide(); } });
                 } }, icon("filter", "xs"), h("span", null, S.source === "all" ? "All" : (SOURCES[S.source] || S.source)));
-            const importBtn = h("button.sm-rg-chipbtn", { type: "button", "data-tooltip": "Bring in regions from a QuPath, OMERO or Plexora file",
-                onclick: () => go("import") }, icon("upload", "xs"), h("span", null, "Import"));
-            side.append(h("div.sm-rg-tools", null, search.node, sourceBtn, importBtn));
+            side.append(importRow());
+            if (rows().length) side.append(h("div.sm-rg-tools", null, search.node, sourceBtn));
             if (S.reopened && dirty(W, setup)) {
                 // Work left unsaved when the sheet last closed: still here, and said once.
                 side.append(h("p.sm-rg-note", null, icon("history", "xs"),
@@ -429,7 +503,8 @@ window.ScimapRegionSheet = (function () {
                 S.setup.images.forEach((i) => byImage.set(i.name, []));
                 shown.forEach((r) => { if (!byImage.has(r.image)) byImage.set(r.image, []); byImage.get(r.image).push(r); });
                 byImage.forEach((items, image) => {
-                    if (!items.length && (q || S.source !== "all")) return;
+                    // An image with nothing in the list yet shows only while it is on the map.
+                    if (!items.length && (q || S.source !== "all" || image !== S.image)) return;
                     if (!S.single) list.append(groupHead(image, items, pick));
                     else if (items.length && pick) list.append(singleHead(items));
                     items.forEach((r) => list.append(row(r, pick)));
@@ -450,12 +525,8 @@ window.ScimapRegionSheet = (function () {
             return h("div.sm-rg-empty", null,
                 h("span.sm-rg-empty-icon", null, icon("map")),
                 h("strong", null, "No regions yet"),
-                h("p", null, "Draw around cells on the map, or bring regions in from a file or the viewer."),
-                h("div.sm-rg-empty-actions", null,
-                    button("Draw on the map", { class: "sm-btn-sm", icon: "lasso", onclick: () => setTool("lasso") }),
-                    button("Import a file", { class: "sm-btn-sm", icon: "upload", onclick: () => go("import") }),
-                    button("Draw in the viewer", { class: "sm-btn-sm", icon: "external",
-                        onclick: () => window.ScimapRegions.drawInViewer(ws, null, S.image) })));
+                h("p", null, "Draw around cells on the map with the lasso or polygon, or import regions above."),
+                button("Start drawing", { class: "sm-btn-sm", kind: "primary", icon: "lasso", onclick: () => setTool("lasso") }));
         }
 
         function groupHead(image, items, pick) {
@@ -596,6 +667,111 @@ window.ScimapRegionSheet = (function () {
             Object.assign(W, fresh);
             S.focus = null;
             changed();
+        }
+
+        // -- import from Plexora: the viewer's regions, every image of the cohort -----------------------------------
+        function openPlexora() {
+            // Every region not in the list yet starts ticked: bringing them all in is the common case.
+            S.adding = new Set(available().map((r) => r.key));
+            S.view = "plexora";
+            paintSide();
+            paintInk();
+        }
+
+        function paintPlexora() {
+            const head = h("div.sm-rg-pane-head", null,
+                h("button.sm-icon-btn", { type: "button", "aria-label": "Back to the regions", onclick: () => back() }, icon("chevL")),
+                h("div", null, h("h2", null, "Import from Plexora"),
+                    h("p", null, S.single ? "Regions drawn in the viewer on this image" : "Regions drawn in the viewer, on every image")));
+            side.append(head);
+            const free = available();
+            const inList = [...S.byKey.values()].filter((r) => !W.deleted.has(r.key) && listed(r));
+            if (!free.length) {
+                side.append(h("div.sm-rg-empty", null,
+                    h("span.sm-rg-empty-icon", null, icon("map")),
+                    h("strong", null, inList.length ? "Every Plexora region is in the list" : "No regions in Plexora yet"),
+                    h("p", null, inList.length ? plural(inList.length, "region") + " from the viewer " + (inList.length === 1 ? "is" : "are") + " already here."
+                        : "Draw them in the image viewer, or on the map here."),
+                    inList.length ? button("Back to the list", { class: "sm-btn-sm", onclick: () => back() })
+                        : button("Draw in image viewer", { class: "sm-btn-sm", icon: "external",
+                            onclick: () => window.ScimapRegions.drawInViewer(ws, null, S.image) })));
+                return;
+            }
+            const list = h("div.sm-rg-list.is-pane", { role: "list" });
+            const byImage = new Map();
+            free.forEach((r) => { if (!byImage.has(r.image)) byImage.set(r.image, []); byImage.get(r.image).push(r); });
+            const order = S.setup.images.map((i) => i.name).filter((name) => byImage.has(name));
+            byImage.forEach((_, image) => { if (!order.includes(image)) order.push(image); });
+            order.forEach((image) => {
+                const items = byImage.get(image);
+                const ticked = items.filter((r) => S.adding.has(r.key)).length;
+                const toggle = (list, on) => { list.forEach((r) => { if (on) S.adding.add(r.key); else S.adding.delete(r.key); }); paintSide(); paintInk(); };
+                const box = Kit().checkbox({ label: "Import every region of " + image, checked: ticked === items.length,
+                    mixed: ticked > 0 && ticked < items.length, onChange: (on) => toggle(items, on) });
+                list.append(h("div.sm-rg-group" + (image === S.image ? ".is-on" : ""), { role: "listitem" }, box.node,
+                    h("button.sm-rg-group-name", { type: "button", "data-tooltip": image === S.image ? "On the map" : "Show on the map",
+                        onclick: () => showImage(image) }, icon("image", "xs"), h("span", null, image)),
+                    h("span.sm-rg-group-meta", null, ticked + " of " + items.length)));
+                items.forEach((r) => {
+                    const cells = (S.counts.get(r.image) || {})[r.id];
+                    const one = Kit().checkbox({ label: "Import " + label(r), checked: S.adding.has(r.key), onChange: (on) => toggle([r], on) });
+                    list.append(h("div.sm-rg-row" + (S.adding.has(r.key) ? "" : ".is-off") + (S.focus === r.key ? ".is-on" : ""), {
+                        role: "listitem", onclick: (e) => { if (!e.target.closest(".sm-check, input, label")) peek(r); } },
+                    one.node,
+                    h("span.sm-rg-swatch", { style: { background: r.color || colorOf(r.category) } }),
+                    h("span.sm-rg-text", null, h("span.sm-rg-name", null, label(r)),
+                        h("span.sm-rg-sub", null, [r.name ? r.category : null, SOURCES[r.origin] || null].filter(Boolean).join(" · "))),
+                    h("span.sm-rg-count" + (cells === undefined ? ".is-none" : ""), null, cells === undefined ? "–" : n(cells))));
+                });
+            });
+            side.append(list);
+            const count = S.adding.size;
+            side.append(h("footer.sm-rg-foot", null,
+                h("div.sm-rg-foot-sum", null, h("span", null, plural(free.length, "region") + " in Plexora"
+                    + (S.single ? "" : " on " + plural(order.length, "image")))),
+                button(count ? "Import " + plural(count, "region") : "Import regions", { kind: "primary", icon: "plus",
+                    disabled: !count || null, onclick: () => addFromPlexora() })));
+        }
+
+        function back() {
+            S.view = "list";
+            paintSide();
+            paintInk();
+        }
+
+        /** A region of the Plexora list on the map, before it is imported. */
+        function peek(r) {
+            S.focus = r.key;
+            const show = () => {
+                paintSide();
+                paintInk();
+                const g = (S.outlines.get(r.key) || {}).geometry;
+                if (g) zoomTo(g);
+            };
+            if (r.image !== S.image) showImage(r.image).then(show);
+            else show();
+        }
+
+        function addFromPlexora() {
+            const picked = [...S.adding].map((k) => S.byKey.get(k)).filter(Boolean);
+            if (!picked.length) return;
+            const before = W.skip ? new Map([...W.skip].map(([p, s]) => [p, new Set(s)])) : null;
+            act("import " + plural(picked.length, "region") + " from Plexora", () => {
+                if (!W.skip) W.skip = new Map();
+                picked.forEach((r) => {
+                    const set = new Set(skipOf(r.project));
+                    set.delete(r.id);
+                    W.skip.set(r.project, set);
+                    W.shown.add(r.key);
+                });
+            }, () => {
+                W.skip = before ? new Map([...before].map(([p, s]) => [p, new Set(s)])) : null;
+                picked.forEach((r) => W.shown.delete(r.key));
+            });
+            S.adding = new Set();
+            S.view = "list";
+            paintSide();
+            paintInk();
         }
 
         // -- import: QuPath, OMERO and Plexora files -----------------------------------------------------------------
@@ -779,7 +955,7 @@ window.ScimapRegionSheet = (function () {
             W.edits.forEach((e, k) => { const r = S.byKey.get(k); if (r && !W.deleted.has(k)) at(r.image).edited += 1; });
             S.byKey.forEach((r) => {
                 if (W.deleted.has(r.key)) return;
-                const was = new Set((S.setup.skip || {})[r.project] || []).has(r.id);
+                const was = (S.base.get(r.project) || new Set()).has(r.id);
                 const now = skipOf(r.project).has(r.id);
                 if (now && !was) at(r.image).off += 1;
                 if (!now && was) at(r.image).on += 1;
@@ -805,7 +981,7 @@ window.ScimapRegionSheet = (function () {
                 if (c.edited) lines.push(["rename", plural(c.edited, "region") + " renamed or redrawn", ""]);
                 if (c.deleted) lines.push(["trash", plural(c.deleted, "region") + " deleted, here and in the viewer", "is-del"]);
                 if (c.off) lines.push(["eye", plural(c.off, "region") + " left out", "is-off"]);
-                if (c.on) lines.push(["check", plural(c.on, "region") + " used again", ""]);
+                if (c.on) lines.push(["map", plural(c.on, "region") + " from Plexora", "is-add"]);
                 body.append(h("section.sm-rg-change", null,
                     S.single ? null : h("h3", null, icon("image", "xs"), image),
                     h("ul", null, lines.map(([ic, text, cls]) => h("li" + (cls ? "." + cls : ""), null, icon(ic, "xs"), text)))));
@@ -864,9 +1040,13 @@ window.ScimapRegionSheet = (function () {
                 entry.colors[f.category] = colorOf(f.category);
             });
             const step = {};
-            if (W.skip) {
+            // Before there is a step, every Plexora region not imported is left out, so it is always sent.
+            if (W.skip || (!S.setup.step && S.pick)) {
                 const skip = {};
-                W.skip.forEach((set, project) => { if (set.size) skip[project] = [...set]; });
+                new Set([...S.base.keys(), ...(W.skip ? W.skip.keys() : [])]).forEach((project) => {
+                    const set = skipOf(project);
+                    if (set.size) skip[project] = [...set];
+                });
                 // Regions deleted now are not left out: there is nothing to leave.
                 Object.keys(skip).forEach((p) => { skip[p] = skip[p].filter((id) => !W.deleted.has(p + "|" + id)); });
                 step.skip = skip;
@@ -967,10 +1147,12 @@ window.ScimapRegionSheet = (function () {
             const c = S.coords.get(S.image);
             if (!gl || !c) return;
             const count = c.xy.length >> 1;
-            const colors = new Uint8Array(count * 4);
-            for (let i = 0; i < count; i += 1) colors.set(REST, i * 4);
             const here = rows().filter((r) => r.image === S.image && r.geometry);
-            here.filter((r) => r.used).forEach((r) => {
+            const by = S.colorBy && S.colorData.get(S.colorBy);
+            const colors = by && by.values.length === count ? columnColors(by, count) : new Uint8Array(count * 4);
+            if (!by) for (let i = 0; i < count; i += 1) colors.set(REST, i * 4);
+            // Coloured by a column, the regions are their outlines; else their cells take the region's colour.
+            if (!by) here.filter((r) => r.used).forEach((r) => {
                 const m = G().mask(c.xy, r.geometry);
                 const [cr, cg, cb] = rgb(r.color || colorOf(r.category));
                 for (let i = 0; i < count; i += 1) {
@@ -986,6 +1168,106 @@ window.ScimapRegionSheet = (function () {
             }
             gl.setFlags(flags, Boolean(focused));
             paintStatus();
+        }
+
+        /** Every cell's colour from a column: a group's colour, or the ramp over a marker's 1st-99th percentile. */
+        function columnColors(by, count) {
+            const out = new Uint8Array(count * 4);
+            const none = [201, 206, 216];
+            const v = by.values, meta = by.meta;
+            if (meta.kind === "category") {
+                const table = (meta.colors || []).map((x) => rgb(x));
+                for (let i = 0, o = 0; i < count; i += 1, o += 4) {
+                    const code = v[i];
+                    const col = code === 0xFFFF ? none : table[code] || none;
+                    out[o] = col[0]; out[o + 1] = col[1]; out[o + 2] = col[2]; out[o + 3] = code === 0xFFFF ? 110 : 225;
+                }
+                return out;
+            }
+            const [lo, hi] = meta.range || [0, 1];
+            const span = hi > lo ? hi - lo : 1;
+            for (let i = 0, o = 0; i < count; i += 1, o += 4) {
+                const x = v[i];
+                if (!(x === x)) { out[o] = none[0]; out[o + 1] = none[1]; out[o + 2] = none[2]; out[o + 3] = 90; continue; }
+                const k = Math.max(0, Math.min(255, Math.round(((x - lo) / span) * 255))) * 3;
+                out[o] = RAMP_LUT[k]; out[o + 1] = RAMP_LUT[k + 1]; out[o + 2] = RAMP_LUT[k + 2]; out[o + 3] = 225;
+            }
+            return out;
+        }
+
+        async function setColorBy(column) {
+            S.colorBy = column || "";
+            const mine = ++S.colorSeq;
+            if (S.colorBy && !S.colorData.has(S.colorBy)) {
+                paintDock(true);
+                try {
+                    const got = await bin("/api/notebooks/" + encodeURIComponent(nbId) + "/embedding/color?column=" + encodeURIComponent(S.colorBy));
+                    S.colorData.set(S.colorBy, { meta: got.meta, values: got.arrays.values });
+                    if (S.colorData.size > 6) S.colorData.delete(S.colorData.keys().next().value);
+                } catch (err) {
+                    if (mine !== S.colorSeq) return;
+                    ws.toast(err.message);
+                    S.colorBy = "";
+                }
+            }
+            if (mine !== S.colorSeq) return;
+            paintDock();
+            recolor();
+        }
+
+        function setPoint(v) {
+            S.point = Math.max(0.3, Math.min(3, v));
+            writePoint(S.point);
+            if (gl) gl.setStyle({ scale: S.point });
+        }
+
+        // -- the dock under the map: colour by (left), point size (right) ------------------------------------------
+        let picker = null;
+        function paintDock(loading) {
+            if (!S.setup) return;
+            const c = (S.info && S.info.columns) || {};
+            const image = (S.info && S.info.image_column) || null;
+            if (!picker && window.ScimapPicker) {
+                picker = window.ScimapPicker.create({ theme: "light", ariaLabel: "Color cells by", title: "Color by",
+                    className: "sm-rg-pick", searchPlaceholder: "Search columns and markers", accordion: true, menuWidth: 260,
+                    emptyText: "No column matches", icon: icon("layers", "xs"), onChange: (v) => setColorBy(v) });
+            }
+            if (picker) {
+                picker.setGroups([
+                    { title: null, items: [{ value: "", label: "Regions" }] },
+                    { title: "Labels", items: (c.labels || []).map((v) => ({ value: v, label: v, mono: true })) },
+                    { title: "Metadata", items: (c.metadata || []).filter((v) => v !== image || !S.single)
+                        .map((v) => ({ value: v, label: v, mono: true })) },
+                    { title: "Markers", items: (c.markers || []).map((v) => ({ value: v, label: v, mono: true, ramp: RAMP })) },
+                ].filter((g) => g.items.length));
+                picker.setValue(S.colorBy);
+            }
+            barColor.innerHTML = "";
+            const by = S.colorBy && S.colorData.get(S.colorBy);
+            const legend = loading ? h("span.sm-rg-legend", null, h("span.sm-spin")) : by ? legendOf(by.meta) : null;
+            barColor.append(h("div.sm-rg-dockrow", null, h("span.sm-rg-docklabel", null, "Color"), picker ? picker.root : null));
+            if (legend) barColor.append(legend);
+            if (!barSize.firstChild) {
+                const out = h("output.sm-rg-pointval", null, S.point.toFixed(1) + "×");
+                const range = h("input.sm-rg-range", { type: "range", min: "0.3", max: "3", step: "0.1", value: String(S.point),
+                    "aria-label": "Point size" });
+                range.addEventListener("input", () => { setPoint(parseFloat(range.value)); out.textContent = S.point.toFixed(1) + "×"; });
+                barSize.append(h("span.sm-rg-docklabel", { "data-tooltip": "Point size" }, icon("dots", "xs")), range, out);
+            }
+        }
+
+        function legendOf(meta) {
+            if (meta.kind === "category") {
+                const cats = meta.categories || [];
+                const order = cats.map((name, i) => i).sort((a, b) => (meta.counts[b] || 0) - (meta.counts[a] || 0));
+                return h("div.sm-rg-legend.is-cats", null, order.map((i) => h("span.sm-rg-legrow", null,
+                    h("span.sm-rg-swatch", { style: { background: meta.colors[i] } }), h("span.sm-rg-legname", null, cats[i]),
+                    h("span.sm-rg-legn", null, n(meta.counts[i] || 0)))));
+            }
+            const fmt = (x) => Math.abs(x) >= 100 ? Math.round(x).toString() : Number(x.toPrecision(3)).toString();
+            return h("div.sm-rg-legend", null, h("span.sm-rg-legn", null, fmt(meta.range[0])),
+                h("span.sm-rg-ramp", { style: { background: "linear-gradient(90deg," + RAMP.join(",") + ")" } }),
+                h("span.sm-rg-legn", null, fmt(meta.range[1])));
         }
 
         function focusRegion(r) {
@@ -1063,6 +1345,25 @@ window.ScimapRegionSheet = (function () {
                         g.stroke();
                         g.setLineDash([]);
                     });
+                });
+            }
+            // Import from Plexora: the regions on offer, dashed in their colour; unticked ones grey.
+            if (S.view === "plexora") {
+                available().filter((r) => r.image === S.image).forEach((r) => {
+                    const geometry = (S.outlines.get(r.key) || {}).geometry;
+                    if (!geometry) return;
+                    const on = S.adding.has(r.key);
+                    const color = r.color || colorOf(r.category);
+                    trace(geometry);
+                    if (on) { g.globalAlpha = r.key === S.focus ? 0.16 : 0.06; g.fillStyle = color; g.fill("evenodd"); }
+                    g.globalAlpha = on ? 1 : 0.5;
+                    g.setLineDash([6, 4]);
+                    g.lineWidth = r.key === S.focus ? 2.6 : 1.6;
+                    g.strokeStyle = on ? color : "#8a94a6";
+                    g.stroke();
+                    g.setLineDash([]);
+                    g.globalAlpha = 1;
+                    if (r.key === S.focus) labelAt(g, r, color);
                 });
             }
             // A closed shape waiting for its name.
@@ -1159,7 +1460,12 @@ window.ScimapRegionSheet = (function () {
                     onclick: () => redoLast() }, icon("redo")),
                 h("span.sm-rg-barrule"),
                 h("button.sm-icon-btn", { type: "button", "aria-label": "Fit the image", "data-tooltip": "Fit  F",
-                    onclick: () => gl && gl.fit(true) }, icon("full")));
+                    onclick: () => gl && gl.fit(true) }, icon("full")),
+                h("span.sm-rg-barrule"),
+                // The other way to draw: on the image itself, with the viewer's tools. Unsaved work here is kept.
+                h("button.sm-rg-barbtn", { type: "button", "data-tooltip": "Draw on " + (S.image || "the image") + " in the image viewer",
+                    onclick: () => window.ScimapRegions.drawInViewer(ws, null, S.image) },
+                icon("external", "xs"), h("span", null, "Draw in image viewer")));
         }
 
         function setTool(tool) {

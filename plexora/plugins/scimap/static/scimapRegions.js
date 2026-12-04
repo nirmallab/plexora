@@ -50,7 +50,9 @@ window.ScimapRegions = (function () {
 
     function sheet(ctx, mode, origin) {
         const ws = window.__scimap;
-        if (window.ScimapRegionSheet) window.ScimapRegionSheet.open(ws, { mode, origin });
+        const context = (ws && ws.view.notebook.context) || {};
+        if (window.ScimapRegionSheet) window.ScimapRegionSheet.open(ws, { mode, origin,
+            project: (ws && ws.lastProject) || (context.projects || [])[0] || null });
     }
 
     // -- the step's body ---------------------------------------------------------------------------------------
@@ -76,10 +78,9 @@ window.ScimapRegions = (function () {
             wrap.append(h("div.sm-rg-sum-empty", null,
                 h("span.sm-rg-sum-icon", null, icon("map")),
                 h("div.sm-rg-sum-text", null, h("strong", null, "No regions yet"),
-                    h("span", null, "Draw them on the tissue map or in the viewer, or import a QuPath or OMERO file.")),
+                    h("span", null, "Draw them over the cells or in the viewer, or import them.")),
                 h("div.sm-rg-sum-actions", null,
-                    button("Add regions", { kind: "primary", class: "sm-btn-sm", icon: "plus",
-                        onclick: (e) => menu(window.__scimap, e.currentTarget) }))));
+                    button("Add regions", { kind: "primary", class: "sm-btn-sm", icon: "plus", onclick: edit }))));
             return;
         }
         const images = new Map();
@@ -96,12 +97,10 @@ window.ScimapRegions = (function () {
             h("span.sm-rg-sum-icon", null, icon("map")),
             h("div.sm-rg-sum-text", null,
                 h("strong", null, plural(used.length, "region") + (many ? " on " + plural(images.size, "image") : "")),
-                h("span", null, [left ? left + " left out" : null, sources.length ? "from " + sources.join(", ") : null]
+                h("span", null, [left ? n(left) + " more in Plexora" : null, sources.length ? "from " + sources.join(", ") : null]
                     .filter(Boolean).join(" · "))),
             h("div.sm-rg-sum-actions", null,
-                button("Edit regions", { kind: "primary", class: "sm-btn-sm", icon: "map", onclick: edit }),
-                h("button.sm-icon-btn", { type: "button", "aria-label": "Add regions", "data-tooltip": "Add regions",
-                    onclick: (e) => menu(window.__scimap, e.currentTarget) }, icon("plus")))),
+                button("Edit regions", { kind: "primary", class: "sm-btn-sm", icon: "map", onclick: edit }))),
         many ? h("div.sm-rg-chips", null, chips) : null,
         h("p.sm-rg-sum-cols", null, "Columns ", h("code", null, label), " · ", h("code", null, label + "_name"),
             (setup.supports || {}).region_ids && (cell.params || {}).ids ? [" · ", h("code", null, label + "_id")] : null)));
@@ -122,23 +121,12 @@ window.ScimapRegions = (function () {
 
     // -- the Regions menu ------------------------------------------------------------------------------------------
 
+    /** The Regions sheet, on the image the notebook was last on. Drawing, the viewer and both imports are inside it. */
     function menu(ws, anchor) {
         if (!ws) return;
-        const step = (ws.view.notebook.cells || []).some((c) => c.tool === "regions");
-        const items = [
-            { heading: true, label: "Add regions" },
-            { label: "Draw in the viewer", icon: "external", onSelect: () => drawInViewer(ws, anchor) },
-            { label: "Draw on the tissue map", icon: "lasso", onSelect: () => window.ScimapRegionSheet.open(ws, { mode: "draw", origin: anchor }) },
-            { sep: true },
-            { heading: true, label: "Import regions" },
-            { label: "From Plexora", icon: "map", onSelect: () => window.ScimapRegionSheet.open(ws, { mode: "browse", origin: anchor }) },
-            { label: "From QuPath or OMERO", icon: "upload", onSelect: () => window.ScimapRegionSheet.open(ws, { mode: "import", origin: anchor }) },
-        ];
-        if (step) {
-            items.push({ sep: true });
-            items.push({ label: "Edit regions", icon: "rename", onSelect: () => window.ScimapRegionSheet.open(ws, { mode: "browse", origin: anchor }) });
-        }
-        ws.menu(anchor, items);
+        const context = ws.view.notebook.context || {};
+        window.ScimapRegionSheet.open(ws, { mode: "browse", origin: anchor,
+            project: ws.lastProject || (context.projects || [])[0] || null });
     }
 
     // -- the trip to the viewer and back ---------------------------------------------------------------------------
@@ -196,9 +184,18 @@ window.ScimapRegions = (function () {
             ws.toast(plural(fresh.length, "region") + " drawn in the viewer joined Regions.");
             return;
         }
+        // The step starts with what was just drawn: regions that were there before stay in Plexora, to import.
+        const choices = {};
+        if ((setup.supports || {}).region_pick) {
+            const drawn = new Set(fresh.map((r) => r.project + "|" + r.id));
+            choices.skip = {};
+            setup.regions.filter((r) => !r.qc && !drawn.has(r.project + "|" + r.id)).forEach((r) => {
+                (choices.skip[r.project] = choices.skip[r.project] || []).push(r.id);
+            });
+        }
         try {
             const answer = await json("/api/notebooks/" + encodeURIComponent(ws.notebookId) + "/regions/save", {
-                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ step: {}, run: true }) });
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ step: choices, run: true }) });
             reset();
             ws.apply(answer.view);
             if (answer.cell) { ws.select(answer.cell); ws.focusCell(answer.cell, true); }

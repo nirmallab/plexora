@@ -343,7 +343,7 @@ window.ScimapWorkspace = (function () {
                     h("span.sm-tbar-rule", { "aria-hidden": "true" }),
                     tbtn("View data", "fileTable", () => this.openDataView(), { disabled: !ready, tip: "Look through the data's tables" }),
                     tbtn("Regions", "map", (e) => window.ScimapRegions.menu(this, e.currentTarget), { disabled: !ready, guide: "tool:regions",
-                        menu: true, tip: "Draw, import or choose the regions that label cells" }),
+                        tip: "Draw, import or choose the regions that label cells" }),
                     tbtn("Subset", "filter", () => this.openHelper("subset"), { disabled: !ready, guide: "tool:subset",
                         tip: "Keep the cells that meet your conditions" }),
                     h("span.sm-tbar-rule", { "aria-hidden": "true" }),
