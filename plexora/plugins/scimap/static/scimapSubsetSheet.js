@@ -488,7 +488,7 @@ window.ScimapSubsetSheet = (function () {
                 const summary = readOnly(n);
                 summary.classList.add("is-link");
                 summary.addEventListener("click", () => editNode(n.id, "cells"));
-                card.append(part(1, "Cells", "adata.obs", "Keep the cells where"), summary);
+                card.append(section("Cells", "adata.obs", () => editNode(n.id, "cells")), summary);
             }
             if (!n.system) {
                 const markers = markersSection(n);
@@ -501,9 +501,6 @@ window.ScimapSubsetSheet = (function () {
             resultNode = h("div.sb-result");
             card.append(resultNode);
             paintResult();
-            if (!n.system) {
-                card.append(h("button.sb-btn.sb-edit", { type: "button", onclick: () => editNode(n.id, "cells") }, icon("rename", "xs"), h("span", null, "Edit cells and markers")));
-            }
             card.append(h("div.sb-card-foot", null,
                 h("button.sb-btn.is-primary.sb-use", { type: "button", onclick: () => use(n.id) }, icon("play", "xs"), h("span", null, "Use for analysis")),
                 h("button.sb-btn.sb-save", { type: "button", disabled: n.system ? true : null, onclick: () => saveNode(n.id) }, icon("save", "xs"), h("span", null, "Save…"))));
@@ -593,6 +590,12 @@ window.ScimapSubsetSheet = (function () {
                 h("div.sb-part-text", null, h("strong", null, name, h("span", null, slot)), h("span", null, say)));
         }
 
+        /** A part's heading in the card: its name, where it lives in the AnnData, and Edit. */
+        function section(name, slot, onEdit) {
+            return h("div.sb-sec", null, h("span.sb-sec-name", null, name), h("span.sb-sec-slot", null, slot), h("span.sb-grow"),
+                h("button.sb-link.sb-sec-edit", { type: "button", onclick: onEdit }, icon("rename", "xs"), h("span", null, "Edit")));
+        }
+
         function markersSection(n) {
             const parent = n.parent ? find(n.parent) : null;
             const offered = fieldsFor(n.id).markers || [];
@@ -603,10 +606,10 @@ window.ScimapSubsetSheet = (function () {
             else if (!own) text = mine.length + " markers, as " + (parent ? parent.name : "its parent") + " keeps";
             else text = mine.length + " of " + offered.length + ": " + mine.slice(0, 6).join(", ") + (mine.length > 6 ? ", …" : "");
             return h("div.sb-markers", null,
-                part(2, "Markers", "adata.var", "Keep these markers"),
-                h("div.sb-markers-row", null, h("span.sb-markers-text", null, text),
-                    own ? h("button.sb-link", { type: "button", onclick: () => guard(n.id, () => change(() => { delete find(n.id).markers; })) }, "Keep all") : null,
-                    h("button.sb-btn.sb-choose", { type: "button", onclick: () => editNode(n.id, "markers") }, h("span", null, "Choose"))));
+                section("Markers", "adata.var", () => editNode(n.id, "markers")),
+                h("div.sb-markers-row", { onclick: (e) => { if (!e.target.closest("button")) editNode(n.id, "markers"); } },
+                    h("span.sb-markers-text", null, text),
+                    own ? h("button.sb-link", { type: "button", onclick: () => guard(n.id, () => change(() => { delete find(n.id).markers; })) }, "Keep all") : null));
         }
 
         /** Edit a subset in the panel: its cells and its markers. A subset steps work on asks first. */
@@ -744,8 +747,7 @@ window.ScimapSubsetSheet = (function () {
             put(resultNode,
                 h("div.sb-result-big", null, h("b", null, fmt(c.kept)), h("span", null, " cells")),
                 h("div.sb-result-sub", null, pct(c.share) + " of " + (parent ? parent.name : "All cells")
-                    + (parent && S.counts.total ? " · " + pct((c.kept || 0) / S.counts.total) + " of all cells" : "")),
-                n && n.expr ? h("p.sb-reading", null, "Reads: ", F().words(n.expr, gated())) : null);
+                    + (parent && S.counts.total ? " · " + pct((c.kept || 0) / S.counts.total) + " of all cells" : "")));
         }
 
         function paintHead() {

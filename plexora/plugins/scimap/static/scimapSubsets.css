@@ -598,3 +598,25 @@
 @media (prefers-reduced-motion: reduce) {
   .sm-workspace .sbb, .sm-workspace .sbb-head, .sm-workspace .sbb-parts, .sm-workspace .sbb-pane > *, .sm-workspace .sbb-kind { animation: none !important; }
 }
+
+/* -- the card, compact: a summary of the subset ------------------------------------------------------------ */
+.sm-workspace .sb-card { padding: 16px 18px 18px; gap: 10px; }
+.sm-workspace .sb-card-head { min-height: 28px; }
+.sm-workspace .sb-card-name { font-size: 14px; padding: 2px 6px; }
+.sm-workspace .sb-from { padding: 6px 10px; font-size: 12px; }
+.sm-workspace .sb-sec { display: flex; align-items: baseline; gap: 6px; margin-top: 6px; }
+.sm-workspace .sb-sec-name { font-size: 12px; font-weight: 650; color: var(--sb-ink); }
+.sm-workspace .sb-sec-slot { font-family: var(--sm-mono); font-size: 10.5px; color: var(--sb-muted); }
+.sm-workspace .sb-sec-edit { height: 20px; font-size: 11px; color: var(--sb-muted); gap: 4px; }
+.sm-workspace .sb-sec-edit:hover { color: var(--sb-ink); }
+.sm-workspace .sb-readonly { padding: 4px 10px; gap: 0; background: var(--sb-card); }
+.sm-workspace .sb-readonly .sb-ro-row { padding: 4px 0; font-size: 12px; }
+.sm-workspace .sb-readonly .sb-join { padding: 0; font-size: 10px; }
+.sm-workspace .sb-markers { gap: 6px; }
+.sm-workspace .sb-markers-row { min-height: 0; padding: 7px 10px; cursor: pointer; transition: border-color 120ms; }
+.sm-workspace .sb-markers-row:hover { border-color: var(--sb-edge-strong); }
+.sm-workspace .sb-markers-text { font-size: 12px; }
+.sm-workspace .sb-result { padding-top: 10px; flex-direction: row; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.sm-workspace .sb-result-big b { font-size: 17px; }
+.sm-workspace .sb-result-big span { font-size: 12px; }
+.sm-workspace .sb-result-sub { font-size: 11px; }
