@@ -10,7 +10,7 @@ intro:
     Focusing on one region, one type or one {sample} makes the following steps answer a narrower
     question. The original data is not changed.
   how: >-
-    Add a condition, check how many {units} it keeps, then make the subset.
+    Add a subset, give it a filter, and use it for analysis.
 steps:
   - id: add
     title: Work on part of the data
@@ -19,7 +19,9 @@ steps:
       why: >-
         Some questions are about part of the tissue or one population: the tumour region only, the
         immune {units}, the {units} that passed quality control.
-      how: Press **Subset** in the bar at the top of the page to add the step.
+      how: >-
+        Press **Subsets** in the bar at the top of the page. Add a subset, give it a filter, and
+        press **Use for analysis**.
     complete: {when: {cell: {tool: subset, is: present}}, on: click}
     bind: {cell: {tool: subset, pick: new}}
     advance: auto
@@ -30,13 +32,13 @@ steps:
     target: {anchor: cell.run, cell: "@add"}
     text:
       how: >-
-        Add a condition per column: the values to keep (or leave out) for a category, a range for a
-        number. A {unit} is kept when it meets every condition; the count beside the name says how
-        many. Name the subset and press **Make the subset**.
+        A filter can read any column, a marker, a gate or a shape drawn on the map, with All of or
+        Any of. A subset under another keeps that one's {units} that meet its own filter. The counts
+        follow every change.
       more: >-
-        Nothing is deleted. New steps start on the subset, and the chip in each step's head says
-        which data it works on and switches it. The subset stays in the notebook's folder until you
-        keep it among your files with **Save data**.
+        Nothing is deleted or copied until a subset is used for analysis. New steps start on it, and
+        the chip in each step's head says which data it works on and switches it. It stays in the
+        notebook's folder until you keep it among your files with **Save data**.
       done: The subset is made; the steps after it can use it.
     complete: {when: {cell: {ref: "@add", is: result}}, on: click}
     advance: auto

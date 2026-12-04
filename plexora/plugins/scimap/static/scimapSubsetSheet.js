@@ -173,7 +173,7 @@ window.ScimapSubsetSheet = (function () {
             const kids = childrenOf(n.id).length;
             const shut = S.collapsed.has(n.id);
             const err = c.error;
-            el.className = "sb-node st-" + f.status + (S.sel === n.id ? " is-sel" : "") + (onPath.has(n.id) ? " is-onpath" : "")
+            el.className = "sb-node sb-st-" + f.status + (S.sel === n.id ? " is-sel" : "") + (onPath.has(n.id) ? " is-onpath" : "")
                 + (err ? " is-error" : "") + (n.system ? " is-system" : "");
             const [word, tip] = STATUS[f.status] || STATUS.lazy;
             put(el,
@@ -545,7 +545,7 @@ window.ScimapSubsetSheet = (function () {
                 readonly: n.system ? true : null,
                 onchange: () => { const v = name.value.trim().replace(/\s+/g, " ").slice(0, 60); if (v && v !== n.name) change(() => { n.name = v; }, true); else name.value = n.name; },
                 onkeydown: (e) => { if (e.key === "Enter") name.blur(); if (e.key === "Escape") { name.value = n.name; name.blur(); e.stopPropagation(); } } });
-            target.append(name, h("span.sb-status.st-" + f.status, { "data-tooltip": tip }, h("i"), word),
+            target.append(name, h("span.sb-status.sb-st-" + f.status, { "data-tooltip": tip }, h("i"), word),
                 h("button.sb-icon", { type: "button", "aria-label": "More", onclick: (e) => nodeMenu(e.currentTarget, n.id) }, icon("dots", "xs")));
         }
 
@@ -558,7 +558,8 @@ window.ScimapSubsetSheet = (function () {
                 h("p.sb-root-count", null, h("b", null, fmt(total)), " cells", images.length > 1 ? " in " + images.length + " images" : ""),
                 h("p.sb-note", null, "A subset keeps the cells of the one above it that meet its filter: on any column, a marker's expression, a gate or a shape on the map. "
                     + "It is a definition until you use it for analysis; then it is built once."),
-                h("button.sb-btn.is-primary.sb-add-first", { type: "button", onclick: () => addChild(null) }, icon("plus", "xs"), h("span", null, "Add a subset")));
+                h("button.sb-btn.is-primary.sb-add-first", { type: "button", onclick: () => addChild(startParent()) }, icon("plus", "xs"),
+                    h("span", null, startParent() ? "Add a subset of " + find(startParent()).name : "Add a subset")));
             if (top.length) {
                 card.append(h("div.sb-section-label", null, "Subsets"));
                 const list = h("div.sb-quick");
@@ -604,6 +605,9 @@ window.ScimapSubsetSheet = (function () {
             paintCard();
             evaluateSoon();
         }
+
+        /** Where a new subset goes when none is chosen: under Measured cells when Prepare left cells out. */
+        function startParent() { const v = S.nodes.find((x) => x.system); return v ? v.id : null; }
 
         function nameFor(parent) {
             const taken = new Set(S.nodes.map((n) => n.name));
@@ -794,7 +798,7 @@ window.ScimapSubsetSheet = (function () {
             const n = S.sel ? find(S.sel) : null;
             if ((e.key === "Delete" || e.key === "Backspace") && n && !n.system) { e.preventDefault(); askRemove(card.querySelector(".sb-card-head .sb-icon") || card, n.id); }
             else if (e.key === "Enter" && n && !n.system && !e.target.closest("button")) { e.preventDefault(); rename(n.id); }
-            else if (e.key.toLowerCase() === "n") { e.preventDefault(); addChild(n ? n.id : null); }
+            else if (e.key.toLowerCase() === "n") { e.preventDefault(); addChild(n ? n.id : startParent()); }
             else if (e.key.toLowerCase() === "f") { e.preventDefault(); fit(true); }
             else if (e.key.toLowerCase() === "l" && map) { e.preventDefault(); map.toggleDrawing(); }
             else if ((e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.target.closest(".sb-card")) {
