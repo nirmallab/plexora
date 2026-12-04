@@ -142,8 +142,14 @@ window.ScimapCells = (function () {
             onclick: () => ctx.viewInViewer(cell.id, imageBody()),
         }, icon("tv"));
         if (tv) parts.push(tv);
-        // Prepare's settings are the setup, reached from its menu and the top
-        // bar's Data settings; a cog here as well was the same thing twice.
+        // Prepare's head carries the data settings (coordinates, image matching): they set the data it prepared.
+        if (cell.tool === "prepare" && ctx.work.exists && cell.state !== "running" && cell.state !== "queued") {
+            const ds = h("button.sm-chip-btn.sm-data-settings", { type: "button", "data-tooltip": "Coordinates and image matching",
+                onclick: (e) => { e.stopPropagation(); if (window.__scimap) window.__scimap.openDataSettings(); } },
+            icon("sliders", "xs"), h("span", null, "Data settings"));
+            parts.push(ds);
+        }
+        // Prepare's own settings are the setup, reached from its menu.
         if (cell.state !== "running" && cell.state !== "queued" && cell.tool !== "gate" && cell.tool !== "prepare" && cell.run) {
             const cog = iconButton("cog", "Settings", (e) => { e.stopPropagation(); openSettings(cell, ctx); });
             cog.classList.add("sm-cog");

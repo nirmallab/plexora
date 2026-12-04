@@ -312,8 +312,8 @@ window.ScimapWorkspace = (function () {
                 type: "button", "aria-haspopup": "menu", "aria-label": context.name + ": switch project or dataset",
                 onclick: (e) => this.projectPicker(e.currentTarget),
             }, icon(context.kind === "dataset" ? "layers" : "image"),
+            // The icon says dataset or project; the data picker in the middle says which data is in use.
             h("span.sm-chip-name", { "data-tooltip": context.name.length > 24 ? context.name : null }, context.name),
-            h("span.sm-kind.sm-kind-" + context.kind, null, context.kind === "dataset" ? "Dataset" : "Project"),
             this.statsNode(),
             icon("chevD", "sm"));
             this.savedNode = h("span.sm-saved", { role: "status", "aria-live": "polite" });
@@ -345,15 +345,22 @@ window.ScimapWorkspace = (function () {
                     tbtn("ROIs", "map", (e) => window.ScimapRegions.menu(this, e.currentTarget), { disabled: !ready, guide: "tool:regions",
                         tip: "Draw, import or choose the ROIs that label cells" }),
                     tbtn("Subset", "filter", () => this.openHelper("subset"), { disabled: !ready, guide: "tool:subset",
-                        tip: "Keep the cells that meet your conditions" }),
-                    h("span.sm-tbar-rule", { "aria-hidden": "true" }),
-                    tbtn("Data settings", "sliders", () => this.openDataSettings(), { disabled: !ready, tip: "Coordinates and image matching" }),
-                    tbtn("Save data", "save", () => this.saveDataDialog(), { disabled: !ready, tip: "Keep the data, subsets included, among your files" }));
+                        tip: "Keep the cells that meet your conditions" }));
             }
 
+            // Right: what leaves the notebook (Save data), the notebook itself, then the viewer. Data settings
+            // live in Prepare's head, with the data they set.
+            // Both as icons: the notebook's title is already over its steps; each says its name on hover.
+            const save = this.setupOpen ? null : h("button.sm-tbtn.is-icon", { type: "button", "aria-label": "Save data",
+                "data-tooltip": Boolean(w.exists) ? "Save data: keep it, subsets included, among your files" : "Save data: prepare the data first",
+                "data-tooltip-placement": "bottom", disabled: !w.exists || null, onclick: () => this.saveDataDialog() },
+            icon("save", "sm"));
             const right = h("div.sm-head-side.sm-head-end", null,
-                h("button.sm-chip-btn.sm-nb-chip", { type: "button", "aria-haspopup": "menu", onclick: (e) => this.notebookMenu(e.currentTarget) },
-                    icon("book"), h("span.sm-chip-name", null, this.view.notebook.title), icon("chevD", "sm")),
+                save,
+                h("button.sm-tbtn.is-icon.sm-nb-menu", { type: "button", "aria-haspopup": "menu",
+                    "aria-label": "Notebook: " + this.view.notebook.title, "data-tooltip": "Notebook: " + this.view.notebook.title,
+                    "data-tooltip-placement": "bottom", onclick: (e) => this.notebookMenu(e.currentTarget) },
+                icon("book", "sm"), h("span.sm-tbtn-chev", null, icon("chevD", "xs"))),
                 h("span.sm-vrule"),
                 button("Image viewer", { kind: "primary", icon: "image", onclick: () => this.openViewer() }));
             this.inspectorButton = null;
@@ -392,27 +399,28 @@ window.ScimapWorkspace = (function () {
             return data.find((d) => d.id === id) || data.find((d) => d.id === "main") || null;
         }
 
-        /** "352K cells · 4 images", or "Tumor · 48K of 352K cells · 3 of 4 images"; exact on hover. */
+        /** Short: "4 images · 352K cells" of the data in use (its name is in the data picker); the rest on hover. */
         statsNode() {
             const F = window.ScimapFormat;
             const w = this.view.working || {};
             const context = this.view.notebook.context;
             const out = h("span.sm-chip-meta.sm-head-stats");
-            if (context.kind === "dataset") out.append(context.projects.length + " projects · ");
             if (!w.exists) {
-                out.append("Not prepared yet");
+                out.append(F.countNode((context.projects || []).length, "image"), " · not prepared");
                 return out;
             }
             const total = w.n_cells;
             const images = (w.images || []).length;
             const entry = this.dataEntry();
             if (!entry || entry.kind === "main") {
-                out.append(F.countNode(total, "cell"), " · ", F.countNode(images, "image"));
+                out.append(F.countNode(images, "image"), " · ", F.countNode(total, "cell"));
                 return out;
             }
-            const some = entry.images ? entry.images.length : (entry.n_images !== undefined ? entry.n_images : null);
-            out.append(h("span.sm-head-data", null, entry.name), " · ", F.countNode(entry.n_cells), " of ", F.countNode(total, "cell"));
-            if (some !== null) out.append(" · ", F.countNode(some), " of ", F.countNode(images, "image"));
+            const some = entry.images ? entry.images.length : (entry.n_images !== undefined ? entry.n_images : images);
+            out.append(F.countNode(some, "image"), " · ", F.countNode(entry.n_cells, "cell"));
+            out.setAttribute("data-tooltip", entry.name + ": " + Number(entry.n_cells).toLocaleString() + " of "
+                + Number(total).toLocaleString() + " cells, " + some + " of " + images + " images");
+            out.setAttribute("data-tooltip-placement", "bottom");
             return out;
         }
 

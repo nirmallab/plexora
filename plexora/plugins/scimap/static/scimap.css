@@ -10294,3 +10294,13 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     background: rgba(214, 69, 69, 0.1);
     color: var(--accent-danger);
 }
+
+/* Prepare's head: Data settings, a small chip beside the working file's name. */
+.sm-cell-head .sm-data-settings {
+    color: var(--text-secondary); flex: none; font-size: 12px; font-weight: 600; gap: 5px; height: 26px; padding: 0 9px 0 8px;
+}
+.sm-cell-head .sm-data-settings:hover { color: var(--sm-ink); }
+
+/* The top bar's Save data sits at the right, before the notebook. */
+.sm-head-end > .sm-tbtn { flex: none; }
+.sm-head-end > .sm-tbtn.is-icon { gap: 2px; padding: 0 7px; }
