@@ -573,3 +573,28 @@
 .sm-workspace .sb-sumtext:hover { background: none; }
 .sm-workspace .sb-sumrow:hover { border-color: var(--sb-edge-strong); }
 .sm-workspace .sb-sumrow .sb-icon { margin-right: 4px; }
+
+/* -- the panel arrives gently: it glides out of the card's edge, then each step's parts rise in turn ----------- */
+.sm-workspace .sbb { animation: sbb-arrive 360ms cubic-bezier(.16,1,.3,1) both; transform-origin: left center; }
+.sm-workspace .sbb-scrim { animation: sb-fade 280ms ease-out both; }
+.sm-workspace .sbb-head, .sm-workspace .sbb-parts { animation: sbb-rise 320ms cubic-bezier(.16,1,.3,1) both; }
+.sm-workspace .sbb-head { animation-delay: 60ms; }
+.sm-workspace .sbb-parts { animation-delay: 100ms; }
+.sm-workspace .sbb-pane > * { animation: sbb-rise 300ms cubic-bezier(.16,1,.3,1) both; }
+.sm-workspace .sbb-pane > *:nth-child(1) { animation-delay: 40ms; }
+.sm-workspace .sbb-pane > *:nth-child(2) { animation-delay: 80ms; }
+.sm-workspace .sbb-pane > *:nth-child(3) { animation-delay: 120ms; }
+.sm-workspace .sbb-pane > *:nth-child(4) { animation-delay: 160ms; }
+.sm-workspace .sbb-pane > *:nth-child(n+5) { animation-delay: 200ms; }
+.sm-workspace .sbb-kind { animation: sbb-rise 280ms cubic-bezier(.16,1,.3,1) both; }
+.sm-workspace .sbb-kind:nth-child(1) { animation-delay: 90ms; }
+.sm-workspace .sbb-kind:nth-child(2) { animation-delay: 120ms; }
+.sm-workspace .sbb-kind:nth-child(3) { animation-delay: 150ms; }
+.sm-workspace .sbb-kind:nth-child(4) { animation-delay: 180ms; }
+.sm-workspace .sbb-kind:nth-child(5) { animation-delay: 210ms; }
+.sm-workspace .sbb-kind:nth-child(n+6) { animation-delay: 240ms; }
+@keyframes sbb-arrive { from { opacity: 0; transform: translateX(-18px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes sbb-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .sm-workspace .sbb, .sm-workspace .sbb-head, .sm-workspace .sbb-parts, .sm-workspace .sbb-pane > *, .sm-workspace .sbb-kind { animation: none !important; }
+}
