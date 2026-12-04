@@ -16,6 +16,8 @@ import pytest
 pytest.importorskip("scimappro")
 
 from plexora.plugins.scimap.server import palette, working  # noqa: E402
+from plexora.plugins.scimap.tests.test_guide_flow import guides  # noqa: E402,F401
+from plexora.plugins.scimap.tests.test_scimap_flow import client  # noqa: E402,F401
 
 # -- the code as it was ------------------------------------------------------------------------------------------
 
@@ -531,3 +533,18 @@ def test_opening_the_page_reads_the_working_file_in_the_background(tmp_path, mon
     monkeypatch.setattr(working, "_describe", lambda *a: pytest.fail("described twice"))
     assert notebooks.work_of(store.load(nb))["n_cells"] == 3000
 
+
+# -- the guide catalogue comes with the opening view -------------------------------------------------------------
+
+
+def test_the_opening_view_brings_the_guide_catalogue_the_guide_route_gives(client, guides):  # noqa: F811
+    from plexora.plugins.scimap.tests.test_guide_flow import BASE, _ok, _run
+
+    nb = _ok(client.post(f"{BASE}/notebooks", json={"kind": "project", "ref": "tonsil"}))["notebook_id"]
+    for _ in range(2):
+        view = _ok(client.get(f"{BASE}/notebooks/{nb}?check=1&guide_catalog=1"))["view"]
+        route = _ok(client.get(f"{BASE}/notebooks/{nb}/guide"))
+        assert view["guide_catalog"] == {"catalog": route["catalog"], "progress": route["progress"]}
+        assert "guide_catalog" not in _ok(client.get(f"{BASE}/notebooks/{nb}"))["view"]
+        _ok(client.put(f"{BASE}/notebooks/{nb}/guide", json={"ops": [{"op": "start", "guide": "first"}]}))
+        _run(client, nb, view["notebook"]["cells"][0]["id"])

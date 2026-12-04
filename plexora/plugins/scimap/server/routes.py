@@ -191,7 +191,9 @@ def own_copy(notebook_id):
 def get_notebook(notebook_id):
     # `?check=1`: the page opened or came back into focus; look for writes
     # made outside Plexora first (ARCHITECTURE-R5-05).
-    return _ok(view=notebooks.view(notebook_id, check=request.args.get("check") == "1"))
+    # `?guide_catalog=1`: the page opening asks for the guide catalogue with it (`GET .../guide`'s answer).
+    return _ok(view=notebooks.view(notebook_id, check=request.args.get("check") == "1",
+                                   guide_catalog=request.args.get("guide_catalog") == "1"))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>", methods=["PATCH"])

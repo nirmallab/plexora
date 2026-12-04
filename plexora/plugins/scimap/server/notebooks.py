@@ -639,7 +639,7 @@ def _check_outside(notebook_id, document, work) -> list:
     return found
 
 
-def view(notebook_id, guide=True, check=False) -> dict:
+def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
     """Everything the page draws: the document with each step's derived state,
     the working file, the tools' availability and the licence.
 
@@ -648,7 +648,9 @@ def view(notebook_id, guide=True, check=False) -> dict:
     none active the only cost is one read of the stored progress. `guide`
     False leaves it out (the guide routes compute it themselves). `check`
     (the page opening, or coming back into focus) looks for writes made to
-    the working file outside Plexora first (`_check_outside`)."""
+    the working file outside Plexora first (`_check_outside`). `guide_catalog`
+    (the page opening) adds the guide catalogue as `GET .../guide` answers it,
+    from this view rather than another one."""
     from plexora.plugins.scimap.server import data as _data
 
     document = _data.sync(store.load(notebook_id))
@@ -772,7 +774,24 @@ def view(notebook_id, guide=True, check=False) -> dict:
             out["checks"] = validate.report(document, work)
         except Exception:  # noqa: BLE001 -- the report never stops the notebook from opening
             out["checks"] = None
+    if guide_catalog:
+        _guide_catalog_into(out, notebook_id)
     return out
+
+
+def _guide_catalog_into(out, notebook_id) -> None:
+    """`out["guide_catalog"]`: `{catalog, progress}`, what `GET .../guide` answers, read from this view's
+    notebook, working file and bits -- the same inputs that route reads from a view of its own."""
+    from plexora.plugins.scimap.server import guide as _guide
+
+    try:
+        progress = _guide.progress_of(notebook_id)
+        out["guide_catalog"] = {"catalog": _guide.catalog(out["notebook"], out["working"], guide_bits(out), progress),
+                                "progress": progress}
+    except Exception:  # noqa: BLE001 -- the page asks the guide route instead
+        import logging
+
+        logging.getLogger(__name__).exception("guide catalogue for %s", notebook_id)
 
 
 def check_again(notebook_id) -> dict:
