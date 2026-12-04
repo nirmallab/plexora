@@ -24,6 +24,8 @@ from flask import Blueprint, Response, jsonify, redirect, render_template, reque
 from plexora import api
 from plexora.plugins.scimap import PLUGIN, VERSION
 from plexora.plugins.scimap.server import errors, install, licence, notebooks, overlay, palette, runner, store, tools
+# Registers the notebook's table operations here too (a data node imports the module alone).
+from plexora.plugins.scimap.server import tableops  # noqa: F401
 from plexora.plugins.scimap.server.adapter import RunError
 from plexora.plugins.scimap.server.context import ContextError
 

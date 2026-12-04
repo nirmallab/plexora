@@ -79,7 +79,16 @@ def table_of(name) -> dict:
     roles = info.get("roles") or {}
     src = str(info["src"])
     kind = info.get("type")
-    run = _xenium_run(info) if kind in TABULAR else None
+    on_node = bool(info.get("on_node"))
+    fetched = None
+    if on_node:
+        # A data node holds it: read from the copy Prepare fetched (fetch.py), if there is one.
+        from plexora.plugins.scimap.server import fetch
+
+        fetched = fetch.copy_of(name)
+        if fetched:
+            src = fetched["path"]
+    run = _xenium_run(info) if kind in TABULAR and not on_node else None
     if run:
         kind = "xenium"
     return {
@@ -90,7 +99,10 @@ def table_of(name) -> dict:
         "file": Path(run).name if run else Path(src).name,
         "folder": str(Path(src).parent),
         "table": info.get("table") or "",
-        "on_node": bool(info.get("on_node")),
+        "on_node": on_node,
+        # On a node: the copy on this computer (`fetched`), or `fetch` -- Prepare fetches it first.
+        "fetched": fetched,
+        "fetch": on_node and not fetched,
         "subset": dict(info.get("subset") or {}),
         "roles": {"cell_id": roles.get("cell_id"), "x": roles.get("x"), "y": roles.get("y"),
                   "image_id": roles.get("image_id"), "celltype": roles.get("celltype")},
@@ -105,7 +117,7 @@ def table_of(name) -> dict:
         "image": info.get("image"),
         "mask": info.get("mask"),
         "coordinates": dict(info.get("coordinates") or {}),
-        "supported": kind in TABULAR + ANNDATA + RUNS and not info.get("on_node"),
+        "supported": kind in TABULAR + ANNDATA + RUNS if not on_node else kind in TABULAR + ANNDATA,
         "confirmed": list(info.get("confirmed") or ()),
         "single_image": bool(info.get("single_image")),
     }
@@ -189,7 +201,7 @@ def values_of(info) -> str | None:
     not the viewer's `log_transformed` switch, decides whether Prepare logs
     them. None for an AnnData (its matrices are read as they are) or without
     a table. Cached on the file's size and time and the markers."""
-    if not info.get("has_table") or info.get("type") not in TABULAR or info.get("on_node"):
+    if not info.get("has_table") or info.get("type") not in TABULAR or info.get("fetch"):
         return None
     import os
 
