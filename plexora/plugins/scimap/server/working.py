@@ -242,10 +242,6 @@ def plan(context: dict, results_dir: str, options=None) -> dict:
             problems.append(f"{name} has no cell table.")
             rows.append({"project": name, "ok": False, "why": "No cell table"})
             continue
-        if info.get("on_node"):
-            problems.append(f"{name}'s table is on a data node; copy it to this computer first.")
-            rows.append({"project": name, "ok": False, "why": "Table is on a data node"})
-            continue
         if not info.get("supported"):
             problems.append(f"{name}'s table ({info['type']}) cannot be prepared yet.")
             rows.append({"project": name, "ok": False, "why": f"{info['type']} tables are not supported yet"})
@@ -255,6 +251,9 @@ def plan(context: dict, results_dir: str, options=None) -> dict:
         if missing:
             problems.append(f"{name} has no column marked as the cell {', '.join(missing)}.")
         rows.append({"project": name, "ok": not missing, "type": info["type"], "file": info["file"],
+                     # A data node holds the table: Prepare fetches it to the results folder first.
+                     "source": ({"node": (info.get("fetched") or {}).get("node"), "fetched": bool(info.get("fetched"))}
+                                if info.get("on_node") else None),
                      "markers": len(info["markers"]) or None, "marker_names": list(info["markers"]),
                      "roles": info["roles"], "pixel_size": info["pixel_size"],
                      "log_transformed": info["log_transformed"], "values": ctx.values_of(info),
@@ -714,6 +713,12 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
 
     say = say or (lambda m: None)
     folder = check_folder(results_dir)
+    # A table a data node holds is read from a copy here, fetched again only when the node's file changed.
+    from plexora.plugins.scimap.server import fetch
+
+    for name in context["projects"]:
+        if ctx.table_of(name).get("on_node"):
+            fetch.local_copy(name, folder, say)
     planned = plan(context, folder, options)
     if planned["problems"]:
         raise RunError("invalid_input", " ".join(planned["problems"]))

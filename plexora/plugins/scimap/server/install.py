@@ -109,6 +109,12 @@ NEEDS = {
     "region_files": (("hl.rois.read", None),
                      "ROIs from external tools' files need SCIMAP Pro 0.1.35 or newer (hl.rois)."),
     "region_counts": (("hl.rois.count", None), "Cell counts per ROI need SCIMAP Pro 0.1.35 or newer."),
+    # The Subset sheet: a tree of subsets counted live, filters on markers and drawn shapes,
+    # and/or/not (`tl.subsetTree`, and `tl.subset` taking expressions, both 0.1.35).
+    "subset_tree": (("tl.subsetTree", None),
+                    "The subset tree needs SCIMAP Pro 0.1.35 or newer (tl.subsetTree)."),
+    "subset_markers": (("tl.subset", "markers"),
+                       "Keeping only some markers needs SCIMAP Pro 0.1.35 or newer (tl.subset with markers)."),
     # Check quality folds Plexora's image QC and the size and nuclear-stain
     # cut-offs into its one column of reasons (`tl.labelCells(where=)`).
     "quality_checks": (("tl.labelCells", "where"),

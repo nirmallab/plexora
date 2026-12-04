@@ -146,6 +146,8 @@ def plan(document, work, p, cell_id) -> dict:
         from plexora.plugins.scimap.server.adapter import RunError
 
         raise RunError("not_available", install.why_not("subset"))
+    if p.get("node"):
+        return _node_plan(document, work, p, cell_id)
     where = clean_where(p.get("where"), work)
     if not where:
         raise ValueError("Add a condition: a column and what to keep from it.")
@@ -162,6 +164,47 @@ def plan(document, work, p, cell_id) -> dict:
             "derives": True, "conditions": conditions,
             "data": {"id": data_id(cell_id), "name": name, "path": path, "where": where,
                      "source": work.get("data_id") or "main"}}
+
+
+def _node_plan(document, work, p, cell_id) -> dict:
+    """A node of the subset tree, built: its filter is the chain of filters
+    from below its base down to it (`subsets.effective`), read from the data
+    the step works on (its base). The chain from the top is recorded, so a
+    change to any filter above outdates the build (`subsets.changed`)."""
+    from plexora.plugins.scimap.server import install, subsets
+    from plexora.plugins.scimap.server.adapter import RunError
+
+    nodes = subsets.nodes_of(document)
+    node = subsets.find(nodes, p["node"])
+    if node is None:
+        raise ValueError("This subset is no longer in the tree.")
+    where = subsets.effective(document, nodes, node["id"])
+    if not where:
+        raise ValueError(f"{node['name']} keeps every cell of its parent: give it a filter first.")
+    if subsets.is_expression(where):
+        if not install.supports("subset_tree"):
+            raise RunError("not_available", install.why_not("subset_tree"))
+    else:
+        where = clean_where(where, work)
+    name = node["name"]
+    path = target(document, cell_id, name)
+    kwargs = {"where": where, "label": _slug(name), "outputDir": path, "layers": carried_layers(work)}
+    wanted = subsets.markers_of(nodes, node["id"])
+    kept = wanted
+    if kept is not None:
+        if not install.supports("subset_markers"):
+            raise RunError("not_available", install.why_not("subset_markers"))
+        have = {str(m) for m in work.get("markers") or ()}
+        kept = [m for m in kept if not have or m in have]
+        if not kept:
+            raise ValueError(f"None of the markers {name} keeps is in the data it is made from.")
+        kwargs["markers"] = kept
+    return {"key": "tl.subset", "kwargs": kwargs, "label": None, "before": [],
+            "inputs": {f"where:{column}": column for column in subsets.columns_read(where)},
+            "derives": True, "conditions": [subsets.words(node.get("expr"))],
+            "data": {"id": data_id(cell_id), "name": name, "path": path, "where": where,
+                     "source": work.get("data_id") or "main", "node": node["id"],
+                     "chain": subsets.chain_of(nodes, node["id"]), "markers": wanted}}
 
 
 def count(document, work, where) -> int:
@@ -213,7 +256,21 @@ def preview(document, work, where, *, image=None, by=None, sample=20000) -> dict
 
 
 def script_line(effective, source_var, var) -> str:
-    """The export's line for a Subset step."""
+    """The export's line for a Subset step. The filter is written as a Python
+    literal (`True`, `None`), not JSON, so the script runs as it reads."""
     kwargs = effective.get("kwargs") or {}
-    return (f"{var} = sm.tl.subset({source_var}, where={json.dumps(kwargs.get('where'))}, "
+    return (f"{var} = sm.tl.subset({source_var}, where={_literal(kwargs.get('where'))}, "
             f"label={kwargs.get('label')!r})")
+
+
+def _literal(value) -> str:
+    """`value` as Python source: dicts, lists, strings, numbers, booleans, None."""
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{_literal(k)}: {_literal(v)}" for k, v in value.items()) + "}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(_literal(v) for v in value) + "]"
+    if isinstance(value, bool) or value is None:
+        return repr(value)
+    if isinstance(value, (int, float)):
+        return repr(value)
+    return json.dumps(str(value), ensure_ascii=False)

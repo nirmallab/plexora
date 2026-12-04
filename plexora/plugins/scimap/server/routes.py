@@ -24,6 +24,8 @@ from flask import Blueprint, Response, jsonify, redirect, render_template, reque
 from plexora import api
 from plexora.plugins.scimap import PLUGIN, VERSION
 from plexora.plugins.scimap.server import errors, install, licence, notebooks, overlay, palette, runner, store, tools
+# Registers the notebook's table operations here too (a data node imports the module alone).
+from plexora.plugins.scimap.server import tableops  # noqa: F401
 from plexora.plugins.scimap.server.adapter import RunError
 from plexora.plugins.scimap.server.context import ContextError
 
@@ -926,6 +928,50 @@ def subset_preview(notebook_id):
     where = body.get("where") if isinstance(body.get("where"), dict) else {}
     return _ok(preview=notebooks.subset_preview(notebook_id, body.get("cell") or None, where,
                                                 image=body.get("image"), by=body.get("by")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/subsets/evaluate", methods=["POST"])
+@_guarded
+def subsets_evaluate(notebook_id):
+    """The Subset sheet's counts: the tree as the page holds it, unsaved edits and all."""
+    body = _body()
+    nodes = body.get("nodes") if isinstance(body.get("nodes"), list) else []
+    describe = body.get("describe") if isinstance(body.get("describe"), list) else []
+    return _binary(notebooks.subset_evaluate(notebook_id, nodes, selected=body.get("selected") or None,
+                                             describe=describe[:8]))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/subsets/profile", methods=["POST"])
+@_guarded
+def subsets_profile(notebook_id):
+    """Small histograms or value counts of many variables within one node, for the variable browser."""
+    body = _body()
+    nodes = body.get("nodes") if isinstance(body.get("nodes"), list) else []
+    variables = body.get("variables") if isinstance(body.get("variables"), list) else []
+    bins = max(4, min(60, int(body.get("bins") or 16)))
+    most = max(1, min(500, int(body.get("maxCategories") or 12)))
+    describe = [{**{k: v[k] for k in ("obs", "marker", "layer") if k in v}, "node": body.get("node") or None,
+                 "bins": bins, "maxCategories": most} for v in variables[:64] if isinstance(v, dict)]
+    from plexora.plugins.scimap.server import subsets
+
+    meta, _ = subsets.evaluate(notebook_id, nodes, describe=describe)
+    return _ok(profiles=meta.get("describe") or [])
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/subsets/fields", methods=["GET"])
+@_guarded
+def subsets_fields(notebook_id):
+    return _ok(fields=notebooks.subset_fields(notebook_id, request.args.get("node") or None,
+                                              request.args.get("data") or None))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/subsets/use", methods=["POST"])
+@_guarded
+def subsets_use(notebook_id):
+    body = _body()
+    steps = body.get("steps") if isinstance(body.get("steps"), list) else []
+    used = notebooks.use_subset(notebook_id, str(body.get("node") or ""), steps=steps)
+    return _ok(**used, view=notebooks.view(notebook_id))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/dataview/structure", methods=["GET"])

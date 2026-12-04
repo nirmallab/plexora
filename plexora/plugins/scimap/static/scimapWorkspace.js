@@ -465,8 +465,8 @@ window.ScimapWorkspace = (function () {
                     tbtn("View data", "fileTable", () => this.openDataView(), { disabled: !ready, tip: "Look through the data's tables" }),
                     tbtn("ROIs", "map", (e) => window.ScimapRegions.menu(this, e.currentTarget), { disabled: !ready, guide: "tool:regions",
                         tip: "Draw, import or choose the ROIs that label cells" }),
-                    tbtn("Subset", "filter", () => this.openHelper("subset"), { disabled: !ready, guide: "tool:subset",
-                        tip: "Keep the cells that meet your conditions" }));
+                    tbtn("Subsets", "filter", (e) => this.openSubsets(e.currentTarget), { disabled: !ready, guide: "tool:subset",
+                        tip: "Subsets of the cells, by any column, marker, gate or shape" }));
             }
 
             // Right: what leaves the notebook (Save data), the notebook itself, then the viewer. Data settings
@@ -578,6 +578,19 @@ window.ScimapWorkspace = (function () {
                 return;
             }
             this.pickTool(tool);
+        }
+
+        /** Subsets (scimapSubsetSheet.js): the tree of subsets on the sheet. With a SCIMAP Pro that cannot
+         *  count a tree (before 0.1.35), the Subset step's own form, as before. `node` selects one. */
+        openSubsets(origin, node) {
+            const Sheet = window.ScimapSubsetSheet;
+            if (!Sheet || !Sheet.available(this)) {
+                const why = (this.view.subsets || {}).why;
+                if (why) this.toast(why);
+                this.openHelper("subset");
+                return;
+            }
+            Sheet.open(this, { origin, node });
         }
 
         /** Edit data settings: the page's one dialog (scimapChecks.js
@@ -765,6 +778,11 @@ window.ScimapWorkspace = (function () {
             this.clear();
             const nb = this.view.notebook;
             if (window.ScimapImagePick) window.ScimapImagePick.bind(this);
+            // The Subsets sheet was open when the page was reloaded: it opens again (scimapSubsetSheet.js).
+            if (!this.subsetsRestored && window.ScimapSubsetSheet && !this.setupOpen) {
+                this.subsetsRestored = true;
+                setTimeout(() => { if (!this.destroyed) window.ScimapSubsetSheet.restore(this); }, 300);
+            }
             const top = this.header("project", { notebook: true, actions: true });
             this.root.append(top);
             if (window.ScimapLoad) window.ScimapLoad.under(top);

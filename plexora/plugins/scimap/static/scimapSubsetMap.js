@@ -1,0 +1,313 @@
+// SCIMAP notebook: the tissue map that floats over the Subset sheet (scimapSubsetSheet.js).
+//
+// Every cell of one image in light grey, the selected subset's cells in the accent colour, drawn
+// on the GPU (ScimapScatterGL) so nothing is sampled. It sits at the bottom right of the tree's
+// stage and never takes a column of its own: drag its head to move it, drag its corner to size
+// it, fold it to a pill, or open it over the stage; where it was is remembered per browser.
+// Wheel zooms, a drag pans, the lasso (L) draws a shape that the sheet turns into a filter.
+//
+// ScimapSubsetMap.create(stage, options) -> { setMask(bytes|null, total), draw(onShape), image(),
+//                                             insets(), relayout(), destroy() }
+//   options: { notebookId, images: [names], onShape(polygon, image, at), onLayout() }
+window.ScimapSubsetMap = (function () {
+    "use strict";
+
+    const { h, icon } = window.ScimapDom;
+    const KEY = "scimap.subsetMap.v1";
+    const REST = [196, 203, 214, 255];       // every cell: light grey
+    const ACCENT = [2, 132, 199, 255];       // the subset: the notebook's accent (--accent-channel)
+    const MARGIN = 16, MIN_W = 240, MIN_H = 200;
+
+    function stored() {
+        try { return JSON.parse(localStorage.getItem(KEY) || "null") || {}; } catch (err) { return {}; }
+    }
+    function remember(place) {
+        try { localStorage.setItem(KEY, JSON.stringify(place)); } catch (err) { /* private window: not kept */ }
+    }
+
+    function create(stage, options) {
+        const o = options || {};
+        const images = (o.images || []).map(String);
+        const place = Object.assign({ w: 360, h: 300, dx: MARGIN, dy: MARGIN, folded: false, wide: false }, stored());
+        let image = place.image && images.includes(place.image) ? place.image : images[0] || null;
+        let gl = null, mask = null, total = 0, n = 0, loading = null, drawing = null, shape = null;
+        const cache = new Map();
+
+        const canvas = h("canvas.sb-map-gl");
+        const ink = h("canvas.sb-map-ink");
+        const status = h("span.sb-map-status");
+        const imageBtn = images.length > 1 ? h("button.sb-map-image", { type: "button", "data-tooltip": "Show another image",
+            onclick: (e) => pickImage(e.currentTarget) }, h("span", null, image || ""), icon("chevD", "xs")) : null;
+        const lassoBtn = h("button.sb-map-btn", { type: "button", "aria-label": "Draw a shape (L)", "data-tooltip": "Draw a shape (L)",
+            "aria-pressed": "false", onclick: () => (drawing ? stopDrawing() : startDrawing(null)) }, icon("lasso", "xs"));
+        const head = h("div.sb-map-head", null,
+            h("span.sb-map-title", null, "Tissue"), imageBtn, h("span.sb-grow"),
+            lassoBtn,
+            h("button.sb-map-btn", { type: "button", "aria-label": "Fit", "data-tooltip": "Fit (F)", onclick: () => gl && gl.fit(true) }, icon("fit", "xs")),
+            h("button.sb-map-btn", { type: "button", "aria-label": "Larger", "data-tooltip": "Over the tree",
+                onclick: () => { place.wide = !place.wide; layout(true); } }, icon("expand", "xs")),
+            h("button.sb-map-btn", { type: "button", "aria-label": "Fold", "data-tooltip": "Fold", onclick: () => fold(true) }, icon("minus", "xs")));
+        const grip = h("span.sb-map-grip", { "aria-hidden": "true" });
+        const body = h("div.sb-map-body", null, canvas, ink);
+        const panel = h("section.sb-map", { "aria-label": "Tissue map" }, head, body, h("div.sb-map-foot", null, status), grip);
+        const pill = h("button.sb-map-pill", { type: "button", onclick: () => fold(false) }, icon("map", "xs"), h("span", null, "Tissue"));
+        stage.append(panel, pill);
+
+        try {
+            gl = window.ScimapScatterGL.create(canvas);
+            gl.setStyle({ sel: ACCENT, rest: 1, base: 1.6 });
+        } catch (err) {
+            gl = null;
+            body.replaceChildren(h("div.sb-map-none", null, "This browser cannot draw the map (WebGL2)."));
+        }
+
+        // -- place --------------------------------------------------------------------------
+
+        function bounds() { return { W: stage.clientWidth, H: stage.clientHeight }; }
+
+        function layout(animate) {
+            const { W, H } = bounds();
+            panel.hidden = place.folded;
+            pill.hidden = !place.folded;
+            panel.classList.toggle("is-wide", place.wide);
+            let w, hh, right, bottom;
+            if (place.wide) {
+                w = W - 2 * MARGIN; hh = H - 2 * MARGIN; right = MARGIN; bottom = MARGIN;
+            } else {
+                w = Math.max(MIN_W, Math.min(place.w, W - 2 * MARGIN));
+                hh = Math.max(MIN_H, Math.min(place.h, H - 2 * MARGIN));
+                right = Math.max(MARGIN, Math.min(place.dx, W - w - MARGIN));
+                bottom = Math.max(MARGIN, Math.min(place.dy, H - hh - MARGIN));
+            }
+            const from = animate && !matchMedia("(prefers-reduced-motion: reduce)").matches ? panel.getBoundingClientRect() : null;
+            Object.assign(panel.style, { width: w + "px", height: hh + "px", right: right + "px", bottom: bottom + "px" });
+            if (from && panel.animate) {
+                const to = panel.getBoundingClientRect();
+                panel.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`,
+                    transformOrigin: "0 0" }, { transform: "none", transformOrigin: "0 0" }], { duration: 240, easing: "cubic-bezier(.2,0,0,1)" });
+            }
+            sizeInk();
+            if (gl) gl.redraw();
+            remember(Object.assign({}, place, { image }));
+            if (o.onLayout) o.onLayout();
+        }
+
+        function fold(on) {
+            place.folded = on;
+            layout(false);
+            if (!on) { panel.animate && panel.animate([{ opacity: 0, transform: "translateY(8px) scale(.98)" }, { opacity: 1, transform: "none" }],
+                { duration: 220, easing: "cubic-bezier(.16,1,.3,1)" }); }
+        }
+
+        // Move by the head; size by the corner (the panel hangs from the bottom right, so its corner is top left).
+        head.addEventListener("pointerdown", (e) => {
+            if (e.button !== 0 || e.target.closest("button") || place.wide) return;
+            const sx = e.clientX, sy = e.clientY, dx = place.dx, dy = place.dy;
+            head.setPointerCapture(e.pointerId);
+            panel.classList.add("is-moving");
+            const move = (ev) => { place.dx = dx - (ev.clientX - sx); place.dy = dy - (ev.clientY - sy); layout(false); };
+            const up = () => { head.removeEventListener("pointermove", move); head.removeEventListener("pointerup", up); panel.classList.remove("is-moving"); };
+            head.addEventListener("pointermove", move);
+            head.addEventListener("pointerup", up);
+        });
+        grip.addEventListener("pointerdown", (e) => {
+            if (e.button !== 0 || place.wide) return;
+            e.preventDefault();
+            const sx = e.clientX, sy = e.clientY, w = place.w, hh = place.h;
+            grip.setPointerCapture(e.pointerId);
+            panel.classList.add("is-moving");
+            const move = (ev) => {
+                const { W, H } = bounds();
+                place.w = Math.max(MIN_W, Math.min(W - 2 * MARGIN, w - (ev.clientX - sx)));
+                place.h = Math.max(MIN_H, Math.min(H - 2 * MARGIN, hh - (ev.clientY - sy)));
+                layout(false);
+            };
+            const up = () => { grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); panel.classList.remove("is-moving"); };
+            grip.addEventListener("pointermove", move);
+            grip.addEventListener("pointerup", up);
+        });
+
+        // -- points -----------------------------------------------------------------------
+
+        async function load(name) {
+            if (!gl) return;
+            const key = name || "";
+            loading = key;
+            status.textContent = "Loading the cells…";
+            try {
+                let found = cache.get(key);
+                if (!found) {
+                    const url = window.ScimapApi.url("/api/notebooks/" + encodeURIComponent(o.notebookId)
+                        + "/embedding/coords?key=spatial" + (name ? "&image=" + encodeURIComponent(name) : ""));
+                    const response = await fetch(url);
+                    if (!response.ok) {
+                        let said = null;
+                        try { said = await response.json(); } catch (err) { said = null; }
+                        throw new Error((said && said.message) || "The cells' positions could not be read.");
+                    }
+                    found = window.ScimapEmbed.unpack(await response.arrayBuffer());
+                    if (cache.size > 6) cache.clear();
+                    cache.set(key, found);
+                }
+                if (loading !== key) return;
+                const { meta, arrays } = found;
+                n = meta.n;
+                gl.setPoints(arrays.xy, meta.extent, meta.y_down);
+                const rgba = new Uint8Array(n * 4);
+                for (let i = 0; i < n; i += 1) rgba.set(REST, i * 4);
+                gl.setColors(rgba);
+                paintMask();
+            } catch (err) {
+                status.textContent = err.message;
+            }
+        }
+
+        function bit(bytes, i) { return (bytes[i >> 3] >> (i & 7)) & 1; }
+
+        function paintMask() {
+            if (!gl || !n) return;
+            const flags = new Uint8Array(n);
+            let kept = 0, here = 0;
+            const xy = gl.xy;
+            for (let i = 0; i < n; i += 1) {
+                const shown = xy[2 * i] === xy[2 * i];   // NaN: another image's cell
+                if (shown) here += 1;
+                const on = mask === null ? 0 : (i < total ? bit(mask, i) : 0);
+                flags[i] = on;
+                if (on && shown) kept += 1;
+            }
+            // No subset chosen (All cells): every cell in grey, nothing marked.
+            gl.setFlags(flags, mask !== null);
+            status.textContent = !here ? "" : mask === null ? `${here.toLocaleString()} cells${image ? " on " + image : ""}`
+                : `${kept.toLocaleString()} of ${here.toLocaleString()} cells${image ? " on " + image : ""}`;
+        }
+
+        function pickImage(anchor) {
+            const node = h("div.sb-menu", { role: "menu" }, ...images.map((name) => h("button.sb-menu-item" + (name === image ? ".is-current" : ""),
+                { type: "button", role: "menuitemradio", "aria-checked": name === image ? "true" : "false",
+                    onclick: () => { window.ScimapUi.close(); setImage(name); } },
+                icon(name === image ? "check" : "image", "xs"), h("span", null, name))));
+            window.ScimapUi.float(anchor, node, { width: 240 });
+        }
+
+        function setImage(name) {
+            image = name;
+            if (imageBtn) imageBtn.querySelector("span").textContent = name;
+            remember(Object.assign({}, place, { image }));
+            load(image);
+        }
+
+        // -- the camera and the lasso ----------------------------------------------------------
+
+        function sizeInk() {
+            const dpr = window.devicePixelRatio || 1;
+            ink.width = Math.max(1, Math.round(body.clientWidth * dpr));
+            ink.height = Math.max(1, Math.round(body.clientHeight * dpr));
+            paintInk();
+        }
+
+        function paintInk(path) {
+            const g = ink.getContext("2d");
+            const dpr = window.devicePixelRatio || 1;
+            g.setTransform(dpr, 0, 0, dpr, 0, 0);
+            g.clearRect(0, 0, ink.width, ink.height);
+            const pts = path || (shape && gl ? shape.map(([x, y]) => gl.toScreen(x, y)) : null);
+            if (!pts || pts.length < 2) return;
+            g.beginPath();
+            g.moveTo(pts[0][0], pts[0][1]);
+            pts.slice(1).forEach((p) => g.lineTo(p[0], p[1]));
+            if (!path) g.closePath();
+            g.fillStyle = "rgba(2,132,199,.08)";
+            g.strokeStyle = "rgba(2,132,199,.9)";
+            g.lineWidth = 1.5;
+            g.setLineDash(path ? [4, 3] : []);
+            if (!path) g.fill();
+            g.stroke();
+        }
+
+        function startDrawing(onShape) {
+            drawing = { onShape };
+            panel.classList.add("is-drawing");
+            lassoBtn.setAttribute("aria-pressed", "true");
+            if (place.folded) fold(false);
+        }
+        function stopDrawing() {
+            drawing = null;
+            panel.classList.remove("is-drawing");
+            lassoBtn.setAttribute("aria-pressed", "false");
+        }
+
+        function simplify(points, most) {
+            if (points.length <= most) return points;
+            const step = points.length / most;
+            const out = [];
+            for (let i = 0; i < most; i += 1) out.push(points[Math.floor(i * step)]);
+            return out;
+        }
+
+        body.addEventListener("wheel", (e) => {
+            if (!gl) return;
+            e.preventDefault();
+            const box = canvas.getBoundingClientRect();
+            gl.zoomAt(e.clientX - box.left, e.clientY - box.top, Math.exp(-e.deltaY * 0.0015));
+            paintInk();
+        }, { passive: false });
+
+        body.addEventListener("pointerdown", (e) => {
+            if (!gl || e.button !== 0) return;
+            const box = canvas.getBoundingClientRect();
+            body.setPointerCapture(e.pointerId);
+            if (drawing) {
+                const path = [[e.clientX - box.left, e.clientY - box.top]];
+                const move = (ev) => { path.push([ev.clientX - box.left, ev.clientY - box.top]); paintInk(path); };
+                const up = (ev) => {
+                    body.removeEventListener("pointermove", move);
+                    body.removeEventListener("pointerup", up);
+                    const done = drawing.onShape;
+                    stopDrawing();
+                    if (path.length < 3) { paintInk(); return; }
+                    const polygon = simplify(path, 240).map(([x, y]) => gl.toData(x, y).map((v) => +v.toFixed(3)));
+                    shape = polygon;
+                    paintInk();
+                    const at = { x: ev.clientX, y: ev.clientY };
+                    if (done) done(polygon, image, at);
+                    else if (o.onShape) o.onShape(polygon, image, at);
+                };
+                body.addEventListener("pointermove", move);
+                body.addEventListener("pointerup", up);
+                return;
+            }
+            let lx = e.clientX, ly = e.clientY;
+            body.classList.add("is-panning");
+            const move = (ev) => { gl.panBy(ev.clientX - lx, ev.clientY - ly); lx = ev.clientX; ly = ev.clientY; paintInk(); };
+            const up = () => { body.removeEventListener("pointermove", move); body.removeEventListener("pointerup", up); body.classList.remove("is-panning"); };
+            body.addEventListener("pointermove", move);
+            body.addEventListener("pointerup", up);
+        });
+
+        const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => { sizeInk(); if (gl) gl.redraw(); }) : null;
+        if (observer) observer.observe(body);
+
+        requestAnimationFrame(() => { layout(false); load(image); });
+
+        return {
+            el: panel,
+            setMask(bytes, count) { mask = bytes || null; total = count || 0; paintMask(); },
+            /** Draw one shape for the sheet: `onShape(polygon, image)`. */
+            draw(onShape) { startDrawing(onShape); },
+            clearShape() { shape = null; paintInk(); },
+            toggleDrawing() { if (drawing) stopDrawing(); else startDrawing(null); },
+            fit() { if (gl) gl.fit(true); },
+            image: () => image,
+            /** What the panel covers of the stage, for the tree to fit around. */
+            insets() {
+                if (place.folded || place.wide) return { right: 0, bottom: place.folded ? 48 : 0 };
+                return { right: panel.offsetWidth + place.dx + 12, bottom: panel.offsetHeight + place.dy + 12 };
+            },
+            relayout() { layout(false); },
+            destroy() { if (observer) observer.disconnect(); if (gl) gl.destroy(); panel.remove(); pill.remove(); },
+        };
+    }
+
+    return { create };
+})();

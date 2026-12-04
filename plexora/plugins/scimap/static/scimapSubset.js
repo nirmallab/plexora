@@ -91,8 +91,33 @@ window.ScimapSubset = (function () {
 
     // -- the form --------------------------------------------------------------------
 
+    /** A node of the subset tree (scimapSubsetSheet.js): its filter is edited on the Subsets sheet, so the
+     *  step shows what it keeps and the way there, not a form of its own. */
+    function nodeOf(cell, ctx) {
+        const nodes = ((ctx.view.subsets || {}).nodes) || [];
+        const id = (cell.params || {}).node;
+        return (id && nodes.find((n) => n.id === id)) || nodes.find((n) => n.cell === cell.id) || null;
+    }
+
+    function treeCard(cell, ctx, node) {
+        const path = [];
+        const nodes = ((ctx.view.subsets || {}).nodes) || [];
+        for (let n = node; n; n = nodes.find((x) => x.id === n.parent)) path.unshift(n.name);
+        return h("div.sm-sub-done.is-node", null,
+            h("div.sm-sub-done-head", null,
+                h("span.sm-sub-done-icon", { "aria-hidden": "true" }, icon("filter", "sm")),
+                h("div.sm-sub-done-text", null, h("strong", null, node.name),
+                    h("span", null, ["All cells", ...path.slice(0, -1)].join(" › ")))),
+            h("div.sm-sub-chips.is-conds", null, h("span.sm-sub-chip", null, node.words || "Every cell")),
+            h("div.sm-sub-actions", null,
+                button("Open in Subsets", { class: "sm-btn-sm", icon: "filter",
+                    onclick: (e) => ctx.ws.openSubsets(e.currentTarget, node.id) })));
+    }
+
     function form(cell, ctx) {
         const params = cell.params || {};
+        const tree = ctx.view.subsets && ctx.view.subsets.tree ? nodeOf(cell, ctx) : null;
+        if (tree) return treeCard(cell, ctx, tree);
         const local = ctx.local(cell.id);
         if (!local.rows) local.rows = rowsOf(params.where);
         if (!local.rows.length) local.rows.push({ column: null, rule: [] });
@@ -483,6 +508,7 @@ window.ScimapSubset = (function () {
     // -- done: what it kept, and the way onto it --------------------------------------
 
     function done(cell, ctx) {
+        const tree = ctx.view.subsets && ctx.view.subsets.tree ? nodeOf(cell, ctx) : null;
         const eff = (cell.run || {}).effective || {};
         const made = eff.data || {};
         const entry = (ctx.view.data || []).find((d) => d.id === made.id) || {};
@@ -510,12 +536,14 @@ window.ScimapSubset = (function () {
                         entry.saved ? " · saved" : " · in the notebook's folder until you save it"))),
             conditions.length ? h("div.sm-sub-chips.is-conds", null, conditions.map((t) => h("span.sm-sub-chip", null, t))) : null,
             h("div.sm-sub-actions", null,
-                button("Edit filters", { class: "sm-btn-sm", icon: "pen", onclick: () => {
-                    local.settings = true;
-                    local.history = false;
-                    local.rows = null;
-                    ctx.rerender(cell.id, true);
-                } }),
+                tree ? button("Open in Subsets", { class: "sm-btn-sm", icon: "filter",
+                    onclick: (e) => ctx.ws.openSubsets(e.currentTarget, tree.id) })
+                    : button("Edit filters", { class: "sm-btn-sm", icon: "pen", onclick: () => {
+                        local.settings = true;
+                        local.history = false;
+                        local.rows = null;
+                        ctx.rerender(cell.id, true);
+                    } }),
                 h("span.sm-spacer"),
                 later.length ? button("Use it in the " + later.length + " step" + (later.length === 1 ? "" : "s") + " below", {
                     class: "sm-btn-sm", icon: "swap",

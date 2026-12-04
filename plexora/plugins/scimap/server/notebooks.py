@@ -722,8 +722,12 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
     deleted = [{"id": d["cell"]["id"], "tool": d["cell"]["tool"], "name": tools.TOOLS[d["cell"]["tool"]]["name"],
                 "at": d.get("at"), "dropped": d.get("dropped", False)}
                for d in document.get("deleted") or [] if d.get("cell", {}).get("tool") in tools.TOOLS]
+    from plexora.plugins.scimap.server import subsets
+
     out = {"notebook": {**document, "cells": cells, "deleted": deleted}, "working": _public_work(work),
            "data": _data_view(document),
+           # The tree of subsets: every Subset step's node and the definitions not built yet.
+           "subsets": subsets.view(document),
            "availability": availability, "roles": roles,
            # Every data object's roles: a guided stage is done when its result
            # exists in any of them.
@@ -1099,6 +1103,11 @@ def _upstream(cell, document, seen) -> dict | None:
     seen = seen | {cell["id"]}
     shown = lineage.shown_run(cell) or {}
     if cell["tool"] == "subset":
+        from plexora.plugins.scimap.server import subsets
+
+        moved = subsets.changed(document, cell, shown)
+        if moved:
+            return moved
         data_id = cell.get("data_id") or MAIN
         for field, column in sorted(((shown.get("effective") or {}).get("inputs") or {}).items()):
             if not str(field).startswith("where:"):
@@ -1626,6 +1635,21 @@ def _apply(document, op):
         document["data_current"] = wanted
         if before != wanted:
             lineage.mark_done([cell], f"Now on {target['name']}; this result was made on other data.")
+    elif kind == "set_subsets":
+        # The Subset sheet's tree, as a whole: undo on the page sends the tree back as it was.
+        from plexora.plugins.scimap.server import subsets
+
+        try:
+            nodes = subsets.normalise(document, op.get("nodes"))
+        except ValueError as exc:
+            raise RunError("invalid_input", str(exc)) from exc
+        subsets.save(document, nodes)
+        for node in nodes:
+            # A built node's data takes its name.
+            data_id = subsets.data_id_of_node(document, node) if node.get("cell") else None
+            for entry in document.get("data") or []:
+                if data_id and entry.get("id") == data_id:
+                    entry["name"] = node["name"]
     elif kind == "rename_data":
         name = str(op.get("name") or "").strip()[:60]
         if not name:
@@ -2039,6 +2063,8 @@ def _run_cell(notebook_id, cell_id, *, sample, initiated_by, auto, on_clash, con
     tool_id = cell["tool"]
     if on_clash == "keep_both":
         return _keep_both(notebook_id, cell, sample=sample, keep_as=keep_as)
+    if tool_id == "subset" and (cell.get("params") or {}).get("node"):
+        document, cell = _onto_base(notebook_id, document, cell)
     from plexora.plugins.scimap.server import sharing
 
     path = work_for(document, cell).get("path") or (document.get("working") or {}).get("path")
@@ -2099,6 +2125,16 @@ def _run_cell(notebook_id, cell_id, *, sample, initiated_by, auto, on_clash, con
         if not c.get("folder"):
             index = next(i for i, x in enumerate(document["cells"]) if x["id"] == cell_id)
             c["folder"] = versions.step_folder(store.notebook_dir(notebook_id), c, index)
+    if not auto and initiated_by != "subset_first":
+        # A step on a subset of the tree whose build is missing or out of date
+        # (its filter, or one above it, changed) queues that build first; its
+        # own base is built first in turn.
+        for maker_id in _subset_builds_first(document, cell):
+            try:
+                _run_cell(notebook_id, maker_id, sample=None, initiated_by="subset_first", auto=False,
+                          on_clash=None, confirm=False, keep_as=None, revision=None)
+            except RunError:
+                pass
     if now is not None and not auto:
         # Regions from the viewer is the only writer of region columns
         # (ARCHITECTURE-08): a step reading regions the viewer changed since
@@ -2117,6 +2153,56 @@ def _run_cell(notebook_id, cell_id, *, sample, initiated_by, auto, on_clash, con
     waiting = sharing.reserved_by(path, notebook_id) if path else None
     if waiting:
         out["waiting_for"] = waiting
+    return out
+
+
+def _onto_base(notebook_id, document, cell):
+    """A tree node's Subset step reads from the node's base as it is now (an
+    ancestor built since moves it there). Returns the document and step as
+    stored after."""
+    from plexora.plugins.scimap.server import subsets
+
+    nodes = subsets.nodes_of(document)
+    node = subsets.find(nodes, cell["params"]["node"])
+    if node is None:
+        return document, cell
+    base, _ = subsets.base_of(document, nodes, node["id"])
+    if (cell.get("data_id") or MAIN) == base:
+        return document, cell
+
+    def move(doc):
+        _find(doc, cell["id"])["data_id"] = base
+    store.mutate(notebook_id, move)
+    document = store.load(notebook_id)
+    return document, _find(document, cell["id"])
+
+
+def _subset_builds_first(document, cell) -> list:
+    """The Subset steps of the tree to run before `cell`, base first: the one
+    that makes the data `cell` works on, when its file is missing or its
+    build is out of date, and so on up."""
+    from plexora.plugins.scimap.server import subsets
+
+    out, seen = [], set()
+    current = cell
+    while True:
+        data_id = current.get("data_id") or MAIN
+        if data_id == MAIN or data_id in seen:
+            break
+        seen.add(data_id)
+        obj = data_object(document, data_id) or {}
+        maker = next((c for c in document.get("cells") or [] if c["id"] == obj.get("cell_id")), None)
+        if maker is None or not (maker.get("params") or {}).get("node") or runner.find(document["id"], maker["id"]):
+            break
+        missing = not obj.get("path") or not os.path.isfile(obj["path"])
+        shown = lineage.shown_run(maker)
+        stale = shown is None or missing or (lineage.stale(maker) or subsets.changed(document, maker, shown))
+        if not stale:
+            state, _why, _derived = _shown_state(maker, document, {})
+            stale = state == "outdated"
+        if stale:
+            out.insert(0, maker["id"])
+        current = maker
     return out
 
 
@@ -2981,6 +3067,165 @@ def subset_preview(notebook_id, cell_id, where, image=None, by=None) -> dict:
     out["source"] = {"id": work.get("data_id") or MAIN, "name": work.get("data_name") or "All cells",
                      "n_cells": work.get("n_cells"), "images": len(work.get("images") or [])}
     return out
+
+
+def use_subset(notebook_id, node_id, steps=None) -> dict:
+    """Use a node of the subset tree for analysis: it gets its Subset step
+    (once), which runs when its file is missing or out of date. New steps
+    start on it; `steps` move onto it once it is made (at once, if it is)."""
+    from plexora.plugins.scimap.server import subsets
+
+    if not install.supports("subset"):
+        raise RunError("not_available", install.why_not("subset"))
+    found = {}
+
+    def change(doc):
+        nodes = subsets.nodes_of(doc)
+        node = subsets.find(nodes, node_id)
+        if node is None:
+            raise RunError("invalid_input", "That subset is no longer in the tree.")
+        known = {c["id"] for c in doc["cells"]}
+        wanted = [str(s) for s in steps or [] if str(s) in known][:50]
+        if node.get("system"):
+            data_id = node["data"]
+            found["data_id"] = data_id
+        else:
+            cell = next((c for c in doc["cells"] if c["id"] == node.get("cell")), None)
+            if cell is None:
+                cell = _new_cell("subset", {"node": node["id"], "name": node["name"]})
+                cell["data_id"] = subsets.base_of(doc, nodes, node["id"])[0]
+                doc["cells"].append(cell)
+                node["cell"] = cell["id"]
+            found["cell"] = cell["id"]
+            data_id = subsetstep_data_id(cell["id"])
+            if data_object(doc, data_id) is None:
+                cell["switch_after"] = sorted(set(cell.get("switch_after") or []) | set(wanted))
+                wanted = []
+        moved = [c for c in doc["cells"] if c["id"] in wanted and c.get("tool") not in ("prepare", "subset")]
+        for other in moved:
+            if (other.get("data_id") or MAIN) != data_id:
+                other["data_id"] = data_id
+                lineage.mark_done([other], "Now on this subset; this result was made on other data.")
+        if data_object(doc, data_id) is not None:
+            doc["data_current"] = data_id
+        subsets.save(doc, nodes)
+
+    store.mutate(notebook_id, change)
+    out = dict(found)
+    if found.get("cell"):
+        document = store.load(notebook_id)
+        cell = _find(document, found["cell"])
+        obj = data_object(document, subsetstep_data_id(cell["id"]))
+        shown = lineage.shown_run(cell)
+        missing = obj is None or not obj.get("path") or not os.path.isfile(obj["path"])
+        state = _shown_state(cell, document, {})[0] if shown else "idle"
+        if missing or state != "done":
+            if not runner.find(notebook_id, cell["id"]):
+                out.update(run_cell(notebook_id, cell["id"]))
+    return out
+
+
+def subsetstep_data_id(cell_id) -> str:
+    from plexora.plugins.scimap.server import subsetstep
+
+    return subsetstep.data_id(cell_id)
+
+
+def subset_fields(notebook_id, node_id=None, data_id=None) -> dict:
+    """What a node's filter can read: the columns, markers and layers of the
+    data it is read from (its base, or `data_id` named outright), with each
+    column's kind and role."""
+    from plexora.plugins.scimap.server import subsets
+
+    document = store.load(notebook_id)
+    nodes = subsets.nodes_of(document)
+    if data_id and data_object(document, data_id) is not None:
+        base = data_id
+    else:
+        base = subsets.base_of(document, nodes, node_id)[0] if node_id and subsets.find(nodes, node_id) else MAIN
+    work = work_of(document, base)
+    if not work.get("exists"):
+        raise RunError("precondition_missing", "Prepare the data first." if base == MAIN
+                       else "Make the subset this one is read from first.")
+    roles = tools.column_roles(document, work)
+    columns = []
+    for column in work.get("columns") or []:
+        entry = {"name": column["name"], "kind": column.get("kind"), "n": column.get("n"),
+                 "role": roles.get(column["name"])}
+        if column.get("kind") == "category":
+            entry["categories"] = [str(v) for v in (column.get("categories") or [])][:200]
+            if column.get("colors"):
+                entry["colors"] = column["colors"]
+        columns.append(entry)
+    return {"base": base, "base_name": (data_object(document, base) or {}).get("name") or "All cells",
+            "columns": columns, "markers": [str(m) for m in work.get("markers") or []],
+            # adata.var: its columns, one value per marker, so markers can be chosen by them.
+            "var": _var_table(work),
+            "layers": [str(layer) for layer in work.get("layers") or []],
+            "gated": tools.GATED_LAYER if tools.GATED_LAYER in (work.get("layers") or []) else None,
+            "stains": work.get("stains") or [],
+            "image_column": work.get("image_column"), "x_column": work.get("x_column"),
+            "y_column": work.get("y_column"), "images": [str(i) for i in work.get("images") or []],
+            "n_cells": work.get("n_cells")}
+
+
+_var_cache: dict = {}
+
+
+def _var_table(work) -> dict:
+    """`{names, columns: [{name, kind, values}]}`: adata.var's columns, read
+    through SCIMAP Pro's store, at most VAR_COLUMNS of them over VAR_ROWS markers
+    (a wider var is chosen by name). Cached on the file's time."""
+    import numpy as np
+
+    path = work.get("path")
+    if not path:
+        return {"names": [], "columns": []}
+    key = (path, work.get("mtime"))
+    if key in _var_cache:
+        return _var_cache[key]
+    out = {"names": [], "columns": []}
+    try:
+        from scimappro._store import openTable
+
+        with _reading(path):
+            table = openTable(str(path), path="", writable=False)
+            try:
+                names = [str(v) for v in table.varNames]
+                out["names"] = names
+                if len(names) <= VAR_ROWS:
+                    for column in list(table.varColumnNames())[:VAR_COLUMNS]:
+                        values = table.varColumn(column).values
+                        array = np.asarray(values)
+                        if array.dtype.kind in "biuf" and array.dtype.kind != "b":
+                            numbers = [None if not np.isfinite(v) else float(v) for v in array.astype(float)]
+                            out["columns"].append({"name": str(column), "kind": "number", "values": numbers})
+                        else:
+                            text = [str(v) for v in values]
+                            if len(set(text)) <= 200:
+                                out["columns"].append({"name": str(column), "kind": "category", "values": text})
+            finally:
+                table.close()
+    except Exception:  # noqa: BLE001 -- markers are still chosen by name
+        pass
+    if len(_var_cache) > 8:
+        _var_cache.clear()
+    _var_cache[key] = out
+    return out
+
+
+#: The most var columns, and markers, sent to choose markers by.
+VAR_COLUMNS = 40
+VAR_ROWS = 30000
+
+
+def subset_evaluate(notebook_id, nodes, selected=None, describe=None) -> bytes:
+    """Every node of the page's tree counted, and the selected node's cells,
+    as one binary frame (`subsets.evaluate`)."""
+    from plexora.plugins.scimap.server import embedding, subsets
+
+    meta, arrays = subsets.evaluate(notebook_id, nodes, selected=selected, describe=describe)
+    return embedding.pack(meta, arrays)
 
 
 def _drop_saved_drafts(cell, run):

@@ -285,7 +285,7 @@ def test_plan_4_2_every_scimappro_function_is_classified_once(registry):
     doubled = sorted({k for k in seen if seen.count(k) > 1})
     assert not doubled, doubled
     assert set(seen) == set(registry), (sorted(set(registry) - set(seen)), sorted(set(seen) - set(registry)))
-    assert len(registry) == 146  # WP29 added pp.micronCoordinates; WP32 sp/pl.domainEnrichment, tl.groupDistinctness; WP33 tl.cellDensity
+    assert len(registry) == 147  # WP29 added pp.micronCoordinates; WP32 sp/pl.domainEnrichment, tl.groupDistinctness; WP33 tl.cellDensity; tl.subsetTree
     for key, tool_id in (raw.get("steps") or {}).items():
         assert key in [c["key"] for c in graph.tool(tool_id)["calls"]], (key, tool_id)
     views = "\n".join(Path(tools.__file__).with_name(n).read_text() for n in ("views.py", "results.py"))
@@ -371,7 +371,7 @@ def test_plan_4_2_the_matrix_lists_every_function_from_the_command_line(registry
     with redirect_stdout(out):
         assert graph.main(["--matrix", "--json"]) == 0
     rows = json.loads(out.getvalue())
-    assert len(rows) == 146 and not [r for r in rows if r["class"] == "unclassified"]
+    assert len(rows) == 147 and not [r for r in rows if r["class"] == "unclassified"]
     cluster = next(r for r in rows if r["function"] == "pp.neighbors")
     assert cluster["class"] == "step" and cluster["given_by"]["obsm:X_pca"] == []
     text = io.StringIO()

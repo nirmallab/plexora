@@ -146,7 +146,8 @@ def _row(name) -> dict:
             "markers": len(info["markers"]), "marker_names": info["markers"],
             "metadata": info.get("metadata") or [], "roles": roles, "missing": missing,
             "status": status if info["supported"] else
-            ("Table is on a data node" if info.get("on_node") else f"{info['type']} tables are not supported yet"),
+            (f"{info['type']} tables on a data node are not supported yet" if info.get("on_node")
+             else f"{info['type']} tables are not supported yet"),
             "pixel_size": info.get("pixel_size"), "image": info.get("image"), "mask": info.get("mask"),
             "log_transformed": info.get("log_transformed"),
             "values": ctx.values_of(info), "log_default": working.log_default(info)

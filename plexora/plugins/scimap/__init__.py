@@ -106,6 +106,11 @@ PLUGIN = Plugin(
         "scimapRegionSheet.js",
         # The Cell Type Builder: the Cell types step's body and the builder on the sheet.
         "scimapBuilder.js",
+        # Subsets: the tree of subsets on the sheet, its filters and the floating tissue map.
+        "scimapSubsetFilter.js",
+        "scimapSubsetMap.js",
+        "scimapSubsetBrowser.js",
+        "scimapSubsetSheet.js",
         "scimapData.js",
         "scimapColumns.js",
         "scimapSetup.js",
@@ -114,7 +119,7 @@ PLUGIN = Plugin(
         "scimapWorkflow.js",
         "scimapWorkspace.js",
     ),
-    styles=("scimap.css", "scimapEmbed.css", "scimapBuilder.css", "scimapRegions.css"),
+    styles=("scimap.css", "scimapEmbed.css", "scimapBuilder.css", "scimapRegions.css", "scimapSubsets.css"),
     # On every viewer page: re-applies the overlay a step put on the image
     # (it persists across the projects of a dataset) and offers the way back
     # to the notebook. Asks the server nothing until a step has been viewed.
