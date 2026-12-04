@@ -171,13 +171,18 @@ def advice(document, work) -> dict:
         with _lock:
             if key in _cache:  # another request read it while this one waited
                 return _cache[key]
+        # Or kept it: the same file and context read under other records (a project opened meanwhile).
+        kept = keep.load(where, name, kept_key)
+        if isinstance(kept, dict) and set(kept) == {"facts", "states", "recipe"}:
+            return _remember(key, path, kept)
         found, complete = _reading(path, context, n_features)
+        # Kept before the file is let go of: a request waiting on it finds this reading, not none.
+        if complete:
+            keep.save(where, name, kept_key, found)
+        return _remember(key, path, found)
     finally:
         if held is not None:
             held.release()
-    if complete:
-        keep.save(where, name, kept_key, found)
-    return _remember(key, path, found)
 
 
 def _remember(key, path, found) -> dict:

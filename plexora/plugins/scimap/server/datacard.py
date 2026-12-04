@@ -100,18 +100,20 @@ def _cached(name, work, compute, where=None, depends=()):
         with _lock:
             if (name, key) in _cache:  # another request read it while this one waited
                 return _cache[(name, key)]
-        value = compute()
-    except Exception:  # noqa: BLE001 -- a fact that cannot be read leaves its row as recorded
-        value = None
+        try:
+            value = compute()
+        except Exception:  # noqa: BLE001 -- a fact that cannot be read leaves its row as recorded
+            value = None
+        # Kept before the file is let go of: a request waiting on it finds this answer.
+        with _lock:
+            if len(_cache) > 64:
+                _cache.clear()
+            _cache[(name, key)] = value
+        if value is not None:
+            keep.save(where, kept_name, kept_key, value)
+        return value
     finally:
         held.release()
-    with _lock:
-        if len(_cache) > 64:
-            _cache.clear()
-        _cache[(name, key)] = value
-    if value is not None:
-        keep.save(where, kept_name, kept_key, value)
-    return value
 
 
 def _ledger(work):

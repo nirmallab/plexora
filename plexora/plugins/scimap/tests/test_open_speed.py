@@ -460,6 +460,38 @@ def test_scimap_pros_reading_is_kept_and_read_back_after_a_restart(tmp_path, mon
     assert len(calls) == 4
 
 
+def test_two_requests_make_one_scimap_pro_reading(tmp_path, monkeypatch):
+    """The page's view and the warm-up ask together: the second waits for the first's reading and uses it,
+    even when the records moved between the two (a project opened), which changes the in-memory key."""
+    import threading
+    import time
+
+    from plexora.plugins.scimap.server import modes
+
+    path = _write(tmp_path / "w.h5ad")
+    nb = _notebook()
+    document = {"id": nb, "context": {"kind": "project", "id": "p", "projects": ["p"]}}
+    work = {"exists": True, "path": path, "markers": ["M0", "M1"]}
+    calls = []
+
+    def reading(p, context, n_features):
+        calls.append(p)
+        time.sleep(0.4)
+        return {"facts": {"mode": "imaging"}, "states": {}, "recipe": {"template": "imaging"}}, True
+
+    stamps = iter([f"stamp{i}" for i in range(100)])
+    monkeypatch.setattr(modes, "_reading", reading)
+    monkeypatch.setattr("plexora.api.records.records_stamp", lambda: next(stamps))
+    _restart()
+    out = []
+    threads = [threading.Thread(target=lambda: out.append(modes.advice(document, work))) for _ in range(2)]
+    for t in threads:
+        t.start()
+        time.sleep(0.05)
+    for t in threads:
+        t.join()
+    assert len(calls) == 1 and out[0] == out[1]
+
 def test_the_cells_spacing_is_kept_too(tmp_path, monkeypatch):
     from plexora.plugins.scimap.server import datacard, keep
 

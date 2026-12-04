@@ -336,6 +336,8 @@ def _warm_work(notebook_id) -> None:
         work = work_of(document)
         if work.get("exists"):
             datacard._spacing(work, keep.folder(notebook_id))
+        # The bridge the opening view's outside-write check asks (its import: a quarter second, once).
+        commit._bridge()
     except Exception:  # noqa: BLE001 -- an optimisation: the view reads whatever this did not
         logging.getLogger(__name__).debug("warming notebook %s", notebook_id, exc_info=True)
     finally:
