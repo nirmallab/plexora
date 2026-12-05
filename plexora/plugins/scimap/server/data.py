@@ -441,6 +441,55 @@ def create_table_project(path, dataset=None, split_by=None) -> dict:
         raise RunError("invalid_input", str(exc)) from exc
 
 
+def _free_dataset_name(wanted) -> str:
+    """`wanted`, or "wanted 2", "wanted 3"... when a dataset already has it
+    (core refuses a taken name: datasets.create's 409)."""
+    from plexora import api
+
+    taken = {str(d.get("name") or "").casefold() for d in api.list_datasets()}
+    out, i = wanted, 2
+    while out.casefold() in taken:
+        out, i = f"{wanted} {i}", i + 1
+    return out
+
+
+def create_tables(paths, dataset=None) -> dict:
+    """Several cell tables (a folder the start page inspected), one project
+    each, filed in ONE new dataset named `dataset` ("Name 2" when taken).
+    A table that cannot be registered is skipped with its reason, never
+    fatal; when every one fails the refusal names each reason. Returns
+    `{dataset_id, projects, skipped}`."""
+    from plexora import api
+
+    paths = [str(p) for p in (paths or []) if str(p or "").strip()]
+    if not paths:
+        raise RunError("invalid_input", "Choose a cell table.")
+    first = Path(os.path.expanduser(paths[0].strip().strip("'\"")))
+    name = str(dataset or "").strip() or first.parent.name or "Tables"
+    target = {"new": _free_dataset_name(name)}
+    projects, skipped = [], []
+    for each in paths:
+        label = Path(each.strip().strip("'\"").rstrip("/")).stem or each
+        try:
+            made = create_table_project(each, dataset=target)
+            projects.extend(made.get("projects") or [made["name"]])
+        except RunError as exc:
+            skipped.append({"name": label, "reason": exc.message})
+        except Exception as exc:  # noqa: BLE001 -- one bad table never stops the rest
+            skipped.append({"name": label, "reason": str(exc) or f"{label} could not be registered."})
+        if isinstance(target, dict):
+            # The first project made the dataset (its name was free, so one
+            # by that name now is ours); the rest join it by id.
+            target = next((d["id"] for d in api.list_datasets()
+                           if str(d.get("name") or "").casefold() == target["new"].casefold()), target)
+    if not projects:
+        reasons = "; ".join(f"{s['name']}: {s['reason']}" for s in skipped)
+        raise RunError("invalid_input", f"None of the tables could be added. {reasons}",
+                       {"skipped": skipped})
+    return {"dataset_id": target if isinstance(target, str) else None,
+            "projects": projects, "skipped": skipped}
+
+
 def add_table(notebook_id, path, split_by=None) -> dict:
     """Register a table as a project (or one per image) and add it to the
     notebook's data: to its dataset, or with the notebook's project into a new

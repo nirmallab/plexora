@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261205_guide"
+VERSION = "20261205_start"
 
 
 def _blueprint():
@@ -118,6 +118,7 @@ PLUGIN = Plugin(
         "scimapDataDist.js",
         "scimapColumns.js",
         "scimapSetup.js",
+        "scimapStart.js",
         # Guided or Custom analysis, and each step's intro.
         "scimapIntro.js",
         "scimapWorkflow.js",

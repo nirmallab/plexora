@@ -1797,13 +1797,18 @@ window.ScimapSetup = (function () {
         const browse = h("button.sm-btn.sm-btn-primary.sm-setup-browse", { type: "button", onclick: onBrowse },
             icon("folder", "sm"), h("span", null, "Browse file…"));
         const status = h("span.sm-setup-drop-status", { role: "status", "aria-live": "polite" });
+        // A browser drop only carries a file's bytes (no path, no .h5ad, no
+        // folder), so dropping is offered in words only in the desktop app.
+        const desktopDrop = Boolean(window.PlexoraDesktop) && typeof attachDropTarget === "function";
         let zone;
         if (compact) {
             zone = h("div.sm-setup-drop.is-compact", { "data-guide": "setup.drop" },
                 h("span.sm-setup-drop-icon", null, icon("upload", "sm")),
                 h("div.sm-setup-drop-body", null,
                     h("strong", null, "Add another table"),
-                    h("span.sm-setup-drop-sub", null, "Drag and drop a CSV, TSV, Parquet, .h5ad or SpatialData (.zarr) here, or browse"),
+                    h("span.sm-setup-drop-sub", null, desktopDrop
+                        ? "Drag and drop a CSV, TSV, Parquet, .h5ad or SpatialData (.zarr) here, or browse"
+                        : "A CSV, TSV, Parquet, .h5ad or SpatialData (.zarr) file"),
                     status),
                 h("div.sm-setup-drop-actions", null,
                     h("button.sm-btn.sm-btn-sm", { type: "button", onclick: onBrowse }, icon("folder", "xs"), h("span", null, "Browse…")),
@@ -1815,7 +1820,7 @@ window.ScimapSetup = (function () {
                     h("strong.sm-setup-drop-title", null, "Add your cell table"),
                     h("span.sm-setup-drop-sub", null, "CSV, TSV, Parquet, .h5ad or SpatialData (.zarr) · it becomes a project in Plexora"),
                     browse,
-                    h("span.sm-setup-drop-or", null, "or drag and drop it here"),
+                    desktopDrop ? h("span.sm-setup-drop-or", null, "or drag and drop it here") : null,
                     status),
                 extras ? h("div.sm-setup-drop-more", null, extras) : null);
         }

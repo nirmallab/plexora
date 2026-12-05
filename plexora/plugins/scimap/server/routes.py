@@ -405,22 +405,52 @@ def notebook_link_image(notebook_id):
     return _ok(linked=body.get("project"), view=notebooks.view(notebook_id))
 
 
+@scimap_bp.route("/api/tables/inspect", methods=["POST"])
+@_guarded
+def inspect_table_path():
+    """`{path}`: what a path is before the start page makes anything of it --
+    one table, a folder of tables, something for the main importer, or
+    nothing. Read-only. `{path, kind, name, tables, other, importable, plan}`."""
+    from plexora.plugins.scimap.server import table_inspect
+
+    return _ok(**table_inspect.inspect(_body().get("path")))
+
+
 @scimap_bp.route("/api/tables", methods=["POST"])
 @_guarded
 def new_table_notebook():
-    """`{path}`: a cell table dropped with nothing open. It becomes a project,
-    and a notebook is made for it, opened on Prepare's setup."""
+    """`{path, split_by}`: a cell table dropped with nothing open. It becomes a
+    project, and a notebook is made for it, opened on Prepare's setup.
+    `{paths, dataset}`: several tables (an inspected folder), one project each
+    in ONE new dataset and a dataset notebook; a table that cannot be read is
+    skipped (`skipped: [{name, reason}]`). One path is the single-table case."""
     from plexora.plugins.scimap.server import data
 
     body = _body()
-    made = data.create_table_project(body.get("path"), split_by=body.get("split_by"))
+    paths = body.get("paths")
+    if paths is not None:
+        if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
+            raise RunError("invalid_input", "paths is a list of table paths.")
+        paths = [p for p in paths if p.strip()]
+        if not paths:
+            raise RunError("invalid_input", "Choose a cell table.")
+    if paths and len(paths) > 1:
+        made = data.create_tables(paths, body.get("dataset"))
+        document = notebooks.create("dataset", made["dataset_id"])
+        return _ok(notebook_id=document["id"], dataset_id=made["dataset_id"],
+                   projects=made["projects"], skipped=made["skipped"],
+                   view=notebooks.view(document["id"]))
+    made = data.create_table_project(paths[0] if paths else body.get("path"), split_by=body.get("split_by"))
     names = made.get("projects") or [made["name"]]
+    dataset_id = None
     if len(names) > 1:
         found = next((d for d in api.list_datasets() if names[0] in d.get("projects", ())), None)
+        dataset_id = found["id"] if found else None
         document = notebooks.create("dataset", found["id"]) if found else notebooks.create("project", names[0])
     else:
         document = notebooks.create("project", made["name"])
-    return _ok(project=made["name"], notebook_id=document["id"], view=notebooks.view(document["id"]))
+    return _ok(project=made["name"], notebook_id=document["id"], dataset_id=dataset_id,
+               projects=names, skipped=[], view=notebooks.view(document["id"]))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/data/projects/<name>", methods=["GET"])

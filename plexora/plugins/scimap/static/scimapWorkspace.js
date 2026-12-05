@@ -686,76 +686,10 @@ window.ScimapWorkspace = (function () {
             this.root.append(this.header("none"), h("div.sm-state-page", null, card));
         }
 
-        async renderNoContext() {
-            this.clear();
-            const recent = h("div.sm-recent", null, h("span.sm-form-help", null, "Loading…"));
-            const card = h("div.sm-card", null,
-                h("h1", null, "No project open"),
-                h("p.sm-lede", null, "Open a project or a dataset to start a SCIMAP notebook. Each project and dataset keeps its own notebooks."),
-                h("div.sm-card-actions", null,
-                    button("Open project", { kind: "primary", icon: "image", onclick: (e) => this.pickPlace(e.currentTarget, "project") }),
-                    button("Open dataset", { icon: "layers", onclick: (e) => this.pickPlace(e.currentTarget, "dataset") }),
-                    button("Create dataset", { kind: "quiet", onclick: () => this.createDataset() })),
-                h("div.sm-card-rule"),
-                h("span.sm-section-label", null, "Start from a cell table"),
-                this.newTableDrop(),
-                h("div.sm-card-rule"),
-                h("span.sm-section-label", null, "Recent"),
-                recent);
-            this.root.append(this.header("none"), h("div.sm-state-page", null, card));
-            try {
-                const places = await API.places();
-                this.places = places;
-                recent.innerHTML = "";
-                const seen = new Set();
-                const rows = [];
-                places.notebooks.forEach((nb) => {
-                    const key = nb.context.kind + ":" + nb.context.id;
-                    if (seen.has(key)) return;
-                    seen.add(key);
-                    const count = places.notebooks.filter((x) => x.context.id === nb.context.id).length;
-                    rows.push(h("button", { type: "button", onclick: () => this.goNotebook(nb.id) },
-                        icon(nb.context.kind === "dataset" ? "layers" : "image"),
-                        h("span", null, h("strong", null, nb.context.name),
-                            h("span", null, (nb.context.kind === "dataset" ? "Dataset" : "Project") + " · " +
-                                count + (count === 1 ? " notebook" : " notebooks")))));
-                });
-                if (!rows.length) rows.push(h("span.sm-form-help", null, "No notebooks yet."));
-                recent.append(...rows.slice(0, 6));
-            } catch (err) {
-                recent.textContent = err.message;
-            }
-        }
-
-        // A table dropped with nothing open becomes a project, and its new
-        // notebook opens on Prepare's setup.
-        newTableDrop() {
-            const open = async (paths, busy, splitBy) => {
-                const path = paths[0];
-                if (!path) return;
-                if (busy) busy(String(path).split(/[\\/]/).pop());
-                try {
-                    const answer = await API.newTable(path, splitBy);
-                    this.goNotebook(answer.notebook_id);
-                } catch (err) {
-                    if (busy) busy(null);
-                    if (err.code === "table_spans_images") {
-                        // One project per image: offered for each column that names one.
-                        const images = err.detail.images || {};
-                        this.menu(area.node, Object.keys(images).map((column) => ({
-                            label: "One project per image (" + images[column].length + ", by " + column + ")", icon: "layers",
-                            onSelect: () => open([path], busy, column),
-                        })).concat([{ sep: true }, { label: err.message, disabled: true }]));
-                        return;
-                    }
-                    this.toast(err.message);
-                }
-            };
-            const area = window.ScimapSetup.dropArea(this, open, async () => {
-                const path = await window.ScimapSetup.pickTable();
-                if (path) open([path]);
-            }, false);
-            return area.node;
+        // Nothing open: the start page (scimapStart.js) -- a new cell table,
+        // what is already in Plexora, and the recent notebooks.
+        renderNoContext() {
+            this.startPage = window.ScimapStart.render(this);
         }
 
         renderLicence() {

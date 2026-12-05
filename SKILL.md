@@ -9036,7 +9036,14 @@ spans projects and needs the width.
   split_by)` (`RunError` `table_spans_images` with `detail.images`);
   `edit_project` takes `single_image` and `projects` (a grouped save).
   Routes: `POST /api/notebooks/<id>/data/tables` and `POST /api/tables`
-  (`{path, split_by}`; the second makes the project(s) and a notebook).
+  (`{path, split_by}`; the second makes the project(s) and a notebook;
+  `{paths, dataset}` makes one project per table in ONE new dataset, "Name 2"
+  when taken, bad tables in `skipped`, via `data.create_tables`).
+  `POST /api/tables/inspect {path}` (read-only, `server/table_inspect.py`):
+  `kind` table|folder|other|missing, `tables` (cells, columns, image column
+  and its images from a bounded sample), `other`, `importable` (core
+  `inspect_paths`), `plan` {makes, count, warnings}. Start-page client is
+  `static/scimapApi.js` `inspectTable`/`newTables`.
   `server/context.py`: `ANNDATA = ("anndata", "spatialdata")`,
   `anndata_path(info)` (a SpatialData store hands `io.init`
   `<store>/tables/<table>`), `values_of(info)` cached on the file's size,
