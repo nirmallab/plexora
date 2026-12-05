@@ -1,0 +1,305 @@
+"""What a path dropped on the start page is, before anything is made of it.
+
+The start page (no project open) identifies a path first and shows it: one
+cell table, a folder of tables (one dataset, a project per table), or
+something else -- an image, a vendor run -- which the page hands to the main
+importer. Read-only: nothing here writes, registers or copies.
+
+Every count is cheap: a delimited file's rows are its line breaks (none past
+`COUNT_LIMIT`), a Parquet's come from its footer, an `.h5ad`'s from the shape
+h5py reports, and an image column is read from a bounded sample.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import os
+from pathlib import Path
+
+from plexora.plugins.scimap.server.adapter import RunError
+
+#: The suffixes a cell table is read from (a `.zarr` folder besides).
+TABLE_SUFFIXES = {".csv": "csv", ".tsv": "tsv", ".txt": "txt", ".parquet": "parquet",
+                  ".pq": "parquet", ".h5ad": "h5ad"}
+
+#: Past this size a delimited file's cells are not counted (None).
+COUNT_LIMIT = 300 * 1024 * 1024
+
+#: Rows read to find the images an image column holds.
+SAMPLE_ROWS = 50_000
+
+#: Image ids listed at most.
+IMAGES_SHOWN = 50
+
+#: Names of a folder's other entries given as examples.
+EXAMPLES_SHOWN = 3
+
+
+def _local(path) -> Path:
+    if not isinstance(path, str) or not path.strip().strip("'\"").strip():
+        raise RunError("invalid_input", "Choose a file or a folder.")
+    text = path.strip().strip("'\"").strip()
+    from plexora.server.providers.base import is_addressed
+
+    if is_addressed(text):
+        raise RunError("invalid_input", "Only a file or folder on this computer can be added here. "
+                                        "Use More ways to import for remote data.")
+    return Path(os.path.expanduser(text)).absolute()
+
+
+def _format(path: Path) -> str | None:
+    suffix = path.suffix.lower()
+    if suffix == ".zarr" and path.is_dir():
+        return "zarr"
+    return TABLE_SUFFIXES.get(suffix) if path.is_file() else None
+
+
+def inspect(path) -> dict:
+    """`{path, kind, name, tables, other, importable, plan}` for one path
+    (see the route `POST /api/tables/inspect`)."""
+    resolved = _local(path)
+    out = {"path": str(resolved), "kind": "missing", "name": resolved.stem or resolved.name,
+           "tables": [], "other": {"count": 0, "examples": []}, "importable": False,
+           "plan": {"makes": "none", "count": 0, "warnings": []}}
+    if not resolved.exists():
+        return out
+    fmt = _format(resolved)
+    if fmt:
+        out["kind"] = "table"
+        out["tables"] = [describe(resolved, fmt)]
+    elif resolved.is_dir():
+        out["kind"] = "folder"
+        out["name"] = resolved.name
+        tables, other = _folder(resolved)
+        out["tables"] = tables
+        out["other"] = {"count": len(other), "examples": other[:EXAMPLES_SHOWN]}
+    else:
+        out["kind"] = "other"
+    good = [t for t in out["tables"] if not t["error"]]
+    warnings = out["plan"]["warnings"]
+    for table in out["tables"]:
+        if table["error"]:
+            warnings.append(f"{table['name']}: {table['error']}")
+        elif len(table["images"]) > 1:
+            many = f"{len(table['images'])}{'+' if len(table['images']) >= IMAGES_SHOWN else ''}"
+            if table["format"] in ("h5ad", "zarr"):
+                warnings.append(f"{table['name']} holds {many} images in {table['image_column']}; "
+                                "add it on its own to make one project per image.")
+            else:
+                warnings.append(f"{table['name']} holds {many} images in {table['image_column']}; "
+                                "it opens as one project.")
+    out["plan"]["count"] = len(good)
+    out["plan"]["makes"] = ("dataset" if len(good) > 1 else "project") if good else "none"
+    if out["kind"] == "other" or (out["kind"] == "folder" and not out["tables"]):
+        out["importable"] = _importable(resolved)
+    return out
+
+
+def _folder(folder: Path):
+    """The folder's tables one level deep (sorted by name), and the names of
+    everything else in it. A `.txt` with no delimited header is a readme, not
+    a table."""
+    tables, other = [], []
+    try:
+        entries = sorted(folder.iterdir(), key=lambda p: p.name.casefold())
+    except OSError as exc:
+        raise RunError("invalid_input", f"{folder.name} could not be read: {exc.strerror or exc}") from exc
+    for entry in entries:
+        if entry.name.startswith("."):
+            continue
+        fmt = _format(entry)
+        if fmt == "txt" and not _delimited_header(entry):
+            fmt = None
+        if fmt:
+            tables.append(describe(entry, fmt))
+        else:
+            other.append(entry.name)
+    return tables, other
+
+
+def describe(path: Path, fmt: str) -> dict:
+    """One table's row: its size, cells, columns and image column. A table
+    that cannot be read says why in `error` and is never fatal."""
+    entry = {"path": str(path), "name": path.stem, "format": fmt,
+             "size": 0, "cells": None, "columns": None,
+             "image_column": None, "images": [], "error": None}
+    try:
+        entry["size"] = path.stat().st_size if path.is_file() else 0
+        if fmt in ("csv", "tsv", "txt"):
+            _delimited(path, fmt, entry)
+        elif fmt == "parquet":
+            _parquet(path, entry)
+        elif fmt == "h5ad":
+            _h5ad(path, entry)
+        else:
+            _zarr(path, entry)
+    except Exception as exc:  # noqa: BLE001 -- an unreadable table is reported, not raised
+        entry["error"] = (str(exc).splitlines()[0][:200] if str(exc) else
+                          f"{path.name} could not be read.")
+    return entry
+
+
+# -- delimited text -----------------------------------------------------------
+
+
+def _delimited_header(path: Path):
+    """`(columns, delimiter)` from the first line, or None when it has no two
+    columns under one delimiter (core's `_looks_like_a_table` rule)."""
+    try:
+        with open(path, "rb") as handle:
+            line = handle.readline(1 << 20)
+    except OSError:
+        return None
+    text = line.decode("utf-8-sig", errors="ignore").rstrip("\r\n")
+    delimiter = "\t" if path.suffix.lower() == ".tsv" else max((",", "\t", ";"), key=text.count)
+    if text.count(delimiter) < 1:
+        return None
+    return next(csv.reader([text], delimiter=delimiter), []), delimiter
+
+
+def _delimited(path: Path, fmt: str, entry: dict) -> None:
+    header = _delimited_header(path)
+    if header is None:
+        raise ValueError(f"{path.name} has no delimited header; it does not look like a table.")
+    columns, delimiter = header
+    entry["columns"] = len(columns)
+    if entry["size"] <= COUNT_LIMIT:
+        entry["cells"] = _rows(path)
+    column = _image_column(columns)
+    if column:
+        entry["image_column"] = column
+        try:
+            import polars as pl
+
+            frame = pl.read_csv(path, columns=[column], n_rows=SAMPLE_ROWS, separator=delimiter,
+                                infer_schema_length=0, encoding="utf8-lossy")
+            entry["images"] = _distinct(frame.get_column(column).to_list())
+        except Exception:  # noqa: BLE001 -- the column is named, its values unread
+            entry["images"] = []
+
+
+def _rows(path: Path) -> int:
+    breaks, last = 0, b""
+    with open(path, "rb") as handle:
+        while True:
+            block = handle.read(1 << 22)
+            if not block:
+                break
+            breaks += block.count(b"\n")
+            last = block[-1:]
+    # The header is a line and not a row; a last row with no line break after
+    # it is a row all the same.
+    return max(breaks - 1 + (0 if last in (b"\n", b"") else 1), 0)
+
+
+# -- parquet, AnnData ---------------------------------------------------------
+
+
+def _parquet(path: Path, entry: dict) -> None:
+    import pyarrow.parquet as pq
+
+    handle = pq.ParquetFile(str(path))
+    entry["cells"] = int(handle.metadata.num_rows)
+    names = list(handle.schema_arrow.names)
+    entry["columns"] = len(names)
+    column = _image_column(names)
+    if column:
+        entry["image_column"] = column
+        try:
+            batch = next(handle.iter_batches(batch_size=SAMPLE_ROWS, columns=[column]), None)
+            entry["images"] = _distinct(batch.column(0).to_pylist()) if batch is not None else []
+        except Exception:  # noqa: BLE001
+            entry["images"] = []
+
+
+def _h5ad(path: Path, entry: dict) -> None:
+    import h5py
+
+    with h5py.File(path, "r") as handle:
+        rows, columns = _anndata_shape(handle)
+    entry["cells"], entry["columns"] = rows, columns
+    _anndata_images(path, entry)
+
+
+def _anndata_shape(handle):
+    from plexora.server.models.adapters.anndata_adapter import _child, _matrix_shape
+
+    matrix = _child(handle, "X")
+    if matrix is not None:
+        return tuple(int(v) for v in _matrix_shape(matrix))
+    return None, None
+
+
+def _zarr(path: Path, entry: dict) -> None:
+    from plexora.server.models.adapters import detect_data_type
+
+    kind = detect_data_type(str(path))
+    if kind == "anndata":
+        entry["cells"], entry["columns"] = _zarr_shape(path / "X")
+        _anndata_images(path, entry)
+
+
+def _zarr_shape(array: Path):
+    """An AnnData zarr's X shape from its metadata file, when it says so
+    (dense: `.zarray`/`zarr.json` shape; sparse: the group's `shape`)."""
+    for name, read in ((".zarray", lambda d: d.get("shape")),
+                       (".zattrs", lambda d: d.get("shape")),
+                       ("zarr.json", lambda d: d.get("shape") or (d.get("attributes") or {}).get("shape"))):
+        try:
+            shape = read(json.loads((array / name).read_text()))
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(shape, list) and len(shape) == 2:
+            return int(shape[0]), int(shape[1])
+    return None, None
+
+
+def _anndata_images(path: Path, entry: dict) -> None:
+    """The obs column that splits an AnnData into images (core's own reading,
+    cached per file version)."""
+    try:
+        from plexora.server.models.import_proposal import _image_column as anndata_images
+
+        found = anndata_images(path)
+    except Exception:  # noqa: BLE001
+        found = None
+    if found:
+        entry["image_column"] = found["column"]
+        entry["images"] = [str(v) for v in found["values"][:IMAGES_SHOWN]]
+
+
+# -- shared ---------------------------------------------------------------------
+
+
+def _image_column(columns) -> str | None:
+    """The image-id column core guesses from the names alone (`imageid`, ...)."""
+    from plexora.server.models.adapters.classify import guess_roles
+
+    return guess_roles(columns).get("image_id")
+
+
+def _distinct(values) -> list:
+    out, seen = [], set()
+    for value in values:
+        if value is None or value == "":
+            continue
+        text = str(value)
+        if text not in seen:
+            seen.add(text)
+            out.append(text)
+            if len(out) >= IMAGES_SHOWN:
+                break
+    return out if len(out) > 1 else []
+
+
+def _importable(path: Path) -> bool:
+    """Whether core's import inspection would make a sample of it (an image,
+    a vendor run, SpatialData, OME-Zarr): the page then hands it over."""
+    try:
+        from plexora.server.models import import_proposal
+
+        proposal = import_proposal.inspect_paths([str(path)])
+        return bool(proposal.importable)
+    except Exception:  # noqa: BLE001 -- not importable as far as anyone can tell
+        return False
