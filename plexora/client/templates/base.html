@@ -581,6 +581,27 @@
                     {% endfor %}
                 </div>
             </li>
+            {% elif not data.datasource %}
+            {# No project open: the tools that start without one (a plugin's
+               "tools" nav items, api/plugin.py NAV_MENUS). Absent on a build
+               with none. #}
+            {% set home_tools = data.plugin_nav_items | selectattr('menu', 'equalto', 'tools') | list %}
+            {% if home_tools %}
+            <li class="nav-item dropdown">
+                <span class="nav-link dropdown-toggle" id="navbarToolsDropdown" role="button"
+                      data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                  Tools
+                </span>
+                <div class="dropdown-menu" aria-labelledby="navbarToolsDropdown">
+                    {% for item in home_tools %}
+                    <a class="dropdown-item" id="{{ item.id }}" href="{{ item.href }}"
+                       {% if item.shortcut %}data-shortcut="{{ item.shortcut }}"{% endif %}>
+                        <span class="fas fa-{{ item.icon or 'puzzle-piece' }} nav-item-icon"></span>
+                        <span class="nav-item-label">{{ item.label }}</span></a>
+                    {% endfor %}
+                </div>
+            </li>
+            {% endif %}
             {% endif %}
 
             <li class="nav-item dropdown">

@@ -21,15 +21,14 @@ questions:
 related: [core.samples]
 stages:
   - id: open
-    title: The Analyze notebook
+    title: The notebook
     steps:
       - id: where
-        target: {anchor: nav.file}
-        reveal: ["menu:file"]
-        text: "**File > Analyze…** opens the notebook, where SCIMAP Pro analyses the cell table. **Tools > Analyze** ({mod}{shift}A) does the same."
+        target: {anchor: nav.tools}
+        text: "**Tools > Single-cell analysis** ({mod}{shift}A) opens the notebook. With no project open, start it from a cell table: CSV, Parquet, .h5ad or SpatialData."
         variants:
           - when: {backend: website}
-            text: "**File > Analyze…** leads to the notebook, which runs in the Plexora desktop app only."
+            text: "**Tools > Single-cell analysis** leads to the notebook, which runs in the Plexora desktop app only."
       - id: guide
         title: Guided analyses
         text: In the notebook, press **Guide** to be taken through one question step by step. Comparing groups needs several samples per group.

@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261204_integrate"
+VERSION = "20261204_entry"
 
 
 def _blueprint():
@@ -56,7 +56,7 @@ def _annotations():
 
 PLUGIN = Plugin(
     name="scimap",
-    label="Analyze",
+    label="Single-cell analysis",
     version=VERSION,
     blueprint_factory=_blueprint,
     # No slots: the notebook is a page, not a sidebar card. Analysis is a
@@ -136,10 +136,13 @@ PLUGIN = Plugin(
     page="/notebook",
     # A for Analyze. mod+a is select-all and alt changes the key on a Mac.
     shortcut="mod+shift+a",
-    # Tools carries Analyze in the navbar; a File row as well was the same
-    # entry twice. The Open Project tab stays: that page has no Tools menu.
+    # Tools carries it in the navbar; a File row as well was the same entry
+    # twice. With no project open, Tools still lists it ("tools" nav item): a
+    # notebook starts from a cell table with no project (renderNoContext).
     nav_items=(
-        NavItem(menu="open_project", label="Analyze", path="/notebook"),
+        NavItem(menu="open_project", label="Single-cell analysis", path="/notebook"),
+        NavItem(menu="tools", label="Single-cell analysis", path="/notebook", icon="chart-simple",
+                shortcut="mod+shift+a"),
     ),
     capabilities_factory=_capabilities,
     # The step the user is viewing in the image viewer, as a categorical

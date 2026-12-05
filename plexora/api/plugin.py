@@ -578,7 +578,11 @@ def _as_project(project) -> Project:
 #: 'open_project'  the tab strip on the Open Project page.
 #: 'help'          the Help dropdown, on every page: a plugin's own manual or
 #:                 changelog, after core's rows.
-NAV_MENUS = ("file", "open_project", "help")
+#: 'tools'         the Tools dropdown on a page with no project open (home,
+#:                 Open Project, Samples, Settings): a tool that starts without
+#:                 an image. With a project open, Tools lists the tools that
+#:                 apply to it instead (`Plugin.page`, `available_tools`).
+NAV_MENUS = ("file", "open_project", "help", "tools")
 
 #: Modifier tokens a shortcut spec may carry, in the order they are printed.
 #:
@@ -706,7 +710,7 @@ class NavItem:
     """
 
     #: Which core menu this entry appears in: one of `NAV_MENUS` ("file",
-    #: "open_project", "help").
+    #: "open_project", "help", "tools").
     menu: str
     #: Text shown for this entry.
     label: str

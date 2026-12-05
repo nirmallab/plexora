@@ -202,6 +202,10 @@ def _warn_shortcut_clashes(chosen: list[Plugin]) -> None:
         if plugin.shortcut:
             claims.setdefault(plugin.shortcut, []).append(f"tool {plugin.name!r}")
         for item in plugin.nav_items:
+            # A "tools" row is the plugin's own Tools row on a page with no
+            # project, where its tool row is absent: one key, never two rows.
+            if item.menu == "tools" and item.shortcut == plugin.shortcut:
+                continue
             if item.shortcut:
                 claims.setdefault(item.shortcut, []).append(
                     f"{plugin.name!r}'s {item.label!r}")

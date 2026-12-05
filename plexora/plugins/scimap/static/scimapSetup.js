@@ -1803,7 +1803,7 @@ window.ScimapSetup = (function () {
                 h("span.sm-setup-drop-icon", null, icon("upload", "sm")),
                 h("div.sm-setup-drop-body", null,
                     h("strong", null, "Add another table"),
-                    h("span.sm-setup-drop-sub", null, "Drag and drop a CSV, TSV, Parquet or .h5ad here, or browse"),
+                    h("span.sm-setup-drop-sub", null, "Drag and drop a CSV, TSV, Parquet, .h5ad or SpatialData (.zarr) here, or browse"),
                     status),
                 h("div.sm-setup-drop-actions", null,
                     h("button.sm-btn.sm-btn-sm", { type: "button", onclick: onBrowse }, icon("folder", "xs"), h("span", null, "Browse…")),
@@ -1813,7 +1813,7 @@ window.ScimapSetup = (function () {
                 h("div.sm-setup-drop-main", null,
                     h("span.sm-setup-drop-icon", null, icon("fileTable")),
                     h("strong.sm-setup-drop-title", null, "Add your cell table"),
-                    h("span.sm-setup-drop-sub", null, "CSV, TSV, Parquet or .h5ad · it becomes a project in Plexora"),
+                    h("span.sm-setup-drop-sub", null, "CSV, TSV, Parquet, .h5ad or SpatialData (.zarr) · it becomes a project in Plexora"),
                     browse,
                     h("span.sm-setup-drop-or", null, "or drag and drop it here"),
                     status),
@@ -1851,7 +1851,7 @@ window.ScimapSetup = (function () {
             const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
             const paths = [];
             for (const file of files) {
-                if (/\.h5ad$/i.test(file.name)) { ws.toast(file.name + " is read where it is: choose it with Browse."); continue; }
+                if (/\.(h5ad|zarr)$/i.test(file.name)) { ws.toast(file.name + " is read where it is: choose it with Browse."); continue; }
                 if (!UPLOADABLE.test(file.name)) { ws.toast(file.name + " is not a cell table. Use Import from Plexora for images and runs."); continue; }
                 if (file.size > UPLOAD_LIMIT) { ws.toast(file.name + " is larger than 512 MB: choose it with Browse instead."); continue; }
                 busy(file.name);
@@ -1870,7 +1870,9 @@ window.ScimapSetup = (function () {
     async function pickTable() {
         const picker = window.PlexoraPathPicker || window.PlexoraFileExplorer;
         if (!picker || typeof picker.pick !== "function") return null;
-        const chosen = await picker.pick({ mode: "file", title: "Choose a cell table", accept: [".csv", ".tsv", ".txt", ".parquet", ".h5ad"] });
+        // A SpatialData store is a .zarr folder: chosen as a dataset beside the table files.
+        const chosen = await picker.pick({ title: "Choose a cell table",
+            accept: { files: [".csv", ".tsv", ".txt", ".parquet", ".pq", ".h5ad"], datasets: ["zarr", "spatialdata"] } });
         return chosen ? (typeof chosen === "string" ? chosen : chosen.path || chosen[0]) : null;
     }
 
