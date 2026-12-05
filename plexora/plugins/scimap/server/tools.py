@@ -487,7 +487,7 @@ TOOLS = {
                    _f("label", "Result name", "label", None)],
     },
     "aggregates": {
-        "name": "Cell aggregates", "icon": "voronoi", "call": "sp.spatialAggregate", "produces": "aggregates",
+        "name": "Cell aggregates", "icon": "clump", "call": "sp.spatialAggregate", "produces": "aggregates",
         "summary": "Patches where one cell type fills most of each cell's neighborhood, such as tumor nests or "
                    "lymphoid aggregates. Writes a column to group by; no test.",
         "fields": [_f("source", "Cell labels", "column", None, role="labels",
@@ -500,7 +500,7 @@ TOOLS = {
                    _f("label", "Result name", "label", None)],
     },
     "hotspots": {
-        "name": "Hotspots", "icon": "density", "call": "sp.spatialHotspots", "produces": "table",
+        "name": "Hotspots", "icon": "crosshair", "call": "sp.spatialHotspots", "produces": "table",
         "summary": "Where a cell type or a marker is locally concentrated, or sparse, with a p-value per cell "
                    "(Getis-Ord), each cell against the rest of its own image.",
         "fields": [_f("what", "Map", "segmented", "celltype",
@@ -590,7 +590,7 @@ TOOLS = {
                    _f("label", "Result name", "label", None)],
     },
     "fold_change": {
-        "name": "Fold change", "icon": "grid", "call": "tl.foldChange", "produces": "table",
+        "name": "Fold change", "icon": "hbars", "call": "tl.foldChange", "produces": "table",
         "summary": "How much more of each cell type a sample, or a group of samples, has than a reference, as a "
                    "ratio of shares. No test.",
         "fields": [_f("source", "Cell labels", "column", None, role="labels"),

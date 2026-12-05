@@ -80,6 +80,8 @@ window.ScimapIcons = (function () {
         pie: '<path d="M11 4a8 8 0 1 0 9 9h-9z"/><path d="M14 3.2A8 8 0 0 1 20.8 10H14z"/>',
         density: '<circle cx="12" cy="12" r="2.5"/><circle cx="12" cy="12" r="6" opacity=".65"/><circle cx="12" cy="12" r="9.5" opacity=".35"/>',
         radii: '<circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="9"/>',
+        // Cell aggregates: a patch packed with one kind of cell.
+        clump: '<circle cx="12" cy="12" r="9" stroke-dasharray="2.6 2.4"/><circle cx="9.6" cy="10" r="1.8"/><circle cx="14.4" cy="10" r="1.8"/><circle cx="12" cy="14.4" r="1.8"/>',
         voronoi: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 11l6-2 3-6M9 9l3 7-9 1M12 16l5-4 4 1M17 12l-2-9M12 16l-1 5"/>',
         full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
         stacked: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="4" y="10" width="6" height="10" rx="1"/><rect x="14" y="7" width="6" height="6" rx="1"/><rect x="14" y="13" width="6" height="7" rx="1"/>',
