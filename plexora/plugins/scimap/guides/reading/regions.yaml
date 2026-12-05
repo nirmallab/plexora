@@ -23,7 +23,7 @@ views:
     cannot_conclude: A test of the ROI (it was chosen by eye, and its cells are not independent observations;
       p ranks pairs within an image); a difference between conditions.
     mistakes: Reading a grey bar; reading an ROI drawn around a structure as evidence for that structure.
-    next: Expression between ROIs; Cell-cell interaction within the ROI; ROIs drawn blind to the stain.
+    next: Marker expression grouped by the ROIs, two compared; Cell-cell interaction within the ROI; ROIs drawn blind to the stain.
   table:
     question: What are the numbers behind each bar, image by image?
     patterns:
@@ -33,4 +33,4 @@ views:
     cannot_conclude: Significance across images; the p columns rank pairs within an image only.
     mistakes: Sorting by p and reading the top as findings.
     next: Bars for the median over images.
-look_next: 'Expression between ROIs, to see what the cell types do differently inside the ROI.'
+look_next: 'Marker expression grouped by the ROIs, two compared, to see what the cell types do differently inside the ROI.'

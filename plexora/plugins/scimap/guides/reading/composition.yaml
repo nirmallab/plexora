@@ -115,5 +115,25 @@ views:
     cannot_conclude: Anything precise about small populations.
     mistakes: Comparing angles of thin slices.
     next: Stacked share or table.
+  enrichment:
+    question: Which cell types does each ROI, neighborhood or aggregate hold more or fewer of than the rest of its image?
+    note:
+      observed: Bar = log2 of the cells of that type observed there over the number expected from the image's
+        mix; the median over images. Grey bars rest on fewer than 3 expected cells.
+      hypothesis: A type well above 0 in a region in every image is a candidate for that region's make-up.
+    patterns:
+    - see: A long bar above 0.
+      may_mean: That cell type is concentrated there (an immune aggregate, a tumour nest).
+      or: The region was drawn, or found, around that type, so the result restates how it was made.
+    - see: A long bar below 0.
+      may_mean: That cell type is kept out of the region.
+      or: The region is small, and a few cells move the ratio.
+    - see: Grey bars.
+      may_mean: Too few cells expected to read.
+      or: The type is rare everywhere.
+    cannot_conclude: A test of the region (cells are the observations, each image on its own; p ranks pairs
+      within an image); a difference between conditions.
+    mistakes: Reading a grey bar; reading a region drawn around a structure as evidence for that structure.
+    next: Marker expression grouped by the same column, two values compared; Cell-cell interaction.
 # The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
 look_next: 'With 3 or more {sample}s in each group, Compare groups tests whether a share differs between conditions.'

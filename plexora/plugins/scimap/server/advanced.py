@@ -65,6 +65,23 @@ FIELD_ARGS = {
     "neighborhoods": {"phenotype": "source", "graphMethod": "graph", "radius": "radius",
                       "knn": "knn", "nDomains": "n", "randomState": "seed", "label": "label",
                       "method": None, "xCoordinate": None, "yCoordinate": None},
+    "proximity": {"proximity": "types", "phenotype": "source", "scoreBy": None, "graphMethod": None,
+                  "radius": "radius", "label": "label", "xCoordinate": None, "yCoordinate": None},
+    "aggregates": {"phenotype": "source", "purity": "purity", "graphMethod": None, "radius": "radius",
+                   "label": "label", "xCoordinate": None, "yCoordinate": None},
+    "hotspots": {"feature": "what", "values": "celltype", "layer": None, "method": None, "graphMethod": None,
+                 "radius": "radius", "alpha": "alpha", "label": "label", "xCoordinate": None, "yCoordinate": None},
+    "gradients": {"reference": "source", "referenceValue": "reference", "features": "markers", "layer": None,
+                  "nBins": "bins", "maxDistance": "max_distance", "minCells": "min_cells", "label": "label",
+                  "xCoordinate": None, "yCoordinate": None},
+    "boundary": {"region": "source", "phenotype": "labels", "graphMethod": None, "radius": "radius",
+                 "minForeign": "min_foreign", "label": "label", "xCoordinate": None, "yCoordinate": None},
+    # Random slopes (`repeatedBy`, `randomSlopes`), a crossed batch (`crossedBy`) and the method stay open to the
+    # box; the patients-per-group floor is the step's own refusal.
+    "mixed_model": {"values": "source", "groupBy": "by", "replicateBy": None, "nestedIn": "patient",
+                    "covariates": "covariate", "reference": "reference", "minGroups": None, "label": "label"},
+    "fold_change": {"fromGroup": "from", "toGroup": "to", "imageId": "by", "phenotype": "source",
+                    "normalize": "normalize", "label": "label"},
 }
 
 #: Arguments the notebook passes itself but no form field holds: the box may
@@ -108,7 +125,7 @@ def functions(tool_id, params=None) -> list:
     # pl.violin applies when the plot is switched to its violins.
     seen = {}
     for view in views.offered(tool_id):
-        if view.fn:
+        if view.fn and view.name not in seen.get(f"pl.{view.fn}", ()):
             seen.setdefault(f"pl.{view.fn}", []).append(view.name)
     for key, names in seen.items():
         out.append({"key": key, "role": "Draws the " + ", ".join(names).lower() + (" view" if len(names) == 1 else " views"),

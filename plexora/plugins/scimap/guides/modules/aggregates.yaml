@@ -1,0 +1,66 @@
+id: aggregates
+tool: aggregates
+title: Find patches of one cell type
+summary: Patches where one {identity} fills most of each {unit}'s neighborhood, written as a column.
+done_when: {cell: {tool: aggregates, is: result}}
+intro:
+  what: >-
+    Labels each {unit} with the {identity} that fills most of its neighborhood, when one does: tumor
+    nests, lymphoid aggregates and other patches of one kind.
+  why: >-
+    It gives a region label to count {units} in or compare, with no clustering. It thresholds a share
+    and tests nothing.
+  how: >-
+    Choose the labels, the purity and the radius, then press Run. See the patches on the tissue.
+steps:
+  - id: add
+    title: Where does one type fill the neighborhood?
+    target: {anchor: tool, tool: aggregates}
+    text:
+      why: >-
+        For each {unit}, the most common type in its neighborhood is taken; when it fills at least the
+        purity share, the {unit} is labelled with it.
+      how: Press **Cell aggregates** in the tool list to add the step.
+      more: >-
+        The other {units} are stored as 'non-significant': below the purity threshold, not a test result.
+    complete: {when: {cell: {tool: aggregates, is: present}}, on: click}
+    bind: {cell: {tool: aggregates, pick: new}}
+    advance: auto
+    docs:
+      - {label: "sp.spatialAggregate reference", url: "https://pro.scimap.xyz/api/sp/spatialAggregate/"}
+  - id: purity
+    title: Purity and radius
+    target: {anchor: cell.field, cell: "@add", field: purity}
+    text:
+      how: |-
+        - **Purity**: the share of the neighborhood one type must fill. 60 gives broad patches, 90 only dense cores.
+        - **Radius**: how far each {unit}'s neighborhood reaches, in {coord_unit}; the smallest patch it can find.
+      more: >-
+        Coarse labels work best: fine ones split each neighborhood and few {units} pass. Quote both
+        numbers with any patch.
+    advance: manual
+  - id: run
+    title: Find the patches
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The column is written to the data; later steps can group by it.
+      outdated: The labels changed since this ran. Run it again for the current ones.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: tissue
+    title: See the patches
+    target: {anchor: cell.figure, cell: "@add", panel: tissue}
+    text:
+      look: >-
+        Each {unit} is colored by the type whose patch it is in. A type that is most of the tissue fills
+        its own neighborhood almost everywhere; the rarer types say more.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: >-
+        {Unit} composition can count the {units} of each patch per {sample}; Compare groups can compare
+        those shares between conditions.
+    advance: manual

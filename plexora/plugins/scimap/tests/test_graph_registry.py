@@ -90,7 +90,7 @@ def _legacy_availability(tool_id, document, work, status) -> dict:
         if not install.supports("gated_layer"):
             return off("Needs a newer SCIMAP Pro")
         if not gates.any_set(document):
-            return off("Requires gates: set some in Gating first", "gating")
+            return off("Requires gates: set some in Gating first", "gate")
     roles = tools.column_roles(document, work)
     if tool_id == "compare":
         if len(work.get("images") or []) < 2:
@@ -119,6 +119,17 @@ def _legacy_availability(tool_id, document, work, status) -> dict:
         if not tools.columns_for("event", roles, work):
             return off("Requires an event per sample (1 or 0, dead or alive), in Prepare data", "prepare")
         return {"enabled": True, "reason": "", "link": None}
+    if tool_id == "hotspots":
+        # Advanced (added after the graph): a marker needs no cell labels, so none is a need.
+        return {"enabled": True, "reason": "", "link": None}
+    if tool_id == "mixed_model":
+        # Advanced (added after the graph): several samples and sample columns; labels only for a composition,
+        # and the patients per group are counted when it runs.
+        if len(work.get("images") or []) < 2:
+            return off("Requires a dataset of several samples")
+        if not tools.columns_for("samples", roles, work):
+            return off("Requires sample columns for the groups and the patient, in Prepare data", "prepare")
+        return {"enabled": True, "reason": "", "link": None}
     needed = next((f.get("role") for f in tool["fields"] if f["kind"] == "column" and not f.get("optional")), None)
     if needed and not tools.columns_for(needed, roles, work):
         if needed == "neighborhoods":
@@ -129,6 +140,9 @@ def _legacy_availability(tool_id, document, work, status) -> dict:
             return off("Requires clusters or neighborhoods", "cluster")
         if needed == "regions":
             return off("Requires ROIs", "regions")
+        if needed == "areas":
+            # Boundaries (Advanced, added after the graph): ROIs, neighborhoods or aggregates.
+            return off("Requires ROIs or neighborhoods", "neighborhoods")
         return off("Requires cell labels", "cluster")
     return {"enabled": True, "reason": "", "link": None}
 

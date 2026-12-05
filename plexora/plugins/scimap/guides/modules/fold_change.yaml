@@ -1,0 +1,58 @@
+id: fold_change
+tool: fold_change
+title: How much more of each cell type than a reference
+summary: Each {identity}'s share in a sample over its share in a reference, as a ratio. No test.
+done_when: {cell: {tool: fold_change, is: result}}
+intro:
+  what: >-
+    Counts each {identity} per sample, divides by the sample's total, and divides every sample by the
+    reference: 2 means twice the share.
+  why: >-
+    A first look at how one sample's make-up departs from a control's, before deciding what to test.
+  how: >-
+    Choose the labels, what to compare (each {sample}, or a sample column such as condition), the reference
+    and, if you like, the samples to set against it. Press Run.
+steps:
+  - id: add
+    title: How does a sample differ from a reference?
+    target: {anchor: tool, tool: fold_change}
+    text:
+      why: >-
+        A ratio says how much more; it does not say whether that is more than chance. One sample against
+        another is one replicate against one, however many {units} each holds.
+      how: Press **Fold change** in the tool list to add the step.
+      more: >-
+        Compare groups tests the shares across samples, with a p-value and an interval.
+    complete: {when: {cell: {tool: fold_change, is: present}}, on: click}
+    bind: {cell: {tool: fold_change, pick: new}}
+    advance: auto
+    docs:
+      - {label: "tl.foldChange reference", url: "https://pro.scimap.xyz/api/tl/foldChange/"}
+  - id: fields
+    title: The reference and the samples
+    target: {anchor: cell.field, cell: "@add", field: from}
+    text:
+      how: |-
+        - **Compare**: each {sample}, or a sample column whose {sample}s' {units} are pooled per value.
+        - **From**: the reference, one or more values, pooled.
+        - **To**: the values set against it, each on its own. Empty compares every other.
+      more: >-
+        **Shares, not counts** stays on unless the samples hold the same number of {units}.
+    advance: manual
+  - id: run
+    title: Take the ratios
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The ratios and each sample's shares are stored with the step.
+      outdated: The labels changed since this ran. Run it again for the current ones.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: heatmap
+    title: Read the ratios
+    target: {anchor: cell.figure, cell: "@add", panel: heatmap}
+    text:
+      look: >-
+        One row per sample, one column per {identity}, coloured by the log2 ratio: 0 is the same share, 1
+        twice, -1 half. A type absent from the reference has no ratio; the table gives the shares.
+    advance: manual

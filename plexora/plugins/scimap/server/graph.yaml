@@ -12,7 +12,8 @@
 #   (reads)       the data facets its answer depends on come from facets.reads, the one place they are kept
 #   gives         [{slot, role}]: what it writes; `external: why` when SCIMAP Pro's outputs do not list it
 #   waives        {registry slot: why}: required slots that are passed as arguments, not needed from a step
-#   next          [{tool, when, why}]: what to do after it
+#   next          [{tool, when, why, params}]: what to do after it; `params` are the new step's settings, with
+#                 "@label" for the step's own result column (ROIs: Cell composition split by them)
 #   alternatives  [{tool, why}]
 #   not_for       [{when, reason, instead}]: the data it does not fit
 # Downstream effects are computed from gives x needs/uses (graph.downstream), never written here.
@@ -116,7 +117,7 @@ tools:
     waives:
       "mode:spatialTranscriptomics": the regions are the viewer's drawn ROIs, read on any data with a linked image
     next:
-      - {tool: region_enrichment, why: Which cell types each ROI holds more of.}
+      - {tool: composition, params: {split_by: "@label"}, why: Cell composition split by the ROIs, with the cell types each holds more or less of.}
       - {tool: subset, why: Keep the cells of one ROI.}
     alternatives: []
     not_for: []
@@ -157,7 +158,8 @@ tools:
       - id: gates
         if: {gates: {min: 1}}
         reason: "Requires gates: set some in Gating first"
-        fix: gating
+        # The Gate step: Gating's one row (it opens the viewer too, with View in tissue).
+        fix: gate
         covers: ["uns:gates"]
     gives:
       - {slot: "obs:{label}", role: labels}
@@ -314,7 +316,8 @@ tools:
     not_for: []
 
   composition:
-    calls: []
+    # Split by ROIs, neighborhoods or aggregates, it runs sp.roiEnrichment (owner, 2026-12-05).
+    calls: [sp.roiEnrichment]
     needs:
       - id: labels
         if: {role: labels}
@@ -324,6 +327,10 @@ tools:
       - {role: samples}
       - {role: regions}
     gives: []
+    waives:
+      "obs:ROI": the column split by is chosen in the step's form (Split by)
+      "obs:imageid": imageId is passed from the working record
+      "obs:phenotype": the cell-label column is chosen in the step's form
     next:
       - {tool: compare, when: {images: {min: 2}}, why: Test the shares between groups of samples.}
       - {tool: distance, why: How near each kind sits to the others.}
@@ -331,7 +338,11 @@ tools:
     not_for: []
 
   expression:
-    calls: []
+    # Grouped by ROIs, neighborhoods or aggregates, two values may be compared: sp.roiPseudobulkDE.
+    calls: [sp.roiPseudobulkDE, pp.transform]
+    waives:
+      "obs:ROI": the column grouped by is chosen in the step's form (Group by)
+      "layer:raw": the layer is passed by name
     needs:
       - id: log
         when: {rna: true}
@@ -549,7 +560,7 @@ tools:
       "obs:imageid": imageId is passed from the working record
       "obs:phenotype": the cell-label column is chosen in the step's form, from any labels or regions
     next:
-      - {tool: region_expression, why: Test what differs in expression between two ROIs.}
+      - {tool: expression, why: Group by the ROIs and compare two of them, each sample counted once.}
     alternatives:
       - {tool: composition, why: Shares per ROI without a test.}
     not_for: []
@@ -573,6 +584,158 @@ tools:
       - {tool: markers, why: Rank markers between groups of cells.}
     not_for: []
 
+  # Advanced: spatial steps used less often, each image on its own.
+  proximity:
+    calls: [sp.spatialProximityScore, pp.micronCoordinates]
+    needs:
+      - id: labels
+        if: {role: labels}
+        reason: Requires cell labels
+        fix: cluster
+        covers: ["obs:phenotype"]
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "coords:X_centroid": the positions are passed from the working record
+      "coords:Y_centroid": the positions are passed from the working record
+      "obs:imageid": the image column is passed from the working record
+    next:
+      - {tool: interaction, why: Test the same kinds against chance; the proximity score has no p-value.}
+    alternatives:
+      - {tool: interaction, why: Whether kinds are neighbors more often than chance, with a p-value.}
+      - {tool: distance, why: How far apart the kinds sit, rather than how much tissue they share.}
+    not_for: []
+
+  aggregates:
+    calls: [sp.spatialAggregate, pp.micronCoordinates]
+    needs:
+      - id: labels
+        if: {role: labels}
+        reason: Requires cell labels
+        fix: cluster
+        covers: ["obs:phenotype"]
+    gives:
+      - {slot: "obs:{label}", role: aggregates}
+    waives:
+      "coords:X_centroid": the positions are passed from the working record
+      "coords:Y_centroid": the positions are passed from the working record
+      "obs:imageid": the image column is passed from the working record
+    next:
+      - {tool: composition, why: How many cells each aggregate holds, per image.}
+    alternatives:
+      - {tool: hotspots, why: Where a cell type or a marker is concentrated, with a p-value per cell.}
+      - {tool: neighborhoods, why: Recurring mixes of cell kinds rather than patches of one.}
+    not_for: []
+
+  hotspots:
+    calls: [sp.spatialHotspots, pp.transform, pp.micronCoordinates]
+    needs: []
+    uses:
+      - {role: labels}
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "coords:X_centroid": the positions are passed from the working record
+      "coords:Y_centroid": the positions are passed from the working record
+      "obs:imageid": the image column is passed from the working record
+      "layer:raw": the layer is passed by name
+    next: []
+    alternatives:
+      - {tool: aggregates, why: Clumps that one cell type fills, by a purity threshold.}
+    not_for: []
+
+  gradients:
+    calls: [sp.spatialGradients, pp.transform, pp.micronCoordinates]
+    needs:
+      - id: labels
+        if: {role: labels}
+        reason: Requires cell labels
+        fix: cluster
+        covers: []
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "coords:X_centroid": the positions are passed from the working record
+      "coords:Y_centroid": the positions are passed from the working record
+      "obs:imageid": the image column is passed from the working record
+      "layer:raw": the layer is passed by name
+    next:
+      - {tool: boundary, why: The cells on the edge of a region, to measure from the edge rather than the whole region.}
+    alternatives:
+      - {tool: distance, why: How far apart cell types sit, with nothing measured against the distance.}
+      - {tool: hotspots, why: Where a marker is concentrated, with no structure to measure from.}
+    not_for: []
+
+  boundary:
+    calls: [sp.boundaryAnalysis, pp.micronCoordinates]
+    needs:
+      - id: areas
+        if: {role: areas}
+        reason: Requires ROIs or neighborhoods
+        fix: neighborhoods
+        covers: ["obs:spatialDomains"]
+    uses:
+      - {role: labels}
+    gives:
+      - {slot: "obs:{label}", role: regions}
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "coords:X_centroid": the positions are passed from the working record
+      "coords:Y_centroid": the positions are passed from the working record
+      "obs:imageid": the image column is passed from the working record
+    next:
+      - {tool: expression, params: {source: "@label"}, why: Group by the interface column and compare interface against interior.}
+      - {tool: composition, params: {split_by: "@label"}, why: Split by the interface column, with the cell types over-represented on it.}
+    alternatives:
+      - {tool: gradients, why: How a marker changes with distance from a structure, rather than who sits on its edge.}
+      - {tool: interaction, why: Whether cell types are neighbors more often than chance, with a test.}
+    not_for: []
+
+  # Advanced, beside Statistics: across samples, used less often.
+  mixed_model:
+    calls: [tl.mixedModel]
+    needs:
+      - id: images
+        if: {images: {min: 2}}
+        reason: Requires a dataset of several samples
+        fix: {text: Prepare a dataset with several images}
+        link: null
+      - id: samples
+        if: {role: samples}
+        reason: Requires sample columns for the groups and the patient, in Prepare data
+        fix: prepare
+    uses:
+      - {role: labels}
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "obs:imageid": the image column is passed from the working record
+    next:
+      - {tool: composition, why: Look at each image's shares behind the model.}
+    alternatives:
+      - {tool: compare, why: Each patient counted once from the mean of its images; the simpler answer when every patient has the same number of images.}
+    not_for:
+      - {when: {images: {max: 1}}, reason: One image cannot be compared, instead: composition}
+
+  fold_change:
+    calls: [tl.foldChange]
+    needs:
+      - id: labels
+        if: {role: labels}
+        reason: Requires cell labels
+        fix: cluster
+        covers: ["obs:phenotype"]
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "obs:imageid": the image column, or a sample column, is passed by name
+    next:
+      - {tool: compare, when: {images: {min: 2}}, why: Test the same shares across samples; a fold change has no test.}
+    alternatives:
+      - {tool: composition, why: The shares themselves, per image, rather than their ratio.}
+      - {tool: compare, why: Whether a share differs between groups of samples, with a p-value and an interval.}
+    not_for: []
+
 # Every SCIMAP Pro function, classified once (tests/test_graph_registry.py).
 functions:
   # Called by a notebook step (its own call, or one made before or after it).
@@ -590,6 +753,13 @@ functions:
     tl.compareGroups: compare
     cl.responseAssociation: association
     cl.survivalAnalysis: survival
+    sp.spatialProximityScore: proximity
+    sp.spatialAggregate: aggregates
+    sp.spatialHotspots: hotspots
+    sp.spatialGradients: gradients
+    sp.boundaryAnalysis: boundary
+    tl.mixedModel: mixed_model
+    tl.foldChange: fold_change
     pp.normalizeTotal: normalize
     pp.transform: normalize
     pp.pca: pca
@@ -627,16 +797,16 @@ functions:
   views: [pl.barplot, pl.correlation, pl.densityPlot2D, pl.distPlot, pl.dotplot, pl.heatmap, pl.pie,
           pl.spatialCooccurrence, pl.spatialDistance, pl.spatialScatterPlot, pl.umap, pl.violin, pl.voronoi,
           pl.spatiallyVariableFeatures, pl.rankFeatures, pl.compareGroups, pl.pca, pl.domainEnrichment,
-          pl.volcano, pl.responseAssociation, pl.survivalAnalysis]
+          pl.volcano, pl.responseAssociation, pl.survivalAnalysis, pl.spatialProximityScore, pl.boundary,
+          pl.foldChange]
   # Not offered in the notebook yet ("does not do yet"), with the reason.
   not_offered:
     other readers, the notebook reads cell tables, AnnData and Xenium: [io.readCosmx, io.readMerscope, io.readSparse,
       io.readVisium, io.stackObs, io.toSpatialData, io.toZarr, io.repackH5ad, io.checkIntegrity, io.describeColumns,
       io.exportCells, io.exportObs, io.exportResults]
     viewer tools outside a step: [hl.addExternalROI, hl.autoGate, hl.viewImage]
-    plots of analyses the notebook does not offer: [pl.boundary, pl.cohortDesign, pl.featureAssociation,
-      pl.foldChange, pl.leaveOneOut, pl.paga, pl.qc, pl.report, pl.spatialCommunication, pl.spatialProximityScore,
-      pl.trajectory]
+    plots of analyses the notebook does not offer: [pl.cohortDesign, pl.featureAssociation,
+      pl.leaveOneOut, pl.paga, pl.qc, pl.report, pl.spatialCommunication, pl.trajectory]
     preprocessing the notebook does not offer: [pp.batchMetrics, pp.calculateQcThresholds, pp.detectDoublets,
       pp.dropFeatures, pp.filterGenes, pp.imageQcMetrics, pp.integrate, pp.qcMetrics, pp.regressOut,
       pp.scoreCellCycle, pp.subsample]
@@ -644,10 +814,9 @@ functions:
       sc.differentialExpression, sc.diffusionMap, sc.findRarePopulations, sc.geneSetEnrichment,
       sc.harmonizeAnnotations, sc.labelTransfer, sc.lineageDrivers, sc.markerScore, sc.nmfPrograms, sc.paga,
       sc.pathwayActivity, sc.pseudotime, tl.autoPhenotype]
-    spatial analyses not offered yet: [sp.boundaryAnalysis, sp.cellCellCommunication, sp.communicationDifferential,
+    spatial analyses not offered yet: [sp.cellCellCommunication, sp.communicationDifferential,
       sp.communicationPathways, sp.defineRois, sp.detectSections, sp.neighborhoodComposition, sp.nicheDifferential,
-      sp.normalizeSpatialDensity, sp.spatialAggregate, sp.spatialColocalization, sp.spatialGradients,
-      sp.spatialHotspots, sp.spatialNeighbors, sp.spatialProximityScore, sp.spatialSimilarityLookup, sp.tileTissue]
+      sp.normalizeSpatialDensity, sp.spatialColocalization, sp.spatialNeighbors, sp.spatialSimilarityLookup,
+      sp.tileTissue]
     statistics not offered yet: [tl.clusterQuality, tl.cohortDesign, tl.concatenate, tl.featureAssociation,
-      tl.foldChange, tl.gmmGate, tl.leaveOneOut, tl.mixedModel, tl.populationArea, tl.pseudobulk,
-      tl.summarizeSamples]
+      tl.gmmGate, tl.leaveOneOut, tl.populationArea, tl.pseudobulk, tl.summarizeSamples]

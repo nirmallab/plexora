@@ -157,7 +157,12 @@ def _call_lines(cell, run, work, document=None):
         lines.append(f"sm.{key}(adata, {_args(kwargs, lines)})")
         for step in effective.get("after") or []:
             lines.append(f"sm.{step['key']}(adata, {_args(dict(step.get('kwargs') or {}), lines)})")
+        if tool_id in ("composition", "expression"):
+            # A folded call (sp.roiEnrichment, sp.roiPseudobulkDE), then the summary the step draws.
+            lines += _summary_lines(tool_id, effective)
         return lines
+    if tool_id == "composition" and (effective.get("inputs") or {}).get("split"):
+        return _summary_lines(tool_id, effective)
     if tool_id == "composition":
         return [f"counts = sm.pl.barplot(adata, xAxis={kwargs.get('imageId', 'imageid')!r}, "
                 f"yAxis={kwargs.get('groupBy')!r}, method='absolute', returnData=True, show=False)",
@@ -177,6 +182,24 @@ def _call_lines(cell, run, work, document=None):
                 "standardScale=None, returnData=True, show=False)",
                 "print(means.round(3))"]
     return []
+
+
+def _summary_lines(tool_id, effective) -> list:
+    """What Cell composition split by a column, or Marker expression comparing two values, draws after its call:
+    the shares per value of the column, or each group's means."""
+    inputs = effective.get("inputs") or {}
+    source = inputs.get("source")
+    if tool_id == "composition":
+        x = inputs.get("split") or (effective.get("kwargs") or {}).get("imageId") or "imageid"
+        return [f"counts = sm.pl.barplot(adata, xAxis={x!r}, yAxis={source!r}, method='absolute', returnData=True, "
+                "show=False)",
+                f"shares = sm.pl.barplot(adata, xAxis={x!r}, yAxis={source!r}, method='percent', returnData=True, "
+                "show=False)",
+                "print(counts)", "print((shares * 100).round(1))"]
+    markers = (effective.get("display") or {}).get("markers")
+    return [f"means = sm.pl.heatmap(adata, groupBy={source!r}, subsetMarkers={markers!r}, standardScale=None, "
+            "returnData=True, show=False)",
+            "print(means.round(3))"]
 
 
 def _file_dtype(work) -> str:

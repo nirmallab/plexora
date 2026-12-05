@@ -101,5 +101,26 @@ views:
     cannot_conclude: Which cells are positive or where they are.
     mistakes: Gating on the pooled histogram of images that stain differently.
     next: Split by image; gate in the viewer.
+  volcano:
+    question: Which {features} differ between the two values compared, each sample counted once?
+    patterns:
+    - see: Points far to one side and high up.
+      may_mean: A {feature} higher in one value in most samples.
+      or: The values hold different cell types; compare within each cell type.
+    - see: Large differences, none high up.
+      may_mean: Too few samples for the test to be sure.
+      or: The difference is not consistent from one sample to the next.
+    cannot_conclude: A difference with fewer than 3 samples per side; that a hand-drawn ROI is a real compartment.
+    mistakes: Counting several images of one patient as separate samples; reading p below the design's floor.
+    next: The table; the {feature} on the tissue in both values.
+  table:
+    question: The numbers behind the comparison.
+    patterns:
+    - see: Many rows with a tiny adjusted p.
+      may_mean: A consistent difference across samples.
+      or: A design whose samples are not independent (several images of one patient).
+    cannot_conclude: Importance from p alone.
+    mistakes: Sorting by p and calling the top rows findings.
+    next: Sort by effect; check the top rows on the tissue.
 # The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
 look_next: 'Check the {feature} on the tissue, in the group it marks.'

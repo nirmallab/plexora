@@ -651,6 +651,37 @@ def composition(path, column, work, by=None, name_by=None, density=None):
     return out
 
 
+def composition_split(path, column, work, split, density=None):
+    """Cells of each kind per value of `split` (an ROI, a neighborhood, a cluster, a condition), every image's
+    cells of that value together (`pl.barplot`, counts and shares). The views keep the images apart; cells per
+    mm² stays per image (BIOLOGIST-10)."""
+    table = scimappro_data("barplot", path, xAxis=split, yAxis=column, method="absolute")
+    table.columns = [str(c) for c in table.columns]
+    table.index = [str(i) for i in table.index]
+    cats = natural(table.columns.tolist())
+    rows = natural(table.index.tolist())
+    table = table.loc[rows, cats]
+    pct = scimappro_data("barplot", path, xAxis=split, yAxis=column, method="percent")
+    pct.columns = [str(c) for c in pct.columns]
+    pct.index = [str(i) for i in pct.index]
+    pct = pct.reindex(index=rows, columns=cats).fillna(0.0) * 100.0
+    pooled = table.sum(axis=0)
+    out = {"column": column, "categories": cats, "split": split, "rows": rows,
+           "images": [str(i) for i in work.get("images") or []],
+           "counts": table.values.tolist(), "pcts": pct.to_numpy(float).tolist(),
+           "pooled_counts": pooled.values.tolist(),
+           "pooled_pcts": np.round(100.0 * pooled.values / max(1, pooled.sum()), 3).tolist(),
+           "n_cells": int(pooled.sum())}
+    if density:
+        from plexora.plugins.scimap.server import install
+
+        if install.supports("cell_density"):
+            out["density"] = cell_density(path, column, work, density)
+        else:
+            out["density_ask"] = install.why_not("cell_density")
+    return out
+
+
 def cell_density(path, column, work, density):
     """Cells per mm² of each kind in each image, by SCIMAP Pro's `tl.cellDensity` on the cells' positions (the
     tissue area is the squares of `bin` µm holding a cell). Run on an in-memory table of the four obs columns
@@ -1569,6 +1600,330 @@ def survival_summary(path, label, work, eff):
             "table": {"columns": columns, "rows": rows}}
 
 
+def _reach(eff, work) -> str:
+    """", within 30 px": an Advanced spatial step's radius in the coordinates' unit (µm after the per-image
+    conversion, WP29)."""
+    from plexora.plugins.scimap.server import units
+
+    k = (eff or {}).get("kwargs") or {}
+    radius = _finite_num(k.get("radius"))
+    if radius is None:
+        return ""
+    um = (work or {}).get("coordinate_unit") == "um" or k.get("xCoordinate") == units.X_UM
+    return f", within {radius:g} {'µm' if um else 'px'}"
+
+
+def _count(value) -> int:
+    v = _finite_num(value)
+    return int(round(v)) if v is not None else 0
+
+
+def proximity_summary(path, label, work, eff):
+    """Proximity score: SCIMAP Pro's table (`uns[label]`), one row per image: the cells in the zone where
+    every chosen type is in the neighborhood, over all cells (volume) and over the chosen types' cells
+    (density). Nothing is tested."""
+    from plexora.plugins.scimap.server import headlines
+
+    frame = _uns_frame(path, label)
+    params = _uns_dict(path, f"{label}_params")
+    kinds = [str(t) for t in (params.get("proximity") if params.get("proximity") is not None
+                              else ((eff or {}).get("kwargs") or {}).get("proximity") or [])]
+    known = {"All Cells", "Proximity Volume", "Celltype of interest", "Proximity Density"}
+    zone = next((c for c in frame.columns if str(c) not in known), None)
+    rows, records = [], []
+    for image, r in zip([str(i) for i in frame.index], frame.to_dict("records")):
+        record = {"image": image, "zone": _count(r.get(zone)) if zone is not None else None,
+                  "cells": _count(r.get("All Cells")), "volume": _finite_num(r.get("Proximity Volume")),
+                  "chosen": _count(r.get("Celltype of interest")), "density": _finite_num(r.get("Proximity Density"))}
+        records.append(record)
+        rows.append([image, record["zone"], record["cells"], _num(100 * record["volume"], 2)
+                     if record["volume"] is not None else None, record["chosen"],
+                     _num(100 * record["density"], 2) if record["density"] is not None else None])
+    made = headlines.proximity(records, kinds, reach=_reach(eff, work),
+                               sample_word=headlines._words(work).get("sample") or "image")  # noqa: SLF001
+    columns = [{"key": "image", "label": "Image"}, {"key": "zone", "label": "Cells in the zone", "num": True},
+               {"key": "cells", "label": "All cells", "num": True},
+               {"key": "volume", "label": "% of all cells in the zone", "num": True},
+               {"key": "chosen", "label": "Cells of the chosen types", "num": True},
+               {"key": "density", "label": "% of the chosen types in the zone", "num": True}]
+    return {**made, "kinds": kinds, "images": [r["image"] for r in records],
+            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+            "table": {"columns": columns, "rows": rows}}
+
+
+#: What `sp.spatialAggregate` stores for a cell below the purity threshold: its spelling, not a test result.
+BELOW_PURITY = "non-significant"
+
+
+def aggregates_summary(path, label, work, eff):
+    """Cell aggregates: cells in each aggregate per image (SCIMAP Pro's counts, `pl.barplot`), with each
+    image's share; the cells below the purity threshold as their own row. Nothing is tested."""
+    from plexora.plugins.scimap.server import headlines
+
+    table = counts_by_image(path, label, work)
+    kinds = natural([c for c in table.columns if c != BELOW_PURITY]) + \
+        ([BELOW_PURITY] if BELOW_PURITY in table.columns else [])
+    rows, per_image = [], {}
+    for image in natural(table.index):
+        total = float(table.loc[image].sum())
+        per_image[image] = {k: int(table.loc[image, k]) for k in kinds}
+        for k in kinds:
+            n = int(table.loc[image, k])
+            if n:
+                rows.append([image, "below purity" if k == BELOW_PURITY else k, n,
+                             _num(100 * n / total, 2) if total else None])
+    k = (eff or {}).get("kwargs") or {}
+    made = headlines.aggregates(per_image, purity=k.get("purity"), reach=_reach(eff, work), below=BELOW_PURITY,
+                                sample_word=headlines._words(work).get("sample") or "image")  # noqa: SLF001
+    columns = [{"key": "image", "label": "Image"}, {"key": "aggregate", "label": "Aggregate of"},
+               {"key": "cells", "label": "Cells", "num": True}, {"key": "share", "label": "% of the image", "num": True}]
+    return {**made, "images": list(per_image), "kinds": [k for k in kinds if k != BELOW_PURITY],
+            "table": {"columns": columns, "rows": rows}}
+
+
+def hotspots_summary(path, label, work, eff):
+    """Hotspots: SCIMAP Pro's table (`uns[label]`), one row per thing mapped and image: the hot and cold cells
+    after the false discovery rate within that image, and their shares."""
+    from plexora.plugins.scimap.server import headlines
+
+    frame = _uns_frame(path, label).reset_index()
+    params = _uns_dict(path, f"{label}_params")
+    feature = "feature" if "feature" in frame.columns else frame.columns[0]
+    records = [{"feature": str(r.get(feature)), "image": str(r.get("image")), "hot": _count(r.get("hot")),
+                "cold": _count(r.get("cold")), "cells": _count(r.get("nCells"))} for r in frame.to_dict("records")]
+    records.sort(key=lambda r: (r["feature"], r["image"]))
+    rows = [[r["feature"], r["image"], r["hot"], r["cold"],
+             _num(100 * r["hot"] / r["cells"], 2) if r["cells"] else None,
+             _num(100 * r["cold"] / r["cells"], 2) if r["cells"] else None, r["cells"]] for r in records]
+    k = (eff or {}).get("kwargs") or {}
+    marker = bool(((eff or {}).get("inputs") or {}).get("marker"))
+    made = headlines.hotspots(records, alpha=_finite_num(params.get("alpha")) or _finite_num(k.get("alpha")) or 0.05,
+                              reach=_reach(eff, work), marker=marker,
+                              sample_word=headlines._words(work).get("sample") or "image")  # noqa: SLF001
+    columns = [{"key": "feature", "label": "Marker" if marker else "Cell type"}, {"key": "image", "label": "Image"},
+               {"key": "hot", "label": "Hot cells", "num": True}, {"key": "cold", "label": "Cold cells", "num": True},
+               {"key": "pct_hot", "label": "% hot", "num": True}, {"key": "pct_cold", "label": "% cold", "num": True},
+               {"key": "cells", "label": "Cells", "num": True}]
+    return {**made, "names": sorted({r["feature"] for r in records}),
+            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+            "table": {"columns": columns, "rows": rows}}
+
+
+def _gradient_records(path, label) -> list:
+    """SCIMAP Pro's trend table (`uns[label]`), one row per marker and image: `{feature, image, rho, p, cells}`,
+    `p` adjusted within the image."""
+    frame = _uns_frame(path, label).reset_index()
+    feature = "feature" if "feature" in frame.columns else frame.columns[0]
+    return [{"feature": str(r.get(feature)), "image": str(r.get("image")), "rho": _finite_num(r.get("rho")),
+             "p": _finite_num(r.get("pval_adj")), "cells": _count(r.get("nCells"))}
+            for r in frame.to_dict("records")]
+
+
+def gradients_top(path, label):
+    """The marker a Distance gradients headline names: its profile opens on it."""
+    from plexora.plugins.scimap.server import headlines
+
+    ranked = headlines.gradient_rank(_gradient_records(path, label))
+    return ranked[0][0] if ranked else None
+
+
+def gradients_summary(path, label, work, eff):
+    """Distance gradients: SCIMAP Pro's trend of each marker against the distance to the structure, per image
+    (Spearman, adjusted within the image), and the images it left out (no structure there, or fewer cells than
+    the step's floor)."""
+    from plexora.plugins.scimap.server import headlines, units
+
+    records = _gradient_records(path, label)
+    params = _uns_dict(path, f"{label}_params")
+    k = (eff or {}).get("kwargs") or {}
+    reference = k.get("referenceValue") or params.get("referenceValue")
+    measured = natural({r["image"] for r in records})
+    left_out = [str(i) for i in work.get("images") or [] if str(i) not in set(measured)]
+    far = _finite_num(k.get("maxDistance"))
+    um = (work or {}).get("coordinate_unit") == "um" or k.get("xCoordinate") == units.X_UM
+    words = headlines._words(work)  # noqa: SLF001
+    made = headlines.gradients(records, reference, far=f", cells within {far:g} {'µm' if um else 'px'}" if far else "",
+                               left_out=left_out, min_cells=k.get("minCells"),
+                               sample_word=words.get("sample") or "image", feature_word=words.get("feature") or "marker")
+    order = {f: i for i, (f, _rows) in enumerate(headlines.gradient_rank(records))}
+    place = {img: i for i, img in enumerate(measured)}
+    records.sort(key=lambda r: (order.get(r["feature"], len(order)), place.get(r["image"], 0)))
+    rows = [[r["feature"], r["image"], _num(r["rho"], 3), _sig(r["p"]) if r["p"] is not None else None, r["cells"]]
+            for r in records]
+    columns = [{"key": "feature", "label": (words.get("feature") or "marker").capitalize()},
+               {"key": "image", "label": "Image"},
+               {"key": "rho", "label": "Trend with distance (Spearman ρ)", "num": True},
+               {"key": "p", "label": "Adjusted p (within the image)", "num": True},
+               {"key": "cells", "label": "Cells measured", "num": True}]
+    # The cells the trends were measured on (the structure's own and those beyond the farthest distance left out).
+    measured_cells = params.get("nCells")
+    return {**made, "names": list(order), "reference": reference, "images": measured, "left_out": left_out,
+            **({"n_cells": int(measured_cells)} if isinstance(measured_cells, (int, np.integer)) else {}),
+            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+            "table": {"columns": columns, "rows": rows}}
+
+
+def boundary_summary(path, label, work, eff):
+    """Boundaries: SCIMAP Pro's interfaces (`uns[label]`), one row per image and ordered pair of regions -- the
+    region's cells on its edge with the other, and their share of the region -- with the interface cells per
+    image (its `obs[label]` column, counted by `pl.barplot`) and, given cell labels, what each interface holds
+    (`uns[label_composition]`). Directed: a thin rim around a large region is most of the rim and little of it."""
+    from plexora.plugins.scimap.server import headlines, tools
+
+    try:
+        frame = _uns_frame(path, label)
+        records = [{"image": str(r.get("image")), "region": str(r.get("region")), "faces": str(r.get("faces")),
+                    "cells": _count(r.get("cells")), "share": _finite_num(r.get("shareOfRegion"))}
+                   for r in frame.to_dict("records")]
+    except (KeyError, AttributeError):
+        records = []
+    params = _uns_dict(path, f"{label}_params")
+    counts = counts_by_image(path, label, work)
+    per_image = {}
+    for image in natural(counts.index):
+        total = int(counts.loc[image].sum())
+        inside = int(counts.loc[image, tools.INTERFACE]) if tools.INTERFACE in counts.columns else 0
+        per_image[image] = (inside, total)
+    try:
+        composition = _uns_frame(path, f"{label}_composition").to_dict("records")
+    except (KeyError, AttributeError):
+        composition = None
+    k = (eff or {}).get("kwargs") or {}
+    made = headlines.boundary(records, per_image, composition=composition, regions=k.get("region") or "",
+                              reach=_reach(eff, work), foreign=_finite_num(k.get("minForeign")),
+                              sample_word=headlines._words(work).get("sample") or "image")  # noqa: SLF001
+    order = {img: i for i, img in enumerate(natural({r["image"] for r in records}))}
+    records.sort(key=lambda r: (order.get(r["image"], 0), -r["cells"], r["region"], r["faces"]))
+    rows = [[r["image"], r["region"], r["faces"], r["cells"], _num(100 * r["share"], 2) if r["share"] is not None
+             else None] for r in records]
+    columns = [{"key": "image", "label": "Image"}, {"key": "region", "label": "Region"},
+               {"key": "faces", "label": "Faces"}, {"key": "cells", "label": "Interface cells", "num": True},
+               {"key": "share", "label": "% of the region's cells", "num": True}]
+    return {**made, "images": list(per_image),
+            "interface": {img: {"interface": i, "cells": t} for img, (i, t) in per_image.items()},
+            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+            "table": {"columns": columns, "rows": rows}}
+
+
+def mixed_model_summary(path, label, work, eff):
+    """Mixed model: SCIMAP Pro's table (`uns[label]`), one row per feature and non-reference group: the effect
+    against the reference with its interval, the patients and images behind it, the variance between patients,
+    and p only where it may be read; features not fitted say why (`test`)."""
+    from plexora.plugins.scimap.server import headlines
+
+    records, params = _stat_records(path, label)
+    inputs, display = (eff or {}).get("inputs") or {}, (eff or {}).get("display") or {}
+    composition = not inputs.get("result")
+    hand = _hand(work)
+    sample = headlines._words(work).get("sample") or "image"  # noqa: SLF001
+    groups = {str(g): int(n) for g, n in (display.get("groups") or {}).items()}
+    made = headlines.mixed_model(records, params, groups=groups, images=display.get("images"),
+                                 per_patient=display.get("per_patient"), composition=composition,
+                                 column=inputs.get("source") if composition else None, hand=hand,
+                                 sample_word=sample)
+    order = sorted(records, key=lambda r: (_num(r.get("pval_adj"), 8) if _num(r.get("pval_adj"), 8) is not None
+                                           else 2.0, -abs(_finite_num(r.get("effect")) or 0.0)))
+    scale = 100.0 if composition else 1.0
+
+    def scaled(v, digits):
+        v = _finite_num(v)
+        return None if v is None else _num(scale * v, digits)
+
+    test_words = {"randomIntercept": "Random intercept", "varianceComponents": "Variance components",
+                  "insufficient": "Too few patients in a group", "failed": "Fit failed"}
+    rows = [[r["feature"], str(r.get("group") or ""), scaled(r.get("effect"), 3), scaled(r.get("ci_low"), 3),
+             scaled(r.get("ci_high"), 3), _num(r.get("nGroups"), 0), _num(r.get("nObs"), 0),
+             _num(r.get("groupVariance"), 6)]
+            + ([] if hand else [_num(r.get("pval"), 4), _num(r.get("pval_adj"), 4)])
+            + [test_words.get(str(r.get("test")), str(r.get("test") or ""))
+               + ("; singular" if str(r.get("singular")).lower() in ("true", "1") else "")
+               + ("; not converged" if str(r.get("test")) in headlines.MIXED_FITTED
+                  and str(r.get("converged")).lower() in ("false", "0") else "")]
+            for r in order]
+    patient = str(params.get("nestedIn") or "patient")
+    unit = "points of share" if composition else "difference"
+    columns = ([{"key": "type", "label": "Cell type" if composition else "Pair"},
+                {"key": "group", "label": f"Against {params.get('reference') or 'the reference'}"},
+                {"key": "effect", "label": f"Effect ({unit})", "num": True},
+                {"key": "lo", "label": "95% low", "num": True}, {"key": "hi", "label": "95% high", "num": True},
+                {"key": "patients", "label": f"n {patient}", "num": True},
+                {"key": "images", "label": f"n {sample}s", "num": True},
+                {"key": "between", "label": f"Variance between {patient}s", "num": True}]
+               + ([] if hand else [{"key": "p", "label": "p", "num": True},
+                                   {"key": "padj", "label": "Adjusted p", "num": True}])
+               + [{"key": "test", "label": "Fit"}])
+    return {**made, "groups": list(groups), "per_group": list(groups.values()) or None,
+            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+            "table": {"columns": columns, "rows": rows}}
+
+
+def fold_change_summary(path, label, work, eff):
+    """Fold change: SCIMAP Pro's ratios (`uns[label]`, one row per sample set against the reference, one column
+    per cell type), with each sample's share from its compositions (`uns[label_samples]`) and the reference's
+    share the ratio implies. Nothing is tested."""
+    from plexora.plugins.scimap.server import headlines
+
+    frame = _uns_frame(path, label)
+    params = _uns_dict(path, f"{label}_params")
+    try:
+        shares = _uns_frame(path, f"{label}_samples")
+    except (KeyError, AttributeError):
+        shares = None
+    k = (eff or {}).get("kwargs") or {}
+    normalize = bool(params.get("normalize", k.get("normalize", True)))
+    records = []
+    def as_ratio(value):
+        """The stored ratio: inf where the reference has none of the type, None where neither has any."""
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            return None
+        return None if math.isnan(v) else v
+
+    for sample, row in zip([str(i) for i in frame.index], frame.to_dict("records")):
+        for feature, ratio in row.items():
+            ratio = as_ratio(ratio)
+            share = None
+            if shares is not None and sample in set(map(str, shares.index)) and feature in shares.columns:
+                share = _finite_num(shares.loc[[i for i in shares.index if str(i) == sample][0], feature])
+            reference = None
+            if normalize and ratio is not None and share is not None:
+                reference = 0.0 if ratio == math.inf else (share / ratio if ratio > 0 else None)
+            records.append({"sample": sample, "feature": str(feature), "ratio": ratio, "share": share,
+                            "reference": reference})
+    inputs = (eff or {}).get("inputs") or {}
+    image = (work or {}).get("image_column") or "imageid"
+    by = k.get("imageId") or params.get("imageId") or image
+    made = headlines.fold_change(records, {**params, "fromGroup": params.get("fromGroup") or k.get("fromGroup"),
+                                           "normalize": normalize, "imageId": by},
+                                 pooled=by != image, sample_word=headlines._words(work).get("sample") or "image",  # noqa: SLF001
+                                 column=inputs.get("source"))
+
+    def log2(ratio):
+        if ratio is None or ratio <= 0 or ratio == math.inf:
+            return None
+        return _num(math.log2(ratio), 3)
+
+    order = sorted(records, key=lambda r: (r["sample"], -abs(log2(r["ratio"]) or 0.0), r["feature"]))
+    rows = [[r["sample"], r["feature"], _sig(r["ratio"]) if r["ratio"] not in (None, math.inf) else None,
+             log2(r["ratio"]), _num(100 * r["share"], 2) if r["share"] is not None else None,
+             _num(100 * r["reference"], 2) if r["reference"] is not None else None,
+             "Absent from the reference" if r["ratio"] == math.inf else
+             ("Absent from both" if r["ratio"] is None and r["share"] == 0 else "")]
+            for r in order]
+    word = "Share" if normalize else "Count"
+    columns = [{"key": "sample", "label": str(by) if by != image else "Image"},
+               {"key": "type", "label": "Cell type"},
+               {"key": "ratio", "label": f"{word} ratio", "num": True},
+               {"key": "log2", "label": "log2 ratio", "num": True},
+               {"key": "share", "label": "% here", "num": True},
+               {"key": "ref", "label": "% in the reference", "num": True},
+               {"key": "note", "label": "Note"}]
+    return {**made, "samples": sorted({r["sample"] for r in records}),
+            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+            "table": {"columns": columns, "rows": rows}}
+
+
 def _no_fold(row, groups, params, sample):
     """The table's note on a row SCIMAP Pro gave no fold (COMPUTATIONAL-R5-02)."""
     from plexora.plugins.scimap.server import headlines
@@ -1752,6 +2107,43 @@ def region_table(path, label, effect, noun, rest, p=0.05, headline=None, ranks_o
             "table": {"columns": columns, "rows": rows}}
 
 
+def pseudobulk_table(path, label, kwargs, drawn=False) -> dict:
+    """An `sp.roiPseudobulkDE` run's table and headline (Expression between ROIs; Marker expression comparing
+    two values of its Group by column)."""
+    from plexora.plugins.scimap.server import headlines
+
+    target, reference = kwargs.get("target"), kwargs.get("reference")
+    return region_table(path, label, "logFC", "markers differ",
+                        f"between {target} and {reference}, each "
+                        f"{kwargs.get('replicateBy') or 'image'} counted once"
+                        + (f", paired by {kwargs['pairBy']}" if kwargs.get("pairBy") else ""),
+                        headline=lambda rows, params: headlines.region_expression(rows, target, reference,
+                                                                                params, hand=drawn))
+
+
+def composition_enrichment(path, label, split, body, drawn=False) -> dict:
+    """Cell composition split by ROIs, neighborhoods or aggregates: SCIMAP Pro's `sp.roiEnrichment` table under
+    `label` (as Cell types by ROI reads it), and the headline leading with its strongest pairs, then the shares.
+    `{headline, contract, enrichment}`."""
+    from plexora.plugins.scimap.server import headlines
+
+    made = region_table(path, label, "log2Ratio", "pairs over- or under-represented",
+                        f"in {split}, each image on its own",
+                        headline=lambda rows, params: headlines.region_enrichment(
+                            rows, split, hand=drawn, too_small=(params or {}).get("tooSmall"),
+                            min_cells=(params or {}).get("minCells"), pooled=pooled_names(path, split),
+                            split_hint=f"Split by {split}_name"),
+                        ranks_only=True)
+    shares = body.get("headline") or {}
+    said = made.get("headline") or {}
+    # The enrichment leads; of the shares only their first sentence, the count, follows (the bars show the rest).
+    count = f"{shares.get('strong') or ''}{shares.get('rest') or ''}".split(". ")[0].strip().rstrip(".")
+    headline = {"strong": said.get("strong") or shares.get("strong") or "",
+                "rest": (said.get("rest") or "") + (f" {count}." if count else "")}
+    contract = {**(body.get("contract") or {}), "enrichment": made.get("contract") or {}}
+    return {"headline": headline, "contract": contract, "enrichment": made}
+
+
 def pca_summary(eff, work):
     """PCA & neighbors: what was run, as it was called."""
     pca = next((s.get("kwargs") or {} for s in eff.get("before") or () if s.get("key") == "pp.pca"), {})
@@ -1781,7 +2173,7 @@ def normalize_summary(eff, work):
 
 
 #: Tools whose result is a test across replicates: the unit line names them.
-TESTED = frozenset({"compare", "region_expression", "association", "survival"})
+TESTED = frozenset({"compare", "region_expression", "association", "survival", "mixed_model"})
 
 
 def hand_used(eff, hand) -> bool:
@@ -1852,6 +2244,20 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         body = survival_summary(path, label, work, eff)
     elif tool_id == "quality":
         body = quality_summary(path, label, work, eff)
+    elif tool_id == "proximity":
+        body = proximity_summary(path, label, work, eff)
+    elif tool_id == "aggregates":
+        body = aggregates_summary(path, label, work, eff)
+    elif tool_id == "hotspots":
+        body = hotspots_summary(path, label, work, eff)
+    elif tool_id == "gradients":
+        body = gradients_summary(path, label, work, eff)
+    elif tool_id == "boundary":
+        body = boundary_summary(path, label, work, eff)
+    elif tool_id == "mixed_model":
+        body = mixed_model_summary(path, label, work, eff)
+    elif tool_id == "fold_change":
+        body = fold_change_summary(path, label, work, eff)
     elif tool_id == "svg":
         body = svg_summary(path, label, work)
     elif tool_id == "normalize":
@@ -1875,13 +2281,28 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     elif tool_id == "composition":
         inputs = eff.get("inputs") or {}
         display = eff.get("display") or {}
-        body = composition(path, source, work, by=inputs.get("by"), name_by=inputs.get("name_by"),
-                           density=display.get("density"))
+        split = inputs.get("split")
+        if split:
+            body = composition_split(path, source, work, split, density=display.get("density"))
+            body["split_noun"] = display.get("split_noun") or "group"
+        else:
+            body = composition(path, source, work, by=inputs.get("by"), name_by=inputs.get("name_by"),
+                               density=display.get("density"))
         if display.get("density_ask"):
             body["density_ask"] = display["density_ask"]
         body.update(headlines.composition(body, sample_word=headlines._words(work).get("sample") or "image"))  # noqa: SLF001
+        if split and eff.get("key") == "sp.roiEnrichment":
+            body.update(composition_enrichment(path, label, split, body, drawn))
     elif tool_id == "expression":
-        body = labels_summary(path, source, work, markers=kwargs.get("markers"))
+        folded = eff.get("key") == "sp.roiPseudobulkDE"
+        markers = (eff.get("display") or {}).get("markers") if folded else kwargs.get("markers")
+        body = labels_summary(path, source, work, markers=markers)
+        if folded:
+            # Two values of the Group by column compared, each sample counted once (Expression between ROIs'
+            # table, headline and refusals).
+            body.update(pseudobulk_table(path, label, kwargs, drawn))
+            body["compared"] = {"column": source, "target": kwargs.get("target"),
+                                "reference": kwargs.get("reference")}
     elif tool_id == "distance":
         body = distance(path, label, source, work, floor=(eff.get("display") or {}).get("headline_floor"))
     elif tool_id == "interaction":
@@ -1904,13 +2325,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
                                 pooled=pooled_names(path, roi)),
                             ranks_only=True)
     elif tool_id == "region_expression":
-        target, reference = kwargs.get("target"), kwargs.get("reference")
-        body = region_table(path, label, "logFC", "markers differ",
-                            f"between {target} and {reference}, each "
-                            f"{kwargs.get('replicateBy') or 'image'} counted once"
-                            + (f", paired by {kwargs['pairBy']}" if kwargs.get("pairBy") else ""),
-                            headline=lambda rows, params: headlines.region_expression(rows, target, reference,
-                                                                                    params, hand=drawn))
+        body = pseudobulk_table(path, label, kwargs, drawn)
     else:
         body = {}
     from plexora.plugins.scimap.server import labelbasis
@@ -1921,10 +2336,14 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     body.pop("_by_image", None)
     unit = body.pop("experimental_unit", None) or eff.get("experimental_unit")
     described = bool(body.get("described"))
-    groups = body.get("groups") if tool_id in ("compare", "association") and not described else None
+    groups = body.get("groups") if tool_id in ("compare", "association", "mixed_model") and not described else None
     per = body.pop("per_group", None)
-    body["unit"] = headlines.unit_line(unit, work, n_cells=body.get("n_cells"), tested=tool_id in TESTED and not described,
+    # Marker expression comparing two values runs Expression between ROIs' test.
+    tested = (tool_id in TESTED or eff.get("key") == "sp.roiPseudobulkDE") and not described
+    body["unit"] = headlines.unit_line(unit, work, n_cells=body.get("n_cells"), tested=tested,
                                        groups=groups, per_group=per, hand=drawn)
+    if isinstance(body.get("enrichment"), dict):
+        body["enrichment"]["unit"] = body["unit"]
     contract = body.get("contract")
     if isinstance(contract, dict):
         contract.setdefault("unit", body["unit"]["unit"])

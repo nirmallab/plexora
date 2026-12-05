@@ -9354,6 +9354,25 @@ spans projects and needs the width.
   tool field may carry `only="counts"` or `only="imaging"` to show on one
   modality. Shared client helpers: `scimapFormat.js` (counts, pixel sizes),
   `scimapLoad.js`, `scimapImagePick.js`.
+- **The tool list is `tools.CATEGORIES`, headings only** -- QC, Gating,
+  Phenotyping, Distribution, Spatial, Statistics, Advanced -- because a
+  notebook stores tool ids, never a category, so regrouping moves no step.
+  Categories in `FOLDED` (Advanced) come back from `describe()` with
+  `folded` and are drawn under a toggle, open state kept per browser in
+  `plexora.scimap.folds`, opened by a search. Gate in the viewer is not a
+  row (`listedTool` drops `t.viewer` tools), since the Gate step's View in
+  tissue opens it. `SHORTCUTS` (Cell density) are page-only rows that add
+  another tool's step opened on one view (`add_cell` `views`); only `GET
+  /api/tools` and `modes` ask `describe(shortcuts=True)`, and
+  `capabilities` keeps agents to `tools.TOOLS`, because a notebook never
+  stores a shortcut id. A shortcut's availability is its tool's, narrowed
+  by `shortcut_availability` (Cell density needs every pixel size and
+  `tl.cellDensity`). The Advanced steps brought the `aggregates` column
+  role (offered as labels, never the default) and `areas` (Boundaries'
+  regions: ROIs, then neighborhoods, then aggregates), the field kinds
+  `category`/`categories` (values of the column a field's `of` names), and
+  the `lines` view kind, which `figures.py` draws from SCIMAP Pro's stored
+  table where no `pl` function exists, never recomputing it.
 - **The working file's record is `uns["plexora_analysis"]`**
   (`working.RECORD_KEY`), because `uns["plexora"]` is the viewer's own -- the
   ROI panel writes regions there as a mapping, and a string under that key
@@ -9436,7 +9455,7 @@ spans projects and needs the width.
   Pro; `tests/test_wp38_older_scimappro.py` stubs an older release to hold
   that.
 - A change under `static/` means bumping `VERSION` in
-  `plexora/plugins/scimap/__init__.py` (now `"20261205_integrate"`), the
+  `plexora/plugins/scimap/__init__.py` (now `"20261205_advanced"`), the
   `?v=` rule in Key Invariants, or the browser keeps the old file.
 - Tests: `plexora/plugins/scimap/tests/test_region_step.py`,
   `test_data_objects.py`, `test_notebook_foundations.py`, `test_workflow.py`,
@@ -9458,7 +9477,9 @@ spans projects and needs the width.
   The subset tree added `test_subset_tree_model.py`,
   `test_subset_tree_flow.py` and `test_scimap_on_a_node.py` (a real node
   process, `tests/node_harness.py`); the flow tests skip unless a SCIMAP Pro
-  with `tl.subsetTree` is first on `PYTHONPATH`.
+  with `tl.subsetTree` is first on `PYTHONPATH`. The Advanced category
+  added `test_advanced_spatial1.py`, `test_advanced_spatial2.py` and
+  `test_advanced_stats.py`.
 - `audit/` holds the redesign's review rounds (`review/r1`..`r5`), its
   proposal and the build records `build/WP00.md`..`WP38.md`; no server code
   reads it, though `test_sidebar_reading.py` reads the biologist drafts in

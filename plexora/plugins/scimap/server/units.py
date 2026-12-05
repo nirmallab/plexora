@@ -23,7 +23,8 @@ RATIO = 3.0
 #: The µm columns `pp.micronCoordinates` writes.
 X_UM, Y_UM = "X_um", "Y_um"
 #: The steps that read a radius or a distance.
-SPATIAL = ("distance", "interaction", "neighborhoods", "svg", "quality")
+SPATIAL = ("distance", "interaction", "neighborhoods", "svg", "quality", "proximity", "aggregates", "hotspots",
+           "gradients", "boundary")
 
 
 def _number(value):

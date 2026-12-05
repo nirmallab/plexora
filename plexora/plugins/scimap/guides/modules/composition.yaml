@@ -33,6 +33,15 @@ steps:
         **{Unit} labels** opens on the latest labels made in this notebook. Choose the named column
         rather than raw cluster numbers when you have one.
     advance: manual
+  - id: split
+    title: Per {sample}, or per ROI
+    target: {anchor: cell.field, cell: "@add", field: split_by}
+    text:
+      how: >-
+        **Split by** counts per {sample}. Choose ROIs, neighborhoods, clusters or a sample column to count per
+        value of it instead. ROIs, neighborhoods and aggregates also show which kinds each holds more or less of
+        than the rest of its {sample}.
+    advance: manual
   - id: run
     title: Count them
     target: {anchor: cell.run, cell: "@add"}

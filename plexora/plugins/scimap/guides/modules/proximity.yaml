@@ -1,0 +1,66 @@
+id: proximity
+tool: proximity
+title: Score where cell types meet
+summary: How much of each {sample} lies where the chosen {unit} types all meet, as a share per {sample}.
+done_when: {cell: {tool: proximity, is: result}}
+intro:
+  what: >-
+    Measures how much of each {sample} lies in the zone where chosen kinds of {unit} meet: the {units}
+    whose neighborhood holds every one of them.
+  why: >-
+    It sizes an interface, such as how much of a tumor T cells reach, which a distance or a pairwise
+    test does not say. It is a share per {sample}, not a test.
+  how: >-
+    Choose the labels and two or more cell types, then press Run. Read the share of each {sample} in the
+    zone.
+steps:
+  - id: add
+    title: Where do the chosen types meet?
+    target: {anchor: tool, tool: proximity}
+    text:
+      why: >-
+        A {unit} is in the zone when every chosen type is in its neighborhood, itself included. Each added
+        type makes the zone rarer.
+      how: Press **Proximity score** in the tool list to add the step.
+      more: >-
+        Nothing is compared with chance, so there is no p-value. Cell–cell interaction tests whether two
+        kinds are neighbors more often than chance.
+    complete: {when: {cell: {tool: proximity, is: present}}, on: click}
+    bind: {cell: {tool: proximity, pick: new}}
+    advance: auto
+    docs:
+      - {label: "sp.spatialProximityScore reference", url: "https://pro.scimap.xyz/api/sp/spatialProximityScore/"}
+  - id: types
+    title: The cell types and the radius
+    target: {anchor: cell.field, cell: "@add", field: types}
+    text:
+      how: |-
+        - **{Unit} labels**: the column the types are read from.
+        - **Cell types**: two or more of its labels.
+        - **Radius**: how far each {unit}'s neighborhood reaches, in {coord_unit}. Both shares grow with it, so compare runs at one radius only.
+    advance: manual
+  - id: run
+    title: Score the zone
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The scores are stored with the step.
+      outdated: The labels changed since this ran. Run it again for the current ones.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: scores
+    title: Read the scores
+    target: {anchor: cell.figure, cell: "@add", panel: scores}
+    text:
+      look: >-
+        Two shares per {sample}: of all {units}, how many sit in the zone; of the chosen types' {units},
+        how many do. A small first share with a large second one is few {units} of a type, nearly all at
+        the interface.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: >-
+        Cell–cell interaction tests the same kinds against chance, with a p-value.
+    advance: manual

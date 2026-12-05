@@ -1,0 +1,57 @@
+id: gradients
+tool: gradients
+title: Measure how markers change with distance
+summary: Whether each {feature} rises or falls with distance from a structure, such as an ROI or a {identity}.
+done_when: {cell: {tool: gradients, is: result}}
+intro:
+  what: >-
+    Measures each {unit}'s distance to the nearest {unit} of a structure (an ROI, a neighborhood or a
+    {identity}) in its own {sample}, and whether each {feature} rises or falls along that distance.
+  why: >-
+    It turns "these {units} sit away from the tumor edge" into a trend per {sample}, with a profile to look at.
+  how: >-
+    Choose the column and the structure in it, the {features}, then press Run. See each {sample}'s profile.
+steps:
+  - id: add
+    title: How does it change with distance?
+    target: {anchor: tool, tool: gradients}
+    text:
+      why: >-
+        Distance is to the nearest {unit} of the structure, so it is zero inside it; the structure's own
+        {units} are left out of the trend.
+      how: Press **Distance gradients** in the tool list to add the step.
+      more: >-
+        For a gradient inside a region, measure from its edge: run Boundaries first and choose its interface.
+    complete: {when: {cell: {tool: gradients, is: present}}, on: click}
+    bind: {cell: {tool: gradients, pick: new}}
+    advance: auto
+    docs:
+      - {label: "sp.spatialGradients reference", url: "https://pro.scimap.xyz/api/sp/spatialGradients/"}
+  - id: structure
+    title: The structure to measure from
+    target: {anchor: cell.field, cell: "@add", field: reference}
+    text:
+      how: |-
+        - **Measure from**: the column that holds the structure: {identity}s, ROIs, neighborhoods or aggregates.
+        - **Structure**: the value in it, such as Tumor. Name it: SCIMAP Pro would otherwise take the column's first value.
+      more: >-
+        **Distance bins**, **Farthest distance** (in {coord_unit}) and **Fewest cells** are among the form's
+        other settings.
+    advance: manual
+  - id: run
+    title: Measure the gradients
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The distances and trends are stored with the step.
+      outdated: The labels or the data changed since this ran. Run it again for the current ones.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: profile
+    title: See each {sample}'s profile
+    target: {anchor: cell.figure, cell: "@add", panel: profile}
+    text:
+      look: >-
+        Each line is one {sample}: the mean of the {feature} in each distance bin. The trend counts a steady
+        rise or fall only, so a {feature} that peaks partway out reads as no trend here; the line shows it.
+    advance: manual

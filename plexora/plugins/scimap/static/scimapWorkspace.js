@@ -14,8 +14,15 @@ window.ScimapWorkspace = (function () {
     const SIDEBAR_KEY = "plexora.scimap.sidebar";
     const INSPECTOR_KEY = "plexora.scimap.inspector";
     const RETURN_KEY = "plexora:scimap-return";
+    //: Which folded categories of the tool list (Advanced) are open: "id,id".
+    const FOLD_KEY = "plexora.scimap.folds";
     //: The data tools in the top bar's middle: not in the tool list as well.
     const HELPER_TOOLS = new Set(["regions", "subset"]);
+    //: A row of the tool list: not a top-bar tool, and not Gate in the viewer,
+    //: which the Gate step's View in tissue opens (Gating is one row).
+    // A retired tool (Cell types by ROI, Expression between ROIs: folded into Cell composition and Marker
+    // expression) still opens and reruns in a notebook that holds it; the list no longer offers it.
+    const listedTool = (t) => !HELPER_TOOLS.has(t.id) && !t.viewer && !t.retired;
 
     function store(key, value) {
         try {
@@ -1060,7 +1067,7 @@ window.ScimapWorkspace = (function () {
                 }
                 this.catalog.forEach((cat, ci) => {
                     if (ci) side.append(h("span.sm-rail-rule"));
-                    cat.tools.filter((t) => !HELPER_TOOLS.has(t.id)).forEach((t) => {
+                    cat.tools.filter(listedTool).forEach((t) => {
                         const a = avail[t.id] || {};
                         side.append(h("button.sm-rail-btn", { type: "button", "aria-label": t.name, "data-guide": "tool:" + t.id,
                             title: t.name + (a.reason ? " — " + a.reason : ""), "aria-disabled": String(!a.enabled),
@@ -1104,10 +1111,16 @@ window.ScimapWorkspace = (function () {
             this.paintToolList(list);
         }
 
-        // C2 (UX-10, UX-11, UX-19): a blocked row says why and names the step
-        // that unlocks it ("Add Normalize", not a bare link); a reason shared
-        // by three or more rows of a group is said once above them; tools
-        // this data is not for fold at the foot. A refusal stays on its row.
+        // A row is its name only (owner, 2026-12-05: no reasons under rows). A
+        // blocked row is dimmed; its reason and the step that unlocks it ("Add
+        // Normalize") are its tooltip, and a click takes that step, or says
+        // the reason on the row when there is none. Tools this data is not for
+        // fold at the foot.
+        rowTitle(t, a) {
+            if (a.enabled || !a.reason) return t.summary;
+            return a.reason + (a.fix && a.fix.action ? ". Click: " + a.fix.label : "");
+        }
+
         paintToolList(list) {
             list.innerHTML = "";
             const q = this.search.trim().toLowerCase();
@@ -1116,25 +1129,29 @@ window.ScimapWorkspace = (function () {
             const folded = [];
             const listed = new Set();
             this.catalog.forEach((cat) => {
-                // Regions and Subset are the top bar's data tools, not listed here too.
-                const all = cat.tools.filter((t) => !HELPER_TOOLS.has(t.id)).filter(matches);
+                const all = cat.tools.filter(listedTool).filter(matches);
                 all.forEach((t) => listed.add(t.id));
                 all.filter((t) => (avail[t.id] || {}).not_for).forEach((t) => folded.push(t));
                 const tools = all.filter((t) => !(avail[t.id] || {}).not_for);
                 if (!tools.length) return;
-                list.append(h("div.sm-tools-group", null, cat.title));
-                // One line for a reason most of the group shares.
-                const shared = {};
-                tools.forEach((t) => {
-                    const a = avail[t.id] || {};
-                    if (!a.enabled && a.reason) shared[a.reason] = (shared[a.reason] || 0) + 1;
-                });
-                const common = Object.keys(shared).find((r) => shared[r] >= 3);
-                if (common) {
-                    const first = tools.find((t) => (avail[t.id] || {}).reason === common);
-                    const fix = (avail[first.id] || {}).fix;
-                    list.append(h("div.sm-tools-need", { role: "note" }, h("span", null, common),
-                        fix && fix.action ? h("button.sm-tool-link", { type: "button", onclick: () => this.applyFix(fix) }, fix.label) : null));
+                // A folded category (Advanced): a toggle, its rows under it once opened. A search opens it.
+                let out = list;
+                if (cat.folded) {
+                    if (!this.openFolds) this.openFolds = new Set(String(store(FOLD_KEY) || "").split(",").filter(Boolean));
+                    const open = Boolean(q) || this.openFolds.has(cat.id);
+                    out = h("div.sm-tools-fold-body.sm-tools-cat-body", { hidden: !open });
+                    const toggle = h("button.sm-tools-fold.sm-tools-cat-fold", { type: "button", "aria-expanded": String(open),
+                        "data-guide": "category:" + cat.id,
+                        onclick: () => {
+                            const now = out.hidden;
+                            out.hidden = !now;
+                            toggle.setAttribute("aria-expanded", String(now));
+                            if (now) this.openFolds.add(cat.id); else this.openFolds.delete(cat.id);
+                            store(FOLD_KEY, [...this.openFolds].join(",") || null);
+                        } }, icon("chevR", "xs"), h("span", null, cat.title), h("span.sm-more-count", null, String(tools.length)));
+                    list.append(toggle, out);
+                } else {
+                    list.append(h("div.sm-tools-group", null, cat.title));
                 }
                 tools.forEach((t) => {
                     const a = avail[t.id] || {};
@@ -1142,17 +1159,14 @@ window.ScimapWorkspace = (function () {
                     if (t.id === "prepare" && a.done) tail.push(h("span.sm-tool-tail.is-done", { title: "Done" }, icon("check", "sm")));
                     if (t.id === "prepare" && a.start) tail.push(h("span.sm-tag", null, "Start here"));
                     if (t.viewer) tail.push(h("span.sm-tool-tail", null, "Viewer", icon("external", "xs")));
-                    const own = !a.enabled && a.reason !== common;
-                    list.append(h("button.sm-tool" + (t.id === "prepare" && a.start ? ".is-start" : ""), {
-                        type: "button", "aria-disabled": String(!a.enabled), title: t.summary, "data-guide": "tool:" + t.id,
+                    out.append(h("button.sm-tool" + (t.id === "prepare" && a.start ? ".is-start" : ""), {
+                        type: "button", "aria-disabled": String(!a.enabled), title: this.rowTitle(t, a), "data-guide": "tool:" + t.id,
                         "data-tool": t.id, onclick: () => this.pickTool(t.id),
                     }, icon(t.icon),
-                    h("span.sm-tool-text", null, h("span.sm-tool-name", null, t.name),
-                        own && a.reason ? h("span.sm-tool-reason", null, a.reason) : null,
-                        own && a.fix && a.fix.action ? h("span.sm-tool-link", null, a.fix.label) : null),
+                    h("span.sm-tool-text", null, h("span.sm-tool-name", null, t.name)),
                     tail));
                     const notice = this.rowNotices && this.rowNotices[t.id];
-                    if (notice) list.append(this.noticeNode(notice, () => { delete this.rowNotices[t.id]; this.paintToolList(list); }));
+                    if (notice) out.append(this.noticeNode(notice, () => { delete this.rowNotices[t.id]; this.paintToolList(list); }));
                 });
             });
             // Tools SCIMAP Pro left out for this data are not hidden: they fold here, with the reason.
@@ -1168,12 +1182,11 @@ window.ScimapWorkspace = (function () {
                     // Still usable when the server allows it (PCA on imaging); only the reason sits first.
                     const usable = (avail[t.id] || {}).enabled;
                     const instead = !usable && off.instead && this.tools[off.instead] && (avail[off.instead] || {}).enabled ? off.instead : null;
-                    return h((usable ? "button" : "div") + ".sm-tool.is-not-for", Object.assign({ "data-tool": t.id },
+                    // Name only; the reason, and the tool to use instead, are the tooltip.
+                    const title = (off.reason || "") + (instead ? ". Use " + this.tools[instead].name + " instead" : "");
+                    return h((usable ? "button" : "div") + ".sm-tool.is-not-for", Object.assign({ "data-tool": t.id, title },
                         usable ? { type: "button", onclick: () => this.pickTool(t.id) } : {}), icon(t.icon),
-                        h("span.sm-tool-text", null, h("span.sm-tool-name", null, t.name),
-                            h("span.sm-tool-reason", null, off.reason)),
-                        instead ? h("button.sm-tool-link", { type: "button", onclick: () => this.pickTool(instead) },
-                            "Use " + this.tools[instead].name) : null);
+                        h("span.sm-tool-text", null, h("span.sm-tool-name", null, t.name)));
                 }));
                 const toggle = h("button.sm-tools-fold", { type: "button", "aria-expanded": String(open),
                     onclick: () => {
@@ -1250,6 +1263,12 @@ window.ScimapWorkspace = (function () {
                     this.focusCell(existing.id, true);
                     return;
                 }
+            }
+            const short = this.tools[toolId] && this.tools[toolId].opens;
+            if (short) {
+                const t = this.tools[toolId];
+                this.addTool(t.opens, {}, null, { stage: true, views: [{ id: t.view, view: t.view, opts: {} }] });
+                return;
             }
             this.addTool(toolId, {}, null, { stage: !(opts && opts.stage === false) });
         }
@@ -1649,7 +1668,10 @@ window.ScimapWorkspace = (function () {
                     normalize: "log", svg: "spatiallyVariableFeatures", distance: "spatialDistance",
                     interaction: "spatialCooccurrence", neighborhoods: "neighborhoods", region_enrichment: "roiEnrichment",
                     region_expression: "roiPseudobulkDE", association: "responseAssociation",
-                    survival: "survivalAnalysis" }[cell.tool] || cell.tool;
+                    survival: "survivalAnalysis", proximity: "spatialProximityScore", aggregates: "spatialAggregate",
+                    hotspots: "spatialHotspots", gradients: "spatialGradients", boundary: "boundaryAnalysis",
+                    mixed_model: "mixedModel", fold_change: "foldChange" }[cell.tool]
+                    || cell.tool;
             }
             const taken = new Set(((this.view.working || {}).columns || []).map((c) => c.name));
             if (own) taken.delete(own);
@@ -2002,13 +2024,15 @@ window.ScimapWorkspace = (function () {
         async addTool(toolId, params, after, opts) {
             this.followDataCurrent();
             const op = { op: "add_cell", tool: toolId, params: params || {}, after: after || null };
+            // A shortcut row (Cell density): the step opens on that view.
+            if (opts && opts.views) op.views = opts.views;
             let prior = null;
             if (opts && opts.stage && toolId !== "prepare") {
                 op.staged = true;
                 // Typing not yet saved counts as use: send it first.
                 if (this.pending.size) await this.flush();
                 prior = this.unusedPick();
-                if (prior && prior.tool === toolId && !after && !Object.keys(params || {}).length) {
+                if (prior && prior.tool === toolId && !after && !Object.keys(params || {}).length && !op.views) {
                     // The same tool again: the step already there is the one.
                     this.select(prior.id);
                     this.focusCell(prior.id, true);

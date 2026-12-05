@@ -1,0 +1,30 @@
+# How to read this: the Hotspots views (Advanced). `see`, `question`, `cannot_conclude`, `mistakes` and `next`
+# describe the plot (Observed); `may_mean`, `or` are readings of it (Hypothesis).
+family: hotspots
+line: 'Could mean: the hot {units} mark a focus or a compartment. Each {unit} is called against its own {sample}; the calls describe that {sample}.'
+views:
+  tissue:
+    question: Where is the cell type or {feature} concentrated (hot) or sparse (cold)?
+    patterns:
+    - see: A compact hot area.
+      may_mean: A focus, such as an aggregate of a type or a patch where a {feature} is high.
+      or: A staining or segmentation artefact over that area (check QC).
+    - see: Hot and cold split the tissue in two.
+      may_mean: Two compartments that differ.
+      or: A gradient of staining across the {sample}.
+    - see: A few scattered hot {units}.
+      may_mean: No clear structure.
+      or: 'The false discovery rate still calls some {units} in tissue with no structure.'
+    cannot_conclude: That one {sample} has more than another; each is called against itself.
+    mistakes: Counting hot {units} as independent findings; neighbors share neighbors.
+    next: Table view for the counts per {sample}; try another radius.
+  table:
+    question: How many hot and cold {units} does each {sample} have?
+    patterns:
+    - see: Many hot {units} in one {sample} only.
+      may_mean: That {sample} has a focus the others lack.
+      or: The type is far more common there, or a region of tissue differs.
+    cannot_conclude: A difference between conditions; that needs many {sample}s and a test between them.
+    mistakes: Comparing runs made at different radii.
+    next: Look at the {sample} with the most on the tissue map.
+look_next: 'Quote the radius with any hotspot; for patches one type fills, Cell aggregates thresholds purity instead.'

@@ -513,6 +513,9 @@ def _correlation(entry, w) -> list[dict]:
 
 
 def _expression(tool_id, view_id, body, opts, entry, mode):
+    if view_id in ("volcano", "table") and body.get("compared"):
+        # Two values compared (sp.roiPseudobulkDE): read as Expression between ROIs reads its table.
+        return _regions("region_expression", view_id, body, opts, entry, mode)
     if view_id == "correlation":
         w = _words(mode)
         facts = _correlation(entry, w)
@@ -591,7 +594,17 @@ def _composition_rows(body, opts, entry):
 
 
 def _composition(tool_id, view_id, body, opts, entry, mode):
+    if view_id == "enrichment":
+        # Split by ROIs, neighborhoods or aggregates: sp.roiEnrichment's table, read as Cell types by ROI reads it.
+        return _regions("region_enrichment", "bars", body.get("enrichment") or {}, opts, entry, mode)
     w = _words(mode)
+    if body.get("split"):
+        # Split by another column: its values stand where the images stand; the image pickers narrow the plot's
+        # images, not these rows.
+        body = {**body, "images": list(body.get("rows") or []), "image_groups": {}}
+        opts = {k: v for k, v in (opts or {}).items() if k not in ("images", "image")}
+        entry = {k: v for k, v in (entry or {}).items() if k != "shows"}
+        w = {**w, "sample": body.get("split_noun") or "group"}
     name = _namer(tool_id, body.get("column"))
     cats, images, pcts, counts, keep_i, keep_c = _composition_rows(body, opts, entry)
     facts = []
@@ -1275,11 +1288,260 @@ def _regions(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, caveats, could)
 
 
+def _table_rows(body) -> list:
+    table = (body or {}).get("table") or {}
+    keys = [c.get("key") for c in table.get("columns") or []]
+    return [dict(zip(keys, r)) for r in table.get("rows") or []]
+
+
+def _proximity(tool_id, view_id, body, opts, entry, mode):
+    """Proximity score: the images with the largest and smallest zone, the chosen types' share in it, and that
+    nothing is tested."""
+    w = _words(mode)
+    rows = [r for r in _table_rows(body) if _finite(r.get("volume")) is not None]
+    image = _image_of(opts, entry)
+    if image and view_id == "tissue":
+        rows = [r for r in rows if str(r.get("image")) == image] or rows
+    names = _and(body.get("kinds") or ["the chosen types"])
+    facts = []
+    tip = "Cells whose neighborhood holds every chosen type, over all cells (the proximity volume)."
+    if len(rows) == 1:
+        r = rows[0]
+        facts.append(_fact(f"{_pct(r['volume'])} of the {w['units']} in {r['image']} sit where {names} meet.",
+                           tip=tip, image=r["image"]))
+    elif rows:
+        hi = max(rows, key=lambda r: r["volume"])
+        lo = min(rows, key=lambda r: r["volume"])
+        facts.append(_fact(f"{hi['image']} has the largest zone: {_pct(hi['volume'])} of its {w['units']}.", tip=tip,
+                           image=hi["image"]))
+        facts.append(_fact(f"{lo['image']} has the smallest: {_pct(lo['volume'])}.", image=lo["image"]))
+    lead = max(rows, key=lambda r: _finite(r.get("density")) or 0) if rows else None
+    if lead is not None and _finite(lead.get("density")) is not None:
+        facts.append(_fact(f"In {lead['image']}, {_pct(lead['density'])} of the {names} {w['units']} are in the zone.",
+                           tip="The chosen types' cells in the zone, over all their cells (the proximity density).",
+                           image=lead["image"]))
+    caveat = _fact("Nothing here is compared with chance, so it tests nothing; Cell–cell interaction tests "
+                   "whether these kinds meet more often than chance.", tip="No p-value is computed.")
+    could = _could(f"{names} may share an interface in the images with a large zone; a type that is simply "
+                   "common reaches more of the tissue.") if rows else None
+    return _fit(facts, [caveat], could)
+
+
+def _aggregates(tool_id, view_id, body, opts, entry, mode):
+    """Cell aggregates: the share of cells in patches, the types that form most, and that nothing is tested."""
+    w = _words(mode)
+    contract = body.get("contract") or {}
+    types = contract.get("types") or {}
+    facts = []
+    share = _finite(contract.get("in_aggregates"))
+    if share is not None:
+        at = f" at {contract['purity']:g}% purity" if isinstance(contract.get("purity"), (int, float)) else ""
+        facts.append(_fact(f"{_pct(100 * share)} of the {w['units']} are in a patch that one cell type fills{at}.",
+                           tip="A cell is in a patch when one cell type makes up at least the purity share of "
+                               "its neighborhood."))
+    top = list(types.items())[:2]
+    if top:
+        facts.append(_fact("Most of them are in patches of " + _and([k for k, _ in top]) + ".", group=str(top[0][0])))
+    caveat = _fact("This thresholds a share and tests nothing; the other cells are below the purity threshold, "
+                   "stored as 'non-significant'.")
+    could = _could(f"Patches of {top[0][0]} may be structures such as nests or aggregates; a type that is most "
+                   "of the tissue fills its own neighborhood almost everywhere.", group=str(top[0][0])) if top else None
+    return _fit(facts, [caveat], could)
+
+
+def _hotspots(tool_id, view_id, body, opts, entry, mode):
+    """Hotspots: where the one shown is hot and cold, in which image most, and what the calls are relative to."""
+    w = _words(mode)
+    rows = _table_rows(body)
+    pick = (opts or {}).get("feature") if (opts or {}).get("feature") in {str(r.get("feature")) for r in rows} \
+        else None
+    names = [str(n) for n in body.get("names") or []]
+    shown = pick or (names[0] if len(names) == 1 else None)
+    if shown is None and rows:
+        ranked = sorted({str(r["feature"]) for r in rows},
+                        key=lambda f: -sum(int(r.get("hot") or 0) for r in rows if str(r["feature"]) == f))
+        shown = ranked[0]
+    mine = [r for r in rows if str(r.get("feature")) == shown]
+    facts = []
+    hot, cold = sum(int(r.get("hot") or 0) for r in mine), sum(int(r.get("cold") or 0) for r in mine)
+    cells = sum(int(r.get("cells") or 0) for r in mine)
+    if mine:
+        facts.append(_fact(f"{shown}: {_int(hot)} {w['units']} are hot (it is concentrated around them) and "
+                           f"{_int(cold)} cold (sparse around them), of {_int(cells)}.",
+                           tip="Getis-Ord Gi*, each cell's neighborhood against the rest of its image.",
+                           group=shown))
+        top = max(mine, key=lambda r: _finite(r.get("pct_hot")) or 0)
+        if len(mine) > 1 and _finite(top.get("pct_hot")):
+            facts.append(_fact(f"{top['image']} has the most: {_pct(top['pct_hot'])} of its {w['units']} hot.",
+                               image=top["image"]))
+    alpha = (body.get("contract") or {}).get("alpha")
+    caveat = _fact(f"Calls are at a false discovery rate of {alpha:g} within each {w['sample']}; neighboring "
+                   f"{w['units']} share neighbors, so they are not independent." if isinstance(alpha, (int, float))
+                   else "Calls are made within each image; neighboring cells share neighbors.")
+    could = _could(f"The hot area of {shown} may be a focus or a compartment; tissue with no structure still "
+                   "gives a few calls.", group=shown) if mine else None
+    return _fit(facts, [caveat], could)
+
+
+def _gradients(tool_id, view_id, body, opts, entry, mode):
+    """Distance gradients: for the marker on show, which way it moves with distance in how many images, the image
+    where it moves most, the images left out, and what a rank trend cannot see."""
+    w = _words(mode)
+    rows = _table_rows(body)
+    names = [str(n) for n in body.get("names") or []]
+    pick = (opts or {}).get("feature")
+    shown = pick if pick in names else (names[0] if names else None)
+    ref = str(body.get("reference") or "the structure")
+    mine = [r for r in rows if str(r.get("feature")) == shown and _finite(r.get("rho")) is not None]
+    alpha = (body.get("contract") or {}).get("alpha") or 0.05
+    facts = []
+    if mine:
+        falls = [r for r in mine if r["rho"] < 0 and _finite(r.get("p")) is not None and r["p"] < alpha]
+        rises = [r for r in mine if r["rho"] > 0 and _finite(r.get("p")) is not None and r["p"] < alpha]
+        tip = "A rank trend of the cells' values against their distance, in each image on its own."
+        if not falls and not rises:
+            facts.append(_fact(f"{shown} shows no steady rise or fall with distance from {ref} in any "
+                               f"{w['sample']}.", tip=tip, group=shown))
+        else:
+            parts = ([f"falls with distance (higher near {ref}) in {_int(len(falls))}"] if falls else []) + \
+                    ([f"rises with distance in {_int(len(rises))}"] if rises else [])
+            facts.append(_fact(f"{shown} {' and '.join(parts)} of {_int(len(mine))} {w['sample']}s.", tip=tip,
+                               group=shown))
+        top = max(mine, key=lambda r: abs(r["rho"]))
+        if len(mine) > 1:
+            facts.append(_fact(f"It moves most in {top['image']} (rank trend {top['rho']:+.2f}).",
+                               image=str(top["image"])))
+    left = [str(i) for i in body.get("left_out") or []]
+    if left:
+        facts.append(_fact(f"Left out: {_and(left[:3])}{' and more' if len(left) > 3 else ''}, with no {ref} "
+                           f"{w['units']} or too few {w['units']}."))
+    caveat = _fact(f"A steady rise or fall only: a {w['feature']} that peaks partway out reads as no trend, so "
+                   f"look at the profile. Each {w['sample']} is measured on its own.")
+    could = _could(f"{shown} may follow the {ref} structure, such as {w['units']} kept out of it or drawn to its "
+                   f"edge; a gradient of staining across the {w['sample']} looks the same.", group=shown) \
+        if mine else None
+    return _fit(facts, [caveat], could)
+
+
+def _boundary(tool_id, view_id, body, opts, entry, mode):
+    """Boundaries: the share of cells on an interface, the largest interface and its make-up, and that nothing is
+    tested."""
+    w = _words(mode)
+    contract = body.get("contract") or {}
+    facts = []
+    share = _finite(contract.get("interface"))
+    if share is not None:
+        facts.append(_fact(f"{_pct(100 * share)} of the {w['units']} sit on an interface between two regions.",
+                           tip="A cell is on the interface when enough of its neighbors are in another region."))
+    lead = contract.get("lead")
+    if lead:
+        region, _, faces = str(lead).partition(" → ")
+        facts.append(_fact(f"The largest interface is {region} facing {faces}: "
+                           f"{_int(contract.get('lead_cells'))} {w['units']}.", group=region))
+    makeup = contract.get("makeup") or {}
+    if makeup:
+        kind, part = max(makeup.items(), key=lambda kv: kv[1] or 0)
+        facts.append(_fact(f"Most of its {w['units']} are {kind} ({_pct(100 * (part or 0))}).", group=str(kind)))
+    per = body.get("interface") or {}
+    if len(per) > 1:
+        shares = {img: v["interface"] / v["cells"] for img, v in per.items() if v.get("cells")}
+        if shares:
+            hi = max(shares, key=shares.get)
+            facts.append(_fact(f"{hi} has the most: {_pct(100 * shares[hi])} of its {w['units']} on an interface.",
+                               image=hi))
+    caveat = _fact("Nothing is tested: two regions that meet along a long line always have many interface "
+                   f"{w['units']}. The radius and the foreign share decide how thick an interface is.")
+    could = _could(f"The {lead.split(' → ')[0]} edge may be a front where the regions interact; a large region "
+                   "has a long edge whatever happens on it.") if lead else None
+    return _fit(facts, [caveat], could)
+
+
+def _mixed_model(tool_id, view_id, body, opts, entry, mode):
+    """Mixed model: the clearest differences with their intervals, the patients and images behind them, what p may
+    say, and what not fitted means."""
+    w = _words(mode)
+    contract = body.get("contract") or {}
+    rows = [r for r in _table_rows(body) if _finite(r.get("effect")) is not None]
+    want = _clean_pick(opts)
+    if want:
+        rows = [r for r in rows if str(r.get("type")) == want] or rows
+    points = any("points" in str(c.get("label")) for c in (body.get("table") or {}).get("columns") or [])
+    ref = str(contract.get("reference") or "the reference")
+    facts = []
+    for r in rows[:2]:
+        e = float(r["effect"])
+        size = f"{e:+.1f} points of share" if points else f"{e:+.3g}"
+        text = f"{r['type']}: {size} in {r.get('group')} vs {ref}"
+        if _finite(r.get("lo")) is not None and _finite(r.get("hi")) is not None:
+            text += (f" (95% interval {float(r['lo']):+.1f} to {float(r['hi']):+.1f})" if points else
+                     f" (95% interval {float(r['lo']):+.3g} to {float(r['hi']):+.3g})")
+        facts.append(_fact(text + ".", tip="The group's fixed effect, with each patient's images sharing a baseline "
+                                           "of their own.", group=str(r["type"])))
+    per, groups = contract.get("per_group") or [], contract.get("groups") or []
+    who = str(contract.get("patient") or "patient")
+    unit = _fact(f"Each {who} counted once: " + ", ".join(f"{n} {g}" for n, g in zip(per, groups))
+                 + (f", over {_int(contract['images'])} {w['sample']}s." if contract.get("images") else "."),
+                 tip=(body.get("unit") or {}).get("text")) if per and len(per) == len(groups) else None
+    if contract.get("drawn_by_hand"):
+        p = _fact("These groups were drawn by hand: no p is read.")
+    elif contract.get("passing"):
+        p = _fact(f"{contract['passing']} of {contract.get('n_tests')} pass an adjusted p below 0.05.",
+                  tip="p read on the patients, adjusted for testing every row (Benjamini-Hochberg).")
+    else:
+        p = _fact(f"None of {contract.get('n_tests') or len(rows)} passes an adjusted p below 0.05; that does not "
+                  "show they are alike.")
+    caveat = _fact(f"{_int(contract['not_fitted'])} not fitted: too few {who}s in a group, or no spread to model."
+                   ) if contract.get("not_fitted") else None
+    lead = rows[0] if rows else None
+    could = _could(f"{lead['type']} may differ between the groups beyond the spread between {who}s; a few {who}s "
+                   f"with many {w['sample']}s still weigh less than many {who}s.", group=str(lead["type"])) \
+        if lead else None
+    return _fit(facts, [p, unit, caveat], could)
+
+
+def _fold_change(tool_id, view_id, body, opts, entry, mode):
+    """Fold change: the largest ratios, against what, the types absent from the reference, and that nothing is
+    tested."""
+    contract = body.get("contract") or {}
+    rows = [r for r in _table_rows(body) if _finite(r.get("log2")) is not None]
+    rows.sort(key=lambda r: -abs(float(r["log2"])))
+    from plexora.plugins.scimap.server import headlines
+
+    floor = headlines.KIND_FLOOR["share"]  # percent, as the table holds the shares
+    common = [r for r in rows if (_finite(r.get("share")) or 0) >= floor and (_finite(r.get("ref")) or 0) >= floor]
+    seen = set()
+    rows = [r for r in (common or rows) if not (str(r.get("type")) in seen or seen.add(str(r.get("type"))))]
+    refs = [str(v) for v in contract.get("reference") or ()]
+    ref = _and(refs[:2]) if refs else "the reference"
+    many = len(body.get("samples") or []) > 1
+    facts = []
+    for r in rows[:2]:
+        x, more = _fold(float(r["log2"]))
+        where = f" in {r['sample']}" if many else ""
+        text = f"{r['type']}: {x} {more}{where} than in {ref}"
+        if _finite(r.get("share")) is not None and _finite(r.get("ref")) is not None:
+            text += f" ({_pct(r['share'])} against {_pct(r['ref'])})"
+        facts.append(_fact(text + ".", tip="Its share here divided by its share in the reference.",
+                           group=str(r["type"])))
+    absent = contract.get("absent_in_reference") or []
+    if absent:
+        facts.append(_fact(f"Absent from {ref}, so no ratio: {_and(absent[:3])}"
+                           + (" and more." if len(absent) > 3 else ".")))
+    caveat = _fact("One against another: nothing is tested, and a cell type rare in the reference gives a large "
+                   "ratio from few cells; read the shares in the table.")
+    lead = rows[0] if rows else None
+    could = _could(f"{lead['type']} may differ between these samples; Compare groups says whether that holds "
+                   "across samples.", group=str(lead["type"])) if lead else None
+    return _fit(facts, [caveat], could)
+
+
 _FAMILIES = {"groups": _groups, "nbh_labels": _groups, "expression": _expression, "embedding": _embedding,
              "graph": _graph, "normalized": _normalized, "composition": _composition, "compare": _compare,
              "quality": _quality, "interaction": _interaction, "distance": _distance,
              "neighborhoods": _neighborhoods, "markers": _markers, "svg": _svg, "regions": _regions,
-             "association": _association, "survival": _survival}
+             "association": _association, "survival": _survival, "proximity": _proximity,
+             "aggregates": _aggregates, "hotspots": _hotspots, "gradients": _gradients, "boundary": _boundary,
+             "mixed_model": _mixed_model, "fold_change": _fold_change}
 _TOOLS = {"region_expression": _regions}
 
 

@@ -326,9 +326,10 @@ def test_qa_data_20_regions_left_out_for_too_few_cells_are_named():
     rows = [{"image": "img", "roi": "Tumour", "feature": "A", "log2Ratio": 1.0, "observed": 40, "expected": 20}]
     made = headlines.region_enrichment(rows, "ROI", too_small=np.asarray(["Stroma in img (1)", "Box in img (0)"]),
                                        min_cells=10)
-    assert "Left out for fewer than 10 cells: Stroma in img (1), Box in img (0)." in made["headline"]["rest"]
+    # Named under "In your result" (reading.py reads the contract), not in the headline.
     assert made["contract"]["too_small"] == ["Stroma in img (1)", "Box in img (0)"]
-    assert "Left out" not in headlines.region_enrichment(rows, "ROI")["headline"]["rest"]
+    assert "Left out" not in made["headline"]["rest"]
+    assert "too_small" not in headlines.region_enrichment(rows, "ROI")["contract"]
 
 
 # -- small data ------------------------------------------------------------------------------

@@ -790,11 +790,6 @@ input[type="checkbox"].sm-check {
     font-size: 13px;
 }
 
-.sm-tool-reason {
-    color: var(--text-muted);
-    font-size: 11px;
-}
-
 .sm-tool-tail {
     align-items: center;
     color: var(--text-muted);
@@ -814,34 +809,6 @@ input[type="checkbox"].sm-check {
     width: 14px;
 }
 
-/* UX-19: ink, underlined on hover; never a blue link. */
-.sm-tool-link {
-    background: none;
-    border: 0;
-    color: var(--sm-primary);
-    cursor: pointer;
-    font: inherit;
-    font-size: 11px;
-    font-weight: 600;
-    padding: 0;
-    white-space: nowrap;
-}
-
-.sm-tool:hover .sm-tool-link,
-button.sm-tool-link:hover {
-    text-decoration: underline;
-}
-
-/* C2: one line for a reason most of a group shares (UX-11). */
-.sm-tools-need {
-    align-items: baseline;
-    color: var(--text-secondary);
-    display: flex;
-    flex-wrap: wrap;
-    font-size: 11px;
-    gap: 4px 8px;
-    padding: 0 8px 6px;
-}
 
 /* C2: the tools this data is not for, folded at the foot. */
 .sm-tools-fold {

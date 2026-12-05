@@ -104,7 +104,8 @@ def _run(path, eff):
 
 def test_statistics_is_a_category_after_spatial_with_three_steps():
     cats = {c["id"]: c for c in tools.describe()}
-    assert [c["id"] for c in tools.describe()][-2:] == ["spatial", "statistics"]
+    ids = [c["id"] for c in tools.describe()]
+    assert ids.index("statistics") == ids.index("spatial") + 1
     assert cats["statistics"]["title"] == "Statistics"
     assert [t["id"] for t in cats["statistics"]["tools"]] == ["compare", "association", "survival"]
     assert tools.TOOLS["association"]["call"] == "cl.responseAssociation"

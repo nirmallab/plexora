@@ -49,7 +49,8 @@ class View:
     quick: tuple = ()
     defaults: dict = field(default_factory=dict)
     #: plot | image (matplotlib only, sent as a picture) | compute (needs a
-    #: computation the step did not make) | table | embedding (page-drawn).
+    #: computation the step did not make) | table | embedding (page-drawn) |
+    #: lines (a stored SCIMAP Pro table no `pl` function draws, drawn as lines by figures.py).
     kind: str = "plot"
     #: What a click on a mark means: the role of each axis (see `_roles`).
     axes: dict = field(default_factory=dict)
@@ -120,6 +121,20 @@ class Ctx:
     #: Cell composition of a Cell types step's named states (`<label>_state`): the label column they refine,
     #: so the states are drawn within each type per image (BIOLOGIST-09).
     state_of: str | None = None
+    #: Distance gradients: the structure distances are measured from (one value of the reference column).
+    #: Fold change: the reference it divides by.
+    reference: str | None = None
+    #: Mixed model: the column naming the patient each image is nested in.
+    nested: str | None = None
+    #: Cell composition split by another column than the image (its values stand where the images stand), and
+    #: what one value is called ("ROI"). None: per image, as before.
+    per: str | None = None
+    per_noun: str = "group"
+    #: Cell composition split by ROIs, neighborhoods or aggregates: the `sp.roiEnrichment` table it ran.
+    enrichment: str | None = None
+    #: Marker expression comparing two values of its Group by column (`sp.roiPseudobulkDE`):
+    #: `{label, target, reference, unit}`.
+    compared: dict | None = None
 
     @property
     def imaging(self) -> bool:
@@ -216,7 +231,46 @@ def context(tool_id, eff, work, display=None) -> Ctx:
                 c.top = results.stat_top(work.get("path"), label)
             except Exception:  # noqa: BLE001 -- the curves fall back to the first feature
                 c.top = None
-    c.density = shown.get("density") if tool_id == "composition" else None
+    if tool_id == "hotspots":
+        # What a Hotspots run mapped, each written as `<label>_<name>` (hot, cold or none): its map's choices.
+        c.features = [str(n) for n in shown.get("names") or []]
+        c.what = "expression" if shown.get("what") == "marker" else None
+    if tool_id == "gradients":
+        # The markers it measured (the profile's choices, opened on the one the headline names), the structure,
+        # and the cell labels the By cell type view groups by.
+        c.features = [str(n) for n in shown.get("names") or []]
+        c.what = "expression"
+        c.reference = shown.get("reference") or (eff.get("kwargs") or {}).get("referenceValue")
+        c.group = inputs.get("labels") if inputs.get("labels") in columns else None
+        if label and work.get("path"):
+            try:
+                from plexora.plugins.scimap.server import results
+
+                c.top = results.gradients_top(work.get("path"), label)
+            except Exception:  # noqa: BLE001 -- the profile falls back to the first marker
+                c.top = None
+    if tool_id == "boundary":
+        # The cell labels each interface's make-up is split by (and coloured as the notebook keeps them).
+        c.group = inputs.get("labels") if inputs.get("labels") in columns else None
+    if tool_id == "mixed_model":
+        # What it modelled (each label's share, or a spatial result's pairs), the patient column, and the feature
+        # the images view opens on (the lowest p, as the headline leads).
+        k = eff.get("kwargs") or {}
+        c.what = "result" if inputs.get("result") else "composition"
+        c.features = c.categories(k.get("values")) if c.what == "composition" else []
+        c.nested = k.get("nestedIn")
+        c.by = k.get("groupBy") if k.get("groupBy") in columns else None
+        if label and work.get("path"):
+            try:
+                from plexora.plugins.scimap.server import results
+
+                c.top = results.stat_top(work.get("path"), label)
+            except Exception:  # noqa: BLE001 -- the images view falls back to SCIMAP Pro's own pick
+                c.top = None
+    if tool_id == "fold_change":
+        ref = [str(v) for v in (eff.get("kwargs") or {}).get("fromGroup") or ()]
+        c.reference = (", ".join(ref[:2]) + (f" and {len(ref) - 2} more" if len(ref) > 2 else "")) if ref else None
+    c.density =shown.get("density") if tool_id == "composition" else None
     if c.density:
         from plexora.plugins.scimap.server import install
 
@@ -224,6 +278,14 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.density = c.density if install.supports("cell_density") else None
     if tool_id == "composition" and source and str(source).endswith("_state") and str(source)[:-6] in columns:
         c.state_of = str(source)[:-6]
+    if tool_id == "composition" and inputs.get("split") in columns:
+        c.per = inputs["split"]
+        c.per_noun = str(shown.get("split_noun") or "group")
+        c.enrichment = label if eff.get("key") == "sp.roiEnrichment" else None
+    if tool_id == "expression" and eff.get("key") == "sp.roiPseudobulkDE" and label:
+        k = eff.get("kwargs") or {}
+        c.compared = {"label": label, "target": k.get("target"), "reference": k.get("reference"),
+                      "unit": k.get("replicateBy") or image}
     own = {label, source, image}
     if shown.get("splits") is not None:
         # The sample table's own columns, stored with the run, the confirmed condition first: never a QC
@@ -647,6 +709,41 @@ def _composition(method):
                              horizontal=o.get("horizontal") == "h" or None, color=_custom_colors(c, c.source))
 
 
+def _split_bars(method):
+    """Cell composition split by another column: a bar per value of it (an ROI, a neighborhood, a condition),
+    each image's bars kept apart and labelled "Tumour · i0" when there are several."""
+    def kw(c, o):
+        from plexora.plugins.scimap.server import install
+
+        apart = c.many
+        out = dict(xAxis=c.per, yAxis=c.source, method=method, groupBy=c.image if apart else None,
+                   subsetGroupBy=_clean(o, "images") if apart else None, subsetYAxis=_clean(o, "groups"),
+                   orderXAxis=_order(c, c.per), orderYAxis=_order(c, c.source, _clean(o, "groups")),
+                   horizontal=o.get("horizontal") == "h" or None, color=_custom_colors(c, c.source))
+        if apart and install.has_param("pl.barplot", "tickFormat"):
+            out["tickFormat"] = "{x} · {group}"
+        return out
+    return kw
+
+
+def _split_where(c, o):
+    """Where each kind is across the values of the split column, image by image when there are several."""
+    from plexora.plugins.scimap.server import install
+
+    apart = c.many
+    out = dict(xAxis=c.source, yAxis=c.per, method="percent", groupBy=c.image if apart else None,
+               subsetGroupBy=_clean(o, "images") if apart else None, subsetXAxis=_clean(o, "groups"),
+               orderXAxis=_order(c, c.source, _clean(o, "groups")), orderYAxis=_order(c, c.per),
+               horizontal=o.get("horizontal") == "h" or None, color=_custom_colors(c, c.per))
+    if apart and install.has_param("pl.barplot", "tickFormat"):
+        out["tickFormat"] = "{x} · {group}"
+    return out
+
+
+def _apart(c) -> str:
+    return ", image by image" if c.many else ""
+
+
 #: A distance has no midpoint: the page's sequential map, on the page and in the download alike
 #: (INTERPRETATION-R5-05). Against chance is signed and diverges at 0 (SCIMAP Pro's default).
 DISTANCE_CMAP = "viridis"
@@ -744,32 +841,51 @@ CATALOGUE = {
                                subsetXAxis=_clean(o, "groups"), orderXAxis=_order(c, c.source, _clean(o, "groups")),
                                horizontal=o.get("horizontal") == "h" or None, color=_custom_colors(c, c.image)),
              "Cells of each kind", controls=("groups", "horizontal"), axes={"x": "group"},
-             when=lambda c: not c.many),
+             when=lambda c: not c.many and not c.per),
         View("stacked", "Stacked share", "Share of each kind in each image", "stacked", "barplot",
              _composition("percent"), lambda c, o: "Share of cells" + (" per image" if c.many else ""),
-             controls=("images", "groups", "horizontal"), axes={"x": "image", "series": "group"}),
+             controls=("images", "groups", "horizontal"), axes={"x": "image", "series": "group"},
+             when=lambda c: not c.per),
+        # Split by another column (owner, 2026-12-05): the same views with its values where the images stand.
+        # One id each, so a kept panel opens on the split's own variant.
+        View("stacked", "Stacked share", "Share of each kind in each value of the split", "stacked", "barplot",
+             _split_bars("percent"), lambda c, o: f"Share of cells per {c.per_noun}{_apart(c)}",
+             controls=("images", "groups", "horizontal"), axes={"series": "group"}, when=lambda c: bool(c.per)),
         View("counts", "Counts", "Cells of each kind in each image", "columns", "barplot",
              _composition("absolute"), lambda c, o: "Cells of each kind" + (" per image" if c.many else ""),
-             controls=("images", "groups", "horizontal"), axes={"x": "image", "series": "group"}),
+             controls=("images", "groups", "horizontal"), axes={"x": "image", "series": "group"},
+             when=lambda c: not c.per),
+        View("counts", "Counts", "Cells of each kind in each value of the split", "columns", "barplot",
+             _split_bars("absolute"), lambda c, o: f"Cells of each kind per {c.per_noun}{_apart(c)}",
+             controls=("images", "groups", "horizontal"), axes={"series": "group"}, when=lambda c: bool(c.per)),
         View("where", "Where each kind is", "Which images each kind comes from", "hbars", "barplot",
              lambda c, o: dict(xAxis=c.source, yAxis=c.image, method="percent",
                                subsetXAxis=_clean(o, "groups"), subsetYAxis=_clean(o, "images"),
                                orderXAxis=_order(c, c.source, _clean(o, "groups")),
                                horizontal=o.get("horizontal") == "h" or None, color=_custom_colors(c, c.image)),
              "Where each kind of cell is", controls=("groups", "images", "horizontal"),
-             axes={"x": "group", "series": "image"}, when=lambda c: c.many),
+             axes={"x": "group", "series": "image"}, when=lambda c: c.many and not c.per),
+        View("where", "Where each kind is", "Which values of the split each kind comes from", "hbars", "barplot",
+             _split_where, lambda c, o: f"Where each kind of cell is, by {c.per_noun}{_apart(c)}",
+             controls=("groups", "images", "horizontal"), axes={"x": "group"}, when=lambda c: bool(c.per)),
+        # Split by ROIs, neighborhoods or aggregates: SCIMAP Pro's sp.roiEnrichment, drawn as Cell types by ROI
+        # draws it (pl.volcano kind="bars"; p ranks within an image and is not drawn).
+        View("enrichment", "Against the rest of the image", "Each value's cell types against the rest of its image",
+             "hbars", "volcano", lambda c, o: dict(label=c.enrichment, kind="bars", groupBy="roi", names="feature"),
+             lambda c, o: f"Cell types in each {c.per_noun} against the whole image (log2 observed / expected)",
+             when=lambda c: bool(c.enrichment)),
         View("grouped", "Grouped by a sample column", "Images side by side within each group of samples",
              "grouped", "barplot", _grouped,
              lambda c, o: "Share of cells per image, by " + (_clean(o, "groupby") or (c.splits[0] if c.splits else "")),
              controls=("groupby", "groups"), quick=("groupby",), axes={"x": "image", "series": "group"},
-             when=_has_splits),
+             when=lambda c: _has_splits(c) and not c.per),
         View("similarity", "Sample similarity", "How alike the images' compositions are", "grid",
              "correlation",
              lambda c, o: dict(by="group", groupBy=c.image, condition=c.source, normalize=True, layer=None,
                                subsetGroups=_clean(o, "images"),
                                clusterRows=_cluster(o, "cluster"), clusterColumns=_cluster(o, "cluster")),
              "Correlation of the images' compositions", controls=("images", "order"), defaults={"order": "cluster"},
-             when=lambda c: len(c.images) > 2),
+             when=lambda c: len(c.images) > 2 and not c.per),
         # BIOLOGIST-09: a Cell types step's named states, as the share of each type's cells in each state, per image.
         View("states", "States within each type", "The share of each cell type's cells in each state, per image",
              "grouped", "barplot",
@@ -790,10 +906,19 @@ CATALOGUE = {
              lambda c, o: dict(phenotype=c.source, groupBy=c.image, subsetPhenotype=_clean(o, "groups"),
                                subsetGroupBy=_clean(o, "images"), colors=_custom_colors(c, c.source)),
              lambda c, o: "Share of cells" + (" per image" if c.many else ""),
-             controls=("images", "groups"), kind="image"),
+             controls=("images", "groups"), kind="image", when=lambda c: not c.per),
         TABLE,
     ),
     "expression": (
+        # Two values of a region-like Group by compared (owner, 2026-12-05): Expression between ROIs' test,
+        # SCIMAP Pro's sp.roiPseudobulkDE, each sample counted once; its table beside it.
+        View("volcano", "Between two values", "Each {feature}'s difference between the two, against its adjusted p",
+             "scatter", "volcano",
+             lambda c, o: dict(label=(c.compared or {}).get("label"), kind="volcano", pValue="pval_adj", top=10),
+             lambda c, o: "{} against {}: difference against adjusted p".format(
+                 (c.compared or {}).get("target"), (c.compared or {}).get("reference")),
+             when=lambda c: bool(c.compared)),
+        replace(TABLE, hint="The test's numbers, sortable", when=lambda c: bool(c.compared)),
         HEATMAP, DOTPLOT, ABOVE_GATE, VIOLIN,
         View("correlation", "Marker correlation", "Which markers rise and fall together", "grid", "correlation",
              lambda c, o: _matrix_kw(c, o, by="marker", subsetMarkers=_clean(o, "markers") or c.markers,
@@ -1003,6 +1128,124 @@ CATALOGUE["survival"] = (
          controls=("feature",), quick=("feature",), defaults={"feature": lambda c: c.top}),
     TABLE,
 )
+def _map(hint, title, color, *, controls=("image", "points"), quick=("image",), when=None):
+    """A tissue map of one image, coloured by a column the step wrote (drawn by the page from every cell)."""
+    return View("tissue", "Tissue map", hint, "map", "spatialScatterPlot", lambda c, o: _scatter(c, o, color(c, o)),
+                lambda c, o: title(c, o) + " in " + (_one(c, o) or "the tissue"), controls=controls, quick=quick,
+                defaults={"points": 1.0}, kind="embedding",
+                when=when or (lambda c: bool(c.images) and bool(c.label)))
+
+
+def _hot_name(c, o):
+    """The cell type or marker a Hotspots map shows: the one chosen, else the first mapped."""
+    pick = _clean(o, "feature")
+    return pick if pick in c.features else (c.features[0] if c.features else None)
+
+
+# Advanced. Proximity score: SCIMAP Pro's bars of the two shares per image (pl.spatialProximityScore), and the
+# cells of the chosen types the zone reaches (its obs column, "for looking at, not for counting").
+CATALOGUE["proximity"] = (
+    View("scores", "Scores", "How much of each image lies in the zone, and how much of the chosen types",
+         "columns", "spatialProximityScore", lambda c, o: dict(label=c.label, orderXAxis=_order(c, c.image)),
+         "Share in the zone per image: of all cells, and of the chosen types' cells", axes={"x": "image"}),
+    _map("The cells of the chosen types the zone reaches", lambda c, o: "Cells the zone reaches",
+         lambda c, o: c.label),
+    TABLE,
+)
+CATALOGUE["aggregates"] = (
+    _map("Each cell colored by the cell type whose patch it is in", lambda c, o: "Aggregates",
+         lambda c, o: c.label),
+    TABLE,
+)
+CATALOGUE["hotspots"] = (
+    _map("Hot, cold and other cells, for one cell type or marker",
+         lambda c, o: f"Hotspots of {_hot_name(c, o) or 'each'}",
+         lambda c, o: f"{c.label}_{_hot_name(c, o)}", controls=("feature", "image", "points"),
+         quick=("feature", "image"), when=lambda c: bool(c.images) and bool(c.features)),
+    TABLE,
+)
+
+
+def _profile_feature(c, o):
+    """The marker a gradient profile shows: the one chosen, else the one the headline names, else the first."""
+    pick = _clean(o, "feature")
+    if pick in c.features:
+        return pick
+    return c.top if c.top in c.features else (c.features[0] if c.features else None)
+
+
+def _from(c) -> str:
+    return f"the nearest {c.reference}" if c.reference else "the structure"
+
+
+# Distance gradients: SCIMAP Pro stores each image's binned profile (`uns[label_profile]`) and draws none of it,
+# so the profile is drawn as lines from that table (figures.profile_figure), never recomputed; how far each cell
+# type sits is SCIMAP Pro's violin of the distance column it wrote.
+CATALOGUE["gradients"] = (
+    View("profile", "Against distance", "Each image's mean of one marker in each distance bin", "scatter", None,
+         lambda c, o: dict(label=c.label, feature=_profile_feature(c, o), images=_clean(o, "images")),
+         lambda c, o: f"{_profile_feature(c, o)} against distance to {_from(c)}",
+         controls=("feature", "images"), quick=("feature",), kind="lines", when=lambda c: bool(c.features)),
+    View("bytype", "By cell type", "How far each cell type's cells sit from the structure", "violin", "violin",
+         lambda c, o: dict(keys=[f"{c.label}_distance"], groupBy=c.group, subset=_clean(o, "images"),
+                           imageId=c.image, customColors=_custom_colors(c, c.group)),
+         lambda c, o: f"Distance ({c.unit}) to {_from(c)}, by {c.group}", controls=("images",),
+         when=lambda c: bool(c.group) and bool(c.label)),
+    TABLE,
+)
+# Boundaries: SCIMAP Pro's region-by-region matrix and interface make-up (pl.boundary), the interface cells on
+# the tissue, and the interfaces of each image.
+CATALOGUE["boundary"] = (
+    View("meets", "Which regions meet", "Of each region's cells, the share on its edge with each other region",
+         "grid", "boundary", lambda c, o: dict(label=c.label, kind="heatmap", values="shareOfRegion"),
+         "Share of each region's cells on its edge with another"),
+    View("makeup", "What sits on each edge", "The cell types on each interface", "hbars", "boundary",
+         lambda c, o: dict(label=c.label, kind="composition", customColors=_custom_colors(c, c.group)),
+         lambda c, o: f"{c.group} on each interface", when=lambda c: bool(c.group)),
+    _map("Interface and interior cells", lambda c, o: "Interface cells", lambda c, o: c.label),
+    TABLE,
+)
+
+
+def _mixed_title(c, o) -> str:
+    base = "Difference in the share of each cell type" if c.what != "result" else "Difference in each pair"
+    return base + (f", each {c.nested} its own baseline" if c.nested else "")
+
+
+def _mixed_feature(c, o):
+    """The feature the images view shows: the one chosen, else the lowest p (as the headline leads)."""
+    pick = _clean(o, "feature")
+    return pick or c.top
+
+
+def _mixed_samples_title(c, o) -> str:
+    name = _mixed_feature(c, o)
+    shown = (("Share of " + name) if name else "The top cell type") if c.what != "result" else (name or "The top pair")
+    return shown + " in each image" + (f", by {c.by}" if c.by else "")
+
+
+# Mixed model: SCIMAP Pro's forest and per-replicate dots of a comparison (pl.compareGroups) read its table as they
+# read Compare groups': the effect with its interval and adjusted p, and each image's value in its group.
+CATALOGUE["mixed_model"] = (
+    View("forest", "Differences", "Each feature's difference between the groups, with its interval", "forest",
+         "compareGroups", lambda c, o: dict(label=c.label, kind="forest"), _mixed_title),
+    View("samples", "Images", "The images behind one feature, in each group", "dots", "compareGroups",
+         lambda c, o: dict(label=c.label, kind="samples", feature=_mixed_feature(c, o)), _mixed_samples_title,
+         controls=("feature",), quick=("feature",), defaults={"feature": lambda c: c.top}),
+    TABLE,
+)
+
+
+def _fold_title(c, o) -> str:
+    return f"Each cell type's share against {c.reference or 'the reference'}, as a log2 ratio (0: the same)"
+
+
+# Fold change: SCIMAP Pro's matrix of ratios (pl.foldChange), one row per sample set against the reference.
+CATALOGUE["fold_change"] = (
+    View("heatmap", "Ratios", "Each sample's share of each cell type over the reference's", "grid", "foldChange",
+         lambda c, o: dict(label=c.label, kind="heatmap"), _fold_title),
+    TABLE,
+)
 CATALOGUE["quality"] = (
     View("perimage", "By image", "How many cells were flagged in each image", "columns", "barplot",
          lambda c, o: dict(xAxis=c.image, yAxis=c.label, method=o.get("bars") or "percent",
@@ -1074,6 +1317,8 @@ FAMILY = {
     "markers": "markers", "compare": "compare", "quality": "quality",
     "normalize": "normalized", "pca": "graph", "svg": "svg", "region_enrichment": "regions",
     "association": "association", "survival": "survival",
+    "proximity": "proximity", "aggregates": "aggregates", "hotspots": "hotspots",
+    "gradients": "gradients", "boundary": "boundary", "mixed_model": "mixed_model", "fold_change": "fold_change",
 }
 
 #: What a step opens on: its primary view, one panel that answers the step's
@@ -1092,6 +1337,13 @@ DEFAULTS = {
     "compare": ("forest",),
     "association": ("effect",),
     "survival": ("forest",),
+    "proximity": ("scores",),
+    "aggregates": ("tissue",),
+    "hotspots": ("tissue",),
+    "gradients": ("profile",),
+    "boundary": ("meets",),
+    "mixed_model": ("forest",),
+    "fold_change": ("heatmap",),
     "quality": ("perimage",),
     "normalized": ("histograms",),
     "graph": ("pca",),
@@ -1128,6 +1380,9 @@ def primary(tool_id, c: Ctx | None = None) -> View | None:
     elif c is not None and FAMILY.get(tool_id) == "survival" and c.what == "composition":
         # A share's hazard ratio is per whole share (0 to 100%), a scale no forest reads well: the curves first.
         wanted = ("curve",) + tuple(wanted)
+    elif c is not None and c.compared:
+        # Marker expression comparing two values opens on the comparison.
+        wanted = ("volcano",) + tuple(wanted)
     elif c is not None and c.state_of:
         wanted = ("states",)
     elif c is not None and c.by and c.many and FAMILY.get(tool_id) == "composition":
@@ -1142,7 +1397,14 @@ def default_panels(tool_id, c: Ctx | None = None) -> list[dict]:
     # A default panel is named after its view, so `figures/heatmap.png`
     # keeps naming the same figure.
     view = primary(tool_id, c)
-    return [{"id": view.id, "view": view.id, "opts": {}}] if view else []
+    out = [{"id": view.id, "view": view.id, "opts": {}}] if view else []
+    # A folded call's result beside the step's own (owner, 2026-12-05): Cell composition's enrichment beside
+    # the shares, Marker expression's heatmap beside its comparison.
+    second = ("enrichment" if c is not None and c.enrichment else
+              "heatmap" if c is not None and c.compared else None)
+    if view and second and second != view.id and find(tool_id, second, c) is not None:
+        out.append({"id": second, "view": second, "opts": {}})
+    return out
 
 
 # -- settings kept on the cell -------------------------------------------------

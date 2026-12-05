@@ -95,3 +95,13 @@ def test_the_page_sees_which_step_is_unused(held):
     cell = next(c for c in held["doc"]["cells"] if c["id"] == first)
     assert cell["staged"] is True
     assert notebooks.is_unused(held["doc"], cell)
+
+
+def test_a_shortcut_pick_opens_its_step_on_one_view_and_stays_replaceable(held):
+    """Cell density: a Cell composition step that opens on Cells per mm²; an unknown view is dropped."""
+    made = ops(held, {"op": "add_cell", "tool": "composition", "staged": True,
+                      "views": [{"id": "density", "view": "density", "opts": {}}, {"id": "x", "view": "nope"}]})
+    cell = next(c for c in held["doc"]["cells"] if c["id"] == made[0]["_created"])
+    assert cell["views"] == [{"id": "density", "view": "density", "opts": {}}]
+    answer = ops(held, {"op": "add_cell", "tool": "umap", "staged": True, "replace_staged": cell["id"]})[0]
+    assert answer["_replaced"] == cell["id"]

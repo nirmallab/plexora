@@ -560,6 +560,365 @@ def survival(rows, params, *, column=None, measure=False, hand=False, sample_wor
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
 
 
+#: Said by every Advanced spatial step whose function tests nothing (SCIMAP Pro's own `not_when`).
+NO_P = "No p-value: the share is not compared with chance; Cell–cell interaction tests that."
+
+
+def _median(values) -> float:
+    ordered = sorted(values)
+    n = len(ordered)
+    return ordered[n // 2] if n % 2 else (ordered[n // 2 - 1] + ordered[n // 2]) / 2
+
+
+def proximity(rows, kinds, *, reach="", sample_word="image") -> dict:
+    """Proximity score: how much of each image lies where every chosen type is in a cell's neighborhood
+    (volume: of all cells) and how much of the chosen types' own cells (density), the median over the images
+    when there are several. Nothing is tested (`NO_P`). `rows`: `[{image, volume, density}]`, shares 0-1."""
+    names = _and(kinds) if kinds else "the chosen types"
+    usable = [r for r in rows if _finite(r.get("volume")) is not None]
+    contract = {"kinds": list(kinds), "n_images": len(usable), "p_read": False, "test": None}
+    if not usable or not any(_finite(r["volume"]) for r in usable):
+        return {"headline": {"strong": f"No cell has {names} all in its neighborhood",
+                             "rest": f"{reach}. A wider radius makes the zone larger."}, "contract": contract}
+    vol = [_finite(r["volume"]) for r in usable]
+    den = [_finite(r.get("density")) or 0.0 for r in usable]
+    contract.update(volume=_median(vol), density=_median(den))
+    if len(usable) == 1:
+        strong = f"{_share(vol[0])} of cells sit where {names} meet"
+        rest = f"{reach}; {_share(den[0])} of the {names} cells are in that zone."
+    else:
+        strong = f"A median {_share(_median(vol))} of cells sit where {names} meet"
+        rest = (f" (from {_share(min(vol))} to {_share(max(vol))} by {sample_word}){reach}; a median "
+                f"{_share(_median(den))} of the {names} cells are in that zone.")
+    return {"headline": {"strong": strong, "rest": f"{rest} {NO_P}"}, "contract": contract}
+
+
+def aggregates(per_image, *, purity=None, reach="", below="non-significant", sample_word="image") -> dict:
+    """Cell aggregates: the share of cells in a patch one cell type fills at `purity`, the types holding most,
+    and the range by image. Nothing is tested: the other cells are below the purity threshold, stored as
+    `below`. `per_image`: `{image: {aggregate: cells}}`."""
+    totals, inside, by_type = [], [], {}
+    for counts in per_image.values():
+        total = sum(counts.values())
+        n_in = sum(v for k, v in counts.items() if k != below)
+        if total:
+            totals.append(total)
+            inside.append(n_in / total)
+        for k, v in counts.items():
+            if k != below:
+                by_type[k] = by_type.get(k, 0) + v
+    n_cells, n_in = sum(totals), sum(by_type.values())
+    at = f" at {purity:g}% purity" if isinstance(purity, (int, float)) else ""
+    contract = {"in_aggregates": n_in / n_cells if n_cells else 0.0, "purity": purity, "p_read": False,
+                "test": None, "types": {k: v for k, v in sorted(by_type.items(), key=lambda kv: -kv[1])}}
+    tail = f" No test: the other cells are below the purity threshold (stored as '{below}')."
+    if not n_in:
+        return {"headline": {"strong": "No cell's neighborhood is filled by one cell type",
+                             "rest": f"{at}{reach}. A lower purity finds broader patches.{tail}"},
+                "contract": contract}
+    top = sorted(by_type.items(), key=lambda kv: -kv[1])[:3]
+    strong = f"{_share(n_in / n_cells)} of cells are in a patch of one cell type"
+    rest = f" ({', '.join(f'{k} {_share(v / n_cells)}' for k, v in top)}){at}{reach}"
+    if len(inside) > 1:
+        rest += f"; from {_share(min(inside))} to {_share(max(inside))} by {sample_word}"
+    return {"headline": {"strong": strong, "rest": rest + "." + tail}, "contract": contract}
+
+
+def hotspots(rows, *, alpha=ALPHA, reach="", marker=False, sample_word="image") -> dict:
+    """Hotspots: the cell type or marker most often called hot (Getis-Ord, each cell against the rest of its
+    own image, the false discovery rate applied per image), its hot and cold cells, and the next ones.
+    `rows`: `[{feature, image, hot, cold, cells}]`."""
+    pooled = {}
+    for r in rows:
+        p = pooled.setdefault(str(r["feature"]), {"hot": 0, "cold": 0, "cells": 0, "shares": []})
+        p["hot"] += int(r.get("hot") or 0)
+        p["cold"] += int(r.get("cold") or 0)
+        p["cells"] += int(r.get("cells") or 0)
+        if r.get("cells"):
+            p["shares"].append(int(r.get("hot") or 0) / int(r["cells"]))
+    ranked = sorted(pooled.items(), key=lambda kv: (-(kv[1]["hot"] / kv[1]["cells"] if kv[1]["cells"] else 0),
+                                                   -kv[1]["cold"]))
+    contract = {"alpha": alpha, "names": list(pooled), "p_read": True, "unit": "cell",
+                "hot": {k: v["hot"] for k, v in pooled.items()}, "cold": {k: v["cold"] for k, v in pooled.items()}}
+    caveat = (f" Hot and cold are relative to each {sample_word}, so tissue with no structure still gives some "
+              "calls, and neighboring cells share neighbors: the calls are not independent.")
+    how = f", at a false discovery rate of {alpha:g} within each {sample_word}{reach}"
+    if not ranked or not any(v["hot"] or v["cold"] for _, v in ranked):
+        what = "the marker" if marker else ("the cell type" if len(pooled) == 1 else f"{len(pooled)} cell types")
+        return {"headline": {"strong": f"No hot or cold cells for {what}", "rest": how + "." + caveat},
+                "contract": contract}
+    name, lead = ranked[0]
+    share = f" ({_share(lead['hot'] / lead['cells'])})" if lead["cells"] else ""
+    strong = f"{name}: {count(lead['hot'], 'hot cell')}{share}, where it is concentrated"
+    rest = f", and {lead['cold']:,} cold, where it is sparse{how}"
+    if len(lead["shares"]) > 1:
+        rest += f"; from {_share(min(lead['shares']))} to {_share(max(lead['shares']))} hot by {sample_word}"
+    rest += "."
+    more = [f"{k} {_share(v['hot'] / v['cells'])}" for k, v in ranked[1:3] if v["cells"] and v["hot"]]
+    if more:
+        rest += f" Then {', '.join(more)} hot."
+    return {"headline": {"strong": strong, "rest": rest + caveat}, "contract": contract}
+
+
+def gradient_rank(records, alpha=ALPHA) -> list:
+    """Distance gradients' markers, the one that moves most first: the most images where it rises or falls at
+    `alpha` (adjusted within each image), then the largest median trend. `[(feature, [rows])]`, each row
+    `{feature, image, rho, p, cells}`."""
+    per = {}
+    for r in records:
+        per.setdefault(str(r["feature"]), []).append(r)
+
+    def key(item):
+        rows = item[1]
+        rhos = [v for v in (_finite(r.get("rho")) for r in rows) if v is not None]
+        moving = sum(1 for r in rows if (_finite(r.get("p")) is not None and r["p"] < alpha))
+        return (-moving, -abs(_median(rhos)) if rhos else 0.0, item[0])
+
+    return sorted(per.items(), key=key)
+
+
+def gradients(records, reference, *, alpha=ALPHA, far="", left_out=(), min_cells=None, sample_word="image",
+              feature_word="marker") -> dict:
+    """Distance gradients: the marker that rises or falls most steadily with distance from the structure (a
+    Spearman trend per image, adjusted within it), in how many images, and the next ones. SCIMAP Pro scores a
+    monotone trend only, and cells are not independent, so the caveat says both. `records`:
+    `[{feature, image, rho, p, cells}]`; `left_out`: the images with no result."""
+    ranked = gradient_rank(records, alpha)
+    images = sorted({str(r["image"]) for r in records})
+    ref = str(reference or "the structure")
+    contract = {"reference": reference, "alpha": alpha, "p_read": True, "unit": "cell", "test": "spearman",
+                "names": [f for f, _ in ranked], "n_images": len(images), "left_out": list(left_out)}
+    caveat = (f" Each {sample_word} on its own, a steady rise or fall only: a {feature_word} that peaks partway "
+              f"out scores near zero, so look at the profile. Cells are not independent, so the p-values are "
+              f"small long before a trend is large.")
+    gone = ""
+    if left_out:
+        why = f"no {ref} cells" + (f", or fewer than {int(min_cells):,} cells" if min_cells else "")
+        gone = f" Left out: {_and(list(left_out)[:4])}{' and more' if len(left_out) > 4 else ''} ({why})."
+    moving = [(f, rows) for f, rows in ranked
+              if any(_finite(r.get("p")) is not None and r["p"] < alpha for r in rows)]
+    how = f", at a false discovery rate of {alpha:g} within each {sample_word}{far}"
+    if not moving:
+        n = len(ranked)
+        return {"headline": {"strong": f"No {feature_word} rises or falls steadily with distance from {ref}",
+                             "rest": f"{how} ({count(n, feature_word)}, {count(len(images), sample_word)})."
+                                     + gone + caveat},
+                "contract": contract}
+
+    def way(rows):
+        rhos = [v for v in (_finite(r.get("rho")) for r in rows) if v is not None]
+        med = _median(rhos) if rhos else 0.0
+        return med, ("falls" if med < 0 else "rises")
+
+    name, rows = moving[0]
+    med, said = way(rows)
+    agree = [r for r in rows if _finite(r.get("p")) is not None and r["p"] < alpha
+             and (_finite(r.get("rho")) or 0.0) * med > 0]
+    strong = f"{name} {said} with distance from {ref}"
+    if len(images) > 1:
+        strong += f" in {len(agree)} of {len(images)} {sample_word}s"
+    near = "higher near it" if med < 0 else "lower near it"
+    rest = f" ({near}; Spearman ρ {med:+.2f}{', the median' if len(rows) > 1 else ''}{how})."
+    more = [f"{f} {way(rws)[1]}" for f, rws in moving[1:3]]
+    if more:
+        rest += f" Then {', '.join(more)}."
+    contract.update(lead=name, rho=med, agree=len(agree))
+    return {"headline": {"strong": strong, "rest": rest + gone + caveat}, "contract": contract}
+
+
+def boundary(records, per_image, *, composition=None, regions="", reach="", foreign=None,
+             sample_word="image") -> dict:
+    """Boundaries: the share of cells on an interface between regions, the largest interface (the region, the
+    one it faces, its cells and the share of the region they are), the range by image, and with cell labels
+    what that interface is mostly made of. Nothing is tested. `records`: `[{image, region, faces, cells,
+    share}]`; `per_image`: `{image: (interface cells, cells)}`; `composition`: `[{region, faces, phenotype,
+    share}]`."""
+    n_in = sum(int(i) for i, _ in per_image.values())
+    n = sum(int(t) for _, t in per_image.values())
+    pairs = {}
+    for r in records:
+        p = pairs.setdefault((str(r["region"]), str(r["faces"])), {"cells": 0, "shares": []})
+        p["cells"] += int(r.get("cells") or 0)
+        if _finite(r.get("share")) is not None:
+            p["shares"].append(float(r["share"]))
+    contract = {"p_read": False, "test": None, "interface": n_in / n if n else 0.0,
+                "pairs": {f"{a} → {b}": v["cells"] for (a, b), v in pairs.items()}}
+    at = f" at {100 * float(foreign):g}% of neighbors in another region" if isinstance(foreign, (int, float)) else ""
+    tail = " No test: two regions that meet along a long line always have many interface cells."
+    what = f" between {regions} regions" if regions else " between regions"
+    if not n_in or not pairs:
+        return {"headline": {"strong": f"No cell sits on an interface{what}",
+                             "rest": f"{reach}{at}. A larger radius or a lower share makes interfaces thicker."
+                                     + tail},
+                "contract": contract}
+    (region, faces), lead = max(pairs.items(), key=lambda kv: (kv[1]["cells"], kv[0]))
+    strong = f"{_share(n_in / n)} of cells sit on an interface{what}"
+    rest = f"{reach}{at}; the largest is {region} facing {faces}, {count(lead['cells'], 'cell')}"
+    if lead["shares"]:
+        word = "a median " if len(lead["shares"]) > 1 else ""
+        rest += f" ({word}{_share(_median(lead['shares']))} of {region}'s cells)"
+    shares = [i / t for i, t in per_image.values() if t]
+    if len(shares) > 1:
+        rest += f"; from {_share(min(shares))} to {_share(max(shares))} of cells by {sample_word}"
+    made = [c for c in composition or () if str(c.get("region")) == region and str(c.get("faces")) == faces]
+    if made:
+        top = max(made, key=lambda c: _finite(c.get("share")) or 0.0)
+        rest += f". Its cells are mostly {top['phenotype']} ({_share(_finite(top.get('share')) or 0.0)})"
+        contract["makeup"] = {str(c["phenotype"]): _finite(c.get("share")) for c in made}
+    contract.update(lead=f"{region} → {faces}", lead_cells=lead["cells"])
+    return {"headline": {"strong": strong, "rest": rest + "." + tail}, "contract": contract}
+
+
+#: What `tl.mixedModel`'s `test` column says of a feature it fitted (else `insufficient` or `failed`).
+MIXED_FITTED = ("randomIntercept", "varianceComponents")
+
+
+def _mixed_effect(row, composition) -> tuple:
+    """`(effect, interval)` of a mixed-model row in words: a share in points (the model fits the proportion), a
+    spatial result in its own unit."""
+    e, lo, hi = (_finite(row.get(k)) for k in ("effect", "ci_low", "ci_high"))
+    if composition:
+        said = f"{100 * e:+.1f} points of share"
+        interval = f"95% interval {100 * lo:+.1f} to {100 * hi:+.1f}" if lo is not None and hi is not None else None
+    else:
+        said = f"{e:+.3g}"
+        interval = f"95% interval {lo:+.3g} to {hi:+.3g}" if lo is not None and hi is not None else None
+    return said, interval
+
+
+def mixed_model(rows, params, *, groups=None, images=None, per_patient=None, composition=True, column=None,
+                hand=False, sample_word="image") -> dict:
+    """Mixed model: the feature that differs most clearly between the groups (lowest adjusted p, then the largest
+    effect), its effect against the reference with its interval, the patients and images behind each arm, and its
+    adjusted p; then what was not fitted and why. `rows`: `tl.mixedModel`'s rows as dicts; `groups`: `{group:
+    patients}`; `images`: `{group: images}`; `per_patient`: `[fewest, most]` images per patient."""
+    params = params or {}
+    patient = str(params.get("nestedIn") or "patient")
+    one, many = _replicate_word(patient, sample_word)
+    reference = str(params.get("reference") or "")
+    groups, images = dict(groups or {}), dict(images or {})
+    noun = "cell types" if composition else "pairs"
+    fitted = [r for r in rows if str(r.get("test")) in MIXED_FITTED and _finite(r.get("effect")) is not None]
+    ranked = sorted(fitted, key=lambda r: (_finite(r.get("pval_adj")) if _finite(r.get("pval_adj")) is not None
+                                           else 1.0, -abs(_finite(r.get("effect")) or 0.0)))
+    short = [r for r in rows if str(r.get("test")) == "insufficient"]
+    least = params.get("minGroups") or 3
+    contract = {"effect": "coefficient", "reference": reference, "groups": list(groups), "patient": one,
+                "per_group": list(groups.values()), "n_tests": len(fitted), "p_read": not hand,
+                "describes": bool(hand), "drawn_by_hand": bool(hand), "alpha": ALPHA,
+                "images": params.get("nImages"), "random_effects": params.get("randomEffects"),
+                "not_fitted": len(rows) - len(fitted)}
+    spread = ""
+    if per_patient and len(per_patient) == 2:
+        lo_n, hi_n = int(per_patient[0]), int(per_patient[1])
+        spread = (f" Every {one} has {count(lo_n, sample_word)}: Compare groups with Count each {patient} gives the "
+                  f"same answer more simply." if lo_n == hi_n else
+                  f" From {lo_n} to {count(hi_n, sample_word)} per {one}, each kept as a repeated measurement.")
+        contract["balanced"] = lo_n == hi_n
+    if not ranked:
+        why = f" Fewer than {least} {many} in a group for {len(short)} of them." if short else ""
+        return {"headline": {"strong": f"No model could be fitted for {len(rows)} {noun}",
+                             "rest": "." + why + spread}, "contract": contract}
+    lead = ranked[0]
+    other = str(lead.get("group") or "")
+    said, interval = _mixed_effect(lead, composition)
+    name = feature_name(lead.get("feature"), column)
+    strong = f"{name}: {said} in {other} vs {reference}" if reference else f"{name}: {said} in {other}"
+    extra = [interval] if interval else []
+    if other in groups and reference in groups:
+        tally = f"{groups[other]} vs {groups[reference]} {many}"
+        if other in images and reference in images:
+            tally += f", {images[other]} vs {images[reference]} {sample_word}s"
+        extra.append(tally)
+    p_adj = _finite(lead.get("pval_adj"))
+    if p_adj is not None and not hand:
+        extra.append(f"adjusted p {p_text(p_adj)}")
+    rest = f" ({'; '.join(extra)})" if extra else ""
+    bits = []
+    for r in ranked[1:3]:
+        e = _finite(r.get("effect"))
+        bits.append(f"{feature_name(r.get('feature'), column)} " + (f"{100 * e:+.1f} points" if composition
+                                                                    else f"{e:+.3g}"))
+    if bits:
+        rest += "; then " + ", ".join(bits)
+    rest += "."
+    if hand:
+        rest += " " + HAND_NOTE
+    else:
+        hits = sum(1 for r in fitted if (_finite(r.get("pval_adj")) or 1.0) < ALPHA)
+        contract["passing"] = hits
+        rest += (f" {hits} of {len(fitted)} {noun} pass an adjusted p below {ALPHA:g}." if hits else
+                 f" None of {len(fitted)} {noun} passes an adjusted p below {ALPHA:g}; that does not show they are "
+                 "alike.")
+    rest += spread
+    if short:
+        rest += f" {len(short)} not fitted: fewer than {least} {many} in a group."
+    singular = sum(1 for r in fitted if str(r.get("singular")).lower() in ("true", "1"))
+    if singular:
+        rest += (f" {singular} put the variance between {many} at zero: their {sample_word}s vary as much within a "
+                 f"{one} as between {many}.")
+        contract["singular"] = singular
+    unconverged = sum(1 for r in fitted if str(r.get("converged")).lower() in ("false", "0"))
+    if unconverged:
+        rest += f" {unconverged} did not converge; read them with care."
+        contract["unconverged"] = unconverged
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
+
+
+def fold_change(rows, params, *, pooled=False, sample_word="image", column=None) -> dict:
+    """Fold change: the largest ratio of shares among cell types common enough to read (KIND_FLOOR's share in both
+    the sample and the reference, when shares are known), which way and by how much, with the two shares; the
+    next two; the cell types absent from the reference (no ratio); and that it is one against another, no test.
+    `rows`: `[{sample, feature, ratio, share, reference}]` (shares as fractions, the reference's None when not
+    known)."""
+    params = params or {}
+    refs = [str(v) for v in params.get("fromGroup") or ()]
+    reference = (", ".join(refs[:2]) + (f" and {len(refs) - 2} more" if len(refs) > 2 else "")) if refs else \
+        "the reference"
+    normalize = bool(params.get("normalize", True))
+    what = "the share" if normalize else "the count"
+    samples = sorted({str(r["sample"]) for r in rows})
+    finite = [r for r in rows if _finite(r.get("ratio")) is not None and r["ratio"] > 0]
+    absent = sorted({str(r["feature"]) for r in rows if r.get("ratio") is not None and r["ratio"] == math.inf})
+    floor = KIND_FLOOR["share"] / 100.0
+    common = [r for r in finite if (_finite(r.get("share")) or 0.0) >= floor
+              and (_finite(r.get("reference")) or 0.0) >= floor] if normalize else finite
+    ranked = sorted(common or finite, key=lambda r: -abs(math.log2(r["ratio"])))
+    contract = {"effect": "share ratio" if normalize else "count ratio", "p_read": False, "describes": True,
+                "tested": False, "reference": refs, "samples": samples, "absent_in_reference": absent}
+    tail = " A ratio of one against another: no test and no p-value; Compare groups tests the shares across samples."
+    pool = f" The cells of each {params.get('imageId')} value's {sample_word}s are pooled." if pooled else ""
+    if not ranked:
+        return {"headline": {"strong": f"No ratio against {reference} could be taken",
+                             "rest": "." + (f" Absent from the reference: {_and(absent[:4])}." if absent else "")
+                                     + pool + tail}, "contract": contract}
+    lead = ranked[0]
+    many = len(samples) > 1
+    name = feature_name(lead["feature"], column)
+    strong = f"{name}: {times(math.log2(lead['ratio']))} {what} in {lead['sample']} vs {reference}"
+    extra = []
+    share, ref_share = _finite(lead.get("share")), _finite(lead.get("reference"))
+    if normalize and share is not None and ref_share is not None:
+        extra.append(f"{_share(share)} vs {_share(ref_share)}")
+    rest = f" ({'; '.join(extra)})" if extra else ""
+    # The next two cell types, each named once (its largest ratio), never the lead again in another sample.
+    named, nxt = {str(lead["feature"])}, []
+    for r in ranked[1:]:
+        if str(r["feature"]) not in named and len(nxt) < 2:
+            named.add(str(r["feature"]))
+            nxt.append(r)
+    bits = [f"{feature_name(r['feature'], column)}{' in ' + str(r['sample']) if many else ''} "
+            f"{times(math.log2(r['ratio']))}" for r in nxt]
+    if bits:
+        rest += "; then " + ", ".join(bits)
+    rest += "."
+    if absent:
+        rest += (f" Absent from the reference, so no ratio: {_and(absent[:4])}"
+                 + (f" and {len(absent) - 4} more" if len(absent) > 4 else "") + ".")
+    contract.update(lead=str(lead["feature"]), lead_sample=str(lead["sample"]), lead_ratio=lead["ratio"])
+    return {"headline": {"strong": strong, "rest": rest + pool + tail}, "contract": contract}
+
+
 def _and(items) -> str:
     items = [str(i) for i in items]
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
@@ -849,10 +1208,12 @@ def _floored(row) -> bool:
     return e is not None and e < COUNT_FLOOR
 
 
-def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None, pooled=None) -> dict:
+def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None, pooled=None,
+                      split_hint=None) -> dict:
     """Cell types by region: most over- and under-represented by observed
     over expected; p ranks pairs within an image, so it is not read
-    (BIOLOGIST-04, QA-DATA-20). Pairs under the count floor are not read."""
+    (BIOLOGIST-04, QA-DATA-20). Pairs under the count floor are not read.
+    `split_hint`: how to compare pooled named regions one by one (Cell composition: "Split by ROI_name")."""
     readable = [r for r in rows if _finite(r.get("log2Ratio")) is not None and not _floored(r)]
     floored = sum(1 for r in rows if _floored(r))
     up = max((r for r in readable if r["log2Ratio"] > 0), key=lambda r: r["log2Ratio"], default=None)
@@ -871,23 +1232,18 @@ def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None, 
         rest = f"; most under-represented: {name(down)}, {times(down['log2Ratio'])}." if down is not None else "."
     else:
         strong, rest = f"Most under-represented: {name(down)}, {times(down['log2Ratio'])} expected", "."
-    if floored:
-        rest += f" {floored} of {len(rows)} pairs rest on fewer than {COUNT_FLOOR:.0f} cells and are not read."
+    # Owner, 2026-12-05 (minimal text): the headline is the finding. Pairs not read and regions left out
+    # for size are named under "In your result" (reading.py, from the contract), not here.
     small = [str(x) for x in (too_small if too_small is not None else [])]
     if small:
-        # QA-DATA-20: a region dropped for size is named, never silently gone.
-        under = f" fewer than {int(min_cells)} cells" if min_cells else " too few cells"
-        rest += (f" Left out for{under}: {', '.join(small[:5])}"
-                 + (f" and {len(small) - 5} more" if len(small) > 5 else "") + ".")
+        # QA-DATA-20: a region dropped for size is named, never silently gone (reading.py says it).
         contract["too_small"] = small
-    rest += (" Cells are the observations, each image on its own: p ranks pairs within an image and does not "
-             "generalise beyond it.")
+    rest += " Each image on its own."
     if pooled:
         # BIOLOGIST-R5-12: a category holding several named regions is pooled; say so and how to split it.
         cat, names = next(iter(pooled.items()))
-        listed = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
-        rest += (f" {cat} holds {len(names)} named ROIs ({listed}), pooled here: compare by category or by "
-                 "ROI name? Set Compare by to ROI name to compare them one by one.")
+        hint = split_hint or "Set Compare by to ROI name"
+        rest += f" {cat} pools {len(names)} named ROIs: {hint[0].lower() + hint[1:]} to see each."
         contract["pooled_names"] = {k: list(v) for k, v in pooled.items()}
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
 
@@ -1141,8 +1497,15 @@ def composition(body, sample_word="image") -> dict:
     if cats and pooled:
         i = max(range(len(cats)), key=lambda k: pooled[k])
         lead = f" The largest share: {cats[i]}, {pooled[i]:.1f}% of cells."
-    rest = f" in {count(len(images), sample_word)}, {body.get('n_cells', 0):,} cells.{lead}"
     contract = {"effect": "share", "p_read": False, "describes": True}
+    if body.get("split"):
+        # Split by another column: its values stand where the images stand ("across 3 ROIs").
+        rows = body.get("rows") or []
+        rest = (f" across {count(len(rows), body.get('split_noun') or 'group')} ({body['split']}) in "
+                f"{count(len(images), sample_word)}, {body.get('n_cells', 0):,} cells.{lead}")
+        contract["split"] = body["split"]
+    else:
+        rest = f" in {count(len(images), sample_word)}, {body.get('n_cells', 0):,} cells.{lead}"
     groups = body.get("image_groups") or {}
     if groups:
         tally = {}
@@ -1169,4 +1532,5 @@ __all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "I
            "compare", "compare_described", "composition", "feature_name", "floored", "rank_compare", "survival",
            "count", "distance", "doubt_sentence", "gate", "interaction", "labels", "markers", "niche_hypothesis",
            "niche_sentence", "niche_verdicts", "p_text", "plural", "region_enrichment",
-           "region_expression", "svg", "text", "times", "unit_line"]
+           "region_expression", "svg", "text", "times", "unit_line", "NO_P", "proximity", "aggregates",
+           "hotspots", "gradient_rank", "gradients", "boundary", "mixed_model", "fold_change", "MIXED_FITTED"]

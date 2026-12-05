@@ -1,0 +1,42 @@
+# How to read this: the Mixed model views (Advanced). `see`, `question`, `cannot_conclude`, `mistakes` and `next`
+# describe the plot (Observed); `may_mean`, `or` are readings of it (Hypothesis).
+family: mixed_model
+line: 'Could mean: a difference between groups that holds beyond the spread between patients. With few patients per group it may be chance.'
+views:
+  forest:
+    question: How much does each {identity}'s share differ between the groups, with each patient its own baseline?
+    patterns:
+    - see: Interval far from zero.
+      may_mean: A consistent shift between the groups, larger than the patients' own spread.
+      or: A compositional knock-on of another type's change; or the groups differ in site or batch.
+    - see: Intervals all cross zero.
+      may_mean: No difference these patients can show.
+      or: 'Too few patients to detect one: absence of evidence.'
+    cannot_conclude: Cause; a difference for patients beyond these; anything from the number of {sample}s alone.
+    mistakes: Counting the {sample}s as the replicates; a patient with many {sample}s is still one patient.
+    next: Images view for the {sample}s behind a row; confirm in new patients.
+  samples:
+    question: Which {sample}s are behind one {identity}'s difference, in each group?
+    patterns:
+    - see: The groups separate cleanly.
+      may_mean: A consistent effect.
+      or: One patient's many {sample}s fill one side.
+    - see: One outlying {sample}.
+      may_mean: A heterogeneous region of that patient's tissue.
+      or: A technical problem in that {sample} (check QC).
+    cannot_conclude: A test from the dots; the model weighs each patient, the plot shows each {sample}.
+    mistakes: Reading the number of dots as the number of replicates.
+    next: Open the outlier in the viewer; Table view for the patients behind each row.
+  table:
+    question: The exact numbers behind the plot.
+    patterns:
+    - see: Rows marked too few patients.
+      may_mean: That {identity} is missing from too many patients in one group.
+      or: A group holds fewer than 3 patients in all.
+    - see: Rows marked singular.
+      may_mean: The patients' baselines did not differ for that {identity}.
+      or: Too few patients to estimate the spread between them.
+    cannot_conclude: Importance from p alone.
+    mistakes: Sorting by p and calling the top rows findings.
+    next: Sort by effect; check the top rows in the Images view.
+look_next: 'Confirm a difference in new patients; a mixed model counts each patient once, so few patients is a lead, not a finding.'

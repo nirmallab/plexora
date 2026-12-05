@@ -1,0 +1,48 @@
+# How to read this: the Boundaries views (Advanced). `see`, `question`, `cannot_conclude`, `mistakes` and `next`
+# describe the plot (Observed); `may_mean`, `or` are readings of it (Hypothesis).
+family: boundary
+line: 'Could mean: the regions with a large share on an edge interact there. Each {sample} is described on its own; nothing is tested.'
+views:
+  meets:
+    question: Of each region's {units}, what share sits on its edge with each other region?
+    patterns:
+    - see: One region has a large share facing another.
+      may_mean: That region is a thin rim or a scatter around the other, such as a margin.
+      or: The region is small, so any edge is a large share of it.
+    - see: A pair is zero.
+      may_mean: The two regions never touch.
+      or: They touch in too few {units} to pass the foreign share.
+    cannot_conclude: That a front is larger in one condition; that needs the per-{sample} shares tested across {sample}s.
+    mistakes: Expecting the matrix to be symmetric; a row reads from its own region's side.
+    next: What sits on each edge, for the {identity}s at the interface.
+  makeup:
+    question: Which {identity}s sit on each interface?
+    patterns:
+    - see: One {identity} fills most of an interface.
+      may_mean: That {identity} lines the edge, such as immune {units} at a tumor margin.
+      or: It is most of the region the interface belongs to.
+    cannot_conclude: An enrichment; the shares are not compared with the region's interior.
+    mistakes: Reading the shares across all {sample}s as any one {sample}'s; the interface {units} are pooled.
+    next: Cell composition split by the interface column, for an enrichment per {sample}.
+  tissue:
+    question: Where are the interface {units}?
+    patterns:
+    - see: A continuous line of interface {units}.
+      may_mean: A sharp edge between the regions.
+      or: A region drawn by hand, whose line the interface follows.
+    - see: Interface {units} spread through a region.
+      may_mean: The regions are mixed there rather than separated.
+      or: The radius is large, so many {units} have a foreign neighbor.
+    cannot_conclude: That the edge is biological; a drawn ROI has an edge wherever it was drawn.
+    mistakes: Treating the interface as a fixed width; the radius and the foreign share set it.
+    next: Table view for the interfaces of each {sample}.
+  table:
+    question: Which interfaces does each {sample} have, and how large?
+    patterns:
+    - see: An interface in one {sample} only.
+      may_mean: Those regions meet only there.
+      or: One of the regions is absent from the other {sample}s.
+    cannot_conclude: A difference between conditions; nothing here is a test.
+    mistakes: Adding shares across {sample}s; a share is of one {sample}'s region.
+    next: Marker expression grouped by the interface column, interface against interior.
+look_next: 'Quote the radius and the foreign share with any interface; a long edge always has many interface cells.'

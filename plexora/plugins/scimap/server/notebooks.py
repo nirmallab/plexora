@@ -488,7 +488,8 @@ def _next_by_cell(document, work, status, availability, said=None) -> dict:
                     if recipe >= RECIPE_NEXT:
                         continue
                     recipe += 1
-                picks.append({"tool": found["tool"], "why": found["why"]})
+                picks.append({"tool": found["tool"], "why": found["why"],
+                              **({"params": found["params"]} if found.get("params") else {})})
             if picks:
                 out[cell["id"]] = picks
         return out
@@ -684,6 +685,8 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
     availability = {tid: ({"enabled": False, "reason": "", "link": None, "hidden": True} if tid in leave_out
                           else tools.availability(tid, document, start, status)) for tid in tools.TOOLS}
     _offer_fixes(document, start, status, availability, said)
+    for sid, row in tools.SHORTCUTS.items():
+        availability[sid] = tools.shortcut_availability(sid, availability.get(row["opens"]) or {}, document, start)
     counts = {}
     for run in store.runs(notebook_id):
         counts[run["cell_id"]] = counts.get(run["cell_id"], 0) + 1
@@ -1021,6 +1024,14 @@ def _cell_view(cell, document, work, roles):
     out["choice_defaults"] = {name: ran.get(name) or tools.default_choice(roles_of.get(name), choices, roles,
                                                                          document, exclude=mine)
                               for name, choices in out["choices"].items()}
+    if cell["tool"] == "composition" and "split_by" in out["choices"]:
+        # Split by never offers the step's own Cell labels column.
+        reads = (cell.get("params") or {}).get("source") or out["choice_defaults"].get("source")
+        out["choices"]["split_by"] = [c for c in out["choices"]["split_by"] if c != reads]
+    if any(f.get("show_if_area") for f in tool.get("fields", [])):
+        # The fields shown only when another field reads ROIs, neighborhoods or aggregates (Marker expression's
+        # comparison) read this list.
+        out["areas"] = tools.columns_for("areas", roles, work)
     if cell["tool"] == "compare" and "by" in out["choice_defaults"] and not ran.get("by") and work.get("exists"):
         # The form shows what the step will compare: the condition compare_prefill proposes, never the first
         # sample column in table order, a patient id (PRINCIPLES-24).
@@ -1060,6 +1071,8 @@ def _cell_view(cell, document, work, roles):
             value = (cell.get("params") or {}).get(f["name"]) or (ran.get(f["name"]) if cell.get("run") else None)
             if value and value not in out["choices"].get(f["name"], []):
                 reason = (f"{value} is this step's own result." if value in mine
+                          else "Split by a column other than the cell labels."
+                          if f["name"] == "split_by" and value in tools.columns_for("splits", roles, work)
                           else tools.gone(value, f.get("role")))
                 invalid.append({"field": f["name"], "value": value, "reason": reason})
         if invalid:
@@ -1488,6 +1501,11 @@ def _apply(document, op):
             op["_replaced"] = old["id"]
         workflow.check_add(document, tool_id)
         cell = _new_cell(tool_id, op.get("params"))
+        if op.get("views"):
+            # A shortcut row (Cell density) opens the step on one of its views: display only.
+            from plexora.plugins.scimap.server import views as _views
+
+            cell["views"] = _views.clean_panels(tool_id, op["views"]) or None
         # Only a page's tool pick is staged; an agent's or a follow-up's step never is.
         if op.get("staged") and tool_id != "prepare":
             cell["staged"] = True
@@ -3953,8 +3971,21 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
     if tool_id in tools.LABEL_TOOLS:
         column = effective.get("label")
     elif tool_id in ("composition", "expression", "distance", "interaction", "markers", "compare", "association",
-                     "survival"):
+                     "survival", "mixed_model", "fold_change"):
         column = (effective.get("inputs") or {}).get("source")
+    elif tool_id == "proximity":
+        # The cells of the chosen types the zone reaches.
+        column = effective.get("label")
+    elif tool_id == "hotspots":
+        # The first thing mapped, as hot / cold / none.
+        names = (effective.get("display") or {}).get("names") or []
+        column = f"{effective.get('label')}_{names[0]}" if names and effective.get("label") else None
+    elif tool_id == "gradients":
+        # The column the structure is in (its distances are numbers, not groups to colour).
+        column = (effective.get("inputs") or {}).get("source")
+    elif tool_id == "boundary":
+        # Interface or interior.
+        column = effective.get("label")
     elif tool_id == "umap":
         column = _umap_color(cell, document, work)
     elif tool_id == "quality":
@@ -4553,6 +4584,8 @@ def _setting_rows(tool_id, left, right, work) -> list:
             return f"{len(value)}" + (f" ({', '.join(out[:2])} out)" if out else "")
         if field["kind"] in ("mapping", "groups"):
             return f"{len(value or {})} set"
+        if field["kind"] == "categories":
+            return ", ".join(str(v) for v in value or ()) or "None chosen"
         if field["kind"] == "segmented":
             return dict(field.get("choices") or []).get(value, value)
         if value is None:

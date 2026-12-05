@@ -124,7 +124,7 @@ def status():
 
 @scimap_bp.route("/api/tools", methods=["GET"])
 def list_tools():
-    return _ok(categories=tools.describe())
+    return _ok(categories=tools.describe(shortcuts=True))
 
 
 @scimap_bp.route("/api/warm", methods=["POST"])
