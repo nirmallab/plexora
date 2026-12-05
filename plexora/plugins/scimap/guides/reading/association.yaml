@@ -1,0 +1,39 @@
+# How to read this: the Association with outcome views (Statistics). `see`, `question`, `cannot_conclude`,
+# `mistakes` and `next` describe the plot (Observed); `may_mean`, `or` are readings of it (Hypothesis).
+family: association
+line: 'Could mean: the feature tracks the outcome. Each {sample} or patient counts once; on a small cohort a separation can be chance.'
+views:
+  effect:
+    question: How well does each feature separate the two outcomes, and how sure is that?
+    patterns:
+    - see: Separation far from 0.5, interval clear of it.
+      may_mean: The feature is higher in one outcome in most samples.
+      or: The outcomes also differ in batch, site or tissue region.
+    - see: Intervals reaching 0.5.
+      may_mean: No separation these samples can show.
+      or: 'The cohort is too small to show one: absence of evidence.'
+    cannot_conclude: That the feature predicts the outcome in new patients; nothing here is validated on new samples.
+    mistakes: Reading 0.8 as strong without its interval; choosing the responding group after seeing the result.
+    next: Samples view; confirm in an independent cohort.
+  feature:
+    question: Which samples are behind one feature's separation?
+    patterns:
+    - see: The two outcomes barely overlap.
+      may_mean: A consistent difference.
+      or: The outcomes differ in something else as well (batch, site).
+    - see: One sample far from the rest.
+      may_mean: A patient unlike the others.
+      or: A technical problem in that image (check QC).
+    cannot_conclude: Generalisation beyond these samples.
+    mistakes: Dropping the outlier without a reason.
+    next: Open the outlier in the viewer; check its quality.
+  table:
+    question: The exact numbers behind the plot.
+    patterns:
+    - see: Many rows with small adjusted p.
+      may_mean: Several features track the outcome.
+      or: They move together (shares add up to 100%), so one change shows several times.
+    cannot_conclude: Importance from p alone.
+    mistakes: Sorting by p and calling the top rows findings.
+    next: Sort by separation; look at the samples behind the top rows.
+look_next: 'Confirm an association in new {sample}s; on a small cohort it is a lead, not a finding.'

@@ -1,0 +1,39 @@
+# How to read this: the Survival views (Statistics). `see`, `question`, `cannot_conclude`, `mistakes` and `next`
+# describe the plot (Observed); `may_mean`, `or` are readings of it (Hypothesis).
+family: survival
+line: 'Could mean: the feature goes with outcome. Each {sample} or patient counts once; with fewer than about 20 events it is a lead.'
+views:
+  forest:
+    question: Which features go with a higher or lower risk of the event, and how sure is that?
+    patterns:
+    - see: A hazard ratio above 1, interval clear of 1.
+      may_mean: More of the feature goes with the event sooner.
+      or: The feature follows stage, treatment or site, which also set the outcome.
+    - see: Intervals crossing 1.
+      may_mean: No link these samples can show.
+      or: 'Too few events to show one: absence of evidence.'
+    cannot_conclude: Cause; that the feature predicts outcome in new patients.
+    mistakes: Reading a ratio per whole share (0 to 100%) as per point; ignoring how few events there were.
+    next: Curves view; confirm in an independent cohort.
+  curve:
+    question: How long do samples above and below the feature's median go without the event?
+    patterns:
+    - see: The two curves part early and stay apart.
+      may_mean: The feature goes with how soon the event comes.
+      or: The median split happens to fall where it helps; the Cox fit, with no split, is the better test.
+    - see: The curves cross.
+      may_mean: The link changes over time.
+      or: Too few samples remain at risk late on to read the tail.
+    cannot_conclude: A cut-off for patients; the median is this cohort's own.
+    mistakes: Reading the tail when few remain at risk.
+    next: Read the hazard ratios; check the number still at risk under the plot.
+  table:
+    question: The exact numbers behind the plot.
+    patterns:
+    - see: A ratio with no interval and a note.
+      may_mean: The fit did not converge.
+      or: The feature hardly varies between samples, or there are too few events.
+    cannot_conclude: Importance from p alone.
+    mistakes: Comparing ratios of shares with ratios of measures; their units differ.
+    next: Look at the curves of the top rows.
+look_next: 'Confirm a link with survival in new {sample}s; with few events it is a lead, not a finding.'

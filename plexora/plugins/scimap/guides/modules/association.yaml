@@ -1,0 +1,68 @@
+id: association
+tool: association
+title: Test a share against an outcome
+summary: Whether a share or a measure tracks an outcome with two values, counting each sample once.
+done_when: {cell: {tool: association, is: result}}
+intro:
+  what: >-
+    Tests whether a share of {unit}s, or a measure, is higher in one outcome than the other, such as
+    responders against non-responders, counting each sample or patient once.
+  why: >-
+    An outcome belongs to a patient, not to a {unit}: the test runs across samples, and it needs several
+    in each outcome to mean anything.
+  how: >-
+    Choose the outcome column and what to test, then press Run. Read the separation with its interval.
+steps:
+  - id: why
+    title: Does it track the outcome?
+    target: {anchor: tool, tool: association}
+    text:
+      why: >-
+        Each {sample}, or each patient, has one outcome, so each counts once however many {units} it holds.
+      how: |-
+        Association with outcome needs:
+
+        - a sample column with two values, such as responder and non-responder, added under **Sample metadata** in Prepare data,
+        - at least 3 samples in each outcome and 5 in all.
+      more: >-
+        With fewer there is no test. The shares of each {sample}, side by side in {Unit} composition, still
+        describe them.
+    advance: manual
+    docs:
+      - {label: "cl.responseAssociation reference", url: "https://pro.scimap.xyz/api/cl/responseAssociation/"}
+  - id: add
+    title: Add the test
+    target: {anchor: tool, tool: association}
+    when: {tool: {id: association, is: enabled}}
+    text:
+      how: Press **Association with outcome** in the tool list to add the step.
+    complete: {when: {cell: {tool: association, is: present}}, on: click}
+    bind: {cell: {tool: association, pick: new}}
+    advance: auto
+  - id: outcome
+    title: The outcome, and what to count once
+    target: {anchor: cell.field, cell: "@add", field: outcome}
+    text:
+      how: |-
+        - **Outcome**: the sample column with two values.
+        - **Count each**: the unit of replication. Choose the patient column when several {sample}s come from one patient.
+      more: >-
+        **Responding group**, among the form's other settings, decides which way higher reads.
+    advance: manual
+  - id: run
+    title: Run the test
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The test is stored with the step.
+      outdated: The labels or the sample table changed since this ran. Run it again for the current ones.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: effect
+    title: Read the separations
+    target: {anchor: cell.figure, cell: "@add", panel: effect}
+    text:
+      look: >-
+        One row per feature: the chance a sample of the responding group is higher than one of the other.
+        0.5 is chance; an interval that reaches 0.5 is no separation these samples can show.
+    advance: manual

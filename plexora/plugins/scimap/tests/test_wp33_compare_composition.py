@@ -159,7 +159,7 @@ def test_biologist_08_compare_offers_a_distance_result_between_conditions(monkey
     assert found.get("spatialDistance") == "result" and "spatialDistance" not in tools.columns_for("labels", found)
     assert tools.columns_for("result", found) == ["spatialDistance"]
     field = {f["name"]: f for f in tools.TOOLS["compare"]["fields"]}
-    assert field["what"]["choices"][1] == ["result", "A spatial result"] and field["result"]["role"] == "result"
+    assert ["result", "A spatial result"] in field["what"]["choices"] and field["result"]["role"] == "result"
     eff = tools.effective("compare", {"by": "condition", "what": "result", "reference": "ctrl"}, work, document, "c1")
     k = eff["kwargs"]
     assert k["what"] == "result" and k["values"] == "spatialDistance" and k["replicateBy"] == "imageid"

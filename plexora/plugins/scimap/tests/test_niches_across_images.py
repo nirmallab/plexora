@@ -241,7 +241,7 @@ def test_use_these_names_adds_a_name_groups_step_with_the_suggested_names(monkey
     assert "nbh is kept" in offer["text"]
     compare = body["niches"]["compare"]
     assert compare["offers"] == [{"label": "condition", "tool": "compare",
-                                  "params": {"what": "shares", "source": "nbh", "by": "condition"}}]
+                                  "params": {"what": "composition", "source": "nbh", "by": "condition"}}]
     assert "each sample counted once" in compare["text"]
     # The check's calls, the headline and the hypothesis.
     assert body["stability"] is STABLE and body["niches"]["checked"]

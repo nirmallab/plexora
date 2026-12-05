@@ -32,6 +32,18 @@ views:
     mistakes: Calling p < 0.05 'important'; ignoring direction (which group is the baseline); treating images of
       one patient as replicates.
     next: Samples view; leave-one-out; plan cohort size; validate in an independent cohort.
+  volcano:
+    question: Which features differ most, and how sure is the test of each?
+    patterns:
+    - see: Points far to one side and high up.
+      may_mean: A large difference the test is sure of.
+      or: One sample drives it (check the Samples view); or a batch difference between the groups.
+    - see: Every point low down.
+      may_mean: No difference these samples can show.
+      or: 'The study is too small to detect one: absence of evidence.'
+    cannot_conclude: Importance from height alone; cause.
+    mistakes: Reading only the highest points and missing a large difference further down.
+    next: Samples view for the far corners; confirm in new samples.
   described:
     question: How do the images' shares compare between groups too small to test?
     patterns:

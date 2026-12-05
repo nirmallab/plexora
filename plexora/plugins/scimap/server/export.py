@@ -326,7 +326,8 @@ def _args(kwargs, lines) -> str:
             spec = v["__frame__"]
             if name == "gates":
                 lines.append("# Gates set in Plexora's gating, as log1p of the raw intensity, one column per image.")
-            lines.append(f"{name} = pd.DataFrame({spec.get('rows')!r}, columns={spec.get('columns')!r})")
+            index = f", index={[str(i) for i in spec['index']]!r}" if spec.get("index") is not None else ""
+            lines.append(f"{name} = pd.DataFrame({spec.get('rows')!r}, columns={spec.get('columns')!r}{index})")
             out.append(f"{k}={name}")
         else:
             out.append(f"{k}={v!r}")

@@ -21,7 +21,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 36  # 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 37  # 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -486,6 +486,9 @@ def _pooling_note(view, c, spec, opts, note, title) -> str:
     images, or every cell pooled. Said once, unless the note or title already says it."""
     if not c.many or _SAYS_HOW.search(f"{note} {title}"):
         return note
+    if getattr(c, "tool", None) in views.STAT_FAMILIES:
+        # A test across samples: one value per sample, never the cells pooled.
+        return (note + " · " if note else "") + "One value per sample, each counted once"
     o = {**views.defaults(view, c), **dict(opts or {})}
     chosen = [i for i in (o.get("images") or []) if i in c.images] if isinstance(o.get("images"), list) else []
     n = len(chosen) or len(c.images)
@@ -1099,7 +1102,8 @@ def _natural_axes(data, layout, spec):
 
     fn = spec.get("fn")
     kw = spec.get("kwargs") or {}
-    if fn in ("rankFeatures", "compareGroups", "spatialScatterPlot", "umap", "pca", "densityPlot2D", "distPlot"):
+    if fn in ("rankFeatures", "compareGroups", "spatialScatterPlot", "umap", "pca", "densityPlot2D", "distPlot",
+              "responseAssociation", "survivalAnalysis"):
         return
     r = spec.get("resolved") or {}
     features = [str(m) for m in (r.get("markers") or ())]

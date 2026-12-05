@@ -1,12 +1,12 @@
 id: compare
 tool: compare
 title: Compare groups of samples
-summary: Whether the share of each {identity} differs between conditions, counting each sample once.
+summary: Whether the share of each {identity}, a {feature} or a measure differs between conditions, counting each sample once.
 done_when: {cell: {tool: compare, is: result}}
 intro:
   what: >-
-    Tests whether the share of each kind of {unit} differs between groups of samples, counting
-    each sample once.
+    Tests whether the share of each kind of {unit}, each {feature}'s mean, a measure or a spatial
+    result differs between groups of samples, counting each sample once.
   why: >-
     This is where a difference between conditions is tested. It needs several samples in each
     group to mean anything.
@@ -49,12 +49,13 @@ steps:
     target: {anchor: cell.field, cell: "@add", field: by}
     text:
       how: |-
+        - **What**: Composition (the share of each label: cell types, clusters, neighborhoods, ROIs), Marker expression, a Numeric measure, or a spatial result.
         - **Compare**: the sample column whose groups are compared.
-        - **{Unit} labels**: the labels whose shares are compared.
         - **Count each**: the unit of replication. Keep the {sample} when each comes from a different patient; choose the patient column when several {sample}s come from one patient, so that patient is counted once.
       more: >-
-        **Against**, among the form's other settings, names one group as the baseline. Left empty,
-        every group is tested at once.
+        Among the form's other settings: **Paired by** matches each patient's samples across two
+        groups; **Adjusted for** compares within each level of a column such as site; **Against**
+        names one group as the baseline. Left empty, every group is tested at once.
     advance: manual
   - id: run
     title: Run the comparison

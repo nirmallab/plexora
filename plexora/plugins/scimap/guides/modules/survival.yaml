@@ -1,0 +1,68 @@
+id: survival
+tool: survival
+title: Test a share against survival
+summary: Whether a share or a measure goes with how long patients go without an event, counting each sample once.
+done_when: {cell: {tool: survival, is: result}}
+intro:
+  what: >-
+    Tests whether a share of {unit}s, or a measure, goes with a higher or lower risk of an event over the
+    follow-up, counting each sample or patient once.
+  why: >-
+    A follow-up time belongs to a patient, not to a {unit}: the test runs across samples, and its power is
+    the number of events.
+  how: >-
+    Choose the follow-up time, the event and what to test, then press Run. Read the hazard ratios with
+    their intervals.
+steps:
+  - id: why
+    title: Does it go with survival?
+    target: {anchor: tool, tool: survival}
+    text:
+      why: >-
+        Each {sample}, or each patient, has one follow-up time, so each counts once however many {units} it
+        holds. A patient still without the event at the end of follow-up counts for as long as they were seen.
+      how: |-
+        Survival needs, under **Sample metadata** in Prepare data:
+
+        - a follow-up time per sample, in one unit (months, days),
+        - an event per sample: 1 or 0, yes or no, dead or alive,
+        - at least 5 samples with both.
+      more: >-
+        Fewer than about 20 events make any result a lead to test in a new cohort, not a finding.
+    advance: manual
+    docs:
+      - {label: "cl.survivalAnalysis reference", url: "https://pro.scimap.xyz/api/cl/survivalAnalysis/"}
+  - id: add
+    title: Add the test
+    target: {anchor: tool, tool: survival}
+    when: {tool: {id: survival, is: enabled}}
+    text:
+      how: Press **Survival** in the tool list to add the step.
+    complete: {when: {cell: {tool: survival, is: present}}, on: click}
+    bind: {cell: {tool: survival, pick: new}}
+    advance: auto
+  - id: time
+    title: The follow-up and the event
+    target: {anchor: cell.field, cell: "@add", field: time}
+    text:
+      how: |-
+        - **Follow-up time** and **Event**: the sample columns holding them.
+        - **Count each**: the unit of replication. Choose the patient column when several {sample}s come from one patient.
+    advance: manual
+  - id: run
+    title: Run the test
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The test is stored with the step.
+      outdated: The labels or the sample table changed since this ran. Run it again for the current ones.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: forest
+    title: Read the hazard ratios
+    target: {anchor: cell.figure, cell: "@add", panel: forest}
+    text:
+      look: >-
+        One row per feature. Above 1, more of it goes with the event sooner; below 1, later. A share's ratio
+        is per whole share, 0 to 100%: the headline also gives it per 10 points.
+    advance: manual

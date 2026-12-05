@@ -428,20 +428,79 @@ tools:
         reason: null
         fix: {text: Add samples to each group}
         link: null
-      - id: labels
-        if: {role: labels}
-        reason: Requires cell labels
-        fix: cluster
+    uses:
+      - {role: labels}
+      - {role: numbers}
     gives:
       - {slot: "uns:{label}", role: table}
     waives:
       "obs:imageid": the replicate column is passed by name
     next:
       - {tool: composition, why: Look at the shares behind the test.}
+      - {tool: association, why: Test the same shares against an outcome.}
     alternatives:
       - {tool: composition, why: Describe the shares without a test.}
     not_for:
       - {when: {images: {max: 1}}, reason: One image cannot be compared, instead: composition}
+
+  association:
+    calls: [cl.responseAssociation]
+    needs:
+      - id: images
+        if: {images: {min: 2}}
+        reason: Requires a dataset of several samples
+        fix: {text: Prepare a dataset with several images}
+        link: null
+      - id: samples
+        if: {role: samples}
+        reason: Requires a sample column, such as response, in Prepare data
+        fix: prepare
+      - id: outcome
+        if: {role: outcome}
+        reason: Requires a sample column with two values, such as responder and non-responder
+        fix: prepare
+    uses:
+      - {role: labels}
+      - {role: numbers}
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "obs:imageid": the replicate column is passed by name
+    next:
+      - {tool: survival, why: Test the same shares against a follow-up time.}
+    alternatives:
+      - {tool: compare, why: The outcome's two groups as groups to compare, with an effect and its interval.}
+    not_for:
+      - {when: {images: {max: 1}}, reason: One image cannot be tested against an outcome, instead: composition}
+
+  survival:
+    calls: [cl.survivalAnalysis]
+    needs:
+      - id: images
+        if: {images: {min: 2}}
+        reason: Requires a dataset of several samples
+        fix: {text: Prepare a dataset with several images}
+        link: null
+      - id: time
+        if: {role: time}
+        reason: Requires a follow-up time per sample, such as months, in Prepare data
+        fix: prepare
+      - id: event
+        if: {role: event}
+        reason: Requires an event per sample (1 or 0, dead or alive), in Prepare data
+        fix: prepare
+    uses:
+      - {role: labels}
+      - {role: numbers}
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "obs:imageid": the replicate column is passed by name
+    next: []
+    alternatives:
+      - {tool: association, why: An outcome recorded once, with no time.}
+    not_for:
+      - {when: {images: {max: 1}}, reason: One image cannot be tested against survival, instead: composition}
 
   svg:
     calls: [sp.spatiallyVariableFeatures, pp.transform, pp.micronCoordinates]
@@ -529,6 +588,8 @@ functions:
     sp.domainEnrichment: neighborhoods
     tl.groupDistinctness: cluster
     tl.compareGroups: compare
+    cl.responseAssociation: association
+    cl.survivalAnalysis: survival
     pp.normalizeTotal: normalize
     pp.transform: normalize
     pp.pca: pca
@@ -565,18 +626,17 @@ functions:
   # Drawn by a step's views (views.py, figures.py).
   views: [pl.barplot, pl.correlation, pl.densityPlot2D, pl.distPlot, pl.dotplot, pl.heatmap, pl.pie,
           pl.spatialCooccurrence, pl.spatialDistance, pl.spatialScatterPlot, pl.umap, pl.violin, pl.voronoi,
-          pl.spatiallyVariableFeatures, pl.rankFeatures, pl.compareGroups, pl.pca, pl.domainEnrichment]
+          pl.spatiallyVariableFeatures, pl.rankFeatures, pl.compareGroups, pl.pca, pl.domainEnrichment,
+          pl.volcano, pl.responseAssociation, pl.survivalAnalysis]
   # Not offered in the notebook yet ("does not do yet"), with the reason.
   not_offered:
     other readers, the notebook reads cell tables, AnnData and Xenium: [io.readCosmx, io.readMerscope, io.readSparse,
       io.readVisium, io.stackObs, io.toSpatialData, io.toZarr, io.repackH5ad, io.checkIntegrity, io.describeColumns,
       io.exportCells, io.exportObs, io.exportResults]
     viewer tools outside a step: [hl.addExternalROI, hl.autoGate, hl.viewImage]
-    survival and response need clinical outcomes per sample: [cl.responseAssociation, cl.survivalAnalysis,
-      pl.responseAssociation, pl.survivalAnalysis]
     plots of analyses the notebook does not offer: [pl.boundary, pl.cohortDesign, pl.featureAssociation,
       pl.foldChange, pl.leaveOneOut, pl.paga, pl.qc, pl.report, pl.spatialCommunication, pl.spatialProximityScore,
-      pl.trajectory, pl.volcano]
+      pl.trajectory]
     preprocessing the notebook does not offer: [pp.batchMetrics, pp.calculateQcThresholds, pp.detectDoublets,
       pp.dropFeatures, pp.filterGenes, pp.imageQcMetrics, pp.integrate, pp.qcMetrics, pp.regressOut,
       pp.scoreCellCycle, pp.subsample]

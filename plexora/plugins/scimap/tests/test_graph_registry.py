@@ -100,8 +100,24 @@ def _legacy_availability(tool_id, document, work, status) -> dict:
         short = tools.too_few_samples(document, tools.columns_for("samples", roles, work))
         if short:
             return off(short)
-        if not tools.columns_for("labels", roles):
-            return off("Requires cell labels", "cluster")
+        # Statistics: Compare groups reads markers or a measure too, so cell labels are no longer a need (the
+        # composition says so when it runs).
+        return {"enabled": True, "reason": "", "link": None}
+    if tool_id in ("association", "survival"):
+        # Statistics (added after the graph): several samples, then the sample columns each test reads.
+        if len(work.get("images") or []) < 2:
+            return off("Requires a dataset of several samples")
+        if tool_id == "association":
+            if not tools.columns_for("samples", roles, work):
+                return off("Requires a sample column, such as response, in Prepare data", "prepare")
+            if not tools.columns_for("outcome", roles, work):
+                return off("Requires a sample column with two values, such as responder and non-responder",
+                           "prepare")
+            return {"enabled": True, "reason": "", "link": None}
+        if not tools.columns_for("time", roles, work):
+            return off("Requires a follow-up time per sample, such as months, in Prepare data", "prepare")
+        if not tools.columns_for("event", roles, work):
+            return off("Requires an event per sample (1 or 0, dead or alive), in Prepare data", "prepare")
         return {"enabled": True, "reason": "", "link": None}
     needed = next((f.get("role") for f in tool["fields"] if f["kind"] == "column" and not f.get("optional")), None)
     if needed and not tools.columns_for(needed, roles, work):
