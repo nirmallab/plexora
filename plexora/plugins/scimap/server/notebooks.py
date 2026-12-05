@@ -684,6 +684,8 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
     availability = {tid: ({"enabled": False, "reason": "", "link": None, "hidden": True} if tid in leave_out
                           else tools.availability(tid, document, start, status)) for tid in tools.TOOLS}
     _offer_fixes(document, start, status, availability, said)
+    for sid, row in tools.SHORTCUTS.items():
+        availability[sid] = tools.shortcut_availability(sid, availability.get(row["opens"]) or {}, document, start)
     counts = {}
     for run in store.runs(notebook_id):
         counts[run["cell_id"]] = counts.get(run["cell_id"], 0) + 1
@@ -1488,6 +1490,11 @@ def _apply(document, op):
             op["_replaced"] = old["id"]
         workflow.check_add(document, tool_id)
         cell = _new_cell(tool_id, op.get("params"))
+        if op.get("views"):
+            # A shortcut row (Cell density) opens the step on one of its views: display only.
+            from plexora.plugins.scimap.server import views as _views
+
+            cell["views"] = _views.clean_panels(tool_id, op["views"]) or None
         # Only a page's tool pick is staged; an agent's or a follow-up's step never is.
         if op.get("staged") and tool_id != "prepare":
             cell["staged"] = True

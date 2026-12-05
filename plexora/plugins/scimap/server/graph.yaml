@@ -157,7 +157,8 @@ tools:
       - id: gates
         if: {gates: {min: 1}}
         reason: "Requires gates: set some in Gating first"
-        fix: gating
+        # The Gate step: Gating's one row (it opens the viewer too, with View in tissue).
+        fix: gate
         covers: ["uns:gates"]
     gives:
       - {slot: "obs:{label}", role: labels}

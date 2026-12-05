@@ -272,13 +272,14 @@ def hidden(said) -> frozenset:
 
 
 def catalog(said) -> list:
-    """`tools.describe()` for this notebook: the tools that fit, in its words, opening with SCIMAP Pro's
-    defaults for its data."""
+    """`tools.describe(shortcuts=True)` for this notebook: the tools that fit, in its words, opening with
+    SCIMAP Pro's defaults for its data. A shortcut row goes with the tool it opens."""
     mode = ((said or {}).get("facts") or {}).get("mode")
     leave_out = hidden(said)
+    leave_out = leave_out | {s for s, row in tools.SHORTCUTS.items() if row["opens"] in leave_out}
     defaults = field_defaults_all(said)
     out = []
-    for category in tools.describe():
+    for category in tools.describe(shortcuts=True):
         listed = [_for_mode(_worded(tool, mode, defaults.get(tool["id"]) or {}), mode)
                   for tool in category["tools"] if tool["id"] not in leave_out]
         if listed:

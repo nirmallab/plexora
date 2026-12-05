@@ -27,17 +27,30 @@ import re
 from plexora.plugins.scimap.server import units
 from plexora.plugins.scimap.server.adapter import RunError
 
-#: Sidebar order, by category: the order a first analysis runs in. Ids are
-#: stable: they are stored in notebooks.
+#: Sidebar order, by category: the order a first analysis runs in. A category
+#: is a heading only; notebooks store tool ids, never these.
+#: ROIs and Subset are the top bar's data tools: the page lists neither here.
+#: Gate in the viewer is reached from the Gate step's View in tissue, so
+#: Gating is one row.
 CATEGORIES = (
-    ("prepare", "Prepare", ("prepare", "regions", "quality", "subset", "normalize", "pca")),
-    ("celltypes", "Cell types", ("gate", "gating", "celltypes", "cluster", "markers", "name_groups")),
-    ("explore", "Explore", ("umap", "composition", "expression")),
+    ("qc", "QC", ("prepare", "quality", "regions", "subset")),
+    ("gating", "Gating", ("gate", "gating")),
+    # Normalize and PCA & neighbors are listed for counts data only, where clustering reads them.
+    ("phenotyping", "Phenotyping", ("normalize", "pca", "celltypes", "cluster", "markers", "name_groups", "umap")),
+    ("distribution", "Distribution", ("composition", "density", "expression")),
     ("spatial", "Spatial", ("distance", "interaction", "neighborhoods", "region_enrichment", "region_expression",
                             "svg")),
     # Tests between groups of samples, or against an outcome: each sample (or patient) counted once.
     ("statistics", "Statistics", ("compare", "association", "survival")),
 )
+
+#: Sidebar rows that add another tool's step opened on one of its views:
+#: `{id: {name, icon, summary, opens, view}}`. Not tools: a notebook never
+#: stores these ids, and agents add the tool itself.
+SHORTCUTS = {
+    "density": {"name": "Cell density", "icon": "density", "opens": "composition", "view": "density",
+                "summary": "Cells of each kind per mm² of tissue, per image (SCIMAP Pro tl.cellDensity)."},
+}
 
 #: The steps of Statistics: each tests across samples, never across cells.
 STAT_TOOLS = frozenset({"compare", "association", "survival"})
@@ -809,13 +822,37 @@ def migrate(document) -> dict:
     return lineage.migrate(document)
 
 
-def describe() -> list:
-    """The catalogue the page renders, in sidebar order."""
+def describe(shortcuts=False) -> list:
+    """The catalogue in sidebar order. `shortcuts`: the page's rows that open
+    another tool's step on one view (SHORTCUTS), with `opens` and `view`."""
     out = []
     for key, title, ids in CATEGORIES:
-        out.append({"id": key, "title": title,
-                    "tools": [{"id": i, **{k: v for k, v in TOOLS[i].items()}} for i in ids]})
+        rows = []
+        for i in ids:
+            if i in TOOLS:
+                rows.append({"id": i, **{k: v for k, v in TOOLS[i].items()}})
+            elif shortcuts:
+                rows.append({"id": i, "fields": [], **SHORTCUTS[i]})
+        out.append({"id": key, "title": title, "tools": rows})
     return out
+
+
+def shortcut_availability(shortcut_id, base, document, work) -> dict:
+    """A shortcut row is its tool's availability, narrowed by what its view
+    needs: Cell density needs every image's pixel size and `tl.cellDensity`."""
+    if not base.get("enabled") or shortcut_id != "density":
+        return dict(base)
+    from plexora.plugins.scimap.server import install
+
+    if not install.supports("cell_density"):
+        return {"enabled": False, "reason": install.why_not("cell_density"), "link": None}
+    found = units.scale(document, work)
+    if not (found.get("convert") or found.get("microns_per_unit")):
+        asked = found.get("ask") or []
+        return {"enabled": False, "link": None,
+                "reason": found.get("refuse") or ("Needs the pixel size" + (f" of {', '.join(asked[:3])}" if asked else "")
+                                                  + ": set it in Prepare.")}
+    return dict(base)
 
 
 # -- what exists in a notebook --------------------------------------------

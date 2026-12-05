@@ -335,11 +335,11 @@ def notebook_specs():
         return {"title": nb["title"], "context": nb["context"],
                 "working": {k: view["working"].get(k) for k in ("exists", "file", "n_cells", "markers", "images")},
                 "steps": [_step_brief(c) for c in nb["cells"]],
-                "available": {k: v for k, v in view["availability"].items() if v.get("enabled")},
+                "available": {k: v for k, v in view["availability"].items() if v.get("enabled") and k in tools.TOOLS},
                 # What is not available yet, with the page's reason and the step that unlocks it.
                 "blocked": {k: {f: v.get(f) for f in ("reason", "link", "fix", "reasons") if v.get(f)}
                             for k, v in view["availability"].items()
-                            if not v.get("enabled") and not v.get("hidden") and v.get("reason")}}
+                            if k in tools.TOOLS and not v.get("enabled") and not v.get("hidden") and v.get("reason")}}
 
     def _step_brief(c):
         """One step as the page shows it (A11): its state (the page's values),

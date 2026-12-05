@@ -16,6 +16,9 @@ window.ScimapWorkspace = (function () {
     const RETURN_KEY = "plexora:scimap-return";
     //: The data tools in the top bar's middle: not in the tool list as well.
     const HELPER_TOOLS = new Set(["regions", "subset"]);
+    //: A row of the tool list: not a top-bar tool, and not Gate in the viewer,
+    //: which the Gate step's View in tissue opens (Gating is one row).
+    const listedTool = (t) => !HELPER_TOOLS.has(t.id) && !t.viewer;
 
     function store(key, value) {
         try {
@@ -1060,7 +1063,7 @@ window.ScimapWorkspace = (function () {
                 }
                 this.catalog.forEach((cat, ci) => {
                     if (ci) side.append(h("span.sm-rail-rule"));
-                    cat.tools.filter((t) => !HELPER_TOOLS.has(t.id)).forEach((t) => {
+                    cat.tools.filter(listedTool).forEach((t) => {
                         const a = avail[t.id] || {};
                         side.append(h("button.sm-rail-btn", { type: "button", "aria-label": t.name, "data-guide": "tool:" + t.id,
                             title: t.name + (a.reason ? " — " + a.reason : ""), "aria-disabled": String(!a.enabled),
@@ -1116,8 +1119,7 @@ window.ScimapWorkspace = (function () {
             const folded = [];
             const listed = new Set();
             this.catalog.forEach((cat) => {
-                // Regions and Subset are the top bar's data tools, not listed here too.
-                const all = cat.tools.filter((t) => !HELPER_TOOLS.has(t.id)).filter(matches);
+                const all = cat.tools.filter(listedTool).filter(matches);
                 all.forEach((t) => listed.add(t.id));
                 all.filter((t) => (avail[t.id] || {}).not_for).forEach((t) => folded.push(t));
                 const tools = all.filter((t) => !(avail[t.id] || {}).not_for);
@@ -1250,6 +1252,12 @@ window.ScimapWorkspace = (function () {
                     this.focusCell(existing.id, true);
                     return;
                 }
+            }
+            const short = this.tools[toolId] && this.tools[toolId].opens;
+            if (short) {
+                const t = this.tools[toolId];
+                this.addTool(t.opens, {}, null, { stage: true, views: [{ id: t.view, view: t.view, opts: {} }] });
+                return;
             }
             this.addTool(toolId, {}, null, { stage: !(opts && opts.stage === false) });
         }
@@ -2002,13 +2010,15 @@ window.ScimapWorkspace = (function () {
         async addTool(toolId, params, after, opts) {
             this.followDataCurrent();
             const op = { op: "add_cell", tool: toolId, params: params || {}, after: after || null };
+            // A shortcut row (Cell density): the step opens on that view.
+            if (opts && opts.views) op.views = opts.views;
             let prior = null;
             if (opts && opts.stage && toolId !== "prepare") {
                 op.staged = true;
                 // Typing not yet saved counts as use: send it first.
                 if (this.pending.size) await this.flush();
                 prior = this.unusedPick();
-                if (prior && prior.tool === toolId && !after && !Object.keys(params || {}).length) {
+                if (prior && prior.tool === toolId && !after && !Object.keys(params || {}).length && !op.views) {
                     // The same tool again: the step already there is the one.
                     this.select(prior.id);
                     this.focusCell(prior.id, true);

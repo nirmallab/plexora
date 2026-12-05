@@ -45,7 +45,7 @@ ST_CELL = {"template": "st-cell", "parameters": {"maxDistance": 53.7, "nPcs": 20
 def test_without_a_roadmap_imaging_is_exactly_todays_catalogue(mode):
     """No SCIMAP Pro roadmap: every tool but the counts-only ones, word for word."""
     expected = [{**c, "tools": [t for t in c["tools"] if t["id"] not in modes.COUNTS_ONLY]}
-                for c in tools.describe()]
+                for c in tools.describe(shortcuts=True)]
     assert modes.catalog(_said(mode)) == [c for c in expected if c["tools"]]
 
 

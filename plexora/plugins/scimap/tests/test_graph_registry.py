@@ -90,7 +90,7 @@ def _legacy_availability(tool_id, document, work, status) -> dict:
         if not install.supports("gated_layer"):
             return off("Needs a newer SCIMAP Pro")
         if not gates.any_set(document):
-            return off("Requires gates: set some in Gating first", "gating")
+            return off("Requires gates: set some in Gating first", "gate")
     roles = tools.column_roles(document, work)
     if tool_id == "compare":
         if len(work.get("images") or []) < 2:

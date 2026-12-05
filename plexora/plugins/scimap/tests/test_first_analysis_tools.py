@@ -12,14 +12,44 @@ from plexora.plugins.scimap.server import adapter, gates, tools
 def test_sidebar_runs_in_the_order_of_a_first_analysis():
     order = [t for _key, _title, ids in tools.CATEGORIES for t in ids]
     # Normalize and Spatially variable genes are listed for counts data only (modes.COUNTS_ONLY).
-    assert order == ["prepare", "regions", "quality", "subset", "normalize", "pca", "gate", "gating", "celltypes",
-                     "cluster", "markers", "name_groups", "umap", "composition", "expression", "distance",
+    assert order == ["prepare", "quality", "regions", "subset", "gate", "gating", "normalize", "pca", "celltypes",
+                     "cluster", "markers", "name_groups", "umap", "composition", "density", "expression", "distance",
                      "interaction", "neighborhoods", "region_enrichment", "region_expression", "svg",
                      # Statistics, after Spatial: each tests across samples, never cells.
                      "compare", "association", "survival"]
+    assert [title for _key, title, _ids in tools.CATEGORIES] == ["QC", "Gating", "Phenotyping", "Distribution",
+                                                                  "Spatial", "Statistics"]
     assert [key for key, _title, _ids in tools.CATEGORIES][-2:] == ["spatial", "statistics"]
-    assert len(order) == len(set(order)) and set(order) == set(tools.TOOLS)
+    # Every tool once; the rest are shortcut rows, never tools.
+    assert len(order) == len(set(order)) and set(order) == set(tools.TOOLS) | set(tools.SHORTCUTS)
+    assert not set(tools.SHORTCUTS) & set(tools.TOOLS)
     assert not set(tools.LEGACY) & set(tools.TOOLS)
+
+
+def test_cell_density_is_a_row_that_opens_cell_composition_on_cells_per_mm2():
+    from plexora.plugins.scimap.server import views
+
+    row = tools.SHORTCUTS["density"]
+    assert row["opens"] == "composition" and views.find("composition", row["view"]) is not None
+    # The page's catalogue has the row; the agents' does not.
+    page = [t["id"] for c in tools.describe(shortcuts=True) for t in c["tools"]]
+    agents = [t["id"] for c in tools.describe() for t in c["tools"]]
+    assert "density" in page and "density" not in agents
+    assert page.index("density") == page.index("composition") + 1
+
+
+def test_cell_density_asks_for_the_pixel_size(monkeypatch):
+    from plexora.plugins.scimap.server import install, units
+
+    monkeypatch.setattr(install, "supports", lambda feature: True)
+    monkeypatch.setattr(units, "scale", lambda document, work: {"ask": ["tonsil"], "refuse": ""})
+    off = tools.shortcut_availability("density", {"enabled": True, "reason": ""}, {}, {})
+    assert off["enabled"] is False and off["reason"] == "Needs the pixel size of tonsil: set it in Prepare."
+    monkeypatch.setattr(units, "scale", lambda document, work: {"microns_per_unit": 0.65})
+    assert tools.shortcut_availability("density", {"enabled": True, "reason": ""}, {}, {})["enabled"] is True
+    # Composition off: the row says what Composition says.
+    assert tools.shortcut_availability("density", {"enabled": False, "reason": "Needs cell types"}, {}, {}) == \
+        {"enabled": False, "reason": "Needs cell types"}
 
 
 def test_older_annotate_and_merge_steps_open_as_name_groups():
