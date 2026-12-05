@@ -801,18 +801,123 @@ def near_duplicate_clusters(pairs) -> list[str]:
     return out
 
 
+def _doubted(found) -> list:
+    """The clusters a stability check doubts by name: not re-found on a reseed, or between others."""
+    from plexora.plugins.scimap.server import results
+
+    found = found or {}
+    names = {*(found.get("loose") or ()), *(found.get("between") or ())}
+    return sorted(names, key=results._natural)  # noqa: SLF001
+
+
+def _named(found, names) -> str:
+    from plexora.plugins.scimap.server import results
+
+    return results._named(list(names), (found or {}).get("groups") or "clusters")  # noqa: SLF001
+
+
 def stability_words(found) -> str | None:
-    """The quick stability check's verdict, in one short sentence for the headline (QA-R5-08)."""
+    """The quick stability check's verdict, in one short sentence for the headline (QA-R5-08), naming the
+    clusters it doubts when it has them per cluster."""
     found = found or {}
     verdict, ari, sep = found.get("verdict"), found.get("seed_ari"), found.get("separation")
+    loose, between, doubted = found.get("loose") or [], found.get("between") or [], _doubted(found)
     if verdict == "separated":
-        return f"Stable: reseeds agree (ARI {ari:g}) and the groups separate {sep:g}x better than shuffled markers."
+        said = f"Stable: reseeds agree (ARI {ari:g}) and the groups separate {sep:g}x better than shuffled markers."
+        if doubted:
+            said += f" Except {_named(found, doubted)}, which {'do' if len(doubted) > 1 else 'does'} not hold up."
+        return said
     if verdict == "unstable":
-        return f"Not reproducible: a reseed regroups many cells (ARI {ari:g})."
+        who = _named(found, loose) if loose else "many cells"
+        return f"Not reproducible: a reseed regroups {who} (ARI {ari:g})."
     if verdict == "continuum":
-        return (f"Separation is {sep:g}x shuffled markers: possibly a continuum or one population cut "
+        said = (f"Separation is {sep:g}x shuffled markers: possibly a continuum or one population cut "
                 "into pieces.")
+        if between:
+            many = len(between) > 1
+            said += f" {_capital(_named(found, between))} {'sit' if many else 'sits'} between others."
+        if loose:
+            many = len(loose) > 1
+            said += f" {_capital(_named(found, loose))} {'do' if many else 'does'} not survive a reseed."
+        return said
     return None
+
+
+def _capital(text) -> str:
+    return text[:1].upper() + text[1:]
+
+
+#: Said when the checks doubt the clusters and cannot say which.
+DOUBT_ALL = "These clusters may not be distinct cell types: check them before naming any."
+
+
+def doubt_sentence(found) -> str:
+    """The hypothesis when the checks doubt a clustering: the clusters to check by name, and the ones that
+    hold up, when the stability check has them per cluster; the blanket sentence otherwise, or when every
+    cluster is doubted."""
+    found = found or {}
+    doubted, held = _doubted(found), found.get("held") or []
+    every = {c.get("name") for c in found.get("clusters") or []}
+    if not doubted or (every and set(doubted) >= every):
+        return DOUBT_ALL
+    many = len(doubted) > 1
+    said = f"Check {_named(found, doubted)} before naming {'them' if many else 'it'}: " \
+           f"{'they' if many else 'it'} may not be distinct cell types."
+    if held:
+        said += f" {_capital(_named(found, held))} {'hold' if len(held) > 1 else 'holds'} up."
+    return said
+
+
+def _niche_names(rows) -> str:
+    """"domain_2 (Tumour)", "domain_1 (T + B) and 4 (Stroma)": each neighborhood with its suggested name."""
+    if not rows:
+        return ""
+    names = [str(r["id"]) for r in rows]
+    head, _, _ = names[0].rpartition("_")
+    prefix = head + "_" if head and all(n.startswith(head + "_") for n in names) else ""
+    ids = [names[0]] + [n[len(prefix):] for n in names[1:]]  # the shared prefix said once, as short_names
+    shown = [f"{i} ({r['name']})" if r.get("name") and r["name"] != r["id"] else i for i, r in zip(ids, rows)]
+    return _and(shown)
+
+
+def niche_verdicts(niches) -> tuple[list, list]:
+    """The neighborhoods whose signals agree that they hold up, and those that are doubtful
+    (`results.niche_calls`)."""
+    rows = (niches or {}).get("rows") or []
+    return ([r for r in rows if r.get("verdict") == "Holds up"], [r for r in rows if r.get("verdict") == "Doubtful"])
+
+
+def niche_sentence(niches) -> str | None:
+    """For the headline: which neighborhoods hold up and which are doubtful, by name; None when no verdict
+    agrees (the signals are shown side by side in the table either way)."""
+    held, doubtful = niche_verdicts(niches)
+    out = []
+    if held:
+        out.append(f"{_capital(_niche_names(held))} {'hold' if len(held) > 1 else 'holds'} up")
+    if doubtful:
+        out.append(f"{_niche_names(doubtful) if out else _capital(_niche_names(doubtful))} "
+                   f"{'are' if len(doubtful) > 1 else 'is'} doubtful")
+    return "; ".join(out) + "." if out else None
+
+
+def niche_hypothesis(niches) -> str | None:
+    """The hypothesis line once verdicts agree: the neighborhoods that may be compartments the tissue forms,
+    and those to check before naming; phrased on recurrence image after image, never on a p-value."""
+    held, doubtful = niche_verdicts(niches)
+    if not held and not doubtful:
+        return None
+    out = []
+    if held:
+        many = len(held) > 1
+        out.append(f"{_capital(_niche_names(held))} may be {'compartments' if many else 'a compartment'} the "
+                   f"tissue forms: stable when regrouped, found in most images, holding the same kinds of cell "
+                   f"image after image.")
+    if doubtful:
+        many = len(doubtful) > 1
+        out.append(f"Check {_niche_names(doubtful)} before naming {'them' if many else 'it'}: "
+                   f"{'they' if many else 'it'} may come from the grouping or from few images rather than the "
+                   f"tissue.")
+    return " ".join(out)
 
 
 def with_cluster_checks(headline, warnings, stability) -> dict:
@@ -857,7 +962,8 @@ def composition(body, sample_word="image") -> dict:
     return out
 
 
-__all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "compare",
+__all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "compare",
            "compare_described", "composition", "floored", "rank_compare",
-           "count", "distance", "gate", "interaction", "labels", "markers", "p_text", "plural", "region_enrichment",
+           "count", "distance", "doubt_sentence", "gate", "interaction", "labels", "markers", "niche_hypothesis", "niche_sentence", "niche_verdicts", "p_text", "plural",
+           "region_enrichment",
            "region_expression", "svg", "text", "times", "unit_line"]

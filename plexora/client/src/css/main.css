@@ -19181,3 +19181,139 @@ html.plx-reduced-motion .plx-dialog.plx-tutorial-about,
 html.plx-reduced-motion .plx-dialog.plx-tutorial-about.is-leaving {
     animation: none;
 }
+
+/* Core's colour picker (views/colorSwatchPicker.js), here rather than in viewer.css because base.html
+   loads its script on every page: the notebook's legends and Figure Builder use it too. */
+.color-swatch-mount {
+    position: relative;
+}
+
+.channel-color-swatch {
+    background: var(--swatch-color, var(--accent-channel));
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    height: 24px;
+    padding: 0;
+    transition: transform var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+    width: 24px;
+}
+
+.channel-color-swatch:hover {
+    border-color: rgba(255, 255, 255, 0.5);
+    transform: scale(1.06);
+}
+
+.channel-color-swatch:active {
+    transform: scale(0.94);
+}
+
+.color-swatch-popover {
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+    opacity: 0;
+    padding: var(--space-2);
+    /* position: fixed + left/top set inline in JS on open (see ColorSwatchPicker.positionPopover) -
+       this element is portaled onto <body> so a dimmed (opacity<1) ancestor row's stacking
+       context can never trap it behind a later sibling row */
+    position: fixed;
+    transform: translateY(-4px) scale(0.96);
+    transform-origin: top left;
+    transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+    width: 184px;
+    z-index: 500;
+}
+
+.color-swatch-popover.is-open {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+}
+
+.color-swatch-grid {
+    display: grid;
+    gap: 6px;
+    grid-template-columns: repeat(5, 1fr);
+}
+
+.color-swatch-option {
+    background: var(--swatch-color);
+    border: 2px solid transparent;
+    border-radius: 50%;
+    cursor: pointer;
+    height: 26px;
+    padding: 0;
+    transition: transform var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+    width: 26px;
+}
+
+.color-swatch-option:hover {
+    transform: scale(1.12);
+}
+
+/* A GROUND PALETTE IS MOSTLY NEAR-BLACK AND NEAR-WHITE, which the channel
+   palette never is -- it is nine saturated hues, and a 2px transparent border
+   on a dark popover is fine for all of them. Here it is not: #14181f against
+   this surface is a hole in the grid, and the user reads it as a missing
+   swatch rather than as the colour it is offering.
+
+   A ring on every option rather than on the dark ones, because "which of these
+   is too dark to see" is a question about the popover's own background and
+   would have to be asked again the next time either changes. */
+.color-swatch-popover.is-ground .color-swatch-option {
+    border-color: rgba(255, 255, 255, 0.28);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+
+/* A WHOLE NUMBER OF ROWS, which is why the column count is not written here:
+   `--ground-columns` comes off GROUND_COLUMNS in layerManager.js, the one
+   place that also knows how many colours the palette holds. A last row with a
+   hole in it reads as a swatch that failed to load.
+
+   26px is a `.color-swatch-option` exactly -- it is a <button>, so the 2px
+   border it draws its selection ring with is inside that, not around it. A
+   wider track would leave every swatch hard against the left of its cell and
+   the grid short of its own right edge. The width follows the grid rather
+   than the channel popover's fixed 184px: this one hangs off an 11px dot in a
+   card header, and a bar the width of the sidebar would look like it belonged
+   to something else. */
+.color-swatch-popover.is-ground {
+    width: max-content;
+}
+
+.color-swatch-popover.is-ground .color-swatch-grid {
+    grid-template-columns: repeat(var(--ground-columns, 4), 26px);
+}
+
+.color-swatch-popover.is-ground .color-swatch-option:hover,
+.color-swatch-popover.is-ground .color-swatch-option.is-selected {
+    border-color: rgba(255, 255, 255, 0.85);
+}
+
+.color-swatch-option.is-selected {
+    border-color: #ffffff;
+}
+
+.color-swatch-custom-row {
+    align-items: center;
+    border-top: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    display: flex;
+    font-size: 11px;
+    font-weight: 700;
+    justify-content: space-between;
+    margin-top: var(--space-2);
+    padding-top: var(--space-2);
+    text-transform: uppercase;
+}
+
+.color-swatch-custom-row input[type="color"] {
+    background: transparent;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    height: 22px;
+    padding: 0;
+    width: 32px;
+}

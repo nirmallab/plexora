@@ -415,6 +415,9 @@ IMAGE_MADS = {"lenient": 5.0, "standard": 3.5, "strict": 2.5}
 MIN_IMAGE_CELLS = 300
 #: Images (or replicates) a cross-image interaction test needs.
 ACROSS_MIN = 3
+#: A neighborhood counts in an image's evidence only with at least this many cells there
+#: (sp.domainEnrichment's `minCells`).
+NICHE_MIN_CELLS = 20
 #: Check quality's reasons besides `filterSpatialOutliers`' own, in the order
 #: they are folded into its column (Plexora's image QC wins over a position
 #: reason; the others only name cells nothing earlier flagged).
@@ -1562,11 +1565,15 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             # BIOLOGIST-13, BEGINNER-R5-09 (WP32): each neighborhood against the tissue-wide mix, and the
             # neighborhoods that hold nearly the same mix.
             enriched = f"{label}_enrichment"
+            parts = ["", "_shares", "_counts", "_pairs", "_params"]
+            enrich = {"domains": label, "phenotype": source, "label": enriched, "recompute": True}
+            if install.has_param("sp.domainEnrichment", "imageId"):
+                # Each image counted once (owner, 2026-12-04): per-image ratios, "enriched in k of n images",
+                # presence per image and suggested names. An older SCIMAP Pro runs the call as before.
+                enrich.update(imageId=image, minCells=NICHE_MIN_CELLS)
+                parts += ["_images", "_reproducible", "_domains"]
             after.append({"key": "sp.domainEnrichment", "label": enriched,
-                          "writes": [f"uns:{enriched}{part}" for part in ("", "_shares", "_counts", "_pairs",
-                                                                          "_params")],
-                          "kwargs": {"domains": label, "phenotype": source, "label": enriched,
-                                     "recompute": True}})
+                          "writes": [f"uns:{enriched}{part}" for part in parts], "kwargs": enrich})
     elif tool_id == "normalize":
         source_layer = p.get("counts") or ("raw" if "raw" in (work.get("layers") or []) else "X")
         before = [{"key": "pp.normalizeTotal", "label": None, "writes": [f"layers:{NORMALIZED_LAYER}"],

@@ -104,6 +104,21 @@ window.ScimapFigures = (function () {
         return div;
     }
 
+    // The maps with a group legend, for a colour picked anywhere (ScimapColors, "scimap:colors"). One
+    // listener for all of them; a map no longer on the page nor kept is dropped.
+    const colorMaps = new Set();
+    if (typeof window !== "undefined") {
+        window.addEventListener("scimap:colors", (e) => {
+            const d = e && e.detail;
+            if (!d) return;
+            const alive = new Set(kept.values());
+            colorMaps.forEach((m) => {
+                if (!m.node.isConnected && !alive.has(m.node)) { colorMaps.delete(m); return; }
+                m.take(d);
+            });
+        });
+    }
+
     // The UMAP's legend over a map of groups (ScimapEmbed.fillLegend): a click
     // hides or shows a group, Alt-click shows only that one, the eye shows or
     // hides them all; the groups are the figure's traces, matched by name.
@@ -136,8 +151,21 @@ window.ScimapFigures = (function () {
                 n: meta.n, hidden, collapsed,
                 onFold: () => { collapsed = !collapsed; paint(); },
                 onAll: (codes) => { hidden.clear(); codes.forEach((c) => hidden.add(c)); apply(); paint(); },
+                onColor: window.ScimapColors
+                    ? (code, hex) => window.ScimapColors.save(meta.column, meta.categories[code], hex, node) : null,
             });
         };
+        // A colour picked here or anywhere in the notebook: the group's trace takes it at once.
+        colorMaps.add({ node, take: (d) => {
+            if (d.column !== meta.column || !window.Plotly) return;
+            const code = meta.categories.indexOf(d.category);
+            const i = code < 0 ? -1 : traceOf(code);
+            if (i < 0 || meta.colors[code] === d.color) return;
+            meta.colors[code] = d.color;
+            window.Plotly.restyle(div, { "marker.color": d.color }, [i]);
+            const swatch = legend.querySelector('.sm-emb-legend-row[data-code="' + code + '"] .sm-emb-swatch');
+            if (swatch) swatch.style.background = d.color;
+        } });
         legend.addEventListener("click", (e) => {
             const row = e.target.closest(".sm-emb-legend-row");
             if (!row) return;

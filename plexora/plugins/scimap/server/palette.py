@@ -215,6 +215,53 @@ def put_stored(notebook_id, value) -> None:
         _stored[notebook_id] = clean
 
 
+#: The colours a person picked (`{column: {category: colour}}`), also written into the map: their digest is
+#: part of every figure's cache key, so a plot drawn before the pick is drawn again.
+USER_KEY = "palette_picked"
+_HEX = __import__("re").compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def set_color(notebook_id, column, category, color) -> dict:
+    """A person's colour for one category of one column, from now on everywhere in this notebook (every
+    figure, the tissue map, the UMAP, the viewer's overlay, the downloads). Returns the column's map."""
+    from plexora.plugins.scimap.server import store
+    from plexora.plugins.scimap.server.adapter import RunError
+
+    column, category, color = str(column or ""), str(category or ""), str(color or "")
+    if not column or not category:
+        raise RunError("invalid_input", "Name the column and the group to colour.")
+    if not _HEX.match(color):
+        raise RunError("invalid_input", f"{color!r} is not a colour: use #RRGGBB.")
+    color = color.lower()
+
+    def put(value):
+        value = {str(k): dict(v) for k, v in (value or {}).items() if isinstance(v, dict)}
+        value.setdefault(column, {})[category] = color
+        return value
+
+    current = store.update_meta(notebook_id, META_KEY, put, {})
+    store.update_meta(notebook_id, USER_KEY, put, {})
+    with _lock:
+        _stored[notebook_id] = {k: dict(v) for k, v in current.items()}
+    return dict(current.get(column) or {})
+
+
+def picked_digest(notebook_id) -> str | None:
+    """A short digest of the colours a person picked, None before any."""
+    import hashlib
+    import json
+
+    from plexora.plugins.scimap.server import store
+
+    try:
+        picked = store.get_meta(notebook_id, USER_KEY, {}) or {}
+    except Exception:  # noqa: BLE001 -- a document outside the store has none
+        return None
+    if not picked:
+        return None
+    return hashlib.sha1(json.dumps(picked, sort_keys=True).encode()).hexdigest()[:10]
+
+
 def settle(notebook_id, columns) -> dict:
     """The notebook's colours for `columns` (`[{name, categories, colors}]`, the
     working file's label columns): `{column: {category: colour}}` over each

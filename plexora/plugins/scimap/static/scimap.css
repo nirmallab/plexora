@@ -3083,17 +3083,21 @@ button.sm-tool-link:hover {
 .sm-adv-docs .sm-ic { width: 11px; height: 11px; }
 
 /* Settings: the Advanced box */
-.sm-adv { margin: 18px 16px 0 44px; border-top: 1px solid var(--sm-rule); padding-top: 14px; display: flex; flex-direction: column; gap: 12px; }
-.sm-adv-head { display: flex; align-items: center; gap: 10px; }
+/* Advanced: a quiet text toggle under the settings, no rule and no pill (owner 2026-12-04). */
+.sm-adv { margin: 10px 16px 0 44px; display: flex; flex-direction: column; gap: 12px; }
+.sm-adv-head { display: flex; align-items: center; gap: 8px; }
 .sm-adv-pill {
-    height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 8px;
-    border: 1px solid var(--sm-field-edge); border-radius: 999px; background: #fff; cursor: pointer;
-    font: inherit; font-size: 12px; font-weight: 600; color: #344054;
-    transition: background var(--sm-fast) var(--sm-ease), color var(--sm-fast) var(--sm-ease);
+    height: 22px; display: inline-flex; align-items: center; gap: 4px; padding: 0 4px 0 0;
+    border: 0; border-radius: 4px; background: none; cursor: pointer;
+    font: inherit; font-size: 12px; font-weight: 500; color: #6b7689;
+    transition: color var(--sm-fast) var(--sm-ease);
 }
-.sm-adv-pill:hover { background: #f4f5f8; }
-.sm-adv-pill.is-open { border-color: var(--sm-primary); background: var(--sm-primary); color: #fff; }
-.sm-adv-pill .sm-ic { width: 12px; height: 12px; }
+.sm-adv-pill:hover, .sm-adv-pill.is-open { color: var(--sm-ink); }
+.sm-adv-pill:focus-visible { outline: 2px solid var(--sm-primary); outline-offset: 2px; }
+.sm-adv-pill .sm-ic { width: 11px; height: 11px; }
+.sm-adv-set { color: var(--sm-ink); font-weight: 600; }
+.sm-adv-head .sm-adv-note { color: #98a2b3; opacity: 0; transition: opacity var(--sm-fast) var(--sm-ease); }
+.sm-adv-head:hover .sm-adv-note, .sm-adv-pill.is-open + .sm-adv-note { opacity: 1; }
 .sm-adv-fns { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; max-width: 860px; }
 .sm-adv-label { font-size: 12px; color: #6b7689; }
 .sm-adv-seg { display: inline-flex; border: 1px solid var(--sm-field-edge); border-radius: 6px; overflow: hidden; }
@@ -10309,3 +10313,38 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 /* The top bar's Save data sits at the right, before the notebook. */
 .sm-head-end > .sm-tbtn { flex: none; }
 .sm-head-end > .sm-tbtn.is-icon { gap: 2px; padding: 0 7px; }
+
+/* Neighborhood detection: each neighborhood across images (owner, 2026-12-04). The signals side by side;
+   a verdict word only where they agree. */
+.sm-niches { max-width: 980px; }
+.sm-niche-table td { vertical-align: top; }
+.sm-niche-types { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.sm-niche-type { white-space: nowrap; }
+.sm-niche-type strong { color: var(--sm-ink); font-weight: 600; }
+.sm-niche-k,
+.sm-niche-near { color: var(--text-secondary, #475467); }
+.sm-niche-table td.sm-niche-few { color: var(--sm-warn-ink); }
+.sm-niche-verdict {
+    border-radius: 999px;
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    padding: 0 8px;
+    white-space: nowrap;
+}
+.sm-niche-verdict.is-ok { background: var(--sm-ok-fill); color: var(--sm-ok-ink); }
+.sm-niche-verdict.is-warn { background: var(--sm-warn-fill); color: var(--sm-warn-ink); }
+.sm-niche-note {
+    color: var(--text-muted);
+    font-size: 11px;
+    margin: 0;
+}
+.sm-niche-actions {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 2px;
+}
+.sm-niche-actions .sm-muted { font-size: 12px; }

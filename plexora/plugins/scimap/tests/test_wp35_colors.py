@@ -140,3 +140,30 @@ def test_interpretation_r5_06_the_overlay_draws_the_record_colours():
                         {"name": "x", "kind": "number"}]}
     assert notebooks._column_colors(work, "kind") == {"a": "#0072B2"}
     assert notebooks._column_colors(work, "x") is None
+
+
+def test_a_picked_colour_is_kept_and_redraws_the_plots(plexora_data_root):
+    """Owner 2026-12-04: a legend's colour picker sets one group's colour for the whole notebook; the figures'
+    cache key carries the picks, so a plot drawn before is drawn again."""
+    from plexora.plugins.scimap.server import store
+    from plexora.plugins.scimap.server.adapter import RunError
+
+    made = store.create({"title": "picks", "cells": [], "context": {"kind": "project", "id": "p", "name": "p",
+                                                                     "projects": ["p"]}})
+    nb = made["id"]
+    cols = [{"name": "kmeans", "kind": "category", "categories": ["0", "1"], "colors": {"0": "#111111", "1": "#222222"}}]
+    palette.settle(nb, cols)
+    assert palette.picked_digest(nb) is None
+    got = palette.set_color(nb, "kmeans", "1", "#AA3377")
+    assert got == {"0": "#111111", "1": "#aa3377"}
+    first = palette.picked_digest(nb)
+    assert first
+    # Kept: the next settle (a rerun proposing other colours) keeps the pick.
+    palette._stored.clear()
+    assert palette.settle(nb, [{**cols[0], "colors": {"0": "#333333", "1": "#444444"}}])["kmeans"]["1"] == "#aa3377"
+    palette.set_color(nb, "kmeans", "0", "#009e73")
+    assert palette.picked_digest(nb) != first
+    with pytest.raises(RunError):
+        palette.set_color(nb, "kmeans", "0", "red")
+    with pytest.raises(RunError):
+        palette.set_color(nb, "", "0", "#000000")
