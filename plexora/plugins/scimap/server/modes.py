@@ -36,7 +36,8 @@ ANALYSIS = {"gating": "annotate-cells-gating", "celltypes": "annotate-cells-gati
             "neighborhoods": "detect-domains", "svg": "spatially-variable-features",
             "compare": "compare-composition", "quality": "spatial-qc",
             "proximity": "proximity-score", "aggregates": "find-aggregates", "hotspots": "spatial-hotspots",
-            "gradients": "spatial-gradients", "boundary": "boundary-analysis"}
+            "gradients": "spatial-gradients", "boundary": "boundary-analysis",
+            "mixed_model": "compare-feature", "fold_change": "describe-composition"}
 #: The tool that makes each call a recipe step names: how a recipe's order becomes "Suggested next".
 FUNCTIONS = {"pp.normalizeTotal": "normalize", "pp.transform": "normalize", "pp.log1p": "normalize",
              "pp.highlyVariableGenes": "pca", "pp.pca": "pca", "pp.neighbors": "pca",
@@ -136,6 +137,12 @@ TEXT = {
     "boundary": {"summary": "The {units} on the interface between two regions, and what each interface is made "
                             "of, each {sample} on its own. No test.",
                  "fields": {"labels": {"label": "{Unit} labels"}}},
+    "mixed_model": {"summary": "Whether a share or a spatial result differs between groups when several {sample}s "
+                               "come from each patient: every {sample} kept, each patient its own baseline, counting "
+                               "each patient once."},
+    "fold_change": {"summary": "How much more of each {identity} a sample, or a group of samples, has than a "
+                               "reference, as a ratio of shares. No test.",
+                    "fields": {"source": {"label": "{Unit} labels"}}},
     "svg": {"name": "Spatially variable {features}",
             "summary": "Ranks the {features} whose expression is patterned in the tissue, each {sample} on its own.",
             "fields": {"markers": {"label": "{Features}", "help": "Leave empty to rank every {feature}."}}},

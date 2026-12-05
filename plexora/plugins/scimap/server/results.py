@@ -1768,6 +1768,125 @@ def boundary_summary(path, label, work, eff):
             "table": {"columns": columns, "rows": rows}}
 
 
+def mixed_model_summary(path, label, work, eff):
+    """Mixed model: SCIMAP Pro's table (`uns[label]`), one row per feature and non-reference group: the effect
+    against the reference with its interval, the patients and images behind it, the variance between patients,
+    and p only where it may be read; features not fitted say why (`test`)."""
+    from plexora.plugins.scimap.server import headlines
+
+    records, params = _stat_records(path, label)
+    inputs, display = (eff or {}).get("inputs") or {}, (eff or {}).get("display") or {}
+    composition = not inputs.get("result")
+    hand = _hand(work)
+    sample = headlines._words(work).get("sample") or "image"  # noqa: SLF001
+    groups = {str(g): int(n) for g, n in (display.get("groups") or {}).items()}
+    made = headlines.mixed_model(records, params, groups=groups, images=display.get("images"),
+                                 per_patient=display.get("per_patient"), composition=composition,
+                                 column=inputs.get("source") if composition else None, hand=hand,
+                                 sample_word=sample)
+    order = sorted(records, key=lambda r: (_num(r.get("pval_adj"), 8) if _num(r.get("pval_adj"), 8) is not None
+                                           else 2.0, -abs(_finite_num(r.get("effect")) or 0.0)))
+    scale = 100.0 if composition else 1.0
+
+    def scaled(v, digits):
+        v = _finite_num(v)
+        return None if v is None else _num(scale * v, digits)
+
+    test_words = {"randomIntercept": "Random intercept", "varianceComponents": "Variance components",
+                  "insufficient": "Too few patients in a group", "failed": "Fit failed"}
+    rows = [[r["feature"], str(r.get("group") or ""), scaled(r.get("effect"), 3), scaled(r.get("ci_low"), 3),
+             scaled(r.get("ci_high"), 3), _num(r.get("nGroups"), 0), _num(r.get("nObs"), 0),
+             _num(r.get("groupVariance"), 6)]
+            + ([] if hand else [_num(r.get("pval"), 4), _num(r.get("pval_adj"), 4)])
+            + [test_words.get(str(r.get("test")), str(r.get("test") or ""))
+               + ("; singular" if str(r.get("singular")).lower() in ("true", "1") else "")
+               + ("; not converged" if str(r.get("test")) in headlines.MIXED_FITTED
+                  and str(r.get("converged")).lower() in ("false", "0") else "")]
+            for r in order]
+    patient = str(params.get("nestedIn") or "patient")
+    unit = "points of share" if composition else "difference"
+    columns = ([{"key": "type", "label": "Cell type" if composition else "Pair"},
+                {"key": "group", "label": f"Against {params.get('reference') or 'the reference'}"},
+                {"key": "effect", "label": f"Effect ({unit})", "num": True},
+                {"key": "lo", "label": "95% low", "num": True}, {"key": "hi", "label": "95% high", "num": True},
+                {"key": "patients", "label": f"n {patient}", "num": True},
+                {"key": "images", "label": f"n {sample}s", "num": True},
+                {"key": "between", "label": f"Variance between {patient}s", "num": True}]
+               + ([] if hand else [{"key": "p", "label": "p", "num": True},
+                                   {"key": "padj", "label": "Adjusted p", "num": True}])
+               + [{"key": "test", "label": "Fit"}])
+    return {**made, "groups": list(groups), "per_group": list(groups.values()) or None,
+            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+            "table": {"columns": columns, "rows": rows}}
+
+
+def fold_change_summary(path, label, work, eff):
+    """Fold change: SCIMAP Pro's ratios (`uns[label]`, one row per sample set against the reference, one column
+    per cell type), with each sample's share from its compositions (`uns[label_samples]`) and the reference's
+    share the ratio implies. Nothing is tested."""
+    from plexora.plugins.scimap.server import headlines
+
+    frame = _uns_frame(path, label)
+    params = _uns_dict(path, f"{label}_params")
+    try:
+        shares = _uns_frame(path, f"{label}_samples")
+    except (KeyError, AttributeError):
+        shares = None
+    k = (eff or {}).get("kwargs") or {}
+    normalize = bool(params.get("normalize", k.get("normalize", True)))
+    records = []
+    def as_ratio(value):
+        """The stored ratio: inf where the reference has none of the type, None where neither has any."""
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            return None
+        return None if math.isnan(v) else v
+
+    for sample, row in zip([str(i) for i in frame.index], frame.to_dict("records")):
+        for feature, ratio in row.items():
+            ratio = as_ratio(ratio)
+            share = None
+            if shares is not None and sample in set(map(str, shares.index)) and feature in shares.columns:
+                share = _finite_num(shares.loc[[i for i in shares.index if str(i) == sample][0], feature])
+            reference = None
+            if normalize and ratio is not None and share is not None:
+                reference = 0.0 if ratio == math.inf else (share / ratio if ratio > 0 else None)
+            records.append({"sample": sample, "feature": str(feature), "ratio": ratio, "share": share,
+                            "reference": reference})
+    inputs = (eff or {}).get("inputs") or {}
+    image = (work or {}).get("image_column") or "imageid"
+    by = k.get("imageId") or params.get("imageId") or image
+    made = headlines.fold_change(records, {**params, "fromGroup": params.get("fromGroup") or k.get("fromGroup"),
+                                           "normalize": normalize, "imageId": by},
+                                 pooled=by != image, sample_word=headlines._words(work).get("sample") or "image",  # noqa: SLF001
+                                 column=inputs.get("source"))
+
+    def log2(ratio):
+        if ratio is None or ratio <= 0 or ratio == math.inf:
+            return None
+        return _num(math.log2(ratio), 3)
+
+    order = sorted(records, key=lambda r: (r["sample"], -abs(log2(r["ratio"]) or 0.0), r["feature"]))
+    rows = [[r["sample"], r["feature"], _sig(r["ratio"]) if r["ratio"] not in (None, math.inf) else None,
+             log2(r["ratio"]), _num(100 * r["share"], 2) if r["share"] is not None else None,
+             _num(100 * r["reference"], 2) if r["reference"] is not None else None,
+             "Absent from the reference" if r["ratio"] == math.inf else
+             ("Absent from both" if r["ratio"] is None and r["share"] == 0 else "")]
+            for r in order]
+    word = "Share" if normalize else "Count"
+    columns = [{"key": "sample", "label": str(by) if by != image else "Image"},
+               {"key": "type", "label": "Cell type"},
+               {"key": "ratio", "label": f"{word} ratio", "num": True},
+               {"key": "log2", "label": "log2 ratio", "num": True},
+               {"key": "share", "label": "% here", "num": True},
+               {"key": "ref", "label": "% in the reference", "num": True},
+               {"key": "note", "label": "Note"}]
+    return {**made, "samples": sorted({r["sample"] for r in records}),
+            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+            "table": {"columns": columns, "rows": rows}}
+
+
 def _no_fold(row, groups, params, sample):
     """The table's note on a row SCIMAP Pro gave no fold (COMPUTATIONAL-R5-02)."""
     from plexora.plugins.scimap.server import headlines
@@ -1980,7 +2099,7 @@ def normalize_summary(eff, work):
 
 
 #: Tools whose result is a test across replicates: the unit line names them.
-TESTED = frozenset({"compare", "region_expression", "association", "survival"})
+TESTED = frozenset({"compare", "region_expression", "association", "survival", "mixed_model"})
 
 
 def hand_used(eff, hand) -> bool:
@@ -2061,6 +2180,10 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         body = gradients_summary(path, label, work, eff)
     elif tool_id == "boundary":
         body = boundary_summary(path, label, work, eff)
+    elif tool_id == "mixed_model":
+        body = mixed_model_summary(path, label, work, eff)
+    elif tool_id == "fold_change":
+        body = fold_change_summary(path, label, work, eff)
     elif tool_id == "svg":
         body = svg_summary(path, label, work)
     elif tool_id == "normalize":
@@ -2130,7 +2253,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     body.pop("_by_image", None)
     unit = body.pop("experimental_unit", None) or eff.get("experimental_unit")
     described = bool(body.get("described"))
-    groups = body.get("groups") if tool_id in ("compare", "association") and not described else None
+    groups = body.get("groups") if tool_id in ("compare", "association", "mixed_model") and not described else None
     per = body.pop("per_group", None)
     body["unit"] = headlines.unit_line(unit, work, n_cells=body.get("n_cells"), tested=tool_id in TESTED and not described,
                                        groups=groups, per_group=per, hand=drawn)

@@ -1,0 +1,73 @@
+id: mixed_model
+tool: mixed_model
+title: Compare groups when patients have several images
+summary: Whether a share or a spatial result differs between groups, every {sample} kept, each patient counted once.
+done_when: {cell: {tool: mixed_model, is: result}}
+intro:
+  what: >-
+    Models each {sample}'s share of each {identity} (or its spatial result) with the group as a fixed effect
+    and each patient's own baseline as a random intercept, so the test rests on the patients.
+  why: >-
+    {Sample}s from one patient are not independent. Compare groups averages them per patient first, which is
+    right when every patient has about the same number of {sample}s; with one patient holding twelve and
+    another one, a mixed model keeps every {sample} and still counts each patient once.
+  how: >-
+    Choose what to model, the groups and the patient column, then press Run. Read each difference with its
+    interval.
+steps:
+  - id: add
+    title: Several {sample}s per patient?
+    target: {anchor: tool, tool: mixed_model}
+    text:
+      why: >-
+        A difference between conditions is a claim about patients. Counting every {sample} as a replicate
+        would count one patient several times.
+      how: Press **Mixed model** in the tool list to add the step.
+      more: |-
+        It needs a sample column for the groups, one naming the patient of each {sample}, and at least 3 patients in each group. Each patient sits in one group.
+
+        When each patient has one {sample}, use Compare groups instead: it answers the same question more simply.
+    complete: {when: {cell: {tool: mixed_model, is: present}}, on: click}
+    bind: {cell: {tool: mixed_model, pick: new}}
+    advance: auto
+    docs:
+      - {label: "tl.mixedModel reference", url: "https://pro.scimap.xyz/api/tl/mixedModel/"}
+  - id: fields
+    title: What to model, the groups and the patient
+    target: {anchor: cell.field, cell: "@add", field: patient}
+    text:
+      how: |-
+        - **What**: Composition (the share of each label per {sample}) or a spatial result.
+        - **Compare**: the sample column whose groups are compared.
+        - **Patient**: the sample column naming the patient each {sample} comes from.
+      more: >-
+        Among the form's other settings: **Adjusted for** holds a sample column such as the site constant;
+        **Against** names the baseline group. Random slopes or a crossed batch go in Advanced parameters
+        (`repeatedBy`, `randomSlopes`, `crossedBy`).
+    advance: manual
+  - id: run
+    title: Fit the model
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The model is stored with the step.
+      outdated: The labels or the sample table changed since this ran. Run it again for the current ones.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: forest
+    title: Read the differences
+    target: {anchor: cell.figure, cell: "@add", panel: forest}
+    text:
+      look: >-
+        One row per {identity}: the difference against the baseline group, in points of share, with its 95%
+        interval. The p-value is read on the patients, adjusted across the rows (Benjamini-Hochberg). The
+        headline says how many patients and {sample}s each group holds.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: >-
+        The Images view shows the {sample}s behind one {identity}. Confirm a difference in new patients;
+        with few in each group it is a lead.
+    advance: manual

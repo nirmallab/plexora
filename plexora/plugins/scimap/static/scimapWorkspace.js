@@ -1678,7 +1678,8 @@ window.ScimapWorkspace = (function () {
                     interaction: "spatialCooccurrence", neighborhoods: "neighborhoods", region_enrichment: "roiEnrichment",
                     region_expression: "roiPseudobulkDE", association: "responseAssociation",
                     survival: "survivalAnalysis", proximity: "spatialProximityScore", aggregates: "spatialAggregate",
-                    hotspots: "spatialHotspots", gradients: "spatialGradients", boundary: "boundaryAnalysis" }[cell.tool]
+                    hotspots: "spatialHotspots", gradients: "spatialGradients", boundary: "boundaryAnalysis",
+                    mixed_model: "mixedModel", fold_change: "foldChange" }[cell.tool]
                     || cell.tool;
             }
             const taken = new Set(((this.view.working || {}).columns || []).map((c) => c.name));

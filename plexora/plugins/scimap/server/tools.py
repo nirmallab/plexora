@@ -43,7 +43,8 @@ CATEGORIES = (
     # Tests between groups of samples, or against an outcome: each sample (or patient) counted once.
     ("statistics", "Statistics", ("compare", "association", "survival")),
     # Folded on the page until opened (FOLDED): used less often than the sections above.
-    ("advanced", "Advanced", ("proximity", "aggregates", "hotspots", "gradients", "boundary")),
+    ("advanced", "Advanced", ("proximity", "aggregates", "hotspots", "gradients", "boundary", "mixed_model",
+                              "fold_change")),
 )
 
 #: Categories the page shows folded, under a toggle, until opened.
@@ -83,7 +84,8 @@ COLUMN_PRODUCTS = frozenset({"labels", "clusters", "neighborhoods", "same", "fla
 #: The column fields a step reads, as its run records them: `{field: (where, key)}`.
 #: Resolved at the first run and pinned into the step's settings (proposal A5).
 PINNED_FIELDS = {"source": ("inputs", "source"), "by": ("inputs", "by"), "roi": ("inputs", "roi"),
-                 "replicate": ("kwargs", "replicateBy"), "labels": ("inputs", "labels")}
+                 "replicate": ("kwargs", "replicateBy"), "labels": ("inputs", "labels"),
+                 "patient": ("kwargs", "nestedIn")}
 
 
 def _rna(work) -> bool:
@@ -112,6 +114,12 @@ def stat_what(tool_id, params) -> str:
     allowed = ("composition", "expression", "measure", "result") if tool_id == "compare" \
         else ("composition", "measure")
     return what if what in allowed else "composition"
+
+
+def mixed_what(params) -> str:
+    """What a Mixed model step models: the composition of a label column, or a spatial step's per-image result
+    (the two `tl.mixedModel` reads as `values`)."""
+    return "result" if str((params or {}).get("what") or "") == "result" else "composition"
 
 
 #: Tools whose result is one categorical column of cell labels (`label`).
@@ -553,6 +561,50 @@ TOOLS = {
                       group="advanced",
                       help="The share of a cell's neighbors in another region before it counts as on the "
                            "interface. Lower makes the interface thicker."),
+                   _f("label", "Result name", "label", None)],
+    },
+    # Advanced, from Statistics' side: images kept as repeated measurements of their patient.
+    "mixed_model": {
+        "name": "Mixed model", "icon": "forest", "call": "tl.mixedModel", "produces": "table",
+        "summary": "Whether a share or a spatial result differs between groups when several images come from each "
+                   "patient: every image kept, each patient its own baseline, counting each patient once.",
+        "fields": [_f("what", "What", "segmented", "composition",
+                      choices=[["composition", "Composition"], ["result", "A spatial result"]],
+                      help="The share of each label per image, or each image's result of a Spatial distance or "
+                           "Cell-cell interaction step."),
+                   _f("by", "Compare", "column", None, role="samples",
+                      help="A sample column whose groups are compared, such as condition. Each patient sits in "
+                           "one group."),
+                   _f("source", "Labels", "column", None, role="labels", show_if={"what": "composition"},
+                      help="Cell types, clusters, neighborhoods or ROIs: the share of each, per image."),
+                   _f("result", "Spatial step", "column", None, role="result", show_if={"what": "result"}),
+                   _f("patient", "Patient", "column", None, role="samples",
+                      help="The sample column naming the patient each image comes from: each patient gets its "
+                           "own baseline, and the p-value rests on the patients, not the images."),
+                   _f("covariate", "Adjusted for", "column", None, role="samples", optional=True,
+                      group="advanced",
+                      help="A sample column held constant while the groups are compared, such as the tissue "
+                           "site."),
+                   _f("reference", "Against", "text", None, optional=True, group="advanced",
+                      help="The group every other is compared with. Left empty, the first in sorted order."),
+                   _f("label", "Result name", "label", None)],
+    },
+    "fold_change": {
+        "name": "Fold change", "icon": "grid", "call": "tl.foldChange", "produces": "table",
+        "summary": "How much more of each cell type a sample, or a group of samples, has than a reference, as a "
+                   "ratio of shares. No test.",
+        "fields": [_f("source", "Cell labels", "column", None, role="labels"),
+                   _f("by", "Compare", "column", None, role="replicates",
+                      help="Each image, or a sample column such as condition, whose images' cells are pooled "
+                           "per group."),
+                   # Values of the column chosen above (scimapCells.js `categories`).
+                   _f("from", "From", "categories", None, of="by", noun="references",
+                      help="The reference: one or more, their cells pooled. Every ratio divides by its share."),
+                   _f("to", "To", "categories", None, of="by", noun="samples", optional=True,
+                      help="Each one is set against the reference on its own. Empty compares every other."),
+                   _f("normalize", "Shares, not counts", "toggle", True, group="advanced",
+                      help="Divide each sample's counts by its own total first. Off compares raw counts, which "
+                           "reads only when the samples hold similar numbers of cells."),
                    _f("label", "Result name", "label", None)],
     },
     "quality": {
@@ -1278,6 +1330,10 @@ def default_label(tool_id, params, taken, source=None) -> str:
         base = "spatialGradients"
     elif tool_id == "boundary":
         base = "boundaryAnalysis"
+    elif tool_id == "mixed_model":
+        base = "mixedModel"
+    elif tool_id == "fold_change":
+        base = "foldChange"
     else:
         base = tool_id
     return _unique(base, taken)
@@ -1550,6 +1606,14 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     elif tool_id == "boundary" and not source and not columns_for("areas", roles, work):
         raise ValueError("Boundaries needs regions to find the edges between: draw ROIs (ROIs in the top bar) or "
                          "run Neighborhood detection first.")
+    elif tool_id == "mixed_model" and mixed_what(p) == "result":
+        # A spatial result reads its own per-image table: no cell labels.
+        source, field = None, None
+    elif tool_id == "mixed_model" and not source and not columns_for("labels", roles, work):
+        raise ValueError("Mixed model on composition needs cell labels first: run Clustering or Cell types, or "
+                         "model a spatial result.")
+    elif tool_id == "fold_change" and not source and not columns_for("labels", roles, work):
+        raise ValueError("Fold change needs cell labels first: run Clustering or Cell types.")
     mine = own_outputs(next((c for c in document.get("cells") or [] if c["id"] == cell_id), None))
     if field is not None and source:
         # A chosen (or pinned) column is used or refused, never swapped for
@@ -1987,6 +2051,10 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         before += made
     elif tool_id == "boundary":
         kwargs = _boundary(p, work, document, roles, source, label, image, xy, inputs)
+    elif tool_id == "mixed_model":
+        kwargs, display = _mixed_model(p, roles, work, document, source, label, image, inputs)
+    elif tool_id == "fold_change":
+        kwargs, display = _fold_change(p, roles, work, source, label, image, inputs)
     elif tool_id == "normalize":
         source_layer = p.get("counts") or ("raw" if "raw" in (work.get("layers") or []) else "X")
         before = [{"key": "pp.normalizeTotal", "label": None, "writes": [f"layers:{NORMALIZED_LAYER}"],
@@ -2828,6 +2896,125 @@ def _boundary(p, work, document, roles, source, label, image, xy, inputs):
             "minForeign": share / 100.0, "imageId": image, "label": label, **xy}
 
 
+def _mixed_model(p, roles, work, document, source, label, image, inputs):
+    """Mixed model: `tl.mixedModel` on a per-image value (each label's share, or a spatial step's result), the
+    images nested in their patient (a random intercept), the group a fixed effect. Refused before the run, in
+    plain words, when each patient has one image (Compare groups answers that), when a patient sits in two groups
+    (a paired question), or with fewer than MIN_SAMPLES patients in a group (SCIMAP Pro's `minGroups`, passed
+    as the same number). `(kwargs, display)`."""
+    samples = columns_for("samples", roles, work)
+    by, patient = p.get("by"), p.get("patient")
+    if by and by not in samples:
+        said = one_group(document, by) if by in roles else ""
+        raise ValueError(said or gone(by, "samples"))
+    if patient and patient not in samples:
+        raise ValueError(gone(patient, "samples"))
+    prefill = compare_prefill(document, work, roles)
+    nested = prefill.get("replicate")
+    patient = patient or (nested if nested and nested != image and nested != by else None)
+    if patient is None:
+        raise ValueError("Mixed model needs a patient column: a sample column naming the patient each image comes "
+                         "from. Add it in Sample details.")
+    by = by or (prefill.get("by") if prefill.get("by") != patient else None)
+    if by is None:
+        raise ValueError("Mixed model needs a sample column with two groups or more, such as condition; add it in "
+                         "Sample details.")
+    if by == patient:
+        raise ValueError("Choose another column for Patient than the groups compared.")
+    rows = _sample_rows(document)
+    units = _units_of(document, work, patient)
+    per_patient, arms, images = {}, {}, {}
+    for img, unit in units.items():
+        per_patient[unit] = per_patient.get(unit, 0) + 1
+        group = str((rows.get(img) or {}).get(by) or "").strip()
+        if group:
+            arms.setdefault(unit, set()).add(group)
+            images[group] = images.get(group, 0) + 1
+    both = sorted(u for u, groups in arms.items() if len(groups) > 1)
+    if both:
+        raise ValueError(f"{both[0]} has images in {' and '.join(sorted(arms[both[0]]))} of {by}: a {patient} seen "
+                         f"in both groups is a paired question. Use Compare groups with Paired by {patient}.")
+    if per_patient and max(per_patient.values()) < 2:
+        raise RunError("one_image_per_patient",
+                       f"Each {patient} has one image: use Compare groups, which counts each {patient} once. A mixed "
+                       f"model is for several images per {patient}.",
+                       {"reason": "one_image_per_patient", "patient": patient, "n": len(per_patient)},
+                       title=f"One image per {patient}",
+                       action={"label": "Add Compare groups", "kind": "add_step", "target": "compare"})
+    tally = {}
+    for unit, groups in arms.items():
+        tally.setdefault(next(iter(groups)), set()).add(unit)
+    tally = {g: len(u) for g, u in sorted(tally.items())}
+    if tally and len(tally) < 2:
+        raise ValueError(one_group(document, by) or f"{by} has one group: choose a sample column with two groups "
+                                                     "or more.")
+    if tally and min(tally.values()) < MIN_SAMPLES:
+        raise too_few(by, tally, patient, work, describe=False)
+    reference = str(p.get("reference") or "").strip() or None
+    if reference and tally and reference not in tally:
+        raise ValueError(f"{reference} is not a group of {by}: choose one of {', '.join(tally)}.")
+    covariate = str(p.get("covariate") or "").strip() or None
+    if covariate:
+        if covariate not in samples:
+            raise ValueError(gone(covariate, "samples"))
+        if covariate in (by, patient):
+            raise ValueError("Adjusted for needs another column than the groups compared and the patient.")
+    what = mixed_what(p)
+    values = source
+    if what == "result":
+        found = columns_for("result", roles, work)
+        values = p.get("result") or (_latest(found, document) if found else None)
+        if values is None:
+            raise ValueError("Model a spatial result after a Spatial distance or Cell-cell interaction step has run.")
+        if values not in found:
+            raise ValueError(gone(values, "result"))
+        inputs.pop("source", None)
+        inputs["result"] = values
+    inputs.update(by=by, patient=patient, **({"covariate": covariate} if covariate else {}))
+    kwargs = {"values": values, "groupBy": by, "replicateBy": image, "nestedIn": patient,
+              "covariates": [covariate] if covariate else None, "reference": reference, "minGroups": MIN_SAMPLES,
+              "label": label}
+    counts = sorted(per_patient.values())
+    display = {"what": what, "groups": tally, "images": dict(sorted(images.items())),
+               "per_patient": [counts[0], counts[-1]] if counts else [], "n_images": len(units)}
+    return kwargs, display
+
+
+def _fold_change(p, roles, work, source, label, image, inputs):
+    """Fold change: `tl.foldChange`, each cell type's share in each To value over its share in the From values
+    pooled, for values of the image column or of a sample column (its images' cells pooled per value). A ratio of
+    one against another: no test. A value the column does not hold is refused, never dropped. `(kwargs, display)`."""
+    by = p.get("by") or image
+    if by not in columns_for("replicates", roles, work):
+        raise ValueError(gone(by, "replicates"))
+    have = _category_info(work).get(by) or ([str(i) for i in work.get("images") or ()] if by == image else [])
+
+    def chosen(name):
+        value = p.get(name)
+        picked = [str(v).strip() for v in ([value] if isinstance(value, str) else value or ()) if str(v).strip()]
+        unknown = [v for v in picked if have and v not in have]
+        if unknown:
+            raise ValueError(f"{by} has no {unknown[0]}: choose from {', '.join(have[:6])}"
+                             + (", ..." if len(have) > 6 else "") + ".")
+        return list(dict.fromkeys(picked))
+
+    reference, targets = chosen("from"), chosen("to")
+    if not reference:
+        raise ValueError(f"Choose the reference in From: one or more values of {by}"
+                         + (f", such as {have[0]}." if have else "."))
+    both = [v for v in targets if v in reference]
+    if both:
+        raise ValueError(f"{both[0]} is in both From and To: a sample is not compared with itself.")
+    if not targets and have and not [v for v in have if v not in reference]:
+        raise ValueError(f"Every value of {by} is in From: there is nothing left to compare with it.")
+    normalize = p.get("normalize", True)
+    normalize = normalize if isinstance(normalize, bool) else str(normalize).lower() not in ("false", "0", "no")
+    inputs["by"] = by
+    kwargs = {"fromGroup": reference, "toGroup": targets or None, "imageId": by, "phenotype": source,
+              "normalize": normalize, "label": label}
+    return kwargs, {"from": reference, "to": targets, "pooled": by != image}
+
+
 def _name_column(document, work, roles, by) -> str | None:
     """A sample column naming each image ("P01"): one value per image, named for the unit. Used to label the bars
     "P01 · reactive" (BIOLOGIST-R5-11); None when there is none."""
@@ -3060,6 +3247,25 @@ def chips(tool_id, eff, work, ran=None) -> list:
             out.append(f"Cell types {k.get('phenotype')}")
         out += [_radius_chip(k, work), f"Foreign {100 * float(k.get('minForeign') or 0.25):g}%", "Per image",
                 "No test"]
+    elif tool_id == "mixed_model":
+        inputs = eff.get("inputs") or {}
+        what = f"From {inputs['result']}" if inputs.get("result") else f"Share of {k.get('values')}"
+        out += [f"By {k.get('groupBy')}", what, f"Images within each {k.get('nestedIn')}",
+                f"Each {k.get('nestedIn')} once"]
+        if k.get("covariates"):
+            out.append("Adjusted for " + ", ".join(str(c) for c in k["covariates"]))
+        if k.get("reference"):
+            out.append(f"Against {k['reference']}")
+    elif tool_id == "fold_change":
+        ref = list(k.get("fromGroup") or ())
+        to = list(k.get("toGroup") or ())
+        out += [f"Of {k.get('phenotype')}",
+                "From " + (", ".join(ref[:2]) + (f" and {len(ref) - 2} more" if len(ref) > 2 else "")),
+                ("To " + ", ".join(to[:2]) + (f" and {len(to) - 2} more" if len(to) > 2 else "")) if to
+                else "To every other"]
+        if k.get("imageId") and k.get("imageId") != ((work or {}).get("image_column") or "imageid"):
+            out.append(f"Cells pooled by {k['imageId']}")
+        out += ["Shares" if k.get("normalize", True) else "Raw counts", "No test"]
     elif tool_id == "region_expression":
         out += [f"{k.get('target')} against {k.get('reference') or 'the rest'}", f"Each {k.get('replicateBy')} once"]
         if k.get("pairBy"):

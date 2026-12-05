@@ -122,7 +122,10 @@ class Ctx:
     #: so the states are drawn within each type per image (BIOLOGIST-09).
     state_of: str | None = None
     #: Distance gradients: the structure distances are measured from (one value of the reference column).
+    #: Fold change: the reference it divides by.
     reference: str | None = None
+    #: Mixed model: the column naming the patient each image is nested in.
+    nested: str | None = None
 
     @property
     def imaging(self) -> bool:
@@ -240,6 +243,24 @@ def context(tool_id, eff, work, display=None) -> Ctx:
     if tool_id == "boundary":
         # The cell labels each interface's make-up is split by (and coloured as the notebook keeps them).
         c.group = inputs.get("labels") if inputs.get("labels") in columns else None
+    if tool_id == "mixed_model":
+        # What it modelled (each label's share, or a spatial result's pairs), the patient column, and the feature
+        # the images view opens on (the lowest p, as the headline leads).
+        k = eff.get("kwargs") or {}
+        c.what = "result" if inputs.get("result") else "composition"
+        c.features = c.categories(k.get("values")) if c.what == "composition" else []
+        c.nested = k.get("nestedIn")
+        c.by = k.get("groupBy") if k.get("groupBy") in columns else None
+        if label and work.get("path"):
+            try:
+                from plexora.plugins.scimap.server import results
+
+                c.top = results.stat_top(work.get("path"), label)
+            except Exception:  # noqa: BLE001 -- the images view falls back to SCIMAP Pro's own pick
+                c.top = None
+    if tool_id == "fold_change":
+        ref = [str(v) for v in (eff.get("kwargs") or {}).get("fromGroup") or ()]
+        c.reference = (", ".join(ref[:2]) + (f" and {len(ref) - 2} more" if len(ref) > 2 else "")) if ref else None
     c.density =shown.get("density") if tool_id == "composition" else None
     if c.density:
         from plexora.plugins.scimap.server import install
@@ -1104,6 +1125,47 @@ CATALOGUE["boundary"] = (
     _map("Interface and interior cells", lambda c, o: "Interface cells", lambda c, o: c.label),
     TABLE,
 )
+
+
+def _mixed_title(c, o) -> str:
+    base = "Difference in the share of each cell type" if c.what != "result" else "Difference in each pair"
+    return base + (f", each {c.nested} its own baseline" if c.nested else "")
+
+
+def _mixed_feature(c, o):
+    """The feature the images view shows: the one chosen, else the lowest p (as the headline leads)."""
+    pick = _clean(o, "feature")
+    return pick or c.top
+
+
+def _mixed_samples_title(c, o) -> str:
+    name = _mixed_feature(c, o)
+    shown = (("Share of " + name) if name else "The top cell type") if c.what != "result" else (name or "The top pair")
+    return shown + " in each image" + (f", by {c.by}" if c.by else "")
+
+
+# Mixed model: SCIMAP Pro's forest and per-replicate dots of a comparison (pl.compareGroups) read its table as they
+# read Compare groups': the effect with its interval and adjusted p, and each image's value in its group.
+CATALOGUE["mixed_model"] = (
+    View("forest", "Differences", "Each feature's difference between the groups, with its interval", "forest",
+         "compareGroups", lambda c, o: dict(label=c.label, kind="forest"), _mixed_title),
+    View("samples", "Images", "The images behind one feature, in each group", "dots", "compareGroups",
+         lambda c, o: dict(label=c.label, kind="samples", feature=_mixed_feature(c, o)), _mixed_samples_title,
+         controls=("feature",), quick=("feature",), defaults={"feature": lambda c: c.top}),
+    TABLE,
+)
+
+
+def _fold_title(c, o) -> str:
+    return f"Each cell type's share against {c.reference or 'the reference'}, as a log2 ratio (0: the same)"
+
+
+# Fold change: SCIMAP Pro's matrix of ratios (pl.foldChange), one row per sample set against the reference.
+CATALOGUE["fold_change"] = (
+    View("heatmap", "Ratios", "Each sample's share of each cell type over the reference's", "grid", "foldChange",
+         lambda c, o: dict(label=c.label, kind="heatmap"), _fold_title),
+    TABLE,
+)
 CATALOGUE["quality"] = (
     View("perimage", "By image", "How many cells were flagged in each image", "columns", "barplot",
          lambda c, o: dict(xAxis=c.image, yAxis=c.label, method=o.get("bars") or "percent",
@@ -1176,7 +1238,7 @@ FAMILY = {
     "normalize": "normalized", "pca": "graph", "svg": "svg", "region_enrichment": "regions",
     "association": "association", "survival": "survival",
     "proximity": "proximity", "aggregates": "aggregates", "hotspots": "hotspots",
-    "gradients": "gradients", "boundary": "boundary",
+    "gradients": "gradients", "boundary": "boundary", "mixed_model": "mixed_model", "fold_change": "fold_change",
 }
 
 #: What a step opens on: its primary view, one panel that answers the step's
@@ -1200,6 +1262,8 @@ DEFAULTS = {
     "hotspots": ("tissue",),
     "gradients": ("profile",),
     "boundary": ("meets",),
+    "mixed_model": ("forest",),
+    "fold_change": ("heatmap",),
     "quality": ("perimage",),
     "normalized": ("histograms",),
     "graph": ("pca",),

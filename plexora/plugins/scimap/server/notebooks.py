@@ -3960,7 +3960,7 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
     if tool_id in tools.LABEL_TOOLS:
         column = effective.get("label")
     elif tool_id in ("composition", "expression", "distance", "interaction", "markers", "compare", "association",
-                     "survival"):
+                     "survival", "mixed_model", "fold_change"):
         column = (effective.get("inputs") or {}).get("source")
     elif tool_id == "proximity":
         # The cells of the chosen types the zone reaches.

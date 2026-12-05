@@ -76,6 +76,12 @@ FIELD_ARGS = {
                   "xCoordinate": None, "yCoordinate": None},
     "boundary": {"region": "source", "phenotype": "labels", "graphMethod": None, "radius": "radius",
                  "minForeign": "min_foreign", "label": "label", "xCoordinate": None, "yCoordinate": None},
+    # Random slopes (`repeatedBy`, `randomSlopes`), a crossed batch (`crossedBy`) and the method stay open to the
+    # box; the patients-per-group floor is the step's own refusal.
+    "mixed_model": {"values": "source", "groupBy": "by", "replicateBy": None, "nestedIn": "patient",
+                    "covariates": "covariate", "reference": "reference", "minGroups": None, "label": "label"},
+    "fold_change": {"fromGroup": "from", "toGroup": "to", "imageId": "by", "phenotype": "source",
+                    "normalize": "normalize", "label": "label"},
 }
 
 #: Arguments the notebook passes itself but no form field holds: the box may

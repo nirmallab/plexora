@@ -98,8 +98,9 @@ def _work_after(path):
 
 def test_the_two_steps_follow_batch_one_in_advanced():
     cats = {c["id"]: c for c in tools.describe()}
-    assert [t["id"] for t in cats["advanced"]["tools"]] == ["proximity", "aggregates", "hotspots", "gradients",
-                                                            "boundary"]
+    # Batch 3 (Mixed model, Fold change) follows.
+    assert [t["id"] for t in cats["advanced"]["tools"]][:5] == ["proximity", "aggregates", "hotspots", "gradients",
+                                                                "boundary"]
     assert tools.TOOLS["gradients"]["call"] == "sp.spatialGradients"
     assert tools.TOOLS["boundary"]["call"] == "sp.boundaryAnalysis"
     assert tools.TOOLS["boundary"]["summary"].endswith("No test.")

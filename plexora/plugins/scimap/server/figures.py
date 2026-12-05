@@ -598,6 +598,12 @@ def _pooling_note(view, c, spec, opts, note, title) -> str:
     if getattr(c, "tool", None) in views.STAT_FAMILIES:
         # A test across samples: one value per sample, never the cells pooled.
         return (note + " · " if note else "") + "One value per sample, each counted once"
+    if getattr(c, "tool", None) == "mixed_model":
+        # Every image kept, nested in its patient: the test rests on the patients.
+        who = getattr(c, "nested", None) or "patient"
+        return (note + " · " if note else "") + f"One value per image; each {who} its own baseline, counted once"
+    if view.fn == "foldChange":
+        return (note + " · " if note else "") + "Each row set against the reference; a ratio, not a test"
     o = {**views.defaults(view, c), **dict(opts or {})}
     chosen = [i for i in (o.get("images") or []) if i in c.images] if isinstance(o.get("images"), list) else []
     n = len(chosen) or len(c.images)

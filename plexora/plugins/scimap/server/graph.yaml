@@ -681,6 +681,51 @@ tools:
       - {tool: interaction, why: Whether cell types are neighbors more often than chance, with a test.}
     not_for: []
 
+  # Advanced, beside Statistics: across samples, used less often.
+  mixed_model:
+    calls: [tl.mixedModel]
+    needs:
+      - id: images
+        if: {images: {min: 2}}
+        reason: Requires a dataset of several samples
+        fix: {text: Prepare a dataset with several images}
+        link: null
+      - id: samples
+        if: {role: samples}
+        reason: Requires sample columns for the groups and the patient, in Prepare data
+        fix: prepare
+    uses:
+      - {role: labels}
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "obs:imageid": the image column is passed from the working record
+    next:
+      - {tool: composition, why: Look at each image's shares behind the model.}
+    alternatives:
+      - {tool: compare, why: Each patient counted once from the mean of its images; the simpler answer when every patient has the same number of images.}
+    not_for:
+      - {when: {images: {max: 1}}, reason: One image cannot be compared, instead: composition}
+
+  fold_change:
+    calls: [tl.foldChange]
+    needs:
+      - id: labels
+        if: {role: labels}
+        reason: Requires cell labels
+        fix: cluster
+        covers: ["obs:phenotype"]
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "obs:imageid": the image column, or a sample column, is passed by name
+    next:
+      - {tool: compare, when: {images: {min: 2}}, why: Test the same shares across samples; a fold change has no test.}
+    alternatives:
+      - {tool: composition, why: The shares themselves, per image, rather than their ratio.}
+      - {tool: compare, why: Whether a share differs between groups of samples, with a p-value and an interval.}
+    not_for: []
+
 # Every SCIMAP Pro function, classified once (tests/test_graph_registry.py).
 functions:
   # Called by a notebook step (its own call, or one made before or after it).
@@ -703,6 +748,8 @@ functions:
     sp.spatialHotspots: hotspots
     sp.spatialGradients: gradients
     sp.boundaryAnalysis: boundary
+    tl.mixedModel: mixed_model
+    tl.foldChange: fold_change
     pp.normalizeTotal: normalize
     pp.transform: normalize
     pp.pca: pca
@@ -740,7 +787,8 @@ functions:
   views: [pl.barplot, pl.correlation, pl.densityPlot2D, pl.distPlot, pl.dotplot, pl.heatmap, pl.pie,
           pl.spatialCooccurrence, pl.spatialDistance, pl.spatialScatterPlot, pl.umap, pl.violin, pl.voronoi,
           pl.spatiallyVariableFeatures, pl.rankFeatures, pl.compareGroups, pl.pca, pl.domainEnrichment,
-          pl.volcano, pl.responseAssociation, pl.survivalAnalysis, pl.spatialProximityScore, pl.boundary]
+          pl.volcano, pl.responseAssociation, pl.survivalAnalysis, pl.spatialProximityScore, pl.boundary,
+          pl.foldChange]
   # Not offered in the notebook yet ("does not do yet"), with the reason.
   not_offered:
     other readers, the notebook reads cell tables, AnnData and Xenium: [io.readCosmx, io.readMerscope, io.readSparse,
@@ -748,7 +796,7 @@ functions:
       io.exportCells, io.exportObs, io.exportResults]
     viewer tools outside a step: [hl.addExternalROI, hl.autoGate, hl.viewImage]
     plots of analyses the notebook does not offer: [pl.cohortDesign, pl.featureAssociation,
-      pl.foldChange, pl.leaveOneOut, pl.paga, pl.qc, pl.report, pl.spatialCommunication, pl.trajectory]
+      pl.leaveOneOut, pl.paga, pl.qc, pl.report, pl.spatialCommunication, pl.trajectory]
     preprocessing the notebook does not offer: [pp.batchMetrics, pp.calculateQcThresholds, pp.detectDoublets,
       pp.dropFeatures, pp.filterGenes, pp.imageQcMetrics, pp.integrate, pp.qcMetrics, pp.regressOut,
       pp.scoreCellCycle, pp.subsample]
@@ -761,5 +809,4 @@ functions:
       sp.normalizeSpatialDensity, sp.spatialColocalization, sp.spatialNeighbors, sp.spatialSimilarityLookup,
       sp.tileTissue]
     statistics not offered yet: [tl.clusterQuality, tl.cohortDesign, tl.concatenate, tl.featureAssociation,
-      tl.foldChange, tl.gmmGate, tl.leaveOneOut, tl.mixedModel, tl.populationArea, tl.pseudobulk,
-      tl.summarizeSamples]
+      tl.gmmGate, tl.leaveOneOut, tl.populationArea, tl.pseudobulk, tl.summarizeSamples]

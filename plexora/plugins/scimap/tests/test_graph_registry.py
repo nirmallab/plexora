@@ -122,6 +122,14 @@ def _legacy_availability(tool_id, document, work, status) -> dict:
     if tool_id == "hotspots":
         # Advanced (added after the graph): a marker needs no cell labels, so none is a need.
         return {"enabled": True, "reason": "", "link": None}
+    if tool_id == "mixed_model":
+        # Advanced (added after the graph): several samples and sample columns; labels only for a composition,
+        # and the patients per group are counted when it runs.
+        if len(work.get("images") or []) < 2:
+            return off("Requires a dataset of several samples")
+        if not tools.columns_for("samples", roles, work):
+            return off("Requires sample columns for the groups and the patient, in Prepare data", "prepare")
+        return {"enabled": True, "reason": "", "link": None}
     needed = next((f.get("role") for f in tool["fields"] if f["kind"] == "column" and not f.get("optional")), None)
     if needed and not tools.columns_for(needed, roles, work):
         if needed == "neighborhoods":

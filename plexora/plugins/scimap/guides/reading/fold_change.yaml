@@ -1,0 +1,27 @@
+# How to read this: the Fold change views (Advanced). `see`, `question`, `cannot_conclude`, `mistakes` and `next`
+# describe the plot (Observed); `may_mean`, `or` are readings of it (Hypothesis).
+family: fold_change
+line: 'Could mean: these samples differ in make-up from the reference. One against another, nothing is tested.'
+views:
+  heatmap:
+    question: How much more, or less, of each {identity} does each sample hold than the reference?
+    patterns:
+    - see: A column red in every row.
+      may_mean: That {identity} is more common in every sample than in the reference.
+      or: The reference is unusual for that {identity}, such as a section from another region.
+    - see: A very large ratio for one {identity}.
+      may_mean: A real expansion.
+      or: The type is rare in the reference, so a few {units} make a large ratio.
+    cannot_conclude: That any ratio is more than chance; there is no test and no p-value.
+    mistakes: Reading one sample against another as a difference between conditions.
+    next: Table view for the shares behind each ratio; Compare groups to test across samples.
+  table:
+    question: The exact numbers behind the plot.
+    patterns:
+    - see: A type absent from the reference.
+      may_mean: It is present only in the samples set against it.
+      or: The reference holds too few {units} to include it.
+    cannot_conclude: A difference between conditions; nothing here is a test.
+    mistakes: Quoting a ratio without the two shares it comes from.
+    next: Compare groups on the same labels, with each sample counted once.
+look_next: 'Test the same shares across samples with Compare groups; a fold change describes these samples only.'

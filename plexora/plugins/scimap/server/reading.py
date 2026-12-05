@@ -1437,12 +1437,92 @@ def _boundary(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, [caveat], could)
 
 
+def _mixed_model(tool_id, view_id, body, opts, entry, mode):
+    """Mixed model: the clearest differences with their intervals, the patients and images behind them, what p may
+    say, and what not fitted means."""
+    w = _words(mode)
+    contract = body.get("contract") or {}
+    rows = [r for r in _table_rows(body) if _finite(r.get("effect")) is not None]
+    want = _clean_pick(opts)
+    if want:
+        rows = [r for r in rows if str(r.get("type")) == want] or rows
+    points = any("points" in str(c.get("label")) for c in (body.get("table") or {}).get("columns") or [])
+    ref = str(contract.get("reference") or "the reference")
+    facts = []
+    for r in rows[:2]:
+        e = float(r["effect"])
+        size = f"{e:+.1f} points of share" if points else f"{e:+.3g}"
+        text = f"{r['type']}: {size} in {r.get('group')} vs {ref}"
+        if _finite(r.get("lo")) is not None and _finite(r.get("hi")) is not None:
+            text += (f" (95% interval {float(r['lo']):+.1f} to {float(r['hi']):+.1f})" if points else
+                     f" (95% interval {float(r['lo']):+.3g} to {float(r['hi']):+.3g})")
+        facts.append(_fact(text + ".", tip="The group's fixed effect, with each patient's images sharing a baseline "
+                                           "of their own.", group=str(r["type"])))
+    per, groups = contract.get("per_group") or [], contract.get("groups") or []
+    who = str(contract.get("patient") or "patient")
+    unit = _fact(f"Each {who} counted once: " + ", ".join(f"{n} {g}" for n, g in zip(per, groups))
+                 + (f", over {_int(contract['images'])} {w['sample']}s." if contract.get("images") else "."),
+                 tip=(body.get("unit") or {}).get("text")) if per and len(per) == len(groups) else None
+    if contract.get("drawn_by_hand"):
+        p = _fact("These groups were drawn by hand: no p is read.")
+    elif contract.get("passing"):
+        p = _fact(f"{contract['passing']} of {contract.get('n_tests')} pass an adjusted p below 0.05.",
+                  tip="p read on the patients, adjusted for testing every row (Benjamini-Hochberg).")
+    else:
+        p = _fact(f"None of {contract.get('n_tests') or len(rows)} passes an adjusted p below 0.05; that does not "
+                  "show they are alike.")
+    caveat = _fact(f"{_int(contract['not_fitted'])} not fitted: too few {who}s in a group, or no spread to model."
+                   ) if contract.get("not_fitted") else None
+    lead = rows[0] if rows else None
+    could = _could(f"{lead['type']} may differ between the groups beyond the spread between {who}s; a few {who}s "
+                   f"with many {w['sample']}s still weigh less than many {who}s.", group=str(lead["type"])) \
+        if lead else None
+    return _fit(facts, [p, unit, caveat], could)
+
+
+def _fold_change(tool_id, view_id, body, opts, entry, mode):
+    """Fold change: the largest ratios, against what, the types absent from the reference, and that nothing is
+    tested."""
+    contract = body.get("contract") or {}
+    rows = [r for r in _table_rows(body) if _finite(r.get("log2")) is not None]
+    rows.sort(key=lambda r: -abs(float(r["log2"])))
+    from plexora.plugins.scimap.server import headlines
+
+    floor = headlines.KIND_FLOOR["share"]  # percent, as the table holds the shares
+    common = [r for r in rows if (_finite(r.get("share")) or 0) >= floor and (_finite(r.get("ref")) or 0) >= floor]
+    seen = set()
+    rows = [r for r in (common or rows) if not (str(r.get("type")) in seen or seen.add(str(r.get("type"))))]
+    refs = [str(v) for v in contract.get("reference") or ()]
+    ref = _and(refs[:2]) if refs else "the reference"
+    many = len(body.get("samples") or []) > 1
+    facts = []
+    for r in rows[:2]:
+        x, more = _fold(float(r["log2"]))
+        where = f" in {r['sample']}" if many else ""
+        text = f"{r['type']}: {x} {more}{where} than in {ref}"
+        if _finite(r.get("share")) is not None and _finite(r.get("ref")) is not None:
+            text += f" ({_pct(r['share'])} against {_pct(r['ref'])})"
+        facts.append(_fact(text + ".", tip="Its share here divided by its share in the reference.",
+                           group=str(r["type"])))
+    absent = contract.get("absent_in_reference") or []
+    if absent:
+        facts.append(_fact(f"Absent from {ref}, so no ratio: {_and(absent[:3])}"
+                           + (" and more." if len(absent) > 3 else ".")))
+    caveat = _fact("One against another: nothing is tested, and a cell type rare in the reference gives a large "
+                   "ratio from few cells; read the shares in the table.")
+    lead = rows[0] if rows else None
+    could = _could(f"{lead['type']} may differ between these samples; Compare groups says whether that holds "
+                   "across samples.", group=str(lead["type"])) if lead else None
+    return _fit(facts, [caveat], could)
+
+
 _FAMILIES = {"groups": _groups, "nbh_labels": _groups, "expression": _expression, "embedding": _embedding,
              "graph": _graph, "normalized": _normalized, "composition": _composition, "compare": _compare,
              "quality": _quality, "interaction": _interaction, "distance": _distance,
              "neighborhoods": _neighborhoods, "markers": _markers, "svg": _svg, "regions": _regions,
              "association": _association, "survival": _survival, "proximity": _proximity,
-             "aggregates": _aggregates, "hotspots": _hotspots, "gradients": _gradients, "boundary": _boundary}
+             "aggregates": _aggregates, "hotspots": _hotspots, "gradients": _gradients, "boundary": _boundary,
+             "mixed_model": _mixed_model, "fold_change": _fold_change}
 _TOOLS = {"region_expression": _regions}
 
 
