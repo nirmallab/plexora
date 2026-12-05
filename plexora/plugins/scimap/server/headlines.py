@@ -634,6 +634,115 @@ def hotspots(rows, *, alpha=ALPHA, reach="", marker=False, sample_word="image") 
     return {"headline": {"strong": strong, "rest": rest + caveat}, "contract": contract}
 
 
+def gradient_rank(records, alpha=ALPHA) -> list:
+    """Distance gradients' markers, the one that moves most first: the most images where it rises or falls at
+    `alpha` (adjusted within each image), then the largest median trend. `[(feature, [rows])]`, each row
+    `{feature, image, rho, p, cells}`."""
+    per = {}
+    for r in records:
+        per.setdefault(str(r["feature"]), []).append(r)
+
+    def key(item):
+        rows = item[1]
+        rhos = [v for v in (_finite(r.get("rho")) for r in rows) if v is not None]
+        moving = sum(1 for r in rows if (_finite(r.get("p")) is not None and r["p"] < alpha))
+        return (-moving, -abs(_median(rhos)) if rhos else 0.0, item[0])
+
+    return sorted(per.items(), key=key)
+
+
+def gradients(records, reference, *, alpha=ALPHA, far="", left_out=(), min_cells=None, sample_word="image",
+              feature_word="marker") -> dict:
+    """Distance gradients: the marker that rises or falls most steadily with distance from the structure (a
+    Spearman trend per image, adjusted within it), in how many images, and the next ones. SCIMAP Pro scores a
+    monotone trend only, and cells are not independent, so the caveat says both. `records`:
+    `[{feature, image, rho, p, cells}]`; `left_out`: the images with no result."""
+    ranked = gradient_rank(records, alpha)
+    images = sorted({str(r["image"]) for r in records})
+    ref = str(reference or "the structure")
+    contract = {"reference": reference, "alpha": alpha, "p_read": True, "unit": "cell", "test": "spearman",
+                "names": [f for f, _ in ranked], "n_images": len(images), "left_out": list(left_out)}
+    caveat = (f" Each {sample_word} on its own, a steady rise or fall only: a {feature_word} that peaks partway "
+              f"out scores near zero, so look at the profile. Cells are not independent, so the p-values are "
+              f"small long before a trend is large.")
+    gone = ""
+    if left_out:
+        why = f"no {ref} cells" + (f", or fewer than {int(min_cells):,} cells" if min_cells else "")
+        gone = f" Left out: {_and(list(left_out)[:4])}{' and more' if len(left_out) > 4 else ''} ({why})."
+    moving = [(f, rows) for f, rows in ranked
+              if any(_finite(r.get("p")) is not None and r["p"] < alpha for r in rows)]
+    how = f", at a false discovery rate of {alpha:g} within each {sample_word}{far}"
+    if not moving:
+        n = len(ranked)
+        return {"headline": {"strong": f"No {feature_word} rises or falls steadily with distance from {ref}",
+                             "rest": f"{how} ({count(n, feature_word)}, {count(len(images), sample_word)})."
+                                     + gone + caveat},
+                "contract": contract}
+
+    def way(rows):
+        rhos = [v for v in (_finite(r.get("rho")) for r in rows) if v is not None]
+        med = _median(rhos) if rhos else 0.0
+        return med, ("falls" if med < 0 else "rises")
+
+    name, rows = moving[0]
+    med, said = way(rows)
+    agree = [r for r in rows if _finite(r.get("p")) is not None and r["p"] < alpha
+             and (_finite(r.get("rho")) or 0.0) * med > 0]
+    strong = f"{name} {said} with distance from {ref}"
+    if len(images) > 1:
+        strong += f" in {len(agree)} of {len(images)} {sample_word}s"
+    near = "higher near it" if med < 0 else "lower near it"
+    rest = f" ({near}; Spearman ρ {med:+.2f}{', the median' if len(rows) > 1 else ''}{how})."
+    more = [f"{f} {way(rws)[1]}" for f, rws in moving[1:3]]
+    if more:
+        rest += f" Then {', '.join(more)}."
+    contract.update(lead=name, rho=med, agree=len(agree))
+    return {"headline": {"strong": strong, "rest": rest + gone + caveat}, "contract": contract}
+
+
+def boundary(records, per_image, *, composition=None, regions="", reach="", foreign=None,
+             sample_word="image") -> dict:
+    """Boundaries: the share of cells on an interface between regions, the largest interface (the region, the
+    one it faces, its cells and the share of the region they are), the range by image, and with cell labels
+    what that interface is mostly made of. Nothing is tested. `records`: `[{image, region, faces, cells,
+    share}]`; `per_image`: `{image: (interface cells, cells)}`; `composition`: `[{region, faces, phenotype,
+    share}]`."""
+    n_in = sum(int(i) for i, _ in per_image.values())
+    n = sum(int(t) for _, t in per_image.values())
+    pairs = {}
+    for r in records:
+        p = pairs.setdefault((str(r["region"]), str(r["faces"])), {"cells": 0, "shares": []})
+        p["cells"] += int(r.get("cells") or 0)
+        if _finite(r.get("share")) is not None:
+            p["shares"].append(float(r["share"]))
+    contract = {"p_read": False, "test": None, "interface": n_in / n if n else 0.0,
+                "pairs": {f"{a} → {b}": v["cells"] for (a, b), v in pairs.items()}}
+    at = f" at {100 * float(foreign):g}% of neighbors in another region" if isinstance(foreign, (int, float)) else ""
+    tail = " No test: two regions that meet along a long line always have many interface cells."
+    what = f" between {regions} regions" if regions else " between regions"
+    if not n_in or not pairs:
+        return {"headline": {"strong": f"No cell sits on an interface{what}",
+                             "rest": f"{reach}{at}. A larger radius or a lower share makes interfaces thicker."
+                                     + tail},
+                "contract": contract}
+    (region, faces), lead = max(pairs.items(), key=lambda kv: (kv[1]["cells"], kv[0]))
+    strong = f"{_share(n_in / n)} of cells sit on an interface{what}"
+    rest = f"{reach}{at}; the largest is {region} facing {faces}, {count(lead['cells'], 'cell')}"
+    if lead["shares"]:
+        word = "a median " if len(lead["shares"]) > 1 else ""
+        rest += f" ({word}{_share(_median(lead['shares']))} of {region}'s cells)"
+    shares = [i / t for i, t in per_image.values() if t]
+    if len(shares) > 1:
+        rest += f"; from {_share(min(shares))} to {_share(max(shares))} of cells by {sample_word}"
+    made = [c for c in composition or () if str(c.get("region")) == region and str(c.get("faces")) == faces]
+    if made:
+        top = max(made, key=lambda c: _finite(c.get("share")) or 0.0)
+        rest += f". Its cells are mostly {top['phenotype']} ({_share(_finite(top.get('share')) or 0.0)})"
+        contract["makeup"] = {str(c["phenotype"]): _finite(c.get("share")) for c in made}
+    contract.update(lead=f"{region} → {faces}", lead_cells=lead["cells"])
+    return {"headline": {"strong": strong, "rest": rest + "." + tail}, "contract": contract}
+
+
 def _and(items) -> str:
     items = [str(i) for i in items]
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
@@ -1244,4 +1353,4 @@ __all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "I
            "count", "distance", "doubt_sentence", "gate", "interaction", "labels", "markers", "niche_hypothesis",
            "niche_sentence", "niche_verdicts", "p_text", "plural", "region_enrichment",
            "region_expression", "svg", "text", "times", "unit_line", "NO_P", "proximity", "aggregates",
-           "hotspots"]
+           "hotspots", "gradient_rank", "gradients", "boundary"]

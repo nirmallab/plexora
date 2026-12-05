@@ -3969,6 +3969,12 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
         # The first thing mapped, as hot / cold / none.
         names = (effective.get("display") or {}).get("names") or []
         column = f"{effective.get('label')}_{names[0]}" if names and effective.get("label") else None
+    elif tool_id == "gradients":
+        # The column the structure is in (its distances are numbers, not groups to colour).
+        column = (effective.get("inputs") or {}).get("source")
+    elif tool_id == "boundary":
+        # Interface or interior.
+        column = effective.get("label")
     elif tool_id == "umap":
         column = _umap_color(cell, document, work)
     elif tool_id == "quality":

@@ -1,0 +1,57 @@
+id: boundary
+tool: boundary
+title: Find the cells on the edges between regions
+summary: The {units} on the interface between two regions, and what each interface is made of.
+done_when: {cell: {tool: boundary, is: result}}
+intro:
+  what: >-
+    For each {unit}, the share of its neighbors in another region: above a threshold it sits on the interface,
+    facing that region. Each {sample} on its own.
+  why: >-
+    The {units} at an invasive front or a margin are often the ones the question is about; this says how many
+    there are, which regions meet, and which {identity}s sit there.
+  how: >-
+    Choose the regions (ROIs or neighborhoods), then press Run. See which regions meet.
+steps:
+  - id: add
+    title: Where do the regions meet?
+    target: {anchor: tool, tool: boundary}
+    text:
+      why: >-
+        An interface is decided by neighbors, not by shape: a {unit} whose neighbors are all in its own region
+        is interior, however close it is to the edge of the tissue.
+      how: Press **Boundaries** in the tool list to add the step.
+      more: >-
+        It needs regions: draw ROIs (ROIs in the top bar) or run Neighborhood detection first.
+    complete: {when: {cell: {tool: boundary, is: present}}, on: click}
+    bind: {cell: {tool: boundary, pick: new}}
+    advance: auto
+    docs:
+      - {label: "sp.boundaryAnalysis reference", url: "https://pro.scimap.xyz/api/sp/boundaryAnalysis/"}
+  - id: regions
+    title: The regions, and the cell labels
+    target: {anchor: cell.field, cell: "@add", field: source}
+    text:
+      how: |-
+        - **Regions**: ROIs, neighborhoods or aggregates.
+        - **{Unit} labels**: which {identity}s sit on each interface.
+      more: >-
+        **Radius** (in {coord_unit}) and **Foreign neighbors** decide how thick an interface is; quote both.
+    advance: manual
+  - id: run
+    title: Find the interfaces
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: Each {unit}'s interface or interior call is stored with the step.
+      outdated: The regions or the data changed since this ran. Run it again for the current ones.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: meets
+    title: See which regions meet
+    target: {anchor: cell.figure, cell: "@add", panel: meets}
+    text:
+      look: >-
+        Read a row as "of this region's {units}, this share sits against that one": it is directed, so a thin
+        rim around a large region is most of the rim and little of the region. Nothing is tested.
+    advance: manual

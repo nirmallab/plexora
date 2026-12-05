@@ -1,0 +1,45 @@
+# How to read this: the Distance gradients views (Advanced). `see`, `question`, `cannot_conclude`, `mistakes` and
+# `next` describe the plot (Observed); `may_mean`, `or` are readings of it (Hypothesis).
+family: gradients
+line: 'Could mean: the {feature} follows the structure, such as {units} kept out of it or drawn to its edge. Each {sample} is measured on its own; the trend describes that {sample}.'
+views:
+  profile:
+    question: How does the mean of this {feature} change with distance from the structure, in each {sample}?
+    patterns:
+    - see: The lines fall away from the structure in every {sample}.
+      may_mean: The {feature} is highest near the structure, such as an activation at its edge.
+      or: '{Units} of a kind that expresses it simply sit near the structure.'
+    - see: The lines rise with distance.
+      may_mean: The {feature} is kept away from the structure, such as exclusion.
+      or: A gradient of staining across the {sample}.
+    - see: A peak partway out, then a fall.
+      may_mean: A band at some distance from the structure.
+      or: Few {units} behind the far bins; the trend reads this as no trend.
+    - see: The {sample}s disagree.
+      may_mean: The structure differs between them.
+      or: One {sample} has few {units} near the structure.
+    cannot_conclude: That a condition changes the gradient; each {sample} is measured on its own, with no test between them.
+    mistakes: Reading a small p-value as a large effect; cells are not independent, so the p-values shrink with the cell count.
+    next: Table view for the trend of every {feature}; By cell type for where each {identity} sits.
+  bytype:
+    question: How far from the structure does each {identity} sit?
+    patterns:
+    - see: One {identity} sits close to the structure, others far.
+      may_mean: That {identity} gathers at the structure.
+      or: It is the structure itself, or makes most of the tissue around it.
+    - see: Every {identity} spreads alike.
+      may_mean: None is drawn to or kept from the structure.
+      or: The structure is small or scattered, so most {units} are near it.
+    cannot_conclude: A difference from chance; this is the distances as they are, with no test.
+    mistakes: Forgetting the structure's own {units} sit at zero.
+    next: Cell–cell interaction tests whether {identity}s are neighbors more often than chance.
+  table:
+    question: Which {feature}s rise or fall with distance, in which {sample}?
+    patterns:
+    - see: The same {feature} near the top in every {sample}.
+      may_mean: A gradient that holds across the {sample}s.
+      or: A {feature} of the structure's own {identity}, carried into its neighbors.
+    cannot_conclude: A cohort-level gradient; that needs the per-{sample} trends tested across many {sample}s.
+    mistakes: Comparing runs made with different structures or farthest distances.
+    next: Open the profile of the top {feature}.
+look_next: 'Quote the structure and the farthest distance with any gradient; for a gradient inside a region, measure from its edge (Boundaries).'

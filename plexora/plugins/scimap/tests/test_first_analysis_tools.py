@@ -18,7 +18,7 @@ def test_sidebar_runs_in_the_order_of_a_first_analysis():
                      # Statistics, after Spatial: each tests across samples, never cells.
                      "compare", "association", "survival",
                      # Advanced, folded: spatial steps used less often.
-                     "proximity", "aggregates", "hotspots"]
+                     "proximity", "aggregates", "hotspots", "gradients", "boundary"]
     assert [title for _key, title, _ids in tools.CATEGORIES] == ["QC", "Gating", "Phenotyping", "Distribution",
                                                                   "Spatial", "Statistics", "Advanced"]
     assert [key for key, _title, _ids in tools.CATEGORIES][-3:] == ["spatial", "statistics", "advanced"]

@@ -132,6 +132,9 @@ def _legacy_availability(tool_id, document, work, status) -> dict:
             return off("Requires clusters or neighborhoods", "cluster")
         if needed == "regions":
             return off("Requires ROIs", "regions")
+        if needed == "areas":
+            # Boundaries (Advanced, added after the graph): ROIs, neighborhoods or aggregates.
+            return off("Requires ROIs or neighborhoods", "neighborhoods")
         return off("Requires cell labels", "cluster")
     return {"enabled": True, "reason": "", "link": None}
 

@@ -1672,6 +1672,102 @@ def hotspots_summary(path, label, work, eff):
             "table": {"columns": columns, "rows": rows}}
 
 
+def _gradient_records(path, label) -> list:
+    """SCIMAP Pro's trend table (`uns[label]`), one row per marker and image: `{feature, image, rho, p, cells}`,
+    `p` adjusted within the image."""
+    frame = _uns_frame(path, label).reset_index()
+    feature = "feature" if "feature" in frame.columns else frame.columns[0]
+    return [{"feature": str(r.get(feature)), "image": str(r.get("image")), "rho": _finite_num(r.get("rho")),
+             "p": _finite_num(r.get("pval_adj")), "cells": _count(r.get("nCells"))}
+            for r in frame.to_dict("records")]
+
+
+def gradients_top(path, label):
+    """The marker a Distance gradients headline names: its profile opens on it."""
+    from plexora.plugins.scimap.server import headlines
+
+    ranked = headlines.gradient_rank(_gradient_records(path, label))
+    return ranked[0][0] if ranked else None
+
+
+def gradients_summary(path, label, work, eff):
+    """Distance gradients: SCIMAP Pro's trend of each marker against the distance to the structure, per image
+    (Spearman, adjusted within the image), and the images it left out (no structure there, or fewer cells than
+    the step's floor)."""
+    from plexora.plugins.scimap.server import headlines, units
+
+    records = _gradient_records(path, label)
+    params = _uns_dict(path, f"{label}_params")
+    k = (eff or {}).get("kwargs") or {}
+    reference = k.get("referenceValue") or params.get("referenceValue")
+    measured = natural({r["image"] for r in records})
+    left_out = [str(i) for i in work.get("images") or [] if str(i) not in set(measured)]
+    far = _finite_num(k.get("maxDistance"))
+    um = (work or {}).get("coordinate_unit") == "um" or k.get("xCoordinate") == units.X_UM
+    words = headlines._words(work)  # noqa: SLF001
+    made = headlines.gradients(records, reference, far=f", cells within {far:g} {'µm' if um else 'px'}" if far else "",
+                               left_out=left_out, min_cells=k.get("minCells"),
+                               sample_word=words.get("sample") or "image", feature_word=words.get("feature") or "marker")
+    order = {f: i for i, (f, _rows) in enumerate(headlines.gradient_rank(records))}
+    place = {img: i for i, img in enumerate(measured)}
+    records.sort(key=lambda r: (order.get(r["feature"], len(order)), place.get(r["image"], 0)))
+    rows = [[r["feature"], r["image"], _num(r["rho"], 3), _sig(r["p"]) if r["p"] is not None else None, r["cells"]]
+            for r in records]
+    columns = [{"key": "feature", "label": (words.get("feature") or "marker").capitalize()},
+               {"key": "image", "label": "Image"},
+               {"key": "rho", "label": "Trend with distance (Spearman ρ)", "num": True},
+               {"key": "p", "label": "Adjusted p (within the image)", "num": True},
+               {"key": "cells", "label": "Cells measured", "num": True}]
+    # The cells the trends were measured on (the structure's own and those beyond the farthest distance left out).
+    measured_cells = params.get("nCells")
+    return {**made, "names": list(order), "reference": reference, "images": measured, "left_out": left_out,
+            **({"n_cells": int(measured_cells)} if isinstance(measured_cells, (int, np.integer)) else {}),
+            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+            "table": {"columns": columns, "rows": rows}}
+
+
+def boundary_summary(path, label, work, eff):
+    """Boundaries: SCIMAP Pro's interfaces (`uns[label]`), one row per image and ordered pair of regions -- the
+    region's cells on its edge with the other, and their share of the region -- with the interface cells per
+    image (its `obs[label]` column, counted by `pl.barplot`) and, given cell labels, what each interface holds
+    (`uns[label_composition]`). Directed: a thin rim around a large region is most of the rim and little of it."""
+    from plexora.plugins.scimap.server import headlines, tools
+
+    try:
+        frame = _uns_frame(path, label)
+        records = [{"image": str(r.get("image")), "region": str(r.get("region")), "faces": str(r.get("faces")),
+                    "cells": _count(r.get("cells")), "share": _finite_num(r.get("shareOfRegion"))}
+                   for r in frame.to_dict("records")]
+    except (KeyError, AttributeError):
+        records = []
+    params = _uns_dict(path, f"{label}_params")
+    counts = counts_by_image(path, label, work)
+    per_image = {}
+    for image in natural(counts.index):
+        total = int(counts.loc[image].sum())
+        inside = int(counts.loc[image, tools.INTERFACE]) if tools.INTERFACE in counts.columns else 0
+        per_image[image] = (inside, total)
+    try:
+        composition = _uns_frame(path, f"{label}_composition").to_dict("records")
+    except (KeyError, AttributeError):
+        composition = None
+    k = (eff or {}).get("kwargs") or {}
+    made = headlines.boundary(records, per_image, composition=composition, regions=k.get("region") or "",
+                              reach=_reach(eff, work), foreign=_finite_num(k.get("minForeign")),
+                              sample_word=headlines._words(work).get("sample") or "image")  # noqa: SLF001
+    order = {img: i for i, img in enumerate(natural({r["image"] for r in records}))}
+    records.sort(key=lambda r: (order.get(r["image"], 0), -r["cells"], r["region"], r["faces"]))
+    rows = [[r["image"], r["region"], r["faces"], r["cells"], _num(100 * r["share"], 2) if r["share"] is not None
+             else None] for r in records]
+    columns = [{"key": "image", "label": "Image"}, {"key": "region", "label": "Region"},
+               {"key": "faces", "label": "Faces"}, {"key": "cells", "label": "Interface cells", "num": True},
+               {"key": "share", "label": "% of the region's cells", "num": True}]
+    return {**made, "images": list(per_image),
+            "interface": {img: {"interface": i, "cells": t} for img, (i, t) in per_image.items()},
+            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+            "table": {"columns": columns, "rows": rows}}
+
+
 def _no_fold(row, groups, params, sample):
     """The table's note on a row SCIMAP Pro gave no fold (COMPUTATIONAL-R5-02)."""
     from plexora.plugins.scimap.server import headlines
@@ -1961,6 +2057,10 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         body = aggregates_summary(path, label, work, eff)
     elif tool_id == "hotspots":
         body = hotspots_summary(path, label, work, eff)
+    elif tool_id == "gradients":
+        body = gradients_summary(path, label, work, eff)
+    elif tool_id == "boundary":
+        body = boundary_summary(path, label, work, eff)
     elif tool_id == "svg":
         body = svg_summary(path, label, work)
     elif tool_id == "normalize":

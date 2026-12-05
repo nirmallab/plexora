@@ -1364,12 +1364,85 @@ def _hotspots(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, [caveat], could)
 
 
+def _gradients(tool_id, view_id, body, opts, entry, mode):
+    """Distance gradients: for the marker on show, which way it moves with distance in how many images, the image
+    where it moves most, the images left out, and what a rank trend cannot see."""
+    w = _words(mode)
+    rows = _table_rows(body)
+    names = [str(n) for n in body.get("names") or []]
+    pick = (opts or {}).get("feature")
+    shown = pick if pick in names else (names[0] if names else None)
+    ref = str(body.get("reference") or "the structure")
+    mine = [r for r in rows if str(r.get("feature")) == shown and _finite(r.get("rho")) is not None]
+    alpha = (body.get("contract") or {}).get("alpha") or 0.05
+    facts = []
+    if mine:
+        falls = [r for r in mine if r["rho"] < 0 and _finite(r.get("p")) is not None and r["p"] < alpha]
+        rises = [r for r in mine if r["rho"] > 0 and _finite(r.get("p")) is not None and r["p"] < alpha]
+        tip = "A rank trend of the cells' values against their distance, in each image on its own."
+        if not falls and not rises:
+            facts.append(_fact(f"{shown} shows no steady rise or fall with distance from {ref} in any "
+                               f"{w['sample']}.", tip=tip, group=shown))
+        else:
+            parts = ([f"falls with distance (higher near {ref}) in {_int(len(falls))}"] if falls else []) + \
+                    ([f"rises with distance in {_int(len(rises))}"] if rises else [])
+            facts.append(_fact(f"{shown} {' and '.join(parts)} of {_int(len(mine))} {w['sample']}s.", tip=tip,
+                               group=shown))
+        top = max(mine, key=lambda r: abs(r["rho"]))
+        if len(mine) > 1:
+            facts.append(_fact(f"It moves most in {top['image']} (rank trend {top['rho']:+.2f}).",
+                               image=str(top["image"])))
+    left = [str(i) for i in body.get("left_out") or []]
+    if left:
+        facts.append(_fact(f"Left out: {_and(left[:3])}{' and more' if len(left) > 3 else ''}, with no {ref} "
+                           f"{w['units']} or too few {w['units']}."))
+    caveat = _fact(f"A steady rise or fall only: a {w['feature']} that peaks partway out reads as no trend, so "
+                   f"look at the profile. Each {w['sample']} is measured on its own.")
+    could = _could(f"{shown} may follow the {ref} structure, such as {w['units']} kept out of it or drawn to its "
+                   f"edge; a gradient of staining across the {w['sample']} looks the same.", group=shown) \
+        if mine else None
+    return _fit(facts, [caveat], could)
+
+
+def _boundary(tool_id, view_id, body, opts, entry, mode):
+    """Boundaries: the share of cells on an interface, the largest interface and its make-up, and that nothing is
+    tested."""
+    w = _words(mode)
+    contract = body.get("contract") or {}
+    facts = []
+    share = _finite(contract.get("interface"))
+    if share is not None:
+        facts.append(_fact(f"{_pct(100 * share)} of the {w['units']} sit on an interface between two regions.",
+                           tip="A cell is on the interface when enough of its neighbors are in another region."))
+    lead = contract.get("lead")
+    if lead:
+        region, _, faces = str(lead).partition(" → ")
+        facts.append(_fact(f"The largest interface is {region} facing {faces}: "
+                           f"{_int(contract.get('lead_cells'))} {w['units']}.", group=region))
+    makeup = contract.get("makeup") or {}
+    if makeup:
+        kind, part = max(makeup.items(), key=lambda kv: kv[1] or 0)
+        facts.append(_fact(f"Most of its {w['units']} are {kind} ({_pct(100 * (part or 0))}).", group=str(kind)))
+    per = body.get("interface") or {}
+    if len(per) > 1:
+        shares = {img: v["interface"] / v["cells"] for img, v in per.items() if v.get("cells")}
+        if shares:
+            hi = max(shares, key=shares.get)
+            facts.append(_fact(f"{hi} has the most: {_pct(100 * shares[hi])} of its {w['units']} on an interface.",
+                               image=hi))
+    caveat = _fact("Nothing is tested: two regions that meet along a long line always have many interface "
+                   f"{w['units']}. The radius and the foreign share decide how thick an interface is.")
+    could = _could(f"The {lead.split(' → ')[0]} edge may be a front where the regions interact; a large region "
+                   "has a long edge whatever happens on it.") if lead else None
+    return _fit(facts, [caveat], could)
+
+
 _FAMILIES = {"groups": _groups, "nbh_labels": _groups, "expression": _expression, "embedding": _embedding,
              "graph": _graph, "normalized": _normalized, "composition": _composition, "compare": _compare,
              "quality": _quality, "interaction": _interaction, "distance": _distance,
              "neighborhoods": _neighborhoods, "markers": _markers, "svg": _svg, "regions": _regions,
              "association": _association, "survival": _survival, "proximity": _proximity,
-             "aggregates": _aggregates, "hotspots": _hotspots}
+             "aggregates": _aggregates, "hotspots": _hotspots, "gradients": _gradients, "boundary": _boundary}
 _TOOLS = {"region_expression": _regions}
 
 

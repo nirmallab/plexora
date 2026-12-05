@@ -42,7 +42,7 @@ KINDS = frozenset({"all", "any", "not", "prepared", "valid", "function", "suppor
 ROLE_GROUPS = {"labels": {"labels", "clusters", "neighborhoods", "regions", "aggregates"},
                "clusters_first": {"clusters", "neighborhoods", "labels"},
                "samples": {"samples"}, "regions": {"regions"}, "clusters": {"clusters"},
-               "neighborhoods": {"neighborhoods"}}
+               "neighborhoods": {"neighborhoods"}, "areas": {"regions", "neighborhoods", "aggregates"}}
 
 
 # -- loading ---------------------------------------------------------------------

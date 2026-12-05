@@ -495,7 +495,8 @@ def progress_of(listed) -> dict:
 #: The tools whose result says something about the tissue, in the order the
 #: final card reads them (BEGINNER-13).
 FINAL_ORDER = ("celltypes", "name_groups", "cluster", "composition", "interaction", "distance", "neighborhoods",
-               "proximity", "aggregates", "hotspots", "compare", "association", "survival", "quality")
+               "proximity", "aggregates", "hotspots", "gradients", "boundary", "compare", "association", "survival",
+               "quality")
 
 
 #: Each of the last card's three lists holds at most this many lines.

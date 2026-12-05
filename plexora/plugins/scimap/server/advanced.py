@@ -71,6 +71,11 @@ FIELD_ARGS = {
                    "label": "label", "xCoordinate": None, "yCoordinate": None},
     "hotspots": {"feature": "what", "values": "celltype", "layer": None, "method": None, "graphMethod": None,
                  "radius": "radius", "alpha": "alpha", "label": "label", "xCoordinate": None, "yCoordinate": None},
+    "gradients": {"reference": "source", "referenceValue": "reference", "features": "markers", "layer": None,
+                  "nBins": "bins", "maxDistance": "max_distance", "minCells": "min_cells", "label": "label",
+                  "xCoordinate": None, "yCoordinate": None},
+    "boundary": {"region": "source", "phenotype": "labels", "graphMethod": None, "radius": "radius",
+                 "minForeign": "min_foreign", "label": "label", "xCoordinate": None, "yCoordinate": None},
 }
 
 #: Arguments the notebook passes itself but no form field holds: the box may

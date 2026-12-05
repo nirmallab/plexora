@@ -19,9 +19,9 @@ import json
 
 #: Which facets each tool's calls read. A tool absent here reads none.
 SPATIAL = {"quality", "distance", "interaction", "neighborhoods", "svg", "regions", "proximity", "aggregates",
-           "hotspots"}
+           "hotspots", "gradients", "boundary"}
 EXPRESSION = {"cluster", "umap", "pca", "markers", "expression", "gate", "celltypes",
-              "region_expression", "svg", "normalize", "hotspots"}
+              "region_expression", "svg", "normalize", "hotspots", "gradients"}
 IMAGE_SCOPE = {"regions", "quality", "gate", "celltypes"}
 ALL = ("images", "coords", "markers", "policy")
 

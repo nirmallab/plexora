@@ -56,7 +56,7 @@ def plan(tool_id, eff, work, display=None, cell=None) -> list[dict]:
     out = []
     for panel in views.panels_of(cell or {"tool": tool_id}, c if full else None):
         view = views.find(tool_id, panel["view"])
-        if view is None or not view.fn:
+        if view is None or (not view.fn and view.kind != "lines"):
             continue
         spec = views.spec(tool_id, view, c, panel["opts"])
         spec.update(name=panel["id"], view=view.id, opts=panel["opts"])
@@ -394,6 +394,12 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
         return entry
     if view.kind == "table":
         return entry
+    if view.kind == "lines":
+        try:
+            entry.update(profile_entry(spec, data if data is not None else path, c, eff))
+        except Exception as exc:  # noqa: BLE001 -- one figure must not cost the others
+            entry["error"] = _first_line(exc)
+        return entry
     if view.kind == "compute" and data is None:
         return {**entry, "needs_compute": True, "cost": view.cost}
     try:
@@ -450,6 +456,96 @@ def _shares_first(fig) -> None:
     for trace in fig.get("data") or []:
         if trace.get("name") not in PROXIMITY_SHARES:
             trace["visible"] = "legendonly"
+
+
+def profile_frame(data, label):
+    """SCIMAP Pro's binned profile of a Distance gradients run (`uns[label_profile]`): one row per image and
+    distance bin, with the bin's mean distance, its cells and each marker's mean in it."""
+    import pandas as pd
+
+    if isinstance(data, (str, Path)):
+        from plexora.plugins.scimap.server import results
+
+        frame = results._uns_frame(data, f"{label}_profile")  # noqa: SLF001
+    else:
+        frame = data.uns[f"{label}_profile"]
+    return pd.DataFrame(frame)
+
+
+def _profile_lines(spec, data) -> tuple:
+    """`(marker, [{image, x, y, cells}])`: one line per image of the profile, read as stored (no recomputing)."""
+    from plexora.plugins.scimap.server.results import natural
+
+    kw = spec["kwargs"]
+    feature = kw.get("feature")
+    frame = profile_frame(data, kw.get("label"))
+    if feature not in frame.columns:
+        raise ValueError(f"{feature} is not in this run's profile.")
+    frame = frame.assign(image=frame["image"].astype(str))
+    images = natural(set(frame["image"]))
+    wanted = {str(i) for i in kw.get("images") or ()}
+    images = [i for i in images if i in wanted] or images
+    lines = []
+    for image in images:
+        part = frame[frame["image"] == image].sort_values("distance")
+        lines.append({"image": image, "x": [float(v) for v in part["distance"]],
+                      "y": [None if v != v else float(v) for v in part[feature]],
+                      "cells": [int(v) for v in part["nCells"]]})
+    return feature, lines
+
+
+def _profile_axes(c, feature) -> tuple:
+    nearest = f"the nearest {c.reference}" if c.reference else "the structure"
+    return f"Distance to {nearest} ({c.unit})", f"Mean {feature}"
+
+
+def profile_entry(spec, data, c, eff) -> dict:
+    """Distance gradients' profile on the page: each image's mean of one marker in each of its distance bins, as
+    SCIMAP Pro stored them. SCIMAP Pro has no plot of this table, so it is drawn here, never recomputed."""
+    feature, lines = _profile_lines(spec, data)
+    xtitle, ytitle = _profile_axes(c, feature)
+    unit = c.unit
+    traces = [{"type": "scatter", "mode": "lines+markers", "name": line["image"], "x": line["x"], "y": line["y"],
+               "customdata": line["cells"], "marker": {"size": 5}, "line": {"width": 1.8},
+               "hovertemplate": (f"{line['image']}<br>%{{x:.0f}} {unit}: %{{y:.3g}}<br>"
+                                 "%{customdata:,} cells<extra></extra>")} for line in lines]
+    raw = {"data": traces, "layout": {"xaxis": {"title": {"text": xtitle}}, "yaxis": {"title": {"text": ytitle}},
+                                      "showlegend": len(lines) > 1, "height": 340,
+                                      "legend": {"title": {"text": "Image"}}}}
+    fig, _thinned = restyle(raw, spec)
+    k = (eff or {}).get("kwargs") or {}
+    bins = int(k.get("nBins") or 10)
+    note = (f"Reads {views.reads_text(c, k.get('layer') or 'X', False)} · Each image on its own, cut into {bins} "
+            f"bins at its own distance quantiles; the structure's own cells left out")
+    return {"figure": fig, "note": note, "shows": {"markers": [feature], "images": [ln["image"] for ln in lines]},
+            "call": f"adata.uns[{(spec['kwargs'].get('label') or '') + '_profile'!r}]  "
+                    "# SCIMAP Pro's binned profile, drawn as lines (no pl function draws it)"}
+
+
+def profile_export(spec, data, c, work, fmt) -> bytes:
+    """The profile as a file: the same lines as the page, through matplotlib."""
+    import io
+
+    from matplotlib.figure import Figure
+
+    feature, lines = _profile_lines(spec, data)
+    xtitle, ytitle = _profile_axes(c, feature)
+    fig = Figure(figsize=(5.0, 3.6))
+    ax = fig.subplots()
+    for line in lines:
+        ys = [float("nan") if v is None else v for v in line["y"]]
+        ax.plot(line["x"], ys, marker="o", markersize=3, linewidth=1.4, label=line["image"])
+    ax.set_xlabel(xtitle)
+    ax.set_ylabel(ytitle)
+    if spec.get("title"):
+        ax.set_title(str(spec["title"]), fontsize=9, loc="left")
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    if len(lines) > 1:
+        ax.legend(frameon=False, fontsize=8, title="Image", title_fontsize=8)
+    out = io.BytesIO()
+    fig.savefig(out, format=fmt, dpi=300, bbox_inches="tight")
+    return out.getvalue()
 
 
 def shows(spec) -> dict:
@@ -529,6 +625,12 @@ def _pooling_note(view, c, spec, opts, note, title) -> str:
         how = f"the median of the {n} images' log2 ratios, each image counted once"
     elif view.fn == "volcano":
         how = f"the median of the {n} images' log2 ratios, each image computed on its own"
+    elif view.fn == "boundary" and (spec.get("kwargs") or {}).get("kind") == "heatmap":
+        # SCIMAP Pro averages a pair's shares over the images it has rows in, and draws an absent pair as 0.
+        how = (f"each pair's share averaged over those of the {n} images where the two meet, each image computed "
+               "on its own; a pair that never meets is 0")
+    elif view.fn == "boundary":
+        how = f"the interface cells of {n} images pooled"
     else:
         how = f"the cells of {n} images pooled"
     return (note + " · " if note else "") + how[:1].upper() + how[1:]
@@ -683,7 +785,7 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
     c = views.context(tool_id, eff, work, display)
     if view:
         found = views.find(tool_id, view, c)
-        if found is None or not found.fn:
+        if found is None or (not found.fn and found.kind != "lines"):
             raise KeyError(view)
         spec = _advanced(eff, views.spec(tool_id, found, c, opts))
     else:
@@ -694,6 +796,8 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
         raise ValueError("This view is a table of numbers: copy it from the page.")
     stem = f"{eff.get('label') or tool_id}_{spec['name']}"
     source = data if data is not None else path
+    if spec.get("kind") == "lines":
+        return profile_export(spec, source, c, work, fmt), f"{stem}.{fmt}"
     # The same view spec as the page: the same features, in the same order (A8).
     spec = prepare(spec, source)
     # Sized from what it shows (A9b, OWNER-01): its item count, its point size.

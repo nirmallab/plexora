@@ -43,7 +43,7 @@ CATEGORIES = (
     # Tests between groups of samples, or against an outcome: each sample (or patient) counted once.
     ("statistics", "Statistics", ("compare", "association", "survival")),
     # Folded on the page until opened (FOLDED): used less often than the sections above.
-    ("advanced", "Advanced", ("proximity", "aggregates", "hotspots")),
+    ("advanced", "Advanced", ("proximity", "aggregates", "hotspots", "gradients", "boundary")),
 )
 
 #: Categories the page shows folded, under a toggle, until opened.
@@ -78,7 +78,8 @@ COUNTS_TOOLS = frozenset({"normalize", "pca", "svg"})
 #: D10: what a UMAP step with no seed says under its Seed field.
 UMAP_NO_SEED = "No seed: the layout will differ each run. Add a seed for a reproducible layout."
 #: What a step makes when its label is an obs column it wrote.
-COLUMN_PRODUCTS = frozenset({"labels", "clusters", "neighborhoods", "same", "flags", "regions", "aggregates"})
+COLUMN_PRODUCTS = frozenset({"labels", "clusters", "neighborhoods", "same", "flags", "regions", "aggregates",
+                             "boundary"})
 #: The column fields a step reads, as its run records them: `{field: (where, key)}`.
 #: Resolved at the first run and pinned into the step's settings (proposal A5).
 PINNED_FIELDS = {"source": ("inputs", "source"), "by": ("inputs", "by"), "roi": ("inputs", "roi"),
@@ -510,6 +511,50 @@ TOOLS = {
                       help="Cells are called hot or cold at this rate, within each image. Higher calls more."),
                    _f("label", "Result name", "label", None)],
     },
+    "gradients": {
+        "name": "Distance gradients", "icon": "compass", "call": "sp.spatialGradients", "produces": "table",
+        "summary": "How each marker changes with distance from a structure, such as an ROI or a cell type, "
+                   "each image on its own.",
+        "fields": [_f("source", "Measure from", "column", None, role="labels",
+                      help="The column that holds the structure: cell types, ROIs, neighborhoods or aggregates."),
+                   _f("reference", "Structure", "category", None, of="source", optional=True,
+                      placeholder="Choose one",
+                      help="The value that is the structure, such as the Tumor cell type or an ROI. Each cell's "
+                           "distance is to the nearest cell holding it, in its own image."),
+                   _f("markers", "Markers", "markers", None,
+                      help="Whether each one rises or falls with distance. Leave empty for every marker."),
+                   _f("labels", "Cell types", "column", None, role="labels", optional=True,
+                      help="For the By cell type view: how far each cell type sits from the structure. Trends "
+                           "are scored for markers only."),
+                   _f("bins", "Distance bins", "number", 10, min=3, max=50, step=1, group="advanced",
+                      help="Points on each image's profile, cut at its own distance quantiles. More bins show "
+                           "more shape, with fewer cells behind each."),
+                   _f("max_distance", "Farthest distance", "number", None, min=1, max=100000, step=1,
+                      unit="px", optional=True, placeholder="Every cell", group="advanced",
+                      help="Cells farther than this from the structure are left out. Empty keeps every cell, "
+                           "so a far corner of the tissue counts as much as the edge."),
+                   _f("min_cells", "Fewest cells", "number", 10, min=3, max=10000, step=1, group="advanced",
+                      help="An image with fewer cells than this is left out."),
+                   _f("label", "Result name", "label", None)],
+    },
+    "boundary": {
+        "name": "Boundaries", "icon": "voronoi", "call": "sp.boundaryAnalysis", "produces": "boundary",
+        "summary": "The cells on the interface between two regions, and what each interface is made of, "
+                   "each image on its own. No test.",
+        "fields": [_f("source", "Regions", "column", None, role="areas",
+                      help="ROIs, neighborhoods or aggregates: the regions whose edges are found."),
+                   _f("labels", "Cell labels", "column", None, role="labels", optional=True,
+                      help="Says which cell types sit on each interface. Automatic uses the labels this "
+                           "notebook's spatial steps read, else the latest."),
+                   _f("radius", "Radius", "number", 30, min=1, max=1000, step=1, unit="px", group="advanced",
+                      help="How far around each cell its neighbors are counted. Larger makes every interface "
+                           "thicker."),
+                   _f("min_foreign", "Foreign neighbors", "number", 25, min=1, max=99, step=5, unit="%",
+                      group="advanced",
+                      help="The share of a cell's neighbors in another region before it counts as on the "
+                           "interface. Lower makes the interface thicker."),
+                   _f("label", "Result name", "label", None)],
+    },
     "quality": {
         "name": "Check quality", "icon": "shield", "call": "sp.filterSpatialOutliers", "produces": "flags",
         "summary": "Flags cells in regions Plexora's image QC left out, cells whose position looks wrong "
@@ -547,7 +592,7 @@ ROLE_WORDS = {"clusters": "clusters", "neighborhoods": "neighborhoods", "labels"
               "replicates": "another sample column", "labels_states": "cell labels",
               "result": "a Spatial distance or Cell-cell interaction step", "numbers": "a number column",
               "outcome": "a sample column with two values", "time": "a follow-up time column",
-              "event": "an event column", "aggregates": "cell aggregates"}
+              "event": "an event column", "aggregates": "cell aggregates", "areas": "ROIs or neighborhoods"}
 
 #: Strictness, as `filterSpatialOutliers`' `nDeviations`.
 STRICTNESS = {"lenient": 7.0, "standard": 5.0, "strict": 3.0}
@@ -994,6 +1039,14 @@ def column_roles(document, work) -> dict:
             for name in present:
                 if name.startswith(f"{column}_"):
                     roles[name] = "details"
+        elif produces == "boundary" and column:
+            # Interface or interior, per cell: a partition of the tissue, so it is offered where ROIs are
+            # (Expression between ROIs: interface against interior). The region each interface cell faces
+            # (`<label>_faces`, "none" inside) is for the tissue map.
+            if column in present:
+                roles[column] = "regions"
+            if f"{column}_faces" in present:
+                roles[f"{column}_faces"] = "details"
     return roles
 
 
@@ -1056,6 +1109,10 @@ def columns_for(role, roles, work=None) -> list:
         # by default (`default_choice`).
         return ([c for c, r in roles.items() if r in ("labels", "clusters", "neighborhoods", "aggregates")]
                 + [c for c, r in roles.items() if r == "regions"])
+    if role == "areas":
+        # Boundaries: partitions of the tissue, never cell labels -- ROIs, then neighborhoods and aggregates.
+        order = {"regions": 0, "neighborhoods": 1, "aggregates": 2}
+        return sorted((c for c, r in roles.items() if r in order), key=lambda c: order[roles[c]])
     if role == "labels_states":
         # Cell composition: the cell labels, then the Cell types step's named states (BIOLOGIST-09).
         return columns_for("labels", roles, work) + [c for c, r in roles.items() if r == "states"]
@@ -1217,6 +1274,10 @@ def default_label(tool_id, params, taken, source=None) -> str:
         base = "spatialAggregate"
     elif tool_id == "hotspots":
         base = "spatialHotspots"
+    elif tool_id == "gradients":
+        base = "spatialGradients"
+    elif tool_id == "boundary":
+        base = "boundaryAnalysis"
     else:
         base = tool_id
     return _unique(base, taken)
@@ -1483,6 +1544,12 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     elif tool_id == "hotspots" and not source and not columns_for("labels", roles, work):
         raise ValueError("Hotspots of a cell type needs cell labels first: run Clustering or Cell types, or map "
                          "a marker.")
+    elif tool_id == "gradients" and not source and not columns_for("labels", roles, work):
+        raise ValueError("Distance gradients needs a column holding the structure first: cell types (Clustering "
+                         "or Cell types), ROIs (top bar) or neighborhoods.")
+    elif tool_id == "boundary" and not source and not columns_for("areas", roles, work):
+        raise ValueError("Boundaries needs regions to find the edges between: draw ROIs (ROIs in the top bar) or "
+                         "run Neighborhood detection first.")
     mine = own_outputs(next((c for c in document.get("cells") or [] if c["id"] == cell_id), None))
     if field is not None and source:
         # A chosen (or pinned) column is used or refused, never swapped for
@@ -1915,6 +1982,11 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     elif tool_id == "hotspots":
         kwargs, made, inputs, display = _hotspots(p, work, source, label, image, xy, inputs)
         before += made
+    elif tool_id == "gradients":
+        kwargs, made, display = _gradients(p, work, document, roles, source, label, image, xy, inputs)
+        before += made
+    elif tool_id == "boundary":
+        kwargs = _boundary(p, work, document, roles, source, label, image, xy, inputs)
     elif tool_id == "normalize":
         source_layer = p.get("counts") or ("raw" if "raw" in (work.get("layers") or []) else "X")
         before = [{"key": "pp.normalizeTotal", "label": None, "writes": [f"layers:{NORMALIZED_LAYER}"],
@@ -2153,6 +2225,11 @@ def default_choice(role, choices, roles, document, exclude=()):
             own = [c for c in choices if roles.get(c) == kind]
             if own:
                 return _latest(own, document)
+    if role == "areas":
+        # Never another Boundaries step's interface / interior column by default: the edges of an edge.
+        edges = {((c.get("run") or {}).get("effective") or {}).get("label") for c in document.get("cells") or []
+                 if c.get("tool") == "boundary"}
+        choices = [c for c in choices if c not in edges] or choices
     return _latest(choices, document)
 
 
@@ -2670,6 +2747,87 @@ def _hotspots(p, work, source, label, image, xy, inputs):
     return kwargs, [], inputs, {"what": "celltype", "names": names}
 
 
+def _cell_types(p, roles, document, prefer=None):
+    """An optional cell-label field (`labels`): the column chosen, refused when it left the data; else `prefer`
+    when it is cell labels itself, else the labels this notebook's spatial steps read, else the latest. Never
+    regions, neighborhoods or aggregates by default. None when the notebook has no cell labels."""
+    plain = [c for c in columns_for("labels", roles) if roles.get(c) not in ("regions", "neighborhoods", "aggregates")]
+    chosen = p.get("labels")
+    if chosen:
+        if chosen not in roles:
+            raise ValueError(gone(chosen, "labels"))
+        return chosen
+    if prefer in plain:
+        return prefer
+    return spatial_labels(document, plain) if plain else None
+
+
+def _whole(p, name, default, low, high, words) -> int:
+    value = int(round(float(p.get(name, default))))
+    if not low <= value <= high:
+        raise ValueError(f"{words} is a whole number from {low} to {high}.")
+    return value
+
+
+def _gradients(p, work, document, roles, source, label, image, xy, inputs):
+    """Distance gradients: `sp.spatialGradients`, each cell's distance to the nearest cell of the structure (one
+    value of the reference column) in its own image, and a rank trend of each marker's logged values against it,
+    per image. SCIMAP Pro reads markers or number columns only, so cell types are a view of the distances
+    (`display.types`), never a trend. `(kwargs, before, display)`."""
+    value = _values_of(source, p.get("reference"), work, "a value")
+    if not value:
+        have = _category_info(work).get(source) or []
+        raise ValueError(f"Choose the value of {source} that is the structure"
+                         + (f", such as {have[0]}." if have else "."))
+    every = [str(m) for m in work.get("markers") or []]
+    chosen = _markers(p.get("markers"), work)
+    if chosen is None and p.get("markers"):
+        chosen = [m for m in p["markers"] if m in every]
+    if chosen is None and _rna(work):
+        raise ValueError("Choose the genes to measure: every gene would be read at once.")
+    features = chosen if chosen is not None else [m for m in every if not is_stain(m, work)] or every
+    if not features:
+        raise ValueError("This data has no markers to measure.")
+    bins = _whole(p, "bins", 10, 3, 50, "Distance bins")
+    min_cells = _whole(p, "min_cells", 10, 3, 100000, "Fewest cells")
+    far = p.get("max_distance")
+    far = float(far) if far not in (None, "") else None
+    if far is not None and far <= 0:
+        raise ValueError("The farthest distance must be above 0, or empty to keep every cell.")
+    # Logged values, never raw intensities or counts (the matrix every expression step reads).
+    matrix, made = matrix_for(work, None, takes_log=False)
+    types = _cell_types(p, roles, document, prefer=source)
+    kwargs = {"reference": source, "referenceValue": value[0], "features": list(features),
+              "layer": matrix["layer"], "nBins": bins, "maxDistance": far, "minCells": min_cells,
+              "imageId": image, "label": label, **xy}
+    inputs["reference"] = value[0]
+    if types:
+        inputs["labels"] = types
+    return kwargs, made, {"names": list(features), "reference": value[0], "types": types}
+
+
+#: Boundaries' interface call (`sp.boundaryAnalysis`): a cell is on the interface or not.
+INTERFACE, INTERIOR = "interface", "interior"
+
+
+def _boundary(p, work, document, roles, source, label, image, xy, inputs):
+    """Boundaries: `sp.boundaryAnalysis` on a partition of the tissue (ROIs, neighborhoods, aggregates), each
+    image on its own; with cell labels, what each interface is made of. No test."""
+    regions = _category_info(work).get(source)
+    if regions is not None and len(regions) < 2:
+        raise ValueError(f"{source} holds one region; an interface needs two to be between.")
+    share = float(p.get("min_foreign", 25))
+    if not 0 < share < 100:
+        raise ValueError("Foreign neighbors is a percentage above 0 and below 100.")
+    types = _cell_types(p, roles, document)
+    if types == source:
+        types = None
+    if types:
+        inputs["labels"] = types
+    return {"region": source, "phenotype": types, "graphMethod": "radius", "radius": float(p.get("radius", 30)),
+            "minForeign": share / 100.0, "imageId": image, "label": label, **xy}
+
+
 def _name_column(document, work, roles, by) -> str | None:
     """A sample column naming each image ("P01"): one value per image, named for the unit. Used to label the bars
     "P01 · reactive" (BIOLOGIST-R5-11); None when there is none."""
@@ -2888,6 +3046,20 @@ def chips(tool_id, eff, work, ran=None) -> list:
         out += [marker or (f"{', '.join(values)} of {k.get('feature')}" if values else
                            f"Every type of {k.get('feature')}"),
                 "Getis-Ord", _radius_chip(k, work), f"False discovery rate {float(k.get('alpha') or 0.05):g} per image"]
+    elif tool_id == "gradients":
+        unit = "µm" if (work or {}).get("coordinate_unit") == "um" else "px"
+        n = len(k.get("features") or ())
+        out += [f"From {k.get('referenceValue')} of {k.get('reference')}", f"{n} marker{'' if n == 1 else 's'}",
+                f"{int(k.get('nBins') or 10)} bins"]
+        if k.get("maxDistance") is not None:
+            out.append(f"Within {float(k['maxDistance']):g} {unit}")
+        out += ["Spearman", "Per image"]
+    elif tool_id == "boundary":
+        out += [f"Regions {k.get('region')}"]
+        if k.get("phenotype"):
+            out.append(f"Cell types {k.get('phenotype')}")
+        out += [_radius_chip(k, work), f"Foreign {100 * float(k.get('minForeign') or 0.25):g}%", "Per image",
+                "No test"]
     elif tool_id == "region_expression":
         out += [f"{k.get('target')} against {k.get('reference') or 'the rest'}", f"Each {k.get('replicateBy')} once"]
         if k.get("pairBy"):

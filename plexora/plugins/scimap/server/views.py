@@ -49,7 +49,8 @@ class View:
     quick: tuple = ()
     defaults: dict = field(default_factory=dict)
     #: plot | image (matplotlib only, sent as a picture) | compute (needs a
-    #: computation the step did not make) | table | embedding (page-drawn).
+    #: computation the step did not make) | table | embedding (page-drawn) |
+    #: lines (a stored SCIMAP Pro table no `pl` function draws, drawn as lines by figures.py).
     kind: str = "plot"
     #: What a click on a mark means: the role of each axis (see `_roles`).
     axes: dict = field(default_factory=dict)
@@ -120,6 +121,8 @@ class Ctx:
     #: Cell composition of a Cell types step's named states (`<label>_state`): the label column they refine,
     #: so the states are drawn within each type per image (BIOLOGIST-09).
     state_of: str | None = None
+    #: Distance gradients: the structure distances are measured from (one value of the reference column).
+    reference: str | None = None
 
     @property
     def imaging(self) -> bool:
@@ -220,7 +223,24 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         # What a Hotspots run mapped, each written as `<label>_<name>` (hot, cold or none): its map's choices.
         c.features = [str(n) for n in shown.get("names") or []]
         c.what = "expression" if shown.get("what") == "marker" else None
-    c.density = shown.get("density") if tool_id == "composition" else None
+    if tool_id == "gradients":
+        # The markers it measured (the profile's choices, opened on the one the headline names), the structure,
+        # and the cell labels the By cell type view groups by.
+        c.features = [str(n) for n in shown.get("names") or []]
+        c.what = "expression"
+        c.reference = shown.get("reference") or (eff.get("kwargs") or {}).get("referenceValue")
+        c.group = inputs.get("labels") if inputs.get("labels") in columns else None
+        if label and work.get("path"):
+            try:
+                from plexora.plugins.scimap.server import results
+
+                c.top = results.gradients_top(work.get("path"), label)
+            except Exception:  # noqa: BLE001 -- the profile falls back to the first marker
+                c.top = None
+    if tool_id == "boundary":
+        # The cell labels each interface's make-up is split by (and coloured as the notebook keeps them).
+        c.group = inputs.get("labels") if inputs.get("labels") in columns else None
+    c.density =shown.get("density") if tool_id == "composition" else None
     if c.density:
         from plexora.plugins.scimap.server import install
 
@@ -1043,6 +1063,47 @@ CATALOGUE["hotspots"] = (
          quick=("feature", "image"), when=lambda c: bool(c.images) and bool(c.features)),
     TABLE,
 )
+
+
+def _profile_feature(c, o):
+    """The marker a gradient profile shows: the one chosen, else the one the headline names, else the first."""
+    pick = _clean(o, "feature")
+    if pick in c.features:
+        return pick
+    return c.top if c.top in c.features else (c.features[0] if c.features else None)
+
+
+def _from(c) -> str:
+    return f"the nearest {c.reference}" if c.reference else "the structure"
+
+
+# Distance gradients: SCIMAP Pro stores each image's binned profile (`uns[label_profile]`) and draws none of it,
+# so the profile is drawn as lines from that table (figures.profile_figure), never recomputed; how far each cell
+# type sits is SCIMAP Pro's violin of the distance column it wrote.
+CATALOGUE["gradients"] = (
+    View("profile", "Against distance", "Each image's mean of one marker in each distance bin", "scatter", None,
+         lambda c, o: dict(label=c.label, feature=_profile_feature(c, o), images=_clean(o, "images")),
+         lambda c, o: f"{_profile_feature(c, o)} against distance to {_from(c)}",
+         controls=("feature", "images"), quick=("feature",), kind="lines", when=lambda c: bool(c.features)),
+    View("bytype", "By cell type", "How far each cell type's cells sit from the structure", "violin", "violin",
+         lambda c, o: dict(keys=[f"{c.label}_distance"], groupBy=c.group, subset=_clean(o, "images"),
+                           imageId=c.image, customColors=_custom_colors(c, c.group)),
+         lambda c, o: f"Distance ({c.unit}) to {_from(c)}, by {c.group}", controls=("images",),
+         when=lambda c: bool(c.group) and bool(c.label)),
+    TABLE,
+)
+# Boundaries: SCIMAP Pro's region-by-region matrix and interface make-up (pl.boundary), the interface cells on
+# the tissue, and the interfaces of each image.
+CATALOGUE["boundary"] = (
+    View("meets", "Which regions meet", "Of each region's cells, the share on its edge with each other region",
+         "grid", "boundary", lambda c, o: dict(label=c.label, kind="heatmap", values="shareOfRegion"),
+         "Share of each region's cells on its edge with another"),
+    View("makeup", "What sits on each edge", "The cell types on each interface", "hbars", "boundary",
+         lambda c, o: dict(label=c.label, kind="composition", customColors=_custom_colors(c, c.group)),
+         lambda c, o: f"{c.group} on each interface", when=lambda c: bool(c.group)),
+    _map("Interface and interior cells", lambda c, o: "Interface cells", lambda c, o: c.label),
+    TABLE,
+)
 CATALOGUE["quality"] = (
     View("perimage", "By image", "How many cells were flagged in each image", "columns", "barplot",
          lambda c, o: dict(xAxis=c.image, yAxis=c.label, method=o.get("bars") or "percent",
@@ -1115,6 +1176,7 @@ FAMILY = {
     "normalize": "normalized", "pca": "graph", "svg": "svg", "region_enrichment": "regions",
     "association": "association", "survival": "survival",
     "proximity": "proximity", "aggregates": "aggregates", "hotspots": "hotspots",
+    "gradients": "gradients", "boundary": "boundary",
 }
 
 #: What a step opens on: its primary view, one panel that answers the step's
@@ -1136,6 +1198,8 @@ DEFAULTS = {
     "proximity": ("scores",),
     "aggregates": ("tissue",),
     "hotspots": ("tissue",),
+    "gradients": ("profile",),
+    "boundary": ("meets",),
     "quality": ("perimage",),
     "normalized": ("histograms",),
     "graph": ("pca",),

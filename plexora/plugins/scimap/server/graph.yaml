@@ -634,6 +634,53 @@ tools:
       - {tool: aggregates, why: Clumps that one cell type fills, by a purity threshold.}
     not_for: []
 
+  gradients:
+    calls: [sp.spatialGradients, pp.transform, pp.micronCoordinates]
+    needs:
+      - id: labels
+        if: {role: labels}
+        reason: Requires cell labels
+        fix: cluster
+        covers: []
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "coords:X_centroid": the positions are passed from the working record
+      "coords:Y_centroid": the positions are passed from the working record
+      "obs:imageid": the image column is passed from the working record
+      "layer:raw": the layer is passed by name
+    next:
+      - {tool: boundary, why: The cells on the edge of a region, to measure from the edge rather than the whole region.}
+    alternatives:
+      - {tool: distance, why: How far apart cell types sit, with nothing measured against the distance.}
+      - {tool: hotspots, why: Where a marker is concentrated, with no structure to measure from.}
+    not_for: []
+
+  boundary:
+    calls: [sp.boundaryAnalysis, pp.micronCoordinates]
+    needs:
+      - id: areas
+        if: {role: areas}
+        reason: Requires ROIs or neighborhoods
+        fix: neighborhoods
+        covers: ["obs:spatialDomains"]
+    uses:
+      - {role: labels}
+    gives:
+      - {slot: "obs:{label}", role: regions}
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "coords:X_centroid": the positions are passed from the working record
+      "coords:Y_centroid": the positions are passed from the working record
+      "obs:imageid": the image column is passed from the working record
+    next:
+      - {tool: region_expression, why: What the interface cells express against the interior ones.}
+      - {tool: region_enrichment, why: Which cell types are over-represented on the interface.}
+    alternatives:
+      - {tool: gradients, why: How a marker changes with distance from a structure, rather than who sits on its edge.}
+      - {tool: interaction, why: Whether cell types are neighbors more often than chance, with a test.}
+    not_for: []
+
 # Every SCIMAP Pro function, classified once (tests/test_graph_registry.py).
 functions:
   # Called by a notebook step (its own call, or one made before or after it).
@@ -654,6 +701,8 @@ functions:
     sp.spatialProximityScore: proximity
     sp.spatialAggregate: aggregates
     sp.spatialHotspots: hotspots
+    sp.spatialGradients: gradients
+    sp.boundaryAnalysis: boundary
     pp.normalizeTotal: normalize
     pp.transform: normalize
     pp.pca: pca
@@ -691,14 +740,14 @@ functions:
   views: [pl.barplot, pl.correlation, pl.densityPlot2D, pl.distPlot, pl.dotplot, pl.heatmap, pl.pie,
           pl.spatialCooccurrence, pl.spatialDistance, pl.spatialScatterPlot, pl.umap, pl.violin, pl.voronoi,
           pl.spatiallyVariableFeatures, pl.rankFeatures, pl.compareGroups, pl.pca, pl.domainEnrichment,
-          pl.volcano, pl.responseAssociation, pl.survivalAnalysis, pl.spatialProximityScore]
+          pl.volcano, pl.responseAssociation, pl.survivalAnalysis, pl.spatialProximityScore, pl.boundary]
   # Not offered in the notebook yet ("does not do yet"), with the reason.
   not_offered:
     other readers, the notebook reads cell tables, AnnData and Xenium: [io.readCosmx, io.readMerscope, io.readSparse,
       io.readVisium, io.stackObs, io.toSpatialData, io.toZarr, io.repackH5ad, io.checkIntegrity, io.describeColumns,
       io.exportCells, io.exportObs, io.exportResults]
     viewer tools outside a step: [hl.addExternalROI, hl.autoGate, hl.viewImage]
-    plots of analyses the notebook does not offer: [pl.boundary, pl.cohortDesign, pl.featureAssociation,
+    plots of analyses the notebook does not offer: [pl.cohortDesign, pl.featureAssociation,
       pl.foldChange, pl.leaveOneOut, pl.paga, pl.qc, pl.report, pl.spatialCommunication, pl.trajectory]
     preprocessing the notebook does not offer: [pp.batchMetrics, pp.calculateQcThresholds, pp.detectDoublets,
       pp.dropFeatures, pp.filterGenes, pp.imageQcMetrics, pp.integrate, pp.qcMetrics, pp.regressOut,
@@ -707,10 +756,10 @@ functions:
       sc.differentialExpression, sc.diffusionMap, sc.findRarePopulations, sc.geneSetEnrichment,
       sc.harmonizeAnnotations, sc.labelTransfer, sc.lineageDrivers, sc.markerScore, sc.nmfPrograms, sc.paga,
       sc.pathwayActivity, sc.pseudotime, tl.autoPhenotype]
-    spatial analyses not offered yet: [sp.boundaryAnalysis, sp.cellCellCommunication, sp.communicationDifferential,
+    spatial analyses not offered yet: [sp.cellCellCommunication, sp.communicationDifferential,
       sp.communicationPathways, sp.defineRois, sp.detectSections, sp.neighborhoodComposition, sp.nicheDifferential,
-      sp.normalizeSpatialDensity, sp.spatialColocalization, sp.spatialGradients, sp.spatialNeighbors,
-      sp.spatialSimilarityLookup, sp.tileTissue]
+      sp.normalizeSpatialDensity, sp.spatialColocalization, sp.spatialNeighbors, sp.spatialSimilarityLookup,
+      sp.tileTissue]
     statistics not offered yet: [tl.clusterQuality, tl.cohortDesign, tl.concatenate, tl.featureAssociation,
       tl.foldChange, tl.gmmGate, tl.leaveOneOut, tl.mixedModel, tl.populationArea, tl.pseudobulk,
       tl.summarizeSamples]
