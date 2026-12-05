@@ -486,6 +486,9 @@ def _pooling_note(view, c, spec, opts, note, title) -> str:
     images, or every cell pooled. Said once, unless the note or title already says it."""
     if not c.many or _SAYS_HOW.search(f"{note} {title}"):
         return note
+    if getattr(c, "tool", None) in views.STAT_FAMILIES:
+        # A test across samples: one value per sample, never the cells pooled.
+        return (note + " · " if note else "") + "One value per sample, each counted once"
     o = {**views.defaults(view, c), **dict(opts or {})}
     chosen = [i for i in (o.get("images") or []) if i in c.images] if isinstance(o.get("images"), list) else []
     n = len(chosen) or len(c.images)
@@ -1073,7 +1076,8 @@ def _natural_axes(data, layout, spec):
 
     fn = spec.get("fn")
     kw = spec.get("kwargs") or {}
-    if fn in ("rankFeatures", "compareGroups", "spatialScatterPlot", "umap", "pca", "densityPlot2D", "distPlot"):
+    if fn in ("rankFeatures", "compareGroups", "spatialScatterPlot", "umap", "pca", "densityPlot2D", "distPlot",
+              "responseAssociation", "survivalAnalysis"):
         return
     r = spec.get("resolved") or {}
     features = [str(m) for m in (r.get("markers") or ())]

@@ -26,6 +26,7 @@ of its own, only a choice of which stored number leads.
 from __future__ import annotations
 
 import math
+import re
 
 #: The significance level every gate reads (SCIMAP Pro's `_params.alpha`).
 ALPHA = 0.05
@@ -274,7 +275,39 @@ def rank_compare(rows) -> list:
     return sorted(rows, key=key)
 
 
-def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample") -> dict:
+def feature_name(feature, column=None) -> str:
+    """A result row's name as the headline says it: a label that is only a number ("3", a neighborhood) is named
+    with its column ("neighborhoods 3")."""
+    name = str(feature)
+    if column and re.fullmatch(r"-?\d+(\.\d+)?", name):
+        return f"{column} {name}"
+    return name
+
+
+def _in_stratum(row) -> str:
+    """' in site A' for a row of a comparison adjusted for a column (each level tested on its own), else ''."""
+    level = str(row.get("stratum") or "").strip()
+    return "" if level in ("", "nan", "None") else f" in {level}"
+
+
+def _arm_tally(row, groups, per, reference, many) -> str:
+    """'8 vs 7 patients': the replicates of the two arms the lead compares, from the row's own counts when SCIMAP
+    Pro wrote them, else the design's counts per group."""
+    other = _other_arm(row, groups, reference)
+    a, b = _finite(row.get("replicates_group")), _finite(row.get("replicates_reference"))
+    if a is None or b is None:
+        a, b = _finite(row.get("nGroup")), _finite(row.get("nReference"))
+    if a is not None and b is not None:
+        return f"{int(a)} vs {int(b)} {many}"
+    if len(groups) == len(per) and len(groups) >= 2:
+        n = dict(zip(groups, per))
+        if other in n and reference in n:
+            return f"{n[other]} vs {n[reference]} {many}"
+        return " vs ".join(str(v) for v in per) + f" {many}"
+    return ""
+
+
+def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample", column=None) -> dict:
     """Compare groups: the largest effect first, then what p may say.
 
     `rows`: SCIMAP Pro's result rows as dicts (`feature`, `effect`,
@@ -293,10 +326,18 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
     replicate = str(params.get("unitOfReplication") or params.get("replicateBy") or "")
     one, many = _replicate_word(replicate, sample_word)
     smallest = min(per) if per else None
+    if params.get("strataBy"):
+        # Adjusted for a column: each level is its own test, so its own (smaller) groups set what p can reach.
+        within = [int(v) for r in rows for k in ("nGroup", "nReference", "replicates_group", "replicates_reference")
+                  if (v := _finite(r.get(k))) is not None]
+        within += [int(v) for r in rows for k, x in r.items() if str(k).startswith("n_")
+                   and (v := _finite(x)) is not None]
+        smallest = min(within) if within else smallest
     g = gate(params, n_per_group=smallest, unit_word=one, hand=hand)
     ranked = rank_compare(rows)
     contract = {"effect": params.get("effectMeasure") or (rows[0].get("effectType") if rows else None),
-                "reference": reference, "groups": groups, "per_group": per, "n_tests": len(rows), **g}
+                "reference": reference, "groups": groups, "per_group": per, "n_tests": len(rows), **g,
+                **({"smallest_group": smallest} if smallest is not None else {})}
     absent = [str(r.get("feature")) for r in rows if floored(r)]
     if absent:
         contract["no_fold"] = absent
@@ -305,12 +346,20 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
                              "rest": "." + (" " + g["note"] if g["note"] else "")}, "contract": contract}
     lead = ranked[0]
     lead_floor = floored(lead) in ("reference", "group")
+    name = feature_name(lead.get("feature"), column) + _in_stratum(lead)
     if lead_floor:
-        strong = f"{lead.get('feature')}: {_absent(lead, groups, reference, many)}"
+        strong = f"{name}: {_absent(lead, groups, reference, many)}"
         rest = ""
     else:
         phrase, extra = _effect_phrase(lead, groups, reference)
-        strong = f"{lead.get('feature')}: {phrase}"
+        strong = f"{name}: {phrase}"
+        # Statistics (owner): the n behind the lead, and its adjusted p when the design can reach one.
+        tally = _arm_tally(lead, groups, per, reference, many)
+        if tally:
+            extra.append(tally)
+        p_adj = _finite(lead.get("pval_adj"))
+        if p_adj is not None and g["note"] is None:
+            extra.append(f"adjusted p {p_text(p_adj)}")
         rest = f" ({'; '.join(extra)})" if extra else ""
     bits = []
     for r in ranked[1:3]:
@@ -324,8 +373,8 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
             # The lead is in points, so the rest of the sentence is too.
             bits.append(f"{r.get('feature')} {diff:+.1f} points")
         elif not lead_floor and e is not None:
-            bits.append(f"{r.get('feature')} {times(e)}" if str(r.get("effectType")) == "log2ShareRatio"
-                        else f"{r.get('feature')} {e:+.3g}")
+            bits.append(f"{r.get('feature')}{_in_stratum(r)} {times(e)}" if str(r.get("effectType")) == "log2ShareRatio"
+                        else f"{r.get('feature')}{_in_stratum(r)} {e:+.3g}")
     if bits:
         rest += "; then " + ", ".join(bits)
     rest += "."
@@ -355,6 +404,134 @@ def compare_described(shares, by, groups, *, sample_word="image", hand=False) ->
                                  f"test, no p and no fold.{lead}"},
             "contract": {"effect": "share", "p_read": False, "describes": True, "tested": False,
                          "drawn_by_hand": bool(hand), "by": by, "groups": dict(groups)}}
+
+
+def association(rows, params, *, column=None, measure=False, hand=False, sample_word="sample") -> dict:
+    """Association with outcome: the feature that separates the two outcomes best, which way, by how much (the
+    separation: the chance a responder is higher than a non-responder, 0.5 is chance, with its interval), on how
+    many replicates, and its adjusted p. `rows`: `cl.responseAssociation`'s rows as dicts."""
+    params = params or {}
+    responder = str(params.get("responder") or "")
+    other = str(params.get("nonResponder") or "")
+    replicate = str(params.get("unitOfReplication") or params.get("replicateBy") or "")
+    one, many = _replicate_word(replicate, sample_word)
+    usable = [r for r in rows if _finite(r.get("auc")) is not None]
+    ranked = sorted(usable, key=lambda r: (_finite(r.get("pval_adj")) if _finite(r.get("pval_adj")) is not None
+                                           else 1.0, -abs((_finite(r.get("auc")) or 0.5) - 0.5)))
+    n_r, n_o = params.get("nResponder"), None
+    if n_r is not None and params.get("nSamples") is not None:
+        n_o = int(params["nSamples"]) - int(n_r)
+    contract = {"effect": "separation", "responder": responder, "non_responder": other, "n_tests": len(rows),
+                "p_read": not hand, "describes": bool(hand), "drawn_by_hand": bool(hand), "alpha": ALPHA,
+                "per_group": [int(n_r), int(n_o)] if n_o is not None else [], "groups": [responder, other]}
+    noun = "measures" if measure else "labels"
+    if not ranked:
+        return {"headline": {"strong": f"No separation measured for {len(rows)} {noun}", "rest": "."},
+                "contract": contract}
+    lead = ranked[0]
+    higher = str(lead.get("higherIn") or "")
+    auc, lo, hi = separation(lead, responder)
+    name = feature_name(lead.get("feature"), column)
+    if higher in ("", "neither", "nan"):
+        strong = f"{name}: no difference in medians between {responder} and {other}"
+    elif measure:
+        strong = f"{name} is higher in {higher}"
+    else:
+        strong = f"Higher share of {name} in {higher}"
+    extra = []
+    a, b = _finite(lead.get("medianResponder")), _finite(lead.get("medianNonResponder"))
+    if a is not None and b is not None:
+        extra.append(f"median {_share(a) if not measure else f'{a:.3g}'} vs "
+                     f"{_share(b) if not measure else f'{b:.3g}'}")
+    if auc is not None:
+        extra.append(f"separation {auc:.2f}" + (f", 95% interval {lo:.2f} to {hi:.2f}" if lo is not None
+                                                 and hi is not None else "") + ", where 0.5 is chance")
+    k_r, k_o = _finite(lead.get("nResponder")), _finite(lead.get("nNonResponder"))
+    if k_r is not None and k_o is not None:
+        extra.append(f"{int(k_r)} vs {int(k_o)} {many}")
+    p_adj = _finite(lead.get("pval_adj"))
+    if p_adj is not None and not hand:
+        extra.append(f"adjusted p {p_text(p_adj)}")
+    rest = f" ({'; '.join(extra)})." if extra else "."
+    if hand:
+        rest += " " + HAND_NOTE
+    else:
+        hits = sum(1 for r in rows if (_finite(r.get("pval_adj")) or 1.0) < ALPHA)
+        contract["passing"] = hits
+        rest += (f" {hits} of {len(rows)} {noun} pass an adjusted p below {ALPHA:g}." if hits else
+                 f" None of {len(rows)} {noun} passes an adjusted p below {ALPHA:g}; that does not show they "
+                 "do not matter.")
+    if lo is not None and hi is not None and lo <= 0.5 <= hi:
+        rest += " Its interval reaches 0.5: with this many samples the separation could be chance."
+        contract["interval_reaches_chance"] = True
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
+
+
+def _share(v) -> str:
+    return f"{100 * v:.1f}%"
+
+
+def separation(row, responder) -> tuple:
+    """`(value, low, high)`: the chance a sample of the group the feature is higher in sits above one of the
+    other group, with its interval. SCIMAP Pro stores it from the responding group's side (`auc`); for a feature
+    higher in the other group the same number read from that side is 1 - auc, its interval flipped."""
+    auc, lo, hi = _finite(row.get("auc")), _finite(row.get("auc_low")), _finite(row.get("auc_high"))
+    higher = str(row.get("higherIn") or row.get("higher") or "")
+    if auc is not None and responder and higher not in ("", "neither", "nan", str(responder)):
+        return 1 - auc, (1 - hi if hi is not None else None), (1 - lo if lo is not None else None)
+    return auc, lo, hi
+
+
+def survival(rows, params, *, column=None, measure=False, hand=False, sample_word="sample") -> dict:
+    """Survival: the feature whose hazard ratio is furthest from 1 among the ones that pass, else the lowest p;
+    for a share, also per 10 points of share (the stored ratio is per whole share, 0 to 100%), with its
+    interval, the replicates and events behind it, and its adjusted p. `rows`: `cl.survivalAnalysis`' rows."""
+    params = params or {}
+    replicate = str(params.get("unitOfReplication") or params.get("replicateBy") or "")
+    one, many = _replicate_word(replicate, sample_word)
+    usable = [r for r in rows if _finite(r.get("hazardRatio")) is not None and _finite(r.get("hazardRatio")) > 0]
+    ranked = sorted(usable, key=lambda r: (_finite(r.get("pval_adj")) if _finite(r.get("pval_adj")) is not None
+                                           else 1.0, -abs(math.log(_finite(r.get("hazardRatio"))))))
+    n, events = params.get("nSamples"), params.get("nEvents")
+    contract = {"effect": "hazard ratio", "n_tests": len(rows), "p_read": not hand, "describes": bool(hand),
+                "drawn_by_hand": bool(hand), "alpha": ALPHA,
+                "n": int(n) if n is not None else None, "events": int(events) if events is not None else None}
+    noun = "measures" if measure else "labels"
+    if not ranked:
+        return {"headline": {"strong": f"No hazard ratio could be fitted for {len(rows)} {noun}",
+                             "rest": ". Too few events, or a feature that hardly varies between samples."},
+                "contract": contract}
+    lead = ranked[0]
+    hr, lo, hi = (_finite(lead.get(k)) for k in ("hazardRatio", "ci_low", "ci_high"))
+    per = "" if measure else " per 10 points of share"
+    scale = 1.0 if measure else 0.1
+    hr_s = hr ** scale
+    lo_s = lo ** scale if lo is not None and lo > 0 else None
+    hi_s = hi ** scale if hi is not None and hi > 0 else None
+    name = feature_name(lead.get("feature"), column)
+    what = name if measure else f"a higher share of {name}"
+    direction = "a higher" if hr > 1 else "a lower"
+    strong = f"{what[:1].upper() + what[1:]} goes with {direction} risk of the event"
+    extra = [f"hazard ratio {hr_s:.2f}{per}" + (f", 95% interval {lo_s:.2f} to {hi_s:.2f}"
+                                                 if lo_s is not None and hi_s is not None else "")]
+    if n is not None and events is not None:
+        extra.append(f"{int(n)} {plural(int(n), one, many)}, {int(events)} {plural(int(events), 'event')}")
+    p_adj = _finite(lead.get("pval_adj"))
+    if p_adj is not None and not hand:
+        extra.append(f"adjusted p {p_text(p_adj)}")
+    rest = f" ({'; '.join(extra)})."
+    if hand:
+        rest += " " + HAND_NOTE
+    else:
+        hits = sum(1 for r in rows if (_finite(r.get("pval_adj")) or 1.0) < ALPHA)
+        contract["passing"] = hits
+        rest += (f" {hits} of {len(rows)} {noun} pass an adjusted p below {ALPHA:g}." if hits else
+                 f" None of {len(rows)} {noun} passes an adjusted p below {ALPHA:g}; that does not show they "
+                 "do not matter.")
+    if events is not None and int(events) < 20:
+        rest += f" With {int(events)} {plural(int(events), 'event')} this is a lead, not a finding."
+        contract["few_events"] = True
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
 
 
 def _and(items) -> str:
@@ -857,7 +1034,7 @@ def composition(body, sample_word="image") -> dict:
     return out
 
 
-__all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "compare",
-           "compare_described", "composition", "floored", "rank_compare",
+__all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "association",
+           "compare", "compare_described", "composition", "feature_name", "floored", "rank_compare", "survival",
            "count", "distance", "gate", "interaction", "labels", "markers", "p_text", "plural", "region_enrichment",
            "region_expression", "svg", "text", "times", "unit_line"]

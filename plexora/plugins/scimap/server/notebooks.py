@@ -3890,7 +3890,8 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
     column = None
     if tool_id in tools.LABEL_TOOLS:
         column = effective.get("label")
-    elif tool_id in ("composition", "expression", "distance", "interaction", "markers", "compare"):
+    elif tool_id in ("composition", "expression", "distance", "interaction", "markers", "compare", "association",
+                     "survival"):
         column = (effective.get("inputs") or {}).get("source")
     elif tool_id == "umap":
         column = _umap_color(cell, document, work)

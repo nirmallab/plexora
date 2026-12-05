@@ -1,0 +1,381 @@
+"""Statistics: Compare groups, Association with outcome and Survival, a sidebar category after Spatial.
+
+- Compare groups compares a composition (any label column), marker expression, a numeric measure or a spatial
+  result; Paired by, Adjusted for and Against; an older notebook's `what: shares` opens as `composition`.
+- Association with outcome (`cl.responseAssociation`) and Survival (`cl.survivalAnalysis`) test a share or a
+  measure against a sample column, each sample (or patient) counted once.
+- Too few replicates is refused before anything runs, naming each group and how many; every result names its
+  unit and n per group.
+- The Neighborhood detection step's "Compare by" offer adds Compare groups with
+  `{what: "composition", source: <neighborhood column>, by: <sample column>}`.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from plexora.plugins.scimap.server import (adapter, figures, graph, headlines, reading, results, tools,
+                                           views)
+from plexora.plugins.scimap.server.adapter import RunError
+
+pytest.importorskip("scimappro")
+
+ROLES = {"ct": "labels", "nbh": "neighborhoods", "condition": "samples", "response": "samples",
+         "os_months": "samples", "dead": "samples", "site": "samples", "patient": "samples"}
+
+
+def _cohort_rows():
+    rows = {}
+    for i in range(12):
+        resp = "R" if i < 6 else "NR"
+        rows[f"img{i:02d}"] = {"condition": "trt" if i % 2 else "ctrl", "response": resp,
+                               "os_months": f"{10 + (30 if resp == 'R' else 0) + i * 0.7:.1f}",
+                               "dead": "no" if (resp == "R" and i % 3) else "yes",
+                               "site": "A" if i < 6 else "B", "patient": f"P{i:02d}"}
+    return rows
+
+
+ROWS = _cohort_rows()
+
+
+def _columns(rows):
+    def cat(name):
+        values = sorted({r[name] for r in rows.values()})
+        return {"name": name, "kind": "category", "n": len(values), "categories": values}
+
+    return ([{"name": "ct", "kind": "category", "n": 3, "categories": ["B", "Mac", "T"]},
+             {"name": "nbh", "kind": "category", "n": 3, "categories": ["0", "1", "2"]}]
+            + [cat(c) for c in ("condition", "response", "site", "dead", "os_months", "patient")]
+            + [{"name": n, "kind": "number"} for n in ("score", "X_centroid", "Y_centroid")])
+
+
+def _work(path=None, rows=ROWS, **extra):
+    return {"exists": True, "path": path, "images": sorted(rows), "image_column": "imageid", "uns": [],
+            "layers": ["X"], "raw": False, "markers": ["CD3", "CD20", "CD68"], "data_mode": "imaging",
+            "columns": _columns(rows), "x_logged": False, **extra}
+
+
+@pytest.fixture
+def world(monkeypatch):
+    now = dict(ROLES)
+    monkeypatch.setattr(tools, "column_roles", lambda document, work: dict(now))
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: ROWS)
+    return now
+
+
+@pytest.fixture(scope="module")
+def cohort(tmp_path_factory):
+    """12 images, one patient each; T cells about twice as common in responders; a score higher when treated."""
+    import anndata as ad
+
+    rng = np.random.default_rng(11)
+    frames = []
+    for img, row in ROWS.items():
+        n = 600
+        t = 0.5 if row["response"] == "R" else 0.25
+        frames.append(pd.DataFrame({"imageid": img, "ct": rng.choice(["T", "B", "Mac"], n, p=[t, 0.75 - t, 0.25]),
+                                    "nbh": rng.choice(["0", "1", "2"], n),
+                                    "score": rng.normal(1.0 if row["condition"] == "trt" else 0.0, 1.0, n),
+                                    "X_centroid": rng.uniform(0, 500, n), "Y_centroid": rng.uniform(0, 500, n),
+                                    **row}))
+    obs = pd.concat(frames).reset_index(drop=True)
+    obs.index = [f"c{i}" for i in range(len(obs))]
+    for c in obs.columns:
+        if obs[c].dtype == object:
+            obs[c] = obs[c].astype("category")
+    path = tmp_path_factory.mktemp("stats") / "cohort.h5ad"
+    ad.AnnData(X=rng.lognormal(0, 1, (len(obs), 3)).astype("float32"), obs=obs,
+               var=pd.DataFrame(index=["CD3", "CD20", "CD68"])).write_h5ad(path)
+    return str(path)
+
+
+def _run(path, eff):
+    for step in eff.get("before") or ():
+        adapter.execute(path, step["key"], step["kwargs"], label=step.get("label"))
+    adapter.execute(path, eff["key"], eff["kwargs"], label=eff["label"])
+    for step in eff.get("after") or ():
+        adapter.execute(path, step["key"], step["kwargs"], label=step.get("label"))
+
+
+# -- the sidebar ------------------------------------------------------------------------------------------
+
+
+def test_statistics_is_a_category_after_spatial_with_three_steps():
+    cats = {c["id"]: c for c in tools.describe()}
+    assert [c["id"] for c in tools.describe()][-2:] == ["spatial", "statistics"]
+    assert cats["statistics"]["title"] == "Statistics"
+    assert [t["id"] for t in cats["statistics"]["tools"]] == ["compare", "association", "survival"]
+    assert tools.TOOLS["association"]["call"] == "cl.responseAssociation"
+    assert tools.TOOLS["survival"]["call"] == "cl.survivalAnalysis"
+    for tool_id in tools.STAT_TOOLS:
+        assert "counting each sample" in tools.TOOLS[tool_id]["summary"]
+
+
+def test_survival_and_association_are_off_with_a_reason_without_their_columns(monkeypatch):
+    from plexora.plugins.scimap.server import install, validate
+
+    monkeypatch.setattr(install, "has_function", lambda key: True)
+    monkeypatch.setattr(validate, "blocked", lambda document, work, tool_id: "")
+    roles = {"ct": "labels", "condition": "samples"}
+    monkeypatch.setattr(tools, "column_roles", lambda document, work: dict(roles))
+    ok = {"installed": True, "compatible": True}
+    # A condition of three values: neither an outcome of two, nor a time, nor an event.
+    plain = {**_work(), "columns": [c for c in _columns(ROWS) if c["name"] == "ct"]
+             + [{"name": "condition", "kind": "category", "n": 3, "categories": ["a", "b", "c"]}]}
+    off = tools.availability("survival", {"cells": []}, plain, ok)
+    assert off == {"enabled": False, "reason": "Requires a follow-up time per sample, such as months, in Prepare data",
+                   "link": "prepare"}
+    assert tools.availability("association", {"cells": []}, plain, ok)["reason"].startswith(
+        "Requires a sample column with two values")
+    roles.update(ROLES)
+    for tool_id in ("survival", "association"):
+        assert tools.availability(tool_id, {"cells": []}, _work(), ok)["enabled"], tool_id
+
+
+def test_time_event_and_outcome_columns_are_found_by_their_values(world):
+    work = _work()
+    assert tools.columns_for("time", world, work) == ["os_months"]
+    assert tools.columns_for("event", world, work) == ["dead"]
+    # Two values each: condition, response, site, dead; never the patient (six values).
+    assert set(tools.columns_for("outcome", world, work)) == {"condition", "response", "site", "dead"}
+    assert tools.columns_for("numbers", world, work) == ["score"]
+    assert tools.event_values(["alive", "dead"]) == {"alive": 0, "dead": 1}
+    assert tools.event_values(["ctrl", "trt"]) is None
+    # A follow-up time is never proposed as the unit or as the groups (two images can share a value).
+    assert tools.replicate_for({"cells": []}, work, world) in ("imageid", "patient")
+    assert tools.compare_prefill({"cells": []}, work, world)["by"] != "os_months"
+
+
+# -- Compare groups: old notebooks, new fields ---------------------------------------------------------------
+
+
+def test_old_compare_params_open_as_the_new_ones(world):
+    doc = {"cells": [{"id": "c1", "tool": "compare", "params": {"what": "shares", "by": "condition", "source": "ct"}},
+                     {"id": "c2", "tool": "compare", "params": {"what": "result", "by": "condition"}}]}
+    tools.migrate(doc)
+    assert doc["cells"][0]["params"] == {"what": "composition", "by": "condition", "source": "ct"}
+    assert doc["cells"][1]["params"]["what"] == "result"
+    work = _work()
+    for params in ({"what": "shares", "by": "condition", "source": "ct"}, {"by": "condition", "source": "ct"},
+                   {"what": "composition", "by": "condition", "source": "ct"}):
+        k = tools.effective("compare", params, work, {"cells": []}, "c1")["kwargs"]
+        assert (k["what"], k["values"], k["groupBy"], k["minReplicates"]) == ("proportion", "ct", "condition", 3)
+    assert tools.stat_what("compare", {"what": "score"}) == "measure"
+    assert tools.stat_what("association", {"what": "expression"}) == "composition"
+
+
+def test_neighborhood_compare_offer_params_build_a_composition_of_the_neighborhoods(world):
+    """The Neighborhood detection step's "Compare by" offer: `{what, source, by}` (another branch adds it)."""
+    eff = tools.effective("compare", {"what": "composition", "source": "nbh", "by": "condition"}, _work(),
+                          {"cells": []}, "c1")
+    assert eff["kwargs"]["what"] == "proportion" and eff["kwargs"]["values"] == "nbh"
+    assert eff["kwargs"]["groupBy"] == "condition" and eff["inputs"]["source"] == "nbh"
+
+
+def test_compare_expression_measure_pair_strata_and_reference_arguments(world):
+    work, doc = _work(), {"cells": []}
+    eff = tools.effective("compare", {"by": "condition", "what": "expression", "markers": ["CD3", "CD20"]}, work,
+                          doc, "c1")
+    k = eff["kwargs"]
+    assert k["what"] == "expression" and k["values"] == ["CD3", "CD20"] and k["layer"] == "log"
+    assert [b["key"] for b in eff["before"]] == ["pp.transform"]  # logged first, never raw intensities
+    assert "2 markers" in tools.chips("compare", eff, work)
+    k = tools.effective("compare", {"by": "condition", "what": "measure"}, work, doc, "c1")["kwargs"]
+    assert (k["what"], k["values"]) == ("score", "score")
+    eff = tools.effective("compare", {"by": "condition", "source": "ct", "pair": "site", "reference": "ctrl"},
+                          work, doc, "c1")
+    assert eff["kwargs"]["pairBy"] == "site" and eff["kwargs"]["reference"] == "ctrl"
+    assert {"Paired by site", "Against ctrl"} <= set(tools.chips("compare", eff, work))
+    eff = tools.effective("compare", {"by": "condition", "source": "ct", "strata": "site"}, work, doc, "c1")
+    assert eff["kwargs"]["strataBy"] == "site"
+    with pytest.raises(ValueError, match="trt is not|nope is not a group of condition"):
+        tools.effective("compare", {"by": "condition", "source": "ct", "reference": "nope"}, work, doc, "c1")
+    with pytest.raises(ValueError, match="Paired by needs another column than the groups compared"):
+        tools.effective("compare", {"by": "condition", "source": "ct", "pair": "condition"}, work, doc, "c1")
+
+
+def test_compare_refuses_too_few_replicates_naming_each_group(monkeypatch, world):
+    work, doc = _work(), {"cells": []}
+    # Adjusted for site: site A holds responders only, so it is refused with the level and the counts.
+    with pytest.raises(ValueError) as said:
+        tools.effective("compare", {"by": "response", "source": "ct", "strata": "site"}, work, doc, "c1")
+    assert str(said.value).startswith("Adjusted for site: in A, response has R 6. Each level needs two groups "
+                                      "with 3 samples each")
+    # Within each condition: 3 R and 3 NR in both, so it runs.
+    eff = tools.effective("compare", {"by": "response", "source": "ct", "strata": "condition"}, work, doc, "c1")
+    assert eff["kwargs"]["strataBy"] == "condition" and "Within each condition" in tools.chips("compare", eff, work)
+    few = {k: v for k, v in list(ROWS.items())[:5]}
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: few)
+    with pytest.raises(RunError) as said:
+        tools.effective("compare", {"by": "condition", "what": "expression", "replicate": "imageid"},
+                        _work(rows=few), doc, "c1")
+    assert said.value.code == "too_few_samples"
+    assert "condition has ctrl 3, trt 2. No test was run." in said.value.message
+    assert said.value.action is None  # a marker comparison has no shares to describe instead
+
+
+def test_compare_runs_on_markers_and_a_measure_with_n_in_the_table(world, cohort):
+    work = _work(cohort)
+    eff = tools.effective("compare", {"by": "condition", "what": "measure"}, work, {"cells": []}, "c1")
+    _run(cohort, eff)
+    body = results.summarize("compare", eff, cohort, work)
+    said = headlines.text(body["headline"])
+    assert said.startswith("score: shifted +") and "6 vs 6 images" in said and "adjusted p" in said
+    labels = [c["label"] for c in body["table"]["columns"]]
+    assert labels[0] == "Measure" and {"n ctrl", "n trt", "p", "Adjusted p"} <= set(labels)
+    assert body["unit"]["text"] == "12 images (6 ctrl, 6 trt), each counted once."
+    c = views.context("compare", eff, work)
+    assert c.what == "measure" and views.primary("compare", c).id == "forest"
+    assert views.spec("compare", views.find("compare", "forest", c), c, {})["title"] == "Difference in score"
+    drawn = figures.draw("compare", eff, cohort, work, "forest")
+    assert drawn.get("figure") and "One value per sample" in drawn.get("note", "")
+
+
+def test_compare_headline_names_n_per_group_and_a_numeric_label_with_its_column():
+    rows = [{"feature": "3", "effect": 1.07, "effectType": "log2ShareRatio", "pval_adj": 0.02, "ci_low": 0.49,
+             "ci_high": 1.58, "ci_level": 0.95, "replicates_group": 8, "replicates_reference": 7}]
+    made = headlines.compare(rows, {"groups": ["NR", "R"], "reference": "NR", "nPerGroup": [7, 8],
+                                    "unitOfReplication": "patient", "canReachAlpha": True, "minP": 0.0003},
+                             column="neighborhoods")
+    said = headlines.text(made["headline"])
+    assert said.startswith("neighborhoods 3: 2.1x the share in R vs NR")
+    assert "95% interval 1.4x to 3x" in said and "8 vs 7 patients" in said and "adjusted p 0.02" in said
+
+
+# -- Association with outcome ---------------------------------------------------------------------------------
+
+
+def test_association_arguments_and_refusals(world):
+    work, doc = _work(), {"cells": []}
+    eff = tools.effective("association", {"outcome": "response", "source": "ct"}, work, doc, "c1")
+    k = eff["kwargs"]
+    assert (k["response"], k["features"], k["minPerArm"], k["minReplicates"]) == ("response", "ct", 3, 5)
+    assert k["replicateBy"] in ("imageid", "patient")
+    assert tools.chips("association", eff, work)[:2] == ["Outcome response", "Share of ct"]
+    k = tools.effective("association", {"outcome": "response", "what": "measure"}, work, doc, "c1")["kwargs"]
+    assert k["features"] == "score"
+    with pytest.raises(ValueError, match="maybe is not a value of response"):
+        tools.effective("association", {"outcome": "response", "source": "ct", "responder": "maybe"}, work, doc,
+                        "c1")
+
+
+def test_association_refuses_two_per_outcome_naming_each(monkeypatch, world):
+    few = {img: {**row, "response": "R" if i < 2 else "NR"} for i, (img, row) in enumerate(ROWS.items())}
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: few)
+    with pytest.raises(RunError) as said:
+        tools.effective("association", {"outcome": "response", "source": "ct", "replicate": "imageid"},
+                        _work(rows=few), {"cells": []}, "c1")
+    assert said.value.code == "too_few_samples"
+    assert "Testing needs 3 images in each outcome and 5 in all; response has NR 10, R 2. No test was run." \
+        == said.value.message
+
+
+def test_association_runs_and_its_headline_names_the_unit_and_n(world, cohort):
+    work = _work(cohort)
+    eff = tools.effective("association", {"outcome": "response", "source": "ct", "replicate": "imageid",
+                                          "responder": "R"}, work, {"cells": []}, "c1")
+    _run(cohort, eff)
+    body = results.summarize("association", eff, cohort, work)
+    said = headlines.text(body["headline"])
+    assert said.startswith("Higher share of T in R (median ")
+    assert "where 0.5 is chance" in said and "6 vs 6 images" in said and "adjusted p" in said
+    assert body["unit"]["text"] == "12 images (6 R, 6 NR), each counted once."
+    c = views.context("association", eff, work)
+    assert [v.id for v in views.offered("association", c)] == ["effect", "feature", "table"]
+    assert views.primary("association", c).id == "effect"
+    for view_id in ("effect", "feature"):
+        drawn = figures.draw("association", eff, cohort, work, view_id)
+        assert drawn.get("figure") and not drawn.get("error"), drawn.get("error")
+    facts = reading.in_result("association", "effect", body, mode="imaging")
+    assert facts and not reading.jargon_in(facts)
+    assert any("Each sample counted once: 6 R, 6 NR." == f["text"] for f in facts)
+
+
+def test_association_separation_reads_from_the_side_it_is_higher_in():
+    row = {"auc": 0.1, "auc_low": 0.0, "auc_high": 0.3, "higherIn": "NR"}
+    assert headlines.separation(row, "R") == pytest.approx((0.9, 0.7, 1.0))
+    assert headlines.separation({**row, "higherIn": "R"}, "R") == (0.1, 0.0, 0.3)
+
+
+# -- Survival -----------------------------------------------------------------------------------------------
+
+
+def test_survival_arguments_read_the_time_and_event_from_the_sample_table(world):
+    work = _work()
+    eff = tools.effective("survival", {"source": "ct", "replicate": "imageid"}, work, {"cells": []}, "c1")
+    k = eff["kwargs"]
+    assert (k["time"], k["event"], k["feature"], k["method"]) == (tools.CLINICAL_TIME, tools.CLINICAL_EVENT, "ct",
+                                                                 "coxPH")
+    frame = k["clinical"]["__frame__"]
+    assert frame["columns"] == [tools.CLINICAL_TIME, tools.CLINICAL_EVENT] and len(frame["index"]) == 12
+    first = dict(zip(frame["columns"], frame["rows"][0]))
+    assert first == {tools.CLINICAL_TIME: 10.0 + 30, tools.CLINICAL_EVENT: 1}  # img00: R, dead "yes"
+    assert eff["inputs"]["time"] == "os_months" and eff["inputs"]["event"] == "dead"
+    km = eff["after"][0]
+    assert km["kwargs"]["method"] == "kaplanMeier" and km["label"] == f"{eff['label']}_km"
+    assert tools.chips("survival", eff, work)[:2] == ["Time os_months", "Event dead"]
+
+
+
+def test_survival_counts_each_patient_once_when_several_images_share_one(monkeypatch, world):
+    images = sorted(ROWS)
+    paired = {img: {**ROWS[images[2 * (i // 2)]], "patient": f"Q{i // 2}"} for i, img in enumerate(images)}
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: paired)
+    eff = tools.effective("survival", {"source": "ct", "replicate": "patient"}, _work(rows=paired), {"cells": []},
+                          "c1")
+    frame = eff["kwargs"]["clinical"]["__frame__"]
+    assert frame["index"] == [f"Q{i}" for i in range(6)] and eff["kwargs"]["replicateBy"] == "patient"
+
+
+def test_survival_refuses_too_few_samples_and_a_patient_with_two_times(monkeypatch, world):
+    few = {k: v for k, v in list(ROWS.items())[:4]}
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: few)
+    with pytest.raises(RunError) as said:
+        tools.effective("survival", {"source": "ct", "replicate": "imageid"}, _work(rows=few), {"cells": []}, "c1")
+    assert said.value.message == ("Testing needs 5 images with a follow-up time and an event; this data has 4. "
+                                  "No test was run.")
+    clash = {img: {**row, "patient": "P00"} for img, row in ROWS.items()}
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: clash)
+    with pytest.raises(ValueError, match="P00 has more than one value of os_months"):
+        tools.effective("survival", {"source": "ct", "replicate": "patient"}, _work(rows=clash), {"cells": []},
+                        "c1")
+
+
+def test_survival_runs_with_hazard_ratios_curves_and_a_plain_headline(world, cohort):
+    work = _work(cohort)
+    eff = tools.effective("survival", {"source": "ct", "replicate": "imageid"}, work, {"cells": []}, "c1")
+    _run(cohort, eff)
+    body = results.summarize("survival", eff, cohort, work)
+    said = headlines.text(body["headline"])
+    assert " goes with a " in body["headline"]["strong"] and "risk of the event" in body["headline"]["strong"]
+    assert "per 10 points of share" in said and "12 images," in said and " events" in said
+    assert body["unit"]["text"] == "12 images, each counted once."
+    labels = [c["label"] for c in body["table"]["columns"]]
+    assert {"Hazard ratio (per whole share)", "Per 10 points of share", "n", "Events"} <= set(labels)
+    c = views.context("survival", eff, work)
+    assert [v.id for v in views.offered("survival", c)] == ["forest", "curve", "table"]
+    assert views.primary("survival", c).id == "curve" and c.top in c.features
+    for view_id in ("forest", "curve"):
+        drawn = figures.draw("survival", eff, cohort, work, view_id)
+        assert drawn.get("figure") and not drawn.get("error"), drawn.get("error")
+    facts = reading.in_result("survival", "forest", body, mode="imaging")
+    assert facts and not reading.jargon_in(facts)
+
+
+# -- registered everywhere -------------------------------------------------------------------------------------
+
+
+def test_views_readings_guides_and_graph_hold_the_new_steps():
+    graph.load.cache_clear()
+    assert graph.validate() == []
+    assert reading.check() == []
+    for tool_id in ("compare", "association", "survival"):
+        assert views.FAMILY[tool_id] == tool_id and views.DEFAULTS[tool_id]
+        assert reading.load(tool_id).get("line", "").startswith("Could mean")
+    from plexora.plugins.scimap.server import guide
+
+    modules = guide.load().modules
+    assert {"association", "survival", "compare"} <= set(modules)
+    assert "volcano" in {v.id for v in views.offered("compare")}

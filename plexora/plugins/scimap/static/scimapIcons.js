@@ -90,6 +90,8 @@ window.ScimapIcons = (function () {
         unfull: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
         list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/>',
         compare: '<path d="M12 3v18"/><rect x="3" y="9" width="6" height="11" rx=".8"/><rect x="15" y="5" width="6" height="15" rx=".8"/>',
+        // Survival: two Kaplan-Meier steps falling over time.
+        survival: '<path d="M3 3v18h18"/><path d="M6 6h4v4h4v3h5"/><path d="M6 9h3v6h5v3h5" opacity=".55"/>',
         shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.3 7.5 9.5 4.3-1.2 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/>',
         forest: '<path d="M12 3v18"/><path d="M5 7h9M8 12h10M4 17h7"/><circle cx="9.5" cy="7" r="1.4"/><circle cx="13" cy="12" r="1.4"/><circle cx="7.5" cy="17" r="1.4"/>',
         filter: '<path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/>',

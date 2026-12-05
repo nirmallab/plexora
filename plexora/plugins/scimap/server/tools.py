@@ -33,9 +33,14 @@ CATEGORIES = (
     ("prepare", "Prepare", ("prepare", "regions", "quality", "subset", "normalize", "pca")),
     ("celltypes", "Cell types", ("gate", "gating", "celltypes", "cluster", "markers", "name_groups")),
     ("explore", "Explore", ("umap", "composition", "expression")),
-    ("spatial", "Spatial", ("distance", "interaction", "neighborhoods", "region_enrichment", "svg")),
-    ("compare", "Compare", ("compare", "region_expression")),
+    ("spatial", "Spatial", ("distance", "interaction", "neighborhoods", "region_enrichment", "region_expression",
+                            "svg")),
+    # Tests between groups of samples, or against an outcome: each sample (or patient) counted once.
+    ("statistics", "Statistics", ("compare", "association", "survival")),
 )
+
+#: The steps of Statistics: each tests across samples, never across cells.
+STAT_TOOLS = frozenset({"compare", "association", "survival"})
 
 #: The layer Normalize writes and every expression step reads on counts data:
 #: each cell scaled to the same total, then log1p.
@@ -72,6 +77,23 @@ def _rna(work) -> bool:
 LEGACY = {"annotate_clusters": "name_groups", "merge_clusters": "name_groups",
           "annotate_neighborhoods": "name_groups", "merge_neighborhoods": "name_groups",
           "autophenotype": "celltypes"}
+
+#: Compare groups' What under its earlier names, and the name each opens as. "shares" was the only
+#: composition there was; SCIMAP Pro's own names are taken too.
+COMPARE_WHAT_OLD = {"shares": "composition", "proportion": "composition", "score": "measure"}
+#: What a Statistics step compares, as `tl.compareGroups`' `what`.
+SCIMAP_WHAT = {"composition": "proportion", "expression": "expression", "measure": "score", "result": "result"}
+
+
+def stat_what(tool_id, params) -> str:
+    """What a Statistics step reads: composition, expression, measure or result (Compare groups), composition
+    or measure (Association, Survival). An older notebook's names (`shares`) open as today's."""
+    what = str((params or {}).get("what") or "composition")
+    what = COMPARE_WHAT_OLD.get(what, what)
+    allowed = ("composition", "expression", "measure", "result") if tool_id == "compare" \
+        else ("composition", "measure")
+    return what if what in allowed else "composition"
+
 
 #: Tools whose result is one categorical column of cell labels (`label`).
 LABEL_TOOLS = frozenset({"cluster", "name_groups", "neighborhoods", "celltypes"})
@@ -256,18 +278,75 @@ TOOLS = {
     },
     "compare": {
         "name": "Compare groups", "icon": "compare", "call": "tl.compareGroups", "produces": "table",
-        "summary": "Whether the share of each cell type differs between groups of samples, counting each sample once.",
-        "fields": [_f("what", "What", "segmented", "shares",
-                      choices=[["shares", "Cell-type shares"], ["result", "A spatial result"]],
-                      help="Cell-type shares per sample, or each sample's result of a Spatial distance or "
+        "summary": "Whether something differs between groups of samples: the share of each cell type, a marker, "
+                   "a measure or a spatial result, counting each sample once.",
+        "fields": [_f("what", "What", "segmented", "composition",
+                      choices=[["composition", "Composition"], ["expression", "Marker expression"],
+                               ["measure", "Numeric measure"], ["result", "A spatial result"]],
+                      help="The share of each label per sample, each marker's mean per sample, the mean of a "
+                           "number column per sample, or each sample's result of a Spatial distance or "
                            "Cell-cell interaction step."),
                    _f("by", "Compare", "column", None, role="samples"),
-                   _f("source", "Cell labels", "column", None, role="labels", show_if={"what": "shares"}),
+                   _f("source", "Labels", "column", None, role="labels", show_if={"what": "composition"},
+                      help="Cell types, clusters, neighborhoods or ROIs: the share of each, per sample."),
+                   _f("markers", "Markers", "markers", None, show_if={"what": "expression"},
+                      help="Leave empty to compare every marker."),
+                   _f("layer", "Expression values", "layer", None, group="advanced", show_if={"what": "expression"},
+                      help="Which expression values to read. Automatic uses the log layer Prepare wrote when the "
+                           "file has one; else the raw layer, logged; else X."),
+                   _f("measure", "Measure", "column", None, role="numbers", show_if={"what": "measure"},
+                      help="A number per cell, such as a score: its mean per sample is compared."),
                    _f("result", "Spatial step", "column", None, role="result", show_if={"what": "result"}),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       help="The unit of replication: a patient when several images come from one patient."),
+                   _f("pair", "Paired by", "column", None, role="samples", optional=True, group="advanced",
+                      help="A column whose values each hold one sample of both groups, such as a patient seen "
+                           "before and after. Two groups only."),
+                   _f("strata", "Adjusted for", "column", None, role="samples", optional=True, group="advanced",
+                      help="Compared within each of its groups, such as a site, so it cannot pass for a "
+                           "difference between the groups compared. Each needs 3 samples per group."),
                    _f("reference", "Against", "text", None, optional=True, group="advanced",
                       help="One group as the baseline; left empty, every group is tested at once."),
+                   _f("label", "Result name", "label", None)],
+    },
+    "association": {
+        "name": "Association with outcome", "icon": "dots", "call": "cl.responseAssociation", "produces": "table",
+        "summary": "Whether a share or a measure tracks an outcome with two values, such as responder and "
+                   "non-responder, counting each sample or patient once.",
+        "fields": [_f("what", "What", "segmented", "composition",
+                      choices=[["composition", "Composition"], ["measure", "Numeric measure"]],
+                      help="The share of each label per sample, or the mean of a number column per sample."),
+                   _f("outcome", "Outcome", "column", None, role="outcome",
+                      help="A sample column with two values, such as responder and non-responder."),
+                   _f("source", "Labels", "column", None, role="labels", show_if={"what": "composition"},
+                      help="Cell types, clusters, neighborhoods or ROIs: the share of each, per sample."),
+                   _f("measure", "Measure", "column", None, role="numbers", show_if={"what": "measure"},
+                      help="A number per cell, such as a score: its mean per sample is tested."),
+                   _f("replicate", "Count each", "column", None, role="replicates", optional=True,
+                      help="The unit of replication: a patient when several images come from one patient."),
+                   _f("responder", "Responding group", "text", None, optional=True, group="advanced",
+                      help="Which value of the outcome counts as responding: it decides which way higher reads. "
+                           "Left empty, the second in sorted order."),
+                   _f("label", "Result name", "label", None)],
+    },
+    "survival": {
+        "name": "Survival", "icon": "survival", "call": "cl.survivalAnalysis", "produces": "table",
+        "summary": "Whether a share or a measure goes with how long patients go without an event, from a "
+                   "follow-up time and an event per sample, counting each sample or patient once.",
+        "fields": [_f("what", "What", "segmented", "composition",
+                      choices=[["composition", "Composition"], ["measure", "Numeric measure"]],
+                      help="The share of each label per sample, or the mean of a number column per sample."),
+                   _f("time", "Follow-up time", "column", None, role="time",
+                      help="A sample column holding the time each was followed for, in one unit."),
+                   _f("event", "Event", "column", None, role="event",
+                      help="A sample column holding whether the event happened (1, yes, dead) or not "
+                           "(0, no, alive)."),
+                   _f("source", "Labels", "column", None, role="labels", show_if={"what": "composition"},
+                      help="Cell types, clusters, neighborhoods or ROIs: the share of each, per sample."),
+                   _f("measure", "Measure", "column", None, role="numbers", show_if={"what": "measure"},
+                      help="A number per cell, such as a score: its mean per sample is tested."),
+                   _f("replicate", "Count each", "column", None, role="replicates", optional=True,
+                      help="The unit of replication: a patient when several images come from one patient."),
                    _f("label", "Result name", "label", None)],
     },
     "normalize": {
@@ -400,7 +479,9 @@ ROLE_WORDS = {"clusters": "clusters", "neighborhoods": "neighborhoods", "labels"
               "regions": "ROIs",
               "clusters_first": "clusters or neighborhoods", "samples": "a sample column with two groups or more",
               "replicates": "another sample column", "labels_states": "cell labels",
-              "result": "a Spatial distance or Cell-cell interaction step"}
+              "result": "a Spatial distance or Cell-cell interaction step", "numbers": "a number column",
+              "outcome": "a sample column with two values", "time": "a follow-up time column",
+              "event": "an event column"}
 
 #: Strictness, as `filterSpatialOutliers`' `nDeviations`.
 STRICTNESS = {"lenient": 7.0, "standard": 5.0, "strict": 3.0}
@@ -699,6 +780,10 @@ def _tail_checks(area, dna, label, before, fold, tail, in_obs=False):
 def migrate(document) -> dict:
     """Open an older notebook's steps under today's tools, in place."""
     for cell in document.get("cells") or []:
+        if cell.get("tool") == "compare" and isinstance(cell.get("params"), dict) \
+                and cell["params"].get("what") in COMPARE_WHAT_OLD:
+            # Compare groups' What was "shares" before Statistics: the same call, the new name.
+            cell["params"] = {**cell["params"], "what": COMPARE_WHAT_OLD[cell["params"]["what"]]}
         new = LEGACY.get(cell.get("tool"))
         if new is None:
             continue
@@ -886,7 +971,77 @@ def columns_for(role, roles, work=None) -> list:
     if role == "replicates":
         image = (work or {}).get("image_column") or "imageid"
         return [image] + [c for c, r in roles.items() if r == "samples"]
+    if role == "numbers":
+        return number_columns(work)
+    if role == "outcome":
+        # Association with outcome: a sample column with exactly two values (responder, non-responder).
+        info = _category_info(work)
+        return [c for c, r in roles.items() if r == "samples" and len(info.get(c) or ()) == 2]
+    if role == "time":
+        return time_columns(roles, work)
+    if role == "event":
+        return event_columns(roles, work)
     return [c for c, r in roles.items() if r == role]
+
+
+#: A follow-up time column, by its name: months, days, OS, PFS, survival.
+_TIME = re.compile(r"time|month|day|year|week|surviv|follow|duration|^os|_os|^pfs|_pfs|^dfs|^rfs|^efs|^ttp", re.I)
+#: An event column, by its name: death, status, event, relapse, progression.
+_EVENT = re.compile(r"event|death|dead|died|status|censor|relapse|recur|progress|vital", re.I)
+#: The two values an event column may hold, and which one is the event (SCIMAP Pro reads 1 as the event).
+EVENT_WORDS = {"1": 1, "0": 0, "1.0": 1, "0.0": 0, "true": 1, "false": 0, "yes": 1, "no": 0, "dead": 1,
+               "alive": 0, "deceased": 1, "died": 1, "event": 1, "censored": 0}
+
+
+def _category_info(work) -> dict:
+    """`{column: [category, ...]}` of the working file's categorical columns."""
+    return {c["name"]: [str(v) for v in c.get("categories") or ()]
+            for c in (work or {}).get("columns") or [] if c.get("kind") == "category"}
+
+
+def _is_number(text) -> bool:
+    try:
+        return float(str(text)) >= 0
+    except (TypeError, ValueError):
+        return False
+
+
+def number_columns(work) -> list:
+    """The number columns of the working file a Statistics step can read as a measure (a score per cell): never
+    the positions."""
+    work = work or {}
+    skip = {work.get("x_column") or "X_centroid", work.get("y_column") or "Y_centroid", "X_centroid",
+            "Y_centroid", units.X_UM, units.Y_UM, work.get("image_column") or "imageid"}
+    return [c["name"] for c in work.get("columns") or [] if c.get("kind") == "number" and c["name"] not in skip]
+
+
+def event_values(categories) -> dict | None:
+    """`{value: 0 | 1}` for an event column's two values, or None when they are not an event and its absence."""
+    values = [str(v).strip() for v in categories or () if str(v).strip()]
+    if len(values) != 2:
+        return None
+    read = {v: EVENT_WORDS.get(v.lower()) for v in values}
+    if None in read.values() or set(read.values()) != {0, 1}:
+        return None
+    return read
+
+
+def event_columns(roles, work) -> list:
+    """Survival's event: a sample column whose two values say event or not (1/0, yes/no, dead/alive), then a
+    number column named like an event."""
+    info = _category_info(work)
+    found = [c for c, r in roles.items() if r == "samples" and event_values(info.get(c))]
+    return found + [c for c in number_columns(work) if _EVENT.search(c)]
+
+
+def time_columns(roles, work) -> list:
+    """Survival's follow-up time: a sample column whose values are all numbers of 0 or more (named like a time
+    first), then a number column named like one. Never an event column."""
+    info = _category_info(work)
+    numeric = [c for c, r in roles.items() if r == "samples" and len(info.get(c) or ()) >= 2
+               and all(_is_number(v) for v in info[c]) and not event_values(info[c])]
+    named = [c for c in numeric if _TIME.search(c)]
+    return named + [c for c in numeric if c not in named] + [c for c in number_columns(work) if _TIME.search(c)]
 
 
 def availability(tool_id, document, work, status) -> dict:
@@ -934,6 +1089,10 @@ def default_label(tool_id, params, taken, source=None) -> str:
         base = f"markers_{source}" if source else "rankFeatures"
     elif tool_id == "compare":
         base = "compareGroups"
+    elif tool_id == "association":
+        base = "responseAssociation"
+    elif tool_id == "survival":
+        base = "survivalAnalysis"
     elif tool_id == "quality":
         base = "spatialOutlier"
     elif tool_id == "normalize":
@@ -1201,9 +1360,15 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             taken.discard(own)
     source = p.get("source")
     field = next((f for f in tool["fields"] if f["name"] == "source"), None)
-    if tool_id == "compare" and p.get("what") == "result" and not p.get("describe"):
-        # A spatial result reads its own per-image table, not cell labels (BIOLOGIST-08).
+    if tool_id in STAT_TOOLS and stat_what(tool_id, p) != "composition" and not p.get("describe"):
+        # A spatial result reads its own per-image table (BIOLOGIST-08), a marker or a measure its own values:
+        # no cell labels.
         source, field = None, None
+    elif tool_id in STAT_TOOLS and field is not None and not source \
+            and not columns_for("labels", roles, work):
+        raise ValueError(f"{tool['name']} on composition needs cell labels first: run Clustering or Cell types"
+                         + (", or compare Marker expression." if tool_id == "compare" else
+                            ", or choose a Numeric measure."))
     mine = own_outputs(next((c for c in document.get("cells") or [] if c["id"] == cell_id), None))
     if field is not None and source:
         # A chosen (or pinned) column is used or refused, never swapped for
@@ -1437,10 +1602,10 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                                     if _name_column(document, work, roles, by) else {}))
             display = {"described": True, "groups": tally}
         else:
+            what = stat_what(tool_id, p)
             short = {g: n for g, n in tally.items() if n < MIN_SAMPLES}
             if tally and (short or len(tally) < 2):
-                raise too_few(by, tally, replicate, work)
-            what = "result" if p.get("what") == "result" else "proportion"
+                raise too_few(by, tally, replicate, work, describe=what == "composition")
             values = source
             if what == "result":
                 # A per-image distance or interaction result between conditions (BIOLOGIST-08); the same
@@ -1454,12 +1619,59 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                     raise ValueError(gone(values, "result"))
                 inputs.pop("source", None)
                 inputs["result"] = values
-            kwargs = {"groupBy": by, "what": what, "values": values, "replicateBy": replicate,
+            elif what == "expression":
+                # Each marker's mean per replicate, on logged values (never raw intensities or counts).
+                markers = _markers(p.get("markers"), work)
+                values = markers if markers is not None else [m for m in work.get("markers") or []
+                                                              if not is_stain(m, work)]
+                if not values:
+                    raise ValueError("Choose at least one marker to compare.")
+                matrix, made = matrix_for(work, p.get("layer"), takes_log=False)
+                before += made
+            elif what == "measure":
+                values = _measure(p, work)
+                inputs["measure"] = values
+            kwargs = {"groupBy": by, "what": SCIMAP_WHAT[what], "values": values, "replicateBy": replicate,
                       "label": label}
+            if what == "expression":
+                kwargs["layer"] = matrix["layer"]
             reference = str(p.get("reference") or "").strip()
             if reference:
+                if tally and reference not in tally:
+                    raise ValueError(f"{reference} is not a group of {by}: choose one of {', '.join(tally)}.")
                 kwargs["reference"] = reference
+            pair = _sample_field(p, "pair", roles, work, by, replicate)
+            if pair:
+                if not install_has("tl.compareGroups", "pairBy"):
+                    raise ValueError("Paired by needs a newer SCIMAP Pro (tl.compareGroups pairBy).")
+                if len(tally) != 2:
+                    raise ValueError(f"Paired by compares two groups; {by} has {len(tally)}.")
+                kwargs["pairBy"] = pair
+                inputs["pair"] = pair
+            strata = _sample_field(p, "strata", roles, work, by, replicate)
+            if strata:
+                if not install_has("tl.compareGroups", "strataBy"):
+                    raise ValueError("Adjusted for needs a newer SCIMAP Pro (tl.compareGroups strataBy).")
+                if pair and strata == pair:
+                    raise ValueError("Adjust for another column than the one the samples are paired by.")
+                _strata_check(document, work, by, replicate, strata)
+                kwargs["strataBy"] = strata
+                inputs["strata"] = strata
+            # The refusal is the point: fewer than this per group is a study-size problem (SCIMAP Pro's own
+            # check, said explicitly).
+            kwargs["minReplicates"] = MIN_SAMPLES
+            display = {"what": what, "groups": tally}
         inputs["by"] = by
+    elif tool_id == "association":
+        kwargs, inputs, display = _association(p, roles, work, document, source, label, image, inputs)
+    elif tool_id == "survival":
+        kwargs, inputs, display = _survival(p, roles, work, document, source, label, image, inputs)
+        # The curves view: Kaplan-Meier curves of each feature split at its median, with the log-rank p, under a
+        # key of their own beside the Cox fit (SCIMAP Pro fits a share as a number, which draws no curve).
+        km = display["curves"]
+        after.append({"key": "cl.survivalAnalysis", "label": km,
+                      "writes": [f"uns:{km}{part}" for part in ("", "_features", "_curves", "_params")],
+                      "kwargs": {**kwargs, "method": "kaplanMeier", "threshold": "median", "label": km}})
     elif tool_id == "quality":
         before, after, checks = _quality_checks(p, work, document, label, image)
         qc = f"{label}_qc"
@@ -1951,6 +2163,9 @@ def _tallies(document, work, roles):
 
     tallies = {c: groups(c) for c in candidates}
     ids = {c for c, (counts, _m) in tallies.items() if counts and max(counts.values()) == 1}
+    # A follow-up time or an age (numbers, many values) is neither a grouping nor a unit, even where two images
+    # happen to share a value (Statistics: Survival reads such columns from the same table).
+    ids |= {c for c, (counts, _m) in tallies.items() if len(counts) > 3 and all(_is_number(v) for v in counts)}
     return candidates, tallies, [c for c in candidates if c not in ids]
 
 
@@ -2049,21 +2264,234 @@ def one_group(document, by) -> str:
     return f"{by} has {have}{tail}: choose a sample column with two groups or more."
 
 
-def too_few(by, tally, replicate, work):
+def too_few(by, tally, replicate, work, describe=True):
     """The refusal of a test with under MIN_SAMPLES per group, and what can still be done (BEGINNER-R5-06,
-    POWER-USER-R5-06): describe the shares per image by the groups, or choose another grouping."""
+    POWER-USER-R5-06): describe the shares per image by the groups, or choose another grouping. `describe`: the
+    shares can be shown instead (a composition); otherwise the refusal says only that there is no test."""
     from plexora.plugins.scimap.server.adapter import RunError
 
     image = (work or {}).get("image_column") or "imageid"
     unit = "image" if replicate in (None, image) else str(replicate)
     have = ", ".join(f"{g} {n}" for g, n in tally.items()) or "none"
-    message = (f"Testing needs {MIN_SAMPLES} {unit}s per group; {by} has {have}. You can still describe the shares "
-               f"per image by {by}, without a test.")
+    if describe:
+        message = (f"Testing needs {MIN_SAMPLES} {unit}s per group; {by} has {have}. You can still describe the "
+                   f"shares per image by {by}, without a test.")
+        action = {"label": f"Show composition per image by {by}", "kind": "add_step", "target": "composition"}
+    else:
+        message = f"Testing needs {MIN_SAMPLES} {unit}s per group; {by} has {have}. No test was run."
+        action = None
     return RunError("too_few_samples", message, {"reason": "too_few_samples", "by": by, "groups": dict(tally),
                                                  "unit": unit},
-                    title="Too few samples to test",
-                    action={"label": f"Show composition per image by {by}", "kind": "add_step",
-                            "target": "composition"})
+                    title="Too few samples to test", action=action)
+
+
+def install_has(key, name) -> bool:
+    """Whether the installed SCIMAP Pro's `key` takes the argument `name`."""
+    from plexora.plugins.scimap.server import install
+
+    return install.has_param(key, name)
+
+
+def _measure(p, work) -> str:
+    """The number column a Statistics step reads as a measure: the one chosen, else the first."""
+    found = number_columns(work)
+    chosen = p.get("measure")
+    if chosen and chosen not in found:
+        raise ValueError(gone(chosen, "numbers"))
+    if not (chosen or found):
+        raise ValueError("Numeric measure needs a number column per cell, such as a score; this data has none.")
+    return chosen or found[0]
+
+
+def _sample_field(p, name, roles, work, by, replicate):
+    """A sample column the step's settings name for `name` (Paired by, Adjusted for), checked; None when empty."""
+    chosen = str(p.get(name) or "").strip()
+    if not chosen:
+        return None
+    if chosen not in columns_for("samples", roles, work):
+        raise ValueError(gone(chosen, "samples"))
+    word = {"pair": "Paired by", "strata": "Adjusted for"}[name]
+    if chosen == by:
+        raise ValueError(f"{word} needs another column than the groups compared.")
+    if chosen == replicate:
+        raise ValueError(f"{word} needs another column than Count each.")
+    return chosen
+
+
+def _units_of(document, work, replicate) -> dict:
+    """`{image: unit}`: each image read and the replicate it counts as (itself, or its patient)."""
+    rows = _sample_rows(document)
+    image = (work or {}).get("image_column") or "imageid"
+    images = [str(i) for i in (work or {}).get("images") or () if str(i) in rows] or list(rows)
+    out = {}
+    for img in images:
+        unit = img if replicate in (None, image) else str((rows.get(img) or {}).get(replicate) or "").strip()
+        if unit:
+            out[img] = unit
+    return out
+
+
+def _strata_check(document, work, by, replicate, strata):
+    """Adjusted for: every level holds two groups or more, each with MIN_SAMPLES replicates; else a refusal that
+    names the level, the groups and how many."""
+    rows = _sample_rows(document)
+    seen = {}
+    for img, unit in _units_of(document, work, replicate).items():
+        values = rows.get(img) or {}
+        level, group = str(values.get(strata) or "").strip(), str(values.get(by) or "").strip()
+        if level and group:
+            seen.setdefault(level, {}).setdefault(group, set()).add(unit)
+    for level, groups in sorted(seen.items()):
+        tally = {g: len(u) for g, u in sorted(groups.items())}
+        if len(tally) < 2 or min(tally.values()) < MIN_SAMPLES:
+            have = ", ".join(f"{g} {n}" for g, n in tally.items())
+            raise ValueError(f"Adjusted for {strata}: in {level}, {by} has {have}. Each level needs two groups "
+                             f"with {MIN_SAMPLES} samples each; adjust for a coarser column, or leave it empty.")
+
+
+def unit_values(document, work, replicate, column) -> dict:
+    """`{unit: value}` of a sample column, one value per replicate (an image, or a patient). A patient whose images
+    disagree is refused, never averaged: the row is the patient."""
+    rows = _sample_rows(document)
+    out, clash = {}, {}
+    for img, unit in _units_of(document, work, replicate).items():
+        value = str((rows.get(img) or {}).get(column) or "").strip()
+        if not value:
+            continue
+        if unit in out and out[unit] != value:
+            clash.setdefault(unit, {out[unit]}).add(value)
+        out[unit] = value
+    if clash:
+        unit, values = next(iter(sorted(clash.items())))
+        raise ValueError(f"{unit} has more than one value of {column} ({', '.join(sorted(values))}): each "
+                         f"{replicate} needs one. Fix it in Sample details, or count each image.")
+    return out
+
+
+def _stat_features(p, tool_id, roles, work, source, inputs):
+    """`(features, what)` an Association or Survival step tests: a label column (the share of each label per
+    sample) or a number column (its mean per sample)."""
+    what = stat_what(tool_id, p)
+    if what == "measure":
+        measure = _measure(p, work)
+        inputs.pop("source", None)
+        inputs["measure"] = measure
+        return measure, what
+    return source, what
+
+
+#: Association with outcome: samples in each outcome, and in all (SCIMAP Pro's `minPerArm`, `minReplicates`).
+MIN_PER_ARM, MIN_OUTCOME = 3, 5
+#: Survival: samples with a follow-up time and an event (SCIMAP Pro's `minReplicates`).
+MIN_SURVIVAL = 5
+#: The clinical columns Survival hands SCIMAP Pro, read from the sample table (the time as a number, the event as
+#: 1 or 0); named apart from the obs columns they come from, so nothing has to agree with the text there.
+CLINICAL_TIME, CLINICAL_EVENT = "plexora_time", "plexora_event"
+
+
+def _replicate_word(replicate, work) -> str:
+    image = (work or {}).get("image_column") or "imageid"
+    return "image" if replicate in (None, image) else str(replicate)
+
+
+def _association(p, roles, work, document, source, label, image, inputs):
+    """Association with outcome: `cl.responseAssociation` on the outcome column, each replicate counted once;
+    refused before the run with fewer than MIN_PER_ARM per outcome, naming each and how many."""
+    found = columns_for("outcome", roles, work)
+    outcome = p.get("outcome")
+    if outcome and outcome not in found:
+        raise ValueError(one_group(document, outcome) or gone(outcome, "outcome"))
+    outcome = outcome or (found[0] if found else None)
+    if outcome is None:
+        raise ValueError("Association with outcome needs a sample column with two values, such as responder and "
+                         "non-responder; add it in Sample details.")
+    replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
+    if replicate == outcome:
+        raise ValueError("Count each sample by another column than the outcome.")
+    features, what = _stat_features(p, "association", roles, work, source, inputs)
+    values = unit_values(document, work, replicate, outcome)
+    tally = {}
+    for value in values.values():
+        tally[value] = tally.get(value, 0) + 1
+    tally = dict(sorted(tally.items()))
+    unit = _replicate_word(replicate, work)
+    have = ", ".join(f"{g} {n}" for g, n in tally.items()) or "none"
+    if tally and len(tally) != 2:
+        raise ValueError(f"{outcome} has {len(tally)} values ({have}); an association with outcome needs two.")
+    if tally and (min(tally.values()) < MIN_PER_ARM or sum(tally.values()) < MIN_OUTCOME):
+        from plexora.plugins.scimap.server.adapter import RunError
+
+        raise RunError("too_few_samples",
+                       f"Testing needs {MIN_PER_ARM} {unit}s in each outcome and {MIN_OUTCOME} in all; {outcome} has "
+                       f"{have}. No test was run.",
+                       {"reason": "too_few_samples", "by": outcome, "groups": tally, "unit": unit},
+                       title="Too few samples to test")
+    responder = str(p.get("responder") or "").strip() or None
+    if responder and tally and responder not in tally:
+        raise ValueError(f"{responder} is not a value of {outcome}: choose one of {', '.join(tally)}.")
+    kwargs = {"response": outcome, "features": features, "responder": responder, "replicateBy": replicate,
+              "minReplicates": MIN_OUTCOME, "minPerArm": MIN_PER_ARM, "label": label}
+    inputs.update(outcome=outcome, replicate=replicate)
+    return kwargs, inputs, {"what": what, "groups": tally}
+
+
+def _survival(p, roles, work, document, source, label, image, inputs):
+    """Survival: `cl.survivalAnalysis` as a Cox fit per feature (a hazard ratio with its interval), each
+    replicate counted once, then Kaplan-Meier curves split at the median for the curves view. The follow-up time
+    and the event are read from the sample table, one per replicate, and handed over as numbers."""
+    times, events = columns_for("time", roles, work), columns_for("event", roles, work)
+    time, event = p.get("time"), p.get("event")
+    if time and time not in times:
+        raise ValueError(gone(time, "time"))
+    if event and event not in events:
+        raise ValueError(gone(event, "event"))
+    time, event = time or (times[0] if times else None), event or (events[0] if events else None)
+    if time is None or event is None:
+        raise ValueError("Survival needs a follow-up time and an event per sample, such as months and dead or "
+                         "alive; add them in Sample details.")
+    if time == event:
+        raise ValueError("Choose another column for the event than for the follow-up time.")
+    replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
+    if replicate in (time, event):
+        raise ValueError("Count each sample by another column than the follow-up time or the event.")
+    features, what = _stat_features(p, "survival", roles, work, source, inputs)
+    numbers = set(number_columns(work))
+    index, columns, kwargs_time, kwargs_event = None, [], time, event
+    clinical = {}
+    if time not in numbers:
+        clinical[CLINICAL_TIME] = {u: float(v) for u, v in unit_values(document, work, replicate, time).items()}
+        kwargs_time = CLINICAL_TIME
+    if event not in numbers:
+        read = event_values(_category_info(work).get(event)) or {}
+        clinical[CLINICAL_EVENT] = {u: read.get(v, None) for u, v in
+                                    unit_values(document, work, replicate, event).items()}
+        kwargs_event = CLINICAL_EVENT
+    unit = _replicate_word(replicate, work)
+    if clinical:
+        units_seen = sorted(set().union(*[set(v) for v in clinical.values()]))
+        columns = list(clinical)
+        index = units_seen
+        complete = [u for u in units_seen if all(clinical[c].get(u) is not None for c in columns)]
+        n_events = sum(1 for u in complete if clinical.get(CLINICAL_EVENT, {}).get(u) == 1) \
+            if CLINICAL_EVENT in clinical else None
+        if len(complete) < MIN_SURVIVAL:
+            from plexora.plugins.scimap.server.adapter import RunError
+
+            raise RunError("too_few_samples",
+                           f"Testing needs {MIN_SURVIVAL} {unit}s with a follow-up time and an event; this data has "
+                           f"{len(complete)}. No test was run.",
+                           {"reason": "too_few_samples", "unit": unit, "n": len(complete)},
+                           title="Too few samples to test")
+        if n_events == 0:
+            raise ValueError(f"No {unit} has the event in {event}: there is nothing to test.")
+    kwargs = {"time": kwargs_time, "event": kwargs_event, "feature": features, "replicateBy": replicate,
+              "method": "coxPH", "minReplicates": MIN_SURVIVAL, "label": label}
+    if clinical:
+        kwargs["clinical"] = {"__frame__": {"columns": columns,
+                                            "rows": [[clinical[c].get(u) for c in columns] for u in index],
+                                            "index": index}}
+    inputs.update(time=time, event=event, replicate=replicate)
+    return kwargs, inputs, {"what": what, "curves": f"{label}_km"}
 
 
 def _name_column(document, work, roles, by) -> str | None:
@@ -2219,8 +2647,31 @@ def chips(tool_id, eff, work, ran=None) -> list:
                     "Describe only: no test"]
         elif k.get("what") == "result":
             out += [f"By {k.get('groupBy')}", f"From {k.get('values')}", f"Each {k.get('replicateBy')} once"]
+        elif k.get("what") == "expression":
+            n = len(k.get("values") or ()) if isinstance(k.get("values"), list) else 1
+            out += [f"By {k.get('groupBy')}", f"{n} marker" + ("" if n == 1 else "s"),
+                    f"Each {k.get('replicateBy')} once"] + _matrix_chip(k, work)
+        elif k.get("what") == "score":
+            out += [f"By {k.get('groupBy')}", f"Mean of {k.get('values')}", f"Each {k.get('replicateBy')} once"]
         else:
             out += [f"By {k.get('groupBy')}", f"Share of {k.get('values')}", f"Each {k.get('replicateBy')} once"]
+        if k.get("pairBy"):
+            out.append(f"Paired by {k['pairBy']}")
+        if k.get("strataBy"):
+            out.append(f"Within each {k['strataBy']}")
+        if k.get("reference"):
+            out.append(f"Against {k['reference']}")
+    elif tool_id == "association":
+        inputs = eff.get("inputs") or {}
+        what = f"Mean of {inputs['measure']}" if inputs.get("measure") else f"Share of {k.get('features')}"
+        out += [f"Outcome {k.get('response')}", what, f"Each {k.get('replicateBy')} once"]
+        if k.get("responder"):
+            out.append(f"Responding: {k['responder']}")
+    elif tool_id == "survival":
+        inputs = eff.get("inputs") or {}
+        what = f"Mean of {inputs['measure']}" if inputs.get("measure") else f"Share of {k.get('feature')}"
+        out += [f"Time {inputs.get('time') or k.get('time')}", f"Event {inputs.get('event') or k.get('event')}",
+                what, f"Each {k.get('replicateBy')} once"]
     elif tool_id == "normalize":
         scaled = next((s.get("kwargs") or {} for s in eff.get("before") or () if s.get("key") == "pp.normalizeTotal"),
                       {})

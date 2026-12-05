@@ -754,7 +754,7 @@ def _compare(tool_id, view_id, body, opts, entry, mode):
     if contract.get("drawn_by_hand"):
         p = _fact("These groups were drawn by hand: no p is read.")
     elif not contract.get("can_reach_alpha", True):
-        least = min(per) if per else None
+        least = contract.get("smallest_group") or (min(per) if per else None)
         p = _fact(f"With {least} {sample}s per group, no test can reach p below {alpha:g}: this describes, and does "
                   "not show the groups are alike." if least else
                   f"This design cannot reach p below {alpha:g}: it describes.",
@@ -769,9 +769,95 @@ def _compare(tool_id, view_id, body, opts, entry, mode):
         unit = _fact(f"Each {sample} counted once: " + ", ".join(f"{n} {g}" for n, g in zip(per, groups)) + ".",
                      tip=((body.get("unit") or {}).get("text")))
     lead = facts[0]["target"]["group"] if facts else None
-    could = _could(f"{lead} may truly differ between the groups; a change in one share also moves the others.",
-                   group=lead) if lead else None
+    tail = ("; a change in one share also moves the others." if effect == "log2ShareRatio" else
+            "; the groups may also differ in batch or tissue region.")
+    could = _could(f"{lead} may truly differ between the groups{tail}", group=lead) if lead else None
     return _fit(facts, [p, unit], could)
+
+
+def _stat_rows(body) -> list:
+    table = body.get("table") or {}
+    keys = [c.get("key") for c in table.get("columns") or []]
+    return [dict(zip(keys, r)) for r in table.get("rows") or []]
+
+
+def _association(tool_id, view_id, body, opts, entry, mode):
+    """Association with outcome: the best separations, which way, on how many samples, and what p may say."""
+    contract = body.get("contract") or {}
+    rows = [r for r in _stat_rows(body) if _finite(r.get("auc")) is not None]
+    want = _clean_pick(opts)
+    if want:
+        rows = [r for r in rows if str(r.get("feature")) == want] or rows
+    from plexora.plugins.scimap.server import headlines
+
+    facts = []
+    for r in rows[:2]:
+        higher = str(r.get("higher") or "")
+        if higher in ("", "neither"):
+            text = f"{r['feature']}: the same median in both outcomes."
+        else:
+            sep, lo, hi = headlines.separation({"auc": r.get("auc"), "auc_low": r.get("lo"),
+                                                "auc_high": r.get("hi"), "higherIn": higher},
+                                               contract.get("responder"))
+            text = f"{r['feature']} is higher in {higher}: separation {sep:.2f}"
+            if lo is not None and hi is not None:
+                text += f" (95% interval {lo:.2f} to {hi:.2f})"
+            text += "."
+        facts.append(_fact(text, tip="The chance a sample of the group it is higher in sits above one of the other; "
+                                     "0.5 is chance.", group=str(r["feature"])))
+    per = contract.get("per_group") or []
+    groups = contract.get("groups") or []
+    unit = _fact("Each sample counted once: " + ", ".join(f"{n} {g}" for n, g in zip(per, groups)) + ".",
+                 tip=(body.get("unit") or {}).get("text")) if per and len(per) == len(groups) else None
+    if contract.get("drawn_by_hand"):
+        p = _fact("These groups were drawn by hand: no p is read.")
+    elif contract.get("passing"):
+        p = _fact(f"{contract['passing']} of {contract.get('n_tests')} pass an adjusted p below 0.05.")
+    else:
+        p = _fact(f"None of {contract.get('n_tests') or len(rows)} passes an adjusted p below 0.05; that does not "
+                  "show they do not matter.")
+    lead = rows[0] if rows else None
+    could = _could(f"{lead['feature']} may track the outcome; on a small cohort a separation this size is often "
+                   "chance, so confirm it in new samples.", group=str(lead["feature"])) if lead else None
+    return _fit(facts, [p, unit], could)
+
+
+def _survival(tool_id, view_id, body, opts, entry, mode):
+    """Survival: the strongest hazard ratios, the samples and events behind them, and what p may say."""
+    contract = body.get("contract") or {}
+    rows = [r for r in _stat_rows(body) if _finite(r.get("hr")) is not None]
+    want = _clean_pick(opts)
+    if want:
+        rows = [r for r in rows if str(r.get("feature")) == want] or rows
+    facts = []
+    for r in rows[:2]:
+        if _finite(r.get("hr10")) is not None:
+            ratio, per = float(r["hr10"]), " per 10 points of share"
+        else:
+            ratio, per = float(r["hr"]), ""
+        word = "more" if ratio > 1 else "less"
+        facts.append(_fact(f"{r['feature']}: hazard ratio {ratio:.2f}{per}, {word} risk of the event with more of it.",
+                           tip="Cox fit, one row per sample: above 1, more of the feature goes with the event "
+                               "sooner.", group=str(r["feature"])))
+    n, events = contract.get("n"), contract.get("events")
+    unit = _fact(f"Each sample counted once: {n} with {events} events.", tip=(body.get("unit") or {}).get("text")) \
+        if n is not None and events is not None else None
+    if contract.get("drawn_by_hand"):
+        p = _fact("These groups were drawn by hand: no p is read.")
+    elif contract.get("passing"):
+        p = _fact(f"{contract['passing']} of {contract.get('n_tests')} pass an adjusted p below 0.05.")
+    else:
+        p = _fact(f"None of {contract.get('n_tests') or len(rows)} passes an adjusted p below 0.05; that does not "
+                  "show they do not matter.")
+    lead = rows[0] if rows else None
+    could = _could(f"{lead['feature']} may go with outcome; with fewer than about 20 events this is a lead to test "
+                   "in a new cohort.", group=str(lead["feature"])) if lead else None
+    return _fit(facts, [p, unit], could)
+
+
+def _clean_pick(opts):
+    value = (opts or {}).get("feature")
+    return str(value) if value not in (None, "", []) else None
 
 
 def _quality(tool_id, view_id, body, opts, entry, mode):
@@ -1176,7 +1262,8 @@ def _regions(tool_id, view_id, body, opts, entry, mode):
 _FAMILIES = {"groups": _groups, "nbh_labels": _groups, "expression": _expression, "embedding": _embedding,
              "graph": _graph, "normalized": _normalized, "composition": _composition, "compare": _compare,
              "quality": _quality, "interaction": _interaction, "distance": _distance,
-             "neighborhoods": _neighborhoods, "markers": _markers, "svg": _svg, "regions": _regions}
+             "neighborhoods": _neighborhoods, "markers": _markers, "svg": _svg, "regions": _regions,
+             "association": _association, "survival": _survival}
 _TOOLS = {"region_expression": _regions}
 
 

@@ -14,7 +14,10 @@ def test_sidebar_runs_in_the_order_of_a_first_analysis():
     # Normalize and Spatially variable genes are listed for counts data only (modes.COUNTS_ONLY).
     assert order == ["prepare", "regions", "quality", "subset", "normalize", "pca", "gate", "gating", "celltypes",
                      "cluster", "markers", "name_groups", "umap", "composition", "expression", "distance",
-                     "interaction", "neighborhoods", "region_enrichment", "svg", "compare", "region_expression"]
+                     "interaction", "neighborhoods", "region_enrichment", "region_expression", "svg",
+                     # Statistics, after Spatial: each tests across samples, never cells.
+                     "compare", "association", "survival"]
+    assert [key for key, _title, _ids in tools.CATEGORIES][-2:] == ["spatial", "statistics"]
     assert len(order) == len(set(order)) and set(order) == set(tools.TOOLS)
     assert not set(tools.LEGACY) & set(tools.TOOLS)
 

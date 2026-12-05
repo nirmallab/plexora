@@ -111,6 +111,10 @@ class Ctx:
     name_by: str | None = None
     #: Compare groups added with too few samples: shares side by side, no test (owner D14).
     described: bool = False
+    #: A Statistics step: what it compared (composition, expression, measure, result) and the features it tested,
+    #: so the views name them and a long list opens on the volcano.
+    what: str | None = None
+    features: list = field(default_factory=list)
     #: Cell composition's scale for cells per mm² (`{microns, bin}`), when every image has one (BIOLOGIST-10).
     density: dict | None = None
     #: Cell composition of a Cell types step's named states (`<label>_state`): the label column they refine,
@@ -202,6 +206,16 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.by = inputs.get("by") if inputs.get("by") in columns else None
         c.name_by = inputs.get("name_by") if inputs.get("name_by") in columns else None
     c.described = tool_id == "compare" and bool(shown.get("described"))
+    if tool_id in STAT_FAMILIES and not c.described:
+        c.what, c.features = _stat_features(tool_id, eff, c)
+        if tool_id == "survival" and label and work.get("path"):
+            # The curves open on the feature the Cox fits rank first.
+            try:
+                from plexora.plugins.scimap.server import results
+
+                c.top = results.stat_top(work.get("path"), label)
+            except Exception:  # noqa: BLE001 -- the curves fall back to the first feature
+                c.top = None
     c.density = shown.get("density") if tool_id == "composition" else None
     if c.density:
         from plexora.plugins.scimap.server import install
@@ -223,6 +237,31 @@ def context(tool_id, eff, work, display=None) -> Ctx:
     if c.by and c.by not in c.splits:
         c.splits = [c.by] + c.splits
     return c
+
+
+#: The Statistics steps whose views read what they compared.
+STAT_FAMILIES = frozenset({"compare", "association", "survival"})
+#: More features than this and Compare groups opens on the volcano: a forest of every marker is unreadable.
+MANY_TESTS = 25
+_WHAT = {"proportion": "composition", "expression": "expression", "score": "measure", "result": "result"}
+
+
+def _stat_features(tool_id, eff, c) -> tuple:
+    """`(what, features)` of a Statistics run: what it compared, and the names its result rows carry (each label
+    of a composition, each marker, the measure). A spatial result's pairs are not known before it is read."""
+    k = eff.get("kwargs") or {}
+    inputs = eff.get("inputs") or {}
+    if tool_id == "compare":
+        what = _WHAT.get(str(k.get("what") or "proportion"), "composition")
+        values = k.get("values")
+    else:
+        what = "measure" if inputs.get("measure") else "composition"
+        values = k.get("features") if tool_id == "association" else k.get("feature")
+    if what == "composition":
+        return what, c.categories(values) if isinstance(values, str) else []
+    if what in ("expression", "measure"):
+        return what, [str(v) for v in values] if isinstance(values, list) else ([str(values)] if values else [])
+    return what, []
 
 
 #: Columns a quality step writes (Check quality's `spatialOutlier_*`): never a grouping.
@@ -383,7 +422,11 @@ def controls(c: Ctx) -> dict:
                 "unit": "", "note": "How many of each group's highest {features} the plot shows."},
         "all": {"label": "Show all {features}", "section": "data", "type": "toggle",
                 "note": f"Every one of the {len(c.markers)} {{features}}, in place of the top of each group."},
-        "feature": {"label": "Cell type", "section": "data", "type": "one", "choices": c.kinds},
+        # A Statistics step: what it tested (each label, marker or measure); a composition of cell types reads
+        # "Cell type" as before.
+        "feature": {"label": "Cell type" if c.what in (None, "composition") else
+                    {"expression": "Marker", "measure": "Measure"}.get(c.what, "Feature"),
+                    "section": "data", "type": "one", "choices": c.features or c.kinds},
         "group": {"label": "Group", "section": "data", "type": "one", "choices": [""] + c.groups,
                   "labels": {"": "Every group"}},
         "color": {"label": "Color by", "section": "data", "type": "one", "choices": c.colorable},
@@ -882,16 +925,35 @@ CATALOGUE["markers"] = (
          defaults={"top": 5, "rank": "auroc"}),
     HEATMAP, DOTPLOT, TABLE,
 )
+def _compare_title(c, o) -> str:
+    """The forest's title: what was compared (a composition, markers, a measure, a spatial result's pairs)."""
+    if c.what == "expression":
+        return "Difference in each marker's mean"
+    if c.what == "measure":
+        return "Difference in " + (c.features[0] if c.features else "the measure")
+    # A spatial result (BIOLOGIST-08) reads no cell labels: each pair's value per sample.
+    return "Difference in the share of each cell type" if c.source else "Difference in each pair"
+
+
+def _samples_title(c, o) -> str:
+    pick = _clean(o, "feature")
+    if c.what in ("expression", "measure"):
+        return (pick or ("The top marker" if c.what == "expression" else "The measure")) + " in each sample"
+    return ("Share of " + (pick or "the top cell type") if c.source else (pick or "The top pair")) + " in each sample"
+
+
 CATALOGUE["compare"] = (
-    View("forest", "Differences", "Each cell type's difference between the groups, with its interval",
-         "forest", "compareGroups", lambda c, o: dict(label=c.label, kind="forest"),
-         # A spatial result (BIOLOGIST-08) reads no cell labels: each pair's value per sample.
-         lambda c, o: "Difference in the share of each cell type" if c.source else "Difference in each pair",
+    View("forest", "Differences", "Each feature's difference between the groups, with its interval",
+         "forest", "compareGroups", lambda c, o: dict(label=c.label, kind="forest"), _compare_title,
          when=lambda c: not c.described),
-    View("samples", "Samples", "The samples behind one cell type", "dots", "compareGroups",
-         lambda c, o: dict(label=c.label, kind="samples", feature=_clean(o, "feature")),
-         lambda c, o: ("Share of " + (_clean(o, "feature") or "the top cell type") if c.source
-                       else (_clean(o, "feature") or "The top pair")) + " in each sample",
+    # Many markers: effect against significance, so a large effect at row forty is not lost (pl.volcano reads
+    # tl.compareGroups' effect and adjusted p).
+    View("volcano", "Volcano", "Each feature's difference against how sure the test is", "scatter", "volcano",
+         lambda c, o: dict(label=c.label, kind="volcano", pValue="pval_adj", top=10),
+         lambda c, o: _compare_title(c, o) + ", against the adjusted p",
+         when=lambda c: not c.described and c.what != "measure"),
+    View("samples", "Samples", "The samples behind one feature", "dots", "compareGroups",
+         lambda c, o: dict(label=c.label, kind="samples", feature=_clean(o, "feature")), _samples_title,
          controls=("feature",), quick=("feature",), when=lambda c: not c.described),
     # Owner D14 (mock-up M2): added with fewer than 3 per group, the shares side by side per image; no test.
     View("described", "Shares by group", "Each image's shares, side by side within each group", "grouped",
@@ -899,6 +961,47 @@ CATALOGUE["compare"] = (
          "Describe only: fewer than 3 images per group, so no test", controls=("groups",),
          axes={"x": "image", "series": "group"}, when=lambda c: c.described and bool(c.by)),
     replace(TABLE, when=lambda c: not c.described),
+)
+
+
+def _feature_name(c, o, fallback) -> str:
+    pick = _clean(o, "feature")
+    if not pick:
+        return fallback
+    return ("Share of " + pick) if c.what == "composition" else pick
+
+
+def _curve_feature(c, o):
+    """The feature the curves show: the one chosen, else the one the Cox fits rank first, else the first."""
+    return _clean(o, "feature") or c.top or (c.features[0] if c.features else None)
+
+
+CATALOGUE["association"] = (
+    # The separation per feature with its interval and the chance line at 0.5 (pl.responseAssociation).
+    View("effect", "Separation", "How well each feature separates the two outcomes, with its interval", "forest",
+         "responseAssociation", lambda c, o: dict(label=c.label, kind="effect"),
+         lambda c, o: "How well each feature separates the outcomes (0.5 is chance)"),
+    View("feature", "Samples", "The samples behind one feature, in the two outcomes", "dots",
+         "responseAssociation", lambda c, o: dict(label=c.label, kind="feature", feature=_clean(o, "feature")),
+         lambda c, o: _feature_name(c, o, "The top feature") + " in each sample, by outcome",
+         controls=("feature",), quick=("feature",)),
+    TABLE,
+)
+CATALOGUE["survival"] = (
+    # One hazard ratio per feature on a log axis (pl.survivalAnalysis kind="forest", the Cox fit).
+    View("forest", "Hazard ratios", "Each feature's hazard ratio with its interval", "forest", "survivalAnalysis",
+         lambda c, o: dict(label=c.label, kind="forest"),
+         lambda c, o: "Hazard ratio of each feature (above 1: more of it, more risk of the event)"
+         + (", per whole share (0 to 100%)" if c.what == "composition" else "")),
+    # Kaplan-Meier curves split at the feature's median, with the log-rank p and the number at risk.
+    View("curve", "Curves", "Time without the event, above and below the median of one feature", "hist",
+         "survivalAnalysis",
+         lambda c, o: dict(label=f"{c.label}_km", kind="curve", feature=[_curve_feature(c, o)]
+                           if _curve_feature(c, o) else None),
+         lambda c, o: ("Share of " if c.what == "composition" else "") + (_curve_feature(c, o) or "Each feature")
+         + ": above and below its median",
+         controls=("feature",), quick=("feature",), defaults={"feature": lambda c: c.top}),
+    TABLE,
 )
 CATALOGUE["quality"] = (
     View("perimage", "By image", "How many cells were flagged in each image", "columns", "barplot",
@@ -970,6 +1073,7 @@ FAMILY = {
     "distance": "distance", "interaction": "interaction", "neighborhoods": "neighborhoods",
     "markers": "markers", "compare": "compare", "quality": "quality",
     "normalize": "normalized", "pca": "graph", "svg": "svg", "region_enrichment": "regions",
+    "association": "association", "survival": "survival",
 }
 
 #: What a step opens on: its primary view, one panel that answers the step's
@@ -986,6 +1090,8 @@ DEFAULTS = {
     "nbh_labels": ("sizes",),
     "markers": ("ranked",),
     "compare": ("forest",),
+    "association": ("effect",),
+    "survival": ("forest",),
     "quality": ("perimage",),
     "normalized": ("histograms",),
     "graph": ("pca",),
@@ -1016,6 +1122,12 @@ def primary(tool_id, c: Ctx | None = None) -> View | None:
     wanted = DEFAULTS.get(FAMILY.get(tool_id), ())
     if c is not None and c.described:
         wanted = ("described",)
+    elif c is not None and FAMILY.get(tool_id) == "compare" and len(c.features) > MANY_TESTS:
+        # Many markers compared: the volcano, where a forest of every one would be unreadable.
+        wanted = ("volcano",) + tuple(wanted)
+    elif c is not None and FAMILY.get(tool_id) == "survival" and c.what == "composition":
+        # A share's hazard ratio is per whole share (0 to 100%), a scale no forest reads well: the curves first.
+        wanted = ("curve",) + tuple(wanted)
     elif c is not None and c.state_of:
         wanted = ("states",)
     elif c is not None and c.by and c.many and FAMILY.get(tool_id) == "composition":

@@ -81,9 +81,9 @@ TEXT = {
                     "fields": {"source": {"label": "{Unit} labels"}}},
     "neighborhoods": {"summary": "Finds recurring mixtures of {unit} kinds around each {unit}.",
                       "fields": {"source": {"label": "{Unit} labels"}}},
-    "compare": {"summary": "Whether the share of each {identity} differs between groups of samples, counting "
-                           "each sample once.",
-                "fields": {"source": {"label": "{Unit} labels"}}},
+    "compare": {"summary": "Whether something differs between groups of samples: the share of each {identity}, "
+                           "a {feature}, a measure or a spatial result, counting each sample once.",
+                "fields": {"markers": {"label": "{Features}", "help": "Leave empty to compare every {feature}."}}},
     "regions": {"summary": "Labels each {unit} with the ROI it is in. Draw ROIs in the viewer or on the tissue "
                            "map, or bring them in from Plexora or external tools. Follows the viewer: an ROI drawn, "
                            "reshaped or deleted there updates the labels."},

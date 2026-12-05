@@ -1198,34 +1198,51 @@ def compare_summary(path, label, work):
     feature = "feature" if "feature" in frame.columns else frame.columns[0]
     records = [{**r, "feature": str(r.get(feature))} for r in frame.to_dict("records")]
     hand = _hand(work)
-    result = str(params.get("what") or "") == "result"
-    noun = "pairs" if result else "cell types"
+    what = str(params.get("what") or "")
+    noun ={"result": "pairs", "expression": headlines._words(work).get("features") or "markers",  # noqa: SLF001
+            "score": "measures"}.get(what, "cell types")
     sample = (headlines._words(work).get("sample") or "image")  # noqa: SLF001
-    made = headlines.compare(records, params, hand=hand, noun=noun, sample_word=sample)
+    made = headlines.compare(records, params, hand=hand, noun=noun, sample_word=sample,
+                             column=str(params.get("values") or "") if what == "proportion" else None)
     # The headline's order: a type absent from one arm first, never a fold against the pseudocount
     # (COMPUTATIONAL-R5-02).
     records = headlines.rank_compare(records)
     means = [c for c in frame.columns if str(c).startswith("mean_")]
+    # The replicates behind each row's own test, per group (Statistics: n beside every result).
+    counts = [c for c in frame.columns if str(c).startswith("n_") or c in ("nGroup", "nReference")]
+    strata = "stratum" in frame.columns
     kind = str(params.get("effectMeasure") or (records[0].get("effectType") if records else "") or "")
     shares = "share_difference" in frame.columns
     floors = any(headlines.floored(r) for r in records)
     rows = []
     for row in records:
-        rows.append([row["feature"], _num(row.get("effect"), 4), _num(row.get("ci_low"), 4),
-                     _num(row.get("ci_high"), 4)]
+        rows.append([row["feature"]] + ([str(row.get("stratum") or "")] if strata else [])
+                    + [_num(row.get("effect"), 4), _num(row.get("ci_low"), 4), _num(row.get("ci_high"), 4)]
                     + ([_num(row.get("share_difference"), 2)] if shares else [])
                     + [_num(row.get(m), 4) for m in means]
+                    + [_num(row.get(m), 0) for m in counts]
                     + ([] if hand else [_num(row.get("pval"), 4), _num(row.get("pval_adj"), 4)])
                     + [str(row.get("test") or "")]
                     + ([_no_fold(row, groups, params, sample)] if floors else []))
     n = params.get("nReplicates")
     level = _num(params.get("ciLevel"), 2) or 0.95
-    columns = ([{"key": "type", "label": "Pair" if result else "Cell type"},
-                {"key": "effect", "label": EFFECT_LABELS.get(kind, "Effect"), "num": True},
+    reference = str(params.get("reference") or "")
+
+    def n_label(column):
+        if column == "nReference":
+            return f"n {reference or 'reference'}"
+        if column == "nGroup":
+            return "n group"
+        return "n " + str(column)[2:]
+    first = {"result": "Pair", "expression": "Marker", "score": "Measure"}.get(what, "Cell type")
+    columns = ([{"key": "type", "label": first}]
+               + ([{"key": "stratum", "label": f"Within {params.get('strataBy')}"}] if strata else [])
+               + [{"key": "effect", "label": EFFECT_LABELS.get(kind, "Effect"), "num": True},
                 {"key": "lo", "label": f"{round(100 * level)}% low", "num": True},
                 {"key": "hi", "label": f"{round(100 * level)}% high", "num": True}]
                + ([{"key": "points", "label": "Difference (points)", "num": True}] if shares else [])
                + [{"key": m, "label": "Mean " + str(m)[5:], "num": True} for m in means]
+               + [{"key": m, "label": n_label(m), "num": True} for m in counts]
                + ([] if hand else [{"key": "p", "label": "p", "num": True},
                                    {"key": "padj", "label": "Adjusted p", "num": True}])
                + [{"key": "test", "label": "Test"}]
@@ -1234,6 +1251,123 @@ def compare_summary(path, label, work):
     return {**made, "groups": groups,
             "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": n},
             "per_group": [int(v) for v in per] if per is not None and len(per) else None,
+            "table": {"columns": columns, "rows": rows}}
+
+
+def _finite_num(value):
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def _sig(v, digits=3):
+    """A ratio to `digits` significant figures: 0.000012 stays 1.2e-05, never 0.0."""
+    return float(f"{v:.{digits}g}")
+
+
+def stat_top(path, label):
+    """The feature a Statistics result ranks first (lowest p): the one its curves and samples views open on."""
+    try:
+        frame = _uns_frame(path, label)
+    except (KeyError, OSError):
+        return None
+    if not hasattr(frame, "columns") or "pval" not in frame.columns or not len(frame):
+        return None
+    frame = frame.reset_index()
+    feature = "feature" if "feature" in frame.columns else frame.columns[0]
+    ranked = frame.assign(_p=frame["pval"].astype(float).fillna(2.0)).sort_values("_p")
+    return str(ranked[feature].iloc[0])
+
+
+def _stat_records(path, label):
+    frame = _uns_frame(path, label).reset_index()
+    feature = "feature" if "feature" in frame.columns else frame.columns[0]
+    return [{**r, "feature": str(r.get(feature))} for r in frame.to_dict("records")], \
+        _uns_dict(path, f"{label}_params")
+
+
+def association_summary(path, label, work, eff):
+    """Association with outcome: one row per feature, the best separation first, with its interval, the medians
+    of the two outcomes and the samples in each; p only where it may be read."""
+    from plexora.plugins.scimap.server import headlines
+
+    records, params = _stat_records(path, label)
+    inputs = (eff or {}).get("inputs") or {}
+    measure = bool(inputs.get("measure"))
+    hand = _hand(work)
+    sample = headlines._words(work).get("sample") or "image"  # noqa: SLF001
+    made = headlines.association(records, params, column=None if measure else inputs.get("source"),
+                                 measure=measure, hand=hand, sample_word=sample)
+    responder, other = str(params.get("responder") or "responding"), str(params.get("nonResponder") or "other")
+    order = sorted(records, key=lambda r: (_num(r.get("pval_adj"), 6) if _num(r.get("pval_adj"), 6) is not None
+                                           else 1.0, -abs((_num(r.get("auc"), 6) or 0.5) - 0.5)))
+    rows = [[r["feature"], str(r.get("higherIn") or ""), _num(r.get("auc"), 3), _num(r.get("auc_low"), 3),
+             _num(r.get("auc_high"), 3), _num(r.get("medianResponder"), 4), _num(r.get("medianNonResponder"), 4),
+             _num(r.get("nResponder"), 0), _num(r.get("nNonResponder"), 0)]
+            + ([] if hand else [_num(r.get("pval"), 4), _num(r.get("pval_adj"), 4)]) + [str(r.get("test") or "")]
+            for r in order]
+    columns = ([{"key": "feature", "label": "Measure" if measure else "Label"},
+                {"key": "higher", "label": "Higher in"},
+                {"key": "auc", "label": f"Chance {responder} is higher (0.5 = chance)", "num": True},
+                {"key": "lo", "label": "95% low", "num": True}, {"key": "hi", "label": "95% high", "num": True},
+                {"key": "med_r", "label": f"Median {responder}", "num": True},
+                {"key": "med_o", "label": f"Median {other}", "num": True},
+                {"key": "n_r", "label": f"n {responder}", "num": True},
+                {"key": "n_o", "label": f"n {other}", "num": True}]
+               + ([] if hand else [{"key": "p", "label": "p", "num": True},
+                                   {"key": "padj", "label": "Adjusted p", "num": True}])
+               + [{"key": "test", "label": "Test"}])
+    n_r = params.get("nResponder")
+    per = [int(n_r), int(params["nSamples"]) - int(n_r)] if n_r is not None and params.get("nSamples") is not None \
+        else None
+    return {**made, "groups": [responder, other],
+            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+            "per_group": per, "table": {"columns": columns, "rows": rows}}
+
+
+def survival_summary(path, label, work, eff):
+    """Survival: one row per feature with its hazard ratio (per whole share as SCIMAP Pro fits it, and per 10
+    points of share), its interval, the samples and events, and p only where it may be read."""
+    from plexora.plugins.scimap.server import headlines
+
+    records, params = _stat_records(path, label)
+    inputs = (eff or {}).get("inputs") or {}
+    measure = bool(inputs.get("measure"))
+    hand = _hand(work)
+    sample = headlines._words(work).get("sample") or "image"  # noqa: SLF001
+    made = headlines.survival(records, params, column=None if measure else inputs.get("source"),
+                              measure=measure, hand=hand, sample_word=sample)
+
+    def tenth(v):
+        v = _finite_num(v)
+        return None if v is None or v <= 0 or measure else _sig(v ** 0.1)
+
+    def sig(v):
+        v = _finite_num(v)
+        return None if v is None else _sig(v)
+
+    order = sorted(records, key=lambda r: _num(r.get("pval"), 8) if _num(r.get("pval"), 8) is not None else 2.0)
+    rows = [[r["feature"], sig(r.get("hazardRatio")), sig(r.get("ci_low")), sig(r.get("ci_high"))]
+            + ([] if measure else [tenth(r.get("hazardRatio")), tenth(r.get("ci_low")), tenth(r.get("ci_high"))])
+            + [_num(r.get("nSamples"), 0), _num(r.get("nEvents"), 0)]
+            + ([] if hand else [_num(r.get("pval"), 4), _num(r.get("pval_adj"), 4)])
+            + [str(r.get("note") or "") if str(r.get("note") or "") != "nan" else ""]
+            for r in order]
+    per = "per unit" if measure else "per whole share"
+    columns = ([{"key": "feature", "label": "Measure" if measure else "Label"},
+                {"key": "hr", "label": f"Hazard ratio ({per})", "num": True},
+                {"key": "lo", "label": "95% low", "num": True}, {"key": "hi", "label": "95% high", "num": True}]
+               + ([] if measure else [{"key": "hr10", "label": "Per 10 points of share", "num": True},
+                                      {"key": "lo10", "label": "95% low", "num": True},
+                                      {"key": "hi10", "label": "95% high", "num": True}])
+               + [{"key": "n", "label": "n", "num": True}, {"key": "events", "label": "Events", "num": True}]
+               + ([] if hand else [{"key": "p", "label": "p", "num": True},
+                                   {"key": "padj", "label": "Adjusted p", "num": True}])
+               + [{"key": "note", "label": "Note"}])
+    return {**made, "events": params.get("nEvents"),
+            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
             "table": {"columns": columns, "rows": rows}}
 
 
@@ -1449,7 +1583,7 @@ def normalize_summary(eff, work):
 
 
 #: Tools whose result is a test across replicates: the unit line names them.
-TESTED = frozenset({"compare", "region_expression"})
+TESTED = frozenset({"compare", "region_expression", "association", "survival"})
 
 
 def hand_used(eff, hand) -> bool:
@@ -1458,7 +1592,8 @@ def hand_used(eff, hand) -> bool:
         return False
     inputs = [v for v in (eff.get("inputs") or {}).values() if isinstance(v, str)]
     kwargs = eff.get("kwargs") or {}
-    inputs += [kwargs.get(k) for k in ("groupBy", "values", "phenotype", "roiColumn", "cellType")
+    inputs += [kwargs.get(k) for k in ("groupBy", "values", "phenotype", "roiColumn", "cellType", "features",
+                                       "feature")
                if isinstance(kwargs.get(k), str)]
     return any(c in hand for c in inputs)
 
@@ -1513,6 +1648,10 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     elif tool_id == "compare":
         described = bool((eff.get("display") or {}).get("described"))
         body = compare_described(path, eff, work) if described else compare_summary(path, label, work)
+    elif tool_id == "association":
+        body = association_summary(path, label, work, eff)
+    elif tool_id == "survival":
+        body = survival_summary(path, label, work, eff)
     elif tool_id == "quality":
         body = quality_summary(path, label, work, eff)
     elif tool_id == "svg":
@@ -1584,7 +1723,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     body.pop("_by_image", None)
     unit = body.pop("experimental_unit", None) or eff.get("experimental_unit")
     described = bool(body.get("described"))
-    groups = body.get("groups") if tool_id == "compare" and not described else None
+    groups = body.get("groups") if tool_id in ("compare", "association") and not described else None
     per = body.pop("per_group", None)
     body["unit"] = headlines.unit_line(unit, work, n_cells=body.get("n_cells"), tested=tool_id in TESTED and not described,
                                        groups=groups, per_group=per, hand=drawn)
