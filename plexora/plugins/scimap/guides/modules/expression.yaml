@@ -33,7 +33,8 @@ steps:
     text:
       how: >-
         **Group by** opens on the latest labels. **{Features}** limits the plots to the ones you
-        choose; by default nuclear stains such as DNA or DAPI are left out.
+        choose; by default nuclear stains such as DNA or DAPI are left out. Group by ROIs, then
+        choose **Compare** and **Against**, to test which {features} differ between two ROIs.
     variants:
       - when: {mode: [st-cell, st-spot, st-bin]}
         text:

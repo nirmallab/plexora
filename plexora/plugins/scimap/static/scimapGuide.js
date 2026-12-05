@@ -129,6 +129,10 @@ window.ScimapGuide = (function () {
         if (anchor === "tool") {
             if (ws.collapsed) ws.toggleSidebar();
             if (ws.search) { ws.search = ""; ws.paintSidebar(); }
+            // A row in a folded category (Advanced): open the fold first.
+            const cat = (ws.catalog || []).find((c) => c.folded && (c.tools || []).some((t) => t.id === target.tool));
+            const fold = cat && document.querySelector(`[data-guide="category:${cat.id}"]`);
+            if (fold && fold.getAttribute("aria-expanded") !== "true") fold.click();
         } else if (anchor.indexOf("inspector") === 0 || anchor === "header.guide") {
             if (typeof ws.openInspector === "function") ws.openInspector(target.section);
         } else if (anchor === "cell" || anchor.indexOf("cell.") === 0 || anchor.indexOf("gate.") === 0) {
