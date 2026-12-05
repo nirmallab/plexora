@@ -7384,6 +7384,11 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     flex: 1;
 }
 
+/* Last in its card: the same inset below as at the sides. */
+.sm-followups:last-child {
+    margin-bottom: 16px;
+}
+
 /* D: a result's notes (clusters that follow images) and the stability check. */
 .sm-headline p.sm-result-note {
     color: var(--text-muted);

@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261204_entry"
+VERSION = "20261204_followups"
 
 
 def _blueprint():
