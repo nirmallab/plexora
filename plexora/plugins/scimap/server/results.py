@@ -2130,8 +2130,10 @@ def composition_enrichment(path, label, split, body, drawn=False) -> dict:
                         ranks_only=True)
     shares = body.get("headline") or {}
     said = made.get("headline") or {}
+    # The enrichment leads; of the shares only their first sentence, the count, follows (the bars show the rest).
+    count = f"{shares.get('strong') or ''}{shares.get('rest') or ''}".split(". ")[0].strip().rstrip(".")
     headline = {"strong": said.get("strong") or shares.get("strong") or "",
-                "rest": (said.get("rest") or "") + f" {shares.get('strong') or ''}{shares.get('rest') or ''}"}
+                "rest": (said.get("rest") or "") + (f" {count}." if count else "")}
     contract = {**(body.get("contract") or {}), "enrichment": made.get("contract") or {}}
     return {"headline": headline, "contract": contract, "enrichment": made}
 

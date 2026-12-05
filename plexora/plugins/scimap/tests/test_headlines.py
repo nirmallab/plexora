@@ -150,8 +150,10 @@ def test_qa_data_20_biologist_04_region_enrichment_leads_with_observed_over_expe
     said = headlines.text(headlines.region_enrichment(rows, "ROI")["headline"])
     assert said.startswith("Most over-represented: CD8 T in Tumour (s1), 4x expected; most under-represented: "
                            "Stroma in Tumour (s1), 0.25x.")
-    assert "1 of 3 pairs rest on fewer than 3 cells" in said and "adjusted p below" not in said
-    assert "does not generalise beyond it" in said
+    # The pairs not read are said under "In your result" (the contract), not in the headline.
+    made = headlines.region_enrichment(rows, "ROI")
+    assert made["contract"]["floored"] == 1 and "adjusted p below" not in said
+    assert "Each image on its own." in said and made["contract"]["p_read"] is False
 
 
 def test_interpretation_11_computational_10_svg_leads_by_moran_with_the_control_floor():

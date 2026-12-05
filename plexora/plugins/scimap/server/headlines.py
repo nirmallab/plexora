@@ -1206,23 +1206,18 @@ def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None, 
         rest = f"; most under-represented: {name(down)}, {times(down['log2Ratio'])}." if down is not None else "."
     else:
         strong, rest = f"Most under-represented: {name(down)}, {times(down['log2Ratio'])} expected", "."
-    if floored:
-        rest += f" {floored} of {len(rows)} pairs rest on fewer than {COUNT_FLOOR:.0f} cells and are not read."
+    # Owner, 2026-12-05 (minimal text): the headline is the finding. Pairs not read and regions left out
+    # for size are named under "In your result" (reading.py, from the contract), not here.
     small = [str(x) for x in (too_small if too_small is not None else [])]
     if small:
-        # QA-DATA-20: a region dropped for size is named, never silently gone.
-        under = f" fewer than {int(min_cells)} cells" if min_cells else " too few cells"
-        rest += (f" Left out for{under}: {', '.join(small[:5])}"
-                 + (f" and {len(small) - 5} more" if len(small) > 5 else "") + ".")
+        # QA-DATA-20: a region dropped for size is named, never silently gone (reading.py says it).
         contract["too_small"] = small
-    rest += (" Cells are the observations, each image on its own: p ranks pairs within an image and does not "
-             "generalise beyond it.")
+    rest += " Each image on its own."
     if pooled:
         # BIOLOGIST-R5-12: a category holding several named regions is pooled; say so and how to split it.
         cat, names = next(iter(pooled.items()))
-        listed = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
-        rest += (f" {cat} holds {len(names)} named ROIs ({listed}), pooled here: compare by category or by "
-                 "ROI name? " + (split_hint or "Set Compare by to ROI name") + " to compare them one by one.")
+        hint = split_hint or "Set Compare by to ROI name"
+        rest += f" {cat} pools {len(names)} named ROIs: {hint[0].lower() + hint[1:]} to see each."
         contract["pooled_names"] = {k: list(v) for k, v in pooled.items()}
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
 

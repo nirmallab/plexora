@@ -141,8 +141,8 @@ def test_split_by_rois_gives_shares_per_roi_and_runs_roi_enrichment(roles, zoned
     # The headline leads with the strongest enrichment, with the per-image caveat, then the shares per ROI.
     head = body["headline"]
     assert head["strong"].startswith("Most over-represented: ")
-    assert "Cells are the observations, each image on its own" in head["rest"]
-    assert "2 groups across 2 ROIs (ROI) in 3 images, 1,200 cells." in head["rest"]
+    assert "Each image on its own." in head["rest"]
+    assert head["rest"].endswith("2 groups across 2 ROIs (ROI) in 3 images, 1,200 cells.")
     assert body["enrichment"]["table"]["rows"] and body["contract"]["enrichment"]["p_read"] is False
     # The views: a bar per ROI, each image apart; the enrichment beside it.
     c = views.context("composition", eff, work)
