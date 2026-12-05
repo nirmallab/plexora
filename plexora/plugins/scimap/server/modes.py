@@ -78,9 +78,11 @@ TEXT = {
                            "naming it.",
                 "fields": {"method": {"help": "Ranks the {features}; with {units} as the unit it describes the "
                                               "groups, it does not test them."}}},
-    "composition": {"name": "{Unit} composition", "summary": "How many {units} of each kind, per {sample}.",
+    "composition": {"name": "{Unit} composition", "summary": "How many {units} of each kind, per {sample}, ROI or "
+                                                             "other group.",
                     "fields": {"source": {"label": "{Unit} labels"}}},
-    "expression": {"name": "{Feature} expression", "summary": "Mean {feature} expression of each group.",
+    "expression": {"name": "{Feature} expression",
+                   "summary": "Mean {feature} expression of each group; between two ROIs, which {features} differ.",
                    "fields": {"markers": {"label": "{Features}"}}},
     "distance": {"summary": "How far each kind of {unit} is from the nearest {unit} of each other kind.",
                  "fields": {"source": {"label": "{Unit} labels"}}},

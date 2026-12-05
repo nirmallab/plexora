@@ -513,6 +513,9 @@ def _correlation(entry, w) -> list[dict]:
 
 
 def _expression(tool_id, view_id, body, opts, entry, mode):
+    if view_id in ("volcano", "table") and body.get("compared"):
+        # Two values compared (sp.roiPseudobulkDE): read as Expression between ROIs reads its table.
+        return _regions("region_expression", view_id, body, opts, entry, mode)
     if view_id == "correlation":
         w = _words(mode)
         facts = _correlation(entry, w)
@@ -591,7 +594,17 @@ def _composition_rows(body, opts, entry):
 
 
 def _composition(tool_id, view_id, body, opts, entry, mode):
+    if view_id == "enrichment":
+        # Split by ROIs, neighborhoods or aggregates: sp.roiEnrichment's table, read as Cell types by ROI reads it.
+        return _regions("region_enrichment", "bars", body.get("enrichment") or {}, opts, entry, mode)
     w = _words(mode)
+    if body.get("split"):
+        # Split by another column: its values stand where the images stand; the image pickers narrow the plot's
+        # images, not these rows.
+        body = {**body, "images": list(body.get("rows") or []), "image_groups": {}}
+        opts = {k: v for k, v in (opts or {}).items() if k not in ("images", "image")}
+        entry = {k: v for k, v in (entry or {}).items() if k != "shows"}
+        w = {**w, "sample": body.get("split_noun") or "group"}
     name = _namer(tool_id, body.get("column"))
     cats, images, pcts, counts, keep_i, keep_c = _composition_rows(body, opts, entry)
     facts = []

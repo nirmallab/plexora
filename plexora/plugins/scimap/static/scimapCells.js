@@ -451,7 +451,14 @@ window.ScimapCells = (function () {
 
     // A field shown only for one choice of another ("Resolution" for Leiden)
     // reads that other field's value, or its default when it was never set.
-    function visible(field, values, fields) {
+    // `show_if_area`: shown only while that other field reads ROIs, neighborhoods or aggregates (the server's
+    // `cell.areas`), as Marker expression's comparison is.
+    function visible(field, values, fields, cell) {
+        if (field.show_if_area) {
+            const k = field.show_if_area;
+            const column = values[k] || ((cell && cell.choice_defaults) || {})[k];
+            if (!column || !((cell && cell.areas) || []).includes(column)) return false;
+        }
         if (!field.show_if) return true;
         return Object.entries(field.show_if).every(([k, v]) => {
             const other = (fields || []).find((f) => f.name === k);
@@ -711,8 +718,8 @@ window.ScimapCells = (function () {
             wrap.append(...build());
         };
         const build = () => {
-            const common = tool.fields.filter((f) => !f.group && !["mapping", "groups", "rules"].includes(f.kind) && visible(f, values, tool.fields));
-            const advanced = tool.fields.filter((f) => f.group === "advanced" && visible(f, values, tool.fields));
+            const common = tool.fields.filter((f) => !f.group && !["mapping", "groups", "rules"].includes(f.kind) && visible(f, values, tool.fields, cell));
+            const advanced = tool.fields.filter((f) => f.group === "advanced" && visible(f, values, tool.fields, cell));
             const out = [];
             if (cell.confirm) out.push(confirmStrip(cell, ctx));
             // WP29 (D12, QA-R5-09): an image with no pixel size is asked for here, once; cells without a
@@ -1487,15 +1494,23 @@ window.ScimapCells = (function () {
             onclick: () => { local.sort = { key: k, dir: sort.key === k ? -sort.dir : (k === "id" ? 1 : -1) }; ctx.rerender(cell.id); },
             "aria-sort": sort.key === k ? (sort.dir > 0 ? "ascending" : "descending") : null,
         }, label + (sort.key === k ? (sort.dir > 0 ? " ↑" : " ↓") : ""));
-        return h("div.sm-stack", { style: { maxWidth: "520px" } },
+        const pooledNote = body.split ? "pooled over every " + (body.split_noun || "group") + " and image; cells as the unit, descriptive"
+            : body.images.length > 1 ? "pooled over images; cells as the unit, descriptive" : "";
+        const shares = h("div.sm-stack", { style: { maxWidth: "520px" } },
             h("div.sm-stack-head", null, h("span.sm-section-label", null, "All cells"),
-                h("span.sm-section-note", null, body.images.length > 1 ? "pooled over images; cells as the unit, descriptive" : "")),
+                h("span.sm-section-note", null, pooledNote)),
             h("table.sm-table", null,
                 h("thead", null, h("tr", null, th("Group", "id"), th("Cells", "count", true), th("%", "pct", true))),
                 h("tbody", null, items.map((it) => h("tr", null,
                     h("td", null, h("span.sm-swatch-id", { style: { fontSize: "12px" } },
                         h("span.sm-swatch", { style: { background: colorOf(it.id, it.i) } }), it.id)),
                     h("td.is-num", null, n(it.count)), h("td.is-num.is-muted", null, pct(it.pct)))))));
+        // Split by ROIs, neighborhoods or aggregates: SCIMAP Pro's enrichment table under the shares.
+        const enrichment = body.enrichment && body.enrichment.table;
+        if (!enrichment) return shares;
+        return h("div.sm-stack", null, shares,
+            h("div.sm-stack-head", null, h("span.sm-section-label", null, "Against the rest of each image")),
+            plainTable(cell, ctx, enrichment));
     }
 
     // The numbers behind a step, as CSV.
@@ -1503,8 +1518,10 @@ window.ScimapCells = (function () {
         const local = ctx.local(cell.id);
         local.csv = null;
         if (cell.tool === "composition" && body.images) {
-            local.csv = () => P().csv("composition.csv", ["image"].concat(body.categories),
-                body.images.map((img, i) => [img].concat(body.pcts[i])));
+            // Split by another column: a row per value of it.
+            const rows = body.split ? (body.rows || []) : body.images;
+            local.csv = () => P().csv("composition.csv", [body.split || "image"].concat(body.categories),
+                rows.map((row, i) => [row].concat(body.pcts[i])));
         } else if (cell.tool === "distance" && body.matrices) {
             local.csv = () => P().csv("spatial_distance.csv", ["image", "from", "to", "distance"],
                 body.images.flatMap((img) => body.categories.flatMap((a, i) => body.categories.map((b, j) => [img, a, b, body.matrices[img][i][j]]))));
@@ -1558,11 +1575,12 @@ window.ScimapCells = (function () {
         const steps = nextSteps(cell, ctx);
         if (!steps.length) return null;
         const fold = h("button.sm-btn.sm-btn-dashed.sm-next-fold", { type: "button", "aria-haspopup": "menu",
-            onclick: (e) => ctx.menu(e.currentTarget, steps.map(({ tool: id, why }) => ({ label: ctx.tools[id].name, icon: ctx.tools[id].icon || "plus",
-                title: why || null, onSelect: () => ctx.addTool(id, {}, cell.id) }))) }, "Next ▾");
+            // A suggestion may carry the new step's settings (ROIs: Cell composition split by them).
+            onclick: (e) => ctx.menu(e.currentTarget, steps.map(({ tool: id, why, params }) => ({ label: ctx.tools[id].name, icon: ctx.tools[id].icon || "plus",
+                title: why || null, onSelect: () => ctx.addTool(id, params || {}, cell.id) }))) }, "Next ▾");
         return h("div.sm-next", null, h("span.sm-next-label", null, "Suggested next"),
-            steps.map(({ tool: id, why }) => h("button.sm-btn.sm-btn-dashed.sm-next-step", { type: "button", "data-guide": "next:" + id,
-                title: why || ctx.tools[id].name, onclick: () => ctx.addTool(id, {}, cell.id) },
+            steps.map(({ tool: id, why, params }) => h("button.sm-btn.sm-btn-dashed.sm-next-step", { type: "button", "data-guide": "next:" + id,
+                title: why || ctx.tools[id].name, onclick: () => ctx.addTool(id, params || {}, cell.id) },
                 "+ " + ctx.tools[id].name)), fold);
     }
 

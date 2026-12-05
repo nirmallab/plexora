@@ -55,7 +55,8 @@ def plan(tool_id, eff, work, display=None, cell=None) -> list[dict]:
     full = bool(work.get("columns"))
     out = []
     for panel in views.panels_of(cell or {"tool": tool_id}, c if full else None):
-        view = views.find(tool_id, panel["view"])
+        # This step's own variant of a view first (Cell composition split by an ROI column).
+        view = views.find(tool_id, panel["view"], c) or views.find(tool_id, panel["view"])
         if view is None or (not view.fn and view.kind != "lines"):
             continue
         spec = views.spec(tool_id, view, c, panel["opts"])
@@ -604,6 +605,9 @@ def _pooling_note(view, c, spec, opts, note, title) -> str:
         return (note + " · " if note else "") + f"One value per image; each {who} its own baseline, counted once"
     if view.fn == "foldChange":
         return (note + " · " if note else "") + "Each row set against the reference; a ratio, not a test"
+    if view.fn == "volcano" and getattr(c, "compared", None):
+        # Marker expression's comparison: Expression between ROIs' test, each replicate counted once.
+        return (note + " · " if note else "") + f"One value per {c.compared.get('unit') or 'image'}, each counted once"
     o = {**views.defaults(view, c), **dict(opts or {})}
     chosen = [i for i in (o.get("images") or []) if i in c.images] if isinstance(o.get("images"), list) else []
     n = len(chosen) or len(c.images)

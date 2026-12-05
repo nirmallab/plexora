@@ -12,7 +12,8 @@
 #   (reads)       the data facets its answer depends on come from facets.reads, the one place they are kept
 #   gives         [{slot, role}]: what it writes; `external: why` when SCIMAP Pro's outputs do not list it
 #   waives        {registry slot: why}: required slots that are passed as arguments, not needed from a step
-#   next          [{tool, when, why}]: what to do after it
+#   next          [{tool, when, why, params}]: what to do after it; `params` are the new step's settings, with
+#                 "@label" for the step's own result column (ROIs: Cell composition split by them)
 #   alternatives  [{tool, why}]
 #   not_for       [{when, reason, instead}]: the data it does not fit
 # Downstream effects are computed from gives x needs/uses (graph.downstream), never written here.
@@ -116,7 +117,7 @@ tools:
     waives:
       "mode:spatialTranscriptomics": the regions are the viewer's drawn ROIs, read on any data with a linked image
     next:
-      - {tool: region_enrichment, why: Which cell types each ROI holds more of.}
+      - {tool: composition, params: {split_by: "@label"}, why: Cell composition split by the ROIs, with the cell types each holds more or less of.}
       - {tool: subset, why: Keep the cells of one ROI.}
     alternatives: []
     not_for: []
@@ -315,7 +316,8 @@ tools:
     not_for: []
 
   composition:
-    calls: []
+    # Split by ROIs, neighborhoods or aggregates, it runs sp.roiEnrichment (owner, 2026-12-05).
+    calls: [sp.roiEnrichment]
     needs:
       - id: labels
         if: {role: labels}
@@ -325,6 +327,10 @@ tools:
       - {role: samples}
       - {role: regions}
     gives: []
+    waives:
+      "obs:ROI": the column split by is chosen in the step's form (Split by)
+      "obs:imageid": imageId is passed from the working record
+      "obs:phenotype": the cell-label column is chosen in the step's form
     next:
       - {tool: compare, when: {images: {min: 2}}, why: Test the shares between groups of samples.}
       - {tool: distance, why: How near each kind sits to the others.}
@@ -332,7 +338,11 @@ tools:
     not_for: []
 
   expression:
-    calls: []
+    # Grouped by ROIs, neighborhoods or aggregates, two values may be compared: sp.roiPseudobulkDE.
+    calls: [sp.roiPseudobulkDE, pp.transform]
+    waives:
+      "obs:ROI": the column grouped by is chosen in the step's form (Group by)
+      "layer:raw": the layer is passed by name
     needs:
       - id: log
         when: {rna: true}
@@ -550,7 +560,7 @@ tools:
       "obs:imageid": imageId is passed from the working record
       "obs:phenotype": the cell-label column is chosen in the step's form, from any labels or regions
     next:
-      - {tool: region_expression, why: Test what differs in expression between two ROIs.}
+      - {tool: expression, why: Group by the ROIs and compare two of them, each sample counted once.}
     alternatives:
       - {tool: composition, why: Shares per ROI without a test.}
     not_for: []
@@ -674,8 +684,8 @@ tools:
       "coords:Y_centroid": the positions are passed from the working record
       "obs:imageid": the image column is passed from the working record
     next:
-      - {tool: region_expression, why: What the interface cells express against the interior ones.}
-      - {tool: region_enrichment, why: Which cell types are over-represented on the interface.}
+      - {tool: expression, params: {source: "@label"}, why: Group by the interface column and compare interface against interior.}
+      - {tool: composition, params: {split_by: "@label"}, why: Split by the interface column, with the cell types over-represented on it.}
     alternatives:
       - {tool: gradients, why: How a marker changes with distance from a structure, rather than who sits on its edge.}
       - {tool: interaction, why: Whether cell types are neighbors more often than chance, with a test.}

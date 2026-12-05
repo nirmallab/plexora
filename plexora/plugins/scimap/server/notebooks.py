@@ -488,7 +488,8 @@ def _next_by_cell(document, work, status, availability, said=None) -> dict:
                     if recipe >= RECIPE_NEXT:
                         continue
                     recipe += 1
-                picks.append({"tool": found["tool"], "why": found["why"]})
+                picks.append({"tool": found["tool"], "why": found["why"],
+                              **({"params": found["params"]} if found.get("params") else {})})
             if picks:
                 out[cell["id"]] = picks
         return out
@@ -1023,6 +1024,14 @@ def _cell_view(cell, document, work, roles):
     out["choice_defaults"] = {name: ran.get(name) or tools.default_choice(roles_of.get(name), choices, roles,
                                                                          document, exclude=mine)
                               for name, choices in out["choices"].items()}
+    if cell["tool"] == "composition" and "split_by" in out["choices"]:
+        # Split by never offers the step's own Cell labels column.
+        reads = (cell.get("params") or {}).get("source") or out["choice_defaults"].get("source")
+        out["choices"]["split_by"] = [c for c in out["choices"]["split_by"] if c != reads]
+    if any(f.get("show_if_area") for f in tool.get("fields", [])):
+        # The fields shown only when another field reads ROIs, neighborhoods or aggregates (Marker expression's
+        # comparison) read this list.
+        out["areas"] = tools.columns_for("areas", roles, work)
     if cell["tool"] == "compare" and "by" in out["choice_defaults"] and not ran.get("by") and work.get("exists"):
         # The form shows what the step will compare: the condition compare_prefill proposes, never the first
         # sample column in table order, a patient id (PRINCIPLES-24).
@@ -1062,6 +1071,8 @@ def _cell_view(cell, document, work, roles):
             value = (cell.get("params") or {}).get(f["name"]) or (ran.get(f["name"]) if cell.get("run") else None)
             if value and value not in out["choices"].get(f["name"], []):
                 reason = (f"{value} is this step's own result." if value in mine
+                          else "Split by a column other than the cell labels."
+                          if f["name"] == "split_by" and value in tools.columns_for("splits", roles, work)
                           else tools.gone(value, f.get("role")))
                 invalid.append({"field": f["name"], "value": value, "reason": reason})
         if invalid:

@@ -20,7 +20,9 @@ window.ScimapWorkspace = (function () {
     const HELPER_TOOLS = new Set(["regions", "subset"]);
     //: A row of the tool list: not a top-bar tool, and not Gate in the viewer,
     //: which the Gate step's View in tissue opens (Gating is one row).
-    const listedTool = (t) => !HELPER_TOOLS.has(t.id) && !t.viewer;
+    // A retired tool (Cell types by ROI, Expression between ROIs: folded into Cell composition and Marker
+    // expression) still opens and reruns in a notebook that holds it; the list no longer offers it.
+    const listedTool = (t) => !HELPER_TOOLS.has(t.id) && !t.viewer && !t.retired;
 
     function store(key, value) {
         try {

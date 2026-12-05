@@ -1182,10 +1182,12 @@ def _floored(row) -> bool:
     return e is not None and e < COUNT_FLOOR
 
 
-def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None, pooled=None) -> dict:
+def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None, pooled=None,
+                      split_hint=None) -> dict:
     """Cell types by region: most over- and under-represented by observed
     over expected; p ranks pairs within an image, so it is not read
-    (BIOLOGIST-04, QA-DATA-20). Pairs under the count floor are not read."""
+    (BIOLOGIST-04, QA-DATA-20). Pairs under the count floor are not read.
+    `split_hint`: how to compare pooled named regions one by one (Cell composition: "Split by ROI_name")."""
     readable = [r for r in rows if _finite(r.get("log2Ratio")) is not None and not _floored(r)]
     floored = sum(1 for r in rows if _floored(r))
     up = max((r for r in readable if r["log2Ratio"] > 0), key=lambda r: r["log2Ratio"], default=None)
@@ -1220,7 +1222,7 @@ def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None, 
         cat, names = next(iter(pooled.items()))
         listed = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
         rest += (f" {cat} holds {len(names)} named ROIs ({listed}), pooled here: compare by category or by "
-                 "ROI name? Set Compare by to ROI name to compare them one by one.")
+                 "ROI name? " + (split_hint or "Set Compare by to ROI name") + " to compare them one by one.")
         contract["pooled_names"] = {k: list(v) for k, v in pooled.items()}
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
 
@@ -1474,8 +1476,15 @@ def composition(body, sample_word="image") -> dict:
     if cats and pooled:
         i = max(range(len(cats)), key=lambda k: pooled[k])
         lead = f" The largest share: {cats[i]}, {pooled[i]:.1f}% of cells."
-    rest = f" in {count(len(images), sample_word)}, {body.get('n_cells', 0):,} cells.{lead}"
     contract = {"effect": "share", "p_read": False, "describes": True}
+    if body.get("split"):
+        # Split by another column: its values stand where the images stand ("across 3 ROIs").
+        rows = body.get("rows") or []
+        rest = (f" across {count(len(rows), body.get('split_noun') or 'group')} ({body['split']}) in "
+                f"{count(len(images), sample_word)}, {body.get('n_cells', 0):,} cells.{lead}")
+        contract["split"] = body["split"]
+    else:
+        rest = f" in {count(len(images), sample_word)}, {body.get('n_cells', 0):,} cells.{lead}"
     groups = body.get("image_groups") or {}
     if groups:
         tally = {}

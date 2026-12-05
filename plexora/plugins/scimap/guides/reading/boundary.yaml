@@ -23,7 +23,7 @@ views:
       or: It is most of the region the interface belongs to.
     cannot_conclude: An enrichment; the shares are not compared with the region's interior.
     mistakes: Reading the shares across all {sample}s as any one {sample}'s; the interface {units} are pooled.
-    next: Cell types by ROI on the interface column, for an enrichment per {sample}.
+    next: Cell composition split by the interface column, for an enrichment per {sample}.
   tissue:
     question: Where are the interface {units}?
     patterns:
@@ -44,5 +44,5 @@ views:
       or: One of the regions is absent from the other {sample}s.
     cannot_conclude: A difference between conditions; nothing here is a test.
     mistakes: Adding shares across {sample}s; a share is of one {sample}'s region.
-    next: Expression between ROIs on the interface column, interface against interior.
+    next: Marker expression grouped by the interface column, interface against interior.
 look_next: 'Quote the radius and the foreign share with any interface; a long edge always has many interface cells.'

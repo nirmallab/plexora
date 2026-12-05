@@ -651,6 +651,37 @@ def composition(path, column, work, by=None, name_by=None, density=None):
     return out
 
 
+def composition_split(path, column, work, split, density=None):
+    """Cells of each kind per value of `split` (an ROI, a neighborhood, a cluster, a condition), every image's
+    cells of that value together (`pl.barplot`, counts and shares). The views keep the images apart; cells per
+    mm² stays per image (BIOLOGIST-10)."""
+    table = scimappro_data("barplot", path, xAxis=split, yAxis=column, method="absolute")
+    table.columns = [str(c) for c in table.columns]
+    table.index = [str(i) for i in table.index]
+    cats = natural(table.columns.tolist())
+    rows = natural(table.index.tolist())
+    table = table.loc[rows, cats]
+    pct = scimappro_data("barplot", path, xAxis=split, yAxis=column, method="percent")
+    pct.columns = [str(c) for c in pct.columns]
+    pct.index = [str(i) for i in pct.index]
+    pct = pct.reindex(index=rows, columns=cats).fillna(0.0) * 100.0
+    pooled = table.sum(axis=0)
+    out = {"column": column, "categories": cats, "split": split, "rows": rows,
+           "images": [str(i) for i in work.get("images") or []],
+           "counts": table.values.tolist(), "pcts": pct.to_numpy(float).tolist(),
+           "pooled_counts": pooled.values.tolist(),
+           "pooled_pcts": np.round(100.0 * pooled.values / max(1, pooled.sum()), 3).tolist(),
+           "n_cells": int(pooled.sum())}
+    if density:
+        from plexora.plugins.scimap.server import install
+
+        if install.supports("cell_density"):
+            out["density"] = cell_density(path, column, work, density)
+        else:
+            out["density_ask"] = install.why_not("cell_density")
+    return out
+
+
 def cell_density(path, column, work, density):
     """Cells per mm² of each kind in each image, by SCIMAP Pro's `tl.cellDensity` on the cells' positions (the
     tissue area is the squares of `bin` µm holding a cell). Run on an in-memory table of the four obs columns
@@ -2070,6 +2101,41 @@ def region_table(path, label, effect, noun, rest, p=0.05, headline=None, ranks_o
             "table": {"columns": columns, "rows": rows}}
 
 
+def pseudobulk_table(path, label, kwargs, drawn=False) -> dict:
+    """An `sp.roiPseudobulkDE` run's table and headline (Expression between ROIs; Marker expression comparing
+    two values of its Group by column)."""
+    from plexora.plugins.scimap.server import headlines
+
+    target, reference = kwargs.get("target"), kwargs.get("reference")
+    return region_table(path, label, "logFC", "markers differ",
+                        f"between {target} and {reference}, each "
+                        f"{kwargs.get('replicateBy') or 'image'} counted once"
+                        + (f", paired by {kwargs['pairBy']}" if kwargs.get("pairBy") else ""),
+                        headline=lambda rows, params: headlines.region_expression(rows, target, reference,
+                                                                                params, hand=drawn))
+
+
+def composition_enrichment(path, label, split, body, drawn=False) -> dict:
+    """Cell composition split by ROIs, neighborhoods or aggregates: SCIMAP Pro's `sp.roiEnrichment` table under
+    `label` (as Cell types by ROI reads it), and the headline leading with its strongest pairs, then the shares.
+    `{headline, contract, enrichment}`."""
+    from plexora.plugins.scimap.server import headlines
+
+    made = region_table(path, label, "log2Ratio", "pairs over- or under-represented",
+                        f"in {split}, each image on its own",
+                        headline=lambda rows, params: headlines.region_enrichment(
+                            rows, split, hand=drawn, too_small=(params or {}).get("tooSmall"),
+                            min_cells=(params or {}).get("minCells"), pooled=pooled_names(path, split),
+                            split_hint=f"Split by {split}_name"),
+                        ranks_only=True)
+    shares = body.get("headline") or {}
+    said = made.get("headline") or {}
+    headline = {"strong": said.get("strong") or shares.get("strong") or "",
+                "rest": (said.get("rest") or "") + f" {shares.get('strong') or ''}{shares.get('rest') or ''}"}
+    contract = {**(body.get("contract") or {}), "enrichment": made.get("contract") or {}}
+    return {"headline": headline, "contract": contract, "enrichment": made}
+
+
 def pca_summary(eff, work):
     """PCA & neighbors: what was run, as it was called."""
     pca = next((s.get("kwargs") or {} for s in eff.get("before") or () if s.get("key") == "pp.pca"), {})
@@ -2207,13 +2273,28 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     elif tool_id == "composition":
         inputs = eff.get("inputs") or {}
         display = eff.get("display") or {}
-        body = composition(path, source, work, by=inputs.get("by"), name_by=inputs.get("name_by"),
-                           density=display.get("density"))
+        split = inputs.get("split")
+        if split:
+            body = composition_split(path, source, work, split, density=display.get("density"))
+            body["split_noun"] = display.get("split_noun") or "group"
+        else:
+            body = composition(path, source, work, by=inputs.get("by"), name_by=inputs.get("name_by"),
+                               density=display.get("density"))
         if display.get("density_ask"):
             body["density_ask"] = display["density_ask"]
         body.update(headlines.composition(body, sample_word=headlines._words(work).get("sample") or "image"))  # noqa: SLF001
+        if split and eff.get("key") == "sp.roiEnrichment":
+            body.update(composition_enrichment(path, label, split, body, drawn))
     elif tool_id == "expression":
-        body = labels_summary(path, source, work, markers=kwargs.get("markers"))
+        folded = eff.get("key") == "sp.roiPseudobulkDE"
+        markers = (eff.get("display") or {}).get("markers") if folded else kwargs.get("markers")
+        body = labels_summary(path, source, work, markers=markers)
+        if folded:
+            # Two values of the Group by column compared, each sample counted once (Expression between ROIs'
+            # table, headline and refusals).
+            body.update(pseudobulk_table(path, label, kwargs, drawn))
+            body["compared"] = {"column": source, "target": kwargs.get("target"),
+                                "reference": kwargs.get("reference")}
     elif tool_id == "distance":
         body = distance(path, label, source, work, floor=(eff.get("display") or {}).get("headline_floor"))
     elif tool_id == "interaction":
@@ -2236,13 +2317,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
                                 pooled=pooled_names(path, roi)),
                             ranks_only=True)
     elif tool_id == "region_expression":
-        target, reference = kwargs.get("target"), kwargs.get("reference")
-        body = region_table(path, label, "logFC", "markers differ",
-                            f"between {target} and {reference}, each "
-                            f"{kwargs.get('replicateBy') or 'image'} counted once"
-                            + (f", paired by {kwargs['pairBy']}" if kwargs.get("pairBy") else ""),
-                            headline=lambda rows, params: headlines.region_expression(rows, target, reference,
-                                                                                    params, hand=drawn))
+        body = pseudobulk_table(path, label, kwargs, drawn)
     else:
         body = {}
     from plexora.plugins.scimap.server import labelbasis
@@ -2255,8 +2330,12 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     described = bool(body.get("described"))
     groups = body.get("groups") if tool_id in ("compare", "association", "mixed_model") and not described else None
     per = body.pop("per_group", None)
-    body["unit"] = headlines.unit_line(unit, work, n_cells=body.get("n_cells"), tested=tool_id in TESTED and not described,
+    # Marker expression comparing two values runs Expression between ROIs' test.
+    tested = (tool_id in TESTED or eff.get("key") == "sp.roiPseudobulkDE") and not described
+    body["unit"] = headlines.unit_line(unit, work, n_cells=body.get("n_cells"), tested=tested,
                                        groups=groups, per_group=per, hand=drawn)
+    if isinstance(body.get("enrichment"), dict):
+        body["enrichment"]["unit"] = body["unit"]
     contract = body.get("contract")
     if isinstance(contract, dict):
         contract.setdefault("unit", body["unit"]["unit"])

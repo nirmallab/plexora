@@ -392,6 +392,20 @@ def downstream(tool_id) -> list:
     return out
 
 
+def _edge_params(edge, after) -> dict | None:
+    """A `next` edge's settings for the step it adds, "@label" read as the result column of the step `after`
+    (its shown run's). None when the edge has none, or a value cannot be read."""
+    params = edge.get("params")
+    if not isinstance(params, dict) or not params:
+        return None
+    run = (after or {}).get("run") or {}
+    if run.get("status") != "done":
+        run = run.get("previous") or {}
+    label = (run.get("effective") or {}).get("label")
+    out = {k: (label if v == "@label" else v) for k, v in params.items()}
+    return out if all(v not in (None, "") for v in out.values()) else None
+
+
 def recommend(ctx, after=None, derived=None, states=None, said=None) -> list:
     """What to do next, ranked: `[{kind, tool, cell?, why}]`.
 
@@ -417,7 +431,9 @@ def recommend(ctx, after=None, derived=None, states=None, said=None) -> list:
                 continue
             if states.get(edge["tool"], {}).get("state") == "available" and edge["tool"] not in seen:
                 seen.add(edge["tool"])
-                out.append({"kind": "next", "tool": edge["tool"], "why": edge.get("why") or ""})
+                params = _edge_params(edge, after)
+                out.append({"kind": "next", "tool": edge["tool"], "why": edge.get("why") or "",
+                            **({"params": params} if params else {})})
     from plexora.plugins.scimap.server import tools
 
     if tools._rna(ctx.work):
