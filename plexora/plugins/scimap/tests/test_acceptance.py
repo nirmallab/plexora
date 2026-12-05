@@ -940,6 +940,9 @@ def test_wp18_file_lock_audit_every_read_of_the_working_file_holds_its_lock(buil
     _draw(client, nb, cluster, "violin", {"markers": ["CD8"], "layer": "raw"})
     _draw(client, nb, b["quality"], "tissue", {"points": 1.3})
     client.post(f"{API}/{nb}/dataview/table", json={"rows": [0, 50]})
+    client.get(f"{API}/{nb}/dataview/features")
+    client.post(f"{API}/{nb}/dataview/distribution",
+                json={"features": ["CD3", "CD8"], "group_by": "kmeans_k4", "layer": "raw", "rows": [0, 1, 2]})
     client.post(f"{API}/{nb}/subset/count", json={"where": {"kmeans_k4": ["0"]}})
     # A run and its summary and figures, made on the runner while watched.
     for tool in ("markers", "composition"):

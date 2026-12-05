@@ -61,13 +61,19 @@ window.ScimapSubsetSheet = (function () {
         return "s_" + Array.from(a, (b) => b.toString(16).padStart(2, "0")).join("");
     }
 
+    const LAST_NODE = "plexora:scimap-subset-node:";
+    function lastNode(nbId) {
+        try { return localStorage.getItem(LAST_NODE + nbId) || null; } catch (_) { return null; }
+    }
+
     function open(ws, options) {
         if (open_) { open_.focusNode(options && options.node); return open_; }
         const o = options || {};
         const nbId = ws.notebookId;
         const S = {
             nodes: ((ws.view.subsets || {}).nodes || []).map((n) => Object.assign(wire(n), { cell: n.cell || null })),
-            sel: o.node || null, unlocked: new Set(), browser: null, confirm: null, counts: { total: (ws.view.working || {}).n_cells || null, nodes: {} },
+            // Without a node to show, the subset last looked at (owner 2026-12-04: the sheet keeps its place).
+            sel: o.node || lastNode(nbId), unlocked: new Set(), browser: null, confirm: null, counts: { total: (ws.view.working || {}).n_cells || null, nodes: {} },
             summaries: new Map(), undo: [], redo: [], fields: new Map(), seq: 0, closed: false, error: "",
             collapsed: new Set(), lastView: ws.view,
         };
@@ -97,6 +103,7 @@ window.ScimapSubsetSheet = (function () {
 
         const sheet = window.ScimapSheet.open(ws, {
             label: "Subsets", cls: "sb-sheet", origin: o.origin, head, body,
+            closeTo: () => { const b = document.querySelector('.sm-tbtn[data-guide="tool:subset"]'); return b && b.offsetParent ? b : null; },
             onEscape: (e) => {
                 if (S.browser) { S.browser.close(); return true; }
                 if (S.confirm) { S.confirm.cancel(); return true; }
@@ -763,6 +770,7 @@ window.ScimapSubsetSheet = (function () {
             if (id === ROOT) id = null;
             if (S.sel === id) return;
             S.sel = id;
+            try { localStorage.setItem(LAST_NODE + nbId, id || ""); } catch (_) { /* private mode */ }
             draw();
             paintCard();
             evaluateSoon();
@@ -1008,5 +1016,5 @@ window.ScimapSubsetSheet = (function () {
         return api;
     }
 
-    return { open, available, restore };
+    return { open, available, restore, get current() { return open_; } };
 })();

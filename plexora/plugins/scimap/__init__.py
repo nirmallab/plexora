@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261204_followups"
+VERSION = "20261204_viewdata9"
 
 
 def _blueprint():
@@ -112,6 +112,10 @@ PLUGIN = Plugin(
         "scimapSubsetBrowser.js",
         "scimapSubsetSheet.js",
         "scimapData.js",
+        # View data's other tabs (scimapData.js opens them): what the data holds, the tissue, the values.
+        "scimapDataOverview.js",
+        "scimapDataSpatial.js",
+        "scimapDataDist.js",
         "scimapColumns.js",
         "scimapSetup.js",
         # Guided or Custom analysis, and each step's intro.

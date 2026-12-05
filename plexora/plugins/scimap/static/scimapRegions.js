@@ -181,8 +181,10 @@ window.ScimapRegions = (function () {
     function menu(ws, anchor) {
         if (!ws) return;
         const context = ws.view.notebook.context || {};
+        let last = null;
+        try { last = window.localStorage.getItem(LAST_IMAGE + ws.notebookId); } catch (err) { last = null; }
         window.ScimapRegionSheet.open(ws, { mode: "browse", origin: anchor,
-            project: ws.lastProject || (context.projects || [])[0] || null });
+            image: last || undefined, project: ws.lastProject || (context.projects || [])[0] || null });
     }
 
     // -- the trip to the viewer and back ---------------------------------------------------------------------------
@@ -230,9 +232,14 @@ window.ScimapRegions = (function () {
     const COMING = "sm-roi-sheet-coming";
 
     /** Leaving for the viewer with the ROI sheet open: note it (and its image), so the way back opens it again. */
+    //: The image the ROI sheet was last on, per notebook: it opens there next time (owner 2026-12-04).
+    const LAST_IMAGE = "plexora:scimap-roi-image:";
+
     function keepSheet(ws, image) {
         const open = window.ScimapRegionSheet && window.ScimapRegionSheet.current;
         if (!open && !image) return;
+        const shown = image || (open && open.image);
+        if (shown) { try { window.localStorage.setItem(LAST_IMAGE + ws.notebookId, shown); } catch (err) { /* private mode */ } }
         try {
             window.sessionStorage.setItem(SHEET_KEY, JSON.stringify({ notebook_id: ws.notebookId, href: window.location.pathname,
                 image: image || open.image || null, at: Date.now() }));

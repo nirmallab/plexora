@@ -149,6 +149,7 @@ window.ScimapRegionSheet = (function () {
         const map = h("main.sm-rg-map", null, stage, barLeft, barRight, barColor, barSize, status, mapWait);
         const sheet = window.ScimapSheet.open(ws, {
             label: "ROIs", cls: "sm-rg", origin: o.origin, instant: Boolean(o.instant),
+            closeTo: () => { const b = document.querySelector('.sm-tbtn[data-guide="tool:regions"]'); return b && b.offsetParent ? b : null; },
             head: [title, h("span.sm-spacer"), shut],
             body: h("div.sm-rg-body", null, side, map),
             focus: shut,

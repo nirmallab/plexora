@@ -17,6 +17,7 @@ import importlib.metadata
 import os
 from pathlib import Path
 import platform
+import re
 import secrets
 import threading
 import time
@@ -4670,14 +4671,21 @@ def _images_before(document) -> list:
 # -- the embedding: every cell, its identity in the viewer, labels ----------
 
 
-def _embedding_work(notebook_id, cell_id=None):
+def _embedding_work(notebook_id, cell_id=None, data_id=None):
     """The notebook and the data object to read: the step's own (`cell_id`,
     BEGINNER-R5-01: a step run on a subset draws from the subset's file), else
-    the notebook's All cells."""
+    the data object `data_id` names (View data shows one subset; "main" or
+    None is All cells), else the notebook's All cells."""
     document = store.load(notebook_id)
     if cell_id:
         _find(document, cell_id)
         work = work_for(document, cell_id)
+    elif data_id and data_id != MAIN:
+        if data_object(document, data_id) is None:
+            raise RunError("invalid_input", "This notebook has no such data.")
+        work = work_of(document, data_id)
+        if not work.get("exists"):
+            raise RunError("invalid_input", "This data's file is missing.")
     else:
         work = work_of(document)
     if not work.get("exists"):
@@ -4685,14 +4693,14 @@ def _embedding_work(notebook_id, cell_id=None):
     return document, work
 
 
-def embedding_info(notebook_id, cell_id=None) -> dict:
+def embedding_info(notebook_id, cell_id=None, data_id=None) -> dict:
     """What the embedding view offers: the embeddings, the colour-by columns,
     the projects (in the order identity codes index), and which columns were
     made by labelling (only those can be labelled into). `cell_id`: those of
-    the data the step ran on."""
+    the data the step ran on; `data_id`: those of that data object."""
     from plexora.plugins.scimap.server import embedding
 
-    document, work = _embedding_work(notebook_id, cell_id)
+    document, work = _embedding_work(notebook_id, cell_id, data_id=data_id)
     with _reading(work["path"]):
         out = embedding.catalogue(work)
     context = document["context"]
@@ -4702,16 +4710,19 @@ def embedding_info(notebook_id, cell_id=None) -> dict:
             "projects": list(context.get("projects") or []),
             "context": {"kind": context["kind"], "id": context["id"], "name": context["name"]},
             "label_columns": labelled, "file": os.path.basename(work["path"]),
+            "data_id": work.get("data_id") or MAIN,
+            # The roles a hover card reads one row by (the image, the cell id).
+            "image_column": work.get("image_column"), "cell_column": work.get("cell_column"),
             "stamp": work.get("mtime")}
 
 
-def embedding_coords(notebook_id, key, dims=(0, 1), image=None, cell_id=None) -> bytes:
+def embedding_coords(notebook_id, key, dims=(0, 1), image=None, cell_id=None, data_id=None) -> bytes:
     """Two coordinates per cell, every cell: an embedding's (`obsm[key]`,
     two of its dimensions) or, for `key="spatial"`, the cells' positions in
     the tissue, those of other images left out when `image` is named (C5)."""
     from plexora.plugins.scimap.server import embedding
 
-    _, work = _embedding_work(notebook_id, cell_id)
+    _, work = _embedding_work(notebook_id, cell_id, data_id=data_id)
     meta = {"key": key}
     try:
         with _reading(work["path"]):
@@ -4731,23 +4742,28 @@ def embedding_coords(notebook_id, key, dims=(0, 1), image=None, cell_id=None) ->
                           [("xy", xy)])
 
 
-def embedding_identity(notebook_id, cell_id=None) -> bytes:
+def embedding_identity(notebook_id, cell_id=None, data_id=None) -> bytes:
     from plexora.plugins.scimap.server import embedding
 
-    document, work = _embedding_work(notebook_id, cell_id)
+    document, work = _embedding_work(notebook_id, cell_id, data_id=data_id)
     projects = list(document["context"].get("projects") or [])
+    cache = store.notebook_dir(notebook_id) / "cache"
+    if work.get("data_id") and work["data_id"] != MAIN:
+        # A subset's rows are not All cells' rows: its own cache file, so the
+        # two never overwrite each other's on every read.
+        cache = cache / ("data-" + re.sub(r"[^A-Za-z0-9_.-]", "_", str(work["data_id"])))
     with _reading(work["path"]):
-        names, codes, labels = embedding.identity(work, projects, store.notebook_dir(notebook_id) / "cache")
+        names, codes, labels = embedding.identity(work, projects, cache)
     matched = int((labels > 0).sum())
     return embedding.pack({"projects": names, "n": int(labels.size), "matched": matched,
                            "stamp": work.get("mtime")},
                           [("codes", codes), ("labels", labels)])
 
 
-def embedding_color(notebook_id, column, layer=None, cell_id=None) -> bytes:
+def embedding_color(notebook_id, column, layer=None, cell_id=None, data_id=None) -> bytes:
     from plexora.plugins.scimap.server import embedding
 
-    _, work = _embedding_work(notebook_id, cell_id)
+    _, work = _embedding_work(notebook_id, cell_id, data_id=data_id)
     try:
         with _reading(work["path"]):
             meta, values = embedding.color(work, column, layer)

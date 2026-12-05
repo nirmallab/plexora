@@ -477,11 +477,13 @@ window.ScimapCells = (function () {
             // Core's one slider (views/slider.js): rail, fill, thumb and a
             // typeable number, drag ticks to onInput, release to onChange.
             if (typeof window.PlexoraSlider === "function") {
-                const mount = h("div.sm-slider");
+                // The field's label is the row's own: the slider is named for screen readers only. Its
+                // control takes a width of its own, or a row sized to its content leaves the rail none.
+                const mount = h("div.sm-slider", { style: { width: "100%" } });
                 new window.PlexoraSlider(mount, { min: field.min, max: field.max, step: field.step,
-                    value: Number(value), label: field.label,
+                    value: Number(value), ariaLabel: field.label,
                     onInput: (v) => set(Number(v)), onChange: (v) => set(Number(v), true) });
-                return h("div.sm-form-control", { style: { maxWidth: "440px" } }, mount);
+                return h("div.sm-form-control.is-slider", { style: { maxWidth: "440px", minWidth: "240px", width: "100%" } }, mount);
             }
             const out = h("input.sm-input.is-number", { "aria-label": field.label, value: String(value),
                 style: { width: "64px" }, inputmode: "decimal" });
