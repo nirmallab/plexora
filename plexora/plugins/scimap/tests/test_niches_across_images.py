@@ -291,7 +291,9 @@ def test_the_page_draws_the_table_and_wires_both_offers():
     work = (STATIC / "scimapWorkspace.js").read_text(encoding="utf-8")
     assert "refreshResult: (id) =>" in work
     css = (STATIC / "scimap.css").read_text(encoding="utf-8")
-    block = css[css.index("/* Neighborhood detection: each neighborhood across images"):]
+    start = css.index("/* Neighborhood detection: each neighborhood across images")
+    end = css.find("\n/* ", start + 1)
+    block = css[start:end if end > 0 else len(css)]
     selectors = [line.split("{")[0].strip() for line in block.splitlines() if "{" in line]
     assert selectors and all(s.startswith(".sm-") for part in selectors for s in part.split(","))
 
@@ -299,7 +301,7 @@ def test_the_page_draws_the_table_and_wires_both_offers():
 def test_the_plugin_version_moved_with_the_page():
     from plexora.plugins import scimap
 
-    assert scimap.VERSION == "20261204_niches"
+    assert scimap.VERSION == "20261205_integrate"
 
 
 def test_the_last_card_says_which_neighborhoods_hold_up(monkeypatch):
