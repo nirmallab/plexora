@@ -421,8 +421,11 @@ def association(rows, params, *, column=None, measure=False, hand=False, sample_
     n_r, n_o = params.get("nResponder"), None
     if n_r is not None and params.get("nSamples") is not None:
         n_o = int(params["nSamples"]) - int(n_r)
+    # SCIMAP Pro 0.1.35 records whether these groups can reach p < alpha at all (`canReachAlpha`, `minP`).
+    g = gate(params, n_per_group=min(int(n_r), int(n_o)) if n_o is not None else None, unit_word=one, hand=hand)
     contract = {"effect": "separation", "responder": responder, "non_responder": other, "n_tests": len(rows),
-                "p_read": not hand, "describes": bool(hand), "drawn_by_hand": bool(hand), "alpha": ALPHA,
+                "p_read": not hand, "describes": bool(hand) or not g["can_reach_alpha"], "drawn_by_hand": bool(hand),
+                "alpha": ALPHA, "can_reach_alpha": g["can_reach_alpha"], "min_p": g["min_p"],
                 "per_group": [int(n_r), int(n_o)] if n_o is not None else [], "groups": [responder, other]}
     noun = "measures" if measure else "labels"
     if not ranked:
@@ -455,6 +458,9 @@ def association(rows, params, *, column=None, measure=False, hand=False, sample_
     rest = f" ({'; '.join(extra)})." if extra else "."
     if hand:
         rest += " " + HAND_NOTE
+    elif not g["can_reach_alpha"]:
+        contract["passing"] = 0
+        rest += " " + g["note"]
     else:
         hits = sum(1 for r in rows if (_finite(r.get("pval_adj")) or 1.0) < ALPHA)
         contract["passing"] = hits
@@ -473,8 +479,12 @@ def _share(v) -> str:
 
 def separation(row, responder) -> tuple:
     """`(value, low, high)`: the chance a sample of the group the feature is higher in sits above one of the
-    other group, with its interval. SCIMAP Pro stores it from the responding group's side (`auc`); for a feature
-    higher in the other group the same number read from that side is 1 - auc, its interval flipped."""
+    other group, with its interval. SCIMAP Pro 0.1.35 stores it so (`separation`); before, only from the
+    responding group's side (`auc`), and for a feature higher in the other group the same number read from that
+    side is 1 - auc, its interval flipped."""
+    sep = _finite(row.get("separation"))
+    if sep is not None:
+        return sep, _finite(row.get("separation_low")), _finite(row.get("separation_high"))
     auc, lo, hi = _finite(row.get("auc")), _finite(row.get("auc_low")), _finite(row.get("auc_high"))
     higher = str(row.get("higherIn") or row.get("higher") or "")
     if auc is not None and responder and higher not in ("", "neither", "nan", str(responder)):
@@ -482,10 +492,21 @@ def separation(row, responder) -> tuple:
     return auc, lo, hi
 
 
+def hazard_step(rows) -> str | None:
+    """The step SCIMAP Pro fitted the hazard ratios on ("10 percentage points", "1 unit"), from the rows'
+    `perUnit` (0.1.35 on); None when the rows do not say, and a share's ratio is then per whole share."""
+    for r in rows:
+        words = str(r.get("perUnit") or "").strip()
+        if words and words != "nan":
+            return words
+    return None
+
+
 def survival(rows, params, *, column=None, measure=False, hand=False, sample_word="sample") -> dict:
     """Survival: the feature whose hazard ratio is furthest from 1 among the ones that pass, else the lowest p;
-    for a share, also per 10 points of share (the stored ratio is per whole share, 0 to 100%), with its
-    interval, the replicates and events behind it, and its adjusted p. `rows`: `cl.survivalAnalysis`' rows."""
+    for a share, per 10 points of share (as SCIMAP Pro fits it from 0.1.35, its rows' `perUnit`; an older
+    one's ratio is per whole share, 0 to 100%, and is rescaled here), with its interval, the replicates and
+    events behind it, and its adjusted p. `rows`: `cl.survivalAnalysis`' rows."""
     params = params or {}
     replicate = str(params.get("unitOfReplication") or params.get("replicateBy") or "")
     one, many = _replicate_word(replicate, sample_word)
@@ -503,8 +524,13 @@ def survival(rows, params, *, column=None, measure=False, hand=False, sample_wor
                 "contract": contract}
     lead = ranked[0]
     hr, lo, hi = (_finite(lead.get(k)) for k in ("hazardRatio", "ci_low", "ci_high"))
-    per = "" if measure else " per 10 points of share"
-    scale = 1.0 if measure else 0.1
+    step = hazard_step([lead])
+    if step:
+        contract["per"] = step
+        per, scale = ("" if step == "1 unit" else f" per {step}"), 1.0
+    else:
+        per = "" if measure else " per 10 points of share"
+        scale = 1.0 if measure else 0.1
     hr_s = hr ** scale
     lo_s = lo ** scale if lo is not None and lo > 0 else None
     hi_s = hi ** scale if hi is not None and hi > 0 else None

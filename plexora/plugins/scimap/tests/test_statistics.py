@@ -127,8 +127,13 @@ def test_survival_and_association_are_off_with_a_reason_without_their_columns(mo
     off = tools.availability("survival", {"cells": []}, plain, ok)
     assert off == {"enabled": False, "reason": "Requires a follow-up time per sample, such as months, in Prepare data",
                    "link": "prepare"}
+    real = install.supports
+    monkeypatch.setattr(install, "supports", lambda f: False if f == "pooled_arms" else real(f))
     assert tools.availability("association", {"cells": []}, plain, ok)["reason"].startswith(
         "Requires a sample column with two values")
+    # A SCIMAP Pro that pools values into two groups takes the three-valued condition as an outcome.
+    monkeypatch.setattr(install, "supports", lambda f: True if f == "pooled_arms" else real(f))
+    assert tools.availability("association", {"cells": []}, plain, ok)["enabled"]
     roles.update(ROLES)
     for tool_id in ("survival", "association"):
         assert tools.availability(tool_id, {"cells": []}, _work(), ok)["enabled"], tool_id
@@ -297,6 +302,82 @@ def test_association_separation_reads_from_the_side_it_is_higher_in():
     row = {"auc": 0.1, "auc_low": 0.0, "auc_high": 0.3, "higherIn": "NR"}
     assert headlines.separation(row, "R") == pytest.approx((0.9, 0.7, 1.0))
     assert headlines.separation({**row, "higherIn": "R"}, "R") == (0.1, 0.0, 0.3)
+    # SCIMAP Pro 0.1.35 stores it from that side already.
+    stored = {**row, "separation": 0.88, "separation_low": 0.6, "separation_high": 0.97}
+    assert headlines.separation(stored, "R") == (0.88, 0.6, 0.97)
+
+
+RECIST = {img: {**row, "response": ("CR", "PR", "SD", "PD")[i % 4]} for i, (img, row) in enumerate(ROWS.items())}
+
+
+@pytest.fixture
+def pooled(monkeypatch, world):
+    from plexora.plugins.scimap.server import install
+
+    real = install.supports
+    monkeypatch.setattr(install, "supports", lambda f: True if f == "pooled_arms" else real(f))
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: RECIST)
+    return _work(rows=RECIST)
+
+
+def test_an_outcome_of_four_values_is_pooled_into_two_groups(pooled, world, monkeypatch):
+    doc = {"cells": []}
+    assert "response" in tools.columns_for("outcome", world, pooled)
+    with pytest.raises(ValueError, match="response has 4 values .*Name the responding ones under Responding group, "
+                                         "such as CR, PD"):
+        tools.effective("association", {"outcome": "response", "source": "ct", "replicate": "imageid"}, pooled, doc, "c1")
+    eff = tools.effective("association", {"outcome": "response", "source": "ct", "responder": "CR, PR", "replicate": "imageid"}, pooled,
+                          doc, "c1")
+    assert eff["kwargs"]["responder"] == ["CR", "PR"]
+    with pytest.raises(ValueError, match="Leave at least one value"):
+        tools.effective("association", {"outcome": "response", "source": "ct", "responder": "CR, PR, SD, PD", "replicate": "imageid"},
+                        pooled, doc, "c1")
+    with pytest.raises(ValueError, match="XX is not a value of response"):
+        tools.effective("association", {"outcome": "response", "source": "ct", "responder": "CR, XX", "replicate": "imageid"}, pooled,
+                        doc, "c1")
+    # The pooled counts are what a refusal names.
+    few = {img: row for i, (img, row) in enumerate(RECIST.items()) if row["response"] != "CR" or i < 8}
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: few)
+    with pytest.raises(RunError) as said:
+        tools.effective("association", {"outcome": "response", "source": "ct", "responder": "CR",
+                                        "replicate": "imageid"}, _work(rows=few), doc, "c1")
+    assert "response has CR 2, PD + PR + SD 9." in said.value.message
+
+
+def test_two_values_take_one_responder(world):
+    with pytest.raises(ValueError, match="response has two values: name one"):
+        tools.effective("association", {"outcome": "response", "source": "ct", "responder": "R, NR", "replicate": "imageid"}, _work(),
+                        {"cells": []}, "c1")
+
+
+def test_association_headline_says_when_the_groups_cannot_reach_significance():
+    rows = [{"feature": "T", "auc": 1.0, "auc_low": 0.5, "auc_high": 1.0, "separation": 1.0,
+             "separation_low": 0.5, "separation_high": 1.0, "higherIn": "R", "pval": 0.1, "pval_adj": 0.1,
+             "medianResponder": 0.5, "medianNonResponder": 0.2, "nResponder": 3, "nNonResponder": 3}]
+    params = {"responder": "R", "nonResponder": "NR", "nSamples": 6, "nResponder": 3, "unitOfReplication": "patient",
+              "canReachAlpha": False, "minP": 0.1, "alpha": 0.05}
+    made = headlines.association(rows, params)
+    said = headlines.text(made["headline"])
+    assert "cannot reach p < 0.05" in said and "None of" not in said
+    assert made["contract"]["can_reach_alpha"] is False and made["contract"]["describes"]
+    facts = reading.in_result("association", "effect", {"contract": made["contract"], "table": {
+        "columns": [{"key": k} for k in ("feature", "higher", "auc", "lo", "hi")],
+        "rows": [["T", "R", 1.0, 0.5, 1.0]]}}, mode="imaging")
+    assert any("no p can go below 0.05" in f["text"] for f in facts)
+
+
+def test_survival_headline_reads_the_step_scimappro_fitted():
+    rows = [{"feature": "T", "hazardRatio": 1.4, "ci_low": 1.1, "ci_high": 1.8, "pval": 0.01, "pval_adj": 0.02,
+             "per": 0.1, "perUnit": "10 percentage points"}]
+    made = headlines.survival(rows, {"nSamples": 40, "nEvents": 25}, column="ct")
+    said = headlines.text(made["headline"])
+    assert "hazard ratio 1.40 per 10 percentage points, 95% interval 1.10 to 1.80" in said
+    assert made["contract"]["per"] == "10 percentage points"
+    # An older SCIMAP Pro: per whole share, rescaled here.
+    old = headlines.text(headlines.survival([{**rows[0], "per": None, "perUnit": None, "hazardRatio": 1.4 ** 10,
+                                              "ci_low": 1.1 ** 10, "ci_high": 1.8 ** 10}],
+                                            {"nSamples": 40, "nEvents": 25}, column="ct")["headline"])
+    assert "hazard ratio 1.40 per 10 points of share" in old
 
 
 # -- Survival -----------------------------------------------------------------------------------------------
@@ -350,10 +431,20 @@ def test_survival_runs_with_hazard_ratios_curves_and_a_plain_headline(world, coh
     body = results.summarize("survival", eff, cohort, work)
     said = headlines.text(body["headline"])
     assert " goes with a " in body["headline"]["strong"] and "risk of the event" in body["headline"]["strong"]
-    assert "per 10 points of share" in said and "12 images," in said and " events" in said
+    assert ("per 10 points of share" in said or "per 10 percentage points" in said)
+    assert "12 images," in said and " events" in said
     assert body["unit"]["text"] == "12 images, each counted once."
     labels = [c["label"] for c in body["table"]["columns"]]
-    assert {"Hazard ratio (per whole share)", "Per 10 points of share", "n", "Events"} <= set(labels)
+    from plexora.plugins.scimap.server import install
+
+    if install.supports("hazard_per"):
+        # SCIMAP Pro fits per 10 points of share and says so; no derived columns beside it.
+        assert eff["kwargs"]["hazardPer"] == 0.1
+        assert {"Hazard ratio (per 10 percentage points)", "n", "Events"} <= set(labels)
+        assert "Per 10 points of share" not in labels
+    else:
+        assert "per 10 points of share" in said
+        assert {"Hazard ratio (per whole share)", "Per 10 points of share", "n", "Events"} <= set(labels)
     c = views.context("survival", eff, work)
     assert [v.id for v in views.offered("survival", c)] == ["forest", "curve", "table"]
     assert views.primary("survival", c).id == "curve" and c.top in c.features

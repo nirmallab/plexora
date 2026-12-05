@@ -311,13 +311,14 @@ TOOLS = {
     },
     "association": {
         "name": "Association with outcome", "icon": "dots", "call": "cl.responseAssociation", "produces": "table",
-        "summary": "Whether a share or a measure tracks an outcome with two values, such as responder and "
+        "summary": "Whether a share or a measure tracks an outcome with two groups, such as responder and "
                    "non-responder, counting each sample or patient once.",
         "fields": [_f("what", "What", "segmented", "composition",
                       choices=[["composition", "Composition"], ["measure", "Numeric measure"]],
                       help="The share of each label per sample, or the mean of a number column per sample."),
                    _f("outcome", "Outcome", "column", None, role="outcome",
-                      help="A sample column with two values, such as responder and non-responder."),
+                      help="A sample column with two values, such as responder and non-responder, or a few "
+                           "(CR, PR, SD, PD) split into two groups by Responding group."),
                    _f("source", "Labels", "column", None, role="labels", show_if={"what": "composition"},
                       help="Cell types, clusters, neighborhoods or ROIs: the share of each, per sample."),
                    _f("measure", "Measure", "column", None, role="numbers", show_if={"what": "measure"},
@@ -326,7 +327,8 @@ TOOLS = {
                       help="The unit of replication: a patient when several images come from one patient."),
                    _f("responder", "Responding group", "text", None, optional=True, group="advanced",
                       help="Which value of the outcome counts as responding: it decides which way higher reads. "
-                           "Left empty, the second in sorted order."),
+                           "Several, separated by commas (CR, PR), are pooled; the rest make the other group. "
+                           "Left empty with two values, the second in sorted order."),
                    _f("label", "Result name", "label", None)],
     },
     "survival": {
@@ -977,9 +979,16 @@ def columns_for(role, roles, work=None) -> list:
     if role == "numbers":
         return number_columns(work)
     if role == "outcome":
-        # Association with outcome: a sample column with exactly two values (responder, non-responder).
+        # Association with outcome: a sample column with two values (responder, non-responder) first, then, when
+        # SCIMAP Pro pools values into two arms, one with a few more (CR, PR, SD, PD).
+        from plexora.plugins.scimap.server import install
+
         info = _category_info(work)
-        return [c for c, r in roles.items() if r == "samples" and len(info.get(c) or ()) == 2]
+        two = [c for c, r in roles.items() if r == "samples" and len(info.get(c) or ()) == 2]
+        if not install.supports("pooled_arms"):
+            return two
+        return two + [c for c, r in roles.items()
+                      if r == "samples" and 3 <= len(info.get(c) or ()) <= MAX_OUTCOME_VALUES]
     if role == "time":
         return time_columns(roles, work)
     if role == "event":
@@ -2389,6 +2398,8 @@ def _stat_features(p, tool_id, roles, work, source, inputs):
 
 #: Association with outcome: samples in each outcome, and in all (SCIMAP Pro's `minPerArm`, `minReplicates`).
 MIN_PER_ARM, MIN_OUTCOME = 3, 5
+#: The most values an outcome may have to be pooled into two arms (RECIST's CR, PR, SD, PD and a few more).
+MAX_OUTCOME_VALUES = 6
 #: Survival: samples with a follow-up time and an event (SCIMAP Pro's `minReplicates`).
 MIN_SURVIVAL = 5
 #: The clinical columns Survival hands SCIMAP Pro, read from the sample table (the time as a number, the event as
@@ -2423,23 +2434,41 @@ def _association(p, roles, work, document, source, label, image, inputs):
     tally = dict(sorted(tally.items()))
     unit = _replicate_word(replicate, work)
     have = ", ".join(f"{g} {n}" for g, n in tally.items()) or "none"
-    if tally and len(tally) != 2:
-        raise ValueError(f"{outcome} has {len(tally)} values ({have}); an association with outcome needs two.")
-    if tally and (min(tally.values()) < MIN_PER_ARM or sum(tally.values()) < MIN_OUTCOME):
+    from plexora.plugins.scimap.server import install
+
+    responding = [v.strip() for v in str(p.get("responder") or "").split(",") if v.strip()]
+    wrong = [v for v in responding if tally and v not in tally]
+    if wrong:
+        raise ValueError(f"{wrong[0]} is not a value of {outcome}: choose from {', '.join(tally)}.")
+    arms = tally
+    if tally and len(tally) > 2:
+        if not install.supports("pooled_arms"):
+            raise ValueError(f"{outcome} has {len(tally)} values ({have}); an association with outcome needs two. "
+                             + install.why_not("pooled_arms"))
+        if not responding:
+            raise ValueError(f"{outcome} has {len(tally)} values ({have}). Name the responding ones under Responding "
+                             f"group, such as {', '.join(list(tally)[:2])}; the rest are pooled as the other group.")
+        if len(responding) == len(tally):
+            raise ValueError("Leave at least one value of the outcome out of Responding group, to compare with.")
+        rest = [v for v in tally if v not in responding]
+        arms = {" + ".join(responding): sum(tally[v] for v in responding),
+                " + ".join(rest): sum(tally[v] for v in rest)}
+    elif len(responding) > 1:
+        raise ValueError(f"{outcome} has two values: name one under Responding group.")
+    if arms and (min(arms.values()) < MIN_PER_ARM or sum(arms.values()) < MIN_OUTCOME):
         from plexora.plugins.scimap.server.adapter import RunError
 
+        shown = ", ".join(f"{g} {n}" for g, n in arms.items())
         raise RunError("too_few_samples",
                        f"Testing needs {MIN_PER_ARM} {unit}s in each outcome and {MIN_OUTCOME} in all; {outcome} has "
-                       f"{have}. No test was run.",
-                       {"reason": "too_few_samples", "by": outcome, "groups": tally, "unit": unit},
+                       f"{shown}. No test was run.",
+                       {"reason": "too_few_samples", "by": outcome, "groups": arms, "unit": unit},
                        title="Too few samples to test")
-    responder = str(p.get("responder") or "").strip() or None
-    if responder and tally and responder not in tally:
-        raise ValueError(f"{responder} is not a value of {outcome}: choose one of {', '.join(tally)}.")
+    responder = (responding[0] if len(responding) == 1 else responding) if responding else None
     kwargs = {"response": outcome, "features": features, "responder": responder, "replicateBy": replicate,
               "minReplicates": MIN_OUTCOME, "minPerArm": MIN_PER_ARM, "label": label}
     inputs.update(outcome=outcome, replicate=replicate)
-    return kwargs, inputs, {"what": what, "groups": tally}
+    return kwargs, inputs, {"what": what, "groups": arms}
 
 
 def _survival(p, roles, work, document, source, label, image, inputs):
@@ -2493,6 +2522,12 @@ def _survival(p, roles, work, document, source, label, image, inputs):
             raise ValueError(f"No {unit} has the event in {event}: there is nothing to test.")
     kwargs = {"time": kwargs_time, "event": kwargs_event, "feature": features, "replicateBy": replicate,
               "method": "coxPH", "minReplicates": MIN_SURVIVAL, "label": label}
+    from plexora.plugins.scimap.server import install
+
+    if what == "composition" and install.supports("hazard_per"):
+        # Per 10 points of share, computed by SCIMAP Pro (the rows say so in `perUnit`); a share handed over as
+        # a table is not recognised as one by its "auto".
+        kwargs["hazardPer"] = 0.1
     if clinical:
         kwargs["clinical"] = {"__frame__": {"columns": columns,
                                             "rows": [[clinical[c].get(u) for c in columns] for u in index],
