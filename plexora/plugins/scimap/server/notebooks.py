@@ -3339,19 +3339,74 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
             body = {**body, "stability": kept,
                     "headline": headlines.with_cluster_checks(body.get("headline"), (), kept)}
         warned = bool(body.get("warnings")) or (kept or {}).get("verdict") in ("unstable", "continuum")
+    niche_said = None
+    if tool == "neighborhoods" and body.get("niches"):
+        # Each neighborhood across images, with the stability check's call once it ran (owner, 2026-12-04).
+        body, niche_said = _niches_read(notebook_id, cell_id, document, body)
     try:
         said = reading.line(tool, body, work_for(document, cell_id).get("data_mode")) if document else None
     except Exception:  # noqa: BLE001 -- nor for want of its reading line
         said = None
     if said and warned:
         # Not "each group is a different cell type" when the checks doubt it (QA-R5-08).
-        said = {"kind": "hypothesis", "text": "These clusters may not be distinct cell types: check them before "
-                                              "naming any."}
+        from plexora.plugins.scimap.server import headlines
+
+        said = {"kind": "hypothesis", "text": headlines.doubt_sentence(body.get("stability"))}
     if tool == "markers" and body.get("shared_leader") and document:
         said, body = _shared_leader(document, body, said)
     if tool in ("cluster", "neighborhoods") and body.get("near_duplicates") and document:
         said, body = _near_duplicates(document, tool, body, said)
+    if niche_said:
+        # Which neighborhoods hold up and which to check, by name, in place of "each is a compartment".
+        near = said.get("text") if said and body.get("near_duplicates") else None
+        said = {"kind": "hypothesis", "text": niche_said + (f" {near}" if near else "")}
     return {**body, "interpretation": said} if said else body
+
+
+def _niches_read(notebook_id, cell_id, document, body):
+    """Neighborhood detection's per-neighborhood table: the stability check's call merged in when it ran,
+    the verdict words where the signals agree, the headline naming them, and the two offers -- "Use these
+    names" (a Name groups step pre-filled with the suggested names) and "Compare by" (a Compare groups step
+    on the neighborhoods' shares per sample, one per sample column). Returns `(body, hypothesis or None)`."""
+    from plexora.plugins.scimap.server import headlines
+
+    kept = store.get_result(notebook_id, STABILITY_KEY.format(run_id=body["run_id"])) if body.get("run_id") else None
+    niches = results.niche_calls(body["niches"], kept)
+    source = body.get("column") or body.get("label")
+    if source:
+        names = {r["id"]: r["name"] for r in niches["rows"] if r.get("name")}
+        if any(k != v for k, v in names.items()):
+            niches["name_offer"] = {"label": "Use these names", "tool": "name_groups",
+                                    "text": f"Adds a Name groups step with these names, in a new column; {source} "
+                                            "is kept. Edit any name before running it.",
+                                    "params": {"source": source, "names": names}}
+        niches["compare"] = _niche_compare(document, cell_id, source, niches.get("n_images") or 0)
+    body = {**body, "niches": niches}
+    if kept and kept.get("text"):
+        body["stability"] = kept
+    line = headlines.niche_sentence(niches)
+    if line and body.get("headline"):
+        body["headline"] = {**body["headline"], "rest": (body["headline"].get("rest") or "").rstrip() + " " + line}
+    return body, headlines.niche_hypothesis(niches)
+
+
+def _niche_compare(document, cell_id, source, n_images) -> dict:
+    """"Compare by": one Compare groups step per sample column (each sample counted once), or why not."""
+    if n_images < 2:
+        return {"offers": [], "reason": "One image: neighborhoods cannot be compared between groups of samples."}
+    try:
+        work = work_for(document, cell_id) or {}
+        roles = tools.column_roles(document, work)
+        columns = tools.columns_for("samples", roles, work)
+    except Exception:  # noqa: BLE001 -- an offer never fails the result
+        columns = []
+    if not columns:
+        return {"offers": [], "reason": "No sample column (such as condition) to compare by; add one in Prepare "
+                                        "data."}
+    return {"offers": [{"label": column, "tool": "compare",
+                        "params": {"what": "shares", "source": source, "by": column}} for column in columns],
+            "text": "Adds a Compare groups step: the share of each neighborhood per sample, compared between "
+                    "the groups, each sample counted once."}
 
 
 def _merge_offer(source, members, noun):
@@ -3498,6 +3553,12 @@ def _figure_inputs(notebook_id, cell_id):
     _in_file(document, cell, run)
     effective = dict(run.get("effective") or {})
     display = {"color": _umap_color(cell, document, work)} if cell["tool"] == "umap" else {}
+    from plexora.plugins.scimap.server import palette
+
+    picked = palette.picked_digest(notebook_id)
+    if picked:
+        # Colours a person picked: a plot drawn before the pick is drawn again (views read only "color").
+        display["palette"] = picked
     return cell, run, work, effective, display
 
 

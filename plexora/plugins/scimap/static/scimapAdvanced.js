@@ -61,7 +61,6 @@ window.ScimapAdvanced = (function () {
         const st = stateOf(cell, ctx);
         const root = h("div.sm-adv");
         const total = () => Object.values(st.texts).reduce((sum, t) => sum + lines(t), 0);
-        const words = ["None", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
         let timer = null;
         let functions = [];
 
@@ -70,10 +69,11 @@ window.ScimapAdvanced = (function () {
             const count = total();
             const pill = h("button.sm-adv-pill" + (st.open ? ".is-open" : ""), { type: "button",
                 "aria-expanded": String(st.open), onclick: () => { st.open = !st.open; window.ScimapDom.morph(root, paint); } },
-            icon(st.open ? "chevD" : "chevR", "xs"), "Advanced");
+            icon(st.open ? "chevD" : "chevR", "xs"), "Advanced",
+            // What is set shows on the toggle itself: the note beside it only comes up on hover.
+            count ? h("span.sm-adv-set", null, " · " + count + " set") : null);
             root.append(h("div.sm-adv-head", null, pill,
-                h("span.sm-adv-note", null, "Any other parameter SCIMAP Pro takes, by name." +
-                    (count ? " " + (words[count] || count) + " set." : ""))));
+                h("span.sm-adv-note", null, "Any other parameter SCIMAP Pro takes, by name.")));
             if (!st.open) return;
             if (!functions.length) {
                 root.append(h("span.sm-form-help", null, "Reading the function list…"));

@@ -286,6 +286,14 @@ STABILITY_CELLS, STABILITY_SEEDS, STABILITY_NULLS = 5000, 3, 3
 SEPARATION_FLOOR = 1.5
 #: Below this reseed agreement the clusters are not reproducible.
 REPRODUCIBLE_ARI = 0.5
+#: Per cluster (`tl.clusterQuality`'s `stability`: the share of its sampled
+#: cells a reseeded run keeps together): under CLUSTER_LOOSE it is not re-found,
+#: at or over CLUSTER_HOLDS it holds up (the usual reading of bootstrap
+#: Jaccard-like scores: under 0.6 dissolved, over 0.75 a real pattern).
+CLUSTER_LOOSE, CLUSTER_HOLDS = 0.6, 0.75
+#: A cluster with at least this share of its sampled cells closer to another
+#: cluster (`negativeShare`) sits between others rather than apart.
+CLUSTER_BETWEEN = 0.5
 
 
 #: What a stability check that could not run says (INTERPRETATION-R5-02): a plain sentence, no developer error.
@@ -380,7 +388,7 @@ def _stability(path, eff, work) -> dict:
     sm.tl.clusterQuality(sample, labels=label, rerun=kwargs, seeds=STABILITY_SEEDS, nullRuns=STABILITY_NULLS,
                          sampleSize=max(2, sample.n_obs - 1), imageId=image, label="_stability",
                          verbose=False, progress=False, **space)
-    return _stability_verdict(dict(sample.uns.get("_stability_summary") or {}))
+    return _stability_verdict(dict(sample.uns.get("_stability_summary") or {}), per=sample.uns.get("_stability"))
 
 
 #: The profile column a neighborhoods stability check clusters, on the in-memory sample.
@@ -424,11 +432,82 @@ def _stability_domains(path, eff, work) -> dict:
                          nullRuns=STABILITY_NULLS, sampleSize=max(2, sample.n_obs - 1), imageId=image,
                          label="_stability", verbose=False, progress=False)
     return _stability_verdict(dict(sample.uns.get("_stability_summary") or {}), groups="neighborhoods",
-                              shuffled="shuffled neighbor mixes")
+                              shuffled="shuffled neighbor mixes", per=sample.uns.get("_stability"))
 
 
-def _stability_verdict(summary, groups="clusters", shuffled="shuffled markers") -> dict:
-    """The verdict and its sentence, from `tl.clusterQuality`'s summary."""
+def _per_cluster(per) -> list[dict]:
+    """`tl.clusterQuality`'s one row per cluster, as plain numbers; [] when absent."""
+    import pandas as pd
+
+    if per is None:
+        return []
+    try:
+        frame = per if isinstance(per, pd.DataFrame) else pd.DataFrame(per)
+    except (TypeError, ValueError):
+        return []
+    rows = []
+    for name, row in frame.iterrows():
+        rows.append({"name": str(name), "cells": int(_num(row.get("nCells"), 0) or 0),
+                     "stability": _num(row.get("stability"), 2), "silhouette": _num(row.get("silhouette"), 3),
+                     "between": _num(row.get("negativeShare"), 2)})
+    return rows
+
+
+def _natural(name):
+    """"2" before "10"; names after numbers."""
+    text = str(name)
+    return (0, float(text), "") if re.fullmatch(r"-?\d+(\.\d+)?", text) else (1, 0.0, text.lower())
+
+
+def cluster_calls(clusters) -> dict:
+    """Which clusters a reseed does not re-find (`loose`), which sit between others (`between`), and which
+    hold up (`held`: re-found and apart), by name in natural order."""
+    loose = [c["name"] for c in clusters if c.get("stability") is not None and c["stability"] < CLUSTER_LOOSE]
+    between = [c["name"] for c in clusters if c.get("between") is not None and c["between"] >= CLUSTER_BETWEEN]
+    held = [c["name"] for c in clusters if c.get("stability") is not None and c["stability"] >= CLUSTER_HOLDS
+            and c["name"] not in between]
+    return {k: sorted(v, key=_natural) for k, v in (("loose", loose), ("between", between), ("held", held))}
+
+
+def _named(names, groups, most=8) -> str:
+    """"cluster 3", "clusters 3, 7 and 9", "clusters 1, 2, ... and 4 more"."""
+    from plexora.plugins.scimap.server import headlines
+
+    one = groups[:-1] if groups.endswith("s") else groups
+    shown = list(names[:most])
+    if len(names) > most:
+        shown.append(f"{len(names) - most} more")
+    return f"{one if len(names) == 1 else groups} {headlines._and(shown)}"  # noqa: SLF001
+
+
+def _cluster_sentences(clusters, calls, groups) -> list[str]:
+    """The clusters by name: which a reseed scatters, which sit between others, which hold up."""
+    out = []
+    loose, between, held = calls["loose"], calls["between"], calls["held"]
+    if loose:
+        many = len(loose) > 1
+        out.append(f"{_named(loose, groups)} {'do' if many else 'does'} not hold together when reseeded "
+                   f"(under {CLUSTER_LOOSE:.0%} of {'their' if many else 'its'} cells stay together)")
+    if between:
+        share = {c["name"]: c["between"] for c in clusters}
+        many = len(between) > 1
+        pcts = _and_pcts([share[n] for n in between[:8]])
+        out.append(f"{_named(between, groups)} {'sit' if many else 'sits'} between others ({pcts} of "
+                   f"{'their' if many else 'its'} cells are closer to another {groups[:-1]})")
+    if held and (loose or between):
+        out.append(f"{_named(held, groups)} {'hold' if len(held) > 1 else 'holds'} up")
+    return [t[:1].upper() + t[1:] for t in out]
+
+
+def _and_pcts(values) -> str:
+    from plexora.plugins.scimap.server import headlines
+
+    return headlines._and([f"{v:.0%}" for v in values])  # noqa: SLF001
+
+
+def _stability_verdict(summary, groups="clusters", shuffled="shuffled markers", per=None) -> dict:
+    """The verdict and its sentence, from `tl.clusterQuality`'s summary, and, from its one row per cluster
+    (`per`), the clusters by name: those a reseed does not re-find, those between others, those that hold."""
     ari = _num(summary.get("seedAri"), 2)
     sep = _num(summary.get("separation"), 1)
     out = {"seed_ari": ari, "separation": sep, "silhouette": _num(summary.get("silhouette"), 3),
@@ -451,8 +530,14 @@ def _stability_verdict(summary, groups="clusters", shuffled="shuffled markers") 
     else:
         out["verdict"] = "separated" if (ari or 0) >= REPRODUCIBLE_ARI else "unstable"
         parts.append(f"separation is {sep:g}x what {shuffled} give")
-    out["text"] = "; ".join(parts) + (f". On {out['n']:,} cells sampled across images, "
-                                      f"{STABILITY_SEEDS} reseeds and {STABILITY_NULLS} shuffles.")
+    clusters = _per_cluster(per)
+    named = []
+    if clusters:
+        calls = cluster_calls(clusters)
+        out.update(clusters=clusters, groups=groups, **calls)
+        named = _cluster_sentences(clusters, calls, groups)
+    out["text"] = "; ".join(parts) + "." + "".join(f" {t}." for t in named) + (
+        f" On {out['n']:,} cells sampled across images, {STABILITY_SEEDS} reseeds and {STABILITY_NULLS} shuffles.")
     return clean(out)
 
 
@@ -860,7 +945,114 @@ def neighborhoods(path, label, source, work):
             found if found is not None else ())
         out["near_duplicates"] = [[str(m) for m in members] for members in sets]
         out["enrichment"] = {"threshold": params.get("threshold"), "reference": params.get("reference")}
+        niches = _niches(path, label, params, out["groups"])
+        if niches:
+            from plexora.plugins.scimap.server import lexicon
+
+            # The page's word for the unit ("image", or a spot array's own word).
+            niches["word"] = lexicon.words((work or {}).get("data_mode")).get("sample") or "image"
+            out["niches"] = niches
     return out
+
+
+#: A neighborhood found in at least this share of images is "in most images"; under FEW_IMAGES, "in few".
+MOST_IMAGES, FEW_IMAGES = 0.75, 0.5
+#: Defining types shown per neighborhood at most.
+NICHE_TYPES = 3
+
+
+def _niches(path, label, params, groups) -> dict | None:
+    """Each neighborhood across images, from SCIMAP Pro's `sp.domainEnrichment(imageId=)`: its suggested
+    name, its defining types with the median per-image ratio and "enriched in k of n images" (and the
+    adjusted p from six images), and the images it is present in. The image is the unit throughout; no
+    cell-level test is read, since the neighborhoods were built from these very mixes. None when the run
+    made no such tables (an older SCIMAP Pro)."""
+    import pandas as pd
+
+    try:
+        domains = pd.DataFrame(_uns_frame(path, f"{label}_enrichment_domains"))
+        reproducible = pd.DataFrame(_uns_frame(path, f"{label}_enrichment_reproducible"))
+        shares = pd.DataFrame(_uns_frame(path, f"{label}_enrichment_shares"))
+    except KeyError:
+        return None
+    domains.index = domains.index.astype(str)
+    shares.index = shares.index.astype(str)
+    shares.columns = [str(c) for c in shares.columns]
+    reproducible = reproducible.assign(domain=reproducible["domain"].astype(str),
+                                       phenotype=reproducible["phenotype"].astype(str))
+    by_pair = {(r["domain"], r["phenotype"]): r for r in reproducible.to_dict("records")}
+    n_images = int(params.get("nImages") or (domains["nImages"].max() if "nImages" in domains else 0) or 0)
+    min_test = int(params.get("minTestImages") or 6)
+    rows = []
+    for g in groups:
+        gid = str(g["id"])
+        if gid not in domains.index:
+            continue
+        d = domains.loc[gid]
+        types = []
+        for kind in [t.strip() for t in str(d.get("definingTypes") or "").split(",") if t.strip()][:NICHE_TYPES]:
+            r = by_pair.get((gid, kind)) or {}
+            median = _num(r.get("medianLog2Ratio"), 3)
+            pooled = _num(r.get("pooledLog2Ratio"), 3)
+            ratio = median if median is not None else pooled
+            types.append({"kind": kind, "log2": ratio, "fold": None if ratio is None else round(2 ** ratio, 2),
+                          "share": _num(shares.loc[gid, kind] if kind in shares.columns and gid in shares.index
+                                        else None, 4),
+                          "k": int(r.get("nEnriched") or 0), "n": int(r.get("nImages") or 0),
+                          "p": _num(r.get("p"), 4), "p_adj": _num(r.get("pAdj"), 4),
+                          "pooled": median is None})
+        rows.append({"id": gid, "name": str(d.get("suggestedName") or gid), "cells": int(d.get("nCells") or 0),
+                     "share": _num(d.get("share"), 4), "present": int(d.get("imagesPresent") or 0),
+                     "counted": int(d.get("imagesCounted") or 0), "n_images": n_images, "types": types,
+                     "near": [s.strip() for s in str(d.get("nearDuplicates") or "").split(",") if s.strip()]})
+    if not rows:
+        return None
+    testable = n_images >= min_test
+    reason = None if testable else (
+        "One image: whether a neighborhood recurs cannot be seen." if n_images < 2 else
+        f"No p-values: {n_images} images, and a test across images needs {min_test} or more.")
+    return {"rows": rows, "n_images": n_images, "testable": testable, "no_test": reason,
+            "min_cells": int(params.get("minCells") or 0), "presence": _num(params.get("presenceShare"), 3),
+            "can_reach_alpha": bool(params.get("canReachAlpha")), "min_p": _num(params.get("minP"), 4),
+            "unit": str(params.get("unitOfReplication") or "") or None}
+
+
+def niche_calls(niches, stability=None) -> dict | None:
+    """`niches` with each neighborhood's stability call (`held`, `loose`, `between` from the stability check,
+    `partly` between its cut-offs, None before it ran) and a verdict word only where the signals agree: "Holds up" when it is stable, in
+    most images (two images or more) and, where a test can run, its top defining type comes back image after
+    image (adjusted p <= 0.05 above 0); "Doubtful" when a reseed does not re-find it, it sits between
+    others, or it is in few images. Otherwise no verdict. No composite score: the signals stay side by side."""
+    if not isinstance(niches, dict) or not niches.get("rows"):
+        return niches
+    found = stability if isinstance(stability, dict) else {}
+    # A neighborhood both loose and between is said loose (not re-found); one in no list sits between the
+    # cut-offs ("partly": re-found, but not clearly).
+    per = {name: call for call in ("held", "between", "loose") for name in found.get(call) or ()}
+    every = {str(c.get("name")) for c in found.get("clusters") or ()}
+    checked = bool(every)
+    rows = []
+    for row in niches["rows"]:
+        row = dict(row)
+        call = (per.get(row["id"]) or ("partly" if row["id"] in every else None)) if checked else None
+        n = int(row.get("n_images") or 0)
+        share = (row.get("present") or 0) / n if n else 0.0
+        top = (row.get("types") or [None])[0]
+        reproduces = True
+        if niches.get("testable"):
+            reproduces = bool(top and top.get("p_adj") is not None and top["p_adj"] <= 0.05
+                              and (top.get("log2") or 0) > 0)
+        few = n >= 2 and share < FEW_IMAGES
+        verdict = None
+        if call in ("loose", "between") or few:
+            verdict = "Doubtful"
+        elif call == "held" and n >= 2 and share >= MOST_IMAGES and reproduces:
+            verdict = "Holds up"
+        row.update(stability=call, verdict=verdict, few_images=few)
+        rows.append(row)
+    # `ran`: a check is kept, even one that failed or (an older SCIMAP Pro) named no neighborhood; the page
+    # offers the check only when none is.
+    return {**niches, "rows": rows, "checked": checked, "ran": bool(found.get("text"))}
 
 
 def near_duplicate_clusters(path, label) -> list:

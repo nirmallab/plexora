@@ -332,6 +332,7 @@ window.ScimapWorkspace = (function () {
             if (this.view && !this.stale) ViewCache.write(this.notebookId, this.view);
             this.unstale();
             this.destroyed = true;
+            if (window.ScimapColors) delete window.ScimapColors;
             if (window.ScimapGuide) window.ScimapGuide.detach(this);
             this.flush();
             clearTimeout(this.pollTimer);
@@ -1492,6 +1493,13 @@ window.ScimapWorkspace = (function () {
                 result: (id, runId) => this.result(id, runId),
                 colors: (id, column) => API.colors(this.notebookId, id, column).then((a) => a.colors),
                 stability: (id, compute) => API.stability(this.notebookId, id, compute).then((a) => a.stability),
+                // A step's result fetched and drawn again (the neighborhoods table after a stability check).
+                refreshResult: (id) => {
+                    const cell = this.view.notebook.cells.find((c) => c.id === id);
+                    const run = cell && Cells().shownRun(cell);
+                    if (run) this.results.delete(id + ":" + run.run_id);
+                    this.rerender(id);
+                },
                 flaggedByType: (id, keep) => API.flaggedByType(this.notebookId, id, keep).then((a) => a.by_type),
                 figures: (id, runId) => this.figures(id, runId),
                 recolor: (id, column) => this.recolor(id, column),
@@ -1675,6 +1683,42 @@ window.ScimapWorkspace = (function () {
                 this.figureSets.get(key).catch(() => this.figureSets.delete(key));
             }
             return this.figureSets.get(key);
+        }
+
+        /** A person's colour for one group of `column` (a legend's picker): every map on the page takes it
+         *  at once ("scimap:colors"), the notebook keeps it (palette.set_color), and the other steps are
+         *  drawn again so their plots use it. `node`: the map it was picked on, whose step is not redrawn. */
+        saveColor(column, category, color, node) {
+            window.dispatchEvent(new CustomEvent("scimap:colors", { detail: { column, category, color } }));
+            const source = node && node.closest ? node.closest("[data-cell]") : null;
+            if (source) this.colorSource = source.dataset.cell;
+            const key = column + "\u0000" + category;
+            this.colorTimers = this.colorTimers || new Map();
+            clearTimeout(this.colorTimers.get(key));
+            // The picker's Custom field sends every step of a drag: keep the last.
+            this.colorTimers.set(key, setTimeout(() => {
+                this.colorTimers.delete(key);
+                API.setColor(this.notebookId, column, category, color).then(() => {
+                    clearTimeout(this.colorRedraw);
+                    this.colorRedraw = setTimeout(() => this.redrawForColors(), 600);
+                }).catch((err) => this.toast("The colour was not kept: " + err.message));
+            }, 350));
+        }
+
+        redrawForColors() {
+            if (this.colorTimers && this.colorTimers.size) return;
+            if (this.figureSets) this.figureSets.clear();
+            const cells = (this.view && this.view.notebook && this.view.notebook.cells) || [];
+            cells.forEach((c) => {
+                if (c.id === this.colorSource) return;
+                // What was drawn and kept for it goes: its plots come back drawn with the new colours.
+                if (window.ScimapViews) window.ScimapViews.forget(c.id);
+                if (window.ScimapFigures) window.ScimapFigures.forget(c.id + ":");
+                const local = this.local(c.id);
+                local.version = (local.version || 0) + 1;
+            });
+            this.colorSource = null;
+            this.paintColumn();
         }
 
         async recolor(cellId, column) {
@@ -3067,6 +3111,8 @@ window.ScimapWorkspace = (function () {
         const workspace = new Workspace(root);
         workspace.boot();
         window.__scimap = workspace;
+        // Legends' colour pickers save through here (scimapEmbed.js, scimapFigures.js).
+        window.ScimapColors = { save: (column, category, color, node) => workspace.saveColor(column, category, color, node) };
         return workspace;
     }
 

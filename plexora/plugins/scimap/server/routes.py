@@ -685,6 +685,15 @@ def cell_colors(notebook_id, cell_id):
     return _ok(colors=notebooks.color_codes(notebook_id, cell_id, column))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/colors", methods=["POST"])
+@_guarded
+def notebook_color(notebook_id):
+    """`{column, category, color}`: a person's colour for one group, everywhere in this notebook."""
+    store.load(notebook_id)  # a notebook that is not there is a 404, not a new map
+    body = _body()
+    return _ok(colors=palette.set_color(notebook_id, body.get("column"), body.get("category"), body.get("color")))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/lasso", methods=["POST"])
 @_guarded
 def cell_lasso(notebook_id, cell_id):

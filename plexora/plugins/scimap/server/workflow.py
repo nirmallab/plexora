@@ -551,7 +551,15 @@ def final_summary(document, work, listed, bits=None) -> dict:
         except Exception:  # noqa: BLE001 -- a step without its reading still reports
             could = None
         if could and (cached or {}).get("warnings") and cell["tool"] == "cluster":
-            could = {"text": "These clusters may not be distinct cell types: check them before naming any."}
+            could = {"text": headlines.doubt_sentence((cached or {}).get("stability"))}
+        if could and (cached or {}).get("niches") and cell["tool"] == "neighborhoods":
+            # The neighborhoods that hold up and those to check, as the step's own result says them.
+            from plexora.plugins.scimap.server import results
+
+            kept = store.get_result(document["id"], notebooks.STABILITY_KEY.format(run_id=run["run_id"]))
+            niche = headlines.niche_hypothesis(results.niche_calls(cached["niches"], kept))
+            if niche:
+                could = {"text": niche}
         if could and len(hypotheses) < FINAL_HYPOTHESES:
             hypotheses.append({"kind": "hypothesis", "text": _plain(could["text"], "Could mean:"), "cell": cell["id"]})
         then = reading.look_next(cell["tool"], mode)

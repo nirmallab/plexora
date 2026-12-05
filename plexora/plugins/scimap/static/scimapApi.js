@@ -103,6 +103,7 @@ window.ScimapApi = (function () {
         cancel: (id, cid) => request("POST", cell(id, cid) + "/cancel", {}),
         result: (id, cid, refresh) => request("GET", cell(id, cid) + "/result" + (refresh ? "?refresh=1" : "")),
         colors: (id, cid, column) => request("GET", cell(id, cid) + "/colors?column=" + encodeURIComponent(column)),
+        setColor: (id, column, category, color) => request("POST", nb(id) + "/colors", { column, category, color }),
         stability: (id, cid, compute) => request(compute ? "POST" : "GET", cell(id, cid) + "/stability", compute ? {} : undefined),
         flaggedByType: (id, cid, keep) => request("GET", cell(id, cid) + "/flagged_by_type?keep="
             + encodeURIComponent((keep || []).join(","))),

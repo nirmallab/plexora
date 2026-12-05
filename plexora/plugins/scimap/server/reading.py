@@ -1020,6 +1020,16 @@ def _neighborhoods(tool_id, view_id, body, opts, entry, mode):
         caveats.append(_fact(f"{_cap(_and([name(m) for m in members]))} hold nearly the same mix: likely one "
                              "compartment.", group=str(members[0])))
         break
+    niches = body.get("niches") or {}
+    rare = [r for r in niches.get("rows") or [] if (r.get("n_images") or 0) >= 2
+            and (r.get("present") or 0) / r["n_images"] < 0.5]
+    if rare:
+        # Each image counted once (owner, 2026-12-04): a neighborhood in few images may be one image's feature.
+        r = rare[0]
+        caveats.append(_fact(f"{_cap(name(r['id']))} is in only {r['present']} of {r['n_images']} {w['sample']}s: it "
+                             f"may belong to those {w['sample']}s rather than recur in the tissue.",
+                             tip=f"Present: at least {round((niches.get('presence') or 0.01) * 100)}% of the "
+                                 f"{w['sample']}'s {w['units']}.", group=r["id"]))
     caveats.append(_tiny(groups, name, w))
     lead = next((f["target"] for f in facts if (f.get("target") or {}).get("group")), {})
     could = _could(f"{_cap(name(lead['group']))} may be a tissue compartment rich in {kind(lead['marker'])}; check it on "
@@ -1198,7 +1208,7 @@ def in_result(tool_id, view_id, body, *, opts=None, entry=None, mode=None) -> li
 
 def stability(found, tool_id="cluster", mode=None) -> list[dict]:
     """"In your result" for a stability check (`results._stability_verdict`)."""
-    from plexora.plugins.scimap.server import results
+    from plexora.plugins.scimap.server import headlines, results
 
     if not isinstance(found, dict) or not found.get("text"):
         return []
@@ -1220,7 +1230,19 @@ def stability(found, tool_id="cluster", mode=None) -> list[dict]:
         out.append(_fact(f"Checked on {_int(found['n'])} {w['units']} sampled across {w['sample']}s; nothing was "
                          "written."))
     verdict = found.get("verdict")
-    if verdict == "separated":
+    doubted = sorted({*(found.get("loose") or ()), *(found.get("between") or ())}, key=results._natural)  # noqa: SLF001
+    held = found.get("held") or []
+    every = {c.get("name") for c in found.get("clusters") or []}
+    if doubted:
+        # By name, the way the step's text says them (the clusters to check, then those that hold).
+        out.insert(0, _fact(results._cluster_sentences(found.get("clusters") or [], {  # noqa: SLF001
+            "loose": found.get("loose") or [], "between": found.get("between") or [], "held": held}, groups)[0]
+            + ".", tip="Per cluster: the share of its cells a reseeded run keeps together, and the share closer "
+                       "to another cluster than to their own."))
+    if doubted and held and not set(doubted) >= every:
+        out.append(_could(f"{headlines._capital(results._named(held, groups))} may be real populations; "  # noqa: SLF001
+                          f"{results._named(doubted, groups)} may be pieces of others or a continuum."))  # noqa: SLF001
+    elif verdict == "separated":
         out.append(_could(f"These {groups} may be real populations rather than cuts of a continuum."))
     elif verdict in ("continuum", "unstable"):
         out.append(_could(f"These {groups} may be one population cut into pieces, or a continuum; fewer {groups} "

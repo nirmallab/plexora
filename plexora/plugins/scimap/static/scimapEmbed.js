@@ -101,6 +101,10 @@ window.ScimapEmbed = (function () {
      *  (a Set of codes), collapsed, glass, onFold(), onAll(codes to hide)}. */
     function fillLegend(legend, meta, o) {
         legend.removeAttribute("data-tip");
+        // The last paint's pickers: each parks a popover on <body> and listens on document.
+        (legend.smPickers || []).forEach((p) => p.destroy && p.destroy());
+        legend.smPickers = [];
+        const pick = typeof o.onColor === "function" && typeof ColorSwatchPicker === "function";
         const hidden = o.hidden || new Set();
         const collapsed = Boolean(o.collapsed);
         const codes = meta.categories.map((_, i) => i);
@@ -124,10 +128,27 @@ window.ScimapEmbed = (function () {
             const off = hidden.has(code);
             list.append(h("div.sm-emb-legend-row" + (off ? ".is-off" : ""), { role: "option", "aria-selected": String(!off),
                 "data-code": String(code), title: name },
-            h("span.sm-emb-swatch", { style: { background: color } }), h("span.sm-emb-legend-name", null, name),
+            pick && code !== MISSING ? swatchPicker(legend, color, name, (hex) => o.onColor(code, hex))
+                : h("span.sm-emb-swatch", { style: { background: color } }), h("span.sm-emb-legend-name", null, name),
             h("span.sm-emb-legend-n", null, fmt(count)), h("span.sm-emb-legend-p", null, pct(count, o.n || 0))));
         });
         legend.append(list);
+    }
+
+    //: The picker's one-click colours: SCIMAP Pro's Okabe-Ito, then a grey (palette.py).
+    const PICK_PRESETS = [
+        { label: "Blue", hex: "#0072b2" }, { label: "Orange", hex: "#c68800" }, { label: "Green", hex: "#009e73" },
+        { label: "Pink", hex: "#cc79a7" }, { label: "Sky blue", hex: "#4a9ccb" }, { label: "Vermilion", hex: "#d55e00" },
+        { label: "Olive", hex: "#9f9728" }, { label: "Grey", hex: "#606060" }, { label: "Red", hex: "#d62728" },
+        { label: "Purple", hex: "#aa40fc" }, { label: "Brown", hex: "#8c564b" }, { label: "Black", hex: "#222222" },
+    ];
+
+    /** A legend swatch that opens core's colour picker (ColorSwatchPicker, as everywhere in Plexora). */
+    function swatchPicker(legend, color, name, onChange) {
+        const mount = h("span.sm-emb-swatch-pick");
+        legend.smPickers.push(new ColorSwatchPicker(mount, { value: color, presets: PICK_PRESETS,
+            title: "Colour for " + name, onChange }));
+        return mount;
     }
 
     function icon(name, size) {
@@ -348,6 +369,9 @@ window.ScimapEmbed = (function () {
             this.onBus = (e) => this.fromBus(e && e.detail);
             this.onMode = () => this.applyStyle();
             this.onRegion = () => this.applyRegion();
+            // A colour picked anywhere in the notebook (ScimapColors): this map's groups follow.
+            this.onColors = (e) => this.takeColor(e && e.detail);
+            window.addEventListener("scimap:colors", this.onColors);
             window.addEventListener("plexora:cells-selected", this.onBus);
             window.addEventListener("plexora:cells-selection-mode", this.onMode);
             window.addEventListener("plexora:cells-region", this.onRegion);
@@ -1394,10 +1418,28 @@ window.ScimapEmbed = (function () {
                     h("span.sm-emb-scale-end", null, hi.toFixed(digits)));
                 return;
             }
+            const colors = !this.glass && window.ScimapColors;
             fillLegend(legend, meta, {
                 n, hidden: this.hiddenSet(), collapsed, glass: this.glass,
                 onFold: () => { this.saveSettings({ legend: collapsed }); this.paintLegend(); },
                 onAll: (codes) => this.setHidden(codes),
+                onColor: colors ? (code, hex) => colors.save(meta.column, meta.categories[code], hex, this.root) : null,
+            });
+        }
+
+        /** `{column, category, color}`: a group's new colour, on the map at once; the legend's own picker
+         *  already shows it. */
+        takeColor(detail) {
+            const meta = this.colorMeta;
+            if (!detail || !meta || meta.kind !== "category" || meta.column !== detail.column) return;
+            const code = meta.categories.indexOf(detail.category);
+            if (code < 0 || meta.colors[code] === detail.color) return;
+            meta.colors[code] = detail.color;
+            this.paintColors();
+            const swatch = this.legend.querySelector('.sm-emb-legend-row[data-code="' + code + '"] .sm-emb-swatch');
+            if (swatch) swatch.style.background = detail.color;
+            (this.legend.smPickers || []).forEach((p) => {
+                if (p.title === "Colour for " + detail.category && p.setValue) p.setValue(detail.color);
             });
         }
 
@@ -1452,7 +1494,8 @@ window.ScimapEmbed = (function () {
             };
             this.legend.addEventListener("pointerdown", (e) => {
                 const row = e.target.closest(".sm-emb-legend-row");
-                if (!row || e.button !== 0) return;
+                // The swatch opens the colour picker; the rest of the row shows or hides the group.
+                if (!row || e.button !== 0 || e.target.closest(".sm-emb-swatch-pick")) return;
                 e.preventDefault();
                 e.stopPropagation();
                 const code = Number(row.dataset.code);
@@ -1481,7 +1524,7 @@ window.ScimapEmbed = (function () {
             this.legend.addEventListener("pointercancel", end);
             this.legend.addEventListener("dblclick", (e) => {
                 const row = e.target.closest(".sm-emb-legend-row");
-                if (!row) return;
+                if (!row || e.target.closest(".sm-emb-swatch-pick")) return;
                 const code = Number(row.dataset.code);
                 // The two clicks of a double-click toggled the group twice; it
                 // is shown again, then its cells are selected.
@@ -2014,6 +2057,8 @@ window.ScimapEmbed = (function () {
             window.removeEventListener("plexora:cells-selected", this.onBus);
             window.removeEventListener("plexora:cells-selection-mode", this.onMode);
             window.removeEventListener("plexora:cells-region", this.onRegion);
+            window.removeEventListener("scimap:colors", this.onColors);
+            (this.legend.smPickers || []).forEach((p) => p.destroy && p.destroy());
             this.closePop();
             if (this.sizes) this.sizes.disconnect();
             if (this.gl) this.gl.destroy();

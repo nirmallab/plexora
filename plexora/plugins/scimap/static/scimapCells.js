@@ -1119,7 +1119,11 @@ window.ScimapCells = (function () {
             const go = button("Check stability", { class: "sm-btn-sm", icon: "shield", onclick: () => {
                 go.disabled = true;
                 go.textContent = "Checking…";
-                ctx.stability(cell.id, true).then(show).catch((e) => {
+                ctx.stability(cell.id, true).then((found) => {
+                    show(found);
+                    // The neighborhoods table takes each neighborhood's call from the check: draw it again.
+                    if (cell.tool === "neighborhoods" && ctx.refreshResult) ctx.refreshResult(cell.id);
+                }).catch((e) => {
                     go.disabled = false;
                     go.textContent = "Check stability";
                     row.append(h("span.sm-stability-err", null, " " + ((e && e.message) || "The check failed.")));
@@ -1146,6 +1150,7 @@ window.ScimapCells = (function () {
         if (tool === "composition") hooks.table = () => compositionTable(cell, ctx, body);
         else if (body.table) hooks.table = () => plainTable(cell, ctx, body.table);
         const out = [window.ScimapViews.grid(cell, ctx, run, figs, hooks)];
+        if (tool === "neighborhoods" && body.niches && (body.niches.rows || []).length) out.push(nicheTable(cell, ctx, body.niches));
         if (body.mapping && body.groups) {
             const rows = Object.entries(body.mapping).map(([to, from]) => h("tr", null,
                 h("td", null, to), h("td.is-muted", null, from.join(", "))));
@@ -1163,6 +1168,100 @@ window.ScimapCells = (function () {
         }
         setCsv(cell, ctx, body);
         return h("div.sm-result-body", null, out);
+    }
+
+    // Neighborhood detection, each neighborhood across images (server: results._niches / niche_calls). The
+    // image is the unit: per-image ratios, "k of n images", a p only from six images. No composite score:
+    // stability, presence and the defining types sit side by side; a verdict word only where they agree.
+    const NICHE_STABLE = {
+        held: ["Holds together", "A reseeded run keeps most of its cells together, and they are not closer to another neighborhood."],
+        loose: ["Not re-found", "A reseeded run does not keep its cells together: it may come from the grouping rather than the tissue."],
+        between: ["Sits between", "Many of its cells are closer to another neighborhood than to their own."],
+        partly: ["Partly", "A reseeded run keeps some of its cells together: neither clearly re-found nor lost."],
+    };
+
+    function foldText(x) {
+        if (x == null) return "";
+        return (x >= 10 ? x.toFixed(0) : x.toFixed(1)) + "×";
+    }
+
+    function pText(p) {
+        return p < 0.001 ? "<0.001" : String(Number(p.toPrecision(2)));
+    }
+
+    function nicheType(t, niches) {
+        const unit = niches.word || "image";
+        const tip = [t.kind + ": " + foldText(t.fold) + " its share of the " + unit
+            + (t.pooled ? " (all cells pooled: no " + unit + " has enough of this neighborhood)" : " (median over " + t.n + " " + unit + "s; log2 ratio " + (t.log2 != null ? t.log2.toFixed(2) : "–") + ")")
+            + (t.share != null ? "; " + pct(t.share * 100) + " of the neighborhood" : "") + "."];
+        if (!t.pooled) tip.push("More " + t.kind + " than in the " + unit + " as a whole in " + t.k + " of " + t.n + " " + unit + "s.");
+        if (t.p_adj != null) tip.push("Adjusted p " + t.p_adj + " (raw " + t.p + "): signed-rank test of the per-" + unit + " ratios, corrected over every neighborhood and cell type tested.");
+        return h("span.sm-niche-type", { "data-tooltip": tip.join(" ") },
+            h("strong", null, t.kind), " " + foldText(t.fold),
+            t.pooled ? null : h("span.sm-niche-k", null, " · " + t.k + "/" + t.n),
+            t.p_adj != null ? h("span.sm-niche-k", null, " · p " + pText(t.p_adj)) : null);
+    }
+
+    function nicheTable(cell, ctx, niches) {
+        const unit = niches.word || "image";
+        const rows = niches.rows.map((r) => {
+            const st = r.stability && NICHE_STABLE[r.stability];
+            const verdict = r.verdict ? h("span.sm-niche-verdict" + (r.verdict === "Holds up" ? ".is-ok" : ".is-warn"), {
+                "data-tooltip": r.verdict === "Holds up"
+                    ? "Stable when regrouped, present in most " + unit + "s" + (niches.testable ? ", and its top cell type comes back " + unit + " after " + unit + "." : ".")
+                    : (r.few_images ? "Present in few " + unit + "s." : "Not stable when regrouped.") + " Check it on the tissue before naming it.",
+            }, r.verdict) : null;
+            return h("tr", null,
+                h("td", null, r.id),
+                h("td", null, r.name, (r.near || []).length ? h("span.sm-niche-near", {
+                    "data-tooltip": "Nearly the same mix as " + r.near.join(", ") + ": likely one compartment." }, " ≈ " + r.near.join(", ")) : null),
+                h("td.is-num", null, n(r.cells)),
+                h("td", null, h("div.sm-niche-types", null, (r.types || []).map((t) => nicheType(t, niches)))),
+                h("td.is-num" + (r.few_images ? ".sm-niche-few" : ""), {
+                    "data-tooltip": "Present (at least " + Math.round((niches.presence || 0.01) * 100) + "% of the " + unit + "'s cells) in "
+                        + r.present + " of " + r.n_images + " " + unit + "s; at least " + niches.min_cells + " of its cells in " + r.counted + "." },
+                    r.present + " of " + r.n_images),
+                h("td" + (st ? "" : ".is-muted"), st ? { "data-tooltip": st[1] } : null, st ? st[0] : (niches.ran ? "–" : "Not checked")),
+                h("td", null, verdict));
+        });
+        const table = h("table.sm-table.sm-niche-table", null,
+            h("thead", null, h("tr", null, h("th", null, "Neighborhood"), h("th", null, "Suggested name"), h("th.is-num", null, "Cells"),
+                h("th", { "data-tooltip": "The cell types that set it apart: each one's share in the neighborhood over its share of the " + unit + ", and in how many " + unit + "s it is higher." }, "Defined by"),
+                h("th.is-num", null, "In " + unit + "s"), h("th", null, "Stable"), h("th", null, ""))),
+            h("tbody", null, rows));
+        const actions = [];
+        if (niches.name_offer) {
+            const offer = niches.name_offer;
+            actions.push(button(offer.label, { class: "sm-btn-sm", icon: "pen", title: offer.text,
+                onclick: () => ctx.addTool(offer.tool, offer.params || {}, cell.id) }));
+        }
+        const compare = niches.compare || {};
+        if ((compare.offers || []).length) {
+            actions.push(button("Compare by…", { class: "sm-btn-sm", icon: "compare", title: compare.text,
+                onclick: (e) => ctx.menu(e.currentTarget, compare.offers.map((o) => ({ label: o.label, icon: "compare",
+                    title: compare.text, onSelect: () => ctx.addTool(o.tool, o.params || {}, cell.id) }))) }));
+        } else if (compare.reason) {
+            actions.push(h("span.sm-muted", null, compare.reason));
+        }
+        if (!niches.ran && ctx.stability) {
+            const go = button("Check stability", { class: "sm-btn-sm", icon: "shield", onclick: () => {
+                go.disabled = true;
+                go.textContent = "Checking…";
+                ctx.stability(cell.id, true).then(() => { if (ctx.refreshResult) ctx.refreshResult(cell.id); }).catch((e) => {
+                    go.disabled = false;
+                    go.textContent = "Check stability";
+                    ctx.toast((e && e.message) || "The check failed.");
+                });
+            } });
+            actions.push(go);
+        }
+        return h("div.sm-stack.sm-niches", null,
+            h("span.sm-section-label", null, "Each neighborhood across " + unit + "s"),
+            table,
+            niches.no_test ? h("p.sm-niche-note", null, niches.no_test) : null,
+            h("p.sm-niche-note", null, "Each " + unit + " counts once. A cell type in a neighborhood is not tested cell by cell: "
+                + "the neighborhoods were built from these mixes."),
+            actions.length ? h("div.sm-niche-actions", null, actions) : null);
     }
 
     // Every cell of the embedding, drawn on the GPU, with a lasso that tests

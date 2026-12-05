@@ -243,7 +243,7 @@
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261128_about",
+        "/client/src/css/main.css?v=20261204_swatch",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
         "/client/src/css/openProject.css?v=20261103_select_all"
       ],
@@ -573,9 +573,9 @@
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261128_about",
+        "/client/src/css/main.css?v=20261204_swatch",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
-        "/client/src/css/viewer.css?v=20261127_r4",
+        "/client/src/css/viewer.css?v=20261204_swatch",
         "/client/src/css/quickView.css?v=20261021_native_drop",
         "/client/src/css/agentPanel.css?v=20261124_parallel_looks",
         "/client/src/css/chatPanel.css?v=20261011_fold"
@@ -970,9 +970,9 @@
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261128_about",
+        "/client/src/css/main.css?v=20261204_swatch",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
-        "/client/src/css/viewer.css?v=20261127_r4",
+        "/client/src/css/viewer.css?v=20261204_swatch",
         "/client/src/css/quickView.css?v=20261021_native_drop",
         "/client/src/css/agentPanel.css?v=20261124_parallel_looks",
         "/client/src/css/chatPanel.css?v=20261011_fold",
