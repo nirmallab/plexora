@@ -1,0 +1,27 @@
+# How to read this: the Cell aggregates views (Advanced). `see`, `question`, `cannot_conclude`, `mistakes` and
+# `next` describe the plot (Observed); `may_mean`, `or` are readings of it (Hypothesis).
+family: aggregates
+line: 'Could mean: patches of one type are structures such as nests or aggregates. A purity threshold, not a test; each {sample} is described on its own.'
+views:
+  tissue:
+    question: Where does one {identity} fill most of each {unit}'s neighborhood?
+    patterns:
+    - see: Compact patches of a rare type.
+      may_mean: A structure such as a lymphoid aggregate or a tumor nest.
+      or: A dense region of segmentation, or a fold that crowds {units}.
+    - see: One type colors nearly the whole tissue.
+      may_mean: That type is most of the tissue.
+      or: 'A purity too low: any majority wins its own neighborhood.'
+    cannot_conclude: That a patch is more than chance; nothing is tested.
+    mistakes: Reading 'non-significant' as a test result; it means below the purity threshold.
+    next: Raise the purity for dense cores; {Unit} composition by the aggregate column.
+  table:
+    question: How many {units} of each {sample} are in each kind of patch?
+    patterns:
+    - see: Patches of one type in one {sample} only.
+      may_mean: A structure that {sample} has.
+      or: That {sample} holds far more of the type, or a different region of tissue.
+    cannot_conclude: A difference between conditions; that needs Compare groups on many {sample}s.
+    mistakes: Comparing runs made at different purities or radii.
+    next: Compare groups on the aggregate column's shares between conditions.
+look_next: 'Count the patches per {sample} and compare them between conditions with Compare groups; quote the purity and the radius.'

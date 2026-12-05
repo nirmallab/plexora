@@ -1563,6 +1563,115 @@ def survival_summary(path, label, work, eff):
             "table": {"columns": columns, "rows": rows}}
 
 
+def _reach(eff, work) -> str:
+    """", within 30 px": an Advanced spatial step's radius in the coordinates' unit (µm after the per-image
+    conversion, WP29)."""
+    from plexora.plugins.scimap.server import units
+
+    k = (eff or {}).get("kwargs") or {}
+    radius = _finite_num(k.get("radius"))
+    if radius is None:
+        return ""
+    um = (work or {}).get("coordinate_unit") == "um" or k.get("xCoordinate") == units.X_UM
+    return f", within {radius:g} {'µm' if um else 'px'}"
+
+
+def _count(value) -> int:
+    v = _finite_num(value)
+    return int(round(v)) if v is not None else 0
+
+
+def proximity_summary(path, label, work, eff):
+    """Proximity score: SCIMAP Pro's table (`uns[label]`), one row per image: the cells in the zone where
+    every chosen type is in the neighborhood, over all cells (volume) and over the chosen types' cells
+    (density). Nothing is tested."""
+    from plexora.plugins.scimap.server import headlines
+
+    frame = _uns_frame(path, label)
+    params = _uns_dict(path, f"{label}_params")
+    kinds = [str(t) for t in (params.get("proximity") if params.get("proximity") is not None
+                              else ((eff or {}).get("kwargs") or {}).get("proximity") or [])]
+    known = {"All Cells", "Proximity Volume", "Celltype of interest", "Proximity Density"}
+    zone = next((c for c in frame.columns if str(c) not in known), None)
+    rows, records = [], []
+    for image, r in zip([str(i) for i in frame.index], frame.to_dict("records")):
+        record = {"image": image, "zone": _count(r.get(zone)) if zone is not None else None,
+                  "cells": _count(r.get("All Cells")), "volume": _finite_num(r.get("Proximity Volume")),
+                  "chosen": _count(r.get("Celltype of interest")), "density": _finite_num(r.get("Proximity Density"))}
+        records.append(record)
+        rows.append([image, record["zone"], record["cells"], _num(100 * record["volume"], 2)
+                     if record["volume"] is not None else None, record["chosen"],
+                     _num(100 * record["density"], 2) if record["density"] is not None else None])
+    made = headlines.proximity(records, kinds, reach=_reach(eff, work),
+                               sample_word=headlines._words(work).get("sample") or "image")  # noqa: SLF001
+    columns = [{"key": "image", "label": "Image"}, {"key": "zone", "label": "Cells in the zone", "num": True},
+               {"key": "cells", "label": "All cells", "num": True},
+               {"key": "volume", "label": "% of all cells in the zone", "num": True},
+               {"key": "chosen", "label": "Cells of the chosen types", "num": True},
+               {"key": "density", "label": "% of the chosen types in the zone", "num": True}]
+    return {**made, "kinds": kinds, "images": [r["image"] for r in records],
+            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+            "table": {"columns": columns, "rows": rows}}
+
+
+#: What `sp.spatialAggregate` stores for a cell below the purity threshold: its spelling, not a test result.
+BELOW_PURITY = "non-significant"
+
+
+def aggregates_summary(path, label, work, eff):
+    """Cell aggregates: cells in each aggregate per image (SCIMAP Pro's counts, `pl.barplot`), with each
+    image's share; the cells below the purity threshold as their own row. Nothing is tested."""
+    from plexora.plugins.scimap.server import headlines
+
+    table = counts_by_image(path, label, work)
+    kinds = natural([c for c in table.columns if c != BELOW_PURITY]) + \
+        ([BELOW_PURITY] if BELOW_PURITY in table.columns else [])
+    rows, per_image = [], {}
+    for image in natural(table.index):
+        total = float(table.loc[image].sum())
+        per_image[image] = {k: int(table.loc[image, k]) for k in kinds}
+        for k in kinds:
+            n = int(table.loc[image, k])
+            if n:
+                rows.append([image, "below purity" if k == BELOW_PURITY else k, n,
+                             _num(100 * n / total, 2) if total else None])
+    k = (eff or {}).get("kwargs") or {}
+    made = headlines.aggregates(per_image, purity=k.get("purity"), reach=_reach(eff, work), below=BELOW_PURITY,
+                                sample_word=headlines._words(work).get("sample") or "image")  # noqa: SLF001
+    columns = [{"key": "image", "label": "Image"}, {"key": "aggregate", "label": "Aggregate of"},
+               {"key": "cells", "label": "Cells", "num": True}, {"key": "share", "label": "% of the image", "num": True}]
+    return {**made, "images": list(per_image), "kinds": [k for k in kinds if k != BELOW_PURITY],
+            "table": {"columns": columns, "rows": rows}}
+
+
+def hotspots_summary(path, label, work, eff):
+    """Hotspots: SCIMAP Pro's table (`uns[label]`), one row per thing mapped and image: the hot and cold cells
+    after the false discovery rate within that image, and their shares."""
+    from plexora.plugins.scimap.server import headlines
+
+    frame = _uns_frame(path, label).reset_index()
+    params = _uns_dict(path, f"{label}_params")
+    feature = "feature" if "feature" in frame.columns else frame.columns[0]
+    records = [{"feature": str(r.get(feature)), "image": str(r.get("image")), "hot": _count(r.get("hot")),
+                "cold": _count(r.get("cold")), "cells": _count(r.get("nCells"))} for r in frame.to_dict("records")]
+    records.sort(key=lambda r: (r["feature"], r["image"]))
+    rows = [[r["feature"], r["image"], r["hot"], r["cold"],
+             _num(100 * r["hot"] / r["cells"], 2) if r["cells"] else None,
+             _num(100 * r["cold"] / r["cells"], 2) if r["cells"] else None, r["cells"]] for r in records]
+    k = (eff or {}).get("kwargs") or {}
+    marker = bool(((eff or {}).get("inputs") or {}).get("marker"))
+    made = headlines.hotspots(records, alpha=_finite_num(params.get("alpha")) or _finite_num(k.get("alpha")) or 0.05,
+                              reach=_reach(eff, work), marker=marker,
+                              sample_word=headlines._words(work).get("sample") or "image")  # noqa: SLF001
+    columns = [{"key": "feature", "label": "Marker" if marker else "Cell type"}, {"key": "image", "label": "Image"},
+               {"key": "hot", "label": "Hot cells", "num": True}, {"key": "cold", "label": "Cold cells", "num": True},
+               {"key": "pct_hot", "label": "% hot", "num": True}, {"key": "pct_cold", "label": "% cold", "num": True},
+               {"key": "cells", "label": "Cells", "num": True}]
+    return {**made, "names": sorted({r["feature"] for r in records}),
+            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+            "table": {"columns": columns, "rows": rows}}
+
+
 def _no_fold(row, groups, params, sample):
     """The table's note on a row SCIMAP Pro gave no fold (COMPUTATIONAL-R5-02)."""
     from plexora.plugins.scimap.server import headlines
@@ -1846,6 +1955,12 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         body = survival_summary(path, label, work, eff)
     elif tool_id == "quality":
         body = quality_summary(path, label, work, eff)
+    elif tool_id == "proximity":
+        body = proximity_summary(path, label, work, eff)
+    elif tool_id == "aggregates":
+        body = aggregates_summary(path, label, work, eff)
+    elif tool_id == "hotspots":
+        body = hotspots_summary(path, label, work, eff)
     elif tool_id == "svg":
         body = svg_summary(path, label, work)
     elif tool_id == "normalize":

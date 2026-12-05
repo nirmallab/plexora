@@ -1,0 +1,39 @@
+# How to read this: the Proximity score views (Advanced). `see`, `question`, `cannot_conclude`, `mistakes` and
+# `next` describe the plot (Observed); `may_mean`, `or` are readings of it (Hypothesis).
+family: proximity
+line: 'Could mean: the chosen types share an interface in the {sample}s with a large zone. Nothing is compared with chance; each {sample} is described on its own.'
+views:
+  scores:
+    question: How much of each {sample} lies where the chosen types meet, and how much of their own {units}?
+    patterns:
+    - see: One {sample} with a much larger zone than the rest.
+      may_mean: The chosen types meet over more of that tissue.
+      or: That {sample} simply holds more of the chosen types, or a different region of the tissue.
+    - see: A small share of all {units} but a large share of the chosen types.
+      may_mean: Few {units} of a type, nearly all of them at the interface.
+      or: A rare type whose few {units} happen to sit beside a common one.
+    cannot_conclude: That the types meet more than chance; nothing here is compared with a null.
+    mistakes: Comparing runs made at different radii; reading a difference between {sample}s as a cohort finding.
+    next: Cell–cell interaction for a test against chance; Tissue map to see the zone.
+  tissue:
+    question: Which {units} of the chosen types does the zone reach, and where?
+    patterns:
+    - see: The marked {units} line a border between two regions.
+      may_mean: An interface, such as an invasive margin.
+      or: Two compartments that touch only along a cut edge.
+    - see: The marked {units} are scattered.
+      may_mean: Mixing of the chosen types through the tissue.
+      or: A radius large enough that most neighborhoods hold every type.
+    cannot_conclude: The scores themselves; the map marks the {units} the zone reaches, the scores count the {units} that define it.
+    mistakes: Counting the marked {units} as the score.
+    next: Scores view; try a smaller radius.
+  table:
+    question: The exact numbers behind the plot.
+    patterns:
+    - see: A {sample} with zero {units} in the zone.
+      may_mean: The chosen types never all meet within the radius there.
+      or: One of the types is missing from that {sample}.
+    cannot_conclude: A difference between conditions; that needs Compare groups on many {sample}s.
+    mistakes: Treating {sample}s from one patient as independent.
+    next: Check the counts of each type per {sample} in {Unit} composition.
+look_next: 'Test the same types against chance with Cell–cell interaction; a share per {sample} describes, it does not test.'

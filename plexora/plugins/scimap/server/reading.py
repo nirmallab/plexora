@@ -1269,11 +1269,107 @@ def _regions(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, caveats, could)
 
 
+def _table_rows(body) -> list:
+    table = (body or {}).get("table") or {}
+    keys = [c.get("key") for c in table.get("columns") or []]
+    return [dict(zip(keys, r)) for r in table.get("rows") or []]
+
+
+def _proximity(tool_id, view_id, body, opts, entry, mode):
+    """Proximity score: the images with the largest and smallest zone, the chosen types' share in it, and that
+    nothing is tested."""
+    w = _words(mode)
+    rows = [r for r in _table_rows(body) if _finite(r.get("volume")) is not None]
+    image = _image_of(opts, entry)
+    if image and view_id == "tissue":
+        rows = [r for r in rows if str(r.get("image")) == image] or rows
+    names = _and(body.get("kinds") or ["the chosen types"])
+    facts = []
+    tip = "Cells whose neighborhood holds every chosen type, over all cells (the proximity volume)."
+    if len(rows) == 1:
+        r = rows[0]
+        facts.append(_fact(f"{_pct(r['volume'])} of the {w['units']} in {r['image']} sit where {names} meet.",
+                           tip=tip, image=r["image"]))
+    elif rows:
+        hi = max(rows, key=lambda r: r["volume"])
+        lo = min(rows, key=lambda r: r["volume"])
+        facts.append(_fact(f"{hi['image']} has the largest zone: {_pct(hi['volume'])} of its {w['units']}.", tip=tip,
+                           image=hi["image"]))
+        facts.append(_fact(f"{lo['image']} has the smallest: {_pct(lo['volume'])}.", image=lo["image"]))
+    lead = max(rows, key=lambda r: _finite(r.get("density")) or 0) if rows else None
+    if lead is not None and _finite(lead.get("density")) is not None:
+        facts.append(_fact(f"In {lead['image']}, {_pct(lead['density'])} of the {names} {w['units']} are in the zone.",
+                           tip="The chosen types' cells in the zone, over all their cells (the proximity density).",
+                           image=lead["image"]))
+    caveat = _fact("Nothing here is compared with chance, so it tests nothing; Cell–cell interaction tests "
+                   "whether these kinds meet more often than chance.", tip="No p-value is computed.")
+    could = _could(f"{names} may share an interface in the images with a large zone; a type that is simply "
+                   "common reaches more of the tissue.") if rows else None
+    return _fit(facts, [caveat], could)
+
+
+def _aggregates(tool_id, view_id, body, opts, entry, mode):
+    """Cell aggregates: the share of cells in patches, the types that form most, and that nothing is tested."""
+    w = _words(mode)
+    contract = body.get("contract") or {}
+    types = contract.get("types") or {}
+    facts = []
+    share = _finite(contract.get("in_aggregates"))
+    if share is not None:
+        at = f" at {contract['purity']:g}% purity" if isinstance(contract.get("purity"), (int, float)) else ""
+        facts.append(_fact(f"{_pct(100 * share)} of the {w['units']} are in a patch that one cell type fills{at}.",
+                           tip="A cell is in a patch when one cell type makes up at least the purity share of "
+                               "its neighborhood."))
+    top = list(types.items())[:2]
+    if top:
+        facts.append(_fact("Most of them are in patches of " + _and([k for k, _ in top]) + ".", group=str(top[0][0])))
+    caveat = _fact("This thresholds a share and tests nothing; the other cells are below the purity threshold, "
+                   "stored as 'non-significant'.")
+    could = _could(f"Patches of {top[0][0]} may be structures such as nests or aggregates; a type that is most "
+                   "of the tissue fills its own neighborhood almost everywhere.", group=str(top[0][0])) if top else None
+    return _fit(facts, [caveat], could)
+
+
+def _hotspots(tool_id, view_id, body, opts, entry, mode):
+    """Hotspots: where the one shown is hot and cold, in which image most, and what the calls are relative to."""
+    w = _words(mode)
+    rows = _table_rows(body)
+    pick = (opts or {}).get("feature") if (opts or {}).get("feature") in {str(r.get("feature")) for r in rows} \
+        else None
+    names = [str(n) for n in body.get("names") or []]
+    shown = pick or (names[0] if len(names) == 1 else None)
+    if shown is None and rows:
+        ranked = sorted({str(r["feature"]) for r in rows},
+                        key=lambda f: -sum(int(r.get("hot") or 0) for r in rows if str(r["feature"]) == f))
+        shown = ranked[0]
+    mine = [r for r in rows if str(r.get("feature")) == shown]
+    facts = []
+    hot, cold = sum(int(r.get("hot") or 0) for r in mine), sum(int(r.get("cold") or 0) for r in mine)
+    cells = sum(int(r.get("cells") or 0) for r in mine)
+    if mine:
+        facts.append(_fact(f"{shown}: {_int(hot)} {w['units']} are hot (it is concentrated around them) and "
+                           f"{_int(cold)} cold (sparse around them), of {_int(cells)}.",
+                           tip="Getis-Ord Gi*, each cell's neighborhood against the rest of its image.",
+                           group=shown))
+        top = max(mine, key=lambda r: _finite(r.get("pct_hot")) or 0)
+        if len(mine) > 1 and _finite(top.get("pct_hot")):
+            facts.append(_fact(f"{top['image']} has the most: {_pct(top['pct_hot'])} of its {w['units']} hot.",
+                               image=top["image"]))
+    alpha = (body.get("contract") or {}).get("alpha")
+    caveat = _fact(f"Calls are at a false discovery rate of {alpha:g} within each {w['sample']}; neighboring "
+                   f"{w['units']} share neighbors, so they are not independent." if isinstance(alpha, (int, float))
+                   else "Calls are made within each image; neighboring cells share neighbors.")
+    could = _could(f"The hot area of {shown} may be a focus or a compartment; tissue with no structure still "
+                   "gives a few calls.", group=shown) if mine else None
+    return _fit(facts, [caveat], could)
+
+
 _FAMILIES = {"groups": _groups, "nbh_labels": _groups, "expression": _expression, "embedding": _embedding,
              "graph": _graph, "normalized": _normalized, "composition": _composition, "compare": _compare,
              "quality": _quality, "interaction": _interaction, "distance": _distance,
              "neighborhoods": _neighborhoods, "markers": _markers, "svg": _svg, "regions": _regions,
-             "association": _association, "survival": _survival}
+             "association": _association, "survival": _survival, "proximity": _proximity,
+             "aggregates": _aggregates, "hotspots": _hotspots}
 _TOOLS = {"region_expression": _regions}
 
 

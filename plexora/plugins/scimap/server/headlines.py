@@ -534,6 +534,106 @@ def survival(rows, params, *, column=None, measure=False, hand=False, sample_wor
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
 
 
+#: Said by every Advanced spatial step whose function tests nothing (SCIMAP Pro's own `not_when`).
+NO_P = "No p-value: the share is not compared with chance; Cell–cell interaction tests that."
+
+
+def _median(values) -> float:
+    ordered = sorted(values)
+    n = len(ordered)
+    return ordered[n // 2] if n % 2 else (ordered[n // 2 - 1] + ordered[n // 2]) / 2
+
+
+def proximity(rows, kinds, *, reach="", sample_word="image") -> dict:
+    """Proximity score: how much of each image lies where every chosen type is in a cell's neighborhood
+    (volume: of all cells) and how much of the chosen types' own cells (density), the median over the images
+    when there are several. Nothing is tested (`NO_P`). `rows`: `[{image, volume, density}]`, shares 0-1."""
+    names = _and(kinds) if kinds else "the chosen types"
+    usable = [r for r in rows if _finite(r.get("volume")) is not None]
+    contract = {"kinds": list(kinds), "n_images": len(usable), "p_read": False, "test": None}
+    if not usable or not any(_finite(r["volume"]) for r in usable):
+        return {"headline": {"strong": f"No cell has {names} all in its neighborhood",
+                             "rest": f"{reach}. A wider radius makes the zone larger."}, "contract": contract}
+    vol = [_finite(r["volume"]) for r in usable]
+    den = [_finite(r.get("density")) or 0.0 for r in usable]
+    contract.update(volume=_median(vol), density=_median(den))
+    if len(usable) == 1:
+        strong = f"{_share(vol[0])} of cells sit where {names} meet"
+        rest = f"{reach}; {_share(den[0])} of the {names} cells are in that zone."
+    else:
+        strong = f"A median {_share(_median(vol))} of cells sit where {names} meet"
+        rest = (f" (from {_share(min(vol))} to {_share(max(vol))} by {sample_word}){reach}; a median "
+                f"{_share(_median(den))} of the {names} cells are in that zone.")
+    return {"headline": {"strong": strong, "rest": f"{rest} {NO_P}"}, "contract": contract}
+
+
+def aggregates(per_image, *, purity=None, reach="", below="non-significant", sample_word="image") -> dict:
+    """Cell aggregates: the share of cells in a patch one cell type fills at `purity`, the types holding most,
+    and the range by image. Nothing is tested: the other cells are below the purity threshold, stored as
+    `below`. `per_image`: `{image: {aggregate: cells}}`."""
+    totals, inside, by_type = [], [], {}
+    for counts in per_image.values():
+        total = sum(counts.values())
+        n_in = sum(v for k, v in counts.items() if k != below)
+        if total:
+            totals.append(total)
+            inside.append(n_in / total)
+        for k, v in counts.items():
+            if k != below:
+                by_type[k] = by_type.get(k, 0) + v
+    n_cells, n_in = sum(totals), sum(by_type.values())
+    at = f" at {purity:g}% purity" if isinstance(purity, (int, float)) else ""
+    contract = {"in_aggregates": n_in / n_cells if n_cells else 0.0, "purity": purity, "p_read": False,
+                "test": None, "types": {k: v for k, v in sorted(by_type.items(), key=lambda kv: -kv[1])}}
+    tail = f" No test: the other cells are below the purity threshold (stored as '{below}')."
+    if not n_in:
+        return {"headline": {"strong": "No cell's neighborhood is filled by one cell type",
+                             "rest": f"{at}{reach}. A lower purity finds broader patches.{tail}"},
+                "contract": contract}
+    top = sorted(by_type.items(), key=lambda kv: -kv[1])[:3]
+    strong = f"{_share(n_in / n_cells)} of cells are in a patch of one cell type"
+    rest = f" ({', '.join(f'{k} {_share(v / n_cells)}' for k, v in top)}){at}{reach}"
+    if len(inside) > 1:
+        rest += f"; from {_share(min(inside))} to {_share(max(inside))} by {sample_word}"
+    return {"headline": {"strong": strong, "rest": rest + "." + tail}, "contract": contract}
+
+
+def hotspots(rows, *, alpha=ALPHA, reach="", marker=False, sample_word="image") -> dict:
+    """Hotspots: the cell type or marker most often called hot (Getis-Ord, each cell against the rest of its
+    own image, the false discovery rate applied per image), its hot and cold cells, and the next ones.
+    `rows`: `[{feature, image, hot, cold, cells}]`."""
+    pooled = {}
+    for r in rows:
+        p = pooled.setdefault(str(r["feature"]), {"hot": 0, "cold": 0, "cells": 0, "shares": []})
+        p["hot"] += int(r.get("hot") or 0)
+        p["cold"] += int(r.get("cold") or 0)
+        p["cells"] += int(r.get("cells") or 0)
+        if r.get("cells"):
+            p["shares"].append(int(r.get("hot") or 0) / int(r["cells"]))
+    ranked = sorted(pooled.items(), key=lambda kv: (-(kv[1]["hot"] / kv[1]["cells"] if kv[1]["cells"] else 0),
+                                                   -kv[1]["cold"]))
+    contract = {"alpha": alpha, "names": list(pooled), "p_read": True, "unit": "cell",
+                "hot": {k: v["hot"] for k, v in pooled.items()}, "cold": {k: v["cold"] for k, v in pooled.items()}}
+    caveat = (f" Hot and cold are relative to each {sample_word}, so tissue with no structure still gives some "
+              "calls, and neighboring cells share neighbors: the calls are not independent.")
+    how = f", at a false discovery rate of {alpha:g} within each {sample_word}{reach}"
+    if not ranked or not any(v["hot"] or v["cold"] for _, v in ranked):
+        what = "the marker" if marker else ("the cell type" if len(pooled) == 1 else f"{len(pooled)} cell types")
+        return {"headline": {"strong": f"No hot or cold cells for {what}", "rest": how + "." + caveat},
+                "contract": contract}
+    name, lead = ranked[0]
+    share = f" ({_share(lead['hot'] / lead['cells'])})" if lead["cells"] else ""
+    strong = f"{name}: {count(lead['hot'], 'hot cell')}{share}, where it is concentrated"
+    rest = f", and {lead['cold']:,} cold, where it is sparse{how}"
+    if len(lead["shares"]) > 1:
+        rest += f"; from {_share(min(lead['shares']))} to {_share(max(lead['shares']))} hot by {sample_word}"
+    rest += "."
+    more = [f"{k} {_share(v['hot'] / v['cells'])}" for k, v in ranked[1:3] if v["cells"] and v["hot"]]
+    if more:
+        rest += f" Then {', '.join(more)} hot."
+    return {"headline": {"strong": strong, "rest": rest + caveat}, "contract": contract}
+
+
 def _and(items) -> str:
     items = [str(i) for i in items]
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
@@ -1143,4 +1243,5 @@ __all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "I
            "compare", "compare_described", "composition", "feature_name", "floored", "rank_compare", "survival",
            "count", "distance", "doubt_sentence", "gate", "interaction", "labels", "markers", "niche_hypothesis",
            "niche_sentence", "niche_verdicts", "p_text", "plural", "region_enrichment",
-           "region_expression", "svg", "text", "times", "unit_line"]
+           "region_expression", "svg", "text", "times", "unit_line", "NO_P", "proximity", "aggregates",
+           "hotspots"]

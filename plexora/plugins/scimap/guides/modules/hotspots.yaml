@@ -1,0 +1,58 @@
+id: hotspots
+tool: hotspots
+title: Find where a type or a marker is concentrated
+summary: Where a {identity} or a {feature} is locally concentrated or sparse, with a p-value per {unit}.
+done_when: {cell: {tool: hotspots, is: result}}
+intro:
+  what: >-
+    Asks, for each {unit}, whether its neighborhood holds more of a {identity} or a {feature} than the rest
+    of its {sample}: hot where it is concentrated, cold where it is sparse.
+  why: >-
+    It says where in each {sample} something gathers, with a p-value per {unit}, rather than whether it
+    is patterned at all.
+  how: >-
+    Choose a cell type or a marker and the radius, then press Run. See the hot and cold {units} on the
+    tissue.
+steps:
+  - id: add
+    title: Where is it concentrated?
+    target: {anchor: tool, tool: hotspots}
+    text:
+      why: >-
+        Each {unit} is compared with the rest of its own {sample} (Getis-Ord), and the false discovery rate
+        is applied within each {sample}.
+      how: Press **Hotspots** in the tool list to add the step.
+      more: >-
+        For patches that one cell type fills, by a purity threshold, use Cell aggregates instead.
+    complete: {when: {cell: {tool: hotspots, is: present}}, on: click}
+    bind: {cell: {tool: hotspots, pick: new}}
+    advance: auto
+    docs:
+      - {label: "sp.spatialHotspots reference", url: "https://pro.scimap.xyz/api/sp/spatialHotspots/"}
+  - id: what
+    title: What to map, and the radius
+    target: {anchor: cell.field, cell: "@add", field: what}
+    text:
+      how: |-
+        - **Map**: a cell type of a label column (leave **Cell type** empty to map each one), or a {feature}.
+        - **Radius**: how far each {unit}'s neighborhood reaches, in {coord_unit}. It is the size of what is found: a few {units} at a small radius, regions at a large one.
+      more: >-
+        **False discovery rate**, among the form's other settings, decides how many {units} are called.
+    advance: manual
+  - id: run
+    title: Map the hotspots
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The calls are stored with the step.
+      outdated: The labels or the data changed since this ran. Run it again for the current ones.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: tissue
+    title: See the hot and cold {units}
+    target: {anchor: cell.figure, cell: "@add", panel: tissue}
+    text:
+      look: >-
+        Hot and cold are relative to each {sample}: a {sample} with no structure still gives a few calls,
+        and neighboring {units} share neighbors, so the calls are not independent.
+    advance: manual

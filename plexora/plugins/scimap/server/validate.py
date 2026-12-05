@@ -24,7 +24,8 @@ import time
 
 from plexora.plugins.scimap.server.adapter import RunError
 
-SPATIAL_TOOLS = ("quality", "distance", "interaction", "neighborhoods", "svg", "regions")
+SPATIAL_TOOLS = ("quality", "distance", "interaction", "neighborhoods", "svg", "regions", "proximity",
+                 "aggregates", "hotspots")
 IMAGE_TOOLS = ("regions",)
 EXPRESSION_TOOLS = ("cluster", "umap", "pca", "markers", "expression", "gate", "celltypes",
                     "region_expression", "svg", "normalize")

@@ -39,7 +39,7 @@ KINDS = frozenset({"all", "any", "not", "prepared", "valid", "function", "suppor
                    "obsp", "uns", "coords", "role", "markers", "gates", "images", "replicates", "fact", "mode"})
 
 #: Which column roles each role a need names accepts (the same sets as `tools.columns_for`).
-ROLE_GROUPS = {"labels": {"labels", "clusters", "neighborhoods", "regions"},
+ROLE_GROUPS = {"labels": {"labels", "clusters", "neighborhoods", "regions", "aggregates"},
                "clusters_first": {"clusters", "neighborhoods", "labels"},
                "samples": {"samples"}, "regions": {"regions"}, "clusters": {"clusters"},
                "neighborhoods": {"neighborhoods"}}

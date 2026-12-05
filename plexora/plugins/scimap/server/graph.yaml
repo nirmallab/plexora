@@ -574,6 +574,66 @@ tools:
       - {tool: markers, why: Rank markers between groups of cells.}
     not_for: []
 
+  # Advanced: spatial steps used less often, each image on its own.
+  proximity:
+    calls: [sp.spatialProximityScore, pp.micronCoordinates]
+    needs:
+      - id: labels
+        if: {role: labels}
+        reason: Requires cell labels
+        fix: cluster
+        covers: ["obs:phenotype"]
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "coords:X_centroid": the positions are passed from the working record
+      "coords:Y_centroid": the positions are passed from the working record
+      "obs:imageid": the image column is passed from the working record
+    next:
+      - {tool: interaction, why: Test the same kinds against chance; the proximity score has no p-value.}
+    alternatives:
+      - {tool: interaction, why: Whether kinds are neighbors more often than chance, with a p-value.}
+      - {tool: distance, why: How far apart the kinds sit, rather than how much tissue they share.}
+    not_for: []
+
+  aggregates:
+    calls: [sp.spatialAggregate, pp.micronCoordinates]
+    needs:
+      - id: labels
+        if: {role: labels}
+        reason: Requires cell labels
+        fix: cluster
+        covers: ["obs:phenotype"]
+    gives:
+      - {slot: "obs:{label}", role: aggregates}
+    waives:
+      "coords:X_centroid": the positions are passed from the working record
+      "coords:Y_centroid": the positions are passed from the working record
+      "obs:imageid": the image column is passed from the working record
+    next:
+      - {tool: composition, why: How many cells each aggregate holds, per image.}
+    alternatives:
+      - {tool: hotspots, why: Where a cell type or a marker is concentrated, with a p-value per cell.}
+      - {tool: neighborhoods, why: Recurring mixes of cell kinds rather than patches of one.}
+    not_for: []
+
+  hotspots:
+    calls: [sp.spatialHotspots, pp.transform, pp.micronCoordinates]
+    needs: []
+    uses:
+      - {role: labels}
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "coords:X_centroid": the positions are passed from the working record
+      "coords:Y_centroid": the positions are passed from the working record
+      "obs:imageid": the image column is passed from the working record
+      "layer:raw": the layer is passed by name
+    next: []
+    alternatives:
+      - {tool: aggregates, why: Clumps that one cell type fills, by a purity threshold.}
+    not_for: []
+
 # Every SCIMAP Pro function, classified once (tests/test_graph_registry.py).
 functions:
   # Called by a notebook step (its own call, or one made before or after it).
@@ -591,6 +651,9 @@ functions:
     tl.compareGroups: compare
     cl.responseAssociation: association
     cl.survivalAnalysis: survival
+    sp.spatialProximityScore: proximity
+    sp.spatialAggregate: aggregates
+    sp.spatialHotspots: hotspots
     pp.normalizeTotal: normalize
     pp.transform: normalize
     pp.pca: pca
@@ -628,7 +691,7 @@ functions:
   views: [pl.barplot, pl.correlation, pl.densityPlot2D, pl.distPlot, pl.dotplot, pl.heatmap, pl.pie,
           pl.spatialCooccurrence, pl.spatialDistance, pl.spatialScatterPlot, pl.umap, pl.violin, pl.voronoi,
           pl.spatiallyVariableFeatures, pl.rankFeatures, pl.compareGroups, pl.pca, pl.domainEnrichment,
-          pl.volcano, pl.responseAssociation, pl.survivalAnalysis]
+          pl.volcano, pl.responseAssociation, pl.survivalAnalysis, pl.spatialProximityScore]
   # Not offered in the notebook yet ("does not do yet"), with the reason.
   not_offered:
     other readers, the notebook reads cell tables, AnnData and Xenium: [io.readCosmx, io.readMerscope, io.readSparse,
@@ -636,8 +699,7 @@ functions:
       io.exportCells, io.exportObs, io.exportResults]
     viewer tools outside a step: [hl.addExternalROI, hl.autoGate, hl.viewImage]
     plots of analyses the notebook does not offer: [pl.boundary, pl.cohortDesign, pl.featureAssociation,
-      pl.foldChange, pl.leaveOneOut, pl.paga, pl.qc, pl.report, pl.spatialCommunication, pl.spatialProximityScore,
-      pl.trajectory]
+      pl.foldChange, pl.leaveOneOut, pl.paga, pl.qc, pl.report, pl.spatialCommunication, pl.trajectory]
     preprocessing the notebook does not offer: [pp.batchMetrics, pp.calculateQcThresholds, pp.detectDoublets,
       pp.dropFeatures, pp.filterGenes, pp.imageQcMetrics, pp.integrate, pp.qcMetrics, pp.regressOut,
       pp.scoreCellCycle, pp.subsample]
@@ -647,8 +709,8 @@ functions:
       sc.pathwayActivity, sc.pseudotime, tl.autoPhenotype]
     spatial analyses not offered yet: [sp.boundaryAnalysis, sp.cellCellCommunication, sp.communicationDifferential,
       sp.communicationPathways, sp.defineRois, sp.detectSections, sp.neighborhoodComposition, sp.nicheDifferential,
-      sp.normalizeSpatialDensity, sp.spatialAggregate, sp.spatialColocalization, sp.spatialGradients,
-      sp.spatialHotspots, sp.spatialNeighbors, sp.spatialProximityScore, sp.spatialSimilarityLookup, sp.tileTissue]
+      sp.normalizeSpatialDensity, sp.spatialColocalization, sp.spatialGradients, sp.spatialNeighbors,
+      sp.spatialSimilarityLookup, sp.tileTissue]
     statistics not offered yet: [tl.clusterQuality, tl.cohortDesign, tl.concatenate, tl.featureAssociation,
       tl.foldChange, tl.gmmGate, tl.leaveOneOut, tl.mixedModel, tl.populationArea, tl.pseudobulk,
       tl.summarizeSamples]

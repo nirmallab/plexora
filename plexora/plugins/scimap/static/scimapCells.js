@@ -557,6 +557,9 @@ window.ScimapCells = (function () {
         }
         case "markers":
             return markersControl(field, cell, ctx, values, set);
+        case "category":
+        case "categories":
+            return categoryControl(field, cell, ctx, values, set);
         case "toggle": {
             const sw = window.ScimapUi.toggle({ on: Boolean(value), label: field.label, onChange: (on) => set(on, true) });
             return sw.node;
@@ -600,6 +603,52 @@ window.ScimapCells = (function () {
     // The nuclear stains a step leaves out by default: the server's list (whole names, imaging only), so a
     // gene such as DNAAF1 is never one (BEGINNER-R5-07).
     const stainsOf = (ctx) => new Set(((ctx && ctx.work) || {}).stains || []);
+
+    /** The values a `category` / `categories` field offers: the labels of the column another field of the
+     *  form reads (`of`, its value or the column it defaults to), or the markers (`of: "@markers"`,
+     *  nuclear stains left out). */
+    function categoryItems(field, cell, ctx, values) {
+        const work = ctx.work || {};
+        if (field.of === "@markers") {
+            const stains = stainsOf(ctx);
+            return (work.markers || []).map(String).filter((m) => !stains.has(m));
+        }
+        const choices = (cell.choices || {})[field.of] || [];
+        const column = values[field.of] || (cell.choice_defaults || {})[field.of] || choices[choices.length - 1];
+        const info = (work.columns || []).find((c) => c.name === column);
+        return ((info && info.categories) || []).map(String);
+    }
+
+    /** One label of a column (Hotspots' cell type), or several (Proximity score's cell types). */
+    function categoryControl(field, cell, ctx, values, set) {
+        const items = categoryItems(field, cell, ctx, values);
+        const value = values[field.name];
+        if (!items.length) return h("span.sm-form-help", null, field.empty || "Nothing to choose yet");
+        if (field.kind === "category") {
+            const list = (field.optional ? [{ value: "", label: field.placeholder || "Automatic" }] : [])
+                .concat(items.map((c) => ({ value: c, label: c })));
+            const current = value && items.includes(value) ? value : (field.optional ? "" : items[0]);
+            return pickField(field.label, list, current, (v) => set(v || null, true));
+        }
+        const picked = () => (Array.isArray(values[field.name]) ? values[field.name] : []).map(String)
+            .filter((v) => items.includes(v));
+        const said = (list) => list.length ? list.join(", ") : "None chosen";
+        const summary = h("span", { style: { fontSize: "13px", color: "var(--sm-ink)" } }, said(picked()));
+        let changed = false;
+        const choose = button("Choose", {
+            onclick: (e) => window.ScimapUi.pickList(e.currentTarget, {
+                title: field.label, noun: field.noun || "choices", multiple: true, items, value: picked(),
+                onChange: (picked) => {
+                    changed = true;
+                    const kept = items.filter((c) => picked.includes(c));
+                    summary.textContent = said(kept);
+                    set(kept.length ? kept : null, true);
+                },
+                onClose: () => { if (changed) ctx.rerender(cell.id); },
+            }),
+        });
+        return h("div.sm-form-control", null, summary, choose);
+    }
 
     function markersControl(field, cell, ctx, values, set) {
         const all = (ctx.work && ctx.work.markers) || [];

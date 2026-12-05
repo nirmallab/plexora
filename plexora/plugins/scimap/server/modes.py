@@ -34,7 +34,8 @@ ANALYSIS = {"gating": "annotate-cells-gating", "celltypes": "annotate-cells-gati
             "name_groups": "rename-labels", "composition": "describe-composition",
             "distance": "measure-distances", "interaction": "test-cooccurrence",
             "neighborhoods": "detect-domains", "svg": "spatially-variable-features",
-            "compare": "compare-composition", "quality": "spatial-qc"}
+            "compare": "compare-composition", "quality": "spatial-qc",
+            "proximity": "proximity-score", "aggregates": "find-aggregates", "hotspots": "spatial-hotspots"}
 #: The tool that makes each call a recipe step names: how a recipe's order becomes "Suggested next".
 FUNCTIONS = {"pp.normalizeTotal": "normalize", "pp.transform": "normalize", "pp.log1p": "normalize",
              "pp.highlyVariableGenes": "pca", "pp.pca": "pca", "pp.neighbors": "pca",
@@ -56,6 +57,9 @@ FIELD_ARGS = {
     "interaction": {"radius": (None, "@maxDistance")},
     "neighborhoods": {"radius": (None, "@maxDistance")},
     "quality": {"radius": (None, "@maxDistance")},
+    "proximity": {"radius": (None, "@maxDistance")},
+    "aggregates": {"radius": (None, "@maxDistance")},
+    "hotspots": {"radius": (None, "@maxDistance")},
 }
 #: The tools added for counts data. On other data they are listed only when a SCIMAP Pro roadmap says they fit
 #: (its catalogue lets spatially variable features apply to an image's markers); with no roadmap, not at all.
@@ -112,6 +116,13 @@ TEXT = {
                                         "help": "Each {unit}'s counts are scaled to add up to this before the log."}}},
     "pca": {"summary": "Reduces the {features} to their main axes of variation and links each {unit} to the "
                        "{units} most like it: the graph clustering and UMAP read."},
+    "proximity": {"fields": {"source": {"label": "{Unit} labels"}}},
+    "aggregates": {"summary": "Patches where one {identity} fills most of each {unit}'s neighborhood, such as "
+                              "tumor nests or lymphoid aggregates. Writes a column to group by; no test.",
+                   "fields": {"source": {"label": "{Unit} labels"}}},
+    "hotspots": {"summary": "Where a {identity} or a {feature} is locally concentrated, or sparse, with a p-value "
+                            "per {unit} (Getis-Ord), each {unit} against the rest of its own {sample}.",
+                 "fields": {"source": {"label": "{Unit} labels"}, "marker": {"label": "{Feature}"}}},
     "svg": {"name": "Spatially variable {features}",
             "summary": "Ranks the {features} whose expression is patterned in the tissue, each {sample} on its own.",
             "fields": {"markers": {"label": "{Features}", "help": "Leave empty to rank every {feature}."}}},

@@ -417,6 +417,8 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
             note = _subtitle(raw)
             fig, thinned = restyle(raw, spec, opts)
             _image_axes(fig, c)
+            if view.fn == "spatialProximityScore":
+                _shares_first(fig)
             if view.id == "kinds":
                 fig.setdefault("layout", {})["showlegend"] = False  # one series: the one image
             if thinned:
@@ -437,6 +439,17 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
     except Exception as exc:  # noqa: BLE001 -- one figure must not cost the others
         entry["error"] = _first_line(exc)
     return entry
+
+
+#: Proximity score's two shares (0 to 1). SCIMAP Pro draws the cell counts they come from on the same axis,
+#: where the shares lie flat (its own note), so on the page the counts open hidden, a legend click away.
+PROXIMITY_SHARES = ("Proximity Volume", "Proximity Density")
+
+
+def _shares_first(fig) -> None:
+    for trace in fig.get("data") or []:
+        if trace.get("name") not in PROXIMITY_SHARES:
+            trace["visible"] = "legendonly"
 
 
 def shows(spec) -> dict:

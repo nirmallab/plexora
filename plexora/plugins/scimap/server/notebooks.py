@@ -3962,6 +3962,13 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
     elif tool_id in ("composition", "expression", "distance", "interaction", "markers", "compare", "association",
                      "survival"):
         column = (effective.get("inputs") or {}).get("source")
+    elif tool_id == "proximity":
+        # The cells of the chosen types the zone reaches.
+        column = effective.get("label")
+    elif tool_id == "hotspots":
+        # The first thing mapped, as hot / cold / none.
+        names = (effective.get("display") or {}).get("names") or []
+        column = f"{effective.get('label')}_{names[0]}" if names and effective.get("label") else None
     elif tool_id == "umap":
         column = _umap_color(cell, document, work)
     elif tool_id == "quality":
@@ -4560,6 +4567,8 @@ def _setting_rows(tool_id, left, right, work) -> list:
             return f"{len(value)}" + (f" ({', '.join(out[:2])} out)" if out else "")
         if field["kind"] in ("mapping", "groups"):
             return f"{len(value or {})} set"
+        if field["kind"] == "categories":
+            return ", ".join(str(v) for v in value or ()) or "None chosen"
         if field["kind"] == "segmented":
             return dict(field.get("choices") or []).get(value, value)
         if value is None:

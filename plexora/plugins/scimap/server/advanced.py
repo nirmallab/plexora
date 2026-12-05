@@ -65,6 +65,12 @@ FIELD_ARGS = {
     "neighborhoods": {"phenotype": "source", "graphMethod": "graph", "radius": "radius",
                       "knn": "knn", "nDomains": "n", "randomState": "seed", "label": "label",
                       "method": None, "xCoordinate": None, "yCoordinate": None},
+    "proximity": {"proximity": "types", "phenotype": "source", "scoreBy": None, "graphMethod": None,
+                  "radius": "radius", "label": "label", "xCoordinate": None, "yCoordinate": None},
+    "aggregates": {"phenotype": "source", "purity": "purity", "graphMethod": None, "radius": "radius",
+                   "label": "label", "xCoordinate": None, "yCoordinate": None},
+    "hotspots": {"feature": "what", "values": "celltype", "layer": None, "method": None, "graphMethod": None,
+                 "radius": "radius", "alpha": "alpha", "label": "label", "xCoordinate": None, "yCoordinate": None},
 }
 
 #: Arguments the notebook passes itself but no form field holds: the box may

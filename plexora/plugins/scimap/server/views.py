@@ -216,6 +216,10 @@ def context(tool_id, eff, work, display=None) -> Ctx:
                 c.top = results.stat_top(work.get("path"), label)
             except Exception:  # noqa: BLE001 -- the curves fall back to the first feature
                 c.top = None
+    if tool_id == "hotspots":
+        # What a Hotspots run mapped, each written as `<label>_<name>` (hot, cold or none): its map's choices.
+        c.features = [str(n) for n in shown.get("names") or []]
+        c.what = "expression" if shown.get("what") == "marker" else None
     c.density = shown.get("density") if tool_id == "composition" else None
     if c.density:
         from plexora.plugins.scimap.server import install
@@ -1003,6 +1007,42 @@ CATALOGUE["survival"] = (
          controls=("feature",), quick=("feature",), defaults={"feature": lambda c: c.top}),
     TABLE,
 )
+def _map(hint, title, color, *, controls=("image", "points"), quick=("image",), when=None):
+    """A tissue map of one image, coloured by a column the step wrote (drawn by the page from every cell)."""
+    return View("tissue", "Tissue map", hint, "map", "spatialScatterPlot", lambda c, o: _scatter(c, o, color(c, o)),
+                lambda c, o: title(c, o) + " in " + (_one(c, o) or "the tissue"), controls=controls, quick=quick,
+                defaults={"points": 1.0}, kind="embedding",
+                when=when or (lambda c: bool(c.images) and bool(c.label)))
+
+
+def _hot_name(c, o):
+    """The cell type or marker a Hotspots map shows: the one chosen, else the first mapped."""
+    pick = _clean(o, "feature")
+    return pick if pick in c.features else (c.features[0] if c.features else None)
+
+
+# Advanced. Proximity score: SCIMAP Pro's bars of the two shares per image (pl.spatialProximityScore), and the
+# cells of the chosen types the zone reaches (its obs column, "for looking at, not for counting").
+CATALOGUE["proximity"] = (
+    View("scores", "Scores", "How much of each image lies in the zone, and how much of the chosen types",
+         "columns", "spatialProximityScore", lambda c, o: dict(label=c.label, orderXAxis=_order(c, c.image)),
+         "Share in the zone per image: of all cells, and of the chosen types' cells", axes={"x": "image"}),
+    _map("The cells of the chosen types the zone reaches", lambda c, o: "Cells the zone reaches",
+         lambda c, o: c.label),
+    TABLE,
+)
+CATALOGUE["aggregates"] = (
+    _map("Each cell colored by the cell type whose patch it is in", lambda c, o: "Aggregates",
+         lambda c, o: c.label),
+    TABLE,
+)
+CATALOGUE["hotspots"] = (
+    _map("Hot, cold and other cells, for one cell type or marker",
+         lambda c, o: f"Hotspots of {_hot_name(c, o) or 'each'}",
+         lambda c, o: f"{c.label}_{_hot_name(c, o)}", controls=("feature", "image", "points"),
+         quick=("feature", "image"), when=lambda c: bool(c.images) and bool(c.features)),
+    TABLE,
+)
 CATALOGUE["quality"] = (
     View("perimage", "By image", "How many cells were flagged in each image", "columns", "barplot",
          lambda c, o: dict(xAxis=c.image, yAxis=c.label, method=o.get("bars") or "percent",
@@ -1074,6 +1114,7 @@ FAMILY = {
     "markers": "markers", "compare": "compare", "quality": "quality",
     "normalize": "normalized", "pca": "graph", "svg": "svg", "region_enrichment": "regions",
     "association": "association", "survival": "survival",
+    "proximity": "proximity", "aggregates": "aggregates", "hotspots": "hotspots",
 }
 
 #: What a step opens on: its primary view, one panel that answers the step's
@@ -1092,6 +1133,9 @@ DEFAULTS = {
     "compare": ("forest",),
     "association": ("effect",),
     "survival": ("forest",),
+    "proximity": ("scores",),
+    "aggregates": ("tissue",),
+    "hotspots": ("tissue",),
     "quality": ("perimage",),
     "normalized": ("histograms",),
     "graph": ("pca",),

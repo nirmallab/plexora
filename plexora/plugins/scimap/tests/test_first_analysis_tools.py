@@ -16,7 +16,9 @@ def test_sidebar_runs_in_the_order_of_a_first_analysis():
                      "cluster", "markers", "name_groups", "umap", "composition", "density", "expression", "distance",
                      "interaction", "neighborhoods", "region_enrichment", "region_expression", "svg",
                      # Statistics, after Spatial: each tests across samples, never cells.
-                     "compare", "association", "survival"]
+                     "compare", "association", "survival",
+                     # Advanced, folded: spatial steps used less often.
+                     "proximity", "aggregates", "hotspots"]
     assert [title for _key, title, _ids in tools.CATEGORIES] == ["QC", "Gating", "Phenotyping", "Distribution",
                                                                   "Spatial", "Statistics", "Advanced"]
     assert [key for key, _title, _ids in tools.CATEGORIES][-3:] == ["spatial", "statistics", "advanced"]
