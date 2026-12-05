@@ -1,7 +1,8 @@
 """Words, the availability row, messages and forms (proposal C1, C2, C8, C9; WP14).
 
 One state table and one name for each thing (C1); a blocked tool names the
-step that unlocks it and tools the data is not for fold at the foot (C2);
+step that unlocks it, in its tooltip, and tools the data is not for fold at
+the foot (C2);
 refusals stay where they happened, dialogs keep focus, a delete's Undo lasts
 (C8); seeds and method choices under More settings, automatic values say
 their source, a long run says so first (C9). Each test names the finding it
@@ -132,20 +133,20 @@ def test_ux_10_the_link_names_the_step_it_adds_or_goes_to(world):
     # Logged counts with no PCA: the step to add is PCA & neighbors.
     rows = _rows({"cells": [], "context": {}}, {**COUNTS, "layers": ["raw", "X", "log"]})
     assert rows["cluster"]["fix"]["label"] == "Add PCA & neighbors"
-    # The page draws the label, never "Add it", in ink (UX-19).
+    # The page names the step, never "Add it": in the row's tooltip, and a click takes it.
     workspace = _js("scimapWorkspace.js")
     assert '"Add it"' not in workspace and "a.fix.label" in workspace
-    css = (STATIC / "scimap.css").read_text()
-    rule = css[css.index(".sm-tool-link {"):css.index("}", css.index(".sm-tool-link {"))]
-    assert "accent-channel" not in rule and "var(--sm-primary)" in rule
 
 
-def test_ux_11_a_reason_most_of_a_group_shares_is_said_once(world):
+def test_a_row_is_its_name_only(world):
+    """Owner, 2026-12-05: no reasons under the rows. The reason and the fix are the tooltip
+    (`rowTitle`); the shared-reason line above a group is gone."""
     rows = _rows({"cells": [], "context": {}}, COUNTS)
-    needing = [t for t, r in rows.items() if r.get("reason") == "Requires normalized counts"]
-    assert len(needing) >= 3
+    assert rows["cluster"]["reason"]  # the server still says why: the tooltip reads it
     workspace = _js("scimapWorkspace.js")
-    assert "sm-tools-need" in workspace and "shared[r] >= 3" in workspace
+    assert "rowTitle(t, a)" in workspace
+    for gone in ("sm-tool-reason", "sm-tools-need", "sm-tool-link"):
+        assert gone not in workspace and gone not in (STATIC / "scimap.css").read_text()
 
 
 def test_ux_10_tools_this_data_is_not_for_fold_at_the_foot_with_the_reason(world):

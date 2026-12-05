@@ -1109,10 +1109,16 @@ window.ScimapWorkspace = (function () {
             this.paintToolList(list);
         }
 
-        // C2 (UX-10, UX-11, UX-19): a blocked row says why and names the step
-        // that unlocks it ("Add Normalize", not a bare link); a reason shared
-        // by three or more rows of a group is said once above them; tools
-        // this data is not for fold at the foot. A refusal stays on its row.
+        // A row is its name only (owner, 2026-12-05: no reasons under rows). A
+        // blocked row is dimmed; its reason and the step that unlocks it ("Add
+        // Normalize") are its tooltip, and a click takes that step, or says
+        // the reason on the row when there is none. Tools this data is not for
+        // fold at the foot.
+        rowTitle(t, a) {
+            if (a.enabled || !a.reason) return t.summary;
+            return a.reason + (a.fix && a.fix.action ? ". Click: " + a.fix.label : "");
+        }
+
         paintToolList(list) {
             list.innerHTML = "";
             const q = this.search.trim().toLowerCase();
@@ -1145,33 +1151,17 @@ window.ScimapWorkspace = (function () {
                 } else {
                     list.append(h("div.sm-tools-group", null, cat.title));
                 }
-                // One line for a reason most of the group shares.
-                const shared = {};
-                tools.forEach((t) => {
-                    const a = avail[t.id] || {};
-                    if (!a.enabled && a.reason) shared[a.reason] = (shared[a.reason] || 0) + 1;
-                });
-                const common = Object.keys(shared).find((r) => shared[r] >= 3);
-                if (common) {
-                    const first = tools.find((t) => (avail[t.id] || {}).reason === common);
-                    const fix = (avail[first.id] || {}).fix;
-                    out.append(h("div.sm-tools-need", { role: "note" }, h("span", null, common),
-                        fix && fix.action ? h("button.sm-tool-link", { type: "button", onclick: () => this.applyFix(fix) }, fix.label) : null));
-                }
                 tools.forEach((t) => {
                     const a = avail[t.id] || {};
                     const tail = [];
                     if (t.id === "prepare" && a.done) tail.push(h("span.sm-tool-tail.is-done", { title: "Done" }, icon("check", "sm")));
                     if (t.id === "prepare" && a.start) tail.push(h("span.sm-tag", null, "Start here"));
                     if (t.viewer) tail.push(h("span.sm-tool-tail", null, "Viewer", icon("external", "xs")));
-                    const own = !a.enabled && a.reason !== common;
                     out.append(h("button.sm-tool" + (t.id === "prepare" && a.start ? ".is-start" : ""), {
-                        type: "button", "aria-disabled": String(!a.enabled), title: t.summary, "data-guide": "tool:" + t.id,
+                        type: "button", "aria-disabled": String(!a.enabled), title: this.rowTitle(t, a), "data-guide": "tool:" + t.id,
                         "data-tool": t.id, onclick: () => this.pickTool(t.id),
                     }, icon(t.icon),
-                    h("span.sm-tool-text", null, h("span.sm-tool-name", null, t.name),
-                        own && a.reason ? h("span.sm-tool-reason", null, a.reason) : null,
-                        own && a.fix && a.fix.action ? h("span.sm-tool-link", null, a.fix.label) : null),
+                    h("span.sm-tool-text", null, h("span.sm-tool-name", null, t.name)),
                     tail));
                     const notice = this.rowNotices && this.rowNotices[t.id];
                     if (notice) out.append(this.noticeNode(notice, () => { delete this.rowNotices[t.id]; this.paintToolList(list); }));
@@ -1190,12 +1180,11 @@ window.ScimapWorkspace = (function () {
                     // Still usable when the server allows it (PCA on imaging); only the reason sits first.
                     const usable = (avail[t.id] || {}).enabled;
                     const instead = !usable && off.instead && this.tools[off.instead] && (avail[off.instead] || {}).enabled ? off.instead : null;
-                    return h((usable ? "button" : "div") + ".sm-tool.is-not-for", Object.assign({ "data-tool": t.id },
+                    // Name only; the reason, and the tool to use instead, are the tooltip.
+                    const title = (off.reason || "") + (instead ? ". Use " + this.tools[instead].name + " instead" : "");
+                    return h((usable ? "button" : "div") + ".sm-tool.is-not-for", Object.assign({ "data-tool": t.id, title },
                         usable ? { type: "button", onclick: () => this.pickTool(t.id) } : {}), icon(t.icon),
-                        h("span.sm-tool-text", null, h("span.sm-tool-name", null, t.name),
-                            h("span.sm-tool-reason", null, off.reason)),
-                        instead ? h("button.sm-tool-link", { type: "button", onclick: () => this.pickTool(instead) },
-                            "Use " + this.tools[instead].name) : null);
+                        h("span.sm-tool-text", null, h("span.sm-tool-name", null, t.name)));
                 }));
                 const toggle = h("button.sm-tools-fold", { type: "button", "aria-expanded": String(open),
                     onclick: () => {
