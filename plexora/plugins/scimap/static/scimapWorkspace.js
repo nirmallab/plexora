@@ -14,6 +14,8 @@ window.ScimapWorkspace = (function () {
     const SIDEBAR_KEY = "plexora.scimap.sidebar";
     const INSPECTOR_KEY = "plexora.scimap.inspector";
     const RETURN_KEY = "plexora:scimap-return";
+    //: Which folded categories of the tool list (Advanced) are open: "id,id".
+    const FOLD_KEY = "plexora.scimap.folds";
     //: The data tools in the top bar's middle: not in the tool list as well.
     const HELPER_TOOLS = new Set(["regions", "subset"]);
     //: A row of the tool list: not a top-bar tool, and not Gate in the viewer,
@@ -1124,7 +1126,25 @@ window.ScimapWorkspace = (function () {
                 all.filter((t) => (avail[t.id] || {}).not_for).forEach((t) => folded.push(t));
                 const tools = all.filter((t) => !(avail[t.id] || {}).not_for);
                 if (!tools.length) return;
-                list.append(h("div.sm-tools-group", null, cat.title));
+                // A folded category (Advanced): a toggle, its rows under it once opened. A search opens it.
+                let out = list;
+                if (cat.folded) {
+                    if (!this.openFolds) this.openFolds = new Set(String(store(FOLD_KEY) || "").split(",").filter(Boolean));
+                    const open = Boolean(q) || this.openFolds.has(cat.id);
+                    out = h("div.sm-tools-fold-body.sm-tools-cat-body", { hidden: !open });
+                    const toggle = h("button.sm-tools-fold.sm-tools-cat-fold", { type: "button", "aria-expanded": String(open),
+                        "data-guide": "category:" + cat.id,
+                        onclick: () => {
+                            const now = out.hidden;
+                            out.hidden = !now;
+                            toggle.setAttribute("aria-expanded", String(now));
+                            if (now) this.openFolds.add(cat.id); else this.openFolds.delete(cat.id);
+                            store(FOLD_KEY, [...this.openFolds].join(",") || null);
+                        } }, icon("chevR", "xs"), h("span", null, cat.title), h("span.sm-more-count", null, String(tools.length)));
+                    list.append(toggle, out);
+                } else {
+                    list.append(h("div.sm-tools-group", null, cat.title));
+                }
                 // One line for a reason most of the group shares.
                 const shared = {};
                 tools.forEach((t) => {
@@ -1135,7 +1155,7 @@ window.ScimapWorkspace = (function () {
                 if (common) {
                     const first = tools.find((t) => (avail[t.id] || {}).reason === common);
                     const fix = (avail[first.id] || {}).fix;
-                    list.append(h("div.sm-tools-need", { role: "note" }, h("span", null, common),
+                    out.append(h("div.sm-tools-need", { role: "note" }, h("span", null, common),
                         fix && fix.action ? h("button.sm-tool-link", { type: "button", onclick: () => this.applyFix(fix) }, fix.label) : null));
                 }
                 tools.forEach((t) => {
@@ -1145,7 +1165,7 @@ window.ScimapWorkspace = (function () {
                     if (t.id === "prepare" && a.start) tail.push(h("span.sm-tag", null, "Start here"));
                     if (t.viewer) tail.push(h("span.sm-tool-tail", null, "Viewer", icon("external", "xs")));
                     const own = !a.enabled && a.reason !== common;
-                    list.append(h("button.sm-tool" + (t.id === "prepare" && a.start ? ".is-start" : ""), {
+                    out.append(h("button.sm-tool" + (t.id === "prepare" && a.start ? ".is-start" : ""), {
                         type: "button", "aria-disabled": String(!a.enabled), title: t.summary, "data-guide": "tool:" + t.id,
                         "data-tool": t.id, onclick: () => this.pickTool(t.id),
                     }, icon(t.icon),
@@ -1154,7 +1174,7 @@ window.ScimapWorkspace = (function () {
                         own && a.fix && a.fix.action ? h("span.sm-tool-link", null, a.fix.label) : null),
                     tail));
                     const notice = this.rowNotices && this.rowNotices[t.id];
-                    if (notice) list.append(this.noticeNode(notice, () => { delete this.rowNotices[t.id]; this.paintToolList(list); }));
+                    if (notice) out.append(this.noticeNode(notice, () => { delete this.rowNotices[t.id]; this.paintToolList(list); }));
                 });
             });
             // Tools SCIMAP Pro left out for this data are not hidden: they fold here, with the reason.

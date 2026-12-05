@@ -42,7 +42,12 @@ CATEGORIES = (
                             "svg")),
     # Tests between groups of samples, or against an outcome: each sample (or patient) counted once.
     ("statistics", "Statistics", ("compare", "association", "survival")),
+    # Folded on the page until opened (FOLDED): used less often than the sections above.
+    ("advanced", "Advanced", ()),
 )
+
+#: Categories the page shows folded, under a toggle, until opened.
+FOLDED = frozenset({"advanced"})
 
 #: Sidebar rows that add another tool's step opened on one of its views:
 #: `{id: {name, icon, summary, opens, view}}`. Not tools: a notebook never
@@ -833,7 +838,7 @@ def describe(shortcuts=False) -> list:
                 rows.append({"id": i, **{k: v for k, v in TOOLS[i].items()}})
             elif shortcuts:
                 rows.append({"id": i, "fields": [], **SHORTCUTS[i]})
-        out.append({"id": key, "title": title, "tools": rows})
+        out.append({"id": key, "title": title, "tools": rows, **({"folded": True} if key in FOLDED else {})})
     return out
 
 

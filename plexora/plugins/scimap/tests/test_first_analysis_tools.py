@@ -18,8 +18,11 @@ def test_sidebar_runs_in_the_order_of_a_first_analysis():
                      # Statistics, after Spatial: each tests across samples, never cells.
                      "compare", "association", "survival"]
     assert [title for _key, title, _ids in tools.CATEGORIES] == ["QC", "Gating", "Phenotyping", "Distribution",
-                                                                  "Spatial", "Statistics"]
-    assert [key for key, _title, _ids in tools.CATEGORIES][-2:] == ["spatial", "statistics"]
+                                                                  "Spatial", "Statistics", "Advanced"]
+    assert [key for key, _title, _ids in tools.CATEGORIES][-3:] == ["spatial", "statistics", "advanced"]
+    # Advanced is folded on the page until opened; no other category is.
+    assert tools.FOLDED == {"advanced"}
+    assert [c["id"] for c in tools.describe() if c.get("folded")] == ["advanced"]
     # Every tool once; the rest are shortcut rows, never tools.
     assert len(order) == len(set(order)) and set(order) == set(tools.TOOLS) | set(tools.SHORTCUTS)
     assert not set(tools.SHORTCUTS) & set(tools.TOOLS)
