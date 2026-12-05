@@ -2549,13 +2549,20 @@ input[type="checkbox"].sm-check {
 
 /* -- whole-page states ------------------------------------------------------ */
 
+/* Centred by the child's auto margins, not align-items: a centred child
+   taller than the page overflows above the scroll origin, and its top is
+   cut off where no scroll can reach it. */
 .sm-state-page {
-    align-items: center;
+    align-items: flex-start;
     display: flex;
     flex: 1;
-    justify-content: center;
+    min-height: 0;
     overflow: auto;
     padding: 40px 24px;
+}
+
+.sm-state-page > * {
+    margin: auto;
 }
 
 .sm-card {
@@ -2614,45 +2621,6 @@ input[type="checkbox"].sm-check {
 .sm-card-icon .sm-ic {
     height: 20px;
     width: 20px;
-}
-
-.sm-recent {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.sm-recent button {
-    align-items: center;
-    background: transparent;
-    border: 0;
-    border-radius: var(--radius-md, 8px);
-    cursor: pointer;
-    display: flex;
-    gap: 10px;
-    padding: 8px;
-    text-align: left;
-    transition: background-color var(--sm-fast) var(--sm-ease);
-}
-
-.sm-recent button:hover {
-    background: var(--sm-hover);
-}
-
-.sm-recent button .sm-ic {
-    color: var(--sm-icon-ink);
-}
-
-.sm-recent strong {
-    color: var(--sm-ink);
-    font-size: 13px;
-    font-weight: 600;
-}
-
-.sm-recent span span {
-    color: var(--text-muted);
-    display: block;
-    font-size: 12px;
 }
 
 .sm-empty {
@@ -10478,3 +10446,198 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 .sm-fig-state:hover { border-color: var(--border-strong); }
 .sm-fig-state-k { color: var(--text-muted); }
 .sm-fig-state-v { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* -- the start page (scimapStart.js) ----------------------------------------
+   Nothing open. Plexora's home card in the notebook's own light dress: a
+   heading that says what the page is for, one card with the path box and
+   Browse, what was found under it, then what is already in Plexora and the
+   three most recent notebooks. Sized to fit 1440x860 without scrolling until
+   a folder's table list opens. */
+.sm-start {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    max-width: 640px;
+    width: 100%;
+}
+
+.sm-start-hero {
+    align-items: center;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    text-align: center;
+}
+.sm-start-mark { display: inline-flex; margin-bottom: 4px; }
+.sm-start-mark svg { height: 34px; width: 34px; }
+.sm-start-hero h1 { color: var(--sm-ink); font-size: 22px; font-weight: 650; letter-spacing: -0.01em; margin: 0; }
+.sm-start-hero p { color: var(--text-secondary); font-size: 13.5px; margin: 0; }
+
+.sm-start-card {
+    background: var(--surface-1);
+    border: 1px solid var(--border-subtle);
+    border-radius: 14px;
+    box-shadow: var(--sm-float);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 16px 18px 14px;
+    transition: border-color 160ms var(--sm-ease), box-shadow 160ms var(--sm-ease);
+}
+.sm-start-card.is-over { border-color: var(--sm-primary); box-shadow: 0 0 0 3px var(--sm-tint), var(--sm-float); }
+.sm-start-card-top { align-items: center; display: flex; gap: 12px; justify-content: space-between; }
+.sm-start-card-title { color: var(--sm-ink); font-size: 13px; font-weight: 600; }
+
+.sm-start-row { align-items: stretch; display: flex; gap: 8px; }
+.sm-start-field {
+    align-items: center;
+    background: var(--surface-0, #f7f8fa);
+    border: 1px solid var(--sm-field-edge);
+    border-radius: 10px;
+    display: flex;
+    flex: 1;
+    gap: 8px;
+    height: 40px;
+    min-width: 0;
+    padding: 0 10px 0 12px;
+    transition: border-color var(--sm-fast) var(--sm-ease), box-shadow var(--sm-fast) var(--sm-ease), background-color var(--sm-fast) var(--sm-ease);
+}
+.sm-start-field:focus-within { background: var(--surface-1); border-color: var(--sm-primary); box-shadow: var(--sm-ui-ring, 0 0 0 3px rgba(58, 68, 89, 0.14)); }
+.sm-start-field[data-check="bad"] { border-color: var(--sm-fail-edge); }
+.sm-start-field-icon { color: var(--sm-icon-ink); display: inline-flex; flex: none; }
+.sm-start-input {
+    background: transparent;
+    border: 0;
+    color: var(--sm-ink);
+    flex: 1;
+    font: inherit;
+    font-family: var(--sm-mono);
+    font-size: 12.5px;
+    min-width: 0;
+    outline: none;
+    padding: 0;
+}
+.sm-start-input::placeholder { color: var(--text-muted); font-family: inherit; }
+.sm-start-check { align-items: center; display: inline-flex; flex: none; height: 16px; justify-content: center; width: 16px; }
+.sm-start-check > * { display: none; }
+.sm-start-field[data-check="checking"] .sm-start-check-checking,
+.sm-start-field[data-check="ok"] .sm-start-check-ok,
+.sm-start-field[data-check="bad"] .sm-start-check-bad,
+.sm-start-field[data-check="other"] .sm-start-check-other { display: inline-flex; }
+.sm-start-check-ok { color: var(--sm-ok-dot); }
+.sm-start-check-bad { color: var(--sm-fail-ink); }
+.sm-start-check-other { color: var(--sm-icon-ink); }
+.sm-start-browse.sm-btn { border-radius: 10px; font-size: 13px; font-weight: 600; gap: 8px; height: 40px; padding: 0 16px; }
+.sm-start-formats { color: var(--text-muted); font-size: 12px; margin: 0; }
+
+.sm-start-found {
+    border-top: 1px solid var(--sm-rule);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 2px;
+    padding-top: 12px;
+}
+.sm-start-found[hidden] { display: none; }
+.sm-start-found-head { align-items: baseline; display: flex; gap: 8px; }
+.sm-start-section { color: var(--text-muted); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.sm-start-quiet { color: var(--text-muted); font-size: 12px; }
+.sm-start-left { margin: 0; }
+
+.sm-start-tables {
+    border: 1px solid var(--sm-rule);
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    max-height: 232px;
+    overflow: auto;
+    padding: 4px;
+}
+.sm-start-table {
+    align-items: center;
+    border-radius: 7px;
+    color: var(--sm-icon-ink);
+    display: grid;
+    gap: 10px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    min-height: 32px;
+    padding: 4px 8px;
+}
+.sm-start-found > .sm-start-table { background: var(--surface-0, #f7f8fa); border: 1px solid var(--sm-rule); border-radius: 10px; min-height: 40px; padding: 6px 12px; }
+label.sm-start-table { cursor: pointer; }
+label.sm-start-table:hover { background: var(--sm-hover); }
+.sm-start-table.is-off { cursor: default; opacity: 0.55; }
+.sm-start-table-name { color: var(--sm-ink); font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-start-table-meta { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.sm-start-name-row { align-items: center; display: flex; gap: 10px; }
+.sm-start-name-row > span { color: var(--text-secondary); font-size: 12.5px; font-weight: 500; }
+.sm-start-name {
+    background: var(--surface-1);
+    border: 1px solid var(--sm-field-edge);
+    border-radius: 8px;
+    color: var(--sm-ink);
+    flex: 1;
+    font: inherit;
+    font-size: 13px;
+    height: var(--sm-control-h);
+    min-width: 0;
+    outline: none;
+    padding: 0 10px;
+}
+.sm-start-name:focus { border-color: var(--sm-primary); box-shadow: var(--sm-ui-ring, 0 0 0 3px rgba(58, 68, 89, 0.14)); }
+
+.sm-start-note { align-items: flex-start; color: var(--text-secondary); display: flex; font-size: 12.5px; gap: 8px; line-height: 18px; }
+.sm-start-note .sm-ic { color: var(--sm-icon-ink); flex: none; margin-top: 1px; }
+.sm-start-note.is-bad, .sm-start-note.is-bad .sm-ic { color: var(--sm-fail-ink); }
+.sm-start-found-foot { align-items: center; display: flex; gap: 10px; margin-top: 2px; }
+.sm-start-found-foot .sm-btn { font-size: 12.5px; height: 32px; padding: 0 14px; }
+.sm-start-card.is-busy .sm-start-row { opacity: 0.6; pointer-events: none; }
+
+.sm-start-alt { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.sm-start-alt-label { color: var(--text-muted); font-size: 12px; margin-right: 4px; }
+
+.sm-start-recent { display: flex; flex-direction: column; gap: 6px; }
+.sm-start-recent-head { align-items: center; display: flex; justify-content: space-between; padding: 0 4px; }
+.sm-start-link {
+    align-items: center; background: none; border: 0; border-radius: 6px; color: var(--text-secondary); cursor: pointer;
+    display: inline-flex; font: inherit; font-size: 12px; font-weight: 500; gap: 4px; padding: 3px 6px;
+}
+.sm-start-link:hover { background: var(--sm-hover); color: var(--sm-ink); }
+.sm-start-link[hidden] { display: none; }
+.sm-start-recent-list {
+    background: var(--surface-1);
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.sm-start-recent-list > .sm-start-quiet { padding: 12px 14px; }
+.sm-start-recent-row {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    color: var(--sm-icon-ink);
+    cursor: pointer;
+    display: grid;
+    gap: 12px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    padding: 10px 14px;
+    text-align: left;
+    transition: background-color var(--sm-fast) var(--sm-ease);
+}
+.sm-start-recent-row + .sm-start-recent-row { border-top: 1px solid var(--sm-rule); }
+.sm-start-recent-row:hover { background: var(--sm-hover); }
+.sm-start-recent-row:focus-visible { box-shadow: inset var(--sm-focus-ring); outline: none; }
+.sm-start-recent-icon {
+    align-items: center; background: var(--surface-2); border-radius: 8px; display: inline-flex; height: 30px; justify-content: center; width: 30px;
+}
+.sm-start-recent-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.sm-start-recent-text strong { color: var(--sm-ink); font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-start-recent-text span { color: var(--text-muted); font-size: 12px; }
+
+@media (max-width: 560px) {
+    .sm-start-row { flex-direction: column; }
+    .sm-start-card-top { align-items: flex-start; flex-direction: column; }
+}

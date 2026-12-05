@@ -151,6 +151,9 @@ window.ScimapApi = (function () {
         addTable: (id, path, splitBy) => request("POST", nb(id) + "/data/tables", { path, split_by: splitBy || null }),
         linkImage: (id, project, image, mask) => request("POST", nb(id) + "/data/image", { project, image, mask: mask || null }),
         newTable: (path, splitBy) => request("POST", "/api/tables", { path, split_by: splitBy || null }),
+        // The start page: what a path is (one table, a folder of them, an image or run), then a project per table.
+        inspectTable: (path) => request("POST", "/api/tables/inspect", { path }),
+        newTables: (paths, dataset) => request("POST", "/api/tables", { paths, dataset }),
         samples: (id) => request("GET", nb(id) + "/samples"),
         saveSamples: (id, samples) => request("PUT", nb(id) + "/samples", { samples }),
         importSamples: (id, file) => {
