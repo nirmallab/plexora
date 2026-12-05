@@ -1,0 +1,111 @@
+// View data > Spatial: the cells where they are in the tissue, to look at.
+//
+// The notebook's own tissue map (ScimapEmbed, the WebGL scatter every step
+// view uses) in its read-only form: the image (only when there are several),
+// colour by any marker, number or label column with its layer, the legend's
+// groups shown or hidden, point size and opacity, pan, zoom and fit, the ROIs'
+// outlines, a card for the cell under the pointer, and lasso selection.
+// Nothing here writes: a selection is temporary, shared with the Data and
+// Distributions tabs (and the viewer's selection bus) and gone when the sheet
+// closes. "View in tissue" on a cell's card opens the image viewer centred on
+// it (scimapViewerReturn.js reads the note left here).
+//
+// Public: ScimapDataSpatial.mount(host, shared) -> {destroy, shown}
+window.ScimapDataSpatial = (function () {
+    "use strict";
+    const { h } = window.ScimapDom;
+    const KEY = "plexora:scimap-dv-spatial";
+    const FOCUS_KEY = "plexora:scimap-focus";
+
+    function mount(host, shared) {
+        const ws = shared.ws;
+        const root = h("div.sm-dvs");
+        host.append(root);
+        let embed = null;
+        let alive = true;
+        // Kept per notebook across visits, as the sheet keeps its tab (scimapData.js).
+        const key = KEY + ":" + shared.nbId;
+        let kept = {};
+        try { kept = JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (_) { kept = {}; }
+        const save = (patch) => {
+            kept = Object.assign(kept, patch);
+            try { localStorage.setItem(key, JSON.stringify(kept)); } catch (_) { /* private mode */ }
+        };
+        const off = shared.on((what) => { if (what === "data") build(); });
+
+        /** A colour to start from: a phenotype or cluster column, else the first marker. */
+        function firstColor() {
+            const roles = ws.view.roles || {};
+            const cols = (shared.working.columns || []).filter((c) => c.kind === "category");
+            const pick = ["labels", "clusters", "neighborhoods", "regions"].map((r) => cols.find((c) => roles[c.name] === r)).find(Boolean);
+            return (pick && pick.name) || (shared.working.markers || [])[0] || null;
+        }
+
+        function imageFor() {
+            const images = shared.working.images || [];
+            const fromPick = window.ScimapImagePick && window.ScimapImagePick.get ? window.ScimapImagePick.get() : null;
+            return [kept.image, fromPick, images[0]].find((i) => i && images.includes(i)) || images[0] || null;
+        }
+
+        function openInViewer(cell) {
+            const context = ws.view.notebook.context || {};
+            const project = cell.project || (context.kind === "dataset" ? cell.image : (context.projects || [])[0]);
+            if (!project) return;
+            if (Number.isFinite(cell.x) && Number.isFinite(cell.y)) {
+                try {
+                    sessionStorage.setItem(FOCUS_KEY, JSON.stringify({ project, x: cell.x, y: cell.y, width: 200, t: Date.now() }));
+                } catch (_) { /* private mode: the viewer opens where it was */ }
+            }
+            ws.leaveReturn();
+            ws.go(ws.viewerHref(project));
+        }
+
+        function build() {
+            if (embed) { embed.destroy(); embed = null; }
+            shared.setSelection(null);
+            root.innerHTML = "";
+            const scatter = { key: "spatial", image: imageFor(), color: kept.color || firstColor(), layer: kept.layer || null,
+                points: kept.points || 1 };
+            if (kept.opacity) scatter.opacity = kept.opacity;
+            embed = window.ScimapEmbed.create({
+                notebookId: shared.nbId, dataId: shared.dataId, theme: "light",
+                readOnly: true, outlines: true, inspect: true, dock: true, scatter,
+                onColor: (column) => save({ color: column }),
+                onPoints: (points) => save({ points }),
+                onOpacity: (opacity) => save({ opacity }),
+                onSelection: (sel) => {
+                    if (!sel || !sel.changed) return;
+                    shared.setSelection(sel.count ? { rows: sel.rows, count: sel.count } : null);
+                },
+                onOpenInViewer: (cell) => openInViewer(cell),
+            });
+            root.append(embed.root);
+            shared.clearSelection = () => { if (embed) embed.clear(); shared.setSelection(null); };
+            requestAnimationFrame(() => { if (alive && embed) embed.resize(); });
+        }
+
+        // The image picker on the map is the notebook's (ScimapImagePick): follow it, and keep the choice here.
+        const unwatch = window.ScimapImagePick && window.ScimapImagePick.watch ? window.ScimapImagePick.watch(() => {
+            if (!embed || !alive) return;
+            const image = window.ScimapImagePick.get();
+            if (!image || image === (embed.scatter || {}).image) return;
+            save({ image });
+            embed.setScatter(Object.assign({}, embed.scatter, { image }));
+        }) : null;
+
+        build();
+        return {
+            destroy() {
+                alive = false;
+                off();
+                if (typeof unwatch === "function") unwatch();
+                shared.clearSelection = null;
+                if (embed) embed.destroy();
+                root.remove();
+            },
+            shown() { if (embed) requestAnimationFrame(() => embed.resize()); },
+        };
+    }
+
+    return { mount };
+})();

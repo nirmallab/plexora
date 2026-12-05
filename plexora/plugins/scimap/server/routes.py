@@ -716,7 +716,8 @@ def _binary(payload: bytes):
 @scimap_bp.route("/api/notebooks/<notebook_id>/embedding", methods=["GET"])
 @_guarded
 def embedding_info(notebook_id):
-    return _ok(embedding=notebooks.embedding_info(notebook_id, request.args.get("cell") or None))
+    return _ok(embedding=notebooks.embedding_info(notebook_id, request.args.get("cell") or None,
+                                                  data_id=request.args.get("data") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/embedding/coords", methods=["GET"])
@@ -729,7 +730,8 @@ def embedding_coords(notebook_id):
         raise RunError("invalid_input", "dims is two numbers, as 0,1")
     return _binary(notebooks.embedding_coords(notebook_id, key, dims if len(dims) == 2 else (0, 1),
                                               image=request.args.get("image") or None,
-                                              cell_id=request.args.get("cell") or None))
+                                              cell_id=request.args.get("cell") or None,
+                                              data_id=request.args.get("data") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/gate/setup", methods=["GET"])
@@ -1012,6 +1014,34 @@ def dataview_column(notebook_id):
                                       str(request.args.get("name") or "")))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/dataview/features", methods=["GET"])
+@_guarded
+def dataview_features(notebook_id):
+    """What the Distributions tab can plot: markers, number columns, group columns, layers."""
+    from plexora.plugins.scimap.server import dataview
+
+    return _ok(features=dataview.features(store.load(notebook_id), request.args.get("data") or None))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/dataview/distribution", methods=["POST"])
+@_guarded
+def dataview_distribution(notebook_id):
+    """Histograms, density and box-plot numbers of a few markers or columns, view only."""
+    from plexora.plugins.scimap.server import dataview
+
+    body = _body()
+    features = body.get("features") if isinstance(body.get("features"), list) else []
+    groups = body.get("groups") if isinstance(body.get("groups"), list) else None
+    rows = body.get("rows") if isinstance(body.get("rows"), list) else None
+    try:
+        bins = int(body.get("bins") or 60)
+    except (TypeError, ValueError):
+        bins = 60
+    return _ok(distribution=dataview.distribution(
+        store.load(notebook_id), body.get("data") or None, features=features, layer=body.get("layer") or None,
+        group_by=body.get("group_by") or None, groups=groups, rows=rows, bins=bins))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/checks", methods=["POST"])
 @_guarded
 def checks_again(notebook_id):
@@ -1076,7 +1106,8 @@ def gate_values(notebook_id):
 @scimap_bp.route("/api/notebooks/<notebook_id>/embedding/identity", methods=["GET"])
 @_guarded
 def embedding_identity(notebook_id):
-    return _binary(notebooks.embedding_identity(notebook_id, request.args.get("cell") or None))
+    return _binary(notebooks.embedding_identity(notebook_id, request.args.get("cell") or None,
+                                                data_id=request.args.get("data") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/embedding/color", methods=["GET"])
@@ -1084,7 +1115,8 @@ def embedding_identity(notebook_id):
 def embedding_color(notebook_id):
     return _binary(notebooks.embedding_color(notebook_id, request.args.get("column") or "",
                                              layer=request.args.get("layer") or None,
-                                             cell_id=request.args.get("cell") or None))
+                                             cell_id=request.args.get("cell") or None,
+                                             data_id=request.args.get("data") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/labels", methods=["POST"])

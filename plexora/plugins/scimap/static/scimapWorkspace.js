@@ -463,8 +463,10 @@ window.ScimapWorkspace = (function () {
                         { menu: true, disabled: !ready, className: "is-data", aria: "Data: " + (shown ? shown.name : "All cells"),
                             tip: this.selectedStepForData() ? "The data the selected step works on" : "The data new steps start on" }),
                     h("span.sm-tbar-rule", { "aria-hidden": "true" }),
-                    tbtn("View data", "fileTable", () => this.openDataView(), { disabled: !ready, tip: "Look through the data's tables" }),
-                    tbtn("ROIs", "map", (e) => window.ScimapRegions.menu(this, e.currentTarget), { disabled: !ready, guide: "tool:regions",
+                    tbtn("View data", "fileTable", (e) => this.openDataView(e.currentTarget), { disabled: !ready, guide: "tool:dataview",
+                        tip: "Look through the data's tables" }),
+                    tbtn("ROIs", "map", (e) => (window.ScimapRegionSheet && window.ScimapRegionSheet.current
+                        ? window.ScimapRegionSheet.current.close() : window.ScimapRegions.menu(this, e.currentTarget)), { disabled: !ready, guide: "tool:regions",
                         tip: "Draw, import or choose the ROIs that label cells" }),
                     tbtn("Subsets", "filter", (e) => this.openSubsets(e.currentTarget), { disabled: !ready, guide: "tool:subset",
                         tip: "Subsets of the cells, by any column, marker, gate or shape" }));
@@ -585,6 +587,8 @@ window.ScimapWorkspace = (function () {
          *  count a tree (before 0.1.35), the Subset step's own form, as before. `node` selects one. */
         openSubsets(origin, node) {
             const Sheet = window.ScimapSubsetSheet;
+            // The top bar's button closes the sheet it opened (owner 2026-12-04).
+            if (Sheet && Sheet.current && origin && !node) { Sheet.current.close(); return; }
             if (!Sheet || !Sheet.available(this)) {
                 const why = (this.view.subsets || {}).why;
                 if (why) this.toast(why);
@@ -609,13 +613,15 @@ window.ScimapWorkspace = (function () {
 
         /** View data (scimapData.js): the AnnData drawn as itself, on the data
          *  the top bar names. */
-        openDataView() {
+        openDataView(origin) {
             if (!window.ScimapData || typeof window.ScimapData.open !== "function") {
                 this.toast("View data is not available on this page.");
                 return;
             }
+            // A second press closes it, as ROIs and Subsets do.
+            if (window.ScimapData.current) { window.ScimapData.current.close(); return; }
             const shown = this.dataEntry();
-            window.ScimapData.open(this, { dataId: shown ? shown.id : "main" });
+            window.ScimapData.open(this, { dataId: shown ? shown.id : "main", origin });
         }
 
         /** Guided or Custom: the chooser's answer, and "Switch to Custom analysis". */

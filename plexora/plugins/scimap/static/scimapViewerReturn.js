@@ -192,13 +192,32 @@
         card(overlay, coloured || overlay.kind === "selection" ? coloured : false);
     }
 
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", arrive);
-    else arrive();
+    // View data's "View in tissue" (scimapDataSpatial.js): one cell to centre on, for this project, once.
+    const FOCUS_KEY = "plexora:scimap-focus";
+    async function focusCell() {
+        let note = null;
+        try { note = JSON.parse(window.sessionStorage.getItem(FOCUS_KEY) || "null"); } catch (err) { note = null; }
+        if (!note || note.project !== project() || Date.now() - (note.t || 0) > 120000) return;
+        window.sessionStorage.removeItem(FOCUS_KEY);
+        if (!(await whenReady(30000))) return;
+        for (let i = 0; i < 8; i += 1) {
+            try {
+                await window.PlexoraAgentBridge.run("focus_cell", { x: note.x, y: note.y, width: note.width || 200 });
+                return;
+            } catch (err) {
+                await new Promise((r) => setTimeout(r, 400));
+            }
+        }
+    }
+
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { arrive(); focusCell(); });
+    else { arrive(); focusCell(); }
     // The router keeps the viewer alive (hidden) behind other pages: the card
     // leaves with it and comes back with it.
     window.addEventListener("plexora:viewer-hidden", () => remove(false));
     window.addEventListener("plexora:viewer-shown", () => {
         window.__scimapReturnShown = (window.__scimapReturnShown || 0) + 1;
         arrive();
+        focusCell();
     });
 })();

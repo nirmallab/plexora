@@ -155,3 +155,269 @@ def column(document, data_id, name) -> dict:
     order = np.argsort(-counts)[:50]
     return {"name": name, "kind": "category", "n": int(values.size), "groups": int(labels.size),
             "top": [{"value": str(labels[i]), "count": int(counts[i])} for i in order]}
+
+
+# -- distributions ----------------------------------------------------------
+#
+# The Distributions tab: histograms, density, violin and box plots of a few
+# markers or numeric columns, split by a label column. View only: values are
+# read through the same cached readers the UMAP's colour-by and the Gate step
+# use (embedding._numbers, embedding.categorical_codes), never written back,
+# and no SCIMAP Pro function runs.
+
+#: The most features and groups one request draws: more is unreadable on a page.
+MAX_FEATURES = 8
+MAX_GROUPS = 24
+#: The group-by value that splits the cells into the temporary selection and the rest.
+SELECTION = "__selection__"
+#: The histogram range: the middle 99% of values, so one bright cell does not
+#: squeeze every other cell into the first bin.
+CLIP = (0.5, 99.5)
+#: The most values one density curve is computed from, and the sample budget
+#: shared by all groups of one feature (many groups each take fewer, so 24
+#: groups of a million cells still answer in about a second).
+KDE_MAX = 50_000
+KDE_BUDGET = 400_000
+KDE_MIN = 10_000
+
+
+def _round(x):
+    """Six significant digits: enough for any axis, a third of the JSON."""
+    import math
+
+    if x is None:
+        return None
+    x = float(x)
+    return float(f"{x:.6g}") if math.isfinite(x) else None
+
+
+def _rounds(values):
+    return [_round(v) for v in values]
+
+
+def _layers(work) -> list:
+    layers = [str(v) for v in (work.get("layers") or ["X"]) if v not in (None, "", "None")]
+    return layers if "X" in layers else layers + ["X"]
+
+
+def _feature_kinds(work) -> tuple[list, list]:
+    markers = [str(m) for m in work.get("markers") or []]
+    numbers = [c["name"] for c in work.get("columns") or [] if c.get("kind") == "number"]
+    return markers, numbers
+
+
+def features(document, data_id=None) -> dict:
+    """What the Distributions tab can draw for one data object, from the work
+    record alone (no array is read)."""
+    from plexora.plugins.scimap.server import tools
+
+    work = _work(document, data_id)
+    markers, numbers = _feature_kinds(work)
+    try:
+        # Under the file's lock: finding regions already in the file may open it.
+        with _read(work["path"]):
+            roles = tools.column_roles(document, work)
+    except Exception:  # noqa: BLE001 -- a role is a hint for the picker, never a reason to refuse
+        roles = {}
+    image_column = work.get("image_column") or "imageid"
+    roles[image_column] = "image"
+    categories = [{"name": c["name"], "n": int(c.get("n") or len(c.get("categories") or [])),
+                   "role": roles.get(c["name"])}
+                  for c in work.get("columns") or [] if c.get("kind") == "category"]
+    return {"data_id": data_id or "main", "markers": markers, "numbers": numbers, "categories": categories,
+            "layers": _layers(work), "default_layer": "X", "n_cells": int(work.get("n_cells") or 0)}
+
+
+def _values(work, name, kind, layer):
+    from plexora.plugins.scimap.server import embedding
+
+    try:
+        if kind == "marker":
+            return embedding.marker_values(work, name, layer)
+        return embedding._numbers(work, name, None)
+    except (KeyError, ValueError) as exc:
+        where = f" in {layer}" if kind == "marker" and layer not in (None, "X") else ""
+        raise RunError("invalid_input", f"{name} has no values{where}.") from exc
+
+
+def _density(x, centres, width, cap, rng):
+    """A gaussian kernel density on the bin centres, integrating to 1 over the
+    drawn range. Scott's rule on a robust spread (the smaller of the standard
+    deviation and IQR/1.349): marker values have long tails, and the plain
+    standard deviation of a tail smooths the peak away."""
+    import numpy as np
+
+    if x.size < 2:
+        return None
+    sample = rng.choice(x, size=cap, replace=False) if x.size > cap else x
+    sample = sample.astype(np.float64)
+    sd = float(sample.std())
+    q1, q3 = np.percentile(sample, [25, 75])
+    spread = min(sd, float(q3 - q1) / 1.349) if q3 > q1 else sd
+    if not spread > 0:
+        return None
+    h = spread * sample.size ** (-0.2)
+    c = np.asarray(centres, dtype=np.float64)
+    total = np.zeros(c.size)
+    # In chunks: a full centres x sample matrix of 200 x 50,000 is 80 MB.
+    for start in range(0, sample.size, 10_000):
+        z = (c[:, None] - sample[None, start:start + 10_000]) / h
+        total += np.exp(-0.5 * z * z).sum(axis=1)
+    area = float(total.sum()) * width
+    return (total / area).tolist() if area > 0 else None
+
+
+def _describe(x, n, edges, centres, width, cap, rng) -> dict:
+    """One group's numbers on the feature's shared bins; `x` its finite values."""
+    import numpy as np
+
+    out = {"n": int(n), "missing": int(n - x.size)}
+    if not x.size:
+        return {**out, **{k: None for k in ("mean", "sd", "min", "q1", "median", "q3", "max", "p1", "p99")},
+                "whiskers": [None, None], "hist": [0] * (len(edges) - 1), "density": None}
+    lo, p1, q1, med, q3, p99, hi = np.percentile(x, [0, 1, 25, 50, 75, 99, 100])
+    iqr = q3 - q1
+    inside_lo = x[x >= q1 - 1.5 * iqr]
+    inside_hi = x[x <= q3 + 1.5 * iqr]
+    hist, _ = np.histogram(x, bins=edges)
+    return {**out, "mean": _round(x.mean(dtype=np.float64)), "sd": _round(x.std(dtype=np.float64)),
+            "min": _round(lo), "q1": _round(q1), "median": _round(med), "q3": _round(q3), "max": _round(hi),
+            "p1": _round(p1), "p99": _round(p99),
+            "whiskers": [_round(inside_lo.min() if inside_lo.size else lo),
+                         _round(inside_hi.max() if inside_hi.size else hi)],
+            "hist": hist.astype(int).tolist(),
+            "density": _rounds(d) if (d := _density(x, centres, width, cap, rng)) is not None else None}
+
+
+def _rows(rows, n):
+    import numpy as np
+
+    if rows is None or (isinstance(rows, (list, tuple)) and not rows):
+        return None
+    try:
+        picked = np.asarray(rows, dtype=np.int64).reshape(-1)
+    except (TypeError, ValueError) as exc:
+        raise RunError("invalid_input", "The selection is not a list of cells.") from exc
+    if picked.size and (picked.min() < 0 or picked.max() >= n):
+        raise RunError("invalid_input", "The selection does not match this data's cells; select again.")
+    return np.unique(picked)
+
+
+def _groups(work, group_by, groups, rows, n):
+    """`(names, colors, code per kept cell, kept rows, left_out, unassigned)`.
+    Codes index `names`; kept rows are those in a shown group."""
+    import numpy as np
+
+    from plexora.plugins.scimap.server import embedding
+
+    if group_by == SELECTION:
+        if rows is None:
+            raise RunError("invalid_input", "Select some cells on the Spatial tab first.")
+        code = np.ones(n, dtype=np.int64)
+        code[rows] = 0
+        return ["Selected", "Other cells"], [None, None], code, np.arange(n), [], 0
+    kept = rows if rows is not None else np.arange(n)
+    if not group_by:
+        return ["Selected" if rows is not None else "All cells"], [None], np.zeros(kept.size, np.int64), kept, [], 0
+    kinds = {c["name"]: c.get("kind") for c in work.get("columns") or []}
+    if kinds.get(group_by) != "category":
+        raise RunError("invalid_input", f"{group_by} is not a column of groups.")
+    try:
+        cats, codes = embedding.categorical_codes(work["path"], group_by)
+    except KeyError as exc:
+        raise RunError("invalid_input", f"The data has no column {group_by}.") from exc
+    colors = embedding._category_meta(work["path"], group_by, cats, codes, work)["colors"]
+    codes = codes[kept].astype(np.int64)
+    present = codes != embedding.MISSING
+    counts = np.bincount(codes[present], minlength=len(cats))
+    wanted = np.ones(len(cats), dtype=bool)
+    if groups:
+        chosen = {str(g) for g in groups}
+        wanted = np.array([c in chosen for c in cats], dtype=bool)
+        if not wanted.any():
+            raise RunError("invalid_input", f"None of those groups are in {group_by}.")
+    shown = np.flatnonzero(wanted & (counts > 0))
+    left_out = []
+    if shown.size > MAX_GROUPS:
+        by_size = shown[np.argsort(-counts[shown], kind="stable")]
+        left_out = [cats[i] for i in by_size[MAX_GROUPS:]]
+        shown = np.sort(by_size[:MAX_GROUPS])
+    # Old code -> place among the shown groups, -1 for every cell not drawn.
+    remap = np.full(len(cats) + 1, -1, dtype=np.int64)
+    remap[shown] = np.arange(shown.size)
+    place = remap[np.where(present, codes, len(cats))]
+    keep = place >= 0
+    return ([cats[i] for i in shown], [colors[i] for i in shown], place[keep], kept[keep], left_out,
+            int((~present).sum()))
+
+
+def distribution(document, data_id=None, features=(), layer=None, group_by=None, groups=None, rows=None,
+                 bins=60) -> dict:
+    """Histograms, density and box-plot numbers of up to 8 markers or numeric
+    columns, over the same bins for every group so groups compare by eye."""
+    import numpy as np
+
+    work = _work(document, data_id)
+    n = int(work.get("n_cells") or 0)
+    names = list(dict.fromkeys(str(f) for f in (features or []) if str(f or "").strip()))
+    if not names:
+        raise RunError("invalid_input", "Choose a marker or a column to plot.")
+    if len(names) > MAX_FEATURES:
+        raise RunError("invalid_input", f"Choose at most {MAX_FEATURES} at a time.")
+    markers, numbers = _feature_kinds(work)
+    markers, numbers = set(markers), set(numbers)
+    unknown = [f for f in names if f not in markers and f not in numbers]
+    if unknown:
+        raise RunError("invalid_input", f"The data has no marker or number column {unknown[0]}.")
+    layer = None if layer in (None, "", "X") else str(layer)
+    if layer is not None and layer not in _layers(work):
+        raise RunError("invalid_input", f"The data has no layer {layer}.")
+    bins = max(5, min(200, int(bins or 60)))
+
+    with _read(work["path"]):
+        picked = _rows(rows, n)
+        labels, colors, codes, kept, left_out, unassigned = _groups(work, group_by, groups, picked, n)
+        columns = [(f, "marker" if f in markers else "obs") for f in names]
+        values = {f: _values(work, f, kind, layer) for f, kind in columns}
+
+    # Sort the kept cells by group once; each group is then one slice.
+    order = np.argsort(codes, kind="stable")
+    rows_sorted = kept[order]
+    sizes = np.bincount(codes, minlength=len(labels))
+    bounds = np.concatenate([[0], np.cumsum(sizes)])
+    cap = max(KDE_MIN, min(KDE_MAX, KDE_BUDGET // max(1, len(labels))))
+
+    out = []
+    for name, kind in columns:
+        v = np.asarray(values[name])
+        if v.size != n:
+            raise RunError("invalid_input", f"{name} has no value per cell.")
+        v = v[rows_sorted]
+        ok = np.isfinite(v)
+        finite = v[ok]
+        if finite.size:
+            lo, hi = (float(q) for q in np.percentile(finite, CLIP))
+            if not hi > lo:
+                lo, hi = float(finite.min()), float(finite.max())
+            if not hi > lo:
+                lo, hi = lo - 0.5, hi + 0.5
+        else:
+            lo, hi = 0.0, 1.0
+        edges = np.linspace(lo, hi, bins + 1)
+        centres = (edges[:-1] + edges[1:]) / 2
+        width = float(edges[1] - edges[0])
+        rng = np.random.default_rng(0)  # the same curve every time the same cells are drawn
+        described = []
+        for k, label in enumerate(labels):
+            part, good = v[bounds[k]:bounds[k + 1]], ok[bounds[k]:bounds[k + 1]]
+            described.append({"name": label, "color": colors[k],
+                              **_describe(part[good], part.size, edges, centres, width, cap, rng)})
+        out.append({"name": name, "kind": kind, "layer": (layer or "X") if kind == "marker" else None,
+                    "edges": _rounds(edges), "clip": [_round(lo), _round(hi)],
+                    "clip_percentiles": list(CLIP), "groups": described})
+    note = None
+    if left_out:
+        note = f"Showing the {MAX_GROUPS} largest groups; {len(left_out)} left out."
+    return {"data_id": data_id or "main", "features": out,
+            "group_by": group_by or None, "left_out": left_out, "note": note, "unassigned": unassigned,
+            "n_cells": n, "n_shown": int(kept.size)}

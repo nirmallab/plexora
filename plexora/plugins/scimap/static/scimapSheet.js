@@ -72,9 +72,13 @@ window.ScimapSheet = (function () {
     // there is no box to grow from or shrink into.
     function clipOf(el, top) {
         if (!el || !el.isConnected) return null;
-        const b = el.getBoundingClientRect();
+        const r0 = el.getBoundingClientRect();
         const W = window.innerWidth, H = window.innerHeight;
-        if (!b.width || !b.height || b.bottom < top + 12 || b.top > H - 12) return null;
+        if (!r0.width || !r0.height || r0.top > H - 12 || r0.bottom < 0) return null;
+        // A button in the top bar, just above the sheet (View data, ROIs, Subsets): the sheet grows from, and
+        // shrinks into, a box of the button's width at its own top edge, right under the button.
+        const above = r0.bottom < top + 12;
+        const b = above ? { top, bottom: top + Math.min(r0.height, 28), left: r0.left, right: r0.right } : r0;
         const cs = getComputedStyle(el);
         const r = parseFloat(cs.borderTopLeftRadius) || 6;
         const bg = /^rgba\(.*,\s*0\)$|^transparent$/.test(cs.backgroundColor) ? "#ffffff" : cs.backgroundColor;

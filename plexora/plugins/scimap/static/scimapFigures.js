@@ -68,15 +68,17 @@ window.ScimapFigures = (function () {
         const legend = entry.legend && entry.legend.kind === "category" && window.ScimapEmbed &&
             window.ScimapEmbed.fillLegend ? entry.legend : null;
         let node = div;
-        if (legend) {
+        const states = entry.figure.states && (entry.figure.states.steps || []).length > 1 ? entry.figure.states : null;
+        if (legend || states) {
             node = document.createElement("div");
-            node.className = "sm-plotly-wrap";
+            node.className = "sm-plotly-wrap" + (states ? " has-states" : "");
             node.append(div);
         }
         host.appendChild(node);
         const layout = Object.assign({}, entry.figure.layout, opts.layout || {}, legend ? { showlegend: false } : {});
         await Plotly.newPlot(div, entry.figure.data, layout, Object.assign({}, CONFIG, opts.config || {}));
         if (legend) groupLegend(node, div, legend);
+        if (states) stateControl(node, div, states, Plotly);
         fitAspect(div, host);
         if (typeof ResizeObserver === "function") {
             // plotly follows the window, not its column: a sidebar opening or
@@ -117,6 +119,34 @@ window.ScimapFigures = (function () {
                 m.take(d);
             });
         });
+    }
+
+    /** A figure's own steps (SCIMAP Pro's slider: the network's "which pairs") as the page's control above the
+     *  plot: a chip that lists the steps; picking one applies it to this plot. */
+    function stateControl(node, div, states, Plotly) {
+        const { h, icon } = window.ScimapDom;
+        let at = states.active || 0;
+        const chip = h("button.sm-fig-state", { type: "button", "aria-haspopup": "listbox", "aria-label": states.label });
+        const paint = () => {
+            chip.innerHTML = "";
+            chip.append(h("span.sm-fig-state-k", null, states.label), h("span.sm-fig-state-v", null, states.steps[at].label), icon("chevD", "xs"));
+        };
+        const apply = (i) => {
+            const step = states.steps[i];
+            const fn = { restyle: Plotly.restyle, update: Plotly.update, relayout: Plotly.relayout }[step.method];
+            if (!fn) return;
+            at = i;
+            fn.apply(Plotly, [div].concat(step.args || []));
+            paint();
+        };
+        chip.addEventListener("click", (e) => {
+            e.stopPropagation();
+            window.ScimapUi.pickList(chip, { title: states.label, noun: "steps",
+                items: states.steps.map((st, i) => ({ value: String(i), label: st.label })), value: String(at),
+                onChange: (v) => apply(Number(v)) });
+        });
+        paint();
+        node.insertBefore(h("div.sm-fig-states", null, chip), node.firstChild);
     }
 
     // The UMAP's legend over a map of groups (ScimapEmbed.fillLegend): a click

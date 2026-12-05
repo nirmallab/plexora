@@ -1,6 +1,16 @@
-// View data: the notebook's AnnData, drawn as itself and browsed block by block.
+// View data: the notebook's AnnData, to look at and never to change.
 //
-// A sheet over the notebook. On the left the object as the AnnData figure
+// A sheet over the notebook with four tabs (View data is for viewing; the
+// notebook is for analysis):
+//   Overview       what the data holds and what has been done to it (scimapDataOverview.js)
+//   Data           the AnnData block by block (this file)
+//   Spatial        the cells where they are in the tissue (scimapDataSpatial.js)
+//   Distributions  the values of markers and numeric columns (scimapDataDist.js)
+// A tab draws, and reads from the server, only when it is first opened. The
+// data switcher, the colours and a selection made on the tissue are shared by
+// all four; nothing they do is kept in the file.
+//
+// The Data tab. On the left the object as the AnnData figure
 // draws it: var across the top, obs down the left, X in the middle with its
 // layers stacked behind it, obsm and obsp beside obs, varm above var, uns
 // underneath. Each block is a button with its shape and the steps that made
@@ -14,7 +24,7 @@
 // map is drawn from what the notebook already knows of the prepared file and
 // the table says what it waits for.
 //
-// Public: ScimapData.open(workspace, {dataId}) -> {close}
+// Public: ScimapData.open(workspace, {dataId, tab}) -> {close, switchTo, show}
 window.ScimapData = (function () {
     "use strict";
     const { h, icon } = window.ScimapDom;
@@ -22,6 +32,21 @@ window.ScimapData = (function () {
     const exact = (v) => (window.ScimapFormat ? window.ScimapFormat.exact(v) : window.ScimapDom.n(v));
 
     let current = null;
+
+    //: The tabs, in order; `need` says what a tab needs from the data to be offered.
+    const TABS = [
+        { value: "overview", label: "Overview", icon: "info" },
+        { value: "data", label: "Data", icon: "table" },
+        { value: "spatial", label: "Spatial", icon: "scatter", need: "positions" },
+        { value: "dist", label: "Distributions", icon: "bars" },
+    ];
+    // Where View data was left, per notebook and across visits (owner 2026-12-04): the tab, the Data
+    // tab's block and sort. The other tabs keep their own settings the same way (scimapDataDist.js, ...).
+    const STATE_KEY = "plexora:scimap-dv:";
+    const keptState = (nb) => { try { return JSON.parse(localStorage.getItem(STATE_KEY + nb) || "{}") || {}; } catch (_) { return {}; } };
+    const keepState = (nb, patch) => {
+        try { localStorage.setItem(STATE_KEY + nb, JSON.stringify(Object.assign(keptState(nb), patch))); } catch (_) { /* private mode */ }
+    };
 
     const WORDS = {
         obs: ["obs", "One row per cell: what each cell is and where (its image, position, labels the steps added)."],
@@ -126,30 +151,97 @@ window.ScimapData = (function () {
         ws = ws || window.__scimap;
         if (!ws || !ws.view) return null;
         const o = options || {};
-        if (current) { current.switchTo(o.dataId || current.dataId); return current; }
+        if (current) { current.switchTo(o.dataId || current.dataId); if (o.tab) current.show(o.tab); return current; }
         const working = ws.view.working || {};
         if (!working.exists) { ws.toast("Prepare the data first; View data shows what it made."); return null; }
 
-        const state = { dataId: o.dataId || ws.view.notebook.data_current || "main", block: "obs", s: null, error: null,
-            fallback: false, search: "", sort: null, table: null, seq: 0 };
+        const nbKey = ws.view.notebook.id;
+        const was = keptState(nbKey);
+        const state = { dataId: o.dataId || ws.view.notebook.data_current || "main", block: was.block || "obs", s: null, error: null,
+            fallback: false, search: "", sort: was.sort || null, table: null, seq: 0 };
         // On the notebook's sheet (scimapSheet.js): under the header, over both sidebars; it rises in and falls out.
-        const title = window.ScimapSheet.title(icon("database", "sm"), "View data", "The AnnData the steps read and write. Read-only.");
+        const title = window.ScimapSheet.title(icon("database", "sm"), "View data", "Read-only");
         const switcher = h("button.sm-dv-switch", { type: "button", "aria-haspopup": "listbox", "aria-label": "Data to view",
             onclick: () => pickData() });
         const shut = h("button.sm-icon-btn.sm-sheet-x", { type: "button", "aria-label": "Close View data", "data-tooltip": "Close  Esc",
             onclick: () => close() }, icon("x"));
         const map = h("aside.sm-dv-map", { "aria-label": "The parts of the AnnData" });
         const pane = h("main.sm-dv-pane");
+        // What the tabs share: the data, a selection made on the tissue, and a way to hear of either changing.
+        const listeners = new Set();
+        const shared = {
+            ws, call, working,
+            nbId: ws.view.notebook.id,
+            get dataId() { return state.dataId; },
+            entryOf: (id) => entryOf(id),
+            selection: null, // {rows: Int32Array, image, count} from the Spatial tab, or null
+            setSelection(sel) { shared.selection = sel && sel.count ? sel : null; emit("selection"); paintSelChip(); },
+            on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+            show: (tab) => show(tab),
+        };
+        const emit = (what) => listeners.forEach((fn) => { try { fn(what); } catch (err) { console.error(err); } }); // eslint-disable-line no-console
+        const hasPositions = Boolean(working.x_column && working.y_column) || (working.obsm || []).includes("spatial");
+        const offered = (t) => !t.need || (t.need === "positions" && hasPositions);
+        const panes = {};
+        const built = {};
+        TABS.forEach((t) => { panes[t.value] = h("div.sm-dv-tab", { "data-tab": t.value, role: "tabpanel", hidden: true }); });
+        panes.data.append(h("div.sm-dv-body", null, map, pane));
+        let tab = null;
+        const tabs = window.ScimapUi.segmented({ label: "View data", className: "sm-dv-tabs",
+            choices: TABS.map((t) => ({ value: t.value, label: t.label, icon: t.icon })), value: "overview",
+            onChange: (v) => show(v) });
+        TABS.forEach((t, i) => {
+            if (offered(t)) return;
+            const b = tabs.node.querySelectorAll(".sm-ui-seg-opt")[i];
+            b.disabled = true;
+            b.setAttribute("data-tooltip", "These cells have no positions in the tissue.");
+        });
+        // Clearing goes through the map when it is open: the selection is the viewer's too (PlexoraCellSelection).
+        const selChip = h("button.sm-dv-selchip", { type: "button", hidden: true, "data-tooltip": "Cells selected on the tissue. Click to clear.",
+            onclick: () => (shared.clearSelection ? shared.clearSelection() : shared.setSelection(null)) });
+        function paintSelChip() {
+            const sel = shared.selection;
+            selChip.hidden = !sel;
+            selChip.innerHTML = "";
+            if (sel) selChip.append(icon("lasso", "xs"), h("span", null, fmtCount(sel.count) + " selected"), icon("x", "xs"));
+        }
         const sheet = window.ScimapSheet.open(ws, {
-            label: "View data", cls: "sm-dv",
-            head: [title, h("span.sm-spacer"), h("span.sm-dv-switch-k", null, "Data"), switcher, shut],
-            body: h("div.sm-dv-body", null, map, pane),
+            // It grows out of the button that opened it and shrinks back into the top bar's button.
+            label: "View data", cls: "sm-dv", origin: o.origin || null,
+            closeTo: () => { const b = document.querySelector('.sm-tbtn[data-guide="tool:dataview"]'); return b && b.offsetParent ? b : null; },
+            head: [title, tabs.node, h("span.sm-spacer"), selChip, h("span.sm-dv-switch-k", null, "Data"), switcher, shut],
+            body: h("div.sm-dv-tabs-body", null, ...TABS.map((t) => panes[t.value])),
             focus: shut,
             onClose: () => {
                 current = null;
                 if (state.table) state.table.destroy();
+                Object.values(built).forEach((b) => b && b.destroy && b.destroy());
+                listeners.clear();
             },
         });
+
+        /** Open a tab, building it the first time (its reads start then). */
+        function show(value) {
+            const t = TABS.find((x) => x.value === value && offered(x)) || TABS[0];
+            if (tab === t.value) return;
+            const was = tab;
+            tab = t.value;
+            tabs.set(tab);
+            keepState(nbKey, { tab });
+            Object.entries(panes).forEach(([k, node]) => { node.hidden = k !== tab; });
+            const node = panes[tab];
+            node.classList.remove("is-in");
+            void node.offsetWidth; // restart the entrance
+            node.classList.add("is-in");
+            if (tab === "data") {
+                if (!built.data) { built.data = { dataId: state.dataId }; load(); }
+                else if (built.data.dataId !== state.dataId) { built.data.dataId = state.dataId; load(); }
+            } else if (!built[tab]) {
+                const make = { overview: window.ScimapDataOverview, spatial: window.ScimapDataSpatial, dist: window.ScimapDataDist }[tab];
+                built[tab] = make ? make.mount(node, shared) : null;
+            } else if (built[tab].shown) built[tab].shown();
+            if (was && built[was] && built[was].hidden) built[was].hidden();
+        }
 
         function close() {
             if (current) sheet.close();
@@ -179,7 +271,12 @@ window.ScimapData = (function () {
             state.dataId = id;
             state.search = "";
             state.sort = null;
-            load();
+            // A selection belongs to the cells it was made on.
+            shared.selection = null;
+            paintSelChip();
+            paintSwitch();
+            if (tab === "data") { built.data = { dataId: id }; load(); }
+            emit("data");
         }
 
         async function load() {
@@ -219,6 +316,7 @@ window.ScimapData = (function () {
             state.block = block;
             state.search = "";
             state.sort = null;
+            keepState(nbKey, { block, sort: null });
             paintMap();
             paintPane();
         }
@@ -420,6 +518,7 @@ window.ScimapData = (function () {
                     encodeURIComponent(state.dataId) + "&name=" + encodeURIComponent(col.name)).then((a) => a.column) : null,
                 sort: spec.kind === "obs" ? (column, descending) => {
                     state.sort = column ? { column, descending } : null;
+                    keepState(nbKey, { sort: state.sort });
                     mountTable(host, spec);
                 } : null,
                 sorted: state.sort,
@@ -551,10 +650,11 @@ window.ScimapData = (function () {
                 h("div.sm-dv-names", null, names.map((m) => h("code", null, m))));
         }
 
-        current = { close, switchTo, get dataId() { return state.dataId; } };
-        load();
+        current = { close, switchTo, show, get dataId() { return state.dataId; } };
+        paintSwitch();
+        show(o.tab || was.tab || "overview");
         return current;
     }
 
-    return { open, normalize, fromWorking };
+    return { open, normalize, fromWorking, get current() { return current; } };
 })();

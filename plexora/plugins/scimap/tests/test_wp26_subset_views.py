@@ -119,7 +119,7 @@ def test_beginner_r5_01_every_embedding_read_and_the_name_groups_table_name_the_
     # One place builds every read's URL; the cache keys on the step too.
     assert 'this.at("/embedding")' in embed and 'this.at("/embedding/coords?" + q)' in embed
     assert 'this.at("/embedding/identity")' in embed and 'this.at("/embedding/color?" + q)' in embed
-    assert "new Data(this.o.base, this.o.notebookId, this.o.cell)" in embed
+    assert "new Data(this.o.base, this.o.notebookId, this.o.cell, this.o.dataId)" in embed
     assert "sent.cell = this.cell" in embed, "a label, a selection and an overlay go to the same data"
     assert "cell: this.o.cell || null" in embed, "the viewer's window opens on the same data"
     assert "notebookId: s.ctx.nb.id, cell: s.cell.id" in _js("scimapViews.js")

@@ -21,7 +21,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 34  # 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 36  # 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -907,6 +907,26 @@ def _strings(values):
     return isinstance(values, list) and values and all(isinstance(v, str) for v in values)
 
 
+def _states(sliders):
+    """The first slider that is not a size slider, as `{label, active, steps: [{label, method, args}]}`, or None."""
+    if not isinstance(sliders, list) or not sliders:
+        return None
+    # Not a size slider (node size, point size): the page sizes its plots itself.
+    keep = [sl for sl in sliders if isinstance(sl, dict)
+            and "size" not in str((sl.get("currentvalue") or {}).get("prefix") or "").lower()]
+    if not keep:
+        return None
+    first = keep[0]
+    steps = [{"label": str(st.get("label") or ""), "method": st.get("method") or "restyle", "args": st.get("args") or []}
+             for st in first.get("steps") or [] if isinstance(st, dict) and st.get("method") in ("restyle", "update", "relayout")]
+    if len(steps) < 2:
+        return None
+    prefix = str((first.get("currentvalue") or {}).get("prefix") or "").strip().rstrip(":").strip()
+    active = first.get("active")
+    return {"label": (prefix[:1].upper() + prefix[1:]) if prefix else "Show", "active": int(active) if isinstance(active, int) and 0 <= active < len(steps) else 0,
+            "steps": steps}
+
+
 def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
     """SCIMAP Pro's figure in the page's type and colours, sized by the page.
 
@@ -921,6 +941,9 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
     thinned = _thin(data)
     layout.pop("template", None)
     layout.pop("title", None)
+    # A figure's own slider (the network's "which pairs" steps) becomes the page's control, drawn above the
+    # plot by scimapFigures.js: its steps travel as `states`; plotly's slider itself never shows.
+    states = _states(layout.get("sliders"))
     layout.pop("sliders", None)
     layout.pop("updatemenus", None)
     height = float(layout.pop("height", 420) or 420)
@@ -1035,7 +1058,10 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
         for name in [k for k in layout if k.startswith("yaxis")]:
             if layout[name].get("type") == "log":
                 layout[name]["type"] = "linear"
-    return {"data": data, "layout": layout}, thinned
+    out = {"data": data, "layout": layout}
+    if states:
+        out["states"] = states
+    return out, thinned
 
 
 #: A heatmap draws gaps between its cells only up to this many rows and columns.
