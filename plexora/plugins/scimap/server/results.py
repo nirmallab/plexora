@@ -1520,8 +1520,9 @@ def association_summary(path, label, work, eff):
 
 
 def survival_summary(path, label, work, eff):
-    """Survival: one row per feature with its hazard ratio (per whole share as SCIMAP Pro fits it, and per 10
-    points of share), its interval, the samples and events, and p only where it may be read."""
+    """Survival: one row per feature with its hazard ratio (per 10 points of share, or per whole share with the
+    per-10-points columns beside it from an older SCIMAP Pro), its interval, the samples and events, and p only
+    where it may be read."""
     from plexora.plugins.scimap.server import headlines
 
     records, params = _stat_records(path, label)
@@ -1532,9 +1533,14 @@ def survival_summary(path, label, work, eff):
     made = headlines.survival(records, params, column=None if measure else inputs.get("source"),
                               measure=measure, hand=hand, sample_word=sample)
 
+    # SCIMAP Pro 0.1.35 fits on the step it names in `perUnit` (10 points of share here); an older one fits per
+    # whole share, and the per-10-points columns are derived beside it.
+    step = headlines.hazard_step(records)
+    derive = not measure and step is None
+
     def tenth(v):
         v = _finite_num(v)
-        return None if v is None or v <= 0 or measure else _sig(v ** 0.1)
+        return None if v is None or v <= 0 or not derive else _sig(v ** 0.1)
 
     def sig(v):
         v = _finite_num(v)
@@ -1542,16 +1548,16 @@ def survival_summary(path, label, work, eff):
 
     order = sorted(records, key=lambda r: _num(r.get("pval"), 8) if _num(r.get("pval"), 8) is not None else 2.0)
     rows = [[r["feature"], sig(r.get("hazardRatio")), sig(r.get("ci_low")), sig(r.get("ci_high"))]
-            + ([] if measure else [tenth(r.get("hazardRatio")), tenth(r.get("ci_low")), tenth(r.get("ci_high"))])
+            + ([tenth(r.get("hazardRatio")), tenth(r.get("ci_low")), tenth(r.get("ci_high"))] if derive else [])
             + [_num(r.get("nSamples"), 0), _num(r.get("nEvents"), 0)]
             + ([] if hand else [_num(r.get("pval"), 4), _num(r.get("pval_adj"), 4)])
             + [str(r.get("note") or "") if str(r.get("note") or "") != "nan" else ""]
             for r in order]
-    per = "per unit" if measure else "per whole share"
+    per = f"per {step}" if step else ("per unit" if measure else "per whole share")
     columns = ([{"key": "feature", "label": "Measure" if measure else "Label"},
                 {"key": "hr", "label": f"Hazard ratio ({per})", "num": True},
                 {"key": "lo", "label": "95% low", "num": True}, {"key": "hi", "label": "95% high", "num": True}]
-               + ([] if measure else [{"key": "hr10", "label": "Per 10 points of share", "num": True},
+               + ([] if not derive else [{"key": "hr10", "label": "Per 10 points of share", "num": True},
                                       {"key": "lo10", "label": "95% low", "num": True},
                                       {"key": "hi10", "label": "95% high", "num": True}])
                + [{"key": "n", "label": "n", "num": True}, {"key": "events", "label": "Events", "num": True}]

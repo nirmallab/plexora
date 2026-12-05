@@ -811,6 +811,11 @@ def _association(tool_id, view_id, body, opts, entry, mode):
                  tip=(body.get("unit") or {}).get("text")) if per and len(per) == len(groups) else None
     if contract.get("drawn_by_hand"):
         p = _fact("These groups were drawn by hand: no p is read.")
+    elif contract.get("can_reach_alpha") is False:
+        floor = _finite(contract.get("min_p"))
+        p = _fact("With groups this small no p can go below 0.05"
+                  + (f" (the smallest possible is {floor:.2g})" if floor is not None else "")
+                  + ": read the separations, not the p-values.")
     elif contract.get("passing"):
         p = _fact(f"{contract['passing']} of {contract.get('n_tests')} pass an adjusted p below 0.05.")
     else:
@@ -834,7 +839,8 @@ def _survival(tool_id, view_id, body, opts, entry, mode):
         if _finite(r.get("hr10")) is not None:
             ratio, per = float(r["hr10"]), " per 10 points of share"
         else:
-            ratio, per = float(r["hr"]), ""
+            step = str(contract.get("per") or "")
+            ratio, per = float(r["hr"]), (f" per {step}" if step and step != "1 unit" else "")
         word = "more" if ratio > 1 else "less"
         facts.append(_fact(f"{r['feature']}: hazard ratio {ratio:.2f}{per}, {word} risk of the event with more of it.",
                            tip="Cox fit, one row per sample: above 1, more of the feature goes with the event "
