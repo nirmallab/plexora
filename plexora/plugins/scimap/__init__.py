@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261206_ixview"
+VERSION = "20261206_hover"
 
 
 def _blueprint():
