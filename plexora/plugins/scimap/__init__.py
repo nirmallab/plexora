@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261206_routes"
+VERSION = "20261206_netzoom"
 
 
 def _blueprint():

@@ -766,7 +766,9 @@ window.ScimapViews = (function () {
         }
         const k = viewKey(s.cell.id, s.run.run_id, p.view, drawOpts(s, p));
         host.textContent = "";
-        window.ScimapFigures.mount(host, withNames(s, entry), k).then((div) => {
+        // A network zooms on the wheel (owner, 2026-12-06); other plots keep the page scrolling past them.
+        const config = p.view === "network" ? { config: { scrollZoom: true } } : undefined;
+        window.ScimapFigures.mount(host, withNames(s, entry), k, config).then((div) => {
             div.__smPanel = { cellId: s.cell.id, panelId: p.id };
             applyPoints(div, Number(p.opts.points) || 1);
             plotTools(s, p, reg, div);
