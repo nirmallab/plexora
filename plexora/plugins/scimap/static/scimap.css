@@ -9841,11 +9841,31 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 }
 
 .sm-wf-about > summary {
-    color: var(--sm-ink);
+    align-items: center;
+    color: var(--text-secondary);
     cursor: pointer;
-    font-weight: 500;
+    display: inline-flex;
+    font-size: 12px;
+    font-weight: 600;
+    gap: 6px;
+    list-style: none;
+    user-select: none;
     width: max-content;
 }
+
+/* The notebook's own chevron, not the browser's triangle. */
+.sm-wf-about > summary::-webkit-details-marker { display: none; }
+.sm-wf-about > summary::before {
+    border-bottom: 1.5px solid currentColor;
+    border-right: 1.5px solid currentColor;
+    content: "";
+    height: 6px;
+    transform: rotate(-45deg);
+    transition: transform var(--sm-fast) var(--sm-ease);
+    width: 6px;
+}
+.sm-wf-about[open] > summary::before { transform: rotate(45deg); }
+.sm-wf-about > summary:hover { color: var(--sm-ink); }
 
 .sm-wf-about dl {
     display: grid;
@@ -10719,18 +10739,8 @@ label.sm-start-table:hover { background: var(--sm-hover); }
    shows it. A short rule ties it to the step above. */
 .sm-cell-after {
     container-type: inline-size;
-    margin-top: -4px;
-    padding-left: 22px;
-    position: relative;
-}
-
-.sm-cell-after::before {
-    border-left: 2px solid var(--sm-rule);
-    bottom: 50%;
-    content: "";
-    left: 10px;
-    position: absolute;
-    top: -10px;
+    margin-top: -6px;
+    padding-left: 16px;
 }
 
 .sm-cell-after > .sm-next {
@@ -10900,3 +10910,12 @@ label.sm-start-split { cursor: pointer; justify-content: flex-start; }
 .sm-del-core .sm-ic { display: inline-flex; height: 12px; width: 12px; }
 .sm-del-core .sm-ic svg { fill: none; height: 100%; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; width: 100%; }
 .sm-del-core .sm-del-card-icon .sm-ic { height: 16px; width: 16px; }
+
+/* The Next card under a step (outside its card): one quiet surface, the step's own width less the indent. */
+.sm-cell-after .sm-wf-nextblock {
+    background: var(--surface-1);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg, 12px);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    padding: 14px 16px;
+}
