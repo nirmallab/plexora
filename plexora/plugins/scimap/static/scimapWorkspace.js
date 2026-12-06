@@ -351,12 +351,15 @@ window.ScimapWorkspace = (function () {
             window.removeEventListener("pagehide", this.onHide);
             if (this.onResize) window.removeEventListener("resize", this.onResize);
             if (this.inspector) this.inspector.destroy();
+            if (this.follow) this.follow.destroy();
             this.closeFloating();
         }
 
         // -- page-wide states --------------------------------------------------
 
         clear() {
+            // The sidebar's step tracking watches the column being torn down.
+            if (this.follow) { this.follow.destroy(); this.follow = null; }
             this.root.innerHTML = "";
             this.cellNodes.clear();
             this.signatures.clear();
@@ -765,6 +768,11 @@ window.ScimapWorkspace = (function () {
                 }
             });
             this.main.append(this.column);
+            // The plot sidebar follows the step in view; the rail of steps at the column's edge (scimapFollow.js).
+            if (window.ScimapFollow) {
+                this.follow = new window.ScimapFollow.Follow(this);
+                this.follow.attach(this.main, this.column);
+            }
             this.bodyNode = h("div.sm-body", null, this.sidebar, this.main);
             this.root.append(this.bodyNode);
             this.paintSidebar();
@@ -844,6 +852,7 @@ window.ScimapWorkspace = (function () {
             if (!this.inspector) this.inspector = new window.ScimapInspector.Inspector(this.ctx());
             this.inspector.ctx = this.ctx();
             this.inspector.paint();
+            if (this.follow) this.follow.opened();
             if (!this.scrim) {
                 this.scrim = h("div.sm-insp-scrim", { "aria-hidden": "true", onclick: () => this.closeInspector() });
             }
@@ -914,6 +923,8 @@ window.ScimapWorkspace = (function () {
         }
 
         inspect(cellId, panelId, section) {
+            // Customize or How to read this on a plot pins the sidebar to it.
+            if (cellId && panelId && this.follow) this.follow.pinTo(cellId, panelId);
             if (cellId && panelId) window.ScimapViews.select(cellId, panelId);
             if (this.inspectorOpen && !section) {
                 // Customize on the plot the sidebar already shows closes it.
@@ -961,6 +972,7 @@ window.ScimapWorkspace = (function () {
                 }
             }
             if (first) {
+                if (this.follow) this.follow.pinTo(cellId, first);
                 views.select(cellId, first);
                 this.lastInspected = null;
                 this.openInspector("read");
@@ -1318,6 +1330,7 @@ window.ScimapWorkspace = (function () {
             this.paintEmpty(nb, anchor);
             this.paintFinal(anchor);
             this.painted = true;
+            if (this.follow) this.follow.sync();
         }
 
         // BEGINNER-13: a finished guided analysis ends on its summary card.
@@ -1509,7 +1522,21 @@ window.ScimapWorkspace = (function () {
                 closeInspector: () => this.closeInspector(),
                 reflow: () => this.reflow(),
                 selectedId: () => this.selectedId,
-                goStep: (id) => { this.select(id); this.focusCell(id, true); },
+                goStep: (id) => {
+                    if (this.follow) { this.follow.goTo(id); return; }
+                    this.select(id);
+                    this.focusCell(id, true);
+                },
+                // The sidebar's summary: the top bar's data picker, letting go of a pin, its Next.
+                dataEntry: () => this.dataEntry(),
+                pickData: (anchor) => this.pickData(anchor),
+                dataTip: () => (this.selectedStepForData() ? "The data the selected step works on" : "The data new steps start on"),
+                unpin: () => this.follow && this.follow.unpin(),
+                goNext: (next) => {
+                    if (next.kind === "stage" && Flow) Flow.open(this, next.id);
+                    else if (next.kind === "tool") this.addTool(next.tool, next.params || {}, next.after);
+                    else if (next.kind === "start") this.addTool(next.tool, {}, null, { stage: true });
+                },
                 runAll: () => this.runAll(),
                 exportNotebook: () => this.exportDialog(),
                 saveData: () => this.saveDataDialog(),
@@ -2655,8 +2682,9 @@ window.ScimapWorkspace = (function () {
             if (node) node.classList.add("is-selected");
             this.followStep(cellId, this.pressTarget);
             if (changed) {
-                // The top bar reports the selected step's data; the guided list marks its step.
+                // The top bar reports the selected step's data (the sidebar's summary too); the guided list marks its step.
                 this.paintHeader();
+                this.paintOverview();
                 if (this.sidebar && window.ScimapWorkflow && window.ScimapWorkflow.active(this)) this.paintSidebar();
             }
         }
@@ -2674,6 +2702,8 @@ window.ScimapWorkspace = (function () {
         // notebook's overview for a step without one.
         followStep(cellId, target) {
             const views = window.ScimapViews;
+            // The notebook's scroll leads the sidebar now; a click on a plot pins it (scimapFollow.js).
+            if (this.follow) return;
             if (!this.inspectorOpen || !views) return;
             const cur = views.selected();
             if (cur && cur.cellId === cellId) return;
@@ -3161,6 +3191,12 @@ window.ScimapWorkspace = (function () {
             if (plain && !inEmbed && e.key === "[") { e.preventDefault(); this.toggleSidebar(); return; }
             if (plain && /^[1-4]$/.test(e.key) && window.ScimapViews && window.ScimapViews.nth(Number(e.key) - 1)) {
                 e.preventDefault();
+                return;
+            }
+            // Escape lets go of a pinned plot first; the sidebar follows the step in view again.
+            if (e.key === "Escape" && !typing && this.follow && this.follow.pin &&
+                !document.querySelector(".sm-menu, .sm-vpick, .sm-ui-pop, .sm-dialog")) {
+                this.follow.unpin();
                 return;
             }
             if (e.key === "Escape" && this.inspectorOpen && this.bodyNode && this.bodyNode.classList.contains("is-narrow") &&

@@ -14,10 +14,13 @@
 // setting updates its controls in place, so nothing flickers and a thumb
 // slides instead of jumping.
 //
-// Open by default (owner D2) from 1180 px wide, and it follows the step the
-// user chose: that step's plot, or for a step with no plot yet, what the step
-// does and the way back to the views of the last step that has some
-// (BEGINNER-R4-14). A view card replaces the plot it controls; it never adds
+// Open by default (owner D2) from 1180 px wide, and it follows the step in
+// view as the notebook scrolls (scimapFollow.js has the rules): that step's
+// plot; for a step that has not run, what it does, its settings in short and
+// Run (BEGINNER-R4-14); with no step in view, the notebook summary (its data,
+// what needs attention, what was found so far, the next step). A click on a
+// plot pins it (the "Pinned" chip lets go). A change of what it shows
+// crossfades. A view card replaces the plot it controls; it never adds
 // one. How to read this (C7) is a section here, beside the plot, never over
 // it (PR-7, BEGINNER-R4-13). Customize, the header button or "]" open it
 // again once closed. Under 1180 px wide it opens over the steps as a sheet
@@ -30,7 +33,6 @@ window.ScimapInspector = (function () {
     const U = () => window.ScimapUi;
     const OPEN_KEY = "plexora.scimap.inspector.open";
     const WIDTH_KEY = "plexora.scimap.inspector.width";
-    const NB_OPEN_KEY = "plexora.scimap.inspector.notebook";
     // Figure Builder's right column: 340 wide, 304 to 520 by its edge.
     const MIN_W = 304;
     const MAX_W = 520;
@@ -62,7 +64,6 @@ window.ScimapInspector = (function () {
         constructor(ctx) {
             this.ctx = ctx;
             this.acc = new (U().Accordion)({ storeKey: OPEN_KEY, initial: "data", fallback: "data" });
-            this.nbAcc = new (U().Accordion)({ storeKey: NB_OPEN_KEY, initial: "steps", fallback: "steps" });
             this.root = h("aside.sm-inspector", { "aria-label": "Plot settings" });
             this.setWidth(readWidth());
             this.grip = h("div.sm-insp-grip", { role: "separator", "aria-orientation": "vertical", "aria-label": "Resize the sidebar" });
@@ -70,6 +71,11 @@ window.ScimapInspector = (function () {
             this.updaters = [];
             this.panelKey = null;
             this.viewKey = null;
+            // What it shows with no plot chosen: the notebook summary or a step (scimapFollow.js sets it).
+            this.target = { kind: "summary" };
+            this.pinned = null;
+            this.shownId = null;
+            this.pinHost = h("span.sm-insp-pinhost");
             this.unwatch = V().watch(() => this.paint());
             this.onSelected = () => requestAnimationFrame(() => this.paintCount());
             window.addEventListener("plexora:cells-selected", this.onSelected);
@@ -77,6 +83,7 @@ window.ScimapInspector = (function () {
         }
 
         destroy() {
+            this.dropGhost();
             window.removeEventListener("plexora:cells-selected", this.onSelected);
             if (this.unwatch) this.unwatch();
             U().close();
@@ -123,9 +130,16 @@ window.ScimapInspector = (function () {
 
         paint() {
             const cur = V().current();
+            const id = cur ? "plot:" + cur.s.cell.id + "/" + cur.p.id
+                : this.target.kind === "step" ? "step:" + this.target.id : "summary";
+            const cellOf = (key) => (key && key.indexOf("plot:") === 0 ? key.slice(5).split("/")[0] : key && key.slice(5));
+            // Another plot, step or the summary: the old content fades out over the new.
+            const fade = this.shownId !== null && id !== this.shownId;
+            const sameStep = fade && cellOf(id) === cellOf(this.shownId);
+            this.shownId = id;
             if (!cur) {
                 this.panelKey = this.viewKey = null;
-                this.paintEmpty();
+                this.swap(fade, () => this.paintEmpty());
                 return;
             }
             const panelKey = cur.s.cell.id + "/" + cur.p.id + "/" + cur.s.runId;
@@ -133,7 +147,7 @@ window.ScimapInspector = (function () {
             if (panelKey !== this.panelKey) {
                 this.panelKey = panelKey;
                 this.viewKey = viewKey;
-                this.build(cur);
+                this.swap(fade, () => this.build(cur, fade && !sameStep));
             } else if (viewKey !== this.viewKey) {
                 this.viewKey = viewKey;
                 this.markCards(cur);
@@ -149,96 +163,200 @@ window.ScimapInspector = (function () {
             }
         }
 
-        // No plot chosen: the notebook itself -- its steps to go to, the data
-        // they read, Run all and Export.
-        paintEmpty() {
-            // The chosen step has plots now (it has just run): show them (C6).
-            const chosenNow = this.ctx.selectedId ? this.ctx.selectedId() : null;
-            const first = chosenNow ? V().firstPanel(chosenNow) : null;
-            if (first) {
-                V().select(chosenNow, first);
+        // -- the crossfade --------------------------------------------------------
+
+        /** `render` draws the new content; with `fade`, the old content lies over it and fades out. */
+        swap(fade, render) {
+            this.dropGhost();
+            const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            if (!fade || reduce || !this.root.isConnected || !this.body) {
+                render();
                 return;
             }
+            const ghost = h("div.sm-insp-ghost", { "aria-hidden": "true", inert: "" });
+            const oldBody = this.body;
+            const scrolled = oldBody.scrollTop;
+            Array.from(this.root.childNodes).forEach((n) => { if (n !== this.grip) ghost.append(n); });
+            render();
+            this.root.append(ghost);
+            if (scrolled && oldBody.isConnected) oldBody.scrollTop = scrolled;
+            this.ghost = ghost;
+            requestAnimationFrame(() => requestAnimationFrame(() => { if (this.ghost === ghost) ghost.classList.add("is-out"); }));
+            this.ghostTimer = setTimeout(() => { if (this.ghost === ghost) this.dropGhost(); }, 320);
+        }
+
+        dropGhost() {
+            clearTimeout(this.ghostTimer);
+            if (this.ghost) this.ghost.remove();
+            this.ghost = null;
+        }
+
+        // -- pinned ---------------------------------------------------------------
+
+        /** The "Pinned" chip in the head while a click holds the sidebar on a plot. */
+        setPinned(pin) {
+            this.pinned = pin || null;
+            this.pinHost.textContent = "";
+            const cur = V().current();
+            if (!pin || !cur || cur.s.cell.id !== pin.cell) return;
+            this.pinHost.append(h("button.sm-insp-pin", { type: "button", "aria-label": "Unpin: follow the step in view",
+                "data-tooltip": "Follow the step in view  Esc", "data-tooltip-placement": "bottom",
+                onclick: () => { if (this.ctx.unpin) this.ctx.unpin(); } },
+            h("span", null, "Pinned"), icon("x", "xs")));
+        }
+
+        // -- no plot chosen ---------------------------------------------------------
+
+        paintEmpty() {
             this.detachAnnotate();
-            const keep = this.body && this.body.classList.contains("is-notebook") ? this.body.scrollTop : 0;
-            this.root.textContent = "";
             const nb = (this.ctx.notebook && this.ctx.notebook()) || { cells: [], title: "Notebook" };
-            const work = (this.ctx.working && this.ctx.working()) || {};
-            this.nbAcc.reset();
-            const steps = nb.cells.map((cell) => {
-                const tool = this.ctx.tools[cell.tool] || { name: cell.tool };
-                const n = V().step(cell.id) ? (V().step(cell.id).panels || []).length : 0;
-                return h("button.sm-insp-step" + (this.ctx.selectedId && this.ctx.selectedId() === cell.id ? ".is-on" : ""), {
-                    type: "button", onclick: () => this.ctx.goStep(cell.id) },
-                h("span.sm-insp-step-num", null, String(this.ctx.index(cell.id)).padStart(2, "0")),
-                icon(tool.icon || "grid", "sm"),
-                h("span.sm-insp-step-name", null, tool.name),
-                // Only a step showing several plots says how many: a "1" on every step was noise, and it came
-                // and went as steps scrolled into view and drew.
-                n > 1 ? h("span.sm-insp-step-n", { "data-tooltip": n + " plots" }, String(n)) : null,
-                h("span.sm-insp-step-state.is-" + (window.ScimapKit.stateOf(cell.state, cell) === "needs_fixing"
-                    ? "failed" : (cell.state || "idle")), { "data-tooltip": stateWord(cell),
-                    "aria-label": stateWord(cell) }));
-            });
-            const F = window.ScimapFormat;
-            const fmt = (v) => F.count(v || 0);
-            const facts = work.exists ? [
-                ["Cells", fmt(work.n_cells), F.exact(work.n_cells || 0) + " cells"],
-                ["Images", String((work.images || []).length)],
-                ["Markers", String((work.markers || []).length)],
-                ["File", work.file || ""],
-            ] : [["Data", "Not prepared yet"]];
-            const data = facts.map(([k, v, exact]) => this.row(k, h("span.sm-insp-fact",
-                { "data-tooltip": exact && exact !== v + " cells" ? exact : (v.length > 26 ? v : null) }, v)));
-            const sections = [
-                steps.length ? this.nbAcc.section("steps", "Steps", { content: h("div.sm-insp-steps", null, steps),
-                    sub: steps.length + (steps.length === 1 ? " step" : " steps") }) : null,
-                this.nbAcc.section("data", "Data", { content: data, sub: work.exists ? fmt(work.n_cells || 0) + " cells" : "" }),
-            ];
-            // The step the user chose, when it has no plot yet: the sidebar
-            // still names it and says what it does (BEGINNER-R4-14).
-            const chosenId = this.ctx.selectedId ? this.ctx.selectedId() : null;
-            const chosen = chosenId ? nb.cells.find((c) => c.id === chosenId) : null;
-            const top = chosen ? this.stepCard(chosen, nb)
-                : h("div.sm-insp-hint", null, icon("sliders", "sm"), h("span", null, "Select a plot to customize it"));
-            this.body = h("div.sm-insp-body.is-notebook", null, top, sections);
+            const step = this.target.kind === "step" ? nb.cells.find((c) => c.id === this.target.id) : null;
+            // The followed step has plots now (it has just run): show them (C6).
+            const first = step ? V().firstPanel(step.id) : null;
+            if (first) {
+                V().select(step.id, first);
+                return;
+            }
+            if (step) this.paintStep(step);
+            else this.paintSummary(nb);
+        }
+
+        frame(titles, body, foot) {
+            this.root.textContent = "";
+            this.root.append(this.grip, h("div.sm-insp-head", null, h("div.sm-insp-titles", null, titles),
+                this.pinHost, this.closeButton()), body, foot);
+        }
+
+        // The notebook at a glance: its data, what needs attention, what was found, what is next.
+        paintSummary(nb) {
+            const keep = this.body && this.body.classList.contains("is-notebook") ? this.body.scrollTop : 0;
+            this.pinHost.textContent = "";
+            const sum = window.ScimapFollow.summary(this.ctx);
+            const sections = [this.dataSummary(sum.data), this.attentionSection(sum.attention),
+                this.foundSection(sum.found), this.nextSection(sum.next)].filter(Boolean);
+            this.body = h("div.sm-insp-body.is-notebook", null, sections);
             // Save data is the top bar's (one place only); the Guide lives here.
             const foot = h("div.sm-insp-foot", null,
                 nb.cells.length ? h("button.sm-insp-reset", { type: "button", "data-tooltip": "Run every step in order",
                     onclick: () => this.ctx.runAll() }, icon("playAll", "sm"), h("span", null, "Run all")) : null,
                 h("span.sm-spacer"),
                 this.ctx.guideButton ? this.ctx.guideButton(false) : null);
-            const chosenTool = chosen ? (this.ctx.tools[chosen.tool] || { name: chosen.tool }) : null;
-            const titles = chosen
-                ? [h("span.sm-insp-eyebrow", null, "Step " + String(this.ctx.index(chosen.id)).padStart(2, "0")),
-                    h("strong", null, chosenTool.name)]
-                : [h("span.sm-insp-eyebrow", null, "Notebook"), h("strong", null, nb.title || "Notebook")];
-            this.root.append(this.grip, h("div.sm-insp-head", null, h("div.sm-insp-titles", null, titles),
-                this.closeButton()), this.body, foot);
-            this.nbAcc.settle();
+            this.frame([h("span.sm-insp-eyebrow", null, "Notebook"), h("strong", null, nb.title || "Notebook")], this.body, foot);
             this.body.scrollTop = keep;
         }
 
-        // A chosen step with no plot: its state, what it does, and the way
-        // back to the views of the nearest step above it that has some.
-        stepCard(cell, nb) {
+        sumSection(id, title, content, sub) {
+            return h("section.sm-insp-sum", { "data-section": id },
+                h("div.sm-insp-sum-head", null, h("span.sm-ui-acc-title", null, title), sub ? h("span.sm-insp-sum-sub", null, sub) : null),
+                content);
+        }
+
+        // The data new steps start on (the top bar's picker, the same menu), and its size.
+        dataSummary(d) {
+            const F = window.ScimapFormat;
+            if (!d.exists) return this.sumSection("data", "Data", h("p.sm-insp-quiet", null, "Not prepared yet"));
+            const entry = d.entry;
+            const name = entry ? entry.name : "All cells";
+            const pick = h("button.sm-insp-datapick", { type: "button", "aria-haspopup": "dialog", "aria-label": "Data: " + name,
+                "data-tooltip": this.ctx.dataTip ? this.ctx.dataTip() : null,
+                onclick: (e) => this.ctx.pickData && this.ctx.pickData(e.currentTarget) },
+            icon(entry && entry.kind !== "main" ? "filter" : "database", "sm"), h("span.sm-insp-datapick-name", null, name),
+            icon("chevD", "xs"));
+            const stat = (value, word, exact) => h("div.sm-insp-stat", { "data-tooltip": exact || null },
+                h("strong", null, value), h("span", null, word));
+            const stats = h("div.sm-insp-stats", null,
+                stat(F.count(d.cells || 0), "cells", d.cells >= 10000 ? F.exact(d.cells) + " cells" : null),
+                stat(String(d.images), d.images === 1 ? "image" : "images"),
+                stat(String(d.markers), d.markers === 1 ? "marker" : "markers"));
+            return this.sumSection("data", "Data", [pick, stats]);
+        }
+
+        stepRow(item, right, onclick) {
+            const tool = this.ctx.tools[item.tool] || {};
+            return h("button.sm-insp-row" + (item.tone ? ".is-" + item.tone : ""), { type: "button", onclick },
+                h("span.sm-insp-row-num", null, String(item.index).padStart(2, "0")),
+                icon(item.icon || tool.icon || "grid", "sm"),
+                h("span.sm-insp-row-name", null, item.name),
+                right);
+        }
+
+        attentionSection(items) {
+            if (!items.length) return null;
+            const go = (id) => (this.ctx.goStep ? this.ctx.goStep(id) : null);
+            return this.sumSection("attention", "Needs attention", h("div.sm-insp-rows", null, items.map((it) =>
+                this.stepRow(it, h("span.sm-insp-row-why", null, h("span.sm-insp-row-dot", { "aria-hidden": "true" }), it.why),
+                    () => go(it.id)))));
+        }
+
+        foundSection(items) {
+            if (!items.length) return null;
+            const go = (id) => (this.ctx.goStep ? this.ctx.goStep(id) : null);
+            return this.sumSection("found", "Found so far", h("ul.sm-insp-found", null, items.map((it) =>
+                h("li", null, h("p.sm-insp-found-text", { "data-tooltip": it.text.length > 110 ? it.text : null }, it.text),
+                    h("button.sm-insp-found-step", { type: "button", "aria-label": "Go to step " + it.index + ": " + it.name,
+                        onclick: () => go(it.cell) }, h("span", null, String(it.index).padStart(2, "0") + " " + it.name),
+                    icon("chevR", "xs"))))));
+        }
+
+        nextSection(next) {
+            if (!next) return null;
+            const go = () => (this.ctx.goNext ? this.ctx.goNext(next) : null);
+            return this.sumSection("next", "Next", h("button.sm-insp-next", { type: "button", onclick: go,
+                "data-tooltip": next.why && next.why.length > 60 ? next.why : null },
+            icon(next.kind === "stage" ? "compass" : (next.icon || "plus"), "sm"),
+            h("span.sm-insp-next-text", null, h("strong", null, next.label), next.why ? h("span", null, next.why) : null),
+            icon("chevR", "xs")));
+        }
+
+        // A step in view that has no plot: its state, what it does, its settings in short, and its one action.
+        paintStep(cell) {
+            this.pinHost.textContent = "";
             const tool = this.ctx.tools[cell.tool] || { name: cell.tool };
-            const at = nb.cells.findIndex((c) => c.id === cell.id);
-            const back = nb.cells.slice(0, Math.max(at, 0)).reverse()
-                .find((c) => V().step(c.id) && (V().step(c.id).panels || []).length);
-            const backTool = back ? (this.ctx.tools[back.tool] || { name: back.tool }) : null;
+            this.body = h("div.sm-insp-body.is-step", null, this.stepCard(cell));
+            const foot = h("div.sm-insp-foot", null,
+                this.ctx.guideButton ? this.ctx.guideButton(true) : null,
+                h("span.sm-spacer"),
+                this.stepAction(cell));
+            this.frame([h("span.sm-insp-eyebrow", null, "Step " + String(this.ctx.index(cell.id)).padStart(2, "0")),
+                h("strong", null, tool.name)], this.body, foot);
+        }
+
+        // The state's one action (scimapKit.js STATES): Run, Retry, Run again, Stop; a choice in the step is gone to.
+        stepAction(cell) {
+            const kit = window.ScimapKit;
+            const state = kit.stateOf(cell.state, cell);
+            const word = kit.STATES[state].action;
+            if (!word || cell.tool === "gate") return null;
+            const busy = state === "running" || state === "queued";
+            const inStep = state === "needs_fixing" || (cell.derived && cell.derived.switch && cell.state === "outdated");
+            const label = inStep ? "Go to step" : word;
+            const onclick = () => {
+                if (busy) this.ctx.cancel(cell.id);
+                else if (inStep) this.ctx.goStep(cell.id);
+                else this.ctx.run(cell.id);
+            };
+            return h("button.sm-insp-fb.sm-insp-run", { type: "button", onclick },
+                icon(busy ? "stop" : inStep ? "arrowR" : state === "idle" || state === "cancelled" ? "play" : "refresh", "sm"),
+                h("span", null, label));
+        }
+
+        stepCard(cell) {
+            const tool = this.ctx.tools[cell.tool] || { name: cell.tool };
             const running = cell.state === "running" || cell.state === "queued";
+            const rows = window.ScimapFollow.settings(tool, cell.params || {},
+                (this.ctx.working ? this.ctx.working() : this.ctx.work) || {}, cell)
+                .map(([k, v]) => this.row(k, h("span.sm-insp-fact", { "data-tooltip": v.length > 26 ? v : null }, v)));
+            // The Gate step never "runs": its gates are drawn in the step, so it has no state word or note here.
+            const gate = cell.tool === "gate";
             return h("div.sm-insp-stepcard", null,
-                h("div.sm-insp-stepcard-state", null,
-                    h("span.sm-insp-step-state.is-" + (cell.state || "idle"), { "aria-hidden": "true" }),
+                gate ? null : h("div.sm-insp-stepcard-state", null,
+                    h("span.sm-insp-step-state.is-" + window.ScimapFollow.railState(cell), { "aria-hidden": "true" }),
                     h("span", null, stateWord(cell))),
                 tool.summary ? h("p", null, tool.summary) : null,
-                h("p.sm-insp-stepcard-note", null, cell.tool === "prepare" ? "Prepare has no plots."
-                    : running ? "Its views show here when it finishes."
-                        : cell.state === "done" ? "Select one of its plots to customize it."
-                            : "Its views show here once it has run."),
-                back ? h("button.sm-btn-link.sm-insp-back", { type: "button", onclick: () => this.ctx.goStep(back.id) },
-                    icon("chevL", "xs"), h("span", null, "Views of " + backTool.name)) : null);
+                rows.length ? h("div.sm-insp-settings", null, rows) : null,
+                gate ? null : h("p.sm-insp-stepcard-note", null, running ? "Its views show here when it finishes."
+                    : cell.state === "done" ? "This step has no plots."
+                        : "Its views show here once it has run."));
         }
 
         closeButton() {
@@ -246,8 +364,9 @@ window.ScimapInspector = (function () {
                 "data-tooltip-placement": "bottom", "data-tooltip-align": "right", onclick: () => this.ctx.closeInspector() }, icon("panelClose"));
         }
 
-        build(cur) {
-            const keep = this.body ? this.body.scrollTop : 0;
+        build(cur, fresh) {
+            // Another step's plot starts at the top; another plot of the same step keeps the place.
+            const keep = this.body && !fresh ? this.body.scrollTop : 0;
             this.detachAnnotate();
             this.root.textContent = "";
             const tool = this.ctx.tools[cur.s.cell.tool] || { name: cur.s.cell.tool };
@@ -255,7 +374,8 @@ window.ScimapInspector = (function () {
             const head = h("div.sm-insp-head", null,
                 h("div.sm-insp-titles", null, h("span.sm-insp-eyebrow", null, "Step " + String(index).padStart(2, "0")),
                     h("strong", null, tool.name)),
-                this.closeButton());
+                this.pinHost, this.closeButton());
+            this.setPinned(this.pinned);
             this.cards = h("div.sm-insp-cards", { role: "radiogroup", "aria-label": "Visualization" });
             const views = cur.s.catalogue.views || [];
             this.viz = h("section.sm-insp-viz", null,

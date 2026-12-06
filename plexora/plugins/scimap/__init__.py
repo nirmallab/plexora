@@ -89,6 +89,8 @@ PLUGIN = Plugin(
         "scimapViews.js",
         # How to read this (C7), drawn in the plot sidebar.
         "scimapReading.js",
+        # Which step the plot sidebar follows as the notebook scrolls, its summary's parts, the rail of steps.
+        "scimapFollow.js",
         "scimapInspector.js",
         "scimapGate.js",
         "scimapRegions.js",

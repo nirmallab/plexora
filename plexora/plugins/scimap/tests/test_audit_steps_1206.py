@@ -182,11 +182,11 @@ def test_association_has_its_own_icon_not_the_more_menu_dots():
 
 def test_sidebar_details_that_read_wrong():
     inspector = _js("scimapInspector.js")
-    # A "1" on every step came and went as steps drew; only several plots are counted.
-    assert "n > 1 ? h(\"span.sm-insp-step-n\"" in inspector
-    # A finished step with no plot chosen does not say it has not run.
-    card = inspector[inspector.index("        stepCard(cell, nb) {"):inspector.index("        closeButton() {")]
-    assert 'cell.state === "done" ? "Select one of its plots to customize it."' in card
+    # The sidebar's Steps list (and its view counts) gave way to the rail (scimapFollow.js).
+    assert "sm-insp-step-n" not in inspector
+    # A finished step with no plot does not say it has not run.
+    card = inspector[inspector.index("        stepCard(cell) {"):inspector.index("        closeButton() {")]
+    assert 'cell.state === "done" ? "This step has no plots."' in card
     # Reset view folds to its icon in the default sidebar, so Figure Builder keeps its words inside its border.
     css = (STATIC / "scimap.css").read_text()
     assert ".sm-insp-reset.is-view-reset > span:not(.sm-ic)" in css and "is-view-reset" in inspector

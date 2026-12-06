@@ -400,6 +400,18 @@ def get_result(notebook_id, run_id):
     return json.loads(row[0]) if row else None
 
 
+def cached_runs(notebook_id, run_ids) -> set:
+    """Which of `run_ids` have a cached result: one query, no bodies read."""
+    ids = [r for r in run_ids if r]
+    if not ids:
+        return set()
+    path = _db_path(notebook_id)
+    marks = ",".join("?" * len(ids))
+    with _lock, closing(_connect(path)) as con:
+        rows = con.execute(f"SELECT run_id FROM results WHERE run_id IN ({marks})", ids).fetchall()
+    return {r[0] for r in rows}
+
+
 def drop_result_cache(notebook_id, run_id) -> None:
     path = _db_path(notebook_id)
     with _lock, closing(_connect(path)) as con:

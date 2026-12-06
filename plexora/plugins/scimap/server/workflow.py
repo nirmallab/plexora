@@ -453,7 +453,7 @@ def stages(document, work, bits, wf=None) -> list:
 
 
 def view(document, work, bits) -> dict:
-    """What the page draws: `{mode, status, guide, stages, current, next, reached, completed}`."""
+    """What the page draws: `{mode, status, guide, stages, current, next, reached, completed, found}`."""
     wf = stored(document)
     out = {"mode": wf.get("mode"), "status": wf.get("status"), "guide": wf.get("guide"),
            "legacy": bool(wf.get("legacy"))}
@@ -462,8 +462,10 @@ def view(document, work, bits) -> dict:
         # A notebook that already holds results (made by an agent or a script) opens on them, as Custom:
         # never with the Guided or Custom question over its results (PR-7, PRINCIPLES-23).
         out["mode"] = CUSTOM
+        out["found"] = found_so_far(document, work, None, bits)
         return out
     if wf.get("mode") != GUIDED or not wf.get("guide"):
+        out["found"] = found_so_far(document, work, None, bits)
         return out
     listed = stages(document, work, bits, wf)
     pointer = next((i for i, s in enumerate(listed) if not s["optional"] and s["status"] not in RESOLVED),
@@ -481,7 +483,62 @@ def view(document, work, bits) -> dict:
             out["final"] = final_summary(document, work, listed, bits)
         except Exception:  # noqa: BLE001 -- the card is extra; the notebook still opens
             out["final"] = None
+    if "final" in out:
+        out["found"] = (out["final"] or {}).get("sentences") or []
+    else:
+        out["found"] = found_so_far(document, work, listed, bits)
     return out
+
+
+#: The last few "found so far" answers, by the runs they read: a result is
+#: stored once per run, so the same runs say the same lines.
+_FOUND_MEMO: dict = {}
+_FOUND_KEEP = 32
+
+
+def found_so_far(document, work, listed=None, bits=None) -> list:
+    """What the plot sidebar's notebook summary lists under "Found so far":
+    the final card's own lines (`final_summary`), read from the steps done
+    so far, in guided and Custom notebooks alike. `listed` is the guided
+    stages; without them each done step stands as a stage of its own.
+    Nothing here is worked out that the final card does not say."""
+    from plexora.plugins.scimap.server import lineage
+
+    states = {c.get("id"): c.get("state") for c in (bits or {}).get("cells") or []}
+
+    def done(cell):
+        state = states.get(cell.get("id"))
+        if state is not None:
+            return state == "done"
+        return (cell.get("run") or {}).get("status") == "done" and lineage.state(cell) == "done"
+
+    cells = [c for c in document.get("cells") or [] if c.get("tool") != "prepare"]
+    if listed is None:
+        listed = [{"id": c["id"], "status": "done", "cells": [c["id"]]} for c in cells if done(c)]
+    ran = [(cid, ((next((c for c in cells if c["id"] == cid), {}).get("run") or {}).get("run_id")))
+           for s in listed if s.get("status") == "done" for cid in s.get("cells") or []]
+    if not ran:
+        return []
+    # A result is cached when the page first reads it, after its run: the memo keys on which are there.
+    from plexora.plugins.scimap.server import store
+
+    try:
+        cached = tuple(sorted(store.cached_runs(document.get("id"), [r for _, r in ran]))) if document.get("id") else ()
+    except Exception:  # noqa: BLE001 -- no store (a test, an export): read as now, unmemoised
+        cached = None
+    key = (document.get("id"), tuple(ran), cached, (work or {}).get("data_mode"), len((work or {}).get("images") or []))
+    if key in _FOUND_MEMO:
+        return _FOUND_MEMO[key]
+    try:
+        found = final_summary(document, work, listed, bits).get("sentences") or []
+    except Exception:  # noqa: BLE001 -- the summary is extra; the notebook still opens
+        return []
+    if cached is None:
+        return found
+    if len(_FOUND_MEMO) >= _FOUND_KEEP:
+        _FOUND_MEMO.pop(next(iter(_FOUND_MEMO)))
+    _FOUND_MEMO[key] = found
+    return found
 
 
 def progress_of(listed) -> dict:

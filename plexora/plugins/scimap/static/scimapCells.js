@@ -90,14 +90,27 @@ window.ScimapCells = (function () {
     /** Under this width a cut settings summary says nothing ("Ch…", "4 pr…"): it is hidden, and the
      *  title's tooltip still holds it. A summary that fits whole stays. */
     const SUB_MIN = 80;
+    // The result-name chip likewise: "int…" names nothing; its tooltip holds the name.
+    const CHIP_MIN = 56;
     const cramp = typeof ResizeObserver === "function" ? new ResizeObserver((entries) => entries.forEach((e) => {
         const el = e.target;
         if (!el.isConnected) { cramp.unobserve(el); return; }
-        el.classList.toggle("is-cramped", subCramped(e.contentRect.width, el.scrollWidth));
+        const chip = el.classList.contains("sm-code-chip");
+        el.classList.toggle("is-cramped", subCramped(e.contentRect.width, el.scrollWidth, chip ? CHIP_MIN : SUB_MIN));
+        // A cut name says itself in full on hover.
+        if (chip) el.toggleAttribute("data-tooltip", el.scrollWidth > el.clientWidth + 1);
+        if (chip && el.hasAttribute("data-tooltip")) el.setAttribute("data-tooltip", el.textContent);
     })) : null;
 
-    function subCramped(width, needed) {
-        return width < SUB_MIN && needed > Math.ceil(width) + 1;
+    function subCramped(width, needed, min) {
+        return width < (min || SUB_MIN) && needed > Math.ceil(width) + 1;
+    }
+
+    /** A code chip in the head: hidden where only a stub of it would show. */
+    function codeChip(text) {
+        const chip = h("span.sm-code-chip", null, text);
+        if (cramp) cramp.observe(chip);
+        return chip;
     }
 
     function head(cell, ctx, opts) {
@@ -124,9 +137,9 @@ window.ScimapCells = (function () {
             return h("div.sm-cell-head", null, parts);
         }
         if (label && cell.tool !== "prepare" && cell.tool !== "composition" && cell.tool !== "expression") {
-            parts.push(h("span.sm-code-chip", null, label));
+            parts.push(codeChip(label));
         }
-        if (cell.tool === "prepare" && ctx.work.exists) parts.push(h("span.sm-code-chip", null, ctx.work.file));
+        if (cell.tool === "prepare" && ctx.work.exists) parts.push(codeChip(ctx.work.file));
         const chip = dataChip(cell, ctx);
         if (chip) parts.push(chip);
         // The version chip: this step's history.
