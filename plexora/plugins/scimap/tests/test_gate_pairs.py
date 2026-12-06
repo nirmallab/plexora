@@ -153,11 +153,14 @@ def test_OWNER_REQ_WP20_the_y_list_puts_partners_first_under_a_heading():
     assert pair["why"] == "z" and none is None
 
 
-def test_OWNER_REQ_WP20_the_biplot_line_and_the_both_positive_note_are_in_the_page():
+def test_OWNER_REQ_WP20_the_biplot_relation_chip_and_the_both_positive_note_are_in_the_page():
     js = (STATIC / "scimapGate.js").read_text()
-    assert "these mark cells that don't overlap, so positives should sit in two corners." in js
-    assert "% are positive for both: check the gates or segmentation." in js
-    assert '"Computed"' in js
+    # Owner, 2026-12-05: the sentence under the biplot made the two plots' heights differ. The relation
+    # is one word on the biplot's head; the both-positive share joins it (amber), its words in the tooltip.
+    assert "positives should sit in two corners" not in js
+    assert 'h("span.sm-gate-rel"' in js and '"Exclusive"' in js and '"Co-expressed"' in js
+    assert " are positive for both: check the gates or segmentation." in js
+    assert ". Computed: " in js
     assert '"markerBHand"' in js, "the hand-picked flag is saved with the step"
     ui = (STATIC / "scimapUi.js").read_text()
     assert "sm-ui-pop-group" in ui
