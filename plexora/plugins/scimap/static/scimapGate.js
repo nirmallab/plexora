@@ -300,6 +300,23 @@ window.ScimapGate = (function () {
         return out;
     }
 
+    /** Drop the unsaved changes the viewer now holds (a save that took on some
+     *  images and not others keeps only the rest). True when any went. */
+    function dropSaved(g) {
+        let dropped = false;
+        changedMarkers(g).forEach((m) => {
+            Object.entries(g.p.drafts[m]).forEach(([img, d]) => {
+                const now = stored(g, m, img);
+                if (d.clear ? now === null : now !== null && same(now, Number(d.value))) {
+                    delete g.p.drafts[m][img];
+                    dropped = true;
+                }
+            });
+            if (!Object.keys(g.p.drafts[m]).length) delete g.p.drafts[m];
+        });
+        return dropped;
+    }
+
     function snapshot(g) {
         return JSON.stringify(g.p.drafts);
     }
@@ -349,8 +366,13 @@ window.ScimapGate = (function () {
     }
 
     function commit(view) {
-        save(view.g, view.cell, view.ctx, ["drafts"]);
+        const { g } = view;
+        save(g, view.cell, view.ctx, ["drafts"]);
         update(view);
+        // A gate cleared or reset: its GMM proposal comes, as it does on opening.
+        if (g.p.autoGmm && g.setup && view.stamp !== undefined) {
+            fetchGmm(view, [g.p.marker, g.p.markerB].filter((m) => m && ungated(g, m))).catch(() => {});
+        }
     }
 
     // -- counting ----------------------------------------------------------------
@@ -394,13 +416,14 @@ window.ScimapGate = (function () {
         const per = {};
         let total = 0;
         let positive = 0;
+        let within = 0;   // the cells of the images with a gate: the share is of those
         let gated = false;
         shown.forEach((img, k) => {
             per[img] = { cells: cells[k], positive: gates[k] === null ? null : pos[k], gate: gates[k] };
             total += cells[k];
-            if (gates[k] !== null) { positive += pos[k]; gated = true; }
+            if (gates[k] !== null) { positive += pos[k]; within += cells[k]; gated = true; }
         });
-        return { per, cells: total, positive: gated ? positive : null };
+        return { per, cells: gated ? within : total, positive: gated ? positive : null };
     }
 
     /** The four quadrants of A against B: `{pp, pn, np, nn, cells}`. */
@@ -509,6 +532,14 @@ window.ScimapGate = (function () {
             const second = openingB(g.setup, g.p);
             g.p.markerB = second.markerB;
             g.p.markerBHand = second.hand;
+            if (dropSaved(g)) save(g, view.cell, ctx, ["drafts"]);
+            if (g.p.log && layerLogged(g, g.p.layer) && !Object.keys(g.p.drafts).length) {
+                // Saved before Log knew the values were log-scaled: read them once, not twice.
+                g.logBefore = true;
+                g.p.log = false;
+                save(g, view.cell, ctx, ["log"]);
+                return load(view);
+            }
         }
         view.stamp = stamp;
         paint(view);
@@ -536,8 +567,8 @@ window.ScimapGate = (function () {
         view.refs.strip = strip(view);
         node.append(h("div.sm-gate-under", null, view.refs.strip, saveActs(view)));
         if (images(g).length > 1) node.append(imageTable(view));
-        const tail = foot(view);
-        if (tail) node.append(tail);
+        view.refs.foot = h("div.sm-gate-foot", { hidden: true });
+        node.append(view.refs.foot);
         ["dist", "two"].forEach((k) => {
             if (keepHeight[k] && view.refs[k] && !view.refs[k].div) view.refs[k].wrap.style.minHeight = keepHeight[k] + "px";
         });
@@ -630,7 +661,11 @@ window.ScimapGate = (function () {
         // Values gates can't be saved from: said beside the control, and kept with it on a wrap.
         parts.push(g.setup.savable ? values : h("span.sm-gate-values", null, values, exploreOnly(view)));
         const logToggle = UI().toggle({ label: "Log", on: g.p.log, onChange: (on) => changeLog(view, on) });
-        parts.push(h("label.sm-gate-log", null, logToggle.node, h("span", null, "Log")));
+        // Values already log-scaled: Log is off and stays off (no log taken twice).
+        const preLogged = layerLogged(g, g.p.layer) && !g.p.log;
+        logToggle.node.disabled = preLogged;
+        parts.push(h("label.sm-gate-log" + (preLogged ? ".is-off" : ""), preLogged ? { "data-tooltip": "Already log-scaled" } : null,
+            logToggle.node, h("span", null, "Log")));
         const gmmToggle = UI().toggle({ label: "Auto GMM", on: g.p.autoGmm, onChange: (on) => {
             g.p.autoGmm = on;
             save(g, cell, ctx, ["autoGmm"]);
@@ -712,6 +747,7 @@ window.ScimapGate = (function () {
         const go = () => {
             g.p.layer = to.layer;
             g.p.log = Boolean(to.log);
+            g.logBefore = undefined;
             g.p.drafts = {};
             g.undo = [];
             g.redo = [];
@@ -731,6 +767,12 @@ window.ScimapGate = (function () {
                 button(okLabel, { kind: "primary", onclick: () => { close(); ok(); } }))));
     }
 
+    /** Whether a layer holds log-scaled values (setup's `logged`, server/gatestep.logged). */
+    function layerLogged(g, name) {
+        const l = ((g.setup && g.setup.layers) || []).find((x) => x.name === name);
+        return Boolean(l && l.logged);
+    }
+
     function changeLayer(view, anchor, v) {
         const { g, cell, ctx } = view;
         if (v === g.p.layer) return;
@@ -739,7 +781,15 @@ window.ScimapGate = (function () {
             g.p.drafts = {};
             g.undo = [];
             g.redo = [];
-            save(g, cell, ctx, ["layer", "drafts"]);
+            // Onto log-scaled values Log turns off; back on others it is as it was.
+            if (layerLogged(g, v)) {
+                if (g.logBefore === undefined) g.logBefore = g.p.log;
+                g.p.log = false;
+            } else if (g.logBefore !== undefined) {
+                g.p.log = g.logBefore;
+                g.logBefore = undefined;
+            }
+            save(g, cell, ctx, ["layer", "drafts", "log"]);
             g.setupKey = null;
             load(view).catch((err) => failed(view, err));
         };
@@ -793,6 +843,10 @@ window.ScimapGate = (function () {
     const STATE_WORDS = { d: "changed, not saved", v: "changed in the viewer", g: "gated",
         p: "not gated; a GMM gate is proposed", "": "not gated" };
 
+    function markerTitle(g, m, st) {
+        return m + " · " + (locked(g, m) ? locked(g, m) + " in the viewer" : STATE_WORDS[st]) + "\nShift-click: the second marker";
+    }
+
     function markerList(view) {
         const { g } = view;
         const markers = g.setup.markers || [];
@@ -808,7 +862,7 @@ window.ScimapGate = (function () {
             const st = markerState(g, m, view);
             const row = h("button.sm-gate-mk" + (m === g.p.marker ? ".is-x" : "") + (m === g.p.markerB ? ".is-y" : ""), {
                 type: "button", role: "option", "aria-selected": m === g.p.marker ? "true" : "false",
-                title: m + " · " + (locked(g, m) ? locked(g, m) + " in the viewer" : STATE_WORDS[st]) + "\nShift-click: the second marker",
+                title: markerTitle(g, m, st),
                 onclick: (e) => (e.shiftKey ? pickY(view, m) : pickX(view, m)),
             }, h("span.sm-gate-mk-name", null, m), locked(g, m) ? icon("lock", "xs") : null,
             h("i.sm-gate-dot" + (st ? ".is-" + st : ""), { "aria-hidden": "true" }));
@@ -1478,6 +1532,37 @@ window.ScimapGate = (function () {
             Object.assign(ref.gmmY.style, { top: y + "px", left: f.left + "px", width: f.width + "px" });
             gmmLabel(ref.gmmY, py);
         }
+        unstack(ref);
+    }
+
+    /** The scatter's GMM pills never cover each other or a gate's handle: each
+     *  takes the first of its places that is clear. */
+    function unstack(ref) {
+        const pillX = ref.gmmX.querySelector(".sm-gate-gmm-pill");
+        const pillY = ref.gmmY.querySelector(".sm-gate-gmm-pill");
+        pillX.style.top = "";
+        Object.assign(pillY.style, { left: "", right: "" });
+        const shown = (el) => el && !el.hidden && el.getClientRects().length;
+        const box = (el) => (shown(el) ? el.getBoundingClientRect() : null);
+        const hits = (a, b) => a && b && !(a.right + 4 < b.left || b.right + 4 < a.left || a.bottom + 4 < b.top || b.bottom + 4 < a.top);
+        const handleX = box(!ref.lineX.hidden && ref.lineX.querySelector(".sm-gate-handle"));
+        const handleY = box(!ref.lineY.hidden && ref.lineY.querySelector(".sm-gate-handle"));
+        const settle = (pill, places, against) => {
+            for (const place of places) {
+                Object.assign(pill.style, place);
+                const at = pill.getBoundingClientRect();
+                if (!against().some((other) => hits(at, other))) return;
+            }
+            Object.assign(pill.style, places[0]);
+        };
+        // The first marker's pill moves along its line first, so the second's keeps its place.
+        if (!ref.gmmX.hidden) {
+            settle(pillX, [{ top: "" }, { top: "70%" }, { top: "12%" }], () => [handleY, ref.gmmY.hidden ? null : box(pillY)]);
+        }
+        if (!ref.gmmY.hidden) {
+            settle(pillY, [{ left: "", right: "" }, { left: "4px", right: "" }, { left: "auto", right: "4px" }],
+                () => [handleX, ref.gmmX.hidden ? null : box(pillX)]);
+        }
     }
 
     /** "GMM 1.29" on the pill; over several images, the median, said in its tooltip. */
@@ -1505,13 +1590,14 @@ window.ScimapGate = (function () {
         if (!ref || !ref.boxes || !ref.frame) return;
         const out = ref.boxes;
         out.innerHTML = "";
+        out.classList.remove("is-tight");
         const a = g.p.marker;
         const b = g.p.markerB;
         const box = (cls, title, value, total, pick) => {
             out.append(h((pick ? "button" : "div") + ".sm-gate-box" + cls + (pick && g.p.quadrant === pick ? ".is-on" : ""), pick ? {
                 type: "button", "aria-pressed": g.p.quadrant === pick ? "true" : "false",
                 // A quadrant shows its share; its count is in the tooltip, so four fit a small plot.
-                "data-tooltip": n(value) + " cells. Click to open them with Gate on the image",
+                "data-tooltip": title + ": " + n(value) + " cells. Click to open them with Gate on the image",
                 onclick: () => {
                     g.p.quadrant = g.p.quadrant === pick ? null : pick;
                     save(g, cell, ctx, ["quadrant"]);
@@ -1528,6 +1614,12 @@ window.ScimapGate = (function () {
             box(".is-tl", a + "− " + b + "+", q.np, q.cells, "np");
             box(".is-br", a + "+ " + b + "−", q.pn, q.cells, "pn");
             box(".is-bl", a + "− " + b + "−", q.nn, q.cells, "nn");
+            // Side by side boxes that would cover each other show their shares only
+            // (the names stay in their tooltips).
+            const at = (k) => out.querySelector(".is-" + k).getBoundingClientRect();
+            const meet = (l, r) => at(l).right + 4 > at(r).left;
+            if (meet("tl", "tr") || meet("bl", "br")) out.classList.add("is-tight");
+            else out.classList.remove("is-tight");
             return;
         }
         const m = la ? a : lb ? b : null;
@@ -1679,7 +1771,8 @@ window.ScimapGate = (function () {
             const k = changed.length;
             const mine = changed.includes(g.p.marker);
             view.refs.save.disabled = !mine || !g.setup.savable;
-            view.refs.save.setAttribute("data-tooltip", mine ? "Save the " + g.p.marker + " gate" : g.p.marker + " is not changed");
+            view.refs.save.setAttribute("data-tooltip", !g.setup.savable ? "Explore only: these values can't be saved"
+                : mine ? "Save the " + g.p.marker + " gate" : g.p.marker + " is not changed");
             const others = k > (mine ? 1 : 0);
             view.refs.saveAll.hidden = !others;
             view.refs.saveAll.querySelector("span").textContent = "Save all " + k;
@@ -1691,7 +1784,9 @@ window.ScimapGate = (function () {
         (view.refs.markerRows || []).forEach(([m, row]) => {
             const st = markerState(g, m, view);
             row.querySelector(".sm-gate-dot").className = "sm-gate-dot" + (st ? " is-" + st : "");
+            row.title = markerTitle(g, m, st);
         });
+        fillFoot(view);
         repill(view);
     }
 
@@ -1721,7 +1816,7 @@ window.ScimapGate = (function () {
             const active = g.p.mode === "each" && targets(g)[0] === img;
             tb.append(h("tr" + (active ? ".is-on" : "") + (g.p.mode === "each" ? ".is-pick" : ""), {
                 onclick: g.p.mode === "each" ? () => { g.p.active = img; save(g, cell, ctx, ["active"]); paint(view); } : null,
-            }, h("td", null, img), h("td.r.mono", null, fmt(row.gate) || "—"), h("td.r", null, n(row.positive)),
+            }, h("td", null, img), fmt(row.gate) ? h("td.r.mono", null, fmt(row.gate)) : h("td.r", null, "—"), h("td.r", null, n(row.positive)),
             h("td.r", null, row.positive === null ? "—" : pct(row.positive, row.cells).replace("%", "")),
             h("td.sm-muted", null, viewerText)));
         });
@@ -1752,16 +1847,53 @@ window.ScimapGate = (function () {
             button("Use the viewer's", { class: "sm-gate-quiet", onclick: theirs }), button("Keep mine", { onclick: mine }));
     }
 
-    function foot(view) {
-        const { cell } = view;
+    /** Plain sentences for refused receipts, one per image and reason (the server's `why`,
+     *  server/gatestep.plain_reason; an older run without one says only that it was refused). */
+    function refusalLines(refused) {
+        const names = (xs) => (xs.length === 1 ? xs[0] : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
+        const groups = new Map();
+        refused.forEach((r) => {
+            const why = r.why || (r.status === "locked" ? "locked in the viewer" : "the viewer refused it");
+            const key = r.image + "\u0001" + why;
+            if (!groups.has(key)) groups.set(key, { image: r.image, why, markers: [] });
+            groups.get(key).markers.push(r.marker);
+        });
+        return [...groups.values()].map((l) => l.image + ": " + l.why + ", so " + names(l.markers) +
+            " can't be shared with the viewer.");
+    }
+
+    /** The last save's refusals that are still unsaved changes here: a gate
+     *  reset or moved since is no longer "not saved". */
+    function fillFoot(view) {
+        const { cell, g } = view;
+        const slot = view.refs.foot;
+        if (!slot) return;
         const run = cell.run && cell.run.status === "done" ? cell.run : null;
-        const refused = ((run && run.receipts) || []).filter((r) => !["written", "unchanged"].includes(r.status));
-        if (!refused.length) return null;
+        const refused = ((run && run.receipts) || []).filter((r) => !["written", "unchanged"].includes(r.status) &&
+            draft(g, r.marker, r.image));
+        const key = JSON.stringify(refused.map((r) => [r.marker, r.image]));
+        if (slot.__key === key) return;
+        slot.__key = key;
+        slot.textContent = "";
+        slot.hidden = !refused.length;
+        const open = view.refs.notice && view.refs.notice.__anchor;
+        if (open && open.classList && open.classList.contains("sm-gate-warn")) { view.refs.notice.textContent = ""; view.refs.notice.__anchor = null; }
+        if (!refused.length) return;
         const chip = h("button.sm-gate-warn", { type: "button", "aria-expanded": "false" }, icon("warning", "xs"),
-            refused.length + " not saved: " + refused[0].marker + " " + refused[0].status);
-        chip.addEventListener("click", () => toggleTip(view, chip, () => h("div.sm-gate-pop", { role: "dialog", "aria-label": "Gates not saved" },
-            refused.map((r) => h("p", null, h("b", null, r.marker + " (" + r.image + ")"), " " + (r.reason || r.status))))));
-        return h("div.sm-gate-foot", null, chip);
+            refused.length + " not saved");
+        const lines = refusalLines(refused);
+        const raw = refused.map((r) => r.marker + " (" + r.image + "): " + (r.reason || r.status)).join("\n");
+        chip.addEventListener("click", () => toggleTip(view, chip, () => {
+            // SCIMAP Pro's own reasons, folded (the step's failure banner does the same).
+            const more = h("pre.sm-details.sm-err-trace", { hidden: true }, raw);
+            const fold = h("button.sm-err-more", { type: "button", "aria-expanded": "false", onclick: () => {
+                more.hidden = !more.hidden;
+                fold.setAttribute("aria-expanded", String(!more.hidden));
+            } }, icon("chevR", "xs"), h("span", null, "Details"));
+            return h("div.sm-gate-pop", { role: "dialog", "aria-label": "Gates not saved" },
+                h("div.sm-gate-why", null, lines.map((t) => h("p", null, t)), fold, more));
+        }));
+        slot.append(chip);
     }
 
     // -- save, viewer -------------------------------------------------------------------
@@ -1901,7 +2033,8 @@ window.ScimapGate = (function () {
         if (old) old.replaceWith(pill(view.cell, view.ctx));
     }
 
-    // `pairs`: the second marker's rules, for the tests (tests/test_gate_pairs.py).
-    return { body, reload, pill, conflicts, draftCount,
+    // `pairs`: the second marker's rules, for the tests (tests/test_gate_pairs.py); `rules`, the
+    // drafts and counts (tests/test_gate_page_rules.py).
+    return { body, reload, pill, conflicts, draftCount, rules: { dropSaved, count, refusalLines },
         pairs: { partnersIn, openingB, followB, yItems: (setup, p) => yItems({ setup, p }), pairOf: (setup, a, b) => pairOf({ setup }, a, b) } };
 })();

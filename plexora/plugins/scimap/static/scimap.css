@@ -41,7 +41,8 @@
     --sm-rule: #eef0f4;
     --sm-field-edge: #d5dae3;
     --sm-disabled-ink: #8993a3;
-    --sm-focus-ring: 0 0 0 2px var(--accent-channel-soft);
+    /* Neutral, never blue: the same ring as the shared controls (--sm-ui-ring). */
+    --sm-focus-ring: 0 0 0 3px rgba(58, 68, 89, 0.14);
     --sm-float: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 28px rgba(15, 23, 42, 0.12);
     --sm-pop: 0 1px 2px rgba(15, 23, 42, 0.08), 0 10px 30px rgba(15, 23, 42, 0.16);
     --sm-dialog: 0 1px 2px rgba(15, 23, 42, 0.10), 0 20px 50px rgba(15, 23, 42, 0.28);
@@ -337,7 +338,7 @@
 
 .sm-input:focus,
 .sm-select:focus {
-    border-color: var(--accent-channel);
+    border-color: var(--sm-ui-edge-strong);
     box-shadow: var(--sm-focus-ring);
     outline: none;
 }
@@ -528,8 +529,8 @@ input[type="checkbox"].sm-check {
 
 .sm-chip-btn.is-open {
     background: var(--surface-1);
-    border-color: var(--accent-channel);
-    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.22);
+    border-color: var(--sm-ui-edge-strong);
+    box-shadow: var(--sm-ui-ring);
 }
 
 .sm-chip-btn.is-static {
@@ -684,7 +685,7 @@ input[type="checkbox"].sm-check {
 
 .sm-search:focus-within {
     background: var(--surface-1);
-    border-color: var(--accent-channel);
+    border-color: var(--sm-ui-edge-strong);
     box-shadow: var(--sm-focus-ring);
 }
 
@@ -1065,7 +1066,7 @@ input[type="checkbox"].sm-check {
 
 .sm-title-input:focus {
     background: var(--surface-1);
-    border-color: var(--accent-channel);
+    border-color: var(--sm-ui-edge-strong);
     box-shadow: var(--sm-focus-ring);
     outline: none;
 }
@@ -1136,9 +1137,10 @@ input[type="checkbox"].sm-check {
     to { opacity: 1; transform: none; }
 }
 
+/* A step not run yet: a grey edge and the shared ring, never blue. */
 .sm-cell.is-configure {
-    border-color: #bfdcf0;
-    box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.10);
+    border-color: var(--sm-ui-edge-strong);
+    box-shadow: var(--sm-ui-ring);
 }
 
 .sm-cell.is-failed {
@@ -1150,7 +1152,7 @@ input[type="checkbox"].sm-check {
 }
 
 .sm-cell.is-flash {
-    box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.18);
+    box-shadow: var(--sm-ui-ring);
 }
 
 .sm-cell-head {
@@ -1596,7 +1598,7 @@ input[type="checkbox"].sm-check {
 }
 
 .sm-path-field:focus-within {
-    border-color: var(--accent-channel);
+    border-color: var(--sm-ui-edge-strong);
     box-shadow: var(--sm-focus-ring);
 }
 
@@ -5174,6 +5176,14 @@ input[type="checkbox"].sm-check {
     }
 }
 
+/* Narrower still: Data settings is its icon (named in its tooltip), so the
+   file's name keeps more than its first letter. */
+@container sm-head (max-width: 600px) {
+    .sm-cell-head .sm-data-settings > span:not(.sm-ic) {
+        display: none;
+    }
+}
+
 /* Plots use the step's width: no indent under the title, no empty column. */
 .sm-cell .sm-result-body {
     gap: 12px;
@@ -5968,6 +5978,8 @@ input[type="checkbox"].sm-check {
 .sm-gate-pick .sm-ui-field { height: 30px; max-width: 200px; min-width: 72px; width: auto; }
 .sm-gate-bar .sm-ui-seg { flex: none; }
 .sm-gate-log { align-items: center; display: inline-flex; font-size: 12.5px; gap: 7px; }
+.sm-gate-log.is-off { color: var(--text-muted); }
+.sm-gate .sm-ui-switch:disabled { cursor: default; opacity: 0.45; }
 .sm-gate-acts { align-items: center; display: inline-flex; gap: 2px; }
 .sm-gate .sm-btn.sm-gate-quiet { background: transparent; border-color: transparent; color: var(--text-secondary); }
 .sm-gate .sm-btn.sm-gate-saveall[hidden] { display: none; }
@@ -5992,7 +6004,7 @@ input[type="checkbox"].sm-check {
     align-items: center; border: 1px solid var(--sm-ui-edge); border-radius: 8px; color: var(--text-muted);
     display: flex; flex: none; gap: 6px; height: 30px; padding: 0 8px;
 }
-.sm-gate-search:focus-within { border-color: var(--accent-channel); box-shadow: var(--sm-focus-ring); }
+.sm-gate-search:focus-within { border-color: var(--sm-ui-edge-strong); box-shadow: var(--sm-ui-ring); }
 .sm-gate-search-in { background: transparent; border: 0; color: var(--sm-ink); flex: 1; font: inherit; font-size: 12.5px; min-width: 0; outline: 0; }
 .sm-gate-markers { display: flex; flex: 1 1 0; flex-direction: column; gap: 1px; min-height: 120px; overflow-y: auto; scrollbar-width: thin; }
 .sm-gate-mk {
@@ -6004,7 +6016,7 @@ input[type="checkbox"].sm-check {
 .sm-gate-mk:hover { background: var(--sm-hover); }
 .sm-gate-mk.is-x { background: var(--sm-tint-solid); font-weight: 600; }
 .sm-gate-mk.is-y { font-weight: 600; }
-.sm-gate-mk:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
+.sm-gate-mk:focus-visible { box-shadow: var(--sm-ui-ring); outline: none; }
 .sm-gate-mk-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-gate-mk .sm-ic { color: var(--text-muted); }
 .sm-gate-dot { border-radius: 50%; flex: none; height: 6px; width: 6px; }
@@ -6029,7 +6041,7 @@ input[type="checkbox"].sm-check {
     display: inline-flex; height: 24px; justify-content: center; width: 20px;
 }
 .sm-gate-chev:hover { background: var(--sm-hover); color: var(--sm-ink); }
-.sm-gate-chev:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
+.sm-gate-chev:focus-visible { box-shadow: var(--sm-ui-ring); outline: none; }
 .sm-gate-figwrap { min-height: 200px; min-width: 0; position: relative; }
 .sm-gate-fig { min-width: 0; }
 /* Redrawing in place: the old plot stays, faded, under no gate lines until the new one is in. */
@@ -6102,6 +6114,7 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
 .sm-gate-box.is-br { bottom: 4px; right: 4px; }
 .sm-gate-box.is-bl { bottom: 4px; left: 4px; }
 .sm-gate-box-k { color: var(--text-secondary); font-size: 10.5px; font-weight: 600; }
+.sm-gate-boxes.is-tight .sm-gate-box-k { display: none; }
 .sm-gate-box-v { font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 600; }
 .sm-gate-box-v small { color: var(--text-muted); font-size: 11px; font-weight: 500; }
 .sm-gate-hint { color: var(--text-muted); font-size: 12px; left: 50%; pointer-events: none; position: absolute; top: 12px; transform: translateX(-50%); white-space: nowrap; }
@@ -6123,7 +6136,7 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
     align-items: center; background: var(--surface-1, #fff); border: 1px solid var(--sm-field-edge); border-radius: 7px;
     display: inline-flex; gap: 4px; height: 26px; padding: 0 6px 0 8px;
 }
-.sm-gate-field:focus-within { border-color: var(--accent-channel); box-shadow: var(--sm-focus-ring); }
+.sm-gate-field:focus-within { border-color: var(--sm-ui-edge-strong); box-shadow: var(--sm-ui-ring); }
 .sm-gate-gt { color: var(--text-muted); font: 12px var(--sm-mono); }
 .sm-gate-input { background: transparent; border: 0; color: var(--sm-ink); font: 12.5px var(--sm-mono); outline: 0; padding: 0; width: 56px; }
 .sm-gate-input::placeholder { color: var(--text-muted); }
@@ -6192,6 +6205,9 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
     margin: 0 14px 8px; max-width: none; padding: 6px 6px 6px 12px;
 }
 .sm-gate-notice > p { flex: 1 1 260px; }
+.sm-gate-why { display: flex; flex: 1 1 260px; flex-direction: column; gap: 4px; min-width: 0; }
+.sm-gate-why .sm-details { margin: 2px 0 0; }
+.sm-gate-notice:has(.sm-gate-why) { align-items: flex-start; }
 .sm-gate-notice .sm-gate-pop-acts { flex: none; }
 @keyframes sm-gate-pop-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .sm-gate-pop { animation: none; } }

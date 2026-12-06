@@ -1922,9 +1922,22 @@ window.ScimapWorkspace = (function () {
             this.flushTimer = setTimeout(() => this.flush(), immediate ? 0 : 600);
         }
 
+        /** One PATCH at a time: a second sent while the first is out carries the
+         *  same revision and is refused as "changed in another window" (409). */
         async flush() {
             clearTimeout(this.flushTimer);
+            while (this.flushing) await this.flushing;
             if (!this.pending.size) return;
+            const out = this.sendPending();
+            this.flushing = out;
+            try {
+                await out;
+            } finally {
+                if (this.flushing === out) this.flushing = null;
+            }
+        }
+
+        async sendPending() {
             const sent = new Map(this.pending);
             const auto = this.pendingAuto || new Set();
             const ops = Array.from(sent.entries()).map(([id, params]) =>

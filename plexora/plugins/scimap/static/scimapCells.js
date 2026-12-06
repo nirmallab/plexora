@@ -144,7 +144,8 @@ window.ScimapCells = (function () {
         if (tv) parts.push(tv);
         // Prepare's head carries the data settings (coordinates, image matching): they set the data it prepared.
         if (cell.tool === "prepare" && ctx.work.exists && cell.state !== "running" && cell.state !== "queued") {
-            const ds = h("button.sm-chip-btn.sm-data-settings", { type: "button", "data-tooltip": "Coordinates and image matching",
+            const ds = h("button.sm-chip-btn.sm-data-settings", { type: "button", "aria-label": "Data settings",
+                "data-tooltip": "Coordinates and image matching",
                 onclick: (e) => { e.stopPropagation(); if (window.__scimap) window.__scimap.openDataSettings(); } },
             icon("sliders", "xs"), h("span", null, "Data settings"));
             parts.push(ds);
@@ -417,7 +418,7 @@ window.ScimapCells = (function () {
         if (cell.state !== "running") {
             items.push({ label: run ? "Run again" : "Run", icon: "play", onSelect: () => ctx.run(cell.id) });
         }
-        if (cell.state !== "running" && cell.state !== "queued") {
+        if (cell.state !== "running" && cell.state !== "queued" && cell.tool !== "gate") {
             items.push({ label: "Settings", icon: "cog", onSelect: () => openSettings(cell, ctx) });
         }
         if (cell.versions && cell.tool !== "prepare") {
@@ -1705,8 +1706,10 @@ window.ScimapCells = (function () {
                 // A study-size refusal: running again changes nothing, so its way forward leads.
                 ws: ctx.ws, where: "step", retry: err.code === "too_few_samples" ? null : () => ctx.run(cell.id),
                 // POWER-USER-R5-06: a refused comparison offers another grouping, not a bare "Settings".
-                extra: [button(cell.tool === "prepare" ? "Edit the setup" : err.code === "too_few_samples" ? "Change the grouping" : "Settings",
-                    { icon: "cog", onclick: () => openSettings(cell, ctx) })],
+                // The Gate step has no settings form (its head has no cog either).
+                extra: [cell.tool === "gate" ? null : button(cell.tool === "prepare" ? "Edit the setup"
+                    : err.code === "too_few_samples" ? "Change the grouping" : "Settings",
+                { icon: "cog", onclick: () => openSettings(cell, ctx) })],
                 note: shownRun(cell) ? "Nothing was written. The previous result is still shown below." : "Nothing was written.",
             }));
         }
@@ -1724,7 +1727,7 @@ window.ScimapCells = (function () {
             local.details && err.detail && err.detail.traceback ? h("pre.sm-details", null, err.detail.traceback) : null,
             h("div.sm-failure-actions", null,
                 button("Retry", { kind: "primary", icon: "refresh", onclick: () => ctx.run(cell.id) }),
-                button("Settings", { icon: "cog", onclick: () => openSettings(cell, ctx) }),
+                cell.tool === "gate" ? null : button("Settings", { icon: "cog", onclick: () => openSettings(cell, ctx) }),
                 h("span", null, shownRun(cell) ? "Nothing was written. The previous result of this step is still shown below."
                     : "Nothing was written.")));
     }
@@ -1879,7 +1882,8 @@ window.ScimapCells = (function () {
         const settings = !!local.settings && !busy;
         const configure = !settings && (cell.state === "idle" || (cell.state === "cancelled" && !run));
         const classes = ["sm-cell"];
-        if (configure || settings) classes.push("is-configure");
+        // The Gate step has no settings to run: idle is its normal state, not one waiting for Run.
+        if ((configure && cell.tool !== "gate") || settings) classes.push("is-configure");
         if (settings) classes.push("is-settings");
         if (cell.state === "failed") classes.push("is-failed");
         if (cell.state === "outdated") classes.push("is-outdated");
@@ -1901,7 +1905,8 @@ window.ScimapCells = (function () {
         }
         let sub = "";
         const opts = {};
-        if (cell.tool === "gate" && !cell.collapsed) sub = "Gates on marker values, shared with the image viewer";
+        // One line, folded or open (owner review r1: "Shared with the image viewer").
+        if (cell.tool === "gate" && cell.state !== "queued") sub = "Shared with the image viewer";
         else if (cell.state === "queued") sub = queuedSub(cell, ctx);
         else if (configure && cell.tool === NAMES_TOOL) {
             // A draft keeps its progress when folded.
