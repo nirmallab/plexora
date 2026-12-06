@@ -167,7 +167,7 @@
 }
 
 .project-card:hover {
-    border-color: var(--accent-channel);
+    border-color: var(--border-strong, var(--text-muted));
     transform: translateY(-2px);
 }
 
@@ -267,7 +267,7 @@
 }
 
 .project-row:hover {
-    border-color: var(--accent-channel);
+    border-color: var(--border-strong, var(--text-muted));
 }
 
 .project-row-link {
@@ -468,7 +468,7 @@ button.open-project-crumb:hover {
 .project-selection-bar {
     align-items: center;
     background: var(--surface-1);
-    border: 1px solid var(--accent-channel);
+    border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
     display: flex;
     flex-wrap: wrap;
@@ -522,7 +522,7 @@ button.open-project-crumb:hover {
 /* A faint tick under the pointer says what a click will do. */
 .project-select:hover,
 .project-select:focus-visible {
-    border-color: var(--accent-channel);
+    border-color: var(--text-muted);
     color: rgba(255, 255, 255, 0.5);
 }
 
@@ -534,10 +534,12 @@ button.open-project-crumb:hover {
     opacity: 1;
 }
 
+/* A selected item: the filled tick and a quiet tint, no blue ring (owner,
+   2026-12-05) -- on every Samples tab alike. */
 .project-card.is-selected,
 .project-row.is-selected {
-    border-color: var(--accent-channel);
-    box-shadow: 0 0 0 1px var(--accent-channel);
+    background: color-mix(in srgb, var(--surface-1) 88%, var(--text-primary));
+    border-color: var(--border-strong, var(--border-subtle));
 }
 
 .project-row {
@@ -583,7 +585,7 @@ button.open-project-crumb:hover {
 }
 
 .open-project-select-all:hover {
-    border-color: var(--accent-channel);
+    border-color: var(--border-strong, var(--text-muted));
 }
 
 .open-project-select-box {
@@ -776,7 +778,10 @@ button.open-project-crumb:hover {
 
 /* `display: flex` above outranks the UA stylesheet's [hidden] rule. */
 .open-project-header-actions[hidden],
-.open-project-subtitle[hidden] {
+.open-project-subtitle[hidden],
+.open-project-panel .open-project-toolbar[hidden],
+.open-project-panel .project-selection-bar[hidden],
+.open-project-panel .open-project-sort[hidden] {
     display: none;
 }
 
@@ -822,4 +827,165 @@ button.open-project-crumb:hover {
     .open-project-tab-ink { transition: none; }
     #open-project-main.is-entering,
     .open-project-panel.is-entering { animation: none; }
+}
+
+/* Smooth, not snapped (owner, 2026-12-05): the count line fades when it changes,
+   the selection bar slides in, a card's selection fades. */
+@keyframes open-project-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.open-project-subtitle.is-fresh {
+    animation: open-project-fade 200ms var(--ease-standard) both;
+}
+
+.project-selection-bar:not([hidden]) {
+    animation: open-project-enter 200ms var(--ease-standard) both;
+}
+
+.project-card,
+.project-row {
+    transition: border-color var(--duration-base) var(--ease-standard),
+        background-color var(--duration-base) var(--ease-standard),
+        transform var(--duration-base) var(--ease-standard);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .open-project-subtitle.is-fresh,
+    .project-selection-bar:not([hidden]) { animation: none; }
+}
+
+/* -- glass: every button and control on the Samples page, every tab --------
+   Translucent fill over a soft blur, a light top edge and a faint border, so
+   the controls read as one material (owner, 2026-12-05). Token-mixed, so it
+   holds on a light page as on a dark one. */
+.open-project-page {
+    --glass-fill: color-mix(in srgb, var(--text-primary) 7%, transparent);
+    --glass-fill-hover: color-mix(in srgb, var(--text-primary) 12%, transparent);
+    --glass-edge: color-mix(in srgb, var(--text-primary) 16%, transparent);
+    --glass-edge-hover: color-mix(in srgb, var(--text-primary) 26%, transparent);
+    --glass-shine: inset 0 1px 0 color-mix(in srgb, #ffffff 22%, transparent);
+    --glass-drop: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+
+.open-project-page .btn,
+.open-project-page .open-project-select-all,
+.open-project-page .open-project-search,
+.open-project-page .open-project-sort,
+.open-project-page .view-toggle-button,
+.open-project-page .project-selection-bar,
+.open-project-page .fb-samples-chip {
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    backdrop-filter: blur(14px) saturate(160%);
+    background: linear-gradient(180deg, var(--glass-fill-hover), var(--glass-fill));
+    border: 1px solid var(--glass-edge);
+    border-radius: 12px;
+    box-shadow: var(--glass-shine), var(--glass-drop);
+    color: var(--text-primary);
+    transition: background-color var(--duration-fast) var(--ease-standard),
+        border-color var(--duration-fast) var(--ease-standard),
+        box-shadow var(--duration-fast) var(--ease-standard),
+        transform var(--duration-fast) var(--ease-standard);
+}
+
+.open-project-page .btn:hover,
+.open-project-page .open-project-select-all:hover,
+.open-project-page .open-project-sort:hover,
+.open-project-page .view-toggle-button:hover,
+.open-project-page .fb-samples-chip:hover {
+    background: linear-gradient(180deg, var(--glass-edge), var(--glass-fill-hover));
+    border-color: var(--glass-edge-hover);
+    color: var(--text-primary);
+}
+
+.open-project-page .btn:active,
+.open-project-page .view-toggle-button:active {
+    transform: scale(0.98);
+}
+
+.open-project-page .open-project-search:focus-within {
+    border-color: var(--glass-edge-hover);
+    box-shadow: var(--glass-shine), var(--glass-drop), 0 0 0 3px var(--glass-fill);
+}
+
+/* The primary: the same glass, tinted with the accent. */
+.open-project-page .btn-primary {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--accent-channel) 62%, transparent),
+        color-mix(in srgb, var(--accent-channel) 38%, transparent));
+    border-color: color-mix(in srgb, var(--accent-channel) 70%, #ffffff 10%);
+    box-shadow: var(--glass-shine), 0 8px 24px color-mix(in srgb, var(--accent-channel) 30%, transparent);
+    color: #ffffff;
+}
+
+.open-project-page .btn-primary:hover {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--accent-channel) 78%, transparent),
+        color-mix(in srgb, var(--accent-channel) 52%, transparent));
+    border-color: color-mix(in srgb, var(--accent-channel) 85%, #ffffff 15%);
+    color: #ffffff;
+}
+
+/* A destructive one: the same glass, tinted red. */
+.open-project-page .btn-outline-danger {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--accent-danger) 22%, transparent),
+        color-mix(in srgb, var(--accent-danger) 10%, transparent));
+    border-color: color-mix(in srgb, var(--accent-danger) 45%, transparent);
+    color: var(--accent-danger);
+}
+
+.open-project-page .btn-outline-danger:hover {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--accent-danger) 34%, transparent),
+        color-mix(in srgb, var(--accent-danger) 18%, transparent));
+    color: var(--accent-danger);
+}
+
+.open-project-page .btn-link {
+    background: none;
+    border-color: transparent;
+    box-shadow: none;
+    text-decoration: none;
+}
+
+/* The grid/list pair is one capsule; the open one glows a little brighter. */
+.open-project-page .open-project-view-toggle {
+    border-radius: 12px;
+    display: inline-flex;
+    gap: 2px;
+}
+
+.open-project-page .view-toggle-button.is-active {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--accent-channel) 34%, transparent),
+        color-mix(in srgb, var(--accent-channel) 16%, transparent));
+    border-color: color-mix(in srgb, var(--accent-channel) 50%, transparent);
+    color: var(--text-primary);
+}
+
+/* The cards' small actions (rename, export, delete): glass chips too. */
+.open-project-page .project-action {
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    background: color-mix(in srgb, var(--surface-0) 55%, transparent);
+    border: 1px solid var(--glass-edge);
+    border-radius: 8px;
+    box-shadow: var(--glass-shine);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    .open-project-page .btn,
+    .open-project-page .open-project-select-all,
+    .open-project-page .open-project-search,
+    .open-project-page .open-project-sort,
+    .open-project-page .view-toggle-button,
+    .open-project-page .project-selection-bar,
+    .open-project-page .fb-samples-chip,
+    .open-project-page .project-action {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+        background: var(--surface-1);
+    }
 }

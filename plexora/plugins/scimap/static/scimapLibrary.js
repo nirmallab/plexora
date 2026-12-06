@@ -37,6 +37,8 @@ window.ScimapLibrary = (function () {
         return {
             root: scope,
             base,
+            // On core's Samples page: its dialogs are core's (PlexoraConfirm), as every tab's are.
+            samples: true,
             go(href) { window.location.href = href; },
             goNotebook(id) { window.location.href = base + "/notebook/" + encodeURIComponent(id); },
             toast(text) {
@@ -126,77 +128,119 @@ window.ScimapLibrary = (function () {
         return () => { scope.remove(); modals.remove(); };
     }
 
-    /** The notebooks as the Samples page draws its projects and Figures its figures: a grid of cards
-     *  (core's .project-card), the search alone on the toolbar, the count under "Samples" and New notebook
-     *  where Projects keeps Import (`ctx.subtitle`, `ctx.actions`; in the toolbar without them). */
+    /** The notebooks as the Samples page draws its projects: core's toolbar (`ctx.toolbar`: Select all,
+     *  search, locations, sort, grid or list), core's cards and rows (.project-card / .project-row, the
+     *  tick, the actions), the count under "Samples" and New notebook where Projects keeps Import. */
     function draw(ws, into, ctx) {
         const c = ctx || {};
         const count = h("span.sm-lib-count", null, "Loading…");
         const list = h("div.project-results.project-grid.sm-lib-grid", { role: "list", "aria-label": "Notebooks" });
-        const field = h("input", { type: "text", placeholder: "Search notebooks…", autocomplete: "off", "aria-label": "Search notebooks" });
-        const search = h("div.open-project-search", null, h("span.fas.fa-magnifying-glass"), field);
         const create = (id) => h("button.btn.btn-primary.open-project-create", { type: "button", id: id || null,
             onclick: () => ws.go(ws.base + "/notebook") }, h("span.fas.fa-plus"), " New notebook…");
         const empty = h("div.open-project-state", { hidden: true }, h("span.fas.fa-book.open-project-state-icon"),
             h("p", null, "No notebooks yet"),
-            h("p.sm-lib-hint", null, "Start one from a cell table, or from a project or dataset in Plexora."),
-            create());
+            h("p.sm-lib-hint", null, "Start one from a cell table, or from a project or dataset in Plexora."), create());
         const none = h("div.open-project-state", { hidden: true }, h("span.fas.fa-magnifying-glass.open-project-state-icon"),
             h("p", null, "No notebooks match your search"));
         let all = [];
+        let shownNow = [];
         let query = "";
+        let place = "";
+        const selected = new Set();
+        const SORTS = {
+            updated: (a, b) => (b.updated_at || 0) - (a.updated_at || 0),
+            created: (a, b) => (b.created_at || 0) - (a.created_at || 0),
+            name: (a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { sensitivity: "base", numeric: true }),
+        };
+        const nameOf = (nb) => ((nb.context || {}).name || nb.title || "");
+        const placeOf = (nb) => nb.results_dir || "";
+        const placeLabel = (dir) => {
+            const parts = String(dir).split(/[\\/]/).filter(Boolean);
+            const tail = parts[parts.length - 1] === "scimap_analysis" ? parts.slice(-3, -1) : parts.slice(-2);
+            return tail.length ? tail.join("/") : dir;
+        };
+        const bar = c.toolbar ? c.toolbar({
+            select: { onAll: (on) => { if (on) shownNow.forEach((nb) => selected.add(nb.id)); else selected.clear(); paint(); } },
+            bulk: [{ label: "Delete…", icon: "trash", danger: true, onClick: () => {
+                const chosen = all.filter((nb) => selected.has(nb.id));
+                if (chosen.length) confirmDelete(ws, chosen, gone);
+            } }],
+            search: { placeholder: "Search notebooks…", onInput: (q) => { query = q; paint(); } },
+            locations: { options: [], onChange: (v) => { place = v; paint(); } },
+            sort: { options: [{ value: "updated", label: "Recently Changed" }, { value: "created", label: "Date Created" },
+                { value: "name", label: "Name (A–Z)" }], onChange: () => paint() },
+            view: { onChange: () => paint() },
+        }) : null;
+        const gone = (out) => {
+            const dead = new Set(out.deleted || []);
+            all = all.filter((x) => !dead.has(x.id));
+            dead.forEach((id) => selected.delete(id));
+            paint();
+        };
         const paint = () => {
-            list.replaceChildren();
             const q = query.trim().toLowerCase();
-            const shown = all.filter((nb) => !q || (nb.title + " " + ((nb.context || {}).name || "")).toLowerCase().includes(q));
+            const sort = SORTS[(bar && bar.sort) || "updated"] || SORTS.updated;
+            shownNow = all.filter((nb) => (!place || placeOf(nb) === place)
+                && (!q || (nb.title + " " + nameOf(nb)).toLowerCase().includes(q))).sort(sort);
+            const row = Boolean(bar && bar.view === "list");
+            list.className = "project-results sm-lib-grid " + (row ? "project-list" : "project-grid");
+            list.replaceChildren(...shownNow.map((nb) => card(nb, row)));
             count.textContent = all.length === 1 ? "1 notebook" : n(all.length) + " notebooks";
             empty.hidden = Boolean(all.length);
-            none.hidden = !all.length || Boolean(shown.length);
-            shown.forEach((nb) => list.append(card(nb)));
+            none.hidden = !all.length || Boolean(shownNow.length);
+            for (const id of Array.from(selected)) if (!all.some((nb) => nb.id === id)) selected.delete(id);
+            if (bar) bar.setSelection(shownNow.filter((nb) => selected.has(nb.id)).length, shownNow.length);
         };
-        const card = (nb) => {
+        const card = (nb, row) => {
+            const kind = row ? "row" : "card";
             const ctxOf = nb.context || {};
-            const href = ws.base + "/notebook/" + encodeURIComponent(nb.id);
-            const trash = h("button.project-action.project-action-danger", { type: "button", title: "Delete",
-                "aria-label": "Delete " + nb.title, onclick: (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    confirmDelete(ws, nb, (out) => {
-                        all = all.filter((x) => !(out.deleted || []).includes(x.id));
-                        paint();
-                    });
-                } }, h("span.fas.fa-trash"));
+            const on = selected.has(nb.id);
+            const tick = h("span.project-select", { role: "checkbox", tabindex: "0", "aria-checked": String(on), title: "Select",
+                onclick: (e) => { e.preventDefault(); e.stopPropagation(); flip(); },
+                onkeydown: (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); flip(); } } },
+            h("span.fas.fa-check"));
+            const flip = () => { if (selected.has(nb.id)) selected.delete(nb.id); else selected.add(nb.id); paint(); };
+            const trash = h("a.project-action.project-action-danger", { href: "#", title: "Delete", "aria-label": "Delete " + nb.title,
+                onclick: (e) => { e.preventDefault(); e.stopPropagation(); confirmDelete(ws, nb, gone); } }, h("span.fas.fa-trash"));
             // The data's name leads: most notebooks are called "Analysis" or "Dataset analysis".
-            const when = ago(nb.updated_at);
-            return h("div.project-card", { role: "listitem" },
-                h("a.project-card-link", { href, title: (ctxOf.name || nb.title) + " · " + nb.title },
-                    h("span.project-thumb.sm-lib-thumb", null,
-                        h("span.fas.project-thumb-icon" + (ctxOf.kind === "dataset" ? ".fa-layer-group" : ".fa-chart-simple"))),
-                    h("span.project-card-name", null, ctxOf.name || nb.title),
-                    h("span.project-card-date", null, [ctxOf.name ? nb.title : null,
-                        nb.steps === 1 ? "1 step" : n(nb.steps || 0) + " steps", when].filter(Boolean).join(" · "))),
+            return h("div.project-" + kind + (on ? ".is-selected" : ""), { role: "listitem" }, tick,
+                h("a.project-" + kind + "-link", { href: ws.base + "/notebook/" + encodeURIComponent(nb.id),
+                    title: nameOf(nb) + " · " + nb.title },
+                h("span.project-thumb.sm-lib-thumb", null,
+                    h("span.fas.project-thumb-icon" + (ctxOf.kind === "dataset" ? ".fa-layer-group" : ".fa-chart-simple"))),
+                h("span.project-" + kind + "-name", null, nameOf(nb)),
+                h("span.project-" + kind + "-date", null, [ctxOf.name ? nb.title : null,
+                    nb.steps === 1 ? "1 step" : n(nb.steps || 0) + " steps", ago(nb.updated_at)].filter(Boolean).join(" · "))),
                 h("span.project-actions", null, trash));
         };
-        field.addEventListener("input", () => { query = field.value; paint(); });
         if (c.crumb) c.crumb.textContent = "All notebooks";
         if (c.subtitle) c.subtitle.replaceChildren(count);
         if (c.actions) c.actions.replaceChildren(create("sm_lib_create"));
-        into.append(h("div.sm-lib", null,
-            h("div.open-project-toolbar", null, search, c.subtitle ? null : count, c.actions ? null : create()),
-            list, empty, none));
-        API.notebooks().then((answer) => { all = answer.notebooks || []; paint(); })
-            .catch((err) => { count.textContent = err.message; });
+        into.append(h("div.sm-lib", null, list, empty, none));
+        API.notebooks().then((answer) => {
+            all = answer.notebooks || [];
+            if (bar) {
+                const dirs = [...new Set(all.map(placeOf).filter(Boolean))];
+                bar.setLocations(dirs.map((d) => ({ value: d, label: placeLabel(d) })).sort((a, b) => a.label.localeCompare(b.label)));
+            }
+            paint();
+        }).catch((err) => { count.textContent = err.message; });
     }
 
     /** Delete a notebook, asking what goes with it (owner, 2026-12-05): what always goes (its steps,
      *  records and results), then a card for its data files -- off unless chosen -- and a card for each
      *  other notebook on the same data. The button says what it will delete; focus starts on Cancel. A
      *  file a remaining notebook uses is kept and said. */
-    async function confirmDelete(ws, nb, onDone) {
-        let plan;
-        try { plan = await API.deletePlan(nb.id); } catch (err) { ws.toast(err.message); return null; }
-        const files = plan.files || [];
-        const shared = plan.shared || [];
+    async function confirmDelete(ws, which, onDone) {
+        // One notebook, or several chosen in the list (one delete for all of them).
+        const many = Array.isArray(which) ? which : [which];
+        const nb = many[0];
+        let plans;
+        try { plans = await Promise.all(many.map((x) => API.deletePlan(x.id))); } catch (err) { ws.toast(err.message); return null; }
+        const plan = plans[0];
+        const ids = new Set(many.map((x) => x.id));
+        const files = [...new Map(plans.flatMap((p) => p.files || []).map((f) => [f.path, f])).values()];
+        const shared = [...new Map(plans.flatMap((p) => p.shared || []).filter((x) => !ids.has(x.id)).map((x) => [x.id, x])).values()];
         const also = new Set();
         let withData = false;
         const total = files.reduce((a, f) => a + (f.size || 0), 0);
@@ -223,21 +267,66 @@ window.ScimapLibrary = (function () {
         };
         const note = h("p.sm-del-note", { hidden: true });
         const go = button("Delete notebook", { kind: "danger" });
+        let coreGo = null;  // core's dialog's own Delete button, when the dialog is core's
         const paint = () => {
-            const k = 1 + also.size;
+            const k = many.length + also.size;
             const what = k === 1 ? "notebook" : k + " notebooks";
             go.textContent = withData && files.length ? "Delete " + what + " and data (" + bytes(total) + ")" : "Delete " + what;
+            if (coreGo) coreGo.textContent = go.textContent;
             const stays = shared.filter((x) => !also.has(x.id));
             note.textContent = withData && stays.length
                 ? "The working file stays: " + stays.map((x) => "“" + x.title + "”").join(", ") + (stays.length === 1 ? " still uses it." : " still use it.")
                 : "";
             note.hidden = !note.textContent;
         };
-        const dataCard = files.length ? card("database", "Also delete its data",
+        const dataCard = files.length ? card("database", many.length === 1 ? "Also delete its data" : "Also delete their data",
             files.map((f) => f.name).join(", ") + " · " + bytes(total) + (folderOf(files[0].path) ? " · " + folderOf(files[0].path) : ""),
             (on) => { withData = on; }) : null;
         const sharedCards = shared.map((x) => card("book", "Also delete “" + x.title + "”", x.context || "Uses the same data",
             (on) => { if (on) also.add(x.id); else also.delete(x.id); }));
+        const always = h("p.sm-del-always", null, icon("check", "xs"),
+            h("span", null, many.length === 1 ? "Its steps, their records and results are deleted."
+                : "Their steps, records and results are deleted."));
+        const named = many.length === 1
+            ? (ctxOf.name || plan.title || nb.title) + (ctxOf.name ? " · " + (plan.title || nb.title) : "")
+            : many.slice(0, 3).map((x) => (x.context || {}).name || x.title).join(", ") + (many.length > 3 ? " and " + (many.length - 3) + " more" : "");
+        const finish = (out) => {
+            const k = (out.deleted || []).length;
+            const freed = (out.removed || []).length;
+            ws.toast((k === 1 ? "Notebook deleted" : k + " notebooks deleted") +
+                (freed ? " · " + freed + (freed === 1 ? " data file" : " data files") + " deleted" : "") +
+                ((out.kept || []).length ? " · " + out.kept.length + " kept: in use" : ""));
+            if (onDone) onDone(out);
+        };
+        if (ws.samples && window.PlexoraConfirm && typeof window.PlexoraConfirm.choose === "function") {
+            // The Samples page: core's own dialog, as Projects', Figures' and Captures' deletes are, with the
+            // choices inside it.
+            const content = h("div.sm-del-core", null, always,
+                dataCard ? h("div.sm-del-group", null, dataCard, note)
+                    : h("p.sm-del-always.is-quiet", null, icon("info", "xs"),
+                        h("span", null, "It made no data files of its own; the tables it reads stay where they are.")),
+                shared.length ? h("div.sm-del-group", null, h("span.sm-del-label", null, shared.length === 1
+                    ? "Another notebook works on this data" : shared.length + " other notebooks work on this data"), ...sharedCards) : null);
+            const asked = window.PlexoraConfirm.choose({
+                title: many.length === 1 ? "Delete notebook?" : "Delete " + many.length + " notebooks?",
+                body: named + ". This cannot be undone.",
+                content,
+                choices: [{ value: false, label: "Cancel", focus: true }, { value: true, label: go.textContent, kind: "danger" }],
+            });
+            requestAnimationFrame(() => {
+                const dialog = content.closest("dialog");
+                coreGo = dialog ? dialog.querySelector('[data-choice="1"]') : null;
+                paint();
+            });
+            const yes = await asked;
+            if (!yes) return null;
+            try {
+                finish(await API.remove(nb.id, { data: withData, also: [...many.slice(1).map((x) => x.id), ...also] }));
+            } catch (err) {
+                ws.toast(err.message);
+            }
+            return null;
+        }
         const cancel = button("Cancel");
         const close = ws.dialog((done) => {
             cancel.onclick = done;
@@ -246,7 +335,7 @@ window.ScimapLibrary = (function () {
                 cancel.disabled = true;
                 go.textContent = "Deleting…";
                 try {
-                    const out = await API.remove(nb.id, { data: withData, also: [...also] });
+                    const out = await API.remove(nb.id, { data: withData, also: [...many.slice(1).map((x) => x.id), ...also] });
                     done();
                     const k = (out.deleted || []).length;
                     const freed = (out.removed || []).length;
@@ -265,12 +354,16 @@ window.ScimapLibrary = (function () {
                 h("div.sm-del-head", null,
                     h("span.sm-del-badge", { "aria-hidden": "true" }, icon("trash", "sm")),
                     h("div.sm-del-title", null,
-                        h("h1", null, "Delete notebook?"),
-                        h("p", null, h("strong", null, ctxOf.name || plan.title || nb.title),
-                            ctxOf.name ? " · " + (plan.title || nb.title) : ""))),
+                        h("h1", null, many.length === 1 ? "Delete notebook?" : "Delete " + many.length + " notebooks?"),
+                        many.length === 1
+                            ? h("p", null, h("strong", null, ctxOf.name || plan.title || nb.title),
+                                ctxOf.name ? " · " + (plan.title || nb.title) : "")
+                            : h("p", null, many.slice(0, 3).map((x) => (x.context || {}).name || x.title).join(", ")
+                                + (many.length > 3 ? " and " + (many.length - 3) + " more" : "")))),
                 h("div.sm-del-body", null,
                     h("p.sm-del-always", null, icon("check", "xs"),
-                        h("span", null, "Its steps, their records and results are deleted.")),
+                        h("span", null, many.length === 1 ? "Its steps, their records and results are deleted."
+                            : "Their steps, records and results are deleted.")),
                     dataCard ? h("div.sm-del-group", null, dataCard, note)
                         : h("p.sm-del-always.is-quiet", null, icon("info", "xs"),
                             h("span", null, "It made no data files of its own; the tables it reads stay where they are.")),

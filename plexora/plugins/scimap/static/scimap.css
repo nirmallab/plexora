@@ -10884,3 +10884,19 @@ label.sm-start-split { cursor: pointer; justify-content: flex-start; }
 .sm-del-warn .sm-ic { color: var(--sm-warn-dot); }
 .sm-lib-modals.is-dark .sm-del-card.is-on { background: color-mix(in srgb, var(--accent-danger) 12%, var(--surface-1)); }
 @media (max-width: 560px) { .sm-del-body { padding-left: 22px; } }
+/* The same choices inside core's dialog on the Samples page (confirmDelete): core's tokens, the notebook's
+   card shapes. */
+.sm-del-core {
+    --sm-ink: var(--text-primary);
+    --sm-fast: var(--duration-fast, 120ms);
+    --sm-ease: var(--ease-standard, cubic-bezier(0.2, 0, 0, 1));
+    --sm-focus-ring: 0 0 0 2px var(--accent-channel-soft, rgba(56, 189, 248, 0.3));
+    --sm-ok-dot: #4fb37a;
+    --sm-warn-ink: #e3b35b;
+    display: flex; flex-direction: column; gap: 12px; margin: 4px 0 18px; max-width: 100%; min-width: 0;
+}
+.sm-del-core .sm-del-card { box-sizing: border-box; max-width: 100%; min-width: 0;
+}
+.sm-del-core .sm-ic { display: inline-flex; height: 12px; width: 12px; }
+.sm-del-core .sm-ic svg { fill: none; height: 100%; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; width: 100%; }
+.sm-del-core .sm-del-card-icon .sm-ic { height: 16px; width: 16px; }

@@ -24,6 +24,138 @@
 (function () {
     "use strict";
 
+    /**
+     * The Samples toolbar, the same on every tab (owner, 2026-12-05): Select all,
+     * the search, the locations, the sort and the grid/list switch, in Projects'
+     * own markup and classes, and Projects' selection bar under it. Which of them
+     * a tab shows is the tab's to say -- `ctx.toolbar(config)`:
+     *
+     *   select:    {onAll(on)} -- with `bulk`, the selection bar's actions
+     *              ([{label, icon, danger, onClick}])
+     *   search:    {placeholder, onInput(query)}
+     *   locations: {options: [{value, label}], onChange(value)} (shown from two)
+     *   sort:      {options: [{value, label}], onChange(value)}
+     *   view:      {onChange("grid" | "list")}
+     *   extras:    nodes of the tab's own (a filter chip), after the search
+     *
+     * The sort and the view are kept per tab (`api.sort`, `api.view` say what
+     * to start from). `api.setSelection(count, total)` paints Select all and the
+     * bar; `api.setLocations(options)` refills the locations.
+     */
+    function makeToolbar(panel, bar, selectionBar, config) {
+        const c = config || {};
+        const key = "plexora.samplesTab." + panel;
+        let kept = {};
+        try { kept = JSON.parse(window.localStorage.getItem(key) || "{}") || {}; } catch (error) { kept = {}; }
+        const keep = (patch) => {
+            kept = Object.assign(kept, patch);
+            try { window.localStorage.setItem(key, JSON.stringify(kept)); } catch (error) { /* a preference */ }
+        };
+        const el = (tag, cls, attrs) => {
+            const node = document.createElement(tag);
+            if (cls) node.className = cls;
+            Object.entries(attrs || {}).forEach(([k, v]) => { if (v !== null && v !== undefined) node.setAttribute(k, v); });
+            return node;
+        };
+        const icon = (name) => el("span", "fas fa-" + name, { "aria-hidden": "true" });
+        bar.replaceChildren();
+        selectionBar.replaceChildren();
+        const api = { sort: null, view: kept.view === "list" ? "list" : "grid", setSelection() {}, setLocations() {} };
+
+        if (c.select) {
+            const all = el("button", "open-project-select-all", { type: "button", role: "checkbox", "aria-checked": "false",
+                title: "Select every item shown" });
+            const box = el("span", "open-project-select-box", { "aria-hidden": "true" });
+            box.append(icon("check"), icon("minus"));
+            all.append(box, document.createTextNode(" Select all"));
+            all.addEventListener("click", () => c.select.onAll(all.getAttribute("aria-checked") !== "true"));
+            bar.append(all);
+            const count = el("span", "project-selection-count");
+            const actions = el("div", "project-selection-actions");
+            (c.bulk || []).forEach((action) => {
+                const b = el("button", "btn btn-sm " + (action.danger ? "btn-outline-danger" : "btn-outline-light"), { type: "button" });
+                if (action.icon) b.append(icon(action.icon), document.createTextNode(" "));
+                b.append(document.createTextNode(action.label));
+                b.addEventListener("click", () => action.onClick());
+                actions.append(b);
+            });
+            const clear = el("button", "btn btn-sm btn-link", { type: "button" });
+            clear.textContent = "Clear";
+            clear.addEventListener("click", () => c.select.onAll(false));
+            actions.append(clear);
+            selectionBar.append(count, actions);
+            api.setSelection = (n, total) => {
+                all.hidden = !total;
+                all.setAttribute("aria-checked", n && n >= total ? "true" : n ? "mixed" : "false");
+                selectionBar.hidden = !n;
+                count.textContent = n === 1 ? "1 selected" : n + " selected";
+            };
+            api.setSelection(0, 0);
+        }
+        if (c.search) {
+            const wrap = el("div", "open-project-search");
+            const input = el("input", "", { type: "text", placeholder: c.search.placeholder || "Search…", autocomplete: "off",
+                "aria-label": c.search.placeholder || "Search" });
+            wrap.append(icon("magnifying-glass"), input);
+            input.addEventListener("input", () => c.search.onInput(input.value));
+            bar.append(wrap);
+        }
+        (c.extras || []).forEach((node) => { if (node) bar.append(node); });
+        if (c.locations) {
+            const select = el("select", "open-project-sort open-project-location", { "aria-label": "Location",
+                title: "Show the items kept in one place" });
+            select.addEventListener("change", () => c.locations.onChange(select.value));
+            api.setLocations = (options) => {
+                const now = select.value;
+                select.replaceChildren();
+                const any = el("option", "", { value: "" });
+                any.textContent = "All locations";
+                select.append(any);
+                (options || []).forEach((o) => {
+                    const opt = el("option", "", { value: o.value });
+                    opt.textContent = o.label;
+                    select.append(opt);
+                });
+                select.value = (options || []).some((o) => o.value === now) ? now : "";
+                select.hidden = (options || []).length < 2;
+            };
+            api.setLocations(c.locations.options || []);
+            bar.append(select);
+        }
+        if (c.sort && (c.sort.options || []).length) {
+            const select = el("select", "open-project-sort", { "aria-label": "Sort" });
+            c.sort.options.forEach((o) => {
+                const opt = el("option", "", { value: o.value });
+                opt.textContent = o.label;
+                select.append(opt);
+            });
+            const start = c.sort.options.some((o) => o.value === kept.sort) ? kept.sort : c.sort.options[0].value;
+            select.value = start;
+            api.sort = start;
+            select.addEventListener("change", () => { keep({ sort: select.value }); c.sort.onChange(select.value); });
+            bar.append(select);
+        }
+        if (c.view) {
+            const group = el("div", "open-project-view-toggle", { role: "group", "aria-label": "View" });
+            const grid = el("button", "view-toggle-button", { type: "button", title: "Grid view" });
+            const list = el("button", "view-toggle-button", { type: "button", title: "List view" });
+            grid.append(icon("grip"));
+            list.append(icon("list"));
+            const paint = () => {
+                grid.classList.toggle("is-active", api.view === "grid");
+                list.classList.toggle("is-active", api.view === "list");
+            };
+            const set = (view) => { api.view = view; keep({ view }); paint(); c.view.onChange(view); };
+            grid.addEventListener("click", () => set("grid"));
+            list.addEventListener("click", () => set("list"));
+            group.append(grid, list);
+            paint();
+            bar.append(group);
+        }
+        bar.hidden = !bar.childElementCount;
+        return api;
+    }
+
     function boot() {
         const strip = document.querySelector(".open-project-tabs[data-samples-tabs]");
         const host = document.getElementById("open-project-panel");
@@ -155,14 +287,22 @@
             crumb.className = "open-project-crumb is-current";
             crumb.textContent = "All " + tab.textContent.trim().toLowerCase();
             crumbs.append(crumb);
+            const bar = document.createElement("div");
+            bar.className = "open-project-toolbar";
+            bar.hidden = true;
+            const selectionBar = document.createElement("div");
+            selectionBar.className = "project-selection-bar";
+            selectionBar.hidden = true;
             const body = document.createElement("div");
             body.className = "open-project-panel-body";
-            host.append(crumbs, body);
+            host.append(crumbs, bar, selectionBar, body);
             if (tabSubtitle) tabSubtitle.textContent = "";
             enter(host);
             try {
                 // `crumb`: the tab may name its own ("All notebooks" for "Single-cell analysis").
-                const out = entry.mount(body, { subtitle: tabSubtitle, actions: tabActions, crumb });
+                // `toolbar(config)`: the Samples toolbar, the tab saying which controls it has (makeToolbar).
+                const out = entry.mount(body, { subtitle: tabSubtitle, actions: tabActions, crumb,
+                    toolbar: (config) => makeToolbar(panel, bar, selectionBar, config) });
                 cleanup = typeof out === "function" ? out : null;
             } catch (error) {
                 console.error("Plexora: a Samples tab failed to draw", error);
@@ -182,6 +322,21 @@
             try { want = new URLSearchParams(window.location.search).get("tab") || ""; } catch (error) { want = ""; }
             show(want, false);
         };
+        // The count line fades in each time its words change (a tab's count arriving, a search narrowing it).
+        const fresh = (node) => {
+            if (!node || typeof MutationObserver !== "function") return null;
+            let last = node.textContent;
+            const watch = new MutationObserver(() => {
+                if (node.textContent === last || reduced()) return;
+                last = node.textContent;
+                node.classList.remove("is-fresh");
+                void node.offsetWidth;
+                node.classList.add("is-fresh");
+            });
+            watch.observe(node, { childList: true, characterData: true, subtree: true });
+            return watch;
+        };
+        const freshWatches = [fresh(tabSubtitle), fresh(document.getElementById("project-count"))].filter(Boolean);
         const onResize = () => moveInk(true);
         strip.addEventListener("click", onClick);
         window.addEventListener("popstate", onPop);
@@ -192,6 +347,7 @@
             strip.removeEventListener("click", onClick);
             window.removeEventListener("popstate", onPop);
             window.removeEventListener("resize", onResize);
+            freshWatches.forEach((w) => w.disconnect());
             ink.remove();
             strip.classList.remove("has-ink");
             stand();
