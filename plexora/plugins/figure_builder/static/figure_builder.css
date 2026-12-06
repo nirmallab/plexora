@@ -13097,3 +13097,10 @@ select.fb-dd-native {
     .fb-pg-dot { transition: none; }
     .fb-pg-dot:hover { transform: none; }
 }
+
+/* Figures and Captures drawn in the Samples page's tabs (figureSamplesTabs.js): one toolbar row -- search,
+   the count, the action -- as the notebooks tab has, under the page's own "Samples" heading. */
+.fb-samples-bar { align-items: center; }
+.fb-samples-count { color: var(--text-muted, #6b7689); font-size: 13px; white-space: nowrap; }
+.fb-samples-spacer { flex: 1; }
+.fb-samples-lede { color: var(--text-muted, #6b7689); font-size: 13px; margin: 0 0 12px; }

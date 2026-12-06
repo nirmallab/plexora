@@ -1,6 +1,6 @@
 {% extends layout|default('base.html', true) %}
 {% block style %}
-    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/openProject.css?v=20261103_select_all">
+    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/openProject.css?v=20261205_tabs">
 {% endblock %}
 {% block content %}
 <title>Plexora - Open Project</title>
@@ -44,14 +44,29 @@
        all rather than a degenerate one. #}
     {% set page_tabs = data.plugin_nav_items | selectattr('menu', 'equalto', 'open_project') | list %}
     {% if page_tabs %}
-    <div class="open-project-tabs" role="tablist">
-        <span class="open-project-tab is-active" role="tab" aria-selected="true">Projects</span>
+    {# A tab with a `panel` is drawn here, in place (views/samplesTabs.js):
+       its plugin's assets arrive as data and its script fills the empty
+       panel below. One without stays a link to the plugin's own page. #}
+    <div class="open-project-tabs" role="tablist" data-samples-tabs>
+        <a class="open-project-tab is-active" role="tab" aria-selected="true" data-panel=""
+           href="{{ data.base_url }}/open_project">Projects</a>
         {% for item in page_tabs %}
+        {% if item.panel %}
+        <a class="open-project-tab" id="{{ item.id }}" role="tab" aria-selected="false"
+           data-panel="{{ item.panel }}" data-assets='{{ item.assets | tojson }}'
+           href="{{ data.base_url }}/open_project?tab={{ item.panel }}">{{ item.label }}</a>
+        {% else %}
         <a class="open-project-tab" id="{{ item.id }}" role="tab" aria-selected="false"
            href="{{ item.href }}">{{ item.label }}</a>
+        {% endif %}
         {% endfor %}
     </div>
     {% endif %}
+
+    {# The open tab's panel: empty until its plugin's script mounts into it. #}
+    <div id="open-project-panel" class="open-project-panel" role="tabpanel" hidden></div>
+
+    <div id="open-project-main">
 
     {# Where you are, and the way back out. The root crumb is also a drop
        target: dragging cards onto it is how a project leaves a dataset, which
@@ -143,6 +158,8 @@
         <span class="fas fa-magnifying-glass open-project-state-icon"></span>
         <p id="project-no-results-text">No projects match your search</p>
     </div>
+    </div>
 </div>
 <script src="{{ data.base_url }}/client/src/js/views/openProjectPage.js?v=20261124_left_on_disk" defer></script>
+<script src="{{ data.base_url }}/client/src/js/views/samplesTabs.js?v=20261205_tabs" defer></script>
 {% endblock %}

@@ -1448,11 +1448,11 @@ def notebook_page():
 @scimap_bp.route("/notebooks", methods=["GET"])
 def notebooks_page():
     """Every saved notebook, to open or delete: the Samples page's
-    Single-cell analysis tab (owner, 2026-12-05). Drawn by scimapLibrary.js."""
-    if _on_the_website():
-        return render_template("scimap/workspace.html",
-                               data=_page_data(notebook_id="", handoff=_website_notice()))
-    return render_template("scimap/workspace.html", data=_page_data(notebook_id="", view="library"))
+    Single-cell analysis tab, drawn there in place by scimapLibrary.js
+    (owner, 2026-12-05: one page, the lists as its tabs)."""
+    from flask import current_app
+
+    return redirect(f"{current_app.config.get('PLEXORA_BASE_URL', '')}/open_project?tab=notebooks")
 
 
 @scimap_bp.route("/notebook/<notebook_id>", methods=["GET"])

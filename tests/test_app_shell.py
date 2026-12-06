@@ -40,7 +40,7 @@ PAGES = (
     "/settings",
     "/demo",
     "/edit_config/demo",
-    "/plugins/figure_builder/figures",
+    "/plugins/scimap/notebook",
 )
 
 
@@ -166,18 +166,35 @@ def test_a_fragment_brings_its_own_scripts(client):
 def test_a_plugin_page_brings_the_plugin_with_it(client):
     """The failure this guards against is the quiet kind.
 
-    Figure Builder's library and canvas are whole pages, and their controllers
-    are in the PLUGIN's script list -- which base.html renders into <head>, so a
-    fragment that emitted only the two blocks would drop them. The page then
-    arrives as its static markup and looks completely correct: heading, tabs,
-    search box, all in the template. Nothing ever loads and no button works.
+    The notebook page is a whole page, and its controllers are in the
+    PLUGIN's script list -- which base.html renders into <head>, so a fragment
+    that emitted only the two blocks would drop them. The page then arrives as
+    its static markup and looks completely correct. Nothing ever loads and no
+    button works.
     """
-    path = "/plugins/figure_builder/figures"
+    path = "/plugins/scimap/notebook"
     full = client.get(path).get_data(as_text=True)
     fragment = client.get(path, headers=FRAGMENT).get_data(as_text=True)
-    for asset in ("figureLibrary.js", "figureBuilderApi.js", "figure_builder.css"):
+    for asset in ("scimapWorkspace.js", "scimapApi.js", "scimap.css"):
         assert asset in full, f"{asset} is not on the full page either"
         assert asset in fragment, f"the fragment dropped {asset}"
+
+
+def test_samples_tabs_are_drawn_in_place_from_assets_given_as_data(client):
+    """Figures, Captures and the notebooks are tabs of the Samples page, drawn
+    there (views/samplesTabs.js): each tab carries its plugin's asset URLs as
+    data, and the plugins' old pages lead to their tab."""
+    html = client.get("/open_project").get_data(as_text=True)
+    assert "samplesTabs.js" in html and 'id="open-project-panel"' in html
+    for panel in ("figures", "captures", "notebooks"):
+        assert f'data-panel="{panel}"' in html
+    assert "figureSamplesTabs.js" in html and "scimapLibrary.js" in html
+    for old, tab in (("/plugins/figure_builder/figures", "figures"), ("/plugins/figure_builder/captures", "captures"),
+                     ("/plugins/scimap/notebooks", "notebooks")):
+        response = client.get(old)
+        assert response.status_code in (301, 302) and response.headers["Location"].endswith(f"/open_project?tab={tab}")
+    kept = client.get("/plugins/figure_builder/captures?bookmarked=1")
+    assert kept.headers["Location"].endswith("/open_project?tab=captures&bookmarked=1")
 
 
 def test_a_core_page_brings_no_plugin_assets(client):

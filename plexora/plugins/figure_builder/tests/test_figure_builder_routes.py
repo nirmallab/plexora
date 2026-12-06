@@ -403,25 +403,24 @@ def test_preflight_answers_before_anything_is_rendered(client):
 # -- pages of its own ---------------------------------------------------
 
 def test_the_library_page_renders_with_no_project_open(client):
+    """The library is the Samples page's Figures tab (owner, 2026-12-05),
+    drawn there in place; the old address leads to it."""
     response = client.get("/plugins/figure_builder/figures")
-    assert response.status_code == 200
-    html = response.get_data(as_text=True)
-    assert 'id="fb_library_results"' in html
-    # Its own assets, through the descriptor -- so the eager path here cannot
-    # drift from what the tool path serves.
-    assert "figureLibrary.js" in html
+    assert response.status_code == 302 and response.headers["Location"].endswith("/open_project?tab=figures")
+    html = client.get("/open_project").get_data(as_text=True)
+    # Its own assets, through the descriptor -- so the tab cannot drift from
+    # what the tool path serves.
+    assert 'data-panel="figures"' in html and "figureLibrary.js" in html
+    assert 'id="fb_library_results"' in (STATIC / "figureSamplesTabs.js").read_text(encoding="utf-8")
 
 
 def test_the_library_page_links_the_stylesheet_its_classes_come_from(client):
-    """It is built out of core's Open Project furniture -- .open-project-page,
-    .project-card, .project-thumb -- and base.html links openProject.css only
-    for the page core owns. Borrowing the markup without asking for the sheet
-    shipped a library with no layout at all, and nothing else notices: unstyled
-    HTML is a working page to every test that reads it."""
-    html = client.get("/plugins/figure_builder/figures").get_data(as_text=True)
+    """It is built out of core's Open Project furniture -- .project-card,
+    .project-thumb -- so it is drawn on the page that links openProject.css,
+    and its own sheet arrives after it (loaded with the tab), so a .fb- rule
+    refines a .project- one instead of losing the tie to it."""
+    html = client.get("/open_project").get_data(as_text=True)
     assert "css/openProject.css" in html
-    # Before this plugin's own sheet, so a .fb- rule refines a .project- one
-    # instead of losing the tie to it.
     assert html.index("css/openProject.css") < html.index("figure_builder.css")
 
 
@@ -469,8 +468,8 @@ def test_the_plugins_pages_say_the_website_answers_them(client, monkeypatch):
     failed on the website."""
     figure_id = create(client)
     monkeypatch.setenv("PLEXORA_BACKEND", "browser")
-    for path in ("/plugins/figure_builder/figures", "/plugins/figure_builder/captures",
-                 f"/plugins/figure_builder/figure/{figure_id}"):
+    # The library and the bin are Samples tabs now: core's page, which says so itself.
+    for path in ("/open_project", f"/plugins/figure_builder/figure/{figure_id}"):
         html = client.get(path).get_data(as_text=True)
         assert 'id="plexora-variables"' in html, path
         assert '"backend": "browser"' in html, path
@@ -488,7 +487,7 @@ def test_the_plugins_own_pages_still_carry_the_file_menu(client):
     """base.html renders it on every page, this one included -- so the entry
     that leads here has to be present here too, or the menu loses items the
     moment the user follows one of them."""
-    html = client.get("/plugins/figure_builder/figures").get_data(as_text=True)
+    html = client.get(f"/plugins/figure_builder/figure/{create(client)}").get_data(as_text=True)
     assert 'id="nav_figure_builder_figures"' in html
 
 

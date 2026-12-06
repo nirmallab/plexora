@@ -38,7 +38,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261127_tutorials"
+VERSION = "20261205_tabs"
 
 
 def _blueprint():
@@ -137,6 +137,8 @@ PLUGIN = Plugin(
         "figureDestinationPicker.js",
         "figureCaptureBinGrid.js",
         "figureLibrary.js",
+        # Figures and Captures as Samples-page tabs (core views/samplesTabs.js).
+        "figureSamplesTabs.js",
         "figureExportUi.js",
         "figureIcons.js",
         "figureLayouts.js",
@@ -192,7 +194,11 @@ PLUGIN = Plugin(
         # The Open Project tab strip is a row of tabs, not a menu: no gutter to
         # draw an icon in and no room to print a key, and the File entry above
         # already carries the shortcut for anyone who wants one.
-        NavItem(menu="open_project", label="Figures", path="/figures"),
+        NavItem(menu="open_project", label="Figures", path="/figures", panel="figures", order=10),
+        # Captures is a Samples tab of its own beside Figures (owner, 2026-12-05):
+        # a capture is not a figure, and a tab inside a tab was one more place
+        # to look. Both are drawn in place by figureSamplesTabs.js.
+        NavItem(menu="open_project", label="Captures", path="/captures", panel="captures", order=11),
     ),
     # Figure Builder never colours cells. It captures whatever layer another
     # plugin registered; claiming the layer would evict the plugin whose

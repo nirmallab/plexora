@@ -176,9 +176,7 @@ window.ScimapWorkspace = (function () {
             }
             if (!this.notebookId) {
                 if (Load) Load.stop();
-                // The Samples page's tab: every saved notebook (scimapLibrary.js).
-                if (this.root.dataset.view === "library" && window.ScimapLibrary) window.ScimapLibrary.render(this);
-                else this.renderNoContext();
+                this.renderNoContext();
                 return;
             }
             if (this.needsLicenceChoice()) {
@@ -2691,7 +2689,7 @@ window.ScimapWorkspace = (function () {
         confirmDeleteNotebook() {
             // One dialog for every delete (scimapLibrary.js): its data too, and the other notebooks on it.
             const nb = this.view.notebook;
-            window.ScimapLibrary.confirmDelete(this, nb, () => { window.location.href = this.base + "/notebooks"; });
+            window.ScimapLibrary.confirmDelete(this, nb, () => { window.location.href = this.base + "/notebooks"; });  // the Samples tab
         }
 
         importFile() {

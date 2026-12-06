@@ -10819,46 +10819,39 @@ label.sm-start-split { cursor: pointer; justify-content: flex-start; }
 .sm-result-offers { display: flex; flex-direction: column; gap: 6px; }
 .sm-result-offer-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 
-/* -- Notebooks: every saved notebook (scimapLibrary.js), the Samples page's tab ---------------------------- */
-.sm-lib-page { align-items: flex-start; }
-.sm-lib { display: flex; flex-direction: column; gap: 14px; max-width: 920px; width: 100%; }
-.sm-lib-tabs.open-project-tabs { border-bottom: 1px solid var(--border-subtle); display: flex; gap: 18px; margin-bottom: 4px; }
-.sm-lib-tabs .open-project-tab {
-    border-bottom: 2px solid transparent; color: var(--text-muted); font-size: 14px; font-weight: 600; padding: 0 0 8px;
-    text-decoration: none; transition: color var(--sm-fast) var(--sm-ease), border-color var(--sm-fast) var(--sm-ease);
-}
-.sm-lib-tabs .open-project-tab:hover { color: var(--sm-ink); }
-.sm-lib-tabs .open-project-tab.is-active { border-bottom-color: var(--accent-channel); color: var(--sm-ink); }
-.sm-lib-head { align-items: flex-end; display: flex; gap: 12px; }
-.sm-lib-head h1 { color: var(--sm-ink); font-size: 22px; font-weight: 650; margin: 0; }
-.sm-lib-count { color: var(--text-muted); font-size: 13px; margin: 2px 0 0; }
-.sm-lib-tools { display: flex; gap: 10px; }
-.sm-lib-tools .sm-kit-input { max-width: 340px; width: 100%; }
+/* -- Notebooks: every saved notebook (scimapLibrary.js), drawn in the Samples page's tab ------------------- */
+/* The list wears core's Samples tokens (dark or light as the page is), beside Figures and Projects; the
+   dialogs and notices keep the notebook's look, in a .sm-workspace scope sized to nothing. */
+.sm-workspace.sm-lib-modals { background: transparent; display: block; height: 0; min-height: 0; overflow: visible; }
+.sm-lib { display: flex; flex-direction: column; gap: 14px; width: 100%; }
+.sm-lib-tools { align-items: center; margin-bottom: 0; }
+.sm-lib-count { color: var(--text-muted); font-size: 13px; white-space: nowrap; }
+.sm-lib-spacer { flex: 1; }
 .sm-lib-list {
-    background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: 12px; display: flex; flex-direction: column;
-    overflow: hidden;
+    background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg, 12px);
+    display: flex; flex-direction: column; overflow: hidden;
 }
 .sm-lib-row {
-    align-items: center; border-top: 1px solid var(--sm-rule); color: var(--sm-ink); cursor: pointer; display: grid; gap: 12px;
-    grid-template-columns: auto minmax(0, 1fr) auto auto; min-height: 56px; padding: 8px 14px;
+    align-items: center; border-top: 1px solid var(--border-subtle); color: var(--text-primary); cursor: pointer; display: grid;
+    gap: 12px; grid-template-columns: auto minmax(0, 1fr) auto auto; min-height: 56px; padding: 8px 14px;
+    transition: background-color var(--duration-fast, 120ms) var(--ease-standard, ease);
 }
 .sm-lib-row:first-child { border-top: 0; }
-.sm-lib-row:hover { background: var(--sm-hover); }
-.sm-lib-row:focus-visible { box-shadow: inset var(--sm-focus-ring); outline: 0; }
+.sm-lib-row:hover { background: var(--surface-2, rgba(127, 127, 127, 0.08)); }
+.sm-lib-row:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-channel); outline: 0; }
+.sm-lib-row > .sm-ic { color: var(--text-muted); }
 .sm-lib-icon {
-    align-items: center; background: var(--surface-0); border: 1px solid var(--sm-rule); border-radius: 8px; color: var(--sm-icon-ink);
-    display: inline-flex; height: 32px; justify-content: center; width: 32px;
+    align-items: center; background: var(--surface-2, rgba(127, 127, 127, 0.08)); border: 1px solid var(--border-subtle);
+    border-radius: 8px; color: var(--text-secondary, var(--text-muted)); display: inline-flex; height: 32px;
+    justify-content: center; width: 32px;
 }
 .sm-lib-text { display: flex; flex-direction: column; min-width: 0; }
-.sm-lib-text strong { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-lib-text strong { color: var(--text-primary); font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-lib-text span { color: var(--text-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sm-lib-trash { opacity: 0; transition: opacity var(--sm-fast) var(--sm-ease); }
+.sm-lib-trash { background: none; border: 0; cursor: pointer; opacity: 0; transition: opacity var(--duration-fast, 120ms) var(--ease-standard, ease); }
 .sm-lib-row:hover .sm-lib-trash, .sm-lib-row:focus-within .sm-lib-trash, .sm-lib-trash:focus-visible { opacity: 1; }
 @media (hover: none) { .sm-lib-trash { opacity: 1; } }
-.sm-lib-empty {
-    align-items: center; color: var(--text-secondary); display: flex; flex-direction: column; gap: 8px; padding: 40px 16px; text-align: center;
-}
-.sm-lib-empty strong { color: var(--sm-ink); font-size: 15px; }
+.sm-lib-list > .sm-lib-empty { border: 0; }
 .sm-lib-none { color: var(--text-muted); font-size: 13px; margin: 0; padding: 18px 14px; }
 /* The delete dialog: its data, and the other notebooks on the same data. */
 .sm-lib-dialog { display: flex; flex-direction: column; gap: 14px; }

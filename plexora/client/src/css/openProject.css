@@ -764,3 +764,10 @@ button.open-project-crumb:hover {
     color: var(--text-muted);
     font-size: 13px;
 }
+
+/* A plugin's tab drawn in place (views/samplesTabs.js): what shows while it loads, or why it could not. */
+.open-project-panel-note {
+    color: var(--text-muted);
+    font-size: 13px;
+    margin: var(--space-5) 0;
+}
