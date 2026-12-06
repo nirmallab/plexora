@@ -954,6 +954,45 @@ def _across_images(path, key, pairs, symmetric, work=None) -> dict | None:
             "n_tested": len(tested), "test": "signed-rank, each pair's log ratio against 0"}
 
 
+def interaction_evidence(path, label, across=None) -> dict:
+    """What each cell of the interaction matrix rests on, for its hover: `{(from, to): (p, n)}`.
+
+    With the step's test across images (`across`, the `tl.summarizeSamples` key): its adjusted p and the
+    replicates it counted. One image: that image's own adjusted p (`sp.spatialCooccurrence`'s `pval_adj`).
+    Otherwise: no p, and the images that have the pair. A pair is stored once on a radius graph (A-B is
+    B-A), so each is also set under its mirror where that is not stored."""
+    frame = _uns_frame(path, label)
+    out = {}
+    if hasattr(frame, "columns") and {"phenotype", "neighbour_phenotype", "image"} <= set(frame.columns):
+        images = frame["image"].astype(str)
+        single = images.nunique() == 1
+        pairs = frame.assign(_a=frame["phenotype"].astype(str), _b=frame["neighbour_phenotype"].astype(str),
+                             _i=images)
+        for (a, b), sub in pairs.groupby(["_a", "_b"], sort=False):
+            p = None
+            if single and "pval_adj" in sub.columns:
+                p = _num(sub["pval_adj"].astype(float).iloc[0], 12)
+            out[(a, b)] = (p, int(sub["_i"].nunique()))
+    if across:
+        try:
+            table = _uns_frame(path, across)
+        except KeyError:
+            table = None
+        found = {}
+        if table is not None and hasattr(table, "iterrows"):
+            for name, row in table.iterrows():
+                a, _, b = str(name).partition("::")
+                tested = str(row.get("test", "")) != "insufficient"
+                found[(a, b)] = (_num(row.get("pval_adj"), 12) if tested else None, int(row.get("n") or 0))
+        for (a, b), value in found.items():
+            out[(a, b)] = value
+            if (b, a) not in found:
+                out[(b, a)] = value
+    for (a, b), value in list(out.items()):
+        out.setdefault((b, a), value)
+    return out
+
+
 def neighborhoods(path, label, source, work):
     """Sizes of each neighborhood, and what it holds: the share of each cell
     kind among its cells (`pl.barplot`)."""

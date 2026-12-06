@@ -135,6 +135,9 @@ class Ctx:
     #: Marker expression comparing two values of its Group by column (`sp.roiPseudobulkDE`):
     #: `{label, target, reference, unit}`.
     compared: dict | None = None
+    #: Cell-cell interaction's test across images (`tl.summarizeSamples`, run after it on 3 images or more):
+    #: `{key, n, unit, min_p, can_reach}`, the uns key `pl.spatialCooccurrence(significance=)` reads.
+    significance: dict | None = None
 
     @property
     def imaging(self) -> bool:
@@ -185,6 +188,52 @@ def _svg_top(work, label):
         return None
 
 
+#: `(path, mtime, key) -> test`: a step's views ask for their context many times per page.
+_ACROSS = {}
+
+
+def across_test(eff, work) -> dict | None:
+    """Cell-cell interaction's test across images, as SCIMAP Pro recorded it: the `tl.summarizeSamples` call
+    the step ran after `sp.spatialCooccurrence` (3 images or more, each replicate counted once). Its uns key is
+    what `pl.spatialCooccurrence(significance=)` reads. None when the step made no such test."""
+    import os
+
+    step = next((s for s in (eff or {}).get("after") or () if s.get("key") == "tl.summarizeSamples"), None)
+    path = (work or {}).get("path")
+    if not step or not step.get("label") or not path:
+        return None
+    key = str(step["label"])
+    try:
+        stamp = (str(path), os.stat(path).st_mtime_ns, key)
+    except OSError:
+        return None
+    if stamp in _ACROSS:
+        return _ACROSS[stamp]
+    from plexora.plugins.scimap.server import lexicon, results
+
+    try:
+        params = results._uns_dict(path, f"{key}_params")
+    except Exception:  # noqa: BLE001 -- a file that cannot be read has no test to show
+        params = {}
+    out = None
+    if params:
+        column = str(params.get("unitOfReplication") or params.get("replicateBy") or "")
+        image = (work or {}).get("image_column") or "imageid"
+        unit = (lexicon.words((work or {}).get("data_mode")).get("sample") or "image") \
+            if not column or column == image else column
+        try:
+            min_p = float(params.get("minP"))
+        except (TypeError, ValueError):
+            min_p = None
+        out = {"key": key, "n": int(params.get("nReplicates") or 0), "unit": unit,
+               "min_p": min_p if min_p is not None and min_p == min_p else None,
+               "can_reach": bool(params.get("canReachAlpha"))}
+    if len(_ACROSS) > 64:
+        _ACROSS.clear()
+    _ACROSS[stamp] = out
+    return out
+
+
 def context(tool_id, eff, work, display=None) -> Ctx:
     label = eff.get("label")
     source = (eff.get("inputs") or {}).get("source")
@@ -213,6 +262,8 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         step.get("key") == "sp.domainEnrichment" for step in eff.get("after") or ())
     if tool_id == "svg":
         c.top = _svg_top(work, label)
+    if tool_id == "interaction":
+        c.significance = across_test(eff, work)
     c.group = label if FAMILY.get(tool_id) in ("groups", "neighborhoods", "nbh_labels") else source
     if tool_id == "umap":
         c.group = c.color
@@ -494,7 +545,27 @@ def controls(c: Ctx) -> dict:
         "color": {"label": "Color by", "section": "data", "type": "one", "choices": c.colorable},
         "rank": {"label": "Rank by", "section": "order", "type": "segment",
                  "choices": _seg(("auroc", "AUROC"), ("score", "Score"), ("logFC", "Fold change"))},
+        # Cell-cell interaction's test across images: only the pairs below the cut, the rest grey or left out.
+        "significant": {"label": "Significant only", "section": "statistic", "type": "toggle",
+                        "note": _significant_note(c)},
+        "pval": {"label": "Adjusted p below", "section": "statistic", "type": "range",
+                 "min": 0.001, "max": 0.2, "step": 0.001, "unit": "", "prefix": "p < ", "requires": "significant"},
     }
+
+
+def _significant_note(c: Ctx) -> str:
+    """What Significant only keeps, the test and its n, and when the n cannot reach 0.05."""
+    sig = c.significance
+    if not sig:
+        return ""
+    from plexora.plugins.scimap.server.headlines import plural
+
+    n, unit = int(sig.get("n") or 0), str(sig.get("unit") or "image")
+    out = (f"Keeps the pairs whose adjusted p across the {n} {plural(n, unit)} is below the cut; "
+           f"each {unit} counted once (signed-rank).")
+    if not sig.get("can_reach") and sig.get("min_p") is not None:
+        out += f" With {n} {plural(n, unit)} the smallest possible p is {sig['min_p']:.2g}."
+    return out
 
 
 # -- the views of each kind of step -------------------------------------------
@@ -789,8 +860,31 @@ def _cooccurrence(**fixed):
         if out["kind"] != "heatmap":
             out.pop("clusterRows")
             out.pop("clusterColumns")
+        if c.significance and out.get("summarizePlot") is not False and o.get("significant"):
+            # The test across images (`tl.summarizeSamples`): the pairs at or above the cut grey out, and the
+            # network keeps only the pairs below it. Off, every pair is drawn on its effect, as before.
+            out.update(significance=c.significance["key"], pVal=p_cut(o))
         return out
     return kw
+
+
+#: The cut Significant only starts from.
+P_CUT = 0.05
+
+
+def p_cut(o) -> float:
+    """The Significant only cut, kept within the control's range."""
+    try:
+        value = float(o.get("pval") or P_CUT)
+    except (TypeError, ValueError):
+        value = P_CUT
+    return min(0.2, max(0.001, value)) if value == value else P_CUT
+
+
+#: Significant only and its cut: offered only on a step that tested its pairs across images.
+SIGNIFICANCE = ("significant", "pval")
+SIGNIFICANCE_DEFAULTS = {"significant": lambda c: bool((getattr(c, "significance", None) or {}).get("can_reach")),
+                         "pval": P_CUT}
 
 
 def _radii(c, o):
@@ -973,18 +1067,19 @@ CATALOGUE = {
     ),
     "interaction": (
         View("matrix", "Matrix", "Every pair against chance", "grid", "spatialCooccurrence", _cooccurrence(),
-             "Neighbors against chance (log2 ratio: above 0 more, below 0 fewer)", controls=("from", "to", "order"), axes=PAIR,
+             "Neighbors against chance (log2 ratio: above 0 more, below 0 fewer)",
+             controls=("from", "to") + SIGNIFICANCE + ("order",), axes=PAIR, defaults=dict(SIGNIFICANCE_DEFAULTS),
              actions=({"label": "{y} and {x} in each image", "view": "byimage", "set": {"from": "y", "to": "x"}},
                       {"label": "Only from {y}, to every kind", "set": {"from": "y", "to": None}})),
         View("network", "Network", "The pairs that stand out, as a graph", "network", "spatialCooccurrence",
              _cooccurrence(kind="network"), "Pairs that are neighbors more or less than chance",
-             controls=("from", "to")),
+             controls=("from", "to") + SIGNIFICANCE, defaults=dict(SIGNIFICANCE_DEFAULTS)),
         View("byimage", "By image", "The scores of each image", "grid", "spatialCooccurrence",
              _cooccurrence(summarizePlot=False), "Neighbors against chance, in each image",
              controls=("from", "to", "order"), axes={"x": "to", "y": "from"}, when=lambda c: c.many),
         View("binary", "More or less only", "Only whether a pair is together more or less than chance",
              "grid", "spatialCooccurrence", _cooccurrence(binaryView=True), "More or less than chance",
-             controls=("from", "to", "order"), axes=PAIR),
+             controls=("from", "to") + SIGNIFICANCE + ("order",), axes=PAIR, defaults=dict(SIGNIFICANCE_DEFAULTS)),
         View("radii", "Across radii", "The pairs scored at 20, 50, 100 and 200 {coord_unit}", "radii",
              "spatialCooccurrence", _radii, lambda c, o: f"Neighbors against chance, across radii ({c.unit})",
              controls=("from", "to"), kind="compute", cost="a few seconds"),
@@ -1412,7 +1507,8 @@ def default_panels(tool_id, c: Ctx | None = None) -> list[dict]:
 
 _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "markerA", "markerB", "split",
          "groupby", "averaged", "scale", "standard", "dotscale", "bars", "prevalence", "order",
-         "horizontal", "points", "layer", "log", "top", "all", "feature", "rank", "group", "color", "gate_layer"}
+         "horizontal", "points", "layer", "log", "top", "all", "feature", "rank", "group", "color", "gate_layer",
+         "significant", "pval"}
 
 
 def clean_opts(opts) -> dict:
@@ -1558,8 +1654,12 @@ def catalogue(tool_id, c: Ctx) -> dict:
     for v in offered(tool_id, c):
         names = [k for k in v.controls
                  # Top per group and Show all only where there are too many to show (D4).
-                 if c.many_features or v.fn not in ("heatmap", "dotplot") or k not in ("top", "all")]
+                 if (c.many_features or v.fn not in ("heatmap", "dotplot") or k not in ("top", "all"))
+                 # Significant only where the step tested its pairs across images.
+                 and (k not in SIGNIFICANCE or c.significance)]
         given = defaults(v, c)
+        if not c.significance:
+            given = {k: value for k, value in given.items() if k not in SIGNIFICANCE}
         if v.fn == "dotplot" and _gated_dots(c):
             names = ["gate_layer" if k == "layer" else k for k in names if k != "log"]
             given = {**given, "gate_layer": GATED}

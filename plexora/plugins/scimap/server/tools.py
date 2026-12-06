@@ -697,8 +697,8 @@ TAILS = {"lenient": 0.5, "standard": 1.0, "strict": 2.0}
 IMAGE_MADS = {"lenient": 5.0, "standard": 3.5, "strict": 2.5}
 #: Images with fewer cells are judged together and left out of the image check.
 MIN_IMAGE_CELLS = 300
-#: Images (or replicates) a cross-image interaction test needs.
-ACROSS_MIN = 3
+#: Images (or replicates) a cross-image interaction test needs (one value, which the headline reads too).
+from plexora.plugins.scimap.server.headlines import ACROSS_MIN  # noqa: E402
 #: A neighborhood counts in an image's evidence only with at least this many cells there
 #: (sp.domainEnrichment's `minCells`).
 NICHE_MIN_CELLS = 20

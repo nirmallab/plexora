@@ -384,9 +384,16 @@ window.ScimapInspector = (function () {
 
         valueText(s, p, key, c) {
             const v = V().effective(s, p, key);
+            // A setting that only counts with another one on (the p cut, with Significant only).
+            if (c.requires && !V().effective(s, p, c.requires)) return "";
             if (c.type === "segment") return ((c.choices || []).find((x) => x.value === v) || {}).label || "";
             if (c.type === "toggle") return v ? c.label : "";
-            if (c.type === "range") return Number(v).toFixed(1) + (c.unit || "");
+            if (c.type === "range") {
+                // As many decimals as the step has, one at least: a p cut of 0.05 reads 0.050, not 0.1.
+                const step = String(c.step || 1);
+                const places = step.includes(".") ? step.split(".")[1].length : 0;
+                return (c.prefix || "") + Number(v).toFixed(Math.max(1, places)) + (c.unit || "");
+            }
             if (c.type === "multi") return V().multiText(c, V().valueOf(s, p, key));
             return V().choiceLabel(c, v);
         }
@@ -457,7 +464,8 @@ window.ScimapInspector = (function () {
             const fire = (v) => { last = Number(v); onChange(last); };
             if (typeof window.PlexoraSlider === "function") {
                 inst = new window.PlexoraSlider(mount, { min: c.min, max: c.max, step: c.step, value: Number(value), unit: c.unit || "",
-                    label: c.label, onInput: live ? fire : undefined, onChange: fire });
+                    // The row names it already: the label is the slider's accessible name only, not a second one.
+                    ariaLabel: c.label, onInput: live ? fire : undefined, onChange: fire });
             } else {
                 const input = h("input", { type: "range", min: c.min, max: c.max, step: c.step, value,
                     "aria-label": c.label, onchange: (e) => onChange(Number(e.target.value)) });
