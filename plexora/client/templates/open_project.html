@@ -1,6 +1,6 @@
 {% extends layout|default('base.html', true) %}
 {% block style %}
-    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/openProject.css?v=20261205_tabs">
+    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/openProject.css?v=20261205_polish">
 {% endblock %}
 {% block content %}
 <title>Plexora - Open Project</title>
@@ -9,8 +9,13 @@
         <div>
             <h1>Samples</h1>
             <p class="open-project-subtitle" id="project-count">Loading&hellip;</p>
+            {# The open tab's own line, in the same place and size (views/samplesTabs.js),
+               so the header never changes height between tabs. #}
+            <p class="open-project-subtitle" id="open-project-tab-subtitle" hidden></p>
         </div>
-        <div class="open-project-header-actions">
+        {# The open tab's own buttons, where Projects keeps its Import buttons. #}
+        <div class="open-project-header-actions" id="open-project-tab-actions" hidden></div>
+        <div class="open-project-header-actions" id="open-project-actions">
             {# A dataset is a folder for samples that belong together. Beside
                Import Sample rather than on a page of its own: the whole point
                is that grouping is something done in passing while looking at
@@ -161,5 +166,5 @@
     </div>
 </div>
 <script src="{{ data.base_url }}/client/src/js/views/openProjectPage.js?v=20261124_left_on_disk" defer></script>
-<script src="{{ data.base_url }}/client/src/js/views/samplesTabs.js?v=20261205_tabs" defer></script>
+<script src="{{ data.base_url }}/client/src/js/views/samplesTabs.js?v=20261205_polish" defer></script>
 {% endblock %}

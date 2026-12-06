@@ -13098,9 +13098,27 @@ select.fb-dd-native {
     .fb-pg-dot:hover { transform: none; }
 }
 
-/* Figures and Captures drawn in the Samples page's tabs (figureSamplesTabs.js): one toolbar row -- search,
-   the count, the action -- as the notebooks tab has, under the page's own "Samples" heading. */
-.fb-samples-bar { align-items: center; }
-.fb-samples-count { color: var(--text-muted, #6b7689); font-size: 13px; white-space: nowrap; }
-.fb-samples-spacer { flex: 1; }
-.fb-samples-lede { color: var(--text-muted, #6b7689); font-size: 13px; margin: 0 0 12px; }
+/* Figures and Captures drawn in the Samples page's tabs (figureSamplesTabs.js), at the Samples page's sizes
+   (owner, 2026-12-05): the count and the button are in the page's header, the toolbar holds core's search box,
+   and the bin's own bar -- built small for the canvas dialog -- takes the toolbar's sizes here. */
+.fb-samples-captures .fb-bin-bar { gap: var(--space-3); margin-bottom: var(--space-5); }
+.fb-samples-captures .fb-bin-bar .fb-bin-search {
+    align-self: stretch; background: var(--surface-1); border-radius: var(--radius-md); flex: 1 1 260px;
+    gap: var(--space-2); padding: 0 var(--space-3);
+}
+.fb-samples-captures .fb-bin-search input { font-size: 14px; padding: 10px 0; }
+.fb-samples-captures .fb-bin-search svg, .fb-samples-captures .fb-bin-search .fas { color: var(--text-muted); }
+.fb-samples-captures .fb-bin-count { display: none; }
+.fb-samples-captures .fb-bin-chip,
+.fb-samples-captures .fb-bin-link {
+    align-items: center; align-self: stretch; background: var(--surface-1); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md); color: var(--text-primary); display: inline-flex; font-size: 13px;
+    gap: var(--space-2); padding: 0 var(--space-3);
+}
+.fb-samples-captures .fb-bin-chip:hover,
+.fb-samples-captures .fb-bin-link:hover { background: var(--surface-1); border-color: var(--accent-channel); }
+.fb-samples-captures .fb-bin-chip.is-active { border-color: var(--accent-channel); color: var(--accent-channel); }
+/* The grid as the Samples page lays out its cards, and the whole page scrolls, not a box inside it. */
+.fb-samples-captures .fb-bin-grid {
+    gap: var(--space-4); grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); max-height: none; overflow: visible;
+}

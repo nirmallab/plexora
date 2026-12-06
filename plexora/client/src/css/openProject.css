@@ -771,3 +771,55 @@ button.open-project-crumb:hover {
     font-size: 13px;
     margin: var(--space-5) 0;
 }
+
+/* -- the tabs, the same from the outside (views/samplesTabs.js) ------------ */
+
+/* `display: flex` above outranks the UA stylesheet's [hidden] rule. */
+.open-project-header-actions[hidden],
+.open-project-subtitle[hidden] {
+    display: none;
+}
+
+/* One underline that slides to the open tab; the tabs' own borders are the
+   fallback where the script is not running. */
+.open-project-tabs {
+    position: relative;
+}
+
+.open-project-tabs.has-ink .open-project-tab.is-active {
+    border-bottom-color: transparent;
+}
+
+.open-project-tab-ink {
+    background: var(--accent-channel);
+    border-radius: 2px;
+    bottom: -1px;
+    height: 2px;
+    left: 0;
+    pointer-events: none;
+    position: absolute;
+    transition: transform 280ms var(--ease-standard), width 280ms var(--ease-standard),
+        opacity var(--duration-fast) var(--ease-standard);
+    width: 0;
+}
+
+.open-project-tab-ink.is-instant {
+    transition: none;
+}
+
+/* The open tab's content arrives with a short rise and fade. */
+@keyframes open-project-enter {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+}
+
+#open-project-main.is-entering,
+.open-project-panel.is-entering {
+    animation: open-project-enter 240ms var(--ease-standard) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .open-project-tab-ink { transition: none; }
+    #open-project-main.is-entering,
+    .open-project-panel.is-entering { animation: none; }
+}
