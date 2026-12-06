@@ -69,10 +69,9 @@ steps:
     target: {anchor: cell.figure, cell: "@add", panel: dotplot}
     text:
       look: >-
-        Color is the group's mean, scaled to each {feature}'s own range by default; dot size is the
-        share of the group's {units} with a value above zero. Intensities are rarely zero, so here
-        the size says little about how many {units} are positive: read the color, and the violins
-        for the spread.
+        Dot size is the share of the group's {units} at or above the {feature}'s gate; color is how
+        far above the gate they sit, scaled to each {feature}'s own range by default. It needs gates:
+        without them the dot plot is not offered, since every intensity is above zero.
     variants:
       - when: {mode: [st-cell, st-spot, st-bin]}
         text:

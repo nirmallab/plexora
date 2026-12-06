@@ -201,7 +201,7 @@ TOOLS = {
                choices=[["leiden", "Leiden"], ["kmeans", "k-means"]],
                help="Leiden finds the number of clusters; k-means makes as many as asked."),
             _f("resolution", "Resolution", "slider", LEIDEN_RESOLUTION, min=0.1, max=3.0, step=0.1,
-               show_if={"method": "leiden"}, help="Higher resolution → more clusters. 0.6 suits most panels."),
+               show_if={"method": "leiden"}, help="Higher finds more, smaller clusters. The default is 0.6."),
             _f("k", "Clusters", "number", 10, min=2, max=60, step=1, show_if={"method": "kmeans"}),
             _f("markers", "Markers", "markers", None),
             # Shown once a Batch correction step has run on this data (scimapCells.js `visible`).
@@ -238,7 +238,7 @@ TOOLS = {
         "fields": [_f("source", "Groups", "column", None, role="clusters_first"),
                    _f("method", "Test", "segmented", "ttest",
                       choices=[["ttest", "t-test"], ["wilcoxon", "Wilcoxon"]], group="advanced",
-                      help="Ranks the markers; with cells as the unit it describes the groups, it does not test them."),
+                      help="Which statistic ranks the markers. Cells are the unit, so it describes the groups and tests nothing."),
                    _f("label", "Result name", "label", None)],
     },
     "name_groups": {
@@ -254,8 +254,8 @@ TOOLS = {
                       help="Cell labels, or the named states the Cell types step gives within each type."),
                    # Not `split`: that is the views' facet control (views.controls).
                    _f("split_by", "Split by", "column", None, role="splits",
-                      help="The image by default. ROIs, neighborhoods and aggregates also show which kinds each "
-                           "holds more or less of than the rest of its image (SCIMAP Pro sp.roiEnrichment).")],
+                      help="Counts per image by default, or per value of another column. ROIs, neighborhoods and "
+                           "aggregates also show which kinds each holds more or less of than the rest of its image.")],
     },
     "expression": {
         "name": "Marker expression", "icon": "grid", "call": None,
@@ -266,7 +266,7 @@ TOOLS = {
                    # compared, each sample counted once (SCIMAP Pro sp.roiPseudobulkDE).
                    _f("target", "Compare", "category", None, of="source", optional=True,
                       placeholder="No comparison", show_if_area="source",
-                      help="Two values of the column, each sample counted once."),
+                      help="Tests which markers differ between two values of the column, each sample counted once."),
                    _f("reference", "Against", "category", None, of="source", optional=True,
                       placeholder="Not set", show_if_area="source"),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
@@ -286,8 +286,8 @@ TOOLS = {
                    _f("statistic", "Summary", "segmented", "median",
                       choices=[["median", "Median"], ["mean", "Mean"]]),
                    _f("shuffles", "Shuffles", "number", 0, min=0, max=200, step=10, group="advanced",
-                      help="Shuffles of the labels within each image that give the distance expected by "
-                           "chance. 0 measures only; each shuffle costs one more measurement."),
+                      help="Label shuffles within each image that give the distance expected by chance. 0 skips "
+                           "the comparison; each shuffle costs one more measurement."),
                    # INTERPRETATION-R5-01: the headline's kinds, as Cell-cell interaction's.
                    # What the headline names, not what is computed: never part of the result's name.
                    _f("min_cells", "Headline kinds of at least", "number", 50, min=0, max=100000, step=10,
@@ -311,7 +311,8 @@ TOOLS = {
                       show_if={"graph": "knn"}),
                    # POWER-USER-13: Permutations first, then Seed, both under More settings.
                    _f("permutations", "Permutations", "number", 1000, min=10, max=10000, step=10,
-                      group="advanced", help="Shuffles of the labels that make the chance level."),
+                      group="advanced", help="Label shuffles within each image that set the chance level. More is "
+                                             "slower and resolves smaller p-values."),
                    _f("seed", "Seed", "seed", 0, group="advanced"),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       group="advanced",
@@ -343,14 +344,13 @@ TOOLS = {
     },
     "compare": {
         "name": "Compare groups", "icon": "compare", "call": "tl.compareGroups", "produces": "table",
-        "summary": "Whether something differs between groups of samples: the share of each cell type, a marker, "
-                   "a measure or a spatial result, counting each sample once.",
+        "summary": "Tests whether a share, a marker, a measure or a spatial result differs between groups of "
+                   "samples, counting each sample once.",
         "fields": [_f("what", "What", "segmented", "composition",
                       choices=[["composition", "Composition"], ["expression", "Marker expression"],
                                ["measure", "Numeric measure"], ["result", "A spatial result"]],
-                      help="The share of each label per sample, each marker's mean per sample, the mean of a "
-                           "number column per sample, or each sample's result of a Spatial distance or "
-                           "Cell-cell interaction step."),
+                      help="What is compared per sample: label shares, marker means, a number column's mean, or "
+                           "a spatial step's result."),
                    _f("by", "Compare", "column", None, role="samples"),
                    _f("source", "Labels", "column", None, role="labels", show_if={"what": "composition"},
                       help="Cell types, clusters, neighborhoods or ROIs: the share of each, per sample."),
@@ -365,13 +365,13 @@ TOOLS = {
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       help="The unit of replication: a patient when several images come from one patient."),
                    _f("pair", "Paired by", "column", None, role="samples", optional=True, group="advanced",
-                      help="A column whose values each hold one sample of both groups, such as a patient seen "
-                           "before and after. Two groups only."),
+                      help="A column naming the pairs, such as a patient seen before and after. Two groups only."),
                    _f("strata", "Adjusted for", "column", None, role="samples", optional=True, group="advanced",
-                      help="Compared within each of its groups, such as a site, so it cannot pass for a "
-                           "difference between the groups compared. Each needs 3 samples per group."),
+                      help="Compares within each level of this column, such as site, so it cannot pass for the "
+                           "difference tested. Each level needs 3 samples per group."),
                    _f("reference", "Against", "text", None, optional=True, group="advanced",
-                      help="One group as the baseline; left empty, every group is tested at once."),
+                      help="The baseline group the others are compared with. Empty: one test across every "
+                           "group."),
                    _f("label", "Result name", "label", None)],
     },
     "association": {
@@ -382,8 +382,8 @@ TOOLS = {
                       choices=[["composition", "Composition"], ["measure", "Numeric measure"]],
                       help="The share of each label per sample, or the mean of a number column per sample."),
                    _f("outcome", "Outcome", "column", None, role="outcome",
-                      help="A sample column with two values, such as responder and non-responder, or a few "
-                           "(CR, PR, SD, PD) split into two groups by Responding group."),
+                      help="A sample column with two values, such as responder and non-responder. With more "
+                           "(CR, PR, SD, PD), Responding group splits them in two."),
                    _f("source", "Labels", "column", None, role="labels", show_if={"what": "composition"},
                       help="Cell types, clusters, neighborhoods or ROIs: the share of each, per sample."),
                    _f("measure", "Measure", "column", None, role="numbers", show_if={"what": "measure"},
@@ -391,9 +391,8 @@ TOOLS = {
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       help="The unit of replication: a patient when several images come from one patient."),
                    _f("responder", "Responding group", "text", None, optional=True, group="advanced",
-                      help="Which value of the outcome counts as responding: it decides which way higher reads. "
-                           "Several, separated by commas (CR, PR), are pooled; the rest make the other group. "
-                           "Left empty with two values, the second in sorted order."),
+                      help="The outcome value that counts as responding, which sets which way higher reads. "
+                           "Several, with commas (CR, PR), are pooled. Empty: the second value in sorted order."),
                    _f("label", "Result name", "label", None)],
     },
     "survival": {
@@ -430,7 +429,7 @@ TOOLS = {
         "summary": "Reduces the genes to their main axes of variation and links each cell to the cells most like "
                    "it: the graph clustering and UMAP read.",
         "fields": [_f("components", "Components", "number", 30, min=2, max=200, step=1,
-                      help="At most one fewer than the markers used; more is reduced to that."),
+                      help="How many principal components are kept. At most one fewer than the markers used."),
                    _f("variable", "Variable genes only", "toggle", True, only="counts",
                       help="Reduce only the most variable genes, found first. Off uses every gene."),
                    _f("scale", "Scale each marker", "toggle", True, only="imaging",
@@ -448,8 +447,8 @@ TOOLS = {
                       help="The images by default, or a sample column such as batch, slide or patient."),
                    _f("method", "Method", "segmented", "harmony",
                       choices=[["harmony", "Harmony"], ["combat", "ComBat"]],
-                      help="Harmony corrects the principal components; ComBat corrects each marker's values into "
-                           "a layer of their own, then reduces them."),
+                      help="Harmony adjusts the principal components. ComBat adjusts each marker's values in a "
+                           "layer of their own, then reduces them."),
                    _f("labels", "Cell labels", "column", None, role="labels", optional=True,
                       placeholder="None",
                       help="Also checks that cell types stay apart after the correction. Empty measures the "
@@ -457,7 +456,7 @@ TOOLS = {
                    _f("components", "Components", "number", 30, min=2, max=200, step=1, group="advanced",
                       short="pc", help="Principal components of the logged values, before and after."),
                    _f("theta", "Mixing strength", "number", 2.0, min=0.0, max=10.0, step=0.5, group="advanced",
-                      show_if={"method": "harmony"}, help="Harmony's diversity penalty. Higher mixes harder."),
+                      show_if={"method": "harmony"}, help="Higher mixes the batches harder (Harmony's diversity penalty)."),
                    _f("seed", "Seed", "seed", 0, group="advanced"),
                    _f("label", "Result name", "label", None)],
     },
@@ -476,8 +475,8 @@ TOOLS = {
                    # BIOLOGIST-14 (WP32): genes that mark a cell type are patterned wherever that type
                    # clusters; within each type, each type's mean is taken out first.
                    _f("within", "Within each cell type", "toggle", False,
-                      help="Ranks what varies in the tissue within the cell types: each type's mean is taken "
-                           "out of its cells first, so a gene patterned only because its cell type is drops."),
+                      help="Takes each cell type's mean out of its cells first, so a gene patterned only because "
+                           "its cell type is drops out."),
                    _f("labels", "Cell labels", "column", None, role="labels", optional=True,
                       show_if={"within": True},
                       help="Automatic uses the labels this notebook's spatial steps read, else the latest."),
@@ -542,8 +541,8 @@ TOOLS = {
         "fields": [_f("source", "Cell labels", "column", None, role="labels"),
                    # A value list of the column chosen above (scimapCells.js `categories`).
                    _f("types", "Cell types", "categories", None, of="source", noun="cell types",
-                      help="Two or more. A cell is in the zone when every one of them is in its neighborhood, "
-                           "itself included."),
+                      help="A cell is in the zone when every chosen type is in its neighborhood, itself included. "
+                           "Choose two or more."),
                    _f("radius", "Radius", "number", 20, min=1, max=1000, step=1, unit="px",
                       help="How far around each cell its neighborhood reaches. Both scores grow with it, so "
                            "compare only runs at one radius."),
@@ -568,8 +567,8 @@ TOOLS = {
                    "(Getis-Ord), each cell against the rest of its own image.",
         "fields": [_f("what", "Map", "segmented", "celltype",
                       choices=[["celltype", "A cell type"], ["marker", "A marker"]],
-                      help="Where it is denser than in the rest of its image. For patches that one cell type "
-                           "fills, use Cell aggregates."),
+                      help="Hot where it is higher than in the rest of its image, cold where lower. For patches "
+                           "one cell type fills, use Cell aggregates."),
                    _f("source", "Cell labels", "column", None, role="labels", show_if={"what": "celltype"}),
                    _f("celltype", "Cell type", "category", None, of="source", optional=True,
                       placeholder="Every cell type", show_if={"what": "celltype"},
@@ -579,7 +578,8 @@ TOOLS = {
                       help="How far around each cell its neighborhood reaches: the size of what it finds."),
                    _f("alpha", "False discovery rate", "number", 0.05, min=0.001, max=0.5, step=0.01,
                       group="advanced",
-                      help="Cells are called hot or cold at this rate, within each image. Higher calls more."),
+                      help="The expected share of false calls among the hot and cold cells, within each image. "
+                           "Higher calls more."),
                    _f("label", "Result name", "label", None)],
     },
     "gradients": {
@@ -593,7 +593,7 @@ TOOLS = {
                       help="The value that is the structure, such as the Tumor cell type or an ROI. Each cell's "
                            "distance is to the nearest cell holding it, in its own image."),
                    _f("markers", "Markers", "markers", None,
-                      help="Whether each one rises or falls with distance. Leave empty for every marker."),
+                      help="The markers scored for a rise or fall with distance. Leave empty for every marker."),
                    _f("labels", "Cell types", "column", None, role="labels", optional=True,
                       help="For the By cell type view: how far each cell type sits from the structure. Trends "
                            "are scored for markers only."),
@@ -633,8 +633,8 @@ TOOLS = {
                    "patient: every image kept, each patient its own baseline, counting each patient once.",
         "fields": [_f("what", "What", "segmented", "composition",
                       choices=[["composition", "Composition"], ["result", "A spatial result"]],
-                      help="The share of each label per image, or each image's result of a Spatial distance or "
-                           "Cell-cell interaction step."),
+                      help="Each label's share per image, or each image's Spatial distance or Cell–cell "
+                           "interaction result."),
                    _f("by", "Compare", "column", None, role="samples",
                       help="A sample column whose groups are compared, such as condition. Each patient sits in "
                            "one group."),
@@ -642,8 +642,8 @@ TOOLS = {
                       help="Cell types, clusters, neighborhoods or ROIs: the share of each, per image."),
                    _f("result", "Spatial step", "column", None, role="result", show_if={"what": "result"}),
                    _f("patient", "Patient", "column", None, role="samples",
-                      help="The sample column naming the patient each image comes from: each patient gets its "
-                           "own baseline, and the p-value rests on the patients, not the images."),
+                      help="The sample column naming each image's patient. Each patient gets its own baseline, "
+                           "and the p-value rests on the patients, not the images."),
                    _f("covariate", "Adjusted for", "column", None, role="samples", optional=True,
                       group="advanced",
                       help="A sample column held constant while the groups are compared, such as the tissue "
@@ -666,36 +666,33 @@ TOOLS = {
                    _f("to", "To", "categories", None, of="by", noun="samples", optional=True,
                       help="Each one is set against the reference on its own. Empty compares every other."),
                    _f("normalize", "Shares, not counts", "toggle", True, group="advanced",
-                      help="Divide each sample's counts by its own total first. Off compares raw counts, which "
-                           "reads only when the samples hold similar numbers of cells."),
+                      help="Divide each sample's counts by its own total first. Off compares raw counts, fair "
+                           "only when the samples hold similar numbers of cells."),
                    _f("label", "Result name", "label", None)],
     },
     "quality": {
         "name": "Check quality", "icon": "shield", "call": "sp.filterSpatialOutliers", "produces": "flags",
-        "summary": "Flags cells in regions Plexora's image QC left out, cells whose position looks wrong "
-                   "(isolated specks, crowded pile-ups), and cells of odd size or with a faint nuclear stain. "
-                   "Nothing is deleted.",
+        "summary": "Flags cells that image QC left out, cells alone or in pile-ups, and cells of odd size or "
+                   "with a faint nuclear stain. Nothing is deleted.",
         "fields": [_f("radius", "Radius", "number", 30, min=1, max=1000, step=1, unit="px",
                       help="How far around each cell its neighbors are counted."),
                    _f("strict", "Strictness", "segmented", "standard",
                       choices=[["lenient", "Lenient"], ["standard", "Standard"], ["strict", "Strict"]],
-                      help="How far from its image's usual crowding, size and nuclear stain a cell must be to "
-                           "be flagged."),
+                      help="How far from its image's usual crowding, size and stain a cell must be to be flagged."),
                    _f("image_qc", "Plexora image QC", "toggle", True,
-                      help="Flag the cells Plexora's image QC excluded: artifact regions, blur, lost tissue. "
-                           "Images with no QC in the viewer are skipped."),
+                      help="Flag the cells the viewer's image QC excluded (artifacts, blur, lost tissue). Images "
+                           "with no QC are skipped."),
                    _f("cells", "Size and nuclear stain", "toggle", True,
-                      help="Flag cells far from their own image's usual size, nuclear stain or, on spatial "
-                           "RNA, transcript count and control-probe share; and any image whose cells as a whole "
-                           "differ from the others."),
+                      help="Flag cells far from their image's usual size and nuclear stain (on spatial RNA, "
+                           "transcripts and control share). Also flags images whose cells differ as a whole."),
                    _f("edge", "Flag edge cells", "toggle", False, group="advanced",
                       help="Also flag cells on the outer edge of the tissue."),
                    _f("nuclear", "Nuclear stain", "column", None, role="nuclear", optional=True,
                       group="advanced",
                       empty="No channel is named like a nuclear stain (DNA, DAPI, Hoechst), so the faint-nucleus "
                             "check is skipped.",
-                      help="The channel whose faintest cells are flagged. Automatic finds a DNA, DAPI or "
-                           "Hoechst channel by its name."),
+                      help="The channel whose faintest cells are flagged. Automatic finds DNA, DAPI or Hoechst by "
+                           "name."),
                    _f("label", "Result name", "label", None)],
     },
 }
@@ -705,7 +702,7 @@ ROLE_WORDS = {"clusters": "clusters", "neighborhoods": "neighborhoods", "labels"
               "regions": "ROIs",
               "clusters_first": "clusters or neighborhoods", "samples": "a sample column with two groups or more",
               "replicates": "another sample column", "labels_states": "cell labels",
-              "result": "a Spatial distance or Cell-cell interaction step", "numbers": "a number column",
+              "result": "a Spatial distance or Cell–cell interaction step", "numbers": "a number column",
               "outcome": "a sample column with two values", "time": "a follow-up time column",
               "event": "an event column", "aggregates": "cell aggregates", "areas": "ROIs or neighborhoods",
               "splits": "another column to split by", "batches": "the images or a sample column"}
@@ -2596,7 +2593,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                 found = columns_for("result", roles, work)
                 values = p.get("result") or (_latest(found, document) if found else None)
                 if values is None:
-                    raise ValueError("Compare a spatial result after a Spatial distance or Cell-cell interaction "
+                    raise ValueError("Compare a spatial result after a Spatial distance or Cell–cell interaction "
                                      "step has run.")
                 if values not in found:
                     raise ValueError(gone(values, "result"))
@@ -3841,7 +3838,7 @@ def _mixed_model(p, roles, work, document, source, label, image, inputs):
         found = columns_for("result", roles, work)
         values = p.get("result") or (_latest(found, document) if found else None)
         if values is None:
-            raise ValueError("Model a spatial result after a Spatial distance or Cell-cell interaction step has run.")
+            raise ValueError("Model a spatial result after a Spatial distance or Cell–cell interaction step has run.")
         if values not in found:
             raise ValueError(gone(values, "result"))
         inputs.pop("source", None)

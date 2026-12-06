@@ -24,7 +24,7 @@ views:
     - see: One sample far from the rest.
       may_mean: A patient unlike the others.
       or: A technical problem in that image (check QC).
-    cannot_conclude: Generalisation beyond these samples.
+    cannot_conclude: Generalization beyond these samples.
     mistakes: Dropping the outlier without a reason.
     next: Open the outlier in the viewer; check its quality.
   table:

@@ -29,33 +29,44 @@ views:
   dotplot:
     question: How strongly and in what share of cells is each {feature} expressed in each group?
     patterns:
-    - see: Large dark dot.
-      may_mean: 'Most cells of the group express the {feature} strongly: a defining {feature}.'
-      or: On imaging, intensities are never zero, so 'share expressing' depends on the threshold used.
-    - see: Small dark dot.
+    # Text audit 2026-12-06: red is high on the dot plot's color scale; on imaging the size is the share above
+    # the gate (the gated dot plot), on counts the share above zero.
+    - see: Large red dot.
+      may_mean: 'Most {units} of the group express the {feature} strongly: a defining {feature}.'
+      or: The share is counted against a threshold (the gate on imaging, zero on counts), so it moves with it.
+    - see: Small red dot.
       may_mean: A sub-population of the group expresses it strongly (a state, e.g. Ki67+ cycling cells).
       or: A few mis-assigned or doublet cells.
-    cannot_conclude: Whether the subset is spatially organised or consistent across samples.
-    mistakes: Comparing dot sizes across imaging {features} with different backgrounds.
+    cannot_conclude: Whether the subset is spatially organized or consistent across samples.
+    mistakes: Reading a dot's size without checking that {feature}'s gate (imaging).
     next: Violin for the {feature}; gate the {feature} and check positivity within the group on the tissue.
   table:
-    question: The exact numbers behind the plot.
+    # Text audit 2026-12-06: the table ranks by AUROC, score and fold change, with no p (the draft read it as a
+    # test table).
+    question: The rank, AUROC, score, fold change and share expressing of each group's top {features}.
     patterns:
-    - see: Many rows with tiny adjusted p.
-      may_mean: Large differences.
-      or: 'Cells were the unit: with thousands of cells nearly everything passes; sort by effect instead.'
-    cannot_conclude: Importance from p alone.
-    mistakes: Sorting by p and calling the top rows findings.
-    next: Sort by effect size; check the top rows on the tissue.
+    - see: AUROC near 1 for a {feature}.
+      may_mean: The {feature} separates the group from the rest almost completely.
+      or: A small group against a large rest, or a channel that lifts every {unit} of the group (bright debris).
+    - see: A high score with a small fold change.
+      may_mean: A small shift that is very consistent across many {units}.
+      or: 'Cells are the unit: with thousands of {units} a tiny shift scores high.'
+    cannot_conclude: A test of the groups; the {units} are not independent samples.
+    mistakes: Reading the score as an effect size; naming a group from one {feature}.
+    next: Sort by AUROC or fold change; check the top rows on the tissue.
   ranked:
     question: Which {features} set this group apart from the rest?
+    note:
+      observed: Bar = AUROC by default (0.5 is no difference, 1 complete separation); Rank by switches to the score
+        or the log fold change.
+      hypothesis: A group whose top {features} are one lineage's is a candidate for that {identity}.
     patterns:
     - see: Several lineage {features} at the top.
       may_mean: A clear cell type.
       or: Contamination from neighbors if two lineages appear.
     - see: One {feature} towers over all others.
       may_mean: A group defined by a single gene or channel.
-      or: An artefact or a technical feature (control probe, bright debris).
+      or: An artifact or a technical feature (control probe, bright debris).
     - see: No clear {features}.
       may_mean: A low-quality or mixed group.
       or: A state that differs by many small changes.

@@ -53,6 +53,6 @@ steps:
     target: {anchor: cell.figure, cell: "@add", panel: heatmap}
     text:
       look: >-
-        One row per sample, one column per {identity}, coloured by the log2 ratio: 0 is the same share, 1
+        One row per sample, one column per {identity}, colored by the log2 ratio: 0 is the same share, 1
         twice, -1 half. A type absent from the reference has no ratio; the table gives the shares.
     advance: manual

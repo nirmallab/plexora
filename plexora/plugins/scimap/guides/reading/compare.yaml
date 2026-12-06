@@ -10,16 +10,17 @@ views:
     question: The exact numbers behind the plot.
     patterns:
     - see: Many rows with tiny adjusted p.
-      may_mean: Large differences.
-      or: 'Cells were the unit: with thousands of cells nearly everything passes; sort by effect instead.'
+      may_mean: Differences that hold across the samples.
+      or: Shares that move together (they add up to 100%), so one change shows in several rows.
     cannot_conclude: Importance from p alone.
     mistakes: Sorting by p and calling the top rows findings.
     next: Sort by effect size; check the top rows on the tissue.
   forest:
-    question: How much does each cell type's share differ between the groups, and how certain is that?
+    question: How much does each row (a share, a {feature}, a measure or a pair) differ between the groups, and how
+      sure is that?
     patterns:
     - see: Interval far from zero.
-      may_mean: A consistent shift in that type between conditions.
+      may_mean: A consistent shift between conditions.
       or: A compositional knock-on of another type's change; or a batch difference.
     - see: Intervals all cross zero.
       may_mean: No detectable difference with these samples.
@@ -27,8 +28,8 @@ views:
     - see: Large difference, wide interval.
       may_mean: A possible effect worth more samples.
       or: One sample drives it (check Samples view).
-    cannot_conclude: Cause; that a significant difference matters biologically; anything for patients with only
-      one image each counted as images.
+    cannot_conclude: Cause; that a significant difference matters biologically; a claim about patients when
+      several images of one patient were each counted.
     mistakes: Calling p < 0.05 'important'; ignoring direction (which group is the baseline); treating images of
       one patient as replicates.
     next: Samples view; leave-one-out; plan cohort size; validate in an independent cohort.
@@ -54,7 +55,7 @@ views:
     mistakes: Quoting a gap between the groups as a finding.
     next: Add samples to each group, then Compare groups tests it.
   samples:
-    question: Which samples are behind one cell type's difference?
+    question: Which samples are behind one row's difference?
     patterns:
     - see: Groups separate cleanly.
       may_mean: A consistent effect.
@@ -62,7 +63,7 @@ views:
     - see: One outlier sample.
       may_mean: A heterogeneous patient.
       or: A technical problem in that image (check QC).
-    cannot_conclude: Generalisation beyond these samples.
+    cannot_conclude: Generalization beyond these samples.
     mistakes: Dropping the outlier without a reason.
     next: Open the outlier in the viewer; rerun without it as a sensitivity check.
 # The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).

@@ -586,7 +586,7 @@ def _graph(tool_id, view_id, body, opts, entry, mode):
     if body.get("n_comps"):
         genes = str(body.get("genes") or "every gene").replace("every gene", "every " + w["feature"]).replace(
             "genes", w["features"])
-        facts.append(_fact(f"{_int(body['n_comps'])} components summarise {genes}"
+        facts.append(_fact(f"{_int(body['n_comps'])} components summarize {genes}"
                            f", from the {body.get('layer') or 'X'} layer.",
                            tip="Principal component analysis (PCA)."))
     if body.get("k"):

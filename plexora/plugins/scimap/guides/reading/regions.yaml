@@ -8,22 +8,22 @@ views:
     question: Which cell types are over- or under-represented in each ROI, against the whole image?
     note:
       observed: Bar = log2 of the cells of that type observed in the ROI over the number expected from the
-        image's mix; the median over images. Grey bars rest on fewer than 3 expected cells.
+        image's mix; the median over images. Gray bars rest on fewer than 3 expected cells.
       hypothesis: A type well above 0 in an ROI in every image is a candidate for that ROI's make-up.
     patterns:
     - see: A long bar above 0.
-      may_mean: That cell type is concentrated in the ROI (an immune aggregate, a tumour nest).
+      may_mean: That cell type is concentrated in the ROI (an immune aggregate, a tumor nest).
       or: The ROI was drawn around what the eye already saw, so the result restates how it was drawn.
     - see: A long bar below 0.
       may_mean: That cell type is kept out of the ROI.
       or: The ROI is small, and a few cells move the ratio.
-    - see: Grey bars.
+    - see: Gray bars.
       may_mean: Too few cells expected to read.
       or: The type is rare everywhere.
     cannot_conclude: A test of the ROI (it was chosen by eye, and its cells are not independent observations;
       p ranks pairs within an image); a difference between conditions.
-    mistakes: Reading a grey bar; reading an ROI drawn around a structure as evidence for that structure.
-    next: Marker expression grouped by the ROIs, two compared; Cell-cell interaction within the ROI; ROIs drawn blind to the stain.
+    mistakes: Reading a gray bar; reading an ROI drawn around a structure as evidence for that structure.
+    next: Marker expression grouped by the ROIs, two compared; Cell–cell interaction within the ROI; ROIs drawn blind to the stain.
   table:
     question: What are the numbers behind each bar, image by image?
     patterns:

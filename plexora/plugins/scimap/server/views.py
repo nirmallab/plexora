@@ -550,7 +550,7 @@ def controls(c: Ctx) -> dict:
                   "note": "Log spreads out the short distances. Ticks stay in real units."},
         "standard": {"label": "Color scale", "section": "statistic", "type": "segment",
                      "choices": _seg(("column", "Marker"), ("row", "Group"), ("none", "None")),
-                     "note": "Each marker, or each group, scaled to its own range; or the means as they are."},
+                     "note": "Each marker, or each group, as z-scores; or the means as they are."},
         "dotscale": {"label": "Color scale", "section": "statistic", "type": "segment",
                      "choices": _seg(("marker", "Marker"), ("group", "Group"))},
         "bars": {"label": "Values", "section": "statistic", "type": "segment",

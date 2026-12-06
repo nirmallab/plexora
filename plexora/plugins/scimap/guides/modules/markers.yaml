@@ -52,9 +52,9 @@ steps:
     text:
       look: >-
         Switch groups with the **Group** picker. Read the top few {features} of each and ask what
-        {unit} expresses that combination. **Rank by** switches between the score and the fold
-        change. Each group is ranked against all the others, so a {feature} shared by two groups
-        ranks low in both.
+        {unit} expresses that combination. **Rank by** switches between AUROC (the default: 0.5 is
+        no difference, 1 complete separation), the score and the fold change. Each group is ranked
+        against all the others, so a {feature} shared by two groups ranks low in both.
       more: >-
         These rankings describe the groups. {Units} in one group are not independent samples, so
         the scores order the {features}; they are not evidence that groups or conditions differ. The table

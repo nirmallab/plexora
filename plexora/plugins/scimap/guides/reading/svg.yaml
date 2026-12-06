@@ -4,40 +4,42 @@
 # readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
 # the other braces are the lexicon's words for the data's mode.
 family: svg
-line: 'Could mean: a {feature} with a strong pattern marks a structure. If it follows one {identity}, it marks that type, not a separate programme.'
+line: 'Could mean: a {feature} with a strong pattern marks a structure. If it follows one {identity}, it marks that type, not a separate program.'
 views:
   tissue:
-    question: Where in the tissue are the cells of each label (or with this value)?
+    # Text audit 2026-12-06: this map colors every {unit} by one gene, not by a label.
+    question: Where in one {sample} is this {feature} expressed?
     note:
-      observed: Color = one gene's log expression.
-      hypothesis: A pattern matching one cell type means the gene marks that type, not an independent spatial programme.
+      observed: Color = one {feature}'s log expression.
+      hypothesis: A pattern matching one cell type means the {feature} marks that type, not an independent spatial
+        program.
     patterns:
-    - see: A label forms compact patches or bands.
-      may_mean: A tissue compartment (tumour nests, follicles, stroma).
-      or: A staining or segmentation artefact limited to a region (check the image).
-    - see: A label is scattered evenly.
-      may_mean: A dispersed cell type (e.g. macrophages in stroma).
-      or: 'Noise labels: a cluster with no tissue structure is worth checking.'
-    - see: A label lines the tissue edge or a fold.
-      may_mean: Edge or damage artefact.
+    - see: High expression in compact patches or bands.
+      may_mean: A tissue compartment (tumor nests, follicles, stroma).
+      or: A capture or segmentation artifact limited to a region (check the image).
+    - see: High expression where one {identity} sits.
+      may_mean: The {feature} marks that {identity}; its pattern is that {identity}'s.
+      or: A program shared by several {identity}s in that region; rank within each cell type to tell.
+    - see: High expression along the tissue edge or a fold.
+      may_mean: An edge or damage artifact.
       or: A real border compartment (capsule, invasive margin).
-    cannot_conclude: Statistics; this is one image.
-    mistakes: Over-reading color overlap at low zoom.
-    next: Open the viewer on the same cells; run Spatial distance or Cell-cell interaction for the pair you suspect.
+    cannot_conclude: Statistics; this is one {sample}.
+    mistakes: Over-reading color at low zoom; reading a lowly detected {feature}'s few bright {units} as a pattern.
+    next: Open the viewer on the same {units}; check the {feature} in the other {sample}s.
   table:
-    question: Which genes are most spatially organised in each sample?
+    question: Which genes are most spatially organized in each sample?
     patterns:
     - see: Top genes are lineage {features}.
       may_mean: They mark cell types that cluster in space.
       or: Nothing beyond cell-type geography; test within a type.
     - see: A non-lineage gene ranks high.
-      may_mean: A spatial programme (hypoxia, interferon response, EMT) worth following.
-      or: It tracks a rare cell type or a region artefact.
+      may_mean: A spatial program (hypoxia, interferon response, EMT) worth following.
+      or: It tracks a rare cell type or a region artifact.
     - see: Almost every gene passes the p cut.
-      may_mean: Tissue is strongly organised.
+      may_mean: Tissue is strongly organized.
       or: Cells were the unit; p is a ranking at this n (even control probes pass).
     cannot_conclude: That a gene is patterned in the condition sense; differences between samples without a test.
-    mistakes: Calling 'adjusted p 0' importance; ignoring Moran's I size.
+    mistakes: Calling 'adjusted p 0' importance; ignoring the size of the statistic (Moran's I or Geary's C).
     next: Tissue map of the gene; check in other samples; within-type analysis.
 # The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
 look_next: 'Map the {feature} on the tissue and check whether it follows one {identity}.'

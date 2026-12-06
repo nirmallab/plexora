@@ -5,10 +5,14 @@ line: 'Could mean: the hot {units} mark a focus or a compartment. Each {unit} is
 views:
   tissue:
     question: Where is the cell type or {feature} concentrated (hot) or sparse (cold)?
+    note:
+      observed: Color = each {unit}'s call against the rest of its {sample}, hot (red), cold (blue) or neither
+        (gray). Heat surface draws the score under the {units}.
+      hypothesis: A hot area in every {sample} is a candidate structure to look at on the image.
     patterns:
     - see: A compact hot area.
       may_mean: A focus, such as an aggregate of a type or a patch where a {feature} is high.
-      or: A staining or segmentation artefact over that area (check QC).
+      or: A staining or segmentation artifact over that area (check QC).
     - see: Hot and cold split the tissue in two.
       may_mean: Two compartments that differ.
       or: A gradient of staining across the {sample}.

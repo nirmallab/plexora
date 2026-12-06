@@ -29,14 +29,16 @@ views:
   dotplot:
     question: How strongly and in what share of cells is each {feature} expressed in each group?
     patterns:
-    - see: Large dark dot.
-      may_mean: 'Most cells of the group express the {feature} strongly: a defining {feature}.'
-      or: On imaging, intensities are never zero, so 'share expressing' depends on the threshold used.
-    - see: Small dark dot.
+    # Text audit 2026-12-06: red is high on the dot plot's color scale; on imaging the size is the share above
+    # the gate (the gated dot plot), on counts the share above zero.
+    - see: Large red dot.
+      may_mean: 'Most {units} of the group express the {feature} strongly: a defining {feature}.'
+      or: The share is counted against a threshold (the gate on imaging, zero on counts), so it moves with it.
+    - see: Small red dot.
       may_mean: A sub-population of the group expresses it strongly (a state, e.g. Ki67+ cycling cells).
       or: A few mis-assigned or doublet cells.
-    cannot_conclude: Whether the subset is spatially organised or consistent across samples.
-    mistakes: Comparing dot sizes across imaging {features} with different backgrounds.
+    cannot_conclude: Whether the subset is spatially organized or consistent across samples.
+    mistakes: Reading a dot's size without checking that {feature}'s gate (imaging).
     next: Violin for the {feature}; gate the {feature} and check positivity within the group on the tissue.
   above_gate:
     question: What share of each group is at or above each gate, in each image?
@@ -94,7 +96,7 @@ views:
       or: Two images with different staining.
     - see: One peak with a long tail.
       may_mean: A small positive population.
-      or: Bright artefacts (debris, edges).
+      or: Bright artifacts (debris, edges).
     - see: (normalized ST) a spike at zero and few non-zero cells.
       may_mean: A gene expressed in a rare type.
       or: A lowly detected or control feature.

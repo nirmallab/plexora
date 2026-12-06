@@ -7,40 +7,45 @@ family: composition
 line: 'Could mean: a kind whose share differs between {sample}s differs in the tissue, or only in where each {sample} was cut.'
 views:
   table:
-    question: The exact numbers behind the plot.
+    # Text audit 2026-12-06: the table holds counts and shares, with no p (the draft read it as a test table).
+    question: How many {units} of each kind, and what share, in all {sample}s together?
     patterns:
-    - see: Many rows with tiny adjusted p.
-      may_mean: Large differences.
-      or: 'Cells were the unit: with thousands of cells nearly everything passes; sort by effect instead.'
-    cannot_conclude: Importance from p alone.
-    mistakes: Sorting by p and calling the top rows findings.
-    next: Sort by effect size; check the top rows on the tissue.
+    - see: One kind holds a large share of all {units}.
+      may_mean: That kind is common in these {sample}s.
+      or: One large {sample} holds most of it; pooled shares weigh a large {sample} more than a small one.
+    - see: A kind with a handful of {units}.
+      may_mean: A rare population.
+      or: A few mislabeled {units}; check them on the tissue.
+    cannot_conclude: A difference between conditions; nothing here is a test.
+    mistakes: Reading a pooled share as every {sample}'s share.
+    next: Stacked share for each {sample}; Compare groups with 3 or more {sample}s per group.
   stacked:
-    question: What share of each image is each cell type?
+    question: What share of each {sample} (or each value of the split) is each kind?
     patterns:
     - see: One type's share is much higher in some images.
-      may_mean: Expansion of that type in those samples (e.g. immune-rich tumours).
+      may_mean: Expansion of that type in those samples (e.g. immune-rich tumors).
       or: Another type fell (shares sum to 100%), or the images cover different tissue regions.
     - see: A large Unknown or unassigned share.
       may_mean: Gates too strict or a cell type missing from the rules.
       or: Poor-quality cells (check QC).
-    cannot_conclude: A condition effect without Compare and >= 3 samples per group; absolute abundance.
+    cannot_conclude: A condition effect without Compare groups and 3 or more samples per group; absolute
+      abundance.
     mistakes: Reading a share drop as fewer cells; comparing images that sample different regions.
     next: Counts view; Compare groups; density per area when available.
   kinds:
-    question: How many cells of each type does this image hold?
+    question: How many {units} of each kind does this {sample} hold?
     patterns:
     - see: One type holds most of the cells.
       may_mean: The tissue is dominated by that type.
       or: The type is a catch-all for cells the labels did not separate.
     - see: A type has only a handful of cells.
       may_mean: A rare population.
-      or: A few mislabelled cells; check them on the tissue.
+      or: A few mislabeled cells; check them on the tissue.
     cannot_conclude: How common the type is in other samples; one image is one section.
     mistakes: Reading counts as densities (no area).
     next: Where each type is on the tissue; more images for a comparison.
   counts:
-    question: How many cells of each type are in each image?
+    question: How many {units} of each kind are in each {sample} (or each value of the split)?
     patterns:
     - see: One image has far more cells of every type.
       may_mean: It is a larger section.
@@ -49,7 +54,7 @@ views:
     mistakes: Comparing raw counts between sections of different size.
     next: Shares; density when available.
   where:
-    question: Which images does each cell type come from?
+    question: Which {sample}s (or values of the split) does each kind come from?
     patterns:
     - see: A type comes mostly from one image.
       may_mean: Sample-specific biology.
@@ -70,7 +75,7 @@ views:
     mistakes: Treating several images of one patient as independent.
     next: Compare groups with patient as 'Count each'.
   similarity:
-    question: Which images have similar cell-type make-up?
+    question: Which {sample}s have a similar make-up?
     patterns:
     - see: Images cluster by condition.
       may_mean: Composition tracks the condition.
@@ -82,7 +87,7 @@ views:
     mistakes: Reading high correlation as 'same biology'.
     next: Grouped view; Compare groups.
   density:
-    question: How many cells of each type does each image hold per mm² of tissue?
+    question: How many {units} of each kind does each {sample} hold per mm² of tissue?
     patterns:
     - see: One type is denser in some images.
       may_mean: More of that type in the tissue, whatever happened to the others.
@@ -90,10 +95,10 @@ views:
     - see: Every type is denser in one image.
       may_mean: A more cellular tissue.
       or: Over-segmentation, or a section that is mostly cell-rich region.
-    cannot_conclude: 'A condition effect without Compare and >= 3 samples per group; the area of lumen or stroma
-      with few cells: the area is the 50 µm squares that hold a cell, not a traced outline.'
+    cannot_conclude: 'A condition effect without a test; the area of lumen or stroma with few cells: the area is
+      the squares (50 µm by default) that hold a cell, not a traced outline.'
     mistakes: Reading the tissue area as the section's area; comparing images with different pixel sizes left unset.
-    next: Shares beside it; Compare groups on the density with 3 or more samples per group.
+    next: Shares beside it; Compare groups on the shares with 3 or more samples per group.
   states:
     question: What share of each cell type's cells is in each named state, in each image?
     patterns:
@@ -116,24 +121,25 @@ views:
     mistakes: Comparing angles of thin slices.
     next: Stacked share or table.
   enrichment:
-    question: Which cell types does each ROI, neighborhood or aggregate hold more or fewer of than the rest of its image?
+    question: Which kinds does each ROI, neighborhood or aggregate hold more or fewer of than the rest of its
+      {sample}?
     note:
       observed: Bar = log2 of the cells of that type observed there over the number expected from the image's
-        mix; the median over images. Grey bars rest on fewer than 3 expected cells.
+        mix; the median over images. Gray bars rest on fewer than 3 expected cells.
       hypothesis: A type well above 0 in a region in every image is a candidate for that region's make-up.
     patterns:
     - see: A long bar above 0.
-      may_mean: That cell type is concentrated there (an immune aggregate, a tumour nest).
+      may_mean: That cell type is concentrated there (an immune aggregate, a tumor nest).
       or: The region was drawn, or found, around that type, so the result restates how it was made.
     - see: A long bar below 0.
       may_mean: That cell type is kept out of the region.
       or: The region is small, and a few cells move the ratio.
-    - see: Grey bars.
+    - see: Gray bars.
       may_mean: Too few cells expected to read.
       or: The type is rare everywhere.
     cannot_conclude: A test of the region (cells are the observations, each image on its own; p ranks pairs
       within an image); a difference between conditions.
-    mistakes: Reading a grey bar; reading a region drawn around a structure as evidence for that structure.
-    next: Marker expression grouped by the same column, two values compared; Cell-cell interaction.
+    mistakes: Reading a gray bar; reading a region drawn around a structure as evidence for that structure.
+    next: Marker expression grouped by the same column, two values compared; Cell–cell interaction.
 # The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
 look_next: 'With 3 or more {sample}s in each group, Compare groups tests whether a share differs between conditions.'

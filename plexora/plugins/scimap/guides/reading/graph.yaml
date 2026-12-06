@@ -15,7 +15,7 @@ views:
     - see: PC1 explains a very large share.
       may_mean: One dominant biological axis.
       or: A technical factor (depth, autofluorescence).
-    cannot_conclude: Which genes drive the axes (no loadings here).
+    cannot_conclude: Which {features} drive the axes (no loadings here).
     mistakes: Reading PCs as cell types.
     next: Clustering; UMAP.
 # The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).

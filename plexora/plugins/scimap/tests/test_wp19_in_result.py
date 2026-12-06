@@ -144,7 +144,7 @@ def test_owner_wp19_pca_and_normalize_numbers():
     body = results.pca_summary(eff, {})
     said = reading.in_result("pca", "pca", body, mode="st-cell")
     texts = _check(said)
-    assert "30 components summarise every gene, from the log layer." in texts
+    assert "30 components summarize every gene, from the log layer." in texts
     assert any("its 15 nearest neighbors" in t for t in texts)
     eff = {"before": [{"key": "pp.normalizeTotal", "kwargs": {"targetSum": 10000}}], "inputs": {"layer": "counts"},
            "kwargs": {"targetLayer": "log"}}
@@ -437,4 +437,4 @@ def test_owner_wp19_near_chance_is_not_called_closer_and_imaging_pca_says_marker
     assert "No two kinds sit clearly closer than by chance." in texts and "1.0x" not in texts
     eff = {"before": [{"key": "pp.pca", "kwargs": {"nComps": 12}}], "kwargs": {"nNeighbors": 15}}
     said = reading.in_result("pca", "pca", results.pca_summary(eff, {}), mode="imaging")
-    assert said[0]["text"] == "12 components summarise every marker, from the X layer."
+    assert said[0]["text"] == "12 components summarize every marker, from the X layer."
