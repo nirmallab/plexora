@@ -160,6 +160,12 @@ def _call_lines(cell, run, work, document=None):
         if tool_id in ("composition", "expression"):
             # A folded call (sp.roiEnrichment, sp.roiPseudobulkDE), then the summary the step draws.
             lines += _summary_lines(tool_id, effective)
+        if tool_id == "batch":
+            # The measures before and after the correction, side by side, as the step's table shows them.
+            said = (effective.get("display") or {}).get("metrics") or {}
+            if said.get("before") and said.get("after"):
+                lines.append(f"print(adata.uns[{said['before']!r}][['value']].join(adata.uns[{said['after']!r}]"
+                             "[['value']], lsuffix='_before', rsuffix='_after'))")
         return lines
     if tool_id == "composition" and (effective.get("inputs") or {}).get("split"):
         return _summary_lines(tool_id, effective)

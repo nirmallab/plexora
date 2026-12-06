@@ -222,6 +222,39 @@ tools:
     not_for:
       - {when: {rna: false}, reason: Imaging data needs no separate PCA step, instead: cluster}
 
+  batch:
+    calls: [pp.integrate, pp.batchMetrics, pp.pca, pp.scale, pp.transform]
+    needs:
+      - id: images
+        if: {images: {min: 2}}
+        reason: Requires a dataset of several images
+        fix: {text: Prepare a dataset with several images}
+        link: null
+      - id: log
+        when: {rna: true}
+        if: {layer: log}
+        reason: Requires normalized counts
+        fix: normalize
+      - id: graph
+        when: {rna: true}
+        if: {obsm: X_pca}
+        reason: Requires PCA & neighbors
+        fix: pca
+    uses:
+      - {role: samples}
+      - {role: labels}
+    gives:
+      - {slot: "obsm:{label}", role: representation}
+    waives:
+      "obs:imageid": the batch column is passed by name, the images by default
+      "obsm:X_pca": made by pp.pca in the same step on imaging; a need on counts
+      "layer:raw": the layer is passed by name (logged first by pp.transform when needed)
+    next:
+      - {tool: cluster, why: Cluster the cells on the corrected input.}
+      - {tool: umap, why: Draw the cells on the corrected input.}
+    alternatives: []
+    not_for: []
+
   cluster:
     calls: [tl.cluster, tl.groupDistinctness]
     needs:
@@ -766,6 +799,8 @@ functions:
     pp.neighbors: pca
     pp.highlyVariableGenes: pca
     pp.scale: pca
+    pp.integrate: batch
+    pp.batchMetrics: batch
     sp.spatiallyVariableFeatures: svg
     hl.syncFromViewer: regions
     tl.subset: subset
@@ -807,8 +842,8 @@ functions:
     viewer tools outside a step: [hl.addExternalROI, hl.autoGate, hl.viewImage]
     plots of analyses the notebook does not offer: [pl.cohortDesign, pl.featureAssociation,
       pl.leaveOneOut, pl.paga, pl.qc, pl.report, pl.spatialCommunication, pl.trajectory]
-    preprocessing the notebook does not offer: [pp.batchMetrics, pp.calculateQcThresholds, pp.detectDoublets,
-      pp.dropFeatures, pp.filterGenes, pp.imageQcMetrics, pp.integrate, pp.qcMetrics, pp.regressOut,
+    preprocessing the notebook does not offer: [pp.calculateQcThresholds, pp.detectDoublets,
+      pp.dropFeatures, pp.filterGenes, pp.imageQcMetrics, pp.qcMetrics, pp.regressOut,
       pp.scoreCellCycle, pp.subsample]
     annotation and trajectories not offered yet: [sc.annotateCells, sc.classify, sc.consensusAnnotation,
       sc.differentialExpression, sc.diffusionMap, sc.findRarePopulations, sc.geneSetEnrichment,

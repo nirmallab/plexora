@@ -28,7 +28,7 @@ SPATIAL_TOOLS = ("quality", "distance", "interaction", "neighborhoods", "svg", "
                  "aggregates", "hotspots", "gradients", "boundary")
 IMAGE_TOOLS = ("regions",)
 EXPRESSION_TOOLS = ("cluster", "umap", "pca", "markers", "expression", "gate", "celltypes",
-                    "region_expression", "svg", "normalize")
+                    "region_expression", "svg", "normalize", "batch")
 #: Below this share of an image's cells on the image, its positions are wrong.
 MIN_ON_IMAGE = 0.9
 

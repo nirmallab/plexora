@@ -152,6 +152,8 @@ class Ctx:
     #: Cell-cell interaction's test across images (`tl.summarizeSamples`, run after it on 3 images or more):
     #: `{key, n, unit, min_p, can_reach}`, the uns key `pl.spatialCooccurrence(significance=)` reads.
     significance: dict | None = None
+    #: Batch correction: the representations before and after (`{before, after}`, obsm keys) and the batch column.
+    reps: dict | None = None
 
     @property
     def imaging(self) -> bool:
@@ -317,6 +319,10 @@ def context(tool_id, eff, work, display=None) -> Ctx:
     if tool_id == "boundary":
         # The cell labels each interface's make-up is split by (and coloured as the notebook keeps them).
         c.group = inputs.get("labels") if inputs.get("labels") in columns else None
+    if tool_id == "batch":
+        # The components before and after the correction, each colored by the batch (or by a column chosen).
+        c.reps = {"before": shown.get("uncorrected"), "after": shown.get("rep")}
+        c.group = inputs.get("by") or image
     if tool_id == "mixed_model":
         # What it modelled (each label's share, or a spatial result's pairs), the patient column, and the feature
         # the images view opens on (the lowest p, as the headline leads).
@@ -1394,6 +1400,31 @@ CATALOGUE["graph"] = (
                                                        if _chosen_color(c, o, None) else ""),
          controls=("color", "points"), defaults={"points": 1.0}, kind="embedding"),
 )
+
+
+def _batch_view(when, name, hint):
+    """Batch correction's components before or after, colored by the batch: the two drawn side by side."""
+    def kw(c, o):
+        color = _chosen_color(c, o, c.group)
+        return dict(useRep=(c.reps or {}).get(when), showVariance=False, components=[0, 1], colorBy=color,
+                    customColors=_custom_colors(c, color))
+
+    return View(when, name, hint, "scatter", "pca", kw,
+                lambda c, o: f"{name}: components 1 and 2, colored by {_chosen_color(c, o, c.group)}",
+                controls=("color", "points"), defaults={"points": 1.0}, kind="embedding",
+                when=lambda c: bool((c.reps or {}).get(when)))
+
+
+# Batch correction: SCIMAP Pro's measures before and after, side by side in the table (what the step opens on),
+# then the corrected components beside it; the components before are a view away.
+CATALOGUE["batch"] = (
+    View("table", "Before and after", "Each measure before and after the correction, side by side", "table", None,
+         kind="table"),
+    _batch_view("after", "After", "The cells on their first two corrected components"),
+    _batch_view("before", "Before", "The cells on their first two components before the correction"),
+)
+
+
 def _svg_gene(c, o):
     """The gene the SVG map shows: the one chosen, else the step's top gene (INTERPRETATION-R5-15), else
     the panel's first."""
@@ -1435,6 +1466,7 @@ FAMILY = {
     "association": "association", "survival": "survival",
     "proximity": "proximity", "aggregates": "aggregates", "hotspots": "hotspots",
     "gradients": "gradients", "boundary": "boundary", "mixed_model": "mixed_model", "fold_change": "fold_change",
+    "batch": "batch",
 }
 
 #: What a step opens on: its primary view, one panel that answers the step's
@@ -1463,6 +1495,7 @@ DEFAULTS = {
     "quality": ("perimage",),
     "normalized": ("histograms",),
     "graph": ("pca",),
+    "batch": ("table",),
     "svg": ("table",),
     "regions": ("bars",),
 }
@@ -1517,7 +1550,8 @@ def default_panels(tool_id, c: Ctx | None = None) -> list[dict]:
     # A folded call's result beside the step's own (owner, 2026-12-05): Cell composition's enrichment beside
     # the shares, Marker expression's heatmap beside its comparison.
     second = ("enrichment" if c is not None and c.enrichment else
-              "heatmap" if c is not None and c.compared else None)
+              "heatmap" if c is not None and c.compared else
+              "after" if FAMILY.get(tool_id) == "batch" else None)
     if view and second and second != view.id and find(tool_id, second, c) is not None:
         out.append({"id": second, "view": second, "opts": {}})
     return out

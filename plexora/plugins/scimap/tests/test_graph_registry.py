@@ -91,6 +91,15 @@ def _legacy_availability(tool_id, document, work, status) -> dict:
             return off("Needs a newer SCIMAP Pro")
         if not gates.any_set(document):
             return off("Requires gates: set some in Gating first", "gate")
+    if tool_id == "batch":
+        # Batch correction (added after the graph): several images, then on counts the logged layer and PCA.
+        if len(work.get("images") or []) < 2:
+            return off("Requires a dataset of several images")
+        if tools._rna(work) and tools.LOG_LAYER not in (work.get("layers") or []):
+            return off("Requires normalized counts", "normalize")
+        if tools._rna(work) and "X_pca" not in (work.get("obsm") or []):
+            return off("Requires PCA & neighbors", "pca")
+        return {"enabled": True, "reason": "", "link": None}
     roles = tools.column_roles(document, work)
     if tool_id == "compare":
         if len(work.get("images") or []) < 2:

@@ -454,6 +454,9 @@ window.ScimapCells = (function () {
     // `show_if_area`: shown only while that other field reads ROIs, neighborhoods or aggregates (the server's
     // `cell.areas`), as Marker expression's comparison is.
     function visible(field, values, fields, cell) {
+        // Clustering's and UMAP's Use: only once a Batch correction ran on this data (or a choice is kept).
+        if (field.kind === "representation" && !(((cell && cell.choices) || {})[field.name] || []).length
+            && !values[field.name]) return false;
         if (field.show_if_area) {
             const k = field.show_if_area;
             const column = values[k] || ((cell && cell.choice_defaults) || {})[k];
@@ -470,7 +473,7 @@ window.ScimapCells = (function () {
         const set = (value, immediate) => {
             values[field.name] = value;
             ctx.setParams(cell.id, { [field.name]: value }, immediate);
-            if (field.kind === "segmented" || field.kind === "column") refresh();
+            if (field.kind === "segmented" || field.kind === "column" || field.kind === "representation") refresh();
         };
         const value = values[field.name] ?? field.default;
         switch (field.kind) {
@@ -549,7 +552,7 @@ window.ScimapCells = (function () {
             const fallback = (cell.choice_defaults && cell.choice_defaults[field.name]) || choices[choices.length - 1];
             const current = bad ? bad.value : value && choices.includes(value) ? value
                 : (field.optional ? ((cell.confirm && cell.confirm[field.name]) || "") : fallback);
-            const items = (field.optional ? [{ value: "", label: "Automatic" }] : [])
+            const items = (field.optional ? [{ value: "", label: field.placeholder || "Automatic" }] : [])
                 .concat(bad ? [{ value: bad.value, label: bad.value + " (gone)" }] : [])
                 .concat(choices.map((c) => ({ value: c, label: (cell.from_file || []).includes(c) ? c + " · from the file" : c })));
             const pick = pickField(field.label, items, current, (v) => set(v || null, true));
@@ -560,6 +563,23 @@ window.ScimapCells = (function () {
             return [pick,
                 bad ? h("span.sm-form-help.is-bad.sm-field-error", { role: "alert" }, bad.reason)
                     : h("span.sm-form-help.sm-pin-note", { "data-tooltip": "Chosen at the first run; later columns do not change it" }, "Default")];
+        }
+        case "representation": {
+            // The marker values, or a Batch correction's representation (tools.use_choices). A kept choice the
+            // data no longer holds is shown as it is, with the reason (QA-DATA-11).
+            const choices = (cell.choices && cell.choices[field.name]) || [];
+            const bad = (cell.invalid || []).find((i) => i.field === field.name);
+            const name = (c) => c === "expression" ? "Marker values (uncorrected)" : c + " (corrected)";
+            const items = [{ value: "", label: "Automatic" }]
+                .concat(bad ? [{ value: bad.value, label: bad.value + " (gone)" }] : [])
+                .concat(choices.map((c) => ({ value: c, label: name(c) })));
+            const current = bad ? bad.value : value && (choices.includes(value) || value === "expression") ? value : "";
+            const pick = pickField(field.label, items, current, (v) => set(v || null, true));
+            const pinned = (cell.pinned || []).includes(field.name) && !bad;
+            if (!bad && !pinned) return pick;
+            return [pick,
+                bad ? h("span.sm-form-help.is-bad.sm-field-error", { role: "alert" }, bad.reason)
+                    : h("span.sm-form-help.sm-pin-note", { "data-tooltip": "Chosen at the first run; a later correction does not change it" }, "Default")];
         }
         case "layer": {
             const layers = (ctx.work && ctx.work.layers) || [];
