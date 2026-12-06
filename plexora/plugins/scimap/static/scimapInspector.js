@@ -737,7 +737,8 @@ window.ScimapInspector = (function () {
             (view.controls || []).filter((k) => k !== "color" && k !== "points" && k !== "cmap").forEach((key) => {
                 const c = V().control(s, key);
                 const made = c && this.control(s, p, key, c);
-                if (made) data.push(this.row(c.label, made, c.note));
+                // A distance map's Linear / Log is how it is drawn: under Display, as on the other distance views.
+                if (made) (c.section === "statistic" ? display : data).push(this.row(c.label, made, c.note));
             });
             const bus = window.PlexoraCellSelection;
             if (bus) {

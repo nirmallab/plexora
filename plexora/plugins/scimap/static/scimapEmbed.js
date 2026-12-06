@@ -356,6 +356,30 @@ window.ScimapEmbed = (function () {
     }
 
     /** A number short enough for the hover card. */
+    /** Round values between `lo` and `hi` for a log legend: 1, 2, 5 times a power of ten (1, 3 or the powers
+     *  alone when there are more than five), as figures.log_ticks does for the plots. */
+    function logTicks(lo, hi) {
+        lo = Math.max(0, lo);
+        if (!(hi > lo)) return [];
+        const first = Math.floor(Math.log10(Math.max(lo, hi / 100, 1e-3)));
+        const last = Math.ceil(Math.log10(hi));
+        const within = (steps) => {
+            const out = [];
+            for (let k = first; k <= last; k += 1) {
+                steps.forEach((m) => { const t = Number((m * Math.pow(10, k)).toPrecision(6)); if (t >= lo && t <= hi) out.push(t); });
+            }
+            return out;
+        };
+        let ticks = within([1, 2, 5]);
+        if (ticks.length > 5) ticks = within([1, 3]);
+        if (ticks.length > 5) ticks = within([1]);
+        return ticks;
+    }
+
+    function tickText(v) {
+        return v >= 1 ? Math.round(v).toLocaleString("en-US") : String(Number(v.toPrecision(2)));
+    }
+
     function fmtValue(v) {
         if (!(v === v)) return "No value";
         const a = Math.abs(v);
@@ -738,6 +762,12 @@ window.ScimapEmbed = (function () {
             return Boolean(this.colorMeta && this.colorMeta.kind !== "category");
         }
 
+        /** A view's spec asking for a number's colours on a log scale (`scatter.scale: "log"`, a distance):
+         *  the cells are coloured by log1p, the legend still reads in real units. Off for every other view. */
+        logScale() {
+            return Boolean(this.scatter && this.scatter.scale === "log" && this.isContinuous());
+        }
+
         /** 256 RGB steps of the chosen map; a grey ramp if the maps are not loaded. */
         rampLut() {
             const cm = CM();
@@ -1075,11 +1105,12 @@ window.ScimapEmbed = (function () {
             this.state.cmap = spec.cmap || null;
             const recolor = this.colorKey() !== this.drawnColor;
             const recmap = this.cmapName() !== cmapWas;
+            const rescale = (spec.scale || null) !== (before.scale || null);
             if (recolor) {
                 await this.applyColor();
-            } else if (spec.opacity !== before.opacity || recmap) {
+            } else if (spec.opacity !== before.opacity || recmap || rescale) {
                 this.paintColors();
-                if (recmap) { this.paintLegend(); this.paintCmap(); this.announce(); }
+                if (recmap) { this.paintLegend(); this.paintCmap(); this.announce(); } else if (rescale) this.paintLegend();
             }
             if (Number(spec.points || 1) !== Number(before.points || 1)) this.gl.setStyle({ scale: this.pointScale() });
             this.paintAll();
@@ -1226,13 +1257,17 @@ window.ScimapEmbed = (function () {
                     rgba[o + 3] = code === MISSING ? noneAlpha : alpha;
                 }
             } else if (meta) {
-                const [lo, hi] = meta.range;
+                // On a log scale (a distance) each value is placed by log1p, from 0 up.
+                const log = Boolean(this.scatter && this.scatter.scale === "log");
+                const at = log ? (v) => Math.log1p(v > 0 ? v : 0) : (v) => v;
+                const lo = at(meta.range[0]);
+                const hi = at(meta.range[1]);
                 const span = hi > lo ? hi - lo : 1;
                 const lut = this.rampLut();
                 for (let i = 0, o = 0; i < n; i += 1, o += 4) {
                     const v = values[i];
                     if (!(v === v)) { rgba[o] = none[0]; rgba[o + 1] = none[1]; rgba[o + 2] = none[2]; rgba[o + 3] = nanAlpha; continue; }
-                    const k = Math.max(0, Math.min(255, Math.round(((v - lo) / span) * 255))) * 3;
+                    const k = Math.max(0, Math.min(255, Math.round(((at(v) - lo) / span) * 255))) * 3;
                     rgba[o] = lut[k]; rgba[o + 1] = lut[k + 1]; rgba[o + 2] = lut[k + 2]; rgba[o + 3] = alpha;
                 }
             } else {
@@ -1867,13 +1902,22 @@ window.ScimapEmbed = (function () {
                 const lo = meta.range[0];
                 const hi = meta.range[1];
                 const digits = Math.abs(hi - lo) >= 10 ? 1 : 2;
-                legend.setAttribute("data-tip", meta.column + "|" + "|" + (meta.marker ? "marker, " : "") + "1st–99th percentile");
+                const log = this.logScale();
+                legend.setAttribute("data-tip", meta.column + "|" + "|" + (meta.marker ? "marker, " : "") + "1st–99th percentile"
+                    + (log ? ", log scale" : ""));
                 const means = this.selectionMeans();
                 legend.classList.toggle("has-sel", Boolean(means));
+                const ramp = h("span.sm-emb-ramp", { "data-cmap": this.cmapName(),
+                    style: { background: "linear-gradient(90deg," + this.rampStops().join(",") + ")" } });
+                if (log) logTicks(lo, hi).forEach((t) => {
+                    // Placed by log1p, labelled in real units; the two ends are labelled beside the ramp.
+                    const at = (Math.log1p(t) - Math.log1p(Math.max(0, lo))) / ((Math.log1p(hi) - Math.log1p(Math.max(0, lo))) || 1);
+                    if (at > 0.12 && at < 0.88) ramp.append(h("span.sm-emb-tick", { style: { left: (at * 100).toFixed(1) + "%" } }, tickText(t)));
+                });
+                ramp.classList.toggle("has-ticks", ramp.children.length > 0);
                 append(legend, h("span.sm-emb-scale-name", null, meta.column),
                     h("span.sm-emb-scale-end", null, lo.toFixed(digits)),
-                    h("span.sm-emb-ramp", { "data-cmap": this.cmapName(),
-                        style: { background: "linear-gradient(90deg," + this.rampStops().join(",") + ")" } }),
+                    ramp,
                     h("span.sm-emb-scale-end", null, hi.toFixed(digits)),
                     means ? h("span.sm-emb-scale-sel", null, h("strong", null, fmt(means.count) + " selected"),
                         " · mean " + fmtValue(means.selected) + " · all " + fmtValue(means.all)) : null);
@@ -2838,6 +2882,18 @@ window.ScimapEmbed = (function () {
             });
         }
 
+        /** Nodes under the legend, beside the plot (a distance map's Linear / Log): the scale they set is the
+         *  legend's. Without a legend column (the glass window) they go in the bar. None by default. */
+        setLegendExtras(nodes) {
+            (this.legendExtras || []).forEach((node) => node.remove());
+            this.legendExtras = (nodes || []).filter(Boolean);
+            const before = this.fullButton && this.bar && this.fullButton.parentNode === this.bar ? this.fullButton : null;
+            this.legendExtras.forEach((node) => {
+                if (this.legendCol) this.legendCol.append(node);
+                else if (this.bar) this.bar.insertBefore(node, before);
+            });
+        }
+
         /** The Color by choices, grouped as the plot's own picker shows them. */
         colorGroups() {
             return (this.colorPicker && this.colorPicker.groups) || this.lastGroups || [];
@@ -2948,6 +3004,7 @@ window.ScimapEmbed = (function () {
             if (options.scatter) embed.setScatter(options.scatter);
         }
         if (options.leading || options.trailing) embed.setBarExtras(options.leading, options.trailing);
+        if (options.legendExtras || embed.legendExtras) embed.setLegendExtras(options.legendExtras);
         // A view in fullscreen stays on the page body until it leaves it.
         if (!embed.isFull()) host.append(embed.root);
         requestAnimationFrame(() => embed.resize());

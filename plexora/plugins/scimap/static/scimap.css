@@ -11635,3 +11635,51 @@ p.sm-ui-combo-note {
 @container sm-annot (max-width: 460px) {
     .sm-annot-table.has-offers .sm-annot-row { grid-template-columns: minmax(44px, 0.6fr) minmax(0, 1fr) minmax(120px, 2fr) 36px 22px; }
 }
+
+/* A distance's Linear / Log on the plot's own bar and the tissue map's (views.py quick). */
+.sm-ui-seg.sm-view-quick {
+    background: var(--sm-ui-fill, #f2f4f7);
+    border-radius: 7px;
+    flex: none;
+    height: 26px;
+    padding: 2px;
+    width: 100px;
+}
+.sm-ui-seg.sm-view-quick .sm-ui-seg-thumb {
+    border-radius: 5px;
+    bottom: 2px;
+    left: 2px;
+    top: 2px;
+    width: calc((100% - 4px) / var(--n, 2));
+}
+.sm-ui-seg.sm-view-quick .sm-ui-seg-opt {
+    font-size: 11.5px;
+}
+
+/* A log colour legend's round values, under the ramp (scimapEmbed.js logScale). */
+.sm-emb-ramp.has-ticks {
+    margin-bottom: 12px;
+    position: relative;
+}
+.sm-emb-tick {
+    color: var(--e-ink-3, #6b7689);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    position: absolute;
+    top: calc(100% + 2px);
+    transform: translateX(-50%);
+    white-space: nowrap;
+}
+.sm-emb-tick::before {
+    background: rgba(255, 255, 255, 0.8);
+    content: "";
+    height: 8px;
+    left: 50%;
+    position: absolute;
+    top: -10px;
+    width: 1px;
+}
+.sm-emb-legcol > .sm-view-quick {
+    margin-top: 10px;
+}
