@@ -21,6 +21,13 @@ WORK = {"markers": ["CD3", "CD8", "DNA1", "DNA2"], "image_column": "imageid", "i
 DOC = {"cells": [{"id": "q", "tool": "quality", "params": {}}], "context": {"projects": ["a", "b"]}}
 
 
+@pytest.fixture(autouse=True)
+def no_slide_check(monkeypatch):
+    """These are the other checks; the slide effect check after them has its own tests (test_slide_effect)."""
+    real = install.has_function
+    monkeypatch.setattr(install, "has_function", lambda key: False if key == tools.SLIDE_CALL else real(key))
+
+
 @pytest.fixture
 def supported(monkeypatch):
     real = install.supports

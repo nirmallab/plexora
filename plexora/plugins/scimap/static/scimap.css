@@ -7844,6 +7844,64 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     line-height: 1.5;
 }
 .sm-check-these li .sm-read-pill { display: inline-block; margin-right: 6px; vertical-align: 1px; }
+/* The slide effect check (pp.detectBatchEffect): a check row like "Check these", warm only when it asks something. */
+.sm-slide {
+    border-left: 2px solid var(--sm-rule);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 6px 0 2px;
+    max-width: 760px;
+    padding: 2px 0 2px 10px;
+    transition: border-color var(--sm-fast, 160ms) var(--sm-ease, ease);
+}
+.sm-slide.is-warn { border-left-color: var(--sm-warn-ink); }
+.sm-headline .sm-slide p { margin: 0; }
+.sm-headline .sm-slide p.sm-slide-line { color: var(--sm-ink); font-size: 12.5px; line-height: 1.5; }
+.sm-slide-line .sm-read-pill,
+.sm-slide-names .sm-read-pill { display: inline-block; margin-right: 6px; vertical-align: 1px; }
+.sm-slide-line strong { font-weight: 600; }
+.sm-headline .sm-slide p.sm-slide-why,
+.sm-headline .sm-slide p.sm-slide-names { color: var(--text-secondary, #475467); font-size: 12px; line-height: 1.5; }
+.sm-slide-act { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 2px; }
+.sm-slide-act-text { color: var(--text-muted); font-size: 12px; }
+.sm-headline .sm-slide p.sm-slide-note {
+    align-items: flex-start;
+    color: var(--text-secondary, #475467);
+    display: flex;
+    font-size: 12px;
+    gap: 6px;
+    line-height: 1.5;
+}
+.sm-headline .sm-slide p.sm-slide-note.is-warn { color: var(--sm-warn-ink); }
+.sm-slide-note .sm-ic { flex: none; margin-top: 3px; }
+.sm-slide-note > span { flex: 1; min-width: 0; }
+.sm-slide-act .sm-btn-quiet { margin-left: 12px; }
+.sm-slide-more > summary {
+    align-items: center;
+    color: var(--text-secondary, #475467);
+    cursor: pointer;
+    display: inline-flex;
+    font-size: 12px;
+    font-weight: 600;
+    gap: 6px;
+    list-style: none;
+    padding: 2px 0;
+    user-select: none;
+}
+.sm-slide-more > summary::-webkit-details-marker { display: none; }
+.sm-slide-more > summary .sm-ic { transition: transform var(--sm-fast, 160ms) var(--sm-ease, ease); }
+.sm-slide-more[open] > summary .sm-ic { transform: rotate(90deg); }
+.sm-slide-more-body { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 2px; }
+.sm-slide-table { font-size: 12px; max-width: 640px; }
+.sm-slide-table th, .sm-slide-table td { padding: 4px 8px; }
+.sm-slide-table tr.is-flagged td:first-child { color: var(--sm-warn-ink); font-weight: 600; }
+.sm-headline .sm-slide p.sm-slide-markers { color: var(--text-secondary, #475467); font-size: 12px; line-height: 1.5; }
+.sm-slide-k { color: var(--sm-ink); font-weight: 600; margin-right: 6px; }
+.sm-slide-reasons { color: var(--text-muted); font-size: 11.5px; line-height: 1.5; margin: 0; padding-left: 16px; }
+.sm-headline .sm-slide p.sm-slide-unit { color: var(--text-muted); font-size: 11.5px; line-height: 1.5; }
+/* Before a Clustering step runs: the scope note's strip, its button at the end. */
+.sm-slide-before .sm-btn-sm { flex: none; }
 .sm-check-gate { font-size: 12px; margin-left: 6px; white-space: nowrap; }
 .sm-headline p.sm-result-note.is-warn,
 .sm-headline p.sm-stability.is-warn {

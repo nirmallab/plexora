@@ -127,6 +127,13 @@ def check_line(tool, body, document=None, cell=None) -> dict | None:
     if tool == "quality" and body.get("n_cells"):
         pct = 100.0 * (body.get("flagged") or 0) / max(int(body["n_cells"]), 1)
         uses = next_uses(document, cell) if document is not None else ""
+        slide = body.get("slide_effect") or {}
+        if slide.get("verdict") in ("strong", "some"):
+            # The slide effect check (pp.detectBatchEffect): never "Looks fine" beside a technical shift.
+            flagged, judged = len(slide.get("flagged") or []), int(slide.get("n_judged") or 0)
+            where = f" in {flagged} of {judged} images" if flagged and judged else ""
+            return {"tone": "warn", "text": f"Check this first: slide effect {slide['verdict']}{where}. "
+                                            f"{pct:.1f}% of cells flagged." + uses}
         if pct > FLAGGED_PCT:
             return {"tone": "warn", "text": f"Check this first: {pct:.1f}% of cells are flagged. "
                                             "Look at where they sit before leaving them out." + uses}
@@ -387,6 +394,11 @@ def stages(document, work, bits, wf=None) -> list:
                      "intro": intro_of(module_of.get(sid))}
         if not _tools_of(stage) and not stage["tool"]:
             continue  # a teaching stage with no step (welcome, export notes): not part of the workflow
+        if stage["tool"] == "batch":
+            # The one-line reason under Next: Check quality's slide effect verdict (slide.stage_reason).
+            from plexora.plugins.scimap.server import slide
+
+            stage["summary"] = slide.stage_reason({"cells": cells}) or stage["summary"]
         mine = [c for c in cells if c.get("tool") in (_tools_of(stage) or [stage["tool"]])]
         own = list(mine)
         if "quality" in (_tools_of(stage) or [stage["tool"]]):

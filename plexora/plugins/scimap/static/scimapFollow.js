@@ -98,6 +98,8 @@ window.ScimapFollow = (function () {
             else if (cell.state === "outdated" && cell.derived && cell.derived.switch) why = "Keep or switch";
             else if (s === "needs_fixing") { why = "Needs fixing"; tone = "failed"; }
             else if (s === "outdated") why = "Out of date";
+            // The slide effect check (server: slide.notes): a strong verdict nothing has corrected yet.
+            else if (cell.slide_note && cell.slide_note.attention) why = cell.slide_note.attention;
             if (!why) return;
             const tool = (tools || {})[cell.tool] || { name: cell.tool };
             out.push({ id: cell.id, index: i + 1, name: tool.name, icon: tool.icon, why, tone });

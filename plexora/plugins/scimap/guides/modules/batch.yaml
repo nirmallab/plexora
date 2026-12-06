@@ -1,0 +1,43 @@
+id: batch
+tool: batch
+title: Correct the slide effect
+summary: Correct for image before clustering, so clusters follow cell types rather than slides.
+done_when: {cell: {tool: batch, is: result}}
+intro:
+  what: >-
+    Corrects the differences between images into a new representation that Clustering and UMAP
+    read. The marker values are never changed.
+  why: >-
+    Check quality found that some images differ for technical reasons, such as staining or
+    exposure. Clustering would group {units} by image before cell type.
+  how: >-
+    Keep the suggested settings and press Run. Clustering then uses the corrected values.
+steps:
+  - id: add
+    title: Do the images differ for technical reasons?
+    target: {anchor: tool, tool: batch}
+    text:
+      why: >-
+        Check quality found negative {units} brighter or dimmer in some images than in others.
+        Biology changes how many {units} are positive, not how bright the negative ones are, so
+        this is a technical difference. Clustering would sort {units} by image first.
+      how: Press **Batch correction** in the tool list to add the step.
+    complete: {when: {cell: {tool: batch, is: present}}, on: click}
+    bind: {cell: {tool: batch, pick: new}}
+    advance: auto
+    docs:
+      - {label: "pp.detectBatchEffect reference", url: "https://pro.scimap.xyz/api/pp/detectBatchEffect/"}
+      - {label: "pp.integrate reference", url: "https://pro.scimap.xyz/api/pp/integrate/"}
+  - id: run
+    title: Correct
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: >-
+        The corrected values exist. Clustering and UMAP use them unless their **Use** says
+        otherwise.
+      outdated: >-
+        The data changed since this ran. Run it again, then the steps that read the corrected
+        values.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto

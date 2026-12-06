@@ -64,6 +64,9 @@ ROLES = ("labels", "clusters", "neighborhoods", "clusters_first", "samples", "fl
 DATA_SLOTS = ("n_images", "n_cells", "n_features", "feature_examples", "coord_unit")
 WORD_SLOTS = frozenset(lexicon.words(lexicon.DEFAULT))
 LIVE_FIELDS = ("label", "groups")
+#: Check quality's slide effect check (`pp.detectBatchEffect`), as the `slide_effect` predicate reads it.
+SLIDE_VERDICTS = ("strong", "some", "none", "not assessed")
+SLIDE_RECOMMENDATIONS = ("integrate", "per_image_gates", "keep_image_factor", "none")
 
 MODULE_KEYS = {"id", "tool", "title", "summary", "done_when", "steps", "intro"}
 #: A module's `intro:` block, shown once before its step in a guided analysis.
@@ -247,6 +250,14 @@ class _Checker(_guides.Checker):
                 if "features" in arg and (not isinstance(arg["features"], list)
                                           or not all(isinstance(x, str) for x in arg["features"])):
                     self.err(f"{where}.features must be a list of names")
+        elif kind == "slide_effect":
+            if self.keys(arg, {"verdict", "recommendation"}, (), where):
+                if not arg:
+                    self.err(f"{where} takes verdict or recommendation")
+                for key, allowed in (("verdict", SLIDE_VERDICTS), ("recommendation", SLIDE_RECOMMENDATIONS)):
+                    if key in arg and (not isinstance(arg[key], list) or not arg[key]
+                                       or any(v not in allowed for v in arg[key])):
+                        self.err(f"{where}.{key} must list values of {', '.join(allowed)}")
         elif kind == "progress":
             if self.keys(arg, {"step", "is"}, ("step", "is"), where):
                 step = arg.get("step")
@@ -725,6 +736,12 @@ class _Ctx:
                 self._gate_progress = {"done": False, "gated": 0, "total": 0, "text": ""}
         return self._gate_progress
 
+    def slide_effect(self):
+        """Check quality's slide effect verdict (`slide.quality_finding`), or None."""
+        from plexora.plugins.scimap.server import slide
+
+        return slide.quality_finding({"cells": self.cells})[1]
+
     def sample_rows(self):
         if self._samples is None:
             try:
@@ -854,6 +871,12 @@ def evaluate(p, ctx) -> tuple:
     if kind == "progress":
         mark = ((ctx.entry.get("steps") or {}).get(arg["step"]) or {}).get("s")
         return mark == arg["is"], None
+    if kind == "slide_effect":
+        found = ctx.slide_effect()
+        if not found:
+            return False, None
+        ok = all(found.get(key) in arg[key] for key in ("verdict", "recommendation") if key in arg)
+        return ok, None
     return False, None
 
 

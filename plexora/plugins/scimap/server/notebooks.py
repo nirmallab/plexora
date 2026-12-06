@@ -787,6 +787,7 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
     if guide:
         _guide_into(out, notebook_id, document, work)
     _workflow_into(out, notebook_id, document, work)
+    _slide_into(out, document, for_cell)
     prepared = any(c.get("tool") == "prepare" and (c.get("run") or {}).get("status") == "done"
                    for c in document.get("cells") or [])
     if work.get("exists"):
@@ -844,6 +845,23 @@ def check_again(notebook_id) -> dict:
         doc.setdefault("working", {})["checks"] = found
     store.mutate(notebook_id, keep)
     return view(notebook_id)
+
+
+def _slide_into(out, document, for_cell) -> None:
+    """Each step's slide effect note (`slide.notes`) as `slide_note` on its view: Check quality's verdict and
+    offer, a Clustering step's offer or warning. After the workflow, whose guided stage it reads."""
+    from plexora.plugins.scimap.server import slide
+
+    try:
+        said = slide.notes(document, lambda c: for_cell(c)[0], out.get("workflow"))
+    except Exception:  # noqa: BLE001 -- a note never stops the notebook from opening
+        import logging
+
+        logging.getLogger(__name__).exception("slide effect notes")
+        return
+    for cell in out["notebook"]["cells"]:
+        if cell["id"] in said:
+            cell["slide_note"] = said[cell["id"]]
 
 
 def _workflow_into(out, notebook_id, document, work):
@@ -2820,6 +2838,7 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
         except Exception:  # noqa: BLE001 -- the check is offered on the step instead
             import logging
             logging.getLogger(__name__).warning("stability after clustering failed", exc_info=True)
+    _slide_onto(notebook_id, cell_id, effective, outcome, done)
     _finish(notebook_id, cell_id, done)
     # The summary and figures now, on this thread and while the file is warm,
     # so the page draws at once. Under the file's lock: the cell shows done
@@ -2896,10 +2915,20 @@ def _calls(work, effective, document, run_id, job, calls_made):
             raise runner.Cancelled()
         index += 1
         job.say(f"Running {step['key']}")
-        with _progress_step(step["key"], index, calls):
-            ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
-                                  say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
-                                  writes=step.get("writes") or ())
+        try:
+            with _progress_step(step["key"], index, calls):
+                ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
+                                      say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
+                                      writes=step.get("writes") or ())
+        except Exception:  # noqa: BLE001 -- re-raised unless the call is an optional check
+            if not step.get("optional"):
+                raise
+            # A check beside the step (the slide effect): its failure is logged and the step's result stands.
+            import logging
+
+            logging.getLogger(__name__).warning("optional call %s failed", step["key"], exc_info=True)
+            outcome = {**outcome, "skipped_after": [*(outcome.get("skipped_after") or []), step.get("label")]}
+            continue
         calls_made.append((step, ran))
         unit = (ran or {}).get("experimental_unit") or {}
         if step.get("unit") and unit.get("unit"):
@@ -2910,6 +2939,27 @@ def _calls(work, effective, document, run_id, job, calls_made):
     if receipts:
         outcome["receipts"] = receipts
     return outcome, receipts
+
+
+def _slide_onto(notebook_id, cell_id, effective, outcome, done) -> None:
+    """The slide effect check's verdict on the finished run (`done["slide_effect"]`, `slide.digest_of`), read
+    once from the working file, so the offers, the guided rail and the summary's attention rows read it from the
+    notebook without opening the file. Nothing when the run made no such check, or it was skipped."""
+    from plexora.plugins.scimap.server import slide
+
+    call = slide.call_of(effective)
+    if call is None or call.get("label") in (outcome.get("skipped_after") or ()):
+        return
+    try:
+        path = (work_for(store.load(notebook_id), cell_id) or {}).get("path")
+        with working.reading(path):
+            found = results.slide_effect(path, call["label"])
+        if found:
+            done["slide_effect"] = slide.digest_of(found)
+    except Exception:  # noqa: BLE001 -- the result is still shown; only the verdict is left out
+        import logging
+
+        logging.getLogger(__name__).warning("reading the slide effect check failed", exc_info=True)
 
 
 def refused_all(receipts) -> None:

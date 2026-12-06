@@ -1940,6 +1940,48 @@ def cluster_name_calls(work, label, image, before=(), document=None) -> list:
     return calls
 
 
+#: The SCIMAP Pro call behind the slide effect check (owner, 2026-12-06).
+SLIDE_CALL = "pp.detectBatchEffect"
+
+
+def slide_label(label) -> str:
+    """Where a step's slide effect check is kept: `uns["<label>_slide"]`."""
+    return f"{label}_slide"
+
+
+def slide_condition(document, work, roles=None):
+    """The sample column the slide effect check reads as the condition: the one Compare groups proposes
+    (`compare_prefill`), never a column named like a batch or slide. None without one."""
+    roles = roles if roles is not None else column_roles(document, work)
+    try:
+        by = compare_prefill(document, work, roles).get("by")
+    except Exception:  # noqa: BLE001 -- no sample table, no condition
+        return None
+    return by if by and not _BATCH_NAME.search(str(by)) else None
+
+
+def slide_call(document, work, label, image, roles=None, group_by=None, mixing=True):
+    """`pp.detectBatchEffect` as a call after a step (Check quality, Clustering): whether the images differ for
+    technical reasons before clusters are read as cell types. None when the installed SCIMAP Pro has no such
+    function, or the data holds one image (nothing to compare). `optional`: a check that fails never fails the
+    step it follows."""
+    from plexora.plugins.scimap.server import install
+
+    if not label or not install.has_function(SLIDE_CALL) or len((work or {}).get("images") or []) < 2:
+        return None
+    named = slide_label(label)
+    kwargs = {"imageId": image, "label": named}
+    if group_by:
+        kwargs["groupBy"] = group_by
+    condition = slide_condition(document, work, roles)
+    if condition and install.has_param(SLIDE_CALL, "condition"):
+        kwargs["condition"] = condition
+    if not mixing:
+        kwargs["mixing"] = False
+    return {"key": SLIDE_CALL, "label": named, "role": "slide", "optional": True,
+            "writes": [f"uns:{named}", f"uns:{named}_params", f"uns:{named}_samples"], "kwargs": kwargs}
+
+
 def offered_markers(document, source, cell_id=None) -> set:
     """The rankings another step's shown run made after itself on `source` (Clustering's, `cluster_name_calls`):
     a Find markers step on those groups may take the same name, and then reuses the ranking."""
@@ -2441,6 +2483,16 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         # clusters (same settings, same result name), so a Find markers step run later reuses it; then
         # tl.nameClusters on that ranking. Skipped where the installed SCIMAP Pro lacks either.
         after += cluster_name_calls(work, label, image, before, document)
+        if use_rep is None:
+            # The slide effect check again, on these clusters (owner, 2026-12-06): clusters of one suggested name
+            # split by image are a slide effect Check quality cannot see. After the names, which it reads. Only on
+            # the marker values: a corrected input has had the images taken out. Mixing is not measured twice.
+            from plexora.plugins.scimap.server import slide as _slide
+
+            measured = (_slide.quality_finding(document)[1] or {}).get("mixing") is not None
+            check = slide_call(document, work, label, image, roles, group_by=label, mixing=not measured)
+            if check:
+                after.append(check)
     elif tool_id == "umap":
         if not use_rep:
             _two_features("UMAP", len(work.get("markers") or []), work)
@@ -2631,6 +2683,17 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                       "kwargs": {**kwargs, "method": "kaplanMeier", "threshold": "median", "label": km}})
     elif tool_id == "quality":
         before, after, checks = _quality_checks(p, work, document, label, image)
+        # The slide effect check (owner, 2026-12-06): are the images dominated by slide-specific effects, so
+        # that clustering would sort cells by slide before cell type? One image has nothing to compare.
+        slide = slide_call(document, work, label, image, roles)
+        if slide:
+            after.append(slide)
+            checks["slide"] = slide["label"]
+        elif len(work.get("images") or []) < 2:
+            from plexora.plugins.scimap.server import install
+
+            if install.has_function(SLIDE_CALL):
+                checks["slide_skipped"] = "one image"
         qc = f"{label}_qc"
         before.append({"key": "sp.spatialQcMetrics", "label": qc,
                        "kwargs": {"radius": float(p.get("radius", 30)), "graphMethod": "radius",

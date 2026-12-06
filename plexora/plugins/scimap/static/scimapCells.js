@@ -1195,6 +1195,12 @@ window.ScimapCells = (function () {
         }
         // WP36 (BIOLOGIST-R5-02): what the labels rest on, under the headline; nothing when the report is clean.
         if ((body.check_these || []).length) alerts.push(checkThese(cell, ctx, body.check_these));
+        // The slide effect check (pp.detectBatchEffect): always on Check quality; on Clustering only when its own
+        // check, on the clusters, found more than Check quality did (the server's `slide_note`).
+        const slideSaid = cell.slide_note || null;
+        if (body.slide_effect && (cell.tool === "quality" || (slideSaid && slideSaid.kind === "cluster"))) {
+            alerts.push(slideBlock(cell, ctx, body.slide_effect, slideSaid));
+        }
         // D: what a result says beside its headline (clusters that follow images).
         (body.notes || []).forEach((note) => {
             if (!note || !note.text) return;
@@ -1254,6 +1260,97 @@ window.ScimapCells = (function () {
     /** A Computed tag: a number the run counted, not a reading of it. */
     function computedPill() {
         return h("span.sm-read-pill.is-observed", null, "Computed");
+    }
+
+    /** The slide effect check (pp.detectBatchEffect, server: results.slide_record, slide.notes): the verdict
+     *  (computed), one short reason, the offer or the note the recommendation asks for, and the images and
+     *  markers involved, folded. On Clustering, the suggested names that split by image (an interpretation). */
+    function slideBlock(cell, ctx, se, said) {
+        const head = (said && said.headline) || se.headline || {};
+        const verdict = se.verdict || "not assessed";
+        const tone = verdict === "strong" || verdict === "some" ? ".is-warn" : "";
+        const line = h("p.sm-slide-line", null, computedPill(),
+            h("span", null, h("strong", null, head.strong || "Slide effect: " + verdict), head.rest || ""));
+        const why = se.why ? h("p.sm-slide-why", null, se.why) : null;
+        const splits = (se.splits || []).slice(0, 3);
+        const names = splits.length ? h("p.sm-slide-names", null, h("span.sm-read-pill.is-interpretation", null, "Interpretation"),
+            h("span", null, splits.map((s) => s.name + " (" + Object.keys(s.clusters).join(", ") + ")").join("; ") +
+                (splits.length === 1 ? " splits" : " split") + " by image.")) : null;
+        return h("div.sm-slide" + tone, { "data-slide": verdict }, line, why, names,
+            slideAdvice(cell, ctx, said), slideFold(se));
+    }
+
+    /** The offer (Run batch correction before clustering) or the note the recommendation asks for. */
+    function slideAdvice(cell, ctx, said) {
+        if (!said) return null;
+        if (said.offer) {
+            return h("div.sm-slide-act", null, slideButton(ctx, said.offer, false),
+                h("span.sm-slide-act-text", null, said.offer.text));
+        }
+        const note = said.note;
+        if (!note || !note.text) return null;
+        const line = h("p.sm-slide-note" + (note.tone === "warn" ? ".is-warn" : ""), null,
+            note.tone === "warn" ? icon("warning", "xs") : icon("info", "xs"), h("span", null, note.text));
+        // A correction the recommendation advises against: offered, quietly, never as the default.
+        return note.anyway ? [line, h("div.sm-slide-act", null, slideButton(ctx, note.anyway, true))] : line;
+    }
+
+    /** Insert the Batch correction step: before the Clustering step it names, else after Check quality. A step
+     *  added, nothing run (a result's own offer, so a guided analysis lets it through). */
+    function slideButton(ctx, offer, quiet) {
+        const go = button(offer.label, { class: "sm-btn-sm", kind: quiet ? "quiet" : null, icon: quiet ? null : "plus", onclick: async () => {
+            go.disabled = true;
+            const nb = ctx.notebook ? ctx.notebook() : ctx.nb;
+            const cells = (nb && nb.cells) || [];
+            let after = offer.after || null;
+            if (offer.before) {
+                const at = cells.findIndex((c) => c.id === offer.before);
+                if (at > 0) after = cells[at - 1].id;
+            }
+            try {
+                const id = await ctx.addTool(offer.tool, offer.params || {}, after, { offer: true });
+                if (!id) go.disabled = false;
+            } catch (e) {
+                go.disabled = false;
+                if (ctx.toast) ctx.toast((e && e.message) || "Batch correction could not be added.");
+            }
+        } });
+        return go;
+    }
+
+    /** The images and markers involved, folded: per image its shift, which way, the markers driving it and its
+     *  mixing; the shifted markers; SCIMAP Pro's own reasons. The image is the unit. */
+    function slideFold(se) {
+        const images = (se.images || []).filter((r) => r.judged);
+        if (!images.length && !(se.reasons || []).length) return null;
+        const flagged = new Set(se.flagged || []);
+        const rows = images.slice().sort((a, b) => (flagged.has(b.image) - flagged.has(a.image)) || ((b.shift || 0) - (a.shift || 0)));
+        const way = (r) => (!flagged.has(r.image) ? "—" : (r.direction || 0) > 0 ? "Brighter" : "Dimmer");
+        const fix = (v) => (v === null || v === undefined ? "—" : Number(v).toFixed(2));
+        const table = rows.length ? h("table.sm-table.sm-slide-table", null,
+            h("thead", null, h("tr", null, h("th", null, "Image"), h("th.is-num", null, "Shift"), h("th", null, "Background"),
+                h("th", null, "Markers"), h("th.is-num", null, "Mixing"))),
+            h("tbody", null, rows.map((r) => h("tr" + (flagged.has(r.image) ? ".is-flagged" : ""), null,
+                h("td", null, r.image), h("td.is-num", null, fix(r.shift)), h("td.is-muted", null, way(r)),
+                h("td.is-muted", null, flagged.has(r.image) ? (r.markers || "—") : "—"), h("td.is-num", null, fix(r.mixing)))))) : null;
+        // The server's order: what drives the flagged images first (results.slide_record).
+        const judgedMarkers = (se.marker_rows || []).filter((m) => m.judged).length;
+        const markers = (se.markers || []).length ? h("p.sm-slide-markers", null, h("span.sm-slide-k", null, "Shifted markers"),
+            se.markers.join(", ") + (judgedMarkers ? " · " + se.markers.length + " of " + judgedMarkers : "")) : null;
+        const reasons = (se.reasons || []).length ? h("ul.sm-slide-reasons", null, se.reasons.map((r) => h("li", null, r))) : null;
+        const count = se.n_judged ? " · " + se.n_judged + " images" : "";
+        return h("details.sm-slide-more", null, h("summary", null, icon("chevR", "xs"), h("span", null, "Images and markers" + count)),
+            h("div.sm-slide-more-body", null, table, markers, reasons,
+                h("p.sm-slide-unit", null, "Each image against the others. Shift: share of a marker's dynamic range. Mixing: 1 is fully mixed.")));
+    }
+
+    /** Before a Clustering step runs: Check quality's verdict and the offer to correct first. */
+    function slideBefore(cell, ctx) {
+        const said = cell.slide_note;
+        if (!said || said.kind !== "before" || !said.offer || shownResult(cell)) return null;
+        return h("div.sm-scope-note.sm-slide-before", { role: "note" }, h("span.sm-dot"),
+            h("span.sm-banner-text", null, said.text || "Check quality found a slide effect."),
+            slideButton(ctx, said.offer, false));
     }
 
     /** WP36 (BIOLOGIST-R5-02, D16): Cell types from gates' "Check these" list, each line counted by SCIMAP Pro;
@@ -2103,6 +2200,8 @@ window.ScimapCells = (function () {
         if (local.history && cell.versions && cell.tool !== "prepare") section.append(...window.ScimapHistory.panel(cell, ctx));
         const scope = scopeNote(cell, ctx);
         if (scope) section.append(scope);
+        const slide = slideBefore(cell, ctx);
+        if (slide) section.append(slide);
         const stopped = interruptedNote(cell, ctx);
         if (stopped) section.append(stopped);
         const both = keptBothNote(cell);
