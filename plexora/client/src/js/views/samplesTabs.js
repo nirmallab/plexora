@@ -13,6 +13,13 @@
  * The open tab is kept in the address (`?tab=`), so a reload, a link and Back
  * land on it. The Projects list underneath is hidden, never torn down, so
  * coming back to it is instant and keeps its search and scroll.
+ *
+ * Every tab looks the same from the outside (owner, 2026-12-05): its own line
+ * under "Samples" and its own buttons where Projects keeps Import, so the
+ * header never changes height, and the line Projects keeps its breadcrumb on.
+ * `mount(host, {subtitle, actions, crumb})` hands the plugin those elements;
+ * core empties them on the way out. Switching
+ * slides the underline to the tab and fades the panel in.
  */
 (function () {
     "use strict";
@@ -23,7 +30,35 @@
         const main = document.getElementById("open-project-main");
         if (!strip || !host || !main) return undefined;
         const projectsOnly = [document.getElementById("project-count"),
-            document.querySelector(".open-project-header-actions")].filter(Boolean);
+            document.getElementById("open-project-actions")].filter(Boolean);
+        const tabSubtitle = document.getElementById("open-project-tab-subtitle");
+        const tabActions = document.getElementById("open-project-tab-actions");
+        const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        // One underline that slides to the open tab (the tabs' own borders are its fallback).
+        const ink = document.createElement("span");
+        ink.className = "open-project-tab-ink";
+        ink.setAttribute("aria-hidden", "true");
+        strip.append(ink);
+        strip.classList.add("has-ink");
+        const moveInk = (instant) => {
+            const on = strip.querySelector(".open-project-tab.is-active");
+            if (!on) { ink.style.opacity = "0"; return; }
+            if (instant || reduced()) ink.classList.add("is-instant");
+            ink.style.opacity = "1";
+            ink.style.width = on.offsetWidth + "px";
+            // The strip is the tabs' offset parent (position: relative), so a tab's offsetLeft is its place in it.
+            ink.style.transform = "translateX(" + on.offsetLeft + "px)";
+            if (instant || reduced()) requestAnimationFrame(() => ink.classList.remove("is-instant"));
+        };
+        const enter = (node) => {
+            if (!node || reduced()) return;
+            node.classList.remove("is-entering");
+            void node.offsetWidth;  // restart the animation
+            node.classList.add("is-entering");
+            // Gone once it has played: a transform held on the panel would make it the frame of every
+            // fixed dialog a tab opens inside it.
+            node.addEventListener("animationend", () => node.classList.remove("is-entering"), { once: true });
+        };
         const loader = window.PlexoraToolLoader;
         let current = "";
         let cleanup = null;
@@ -61,6 +96,8 @@
             }
             cleanup = null;
             host.replaceChildren();
+            if (tabSubtitle) tabSubtitle.replaceChildren();
+            if (tabActions) tabActions.replaceChildren();
         }
 
         function say(text) {
@@ -75,16 +112,22 @@
             if (panel && !tab) panel = "";
             if (panel === current && (panel ? host.childElementCount : true)) return;
             const mine = ++seq;
+            const first = current === "" && !push && !host.childElementCount && main.dataset.shown !== "1";
             current = panel;
             mark(panel);
+            moveInk(first);
             remember(panel, push);
             stand();
             const projects = !panel;
             main.hidden = !projects;
+            main.dataset.shown = "1";
             host.hidden = projects;
             projectsOnly.forEach((node) => { node.hidden = !projects; });
-            if (projects) return;
+            if (tabSubtitle) { tabSubtitle.hidden = projects; tabSubtitle.textContent = projects ? "" : "Loading…"; }
+            if (tabActions) tabActions.hidden = projects;
+            if (projects) { enter(main); return; }
             say("Loading…");
+            enter(host);
             let assets = null;
             try { assets = JSON.parse(tab.dataset.assets || "null"); } catch (error) { assets = null; }
             try {
@@ -103,8 +146,23 @@
                 return;
             }
             host.replaceChildren();
+            // The line Projects has its breadcrumb on ("All projects"), on every tab, so the toolbar and the
+            // cards below start at the same height whichever tab is open.
+            const crumbs = document.createElement("nav");
+            crumbs.className = "open-project-crumbs";
+            crumbs.setAttribute("aria-label", "Location");
+            const crumb = document.createElement("span");
+            crumb.className = "open-project-crumb is-current";
+            crumb.textContent = "All " + tab.textContent.trim().toLowerCase();
+            crumbs.append(crumb);
+            const body = document.createElement("div");
+            body.className = "open-project-panel-body";
+            host.append(crumbs, body);
+            if (tabSubtitle) tabSubtitle.textContent = "";
+            enter(host);
             try {
-                const out = entry.mount(host);
+                // `crumb`: the tab may name its own ("All notebooks" for "Single-cell analysis").
+                const out = entry.mount(body, { subtitle: tabSubtitle, actions: tabActions, crumb });
                 cleanup = typeof out === "function" ? out : null;
             } catch (error) {
                 console.error("Plexora: a Samples tab failed to draw", error);
@@ -124,12 +182,18 @@
             try { want = new URLSearchParams(window.location.search).get("tab") || ""; } catch (error) { want = ""; }
             show(want, false);
         };
+        const onResize = () => moveInk(true);
         strip.addEventListener("click", onClick);
         window.addEventListener("popstate", onPop);
+        window.addEventListener("resize", onResize);
         onPop();
+        moveInk(true);
         return () => {
             strip.removeEventListener("click", onClick);
             window.removeEventListener("popstate", onPop);
+            window.removeEventListener("resize", onResize);
+            ink.remove();
+            strip.classList.remove("has-ink");
             stand();
         };
     }

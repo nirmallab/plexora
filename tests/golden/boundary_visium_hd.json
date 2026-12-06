@@ -101,8 +101,11 @@
         "navbarHelpDropdown",
         "navbarSupportedContent",
         "navbarViewDropdown",
+        "open-project-actions",
         "open-project-main",
         "open-project-panel",
+        "open-project-tab-actions",
+        "open-project-tab-subtitle",
         "plexora_page_host",
         "plx-edition-tip",
         "project-bundle-import",
@@ -239,14 +242,14 @@
         "/client/src/js/services/pageBoot.js?v=20260825_app_shell",
         "/client/src/js/services/appRouter.js?v=20261204_openspeed",
         "/client/src/js/views/openProjectPage.js?v=20261124_left_on_disk",
-        "/client/src/js/views/samplesTabs.js?v=20261205_tabs"
+        "/client/src/js/views/samplesTabs.js?v=20261205_polish"
       ],
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
         "/client/src/css/main.css?v=20261204_swatch",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
-        "/client/src/css/openProject.css?v=20261205_tabs"
+        "/client/src/css/openProject.css?v=20261205_polish"
       ],
       "tool_mounts": []
     },

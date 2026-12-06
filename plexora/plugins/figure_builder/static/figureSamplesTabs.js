@@ -17,16 +17,11 @@
 
     const FIGURES = `
 <div class="fb-library fb-samples-tab">
-    <div class="open-project-toolbar fb-samples-bar">
+    <div class="open-project-toolbar">
         <div class="open-project-search">
             <span class="fas fa-magnifying-glass"></span>
             <input type="text" id="fb_library_search" placeholder="Search figures&hellip;" autocomplete="off">
         </div>
-        <span class="fb-samples-count" id="fb_library_count">Loading&hellip;</span>
-        <span class="fb-samples-spacer"></span>
-        <button type="button" class="btn btn-primary open-project-create" id="fb_library_create">
-            <span class="fas fa-plus"></span> New Figure&hellip;
-        </button>
     </div>
     <div id="fb_library_results" class="project-results project-grid"></div>
     <div id="fb_library_empty" class="open-project-state" hidden>
@@ -63,16 +58,25 @@
 </div>`;
 
     const CAPTURES = `
-<div class="fb-library fb-samples-tab">
-    <p class="fb-samples-lede">Everything you have captured that is not in a figure yet. Nothing here expires.</p>
+<div class="fb-library fb-samples-tab fb-samples-captures">
     <div id="fb_captures_root" class="fb-bin"></div>
 </div>`;
+
+    // The count under "Samples" and the tab's button where Projects keeps Import (core hands both over:
+    // `ctx.subtitle`, `ctx.actions`), so every tab is the same from the outside (owner, 2026-12-05).
+    const COUNT = '<span id="fb_library_count">Loading&hellip;</span>';
+    const CREATE = `<button type="button" class="btn btn-primary open-project-create" id="fb_library_create">
+            <span class="fas fa-plus"></span> New Figure&hellip;</button>`;
 
     window.PlexoraSamplesTabs = window.PlexoraSamplesTabs || {};
 
     window.PlexoraSamplesTabs.figures = {
-        mount(host) {
+        mount(host, ctx) {
+            const c = ctx || {};
             host.innerHTML = FIGURES;
+            const bar = host.querySelector(".open-project-toolbar");
+            if (c.subtitle) c.subtitle.innerHTML = COUNT; else bar.insertAdjacentHTML("beforeend", COUNT);
+            if (c.actions) c.actions.innerHTML = CREATE; else bar.insertAdjacentHTML("beforeend", CREATE);
             FigureLibrary.boot();
             // The delete dialog is bootstrap's; one left open must not outlive the tab.
             return () => document.querySelectorAll(".modal-backdrop").forEach((node) => node.remove());
@@ -80,10 +84,23 @@
     };
 
     window.PlexoraSamplesTabs.captures = {
-        mount(host) {
+        mount(host, ctx) {
+            const c = ctx || {};
             host.innerHTML = CAPTURES;
             const grid = FigureCaptureBinGrid.boot();
-            return () => { if (grid && typeof grid.destroy === "function") grid.destroy(); };
+            // The bin's own count ("12 captures"), said under "Samples" as the other tabs say theirs.
+            const own = host.querySelector('[data-role="count"]');
+            let watch = null;
+            if (c.subtitle && own) {
+                const copy = () => { c.subtitle.textContent = own.textContent || "Everything captured that is not in a figure yet"; };
+                copy();
+                watch = new MutationObserver(copy);
+                watch.observe(own, { childList: true, characterData: true, subtree: true });
+            }
+            return () => {
+                if (watch) watch.disconnect();
+                if (grid && typeof grid.destroy === "function") grid.destroy();
+            };
         },
     };
 })();
