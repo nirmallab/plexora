@@ -10740,7 +10740,6 @@ label.sm-start-table:hover { background: var(--sm-hover); }
 .sm-cell-after {
     container-type: inline-size;
     margin-top: -6px;
-    padding-left: 16px;
 }
 
 .sm-cell-after > .sm-next {
@@ -10911,7 +10910,7 @@ label.sm-start-split { cursor: pointer; justify-content: flex-start; }
 .sm-del-core .sm-ic svg { fill: none; height: 100%; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; width: 100%; }
 .sm-del-core .sm-del-card-icon .sm-ic { height: 16px; width: 16px; }
 
-/* The Next card under a step (outside its card): one quiet surface, the step's own width less the indent. */
+/* The Next card under a step (outside its card): one quiet surface, aligned with the step's edges. */
 .sm-cell-after .sm-wf-nextblock {
     background: var(--surface-1);
     border: 1px solid var(--border-subtle);
