@@ -1631,7 +1631,8 @@ def test_every_immune_marker_names_cd45_as_its_superset():
     ELSEWHERE = {
         "CD5": "thymic carcinoma", "PAX5": "Merkel cell and small-cell carcinoma, HRS cells",
         "CD21": "follicular dendritic cells (stromal)", "CD23": "follicular dendritic cells (stromal)",
-        "S100A9": "keratinocytes, carcinoma", "Lysozyme C": "Paneth cells",
+        "S100A9": "keratinocytes, carcinoma", "S100A8": "keratinocytes (psoriasis), oral epithelium",
+        "Lysozyme C": "Paneth cells",
         "Napsin A": "type II pneumocytes", "CD88": "C5aR1 beyond myeloid cells",
         "IRF8": "predominantly haematopoietic; also carcinoma cells (PMID:24832596)",
         "BLIMP1": "plasma cells: CD45-dim or negative", "MZB1": "plasma cells: CD45-dim or negative",
