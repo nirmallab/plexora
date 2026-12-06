@@ -425,8 +425,10 @@ def _highest(body, opts, entry, name, w, most=3) -> list[dict]:
             break
         if f not in picked:
             picked.append(f)
-    layer = (body.get("heat") or {}).get("layer") or "X"
-    tip = (f"Mean of the layer {layer} in each group; the heatmap colors are each {w['feature']}'s means scaled "
+    heat = body.get("heat") or {}
+    # The layer read, in the plot note's words ("the log layer (log1p values)"), never "the layer X".
+    reads = heat.get("reads") or ("the main matrix" if (heat.get("layer") or "X") == "X" else f"the {heat['layer']} layer")
+    tip = (f"Mean of {reads} in each group; the heatmap colors are each {w['feature']}'s means scaled "
            "across groups (z-score of the group mean).")
     return [_fact(f"{markers[j]} is highest in {name(ids[i])}: {_val(m)} on average, against {_val(r)} in the "
                   f"other groups.", tip=tip, group=ids[i], marker=markers[j])
@@ -800,8 +802,10 @@ def _compare(tool_id, view_id, body, opts, entry, mode):
     table = body.get("table") or {}
     keys = [c.get("key") for c in table.get("columns") or []]
     rows = [dict(zip(keys, r)) for r in table.get("rows") or []]
-    groups = [str(g) for g in contract.get("groups") or body.get("groups") or []]
-    ref = str(contract.get("reference") or (groups[0] if groups else ""))
+    said = contract.get("group_words") or {}  # numbered groups with their column: "dead = 1"
+    groups = [said.get(str(g), str(g)) for g in contract.get("groups") or body.get("groups") or []]
+    ref = said.get(str(contract.get("reference") or ""), str(contract.get("reference") or "")) or \
+        (groups[0] if groups else "")
     other = [g for g in groups if g != ref]
     vs = f"{other[0]} vs {ref}" if len(other) == 1 else f"vs {ref}" if ref else ""
     effect = str(contract.get("effect") or "")
@@ -845,7 +849,8 @@ def _compare(tool_id, view_id, body, opts, entry, mode):
     if per and len(per) == len(groups):
         # The replicate counted ("Each donor counted once"), as the unit line says it, not always the image.
         who = (body.get("unit") or {}).get("unit") or sample
-        unit = _fact(f"Each {who} counted once: " + ", ".join(f"{n} {g}" for n, g in zip(per, groups)) + ".",
+        unit = _fact(f"Each {who} counted once: " + ", ".join(f"{n} with {g}" if said else f"{n} {g}"
+                                                             for n, g in zip(per, groups)) + ".",
                      tip=((body.get("unit") or {}).get("text")))
     lead = facts[0]["target"]["group"] if facts else None
     tail = ("; a change in one share also moves the others." if effect == "log2ShareRatio" else
@@ -1064,7 +1069,9 @@ def _interaction(tool_id, view_id, body, opts, entry, mode):
     if same:
         p = max(same, key=lambda p: p["log_ratio"])
         x, _ = _fold(p["log_ratio"])
-        facts.append(_fact(f"{_cap(name(p['from']))} next to {name(p['from'])}: {x} more often than by chance"
+        from plexora.plugins.scimap.server import headlines
+
+        facts.append(_fact(f"{_cap(headlines.cells_of(name(p['from'])))} next to each other: {x} more often than by chance"
                            f"{where}.", pair=[p["from"], p["from"]]))
     caveats = []
     across = (body.get("contract") or {}).get("across_images") or {}
@@ -1303,9 +1310,14 @@ def _svg(tool_id, view_id, body, opts, entry, mode):
         scale = "0 is a perfect pattern, 1 none" if geary else "1 is a perfect pattern, 0 none"
         score = f"a median score of {v:.2g} over {n_images} {w['sample']}s" if lead.get("median") else \
             f"a score of {v:.2g}"
-        facts.append(_fact(f"{lead['gene']} has the strongest spatial pattern{where}" +
-                           (f": {score} ({scale})." if v is not None else "."),
-                           tip=f"{word} {v:.3g}." if v is not None else word, marker=str(lead["gene"])))
+        flat = (body.get("contract") or {}).get("patterned") == 0 and not image
+        said = (f"No {w['feature']} shows a clear spatial pattern: the most patterned, {lead['gene']}, has"
+                if flat else f"{lead['gene']} has the strongest spatial pattern{where}")
+        facts.append(_fact(said + (f": {score} ({scale})." if v is not None and not flat else
+                                   f" {score} ({scale})." if v is not None else "."),
+                           tip=(f"{word} {v:.3g}." if v is not None else word)
+                           + (" None passes SCIMAP Pro's adjusted p below 0.05 in any image." if flat else ""),
+                           marker=str(lead["gene"])))
     if len(tops) > 1:
         facts.append(_fact(f"Then {_and(tops[1:3])}."))
     contract = body.get("contract") or {}
@@ -1319,8 +1331,10 @@ def _svg(tool_id, view_id, body, opts, entry, mode):
         facts.insert(1, _fact(f"The map shows {tops[0]}, the top {w['feature']}.", marker=tops[0]))
     caveat = _fact(f"Each type's mean was taken out first, within {contract['within']}.") \
         if contract.get("within") else None
+    flat = (body.get("contract") or {}).get("patterned") == 0 and not image
+    # No clear pattern: no compartment is read into the most patterned one.
     could = _could(f"{lead['gene']} may mark a tissue compartment; a pattern can also follow where {w['units']} are "
-                   "dense, or where one cell type gathers.", marker=str(lead["gene"])) if lead else None
+                   "dense, or where one cell type gathers.", marker=str(lead["gene"])) if lead and not flat else None
     return _fit(facts, [caveat], could)
 
 

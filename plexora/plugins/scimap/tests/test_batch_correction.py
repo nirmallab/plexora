@@ -215,7 +215,7 @@ def test_the_headline_reads_the_mixing_before_and_after_with_the_small_n_caveat(
     said = headlines.batch(ROWS, 4, "imageid", _work(), method="harmony", rep="integrate_harmony_imageid")
     text = headlines.text(said["headline"])
     # The measures and what Clustering and UMAP can use; the corrected values in words, never their key.
-    assert text == ("Mixing rose from 1.31 to 3.02 of 4 images (iLISI; 4 is even mixing). Clustering and UMAP can "
+    assert text == ("Image mixing rose: 1.31 → 3.02 (4 = fully mixed; iLISI). Clustering and UMAP can "
                     "use the Harmony-corrected values; the marker values are unchanged.")
     # What iLISI is, the suggestion and the small-n caveat are folded under it.
     notes = [n["text"] for n in said["notes"]]
@@ -228,7 +228,7 @@ def test_the_headline_reads_the_mixing_before_and_after_with_the_small_n_caveat(
     assert "Clustering and UMAP can use the ComBat-corrected values" in headlines.text(combat["headline"])
     assert headlines.corrected_words(None) == "the corrected values"
     same = headlines.batch([{**ROWS[0], "after": 1.33}], 4, "slide", _work())
-    assert headlines.text(same["headline"]).startswith("Mixing barely changed (1.31 to 1.33) of 4 slides")
+    assert headlines.text(same["headline"]).startswith("Slide mixing barely changed: 1.31 → 1.33 (4 = fully mixed")
     lost = headlines.batch(ROWS + [{"metric": "labelSilhouette", "before": 0.7, "after": 0.5, "higher": True,
                                     "range": "0 to 1"}], 2, "batch", _work(), labels="celltype")
     assert "Cell types moved closer together (separation 0.70 to 0.50)" in headlines.text(lost["headline"])
@@ -257,7 +257,7 @@ def test_the_result_shows_scimap_pros_measures_side_by_side(tmp_path):
     body = results.summarize("batch", eff, str(path), _work())
     assert body["table"]["columns"][1]["label"] == "Before" and body["table"]["columns"][2]["label"] == "After"
     assert body["table"]["rows"][0] == ["Batch mixing (iLISI)", 1.2, 3.1, "higher", "1 to 4"]
-    assert body["headline"]["strong"] == "Mixing rose from 1.20 to 3.10"
+    assert body["headline"]["strong"] == "Image mixing rose: 1.20 → 3.10"
     assert body["unit"]["describes"] is True
     # In your result: the same numbers in words, the measure's name only in the tip.
     from plexora.plugins.scimap.server import reading

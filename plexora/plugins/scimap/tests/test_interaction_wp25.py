@@ -124,7 +124,7 @@ def test_interpretation_r5_01_the_headline_skips_kinds_under_the_floor_and_says_
     pairs = [_pair("6", "21", 3.9), _pair("6", "9", 1.0), _pair("9", "9", -0.5)]
     made = headlines.interaction(pairs, n_images=1, symmetric=True, kinds=kinds)
     said = headlines.text(made["headline"])
-    assert said.startswith("6 (12,107 cells) next to 9 (3,884 cells): 2x chance; least: 9 next to 9 (3,884 cells), "
+    assert said.startswith("6 (12,107 cells) next to 9 (3,884 cells): 2x chance; least: 9 cells next to each other (3,884 cells), "
                            "0.71x.")
     assert "The most extreme pairs involve kinds under 50 cells; see the matrix." in \
         " ".join(n["text"] for n in made["notes"])

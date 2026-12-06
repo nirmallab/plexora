@@ -128,6 +128,15 @@ def summary_layer(work):
     return next((name for name in ("log", "normalized") if name in layers), None)
 
 
+def reads_words(layer, work) -> str:
+    """The values a summary's group means read, in the words a plot's note uses (`views.reads_text`)."""
+    if layer == "log":
+        return "the log layer (log1p values)"
+    if layer in (None, "X"):
+        return "the main matrix (log1p values)" if (work or {}).get("x_logged") else "the main matrix"
+    return f"the {layer} layer"
+
+
 def group_means(path, column, markers=None, layer=None):
     """Mean expression of each group, and each marker z-scored across the
     groups: `pl.heatmap`'s own numbers. `(means, scaled)` as DataFrames."""
@@ -191,7 +200,8 @@ def labels_summary(path, column, work, *, heat=True, markers=None, by_image=Fals
         means, scaled = group_means(path, column, markers, layer=layer)
         means, scaled = means.reindex(cats), scaled.reindex(cats)
         out["heat"] = {"markers": list(means.columns), "scaled": np.round(scaled.to_numpy(float), 3).tolist(),
-                       "means": np.round(means.to_numpy(float), 4).tolist(), "layer": layer or "X"}
+                       "means": np.round(means.to_numpy(float), 4).tolist(), "layer": layer or "X",
+                       "reads": reads_words(layer, work)}
         # The one picker (WP30, INTERPRETATION-02): a positive effect, a prevalence floor, never a stain or a
         # control probe; the D4 top-N of the heatmap and dot plot reads the same rule.
         out["top_markers"], out["top_notes"] = top_of_groups(path, column, list(means.columns), cats, work, layer)
@@ -2277,8 +2287,11 @@ def svg_summary(path, label, work):
     rows = [[str(r["feature"]), str(r["image"]), int(r["rank"]), _num(r["value"], 4), _num(r["zscore"], 3),
              _num(r["pval_adj"], 4)] for r in frame.head(SVG_ROWS).to_dict("records")]
     more = f" Showing the first {SVG_ROWS:,} rows." if len(frame) > SVG_ROWS else ""
+    # SCIMAP Pro's own mark for a patterned feature in an image: adjusted p below its pVal (SVG_P).
+    padj = ranked["pval_adj"].astype(float) if "pval_adj" in ranked.columns else None
+    patterned = int(ranked.loc[padj < SVG_P, "feature"].astype(str).nunique()) if padj is not None else None
     made = headlines.svg(tops, values, word, params, len(set(ranked["feature"].astype(str))),
-                         features=_words(work).get("features") or "genes", n_images=n_images)
+                         features=_words(work).get("features") or "genes", n_images=n_images, patterned=patterned)
     made["headline"]["rest"] += more
     return {**made,
             "tops": tops, "column": None, "medians": {f: values.get(f) for f in tops}, "n_images": n_images,
@@ -2673,6 +2686,9 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     unit = body.pop("experimental_unit", None) or eff.get("experimental_unit")
     described = bool(body.get("described"))
     groups = body.get("groups") if tool_id in ("compare", "association", "mixed_model") and not described else None
+    words = (body.get("contract") or {}).get("group_words") or {}
+    if groups and words:
+        groups = [words.get(str(g), g) for g in groups]  # "(7 dead = 0, 5 dead = 1)", not "(7 0.0, 5 1.0)"
     per = body.pop("per_group", None)
     # Marker expression comparing two values runs Expression between ROIs' test.
     tested = (tool_id in TESTED or eff.get("key") == "sp.roiPseudobulkDE") and not described

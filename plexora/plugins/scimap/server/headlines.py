@@ -368,6 +368,21 @@ def _arm_tally(row, groups, per, reference, many) -> str:
     return ""
 
 
+_NUMBER = re.compile(r"-?\d+(\.\d+)?")
+
+
+def group_words(params) -> dict:
+    """`{value: words}` when every group a comparison compares is a number: each said with its column, "dead = 1"
+    ("1.0" read as "1"), so "in 1.0 vs 0.0" names what was compared. {} for groups with names of their own."""
+    params = params or {}
+    by = str(params.get("groupBy") or "")
+    groups = [str(g) for g in (params.get("groups") if params.get("groups") is not None else [])]
+    if not by or not groups or not all(_NUMBER.fullmatch(g) for g in groups):
+        return {}
+    word = column_word(by) if _name_base(by) else by
+    return {g: f"{word} = {re.sub(r'\.0+$', '', g)}" for g in groups}
+
+
 def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample", column=None) -> dict:
     """Compare groups: the largest effect first, then what p may say.
 
@@ -399,6 +414,16 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
     contract = {"effect": params.get("effectMeasure") or (rows[0].get("effectType") if rows else None),
                 "reference": reference, "groups": groups, "per_group": per, "n_tests": len(rows), **g,
                 **({"smallest_group": smallest} if smallest is not None else {})}
+    said = group_words(params)
+    if said:
+        # Groups that are numbers ("1.0 vs 0.0") are said with their column ("dead = 1 vs dead = 0"); the
+        # contract keeps the values as stored.
+        contract["group_words"] = said
+        groups = [said.get(x, x) for x in groups]
+        reference = said.get(reference, reference)
+        rows = [{**r, **{k: said.get(str(r.get(k)), r.get(k)) for k in ("effect_group", "effect_reference")
+                         if r.get(k) is not None}} for r in rows]
+        ranked = rank_compare(rows)
     absent = [str(r.get("feature")) for r in rows if floored(r)]
     if absent:
         contract["no_fold"] = absent
@@ -1094,7 +1119,12 @@ def markers(tops, scores, n_groups, column, *, measure="AUROC", hand=False, weak
             "notes": [{"text": t, "kind": "caveat"} for t in notes]}
 
 
-def svg(tops, values, word, params, n_rows, *, features="genes", n_images=1) -> dict:
+#: The adjusted p below which SCIMAP Pro marks a feature as patterned in one image (`pl.spatiallyVariableFeatures`'s
+#: `pVal=0.05`, its "passed the threshold" red; `sp.spatiallyVariableFeatures` logs how many pass `pval_adj < 0.05`).
+SVG_PATTERNED_P = 0.05
+
+
+def svg(tops, values, word, params, n_rows, *, features="genes", n_images=1, patterned=None) -> dict:
     """Spatially variable genes: the strongest patterns by the statistic
     itself; the most patterned control probe is a floor, not a null
     (INTERPRETATION-11, COMPUTATIONAL-10, R4-11). p is not read: cells are
@@ -1127,9 +1157,32 @@ def svg(tops, values, word, params, n_rows, *, features="genes", n_images=1) -> 
         rest += (" Genes that mark a cell type are patterned wherever that type clusters." if features == "genes" else
                  f" A {features[:-1] if features.endswith('s') else features} specific to a cell type is patterned "
                  "wherever that type clusters.")
-    return {"headline": {"strong": f"Strongest spatial pattern: {lead}" if lead else f"Ranked by {word}",
-                         "rest": rest},
-            "contract": contract}
+    strong = f"Strongest spatial pattern: {lead}" if lead else f"Ranked by {word}"
+    if patterned == 0 and tops and values.get(tops[0]) is not None:
+        # Moran's I of 0.004 was headlined "Strongest spatial pattern". A random layout scores I ~ 0 (Geary's C ~ 1;
+        # pl.spatiallyVariableFeatures' STATISTICS), and SCIMAP Pro calls a feature patterned only below an adjusted
+        # p of 0.05 in its image. With cells as the observations that p is generous, so none passing in any image
+        # means no clear pattern: the top is named as the most patterned, not as a pattern.
+        one = features[:-1] if features.endswith("s") else features
+        median = ", the median over images" if n_images > 1 else ""
+        strong = f"No {one} shows a clear spatial pattern"
+        rest = (f" (most patterned: {tops[0]}, {word} {values[tops[0]]:.2g}{median}; none passes an adjusted p below "
+                f"{SVG_PATTERNED_P:g} in any image)" + rest)
+        contract["patterned"] = 0
+    elif patterned is not None:
+        contract["patterned"] = int(patterned)
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
+
+
+def cells_of(name) -> str:
+    """The cells of a kind: "cluster 2 cells", "T cells" (a "T cell" label), "B cells" as it is."""
+    name = str(name)
+    low = name.lower()
+    if low.endswith("cells"):
+        return name
+    if low.endswith(" cell") or low == "cell":
+        return name + "s"
+    return f"{name} cells"
 
 
 def _pair_name(a, b):
@@ -1189,7 +1242,10 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
 
     def name(p):
         if p["from"] == p["to"]:
-            return f"{feature_name(p['from'], column)} next to {kind(p['to'])}"
+            # "cluster 2 cells next to each other (1,306 cells)", never "cluster 2 next to cluster 2".
+            cells = (kinds.get(p["from"]) or {}).get("cells")
+            size = f" ({count(int(cells), 'cell')})" if isinstance(cells, (int, float)) else ""
+            return f"{cells_of(feature_name(p['from'], column))} next to each other{size}"
         return f"{kind(p['from'])} next to {kind(p['to'])}"
 
     def avoided(p):
@@ -1755,13 +1811,15 @@ def batch(rows, n, by, work, *, method=None, labels=None, rep=None) -> dict:
     mixing = pair("iLISI")
     if mixing:
         b, a = mixing
+        # "Image mixing rose: 3.26 → 5.94 (12 = fully mixed)", not "Mixing barely changed (3.42 to 3.44) of 4 images".
+        what = f"{_capital(one)} mixing" if one.isalpha() else "Mixing"
         if a - b > BATCH_STEP * span:
-            strong = f"Mixing rose from {b:.2f} to {a:.2f}"
+            strong = f"{what} rose: {b:.2f} → {a:.2f}"
         elif b - a > BATCH_STEP * span:
-            strong = f"Mixing fell from {b:.2f} to {a:.2f}"
+            strong = f"{what} fell: {b:.2f} → {a:.2f}"
         else:
-            strong = f"Mixing barely changed ({b:.2f} to {a:.2f})"
-        rest = f" of {n} {many} (iLISI; {n} is even mixing)."
+            strong = f"{what} barely changed: {b:.2f} → {a:.2f}"
+        rest = f" ({n} = fully mixed; iLISI)."
         notes.append(f"Mixing (iLISI) is how many {many} each cell's neighbors come from.")
     else:
         overlap = pair("batchSilhouette")

@@ -154,7 +154,7 @@ def test_svg_ranks_by_the_median_over_images(monkeypatch):
         ("b", "CD68", 1, "I", 0.0071), ("b", "CD4", 2, "I", 0.0040), ("b", "KI67", 3, "I", -0.0050),
         ("c", "SMA", 1, "I", 0.0041), ("c", "CD4", 2, "I", 0.0030), ("c", "CD68", 3, "I", 0.0001),
         ("c", "KI67", 4, "I", 0.0000), ("a", "SMA", 4, "I", 0.0035), ("b", "SMA", 4, "I", 0.0036)],
-        columns=["image", "feature", "rank", "statistic", "value"]).assign(zscore=0.0, pval=0.5, pval_adj=0.9)
+        columns=["image", "feature", "rank", "statistic", "value"]).assign(zscore=0.0, pval=0.001, pval_adj=0.01)
     monkeypatch.setattr(results, "scimappro_data", lambda *a, **k: frame)
     monkeypatch.setattr(results, "_uns_dict", lambda *a, **k: {})
     body = results.svg_summary("x.h5ad", "svg", {"markers": ["CD4", "KI67", "CD68", "SMA"], "data_mode": "imaging"})
@@ -331,3 +331,79 @@ def test_distance_matrix_title_says_the_average_it_draws():
                                                                       "every cell pooled")
     C.many = False
     assert views._distance_title(C, {}).startswith("Median distance")
+
+
+# -- round 2 (2026-12-06) --------------------------------------------------------------------------------------
+
+
+def test_numbered_compare_groups_are_said_with_their_column():
+    # Damond, compared by an event column: "Cluster 5: 0.62x the share in 1.0 vs 0.0", "7 0.0, 5 1.0".
+    params = {"groups": ["0.0", "1.0"], "reference": "0.0", "groupBy": "dead", "nPerGroup": [7, 5]}
+    assert headlines.group_words(params) == {"0.0": "dead = 0", "1.0": "dead = 1"}
+    assert headlines.group_words({**params, "groups": ["ctrl", "trt"]}) == {}
+    rows = [{"feature": "5", "effect": math.log2(0.62), "effectType": "log2ShareRatio", "pval_adj": 0.26,
+             "effect_group": "1.0"}]
+    made = headlines.compare(rows, params, column=CLUSTERS, noun="clusters")
+    said = headlines.text(made["headline"])
+    assert said.startswith("Cluster 5: 0.62x the share in dead = 1 vs dead = 0") and "1.0" not in said
+    assert made["contract"]["groups"] == ["0.0", "1.0"]  # the stored values stay as they are
+    body = {"label_column": CLUSTERS, "unit": {"unit": "image"}, "contract": {**made["contract"], "per_group": [7, 5]},
+            "table": {"columns": [{"key": "type"}, {"key": "effect"}], "rows": [["5", math.log2(0.62)]]}}
+    texts = _texts(reading.in_result("compare", "forest", body, mode="imaging"))
+    assert "Cluster 5: 0.62x the share in dead = 1 vs dead = 0." in texts
+    assert "Each image counted once: 7 with dead = 0, 5 with dead = 1." in texts
+
+
+def test_heatmap_tip_names_the_layer_read():
+    # Imaging means read the main matrix (COMPUTATIONAL-15); the tip says so in the note's words, never "layer X".
+    assert results.summary_layer({"data_mode": "imaging", "layers": ["log", "scaled"]}) is None
+    assert results.reads_words("log", {}) == "the log layer (log1p values)"
+    assert results.reads_words(None, {"x_logged": True}) == "the main matrix (log1p values)"
+    body = {"column": CLUSTERS, "groups": [{"id": "0", "count": 10}, {"id": "1", "count": 10}],
+            "heat": {"markers": ["CD3"], "means": [[2.0], [0.5]], "scaled": [[1.0], [-1.0]], "layer": "log",
+                     "reads": "the log layer (log1p values)"}}
+    said = reading.in_result("cluster", "heatmap", body, mode="imaging")
+    assert said[0]["tip"].startswith("Mean of the log layer (log1p values) in each group")
+    assert "layer X" not in said[0]["tip"]
+
+
+def test_batch_headline_reads_plainly():
+    rows = [{"metric": "iLISI", "before": 3.42, "after": 3.44}]
+    made = headlines.batch(rows, 4, "imageid", {"data_mode": "imaging"}, method="harmony", rep="r")
+    assert headlines.text(made["headline"]).startswith("Image mixing barely changed: 3.42 → 3.44 (4 = fully mixed")
+
+
+def test_a_kind_next_to_itself_is_said_as_cells_next_to_each_other():
+    kinds = {"2": {"cells": 1306, "large": True}, "4": {"cells": 1479, "large": True}}
+    pairs = [{"from": "4", "to": "2", "log_ratio": 0.4, "observed": 50, "expected": 30, "n_images": 4, "above": 4,
+              "absent": 0, "floored": False},
+             {"from": "2", "to": "2", "log_ratio": -0.42, "observed": 20, "expected": 30, "n_images": 4, "above": 0,
+              "absent": 0, "floored": False}]
+    made = headlines.interaction(pairs, n_images=4, symmetric=True, kinds=kinds, column=CLUSTERS)
+    said = headlines.text(made["headline"])
+    assert "least: cluster 2 cells next to each other (1,306 cells), 0.75x" in said
+    assert "cluster 2 next to cluster 2" not in said
+    assert headlines.cells_of("T cell") == "T cells" and headlines.cells_of("B cells") == "B cells"
+
+
+def test_svg_says_no_clear_pattern_when_none_passes_scimap_pros_threshold(monkeypatch):
+    # Tonsil: Moran's I about 0.004, every adjusted p 0.68 to 0.95, headlined "Strongest spatial pattern".
+    frame = pd.DataFrame([("a", "CD4", 1, "I", 0.0086, 0.94), ("b", "CD4", 1, "I", 0.004, 0.8),
+                          ("a", "SMA", 2, "I", 0.0035, 0.95), ("b", "SMA", 2, "I", 0.0036, 0.8)],
+                         columns=["image", "feature", "rank", "statistic", "value", "pval_adj"]).assign(zscore=0.0,
+                                                                                                          pval=0.5)
+    monkeypatch.setattr(results, "scimappro_data", lambda *a, **k: frame)
+    monkeypatch.setattr(results, "_uns_dict", lambda *a, **k: {})
+    work = {"markers": ["CD4", "SMA"], "data_mode": "imaging"}
+    body = results.svg_summary("x.h5ad", "svg", work)
+    said = headlines.text(body["headline"])
+    assert said.startswith("No marker shows a clear spatial pattern (most patterned: CD4, Moran's I 0.0063, the "
+                           "median over images; none passes an adjusted p below 0.05 in any image)")
+    facts = reading.in_result("svg", "table", body, mode="imaging")
+    assert facts[0]["text"].startswith("No marker shows a clear spatial pattern: the most patterned, CD4, has")
+    assert not [f for f in facts if f["kind"] == "hypothesis"]
+    # One image where it passes: the pattern is named as before.
+    monkeypatch.setattr(results, "scimappro_data", lambda *a, **k: frame.assign(
+        pval_adj=[0.001, 0.8, 0.95, 0.8]))
+    assert headlines.text(results.svg_summary("x.h5ad", "svg", work)["headline"]).startswith(
+        "Strongest spatial pattern: CD4")
