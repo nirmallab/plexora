@@ -36,7 +36,9 @@ CATEGORIES = (
     ("qc", "QC", ("prepare", "quality", "regions", "subset")),
     ("gating", "Gating", ("gate", "gating")),
     # Normalize and PCA & neighbors are listed for counts data only, where clustering reads them.
-    ("phenotyping", "Phenotyping", ("normalize", "pca", "celltypes", "cluster", "markers", "name_groups", "umap")),
+    # Batch correction sits beside them: it reads the logged values and writes the input Clustering and UMAP use.
+    ("phenotyping", "Phenotyping", ("normalize", "pca", "batch", "celltypes", "cluster", "markers", "name_groups",
+                                    "umap")),
     ("distribution", "Distribution", ("composition", "density", "expression")),
     ("spatial", "Spatial", ("distance", "interaction", "neighborhoods", "region_enrichment", "region_expression",
                             "svg")),
@@ -85,7 +87,9 @@ COLUMN_PRODUCTS = frozenset({"labels", "clusters", "neighborhoods", "same", "fla
 #: Resolved at the first run and pinned into the step's settings (proposal A5).
 PINNED_FIELDS = {"source": ("inputs", "source"), "by": ("inputs", "by"), "roi": ("inputs", "roi"),
                  "replicate": ("kwargs", "replicateBy"), "labels": ("inputs", "labels"),
-                 "patient": ("kwargs", "nestedIn")}
+                 "patient": ("kwargs", "nestedIn"), "use": ("inputs", "use")}
+#: The field kinds pinned at the first run (PINNED_FIELDS): columns, and the corrected input Clustering and UMAP use.
+PINNED_KINDS = frozenset({"column", "representation"})
 
 
 def _rna(work) -> bool:
@@ -159,6 +163,13 @@ def _f(name, label, kind, default=None, **extra):
 #: split most panels into more clusters than there are cell types).
 LEIDEN_RESOLUTION = 0.6
 
+#: The Use field's value for the marker values themselves, uncorrected (Clustering, UMAP).
+MARKER_VALUES = "expression"
+USE_HELP = ("Automatic uses the latest Batch correction of this data, else the marker values. The marker values "
+            "themselves are never changed.")
+#: Batch correction's methods, as `pp.integrate`'s `method`.
+BATCH_METHODS = ("harmony", "combat")
+
 
 TOOLS = {
     "prepare": {
@@ -194,6 +205,8 @@ TOOLS = {
                show_if={"method": "leiden"}, help="Higher finds more, smaller clusters. 0.6 suits most panels."),
             _f("k", "Clusters", "number", 10, min=2, max=60, step=1, show_if={"method": "kmeans"}),
             _f("markers", "Markers", "markers", None),
+            # Shown once a Batch correction step has run on this data (scimapCells.js `visible`).
+            _f("use", "Use", "representation", None, optional=True, help=USE_HELP),
             _f("label", "Result name", "label", None),
             _f("seed", "Seed", "seed", 0, group="advanced"),
             _f("fit", "Fit on", "segmented", "auto", group="advanced", short="fit",
@@ -209,6 +222,7 @@ TOOLS = {
         "fields": [
             _f("neighbors", "Neighbors", "number", 15, min=2, max=200, step=1),
             _f("min_dist", "Minimum distance", "slider", 0.1, min=0.0, max=1.0, step=0.05),
+            _f("use", "Use", "representation", None, optional=True, help=USE_HELP),
             _f("label", "Result name", "label", None),
             # D10: seedless by default (it is the slowest step), said on the step.
             _f("seed", "Seed", "seed", None, optional=True, placeholder="None", warn_empty=UMAP_NO_SEED),
@@ -426,6 +440,27 @@ TOOLS = {
                    _f("markers", "Markers", "markers", None, only="imaging",
                       help="Leave empty to use every marker."),
                    _f("neighbors", "Neighbors", "number", 15, min=2, max=200, step=1)],
+    },
+    "batch": {
+        "name": "Batch correction", "icon": "layers", "call": "pp.integrate", "produces": "representation",
+        "summary": "Measures how strongly cells group by image or batch, corrects it into a new representation "
+                   "Clustering and UMAP can use, and measures again. The marker values are never changed.",
+        "fields": [_f("by", "Batch", "column", None, role="batches",
+                      help="The images by default, or a sample column such as batch, slide or patient."),
+                   _f("method", "Method", "segmented", "harmony",
+                      choices=[["harmony", "Harmony"], ["combat", "ComBat"]],
+                      help="Harmony corrects the principal components; ComBat corrects each marker's values into "
+                           "a layer of their own, then reduces them."),
+                   _f("labels", "Cell labels", "column", None, role="labels", optional=True,
+                      placeholder="None",
+                      help="Also checks that cell types stay apart after the correction. Empty measures the "
+                           "mixing only."),
+                   _f("components", "Components", "number", 30, min=2, max=200, step=1, group="advanced",
+                      short="pc", help="Principal components of the logged values, before and after."),
+                   _f("theta", "Mixing strength", "number", 2.0, min=0.0, max=10.0, step=0.5, group="advanced",
+                      show_if={"method": "harmony"}, help="Harmony's diversity penalty. Higher mixes harder."),
+                   _f("seed", "Seed", "seed", 0, group="advanced"),
+                   _f("label", "Result name", "label", None)],
     },
     "svg": {
         "name": "Spatially variable genes", "icon": "map", "call": "sp.spatiallyVariableFeatures",
@@ -674,7 +709,7 @@ ROLE_WORDS = {"clusters": "clusters", "neighborhoods": "neighborhoods", "labels"
               "result": "a Spatial distance or Cell-cell interaction step", "numbers": "a number column",
               "outcome": "a sample column with two values", "time": "a follow-up time column",
               "event": "an event column", "aggregates": "cell aggregates", "areas": "ROIs or neighborhoods",
-              "splits": "another column to split by"}
+              "splits": "another column to split by", "batches": "the images or a sample column"}
 
 #: What one value of a Split by column is called in a headline ("per ROI"), by the column's role.
 SPLIT_NOUNS = {"regions": "ROI", "neighborhoods": "neighborhood", "aggregates": "aggregate", "clusters": "cluster",
@@ -1235,6 +1270,14 @@ def columns_for(role, roles, work=None) -> list:
     if role == "replicates":
         image = (work or {}).get("image_column") or "imageid"
         return [image] + [c for c, r in roles.items() if r == "samples"]
+    if role == "batches":
+        # Batch correction: the images first (the default), then the sample columns of two values or more
+        # (batch, slide, patient), then a column of the file named like a batch that no step made.
+        image = (work or {}).get("image_column") or "imageid"
+        found = [image] + [c for c in columns_for("samples", roles, work) if c != image]
+        counts = {c["name"]: int(c.get("n") or 0) for c in (work or {}).get("columns") or []}
+        return found + [c for c, r in roles.items() if r == "labels" and c not in found and _BATCH_NAME.search(str(c))
+                        and (work is None or counts.get(c, 0) >= 2)]
     if role == "numbers":
         return number_columns(work)
     if role == "outcome":
@@ -1255,6 +1298,8 @@ def columns_for(role, roles, work=None) -> list:
     return [c for c, r in roles.items() if r == role]
 
 
+#: A column of the file Batch correction offers as a batch, by its name: batch, slide, run, TMA, scanner, site.
+_BATCH_NAME = re.compile(r"batch|slide|^run|_run|tma|chip|scanner|site|cohort|donor|patient|section", re.I)
 #: A follow-up time column, by its name: months, days, OS, PFS, survival.
 _TIME = re.compile(r"time|month|day|year|week|surviv|follow|duration|^os|_os|^pfs|_pfs|^dfs|^rfs|^efs|^ttp", re.I)
 #: An event column, by its name: death, status, event, relapse, progression.
@@ -1441,6 +1486,12 @@ def _field_word(field, value, advanced) -> str:
         if not value:
             return ""
         return _list_word(value if isinstance(value, (list, tuple)) else [value])
+    if kind == "representation":
+        # A corrected input names the result (`leiden_r0p6_harmony_imageid`); the marker values add nothing,
+        # so a step that never used a correction keeps its name.
+        if value in (None, "", MARKER_VALUES):
+            return ""
+        return re.sub(r"[^A-Za-z0-9_]+", "", re.sub(r"^integrate_", "", str(value)))[:24].strip("_")
     return ""
 
 
@@ -1450,6 +1501,10 @@ def name_base(tool_id, params, source=None) -> str:
         return "kmeans" if (params or {}).get("method", "leiden") == "kmeans" else "leiden"
     if tool_id == "markers":
         return f"markers_{source}" if source else "rankFeatures"
+    if tool_id == "batch":
+        # SCIMAP Pro's call, its method and the batch column: `integrate_harmony_imageid`.
+        method = (params or {}).get("method") or "harmony"
+        return f"integrate_{_word(method, 12)}_{_word((params or {}).get('by') or source or 'imageid', 24)}"
     return tool_id
 
 
@@ -1458,7 +1513,9 @@ def setting_name(tool_id, params, work=None, source=None) -> str:
     what its settings say (module comment above). Deterministic: the same settings give the same name."""
     fields = TOOLS[tool_id]["fields"]
     p = {**defaults(tool_id), **{k: v for k, v in (params or {}).items() if v not in (None, "")}}
-    skip = {"method"} if tool_id == "cluster" else set()
+    skip = {"method"} if tool_id in ("cluster", "batch") else set()
+    if tool_id == "batch" and not p.get("by"):
+        p["by"] = source or (work or {}).get("image_column") or "imageid"
     words = {}
     for f in fields:
         if f["kind"] in _UNNAMED_KINDS or f.get("display") or f.get("naming") is False or f["name"] in skip:
@@ -1553,6 +1610,14 @@ def preview_label(document, work, cell, source=None) -> str | None:
     if tool_id in FIXED_NAMES:
         own = ((cell.get("run") or {}).get("effective") or {}).get("label")
         return own or default_label(tool_id, params, set(), source)
+    if tool_id in ("cluster", "umap"):
+        # The corrected input it would read names the result, as the run names it (`effective`).
+        try:
+            rep = representation(params, document, work)
+        except ValueError:
+            rep = None
+        if rep:
+            params = {**params, "use": rep}
     return auto_label(tool_id, params, work, document, cell["id"], source)[0]
 
 
@@ -1716,6 +1781,52 @@ def raw_confirmed(document, work) -> bool:
     return read in ("intensity", "counts")
 
 
+def corrected_reps(document, work) -> list:
+    """The corrected representations (`obsm` keys) this notebook's Batch correction steps wrote on this data,
+    oldest first. Only a done run's, and only while the data still holds it."""
+    work = work or {}
+    data_id = work.get("data_id") or "main"
+    held = set(work.get("obsm") or []) if "obsm" in work else None
+    out = []
+    for cell in (document or {}).get("cells") or []:
+        run = cell.get("run") or {}
+        if cell.get("tool") != "batch" or run.get("status") != "done" or (cell.get("data_id") or "main") != data_id:
+            continue
+        rep = ((run.get("effective") or {}).get("display") or {}).get("rep")
+        if rep and (held is None or rep in held) and rep not in out:
+            out.append(rep)
+    return out
+
+
+def use_choices(document, work) -> list:
+    """The Use field's choices besides Automatic: the marker values, then each corrected representation. Empty
+    while there is no correction, which hides the field."""
+    reps = corrected_reps(document, work)
+    return [MARKER_VALUES] + reps if reps else []
+
+
+def representation(p, document, work):
+    """The corrected representation a Clustering or UMAP step reads, or None for the marker values.
+
+    Chosen: used or refused, never swapped for another. Automatic: the latest correction of this data, unless the
+    step chose markers or a matrix of its own (a representation reads neither)."""
+    use = str((p or {}).get("use") or "").strip()
+    reps = corrected_reps(document, work)
+    if use == MARKER_VALUES:
+        return None
+    if use:
+        if use not in reps:
+            raise ValueError(f"{use} is no longer in the data. Choose another input under Use, or run Batch "
+                             "correction again.")
+        if (p or {}).get("markers") or (p or {}).get("layer"):
+            raise ValueError("A corrected input reads every marker of its correction: clear Markers and Expression "
+                             "values, or use the marker values.")
+        return use
+    if (p or {}).get("markers") or (p or {}).get("layer") or (p or {}).get("leave_out"):
+        return None
+    return reps[-1] if reps else None
+
+
 def _graph_neighbors(document, work=None):
     """The neighbor count of the shared graph (`obsp['connectivities']`) the
     PCA & neighbors step built, or None when no step built one. With `work`,
@@ -1803,6 +1914,103 @@ def _file_graph(work) -> dict:
                          f"{n:,} cells, so it was made for other cells. Remove useGraph = True to build "
                          "one from the markers.")
     return {"rows": found["rows"], "isolated": found["isolated"]}
+
+
+#: The neighbors `pp.batchMetrics` measures mixing over (its own default, said).
+BATCH_NEIGHBORS = 15
+
+
+def batch_count(work, by) -> int:
+    """How many values the batch column holds in this data: the images, or a sample column's values."""
+    work = work or {}
+    if by == (work.get("image_column") or "imageid"):
+        return len(work.get("images") or [])
+    found = next((c for c in work.get("columns") or [] if c.get("name") == by), None)
+    return int((found or {}).get("n") or 0)
+
+
+def _batch(p, roles, work, document, label, image, said):
+    """Batch correction's calls: `(kwargs, before, after, inputs, display)`.
+
+    The logged values reduced to principal components (imaging: scaled per marker into the layer PCA & neighbors
+    writes, then `pp.pca` into `<label>_uncorrected`; counts: the X_pca PCA & neighbors made), then
+    `pp.integrate`: Harmony corrects those components into `obsm[label]`; ComBat corrects each marker's logged
+    values into `layers[label]`, reduced the same way into `obsm[<label>_pca]`. `pp.batchMetrics` measures the
+    mixing on both, before and after, under `<label>_before` and `<label>_after`. Nothing reads or writes the
+    marker values themselves."""
+    method = str(p.get("method") or "harmony")
+    if method not in BATCH_METHODS:
+        raise ValueError(f"Method is Harmony or ComBat, not {method}.")
+    by = p.get("by") or image
+    if by not in columns_for("batches", roles, work):
+        raise ValueError(gone(by, "batches"))
+    n = batch_count(work, by)
+    if n < 2:
+        raise ValueError(f"{by} holds {n} value{'' if n == 1 else 's'} in this data: a batch needs two or more "
+                         "to correct.")
+    labels = p.get("labels") or None
+    if labels:
+        plain = [c for c in columns_for("labels", roles, work) if roles.get(c) != "regions"]
+        if labels not in plain:
+            raise ValueError(gone(labels, "labels"))
+    seed = int(p.get("seed") or 0)
+    rna = _rna(work)
+    # Imaging: every marker but the nuclear stains, as Clustering reads them by default.
+    markers = None if rna else _markers(None, work)
+    n_features = len(markers) if markers is not None else len(work.get("markers") or [])
+    _two_features("Batch correction", n_features, work)
+    n_comps = max(1, min(int(p.get("components") or 30), n_features - 1))
+    matrix, before = matrix_for(work, takes_log=False)
+    layer = matrix["layer"]
+    after = []
+
+    def reduce(source, key, scaled):
+        """`pp.scale` (imaging) then `pp.pca` of `source` into `obsm[key]`."""
+        calls, read = [], source
+        if not rna:
+            calls.append({"key": "pp.scale", "label": None, "writes": [f"layers:{scaled}"],
+                          "kwargs": {"layer": source, "targetLayer": scaled, "maxValue": 10.0, "recompute": True}})
+            read = scaled
+        pca = {"layer": read, "nComps": n_comps, "useHighlyVariable": rna, "randomState": seed, "label": key,
+               "recompute": True}
+        if markers is not None:
+            pca["subsetMarkers"] = markers
+        calls.append({"key": "pp.pca", "label": None, "writes": [f"obsm:{key}"], "kwargs": pca})
+        return calls
+
+    if rna:
+        # Counts: the components PCA & neighbors made (a need of the step on counts).
+        if "X_pca" not in (work.get("obsm") or []):
+            raise ValueError("Run PCA & neighbors first: Batch correction corrects its components on counts data.")
+        uncorrected = "X_pca"
+    else:
+        uncorrected = f"{label}_uncorrected"
+        before += reduce(layer, uncorrected, SCALED_LAYER)
+    if method == "harmony":
+        kwargs = {"batch": by, "method": "harmony", "useRep": uncorrected, "label": label,
+                  "theta": float(p.get("theta") if p.get("theta") not in (None, "") else 2.0),
+                  "randomState": seed, "recompute": True}
+        rep = label
+    else:
+        kwargs = {"batch": by, "method": "combat", "layer": layer, "log": False, "label": label, "recompute": True}
+        rep = f"{label}_pca"
+        after += reduce(label, rep, f"{label}_scaled")
+    measured = {}
+    for when, key in (("before", uncorrected), ("after", rep)):
+        name = f"{label}_{when}"
+        metrics = {"batch": by, "useRep": key, "nNeighbors": BATCH_NEIGHBORS, "randomState": seed, "label": name,
+                   "recompute": True}
+        if labels:
+            metrics["groupBy"] = labels
+        after.append({"key": "pp.batchMetrics", "label": name,
+                      "writes": [f"uns:{name}", f"uns:{name}_params", f"obs:{name}_iLISI"]
+                      + ([f"obs:{name}_cLISI"] if labels else []),
+                      "kwargs": metrics})
+        measured[when] = name
+    inputs = {"by": by, **({"labels": labels} if labels else {})}
+    display = {"method": method, "batch": by, "n_batches": n, "rep": rep, "uncorrected": uncorrected,
+               "metrics": measured, "labels": labels, "layer": layer or "X", "components": n_comps}
+    return kwargs, before, after, inputs, display
 
 
 def effective(tool_id, params, work, document, cell_id) -> dict:
@@ -1899,6 +2107,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         source = default_choice(field.get("role"), choices, roles, document, exclude=mine)
         if source is None:
             raise ValueError(f"{tool['name']} needs {ROLE_WORDS.get(field.get('role'), 'labels')} first.")
+    # Clustering and UMAP: the corrected representation they read, or None for the marker values (as before any
+    # Batch correction ran, so an older notebook calls exactly as it did).
+    use_rep = representation(p, document, work) if tool_id in ("cluster", "umap") else None
     label = str(p.get("label") or "").strip()
     named = None
     if label:
@@ -1907,8 +2118,11 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         # A rerun of Name groups keeps its column, so the steps reading it stay put.
         label = own if tool_id == "name_groups" and own else default_label(tool_id, p, taken, source)
     else:
-        # Named by its settings (`auto_label`): other settings, a new column; the same, its own again.
-        label, named = auto_label(tool_id, p, work, document, cell_id, source, taken)
+        # Named by its settings (`auto_label`): other settings, a new column; the same, its own again. A corrected
+        # input chosen automatically names the result as a chosen one does.
+        said_p = {**p, "use": use_rep} if use_rep else p
+        label, named = auto_label(tool_id, said_p, work, document, cell_id,
+                                  p.get("by") or image if tool_id == "batch" else source, taken)
     if p.get("label") and tool_id == "name_groups":
         # A name the user typed: never the column it renames, never another
         # step's column (a rerun of this step may reuse its own).
@@ -1952,7 +2166,17 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         own = _graph_run(document, work)
         chosen = markers is not None or bool(p.get("layer"))
         graph = None
-        if p["method"] == "leiden":
+        if use_rep:
+            # The corrected representation of a Batch correction step: SCIMAP Pro clusters it in place of the
+            # marker values, over a graph of its own (never the stored one other steps read).
+            kwargs.pop("subsetMarkers", None)
+            kwargs.update(useRep=use_rep, useGraph=False)
+            inputs["use"] = use_rep
+            if p["method"] == "leiden":
+                graph = {"from": "rep", "rep": use_rep,
+                         "neighbors": int(asked.get("leidenNearestNeighbors") or CLUSTER_NEIGHBORS)}
+                kwargs["leidenNearestNeighbors"] = graph["neighbors"]
+        elif p["method"] == "leiden":
             # QA-R5-03: a graph is partitioned only when this notebook's PCA &
             # neighbors step built it on this data. A graph the file came with
             # is used only when asked (Advanced: useGraph = True), after a check.
@@ -1966,7 +2190,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             else:
                 graph = {"from": "built", "neighbors": int(asked.get("leidenNearestNeighbors") or CLUSTER_NEIGHBORS),
                          "features": n_used}
-        if graph and graph["from"] in ("step", "file"):
+        if use_rep:
+            pass  # set above: the corrected representation, its own graph
+        elif graph and graph["from"] in ("step", "file"):
             kwargs["useGraph"] = True
             if said and graph["from"] == "step":
                 # The graph PCA & neighbors built, read as SCIMAP Pro's workflow reads it.
@@ -2014,12 +2240,18 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                                      "layer": kwargs.get("layer"), "leaveOut": 1, "label": distinct,
                                      "recompute": True}})
     elif tool_id == "umap":
-        _two_features("UMAP", len(work.get("markers") or []), work)
+        if not use_rep:
+            _two_features("UMAP", len(work.get("markers") or []), work)
         kwargs = {"nNeighbors": int(p.get("neighbors", 15)), "minDist": float(p.get("min_dist", 0.1)),
                   "randomState": None if p.get("seed") in (None, "") else int(p["seed"]),
                   "label": label, "imageId": image, "useGraph": True, "fitSample": "auto" if p.get("fit", "auto") == "auto" else None,
                   **expression_layer(work, p.get("layer"))}
-        if p.get("layer"):
+        if use_rep:
+            # A Batch correction's representation, over a graph of its own: never a rebuild of the stored graph
+            # Clustering reads (SCIMAP Pro overwrites it when asked for another representation).
+            kwargs.update(useRep=use_rep, useGraph=False)
+            inputs["use"] = use_rep
+        elif p.get("layer"):
             # A chosen matrix is embedded as it is: not X_pca, not a stored graph.
             kwargs.update(useRep=None, useGraph=False)
         elif (_graph_neighbors(document) is None and not _rna(work)) or \
@@ -2365,6 +2597,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         kwargs = {**_recipe(said, "pp.neighbors"), "nNeighbors": int(p.get("neighbors", 15)),
                   "randomState": int(p.get("seed", 0))}
         label = None
+    elif tool_id == "batch":
+        kwargs, before, after, inputs, display = _batch(p, roles, work, document, label, image, said)
     elif tool_id == "svg":
         genes = _markers(p.get("markers"), work)
         matrix, made = matrix_for(work, takes_log=False)
@@ -2572,8 +2806,8 @@ def default_choice(role, choices, roles, document, exclude=()):
     choices = [c for c in choices or () if c not in set(exclude or ())]
     if not choices:
         return None
-    if role == "splits":
-        return choices[0]  # the image: today's Cell composition
+    if role in ("splits", "batches"):
+        return choices[0]  # the image: today's Cell composition, Batch correction's default batch
     if role in ("labels", "labels_states"):
         plain = [c for c in choices if roles.get(c) not in ("regions", "neighborhoods", "states", "aggregates")]
         choices = plain or [c for c in choices if roles.get(c) != "regions"] or choices
@@ -2739,7 +2973,7 @@ def ran_on(cell) -> dict:
     if not eff:
         return {}
     fields = {f["name"] for f in TOOLS.get((cell or {}).get("tool"), {}).get("fields") or ()
-              if f["kind"] == "column" and not f.get("display")}
+              if f["kind"] in PINNED_KINDS and not f.get("display")}
     out = {}
     for name in PINNED_FIELDS:
         value = _pinned_value(eff, name)
@@ -2764,7 +2998,7 @@ def pins(tool_id, params, effective) -> dict:
     settings left empty: stored in the settings and marked default, so a
     later column never moves the step (PRINCIPLES-02)."""
     fields = {f["name"] for f in TOOLS.get(tool_id, {}).get("fields") or ()
-              if f["kind"] == "column" and not f.get("display")}
+              if f["kind"] in PINNED_KINDS and not f.get("display")}
     out = {}
     for name in PINNED_FIELDS:
         if name not in fields or (params or {}).get(name) not in (None, ""):
@@ -3485,7 +3719,13 @@ def chips(tool_id, eff, work, ran=None) -> list:
         # What was read: the graph it partitioned, or the matrix it built its
         # own graph over (COMPUTATIONAL-03, COMPUTATIONAL-R5-09, POWER-USER-R5-04).
         partitioned = bool(graph) if ran is not None else (said.get("from") in ("step", "file"))
-        if partitioned and said.get("from") == "file":
+        if k.get("useRep"):
+            # A Batch correction's representation, over a graph of its own.
+            partitioned = True
+            out.append(f"On {k['useRep']} (corrected)"
+                       + (f", graph of {k['leidenNearestNeighbors']} neighbors" if k.get("leidenNearestNeighbors")
+                          else ""))
+        elif partitioned and said.get("from") == "file":
             # QA-R5-03: never called a PCA & neighbors graph when no step built it.
             iso = int(said.get("isolated") or 0)
             out.append("On the neighbor graph that came with the file"
@@ -3515,7 +3755,14 @@ def chips(tool_id, eff, work, ran=None) -> list:
     elif tool_id == "umap":
         out += [f"{k.get('nNeighbors')} neighbors", f"Minimum distance {k.get('minDist'):g}",
                 "No seed" if k.get("randomState") is None else f"Seed {k.get('randomState')}"]
-        out += _matrix_chip(k, work)
+        out += [f"On {k['useRep']} (corrected)"] if k.get("useRep") else _matrix_chip(k, work)
+    elif tool_id == "batch":
+        shown = eff.get("display") or {}
+        out += ["Harmony" if k.get("method") == "harmony" else "ComBat", f"Batch {k.get('batch')}",
+                f"{shown.get('components')} components" if shown.get("components") else None,
+                f"Mixing strength {k['theta']:g}" if k.get("theta") is not None else None,
+                f"Checked on {shown['labels']}" if shown.get("labels") else None]
+        out = [w for w in out if w]
     elif tool_id in ("distance",):
         out += [f"From {k.get('phenotype')}", k.get("summary", "median").capitalize()]
         if k.get("nPerms"):

@@ -329,6 +329,14 @@ def _stability_recipe(sm, sample, eff, work) -> tuple[dict, dict]:
     kwargs["useGraph"] = False
     kwargs.pop("graphKey", None)
     space = {"useRep": None, "layer": kwargs.get("layer")}
+    rep = kwargs.get("useRep")
+    if graph.get("from") == "rep" or (rep and not leiden):
+        # A Batch correction's representation: reclustered and measured on the sample's rows of it.
+        if rep not in sample.obsm:
+            raise ValueError(f"the sample has no {rep}")
+        if leiden:
+            kwargs.setdefault("leidenNearestNeighbors", tools.CLUSTER_NEIGHBORS)
+        return kwargs, {"useRep": rep, "layer": None}
     if partitioned and graph.get("from") != "file" and "X_pca" in sample.obsm:
         kwargs.update(useRep="X_pca", leidenNearestNeighbors=int(
             graph.get("neighbors") or kwargs.get("leidenNearestNeighbors") or tools.CLUSTER_NEIGHBORS))
@@ -2211,6 +2219,65 @@ def normalize_summary(eff, work):
                                  "steps read it from here on."}}
 
 
+#: `pp.batchMetrics`' metrics in the order the table lists them, with their names in words.
+BATCH_METRICS = (("iLISI", "Batch mixing (iLISI)"), ("batchSilhouette", "Batch overlap (silhouette)"),
+                 ("cLISI", "Cell-type purity (cLISI)"), ("labelSilhouette", "Cell-type separation (silhouette)"),
+                 ("graphConnectivity", "Cell-type connectivity"))
+
+
+def _metric_rows(path, key) -> dict:
+    """`{metric: {value, higher, range, n}}` of one `pp.batchMetrics` table, as SCIMAP Pro stored it."""
+    try:
+        frame = _uns_frame(path, key)
+    except KeyError:
+        return {}
+    out = {}
+    if not hasattr(frame, "iterrows"):
+        return out
+    for name, row in frame.iterrows():
+        value = row.get("value")
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            value = None
+        out[str(name)] = {"value": None if value is None or not math.isfinite(value) else value,
+                          "higher": bool(row.get("higherIsBetter")), "range": str(row.get("range") or ""),
+                          "n": int(row.get("nCells") or 0)}
+    return out
+
+
+def batch_summary(path, label, work, eff) -> dict:
+    """Batch correction: SCIMAP Pro's `pp.batchMetrics` before and after `pp.integrate`, side by side, and the
+    headline read from them. Nothing here is computed: each number is a stored table's."""
+    from plexora.plugins.scimap.server import headlines
+
+    display = eff.get("display") or {}
+    keys = display.get("metrics") or {"before": f"{label}_before", "after": f"{label}_after"}
+    before, after = _metric_rows(path, keys.get("before")), _metric_rows(path, keys.get("after"))
+    params = _uns_dict(path, f"{keys.get('after')}_params")
+    n = int(params.get("nBatches") or display.get("n_batches") or 0)
+    rows = []
+    for metric, name in BATCH_METRICS:
+        if metric not in before and metric not in after:
+            continue
+        b, a = before.get(metric) or {}, after.get(metric) or {}
+        rows.append({"metric": metric, "name": name, "before": b.get("value"), "after": a.get("value"),
+                     "higher": bool(a.get("higher", b.get("higher"))), "range": a.get("range") or b.get("range")})
+    columns = [{"key": "name", "label": "Measure", "num": False}, {"key": "before", "label": "Before", "num": True},
+               {"key": "after", "label": "After", "num": True}, {"key": "better", "label": "Better", "num": False},
+               {"key": "range", "label": "Range", "num": False}]
+    table = {"columns": columns,
+             "rows": [[r["name"], _num(r["before"], 3) if r["before"] is not None else None,
+                       _num(r["after"], 3) if r["after"] is not None else None,
+                       "higher" if r["higher"] else "lower", r["range"]] for r in rows]}
+    body = {"method": display.get("method"), "batch": display.get("batch"), "n_batches": n,
+            "rep": display.get("rep"), "uncorrected": display.get("uncorrected"), "labels": display.get("labels"),
+            "metrics": rows, "table": table}
+    body.update(headlines.batch(rows, n, display.get("batch"), work, method=display.get("method"),
+                                labels=display.get("labels"), rep=display.get("rep")))
+    return body
+
+
 #: Tools whose result is a test across replicates: the unit line names them.
 TESTED = frozenset({"compare", "region_expression", "association", "survival", "mixed_model"})
 
@@ -2303,6 +2370,8 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         body = normalize_summary(eff, work)
     elif tool_id == "pca":
         body = pca_summary(eff, work)
+    elif tool_id == "batch":
+        body = batch_summary(path, label, work, eff)
     elif tool_id == "umap":
         # The points are in SCIMAP Pro's figure (figures.py); the summary
         # carries only what the page prints.

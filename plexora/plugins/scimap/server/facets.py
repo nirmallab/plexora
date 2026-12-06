@@ -21,7 +21,7 @@ import json
 SPATIAL = {"quality", "distance", "interaction", "neighborhoods", "svg", "regions", "proximity", "aggregates",
            "hotspots", "gradients", "boundary"}
 EXPRESSION = {"cluster", "umap", "pca", "markers", "expression", "gate", "celltypes",
-              "region_expression", "svg", "normalize", "hotspots", "gradients"}
+              "region_expression", "svg", "normalize", "hotspots", "gradients", "batch"}
 IMAGE_SCOPE = {"regions", "quality", "gate", "celltypes"}
 ALL = ("images", "coords", "markers", "policy")
 

@@ -1536,6 +1536,60 @@ def composition(body, sample_word="image") -> dict:
     return out
 
 
+#: A change in a batch measure smaller than this share of its range reads as "barely changed".
+BATCH_STEP = 0.05
+
+
+def batch(rows, n, by, work, *, method=None, labels=None, rep=None) -> dict:
+    """Batch correction: SCIMAP Pro's `pp.batchMetrics` before and after `pp.integrate`. Leads with how many
+    batches each cell's neighbors draw from (iLISI), then whether cell types stayed apart (when labels were
+    given), then the small-n caveat. Describes the batches read; never a test."""
+    sample = _words(work).get("sample") or "image"
+    one, many = _replicate_word(by, sample)
+    if many == one + "s" and one.endswith(("s", "x", "ch", "sh")):
+        many = one + "es"
+    found = {r.get("metric"): r for r in rows or ()}
+
+    def pair(metric):
+        r = found.get(metric) or {}
+        b, a = _finite(r.get("before")), _finite(r.get("after"))
+        return (b, a) if b is not None and a is not None else None
+
+    span = max(1.0, float(n) - 1.0)
+    mixing = pair("iLISI")
+    if mixing:
+        b, a = mixing
+        if a - b > BATCH_STEP * span:
+            strong = f"Mixing rose from {b:.2f} to {a:.2f}"
+        elif b - a > BATCH_STEP * span:
+            strong = f"Mixing fell from {b:.2f} to {a:.2f}"
+        else:
+            strong = f"Mixing barely changed ({b:.2f} to {a:.2f})"
+        rest = (f" of {n} {many}: how many {many} each cell's neighbors come from (iLISI; {n} is even "
+                "mixing).")
+    else:
+        overlap = pair("batchSilhouette")
+        strong = (f"Batch overlap {overlap[0]:.2f} before, {overlap[1]:.2f} after" if overlap
+                  else "No batch measure was stored")
+        rest = " (silhouette; 1 is full overlap)." if overlap else "."
+    apart = pair("labelSilhouette")
+    if labels and apart:
+        b, a = apart
+        if b - a > BATCH_STEP:
+            rest += (f" Cell types moved closer together ({labels}: separation {b:.2f} to {a:.2f}): the correction "
+                     "may have removed biology too.")
+        else:
+            rest += f" Cell types stayed apart ({labels}: separation {b:.2f} to {a:.2f})."
+    elif not labels:
+        rest += " Choose Cell labels to check that cell types stay apart."
+    if rep:
+        rest += f" The marker values are unchanged; Clustering and UMAP can use {rep}."
+    rest += (f" With {n} {plural(n, one, many)}, this describes them, not a test. Where a condition differs "
+             f"between {many}, the correction removes it too.")
+    return {"headline": {"strong": strong, "rest": rest},
+            "contract": {"effect": "iLISI", "p_read": False, "describes": True, "n": n}}
+
+
 __all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "association",
            "compare", "compare_described", "composition", "feature_name", "floored", "rank_compare", "survival",
            "count", "distance", "doubt_sentence", "gate", "interaction", "labels", "markers", "niche_hypothesis",

@@ -1017,6 +1017,9 @@ def _cell_view(cell, document, work, roles):
     mine = tools.own_outputs(cell)
     out["choices"] = {f["name"]: [c for c in tools.columns_for(f.get("role"), roles, work) if c not in mine]
                       for f in tool.get("fields", []) if f["kind"] == "column"}
+    # Clustering's and UMAP's Use: the marker values and each Batch correction of this data (none: no field).
+    out["choices"].update({f["name"]: tools.use_choices(document, work)
+                           for f in tool.get("fields", []) if f["kind"] == "representation"})
     # The column a step reads when none is chosen: what it ran on once it has
     # run (pinned, no drift), else the latest one made.
     roles_of = {f["name"]: f.get("role") for f in tool.get("fields", [])}
@@ -1073,9 +1076,11 @@ def _cell_view(cell, document, work, roles):
     if work.get("exists"):
         invalid = []
         for f in tool.get("fields", []):
-            if f["kind"] != "column" or f.get("display") or f.get("role") == "nuclear":
+            if f["kind"] not in tools.PINNED_KINDS or f.get("display") or f.get("role") == "nuclear":
                 continue
             value = (cell.get("params") or {}).get(f["name"]) or (ran.get(f["name"]) if cell.get("run") else None)
+            if f["kind"] == "representation" and value == tools.MARKER_VALUES:
+                continue  # the marker values are always there
             if value and value not in out["choices"].get(f["name"], []):
                 reason = (f"{value} is this step's own result." if value in mine
                           else "Split by a column other than the cell labels."
@@ -1931,7 +1936,8 @@ def clash(document, cell, work, effective) -> dict | None:
 
 
 #: Where each kind of step's typed name is written, for `clash`.
-CLASH_SLOTS = {**{p: "obs" for p in tools.COLUMN_PRODUCTS}, "embedding": "obsm", "layer": "layers"}
+CLASH_SLOTS = {**{p: "obs" for p in tools.COLUMN_PRODUCTS}, "embedding": "obsm", "layer": "layers",
+               "representation": "obsm"}
 
 
 def _slot_names(work, slot) -> set:

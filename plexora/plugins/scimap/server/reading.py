@@ -565,6 +565,27 @@ def _graph(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, [], could)
 
 
+def _batch(tool_id, view_id, body, opts, entry, mode):
+    """Batch correction: the mixing before and after, from SCIMAP Pro's tables, and cell types when labelled."""
+    w = _words(mode)
+    rows = {r.get("metric"): r for r in body.get("metrics") or ()}
+    facts = []
+    mixing = rows.get("iLISI") or {}
+    if mixing.get("before") is not None and mixing.get("after") is not None:
+        facts.append(_fact(f"Each {w['unit']}'s neighbors came from {mixing['before']:.2f} batches before the "
+                           f"correction and {mixing['after']:.2f} after, of {_int(body.get('n_batches') or 0)}.",
+                           tip="iLISI, pp.batchMetrics."))
+    apart = rows.get("labelSilhouette") or {}
+    if apart.get("before") is not None and apart.get("after") is not None:
+        facts.append(_fact(f"Cell types in {body.get('labels')} were {apart['before']:.2f} apart before and "
+                           f"{apart['after']:.2f} after (1 is fully apart).", tip="Label silhouette."))
+    if body.get("rep"):
+        facts.append(_fact(f"The corrected input is {body['rep']}; the marker values are unchanged."))
+    could = _could(f"{w['sample'].capitalize()}s that still sit apart may differ by biology; a condition that "
+                   "differs between batches is removed with them.")
+    return _fit(facts, [], could)
+
+
 def _normalized(tool_id, view_id, body, opts, entry, mode):
     w = _words(mode)
     facts = []
@@ -1541,7 +1562,7 @@ _FAMILIES = {"groups": _groups, "nbh_labels": _groups, "expression": _expression
              "neighborhoods": _neighborhoods, "markers": _markers, "svg": _svg, "regions": _regions,
              "association": _association, "survival": _survival, "proximity": _proximity,
              "aggregates": _aggregates, "hotspots": _hotspots, "gradients": _gradients, "boundary": _boundary,
-             "mixed_model": _mixed_model, "fold_change": _fold_change}
+             "mixed_model": _mixed_model, "fold_change": _fold_change, "batch": _batch}
 _TOOLS = {"region_expression": _regions}
 
 
