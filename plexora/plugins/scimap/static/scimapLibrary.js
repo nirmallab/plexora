@@ -42,6 +42,11 @@ window.ScimapLibrary = (function () {
             go(href) { window.location.href = href; },
             goNotebook(id) { window.location.href = base + "/notebook/" + encodeURIComponent(id); },
             toast(text) {
+                // Core's notice on core's page, in the page's theme -- the notebook's own was light here.
+                if (window.PlexoraToast && typeof window.PlexoraToast.show === "function") {
+                    window.PlexoraToast.show({ title: text });
+                    return;
+                }
                 if (toastNode) toastNode.remove();
                 toastNode = h("div.sm-toast", { role: "status" }, h("span", null, text));
                 scope.append(toastNode);
