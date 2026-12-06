@@ -980,6 +980,9 @@ window.ScimapCells = (function () {
         return [box];
     }
 
+    // Suggestion tiers that name no cell type (tl.nameClusters): Unknown, a mixture, an artifact.
+    const NO_TYPE_TIERS = new Set(["unknown", "mixed", "artifact"]);
+
     // Every label typed in this notebook's annotate steps: what a cell-type
     // field suggests, so one name is reused across clusters and steps.
     function knownLabels(ctx, names) {
@@ -1008,6 +1011,24 @@ window.ScimapCells = (function () {
             clear.disabled = !labeled() && !local.cleared;
         };
         const combos = [];
+        // Clustering's suggested names (tl.nameClusters) live in the name field itself: the suggestion is its muted
+        // placeholder, a check at its right (or Enter, Tab) fills it in, and its dropdown lists the top candidates
+        // with their confidence above the notebook's labels. Nothing is filled without a click or a key.
+        const N = U.names;
+        const data = cell.data_id || "main";
+        const nameOf = N && N.has(source, data) ? N.of(source, data) : null;
+        const conf = (c) => (c === null || c === undefined ? null : Number(c).toFixed(2));
+        const suggested = (rec) => {
+            if (!rec || !rec.name) return [];
+            const top = (rec.top || []).slice(0, 3);
+            const named = !NO_TYPE_TIERS.has(rec.tier) && top.length;
+            // A named suggestion is its first candidate as the tier says it ("T cell (likely)"); an Unknown, a
+            // mixture or an artifact is none of them, and the field's placeholder says it.
+            const out = (named ? [[rec.name, top[0][1]], ...top.slice(1)] : top)
+                .map(([value, c]) => ({ value, aside: conf(c), section: "Suggested", icon: "wand" }));
+            if (rec.note) out.push({ note: rec.note, section: "Suggested" });
+            return out;
+        };
         const statusOf = (row, g) => {
             const on = Boolean(String(names[g.id] || "").trim());
             row.classList.toggle("is-labeled", on);
@@ -1017,8 +1038,13 @@ window.ScimapCells = (function () {
         const rows = shown.map((g, i) => {
             const markers = (summary.top_markers || [])[groups.indexOf(g)] || [];
             const row = h("div.sm-annot-row", { role: "row" });
+            const rec = nameOf ? nameOf(g.id) : null;
             const combo = U.combo({ value: names[g.id] || "", placeholder: "Enter a name", label: "Name for " + g.id,
-                suggest: () => knownLabels(ctx, names),
+                accept: rec && rec.name ? { value: rec.name, label: "Use the suggestion" } : null,
+                suggest: () => {
+                    const top = suggested(rec);
+                    return top.concat(knownLabels(ctx, names).filter((v) => !top.some((t) => t.value === v)));
+                },
                 onInput: (v) => { names[g.id] = v; statusOf(row, g); paintProgress(); },
                 onCommit: () => ctx.setParams(cell.id, { names: Object.assign({}, names) }),
                 onNav: (d) => { const next = combos[i + d]; if (next) next.focus(); } });
@@ -1068,10 +1094,24 @@ window.ScimapCells = (function () {
             ctx.rerender(cell.id);
         } });
         clear.setAttribute("data-tooltip", local.cleared ? "Put the labels back" : "Empty every label (undo for 10 s)");
+        // "Accept suggestions": the empty rows whose suggestion is sure (tier high), and only those.
+        const sure = nameOf ? groups.filter((g) => { const r = nameOf(g.id); return r && r.tier === "high" && r.name; }) : [];
+        const acceptAll = sure.length ? button("Accept suggestions", { icon: "check", onclick: () => {
+            sure.forEach((g) => { if (!String(names[g.id] || "").trim()) names[g.id] = nameOf(g.id).name; });
+            ctx.setParams(cell.id, { names: Object.assign({}, names) }, true);
+            ctx.rerender(cell.id);
+        } }) : null;
+        if (acceptAll) {
+            const open = sure.filter((g) => !String(names[g.id] || "").trim()).length;
+            acceptAll.disabled = !open;
+            acceptAll.setAttribute("data-tooltip", open ? "Fills the " + (open === 1 ? "group" : open + " groups") +
+                " with a sure suggestion; the rest stay as they are" : "Every sure suggestion is in");
+        }
         const more = groups.length > limit ? h("button.sm-btn-link.sm-annot-more", { type: "button",
             onclick: () => { local.showAll = true; ctx.rerender(cell.id); } }, "Show all " + groups.length + " groups") : null;
-        const out = h("div.sm-annot-table", { role: "table", "aria-label": "Group names" }, head, rows.flat(), more,
-            h("div.sm-annot-foot", null, save, clear, h("span.sm-annot-rule"),
+        const out = h("div.sm-annot-table" + (nameOf ? ".has-offers" : ""), { role: "table", "aria-label": "Group names" }, head, rows.flat(), more,
+            // With suggestions the bar ends on the "inferred" label at the right; the note takes its own line.
+            h("div.sm-annot-foot" + (nameOf ? ".has-offers" : ""), null, save, clear, acceptAll, nameOf ? N.inferred("is-foot") : h("span.sm-annot-rule"),
                 h("span.sm-annot-note", null, icon("info", "xs"), "The same name on several groups joins them. Writes a new column; ",
                     h("span.sm-mono", null, source), " stays as it is.")));
         paintProgress();
@@ -1134,6 +1174,11 @@ window.ScimapCells = (function () {
             parts.push(h("p.sm-unit" + (body.unit && body.unit.hand ? ".is-hand" : "") + (scope ? ".has-scope" : ""), null,
                 unit, scope ? h("span.sm-unit-scope", null, (unit ? " · " : "") + scopeWords(scope)) : null,
                 scope ? scopeSwitch(cell, ctx, scope) : null));
+        }
+        // Suggested names (tl.nameClusters): one short line, labelled as an interpretation.
+        if (body.names_note && body.names_note.text) {
+            top.push(h("p.sm-read-line.sm-names-note", null, h("span.sm-read-pill.is-interpretation", null, "Interpretation"),
+                h("span", null, body.names_note.text)));
         }
         // WP36 (BIOLOGIST-R5-02): what the labels rest on, under the headline; nothing when the report is clean.
         if ((body.check_these || []).length) alerts.push(checkThese(cell, ctx, body.check_these));
@@ -1307,6 +1352,7 @@ window.ScimapCells = (function () {
         else if (body.table) hooks.table = () => plainTable(cell, ctx, body.table);
         const out = [window.ScimapViews.grid(cell, ctx, run, figs, hooks)];
         if (tool === "neighborhoods" && body.niches && (body.niches.rows || []).length) out.push(nicheTable(cell, ctx, body.niches));
+        if (tool === "cluster" && (body.names || []).length) out.push(namesTable(cell, ctx, body));
         if (body.mapping && body.groups) {
             const rows = Object.entries(body.mapping).map(([to, from]) => h("tr", null,
                 h("td", null, to), h("td.is-muted", null, from.join(", "))));
@@ -1464,6 +1510,47 @@ window.ScimapCells = (function () {
     }
 
     // A step's numbers as a sortable table: `{columns: [{key, label, num}], rows}`.
+    /** A cluster's suggested name, muted, with its top suggestions on hover (ScimapUi.names); null without. */
+    function nameTag(record, opts) {
+        const N = window.ScimapUi && window.ScimapUi.names;
+        return N && record ? N.tag(record, opts) : null;
+    }
+
+    /** The one small label beside suggested names: inferred, name them yourself. */
+    function inferredNote() {
+        const N = window.ScimapUi && window.ScimapUi.names;
+        return N ? h("p.sm-name-line", null, N.inferred()) : null;
+    }
+
+    /** Clustering: each cluster's suggested name (tl.nameClusters) in a compact table after the plots. */
+    function namesTable(cell, ctx, body) {
+        const N = window.ScimapUi && window.ScimapUi.names;
+        if (!N || !(body.names || []).length) return null;
+        const column = body.column || body.label;
+        const colorOf = ctx.colorOf(column);
+        const nameOf = ctx.nameOf(column, cell.data_id || "main");
+        const cats = (body.groups || []).map((g) => String(g.id));
+        const rows = body.names.map((r) => {
+            const rec = nameOf(r.cluster) || { name: r.name, tier: r.tier, top: (r.candidates || []).map((c) => [c.name, c.confidence]),
+                note: null };
+            // The markers behind the suggestion; an Unknown or a mixture has none of its own.
+            const first = (!NO_TYPE_TIERS.has(r.tier) && (r.candidates || [])[0]) || {};
+            return h("tr", null,
+                h("td", null, h("span.sm-swatch-id", null,
+                    h("span.sm-swatch", { style: { background: colorOf(r.cluster, cats.indexOf(String(r.cluster))) } }), r.cluster)),
+                h("td", null, N.tag(rec, { bare: true, className: "is-cell" })),
+                h("td.is-muted", null, (first.support || []).slice(0, 3).join(", ") || "—"),
+                h("td.is-num", null, n(r.nCells)),
+                h("td.is-num.is-muted", null, r.images && r.images.of ? r.images.agree + " of " + r.images.of : "—"));
+        });
+        return h("div.sm-stack.sm-names-table", null,
+            h("div.sm-stack-head", null, h("span.sm-section-label", null, "Suggested names"), N.inferred()),
+            h("table.sm-table", null,
+                h("thead", null, h("tr", null, h("th", null, "Cluster"), h("th", null, "Suggestion"), h("th", null, "Markers"),
+                    h("th.is-num", null, "Cells"), h("th.is-num", { "data-tooltip": "Images where the cluster is found" }, "Images"))),
+                h("tbody", null, rows)));
+    }
+
     function plainTable(cell, ctx, table) {
         const local = ctx.local(cell.id);
         const sort = local.plainSort || null;
@@ -1484,9 +1571,16 @@ window.ScimapCells = (function () {
             "aria-sort": sort && sort.i === i ? (sort.dir > 0 ? "ascending" : "descending") : null,
             onclick: () => { local.plainSort = { i, dir: sort && sort.i === i ? -sort.dir : (c.num ? -1 : 1) }; ctx.rerender(cell.id); },
         }, c.label + (sort && sort.i === i ? (sort.dir > 0 ? " ↑" : " ↓") : ""))));
+        // Find markers: each group's suggested name beside its id (Clustering's, ScimapUi.names).
+        const groupAt = cell.tool === "markers" ? table.columns.findIndex((c) => c.key === "group") : -1;
+        const source = groupAt >= 0 ? (((shownRun(cell) || {}).effective || {}).inputs || {}).source : null;
+        const nameOf = source && ctx.nameOf ? ctx.nameOf(source, cell.data_id || "main") : () => null;
+        const named = groupAt >= 0 && rows.some((r) => nameOf(r[groupAt]));
         const body = h("tbody", null, rows.slice(0, limit).map((r) => h("tr", null,
-            r.map((v, i) => h("td" + (table.columns[i] && table.columns[i].num ? ".is-num" : ""), null, fmt(v))))));
-        return h("div.sm-stack", null, h("div.sm-plain-scroll", null, h("table.sm-table", null, h("thead", null, head), body)),
+            r.map((v, i) => h("td" + (table.columns[i] && table.columns[i].num ? ".is-num" : ""), null, fmt(v),
+                i === groupAt && named ? nameTag(nameOf(v), { focusable: false }) : null)))));
+        return h("div.sm-stack", null, named ? inferredNote() : null,
+            h("div.sm-plain-scroll", null, h("table.sm-table", null, h("thead", null, head), body)),
             rows.length > limit ? h("button.sm-btn-link", { type: "button", onclick: () => { local.plainAll = true; ctx.rerender(cell.id); } },
                 "Show all " + n(rows.length) + " rows") : null);
     }
@@ -1593,6 +1687,8 @@ window.ScimapCells = (function () {
 
     function compositionTable(cell, ctx, body) {
         const colorOf = ctx.colorOf(body.column);
+        const nameOf = ctx.nameOf ? ctx.nameOf(body.column, cell.data_id || "main") : () => null;
+        const named = body.categories.some((c) => nameOf(c));
         const local = ctx.local(cell.id);
         const sort = local.sort || { key: "count", dir: -1 };
         const items = body.categories.map((c, i) => ({ id: c, i, count: body.pooled_counts[i], pct: body.pooled_pcts[i] }));
@@ -1610,8 +1706,9 @@ window.ScimapCells = (function () {
                 h("thead", null, h("tr", null, th("Group", "id"), th("Cells", "count", true), th("%", "pct", true))),
                 h("tbody", null, items.map((it) => h("tr", null,
                     h("td", null, h("span.sm-swatch-id", { style: { fontSize: "12px" } },
-                        h("span.sm-swatch", { style: { background: colorOf(it.id, it.i) } }), it.id)),
-                    h("td.is-num", null, n(it.count)), h("td.is-num.is-muted", null, pct(it.pct)))))));
+                        h("span.sm-swatch", { style: { background: colorOf(it.id, it.i) } }), it.id, nameTag(nameOf(it.id)))),
+                    h("td.is-num", null, n(it.count)), h("td.is-num.is-muted", null, pct(it.pct)))))),
+            named ? inferredNote() : null);
         // Split by ROIs, neighborhoods or aggregates: SCIMAP Pro's enrichment table under the shares.
         const enrichment = body.enrichment && body.enrichment.table;
         if (!enrichment) return shares;

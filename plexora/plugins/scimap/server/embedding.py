@@ -389,9 +389,13 @@ def _category_meta(path, column, cats, codes, work=None) -> dict:
     except Exception:  # noqa: BLE001
         colors = colors or {}
     fallback = overlay.colors_for(cats)
+    # Clustering's suggested names of this data object's column (notebooks._column_names), for the legend.
+    named = next((dict(c.get("names") or {}) for c in (work or {}).get("columns") or ()
+                  if c.get("name") == column and c.get("names")), None)
     return {"column": column, "kind": "category", "categories": cats,
             "colors": [colors.get(c) or fallback[c] for c in cats],
-            "counts": [int(v) for v in counts], "missing": int(missing.sum()), "n": int(codes.size)}
+            "counts": [int(v) for v in counts], "missing": int(missing.sum()), "n": int(codes.size),
+            **({"names": [named.get(str(c)) for c in cats]} if named else {})}
 
 
 def legend(work, column, image=None) -> dict | None:

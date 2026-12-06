@@ -21,13 +21,15 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 40  # 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 41  # 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
 FONT = '"Source Sans 3", "Source Sans Pro", -apple-system, system-ui, sans-serif'
 INK = "#344054"
 MUTED = "#6b7689"
+#: A suggested name beside a cluster id on an axis: lighter than the id, so it reads as a note on it.
+NAME_INK = "#98a2b3"
 RULE = "#eef0f4"
 EDGE = "#e4e7ee"
 
@@ -1026,6 +1028,43 @@ def download_words(figure, spec) -> bool:
             changed = True
 
     axes = list(figure.axes)
+    names = spec.get("names") or {}
+    if names:
+        # Clustering's suggested names beside each cluster id, on its axis and in its legend (no colour in a file).
+        try:
+            figure.canvas.draw()  # tick labels hold their text once drawn
+        except Exception:  # noqa: BLE001 -- labels set as text already read as they are
+            pass
+        for axis in axes:
+            for which in ("x", "y"):
+                labels = axis.get_xticklabels() if which == "x" else axis.get_yticklabels()
+                said = [named_label(t.get_text(), names) for t in labels]
+                # Only an axis whose every label is a cluster: never a colour bar's numbers that happen to be ids.
+                shown = [(s, t) for s, t in zip(said, labels) if t.get_text().strip()]
+                if shown and all(s for s, _t in shown):
+                    ticks = axis.get_xticks() if which == "x" else axis.get_yticks()
+                    text = [s or t.get_text() for s, t in zip(said, labels)]
+                    longest = max(len(t.get_text()) for t in labels)
+                    (axis.set_xticks if which == "x" else axis.set_yticks)(ticks, text)
+                    # The plot keeps its size: the figure grows by what the longer labels take.
+                    grown = max(len(x) for x in text) - longest
+                    w, hgt = figure.get_size_inches()
+                    size = labels[0].get_fontsize() if labels else 9
+                    more = max(0, grown) * size * 0.55 / 72
+                    figure.set_size_inches((w + more, hgt) if which == "y" else (w, hgt + more), forward=False)
+                    changed = True
+            legend = axis.get_legend()
+            for t in legend.get_texts() if legend is not None else ():
+                said = named_label(t.get_text(), names)
+                if said:
+                    t.set_text(said)
+                    changed = True
+        for legend in getattr(figure, "legends", []) or []:
+            for t in legend.get_texts():
+                said = named_label(t.get_text(), names)
+                if said:
+                    t.set_text(said)
+                    changed = True
     if fn == "heatmap":
         said = heatmap_labels(spec)
         for axis in axes:
@@ -1387,6 +1426,7 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
         for name in [k for k in layout if k.startswith("yaxis")]:
             if layout[name].get("type") == "log":
                 layout[name]["type"] = "linear"
+    _named_ticks(data, layout, spec.get("names"))
     out = {"data": data, "layout": layout}
     if states:
         out["states"] = states
@@ -1542,6 +1582,42 @@ def _group_swatches(data, layout, colors):
                 axis.update(tickmode="array", tickvals=values,
                             ticktext=[f"<span style='color:{colors[v]}'>■</span> {v}" for v in values])
                 return
+
+
+def _named_ticks(data, layout, names):
+    """An axis of a clusters column labels each cluster with its suggested name, muted (tl.nameClusters):
+    "0 (T cell (likely))". Only an axis every value of which is a cluster of that column; the values stay the
+    ids, so ordering, colours and clicks are untouched. Legends keep the ids (the page's legend says the names)."""
+    if not names:
+        return
+    from plexora.plugins.scimap.server.results import natural
+
+    for letter in ("x", "y"):
+        values = []
+        for trace in data:
+            if str(trace.get(letter + "axis") or letter) != letter or not _strings(trace.get(letter)):
+                continue
+            for v in _categories(trace.get(letter)):
+                if str(v) not in values:
+                    values.append(str(v))
+        if not values or not all(v in names for v in values):
+            continue
+        axis = layout.setdefault(letter + "axis", {})
+        if axis.get("tickmode") == "array" and axis.get("ticktext"):
+            ticks = [str(v) for v in axis.get("tickvals") or ()]
+            text = [str(t) for t in axis["ticktext"]]
+        else:
+            ticks = [str(v) for v in (axis.get("categoryarray") or natural(values))]
+            text = list(ticks)
+        axis.update(tickmode="array", tickvals=ticks,
+                    ticktext=[f"{t} <span style='color:{NAME_INK}'>({names[v]})</span>" if names.get(v) else t
+                              for v, t in zip(ticks, text)])
+
+
+def named_label(text, names):
+    """A download's label of a cluster id with its suggested name, or None when it is not one."""
+    key = str(text or "").strip()
+    return f"{key} ({names[key]})" if names and names.get(key) else None
 
 
 def _small_multiples(data, layout, spec):

@@ -1175,6 +1175,129 @@ def near_duplicate_clusters(path, label) -> list:
     return out
 
 
+#: The tiers `tl.nameClusters` gives a suggestion, surest first.
+NAME_TIERS = ("high", "likely", "low", "unknown", "mixed", "artifact")
+
+
+def _plain(value):
+    """A value read back from `uns` as plain Python: JSON text parsed, arrays and frames as lists."""
+    import json
+
+    import numpy as np
+    import pandas as pd
+
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", "replace")
+    if isinstance(value, str):
+        text = value.strip()
+        if text[:1] in ("[", "{"):
+            try:
+                return _plain(json.loads(text))
+            except ValueError:
+                return value
+        return value
+    if isinstance(value, pd.DataFrame):
+        return [_plain(r) for r in value.to_dict("records")]
+    if isinstance(value, np.ndarray):
+        return [_plain(v) for v in value.tolist()]
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, np.generic):
+        return value.item()
+    return value
+
+
+def _strings(value) -> list:
+    value = _plain(value)
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return []
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    return [str(v) for v in value if v is not None and str(v).strip()] if isinstance(value, list) else [str(value)]
+
+
+def _name_record(raw) -> dict | None:
+    """One cluster of `tl.nameClusters`' contract, checked and trimmed for the page."""
+    raw = _plain(raw)
+    if not isinstance(raw, dict) or raw.get("cluster") is None:
+        return None
+    candidates = []
+    for c in (_plain(raw.get("candidates")) or [])[:3]:
+        if not isinstance(c, dict) or not c.get("name"):
+            continue
+        against = []
+        for a in _plain(c.get("against")) or []:
+            if isinstance(a, dict) and a.get("marker"):
+                against.append({"marker": str(a["marker"]), "spill": bool(a.get("spill")),
+                                "why": str(a.get("why") or "")})
+            elif isinstance(a, str) and a.strip():
+                against.append({"marker": a, "spill": False, "why": ""})
+        candidates.append({"name": str(c["name"]), "type": str(c.get("type") or c["name"]),
+                           "confidence": _num(c.get("confidence"), 2) or 0.0,
+                           "support": _strings(c.get("support")), "against": against,
+                           "missing": _strings(c.get("missing"))})
+    images = _plain(raw.get("images"))
+    sibling = _plain(raw.get("sibling"))
+    tier = str(raw.get("tier") or "unknown").lower()
+    other = _num(raw.get("other"), 2)
+    if other is None and candidates:
+        other = round(max(0.0, 1.0 - sum(c["confidence"] for c in candidates)), 2)
+    name = str(raw.get("name") or "").strip()
+    return {"cluster": str(raw["cluster"]), "nCells": int(_num(raw.get("nCells"), 0) or 0),
+            "name": name or "Unknown", "tier": tier if tier in NAME_TIERS else "unknown",
+            "type": None if raw.get("type") in (None, "") else str(raw.get("type")),
+            "clId": None if raw.get("clId") in (None, "") else str(raw.get("clId")),
+            "candidates": candidates, "other": other,
+            "images": ({"agree": int(_num(images.get("agree"), 0) or 0), "of": int(_num(images.get("of"), 0) or 0)}
+                       if isinstance(images, dict) and images.get("of") else None),
+            "sibling": ({"group": str(sibling.get("group") or ""), "name": str(sibling.get("name") or ""),
+                         "by": str(sibling.get("by") or "")}
+                        if isinstance(sibling, dict) and (sibling.get("name") or sibling.get("group")) else None),
+            "notes": _strings(raw.get("notes"))[:4]}
+
+
+#: The notes the hover's one line says first (tl.nameClusters' words): a cell state, spillover, a mixture, images
+#: that disagree, an artifact. Otherwise the first note.
+LEAD_NOTES = ("cell state", "spill", "two populations", "named differently", "artifact", "autofluorescence",
+              "doublet")
+
+
+def lead_note(notes) -> str | None:
+    """The one note the hover table shows (`LEAD_NOTES` first), or None."""
+    notes = [str(n) for n in notes or () if str(n).strip()]
+    for word in LEAD_NOTES:
+        found = next((n for n in notes if word in n.lower()), None)
+        if found:
+            return found
+    return notes[0] if notes else None
+
+
+def cluster_names(path, label) -> list:
+    """Clustering's suggested names (`tl.nameClusters`, kept at `uns["<label>_names"]`): one record per cluster in
+    the contract's words, in the clusters' natural order. Empty when the run made none (an older SCIMAP Pro)."""
+    from plexora.plugins.scimap.server import tools
+
+    try:
+        found = _plain(_uns_frame(path, tools.names_label(label)))
+    except KeyError:
+        return []
+    rows = found.get("clusters") if isinstance(found, dict) else found
+    rows = _plain(rows)
+    if isinstance(rows, dict):
+        # Keyed by cluster ({"0": {...}}), or columns of a table ({"cluster": [...], "name": [...]}).
+        if rows and all(isinstance(v, list) for v in rows.values()) and "cluster" in rows:
+            keys = list(rows)
+            rows = [dict(zip(keys, values)) for values in zip(*(rows[k] for k in keys))]
+        else:
+            rows = [{"cluster": k, **v} if isinstance(v, dict) and "cluster" not in v else v
+                    for k, v in rows.items()]
+    out = [r for r in (_name_record(r) for r in rows or []) if r]
+    order = {c: i for i, c in enumerate(natural([r["cluster"] for r in out]))}
+    return sorted(out, key=lambda r: order[r["cluster"]])
+
+
 def _num(value, digits=3):
     try:
         v = float(value)
@@ -2387,6 +2510,11 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
             if near:
                 body["near_duplicates"] = near
                 body["warnings"] = body["warnings"] + headlines.near_duplicate_clusters(near)
+            # Suggested names (tl.nameClusters, run after the clustering): an interpretation, said as one.
+            names = cluster_names(path, label)
+            if names:
+                body["names"] = names
+                body["names_note"] = {"kind": "interpretation", "text": headlines.NAMES_INFERRED}
             body["headline"] = headlines.with_cluster_checks(body.get("headline"), body["warnings"], None)
         if tool_id == "name_groups" and source:
             body["mapping"] = kwargs.get("rename")

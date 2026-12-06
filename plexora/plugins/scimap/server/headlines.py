@@ -1554,6 +1554,9 @@ def _capital(text) -> str:
 #: Said when the checks doubt the clusters and cannot say which.
 DOUBT_ALL = "These clusters may not be distinct cell types: check them before naming any."
 
+#: Clustering's suggested names (tl.nameClusters): one short line, an interpretation and never a result.
+NAMES_INFERRED = "Suggested names are inferred from markers; check them before use."
+
 
 def doubt_sentence(found) -> str:
     """The hypothesis when the checks doubt a clustering: the clusters to check by name, and the ones that

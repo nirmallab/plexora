@@ -261,6 +261,8 @@ def test_pr_1_1_the_download_draws_the_items_order_and_colours_of_the_page(built
         text = svg.get_data(as_text=True)
         drawn = []
         for label in _svg_labels(text):
+            # A cluster's suggested name follows its id on the download ("0 (T cell)"): the id is the label.
+            label = label.split(" (", 1)[0]
             if label in groups and label not in drawn:
                 drawn.append(label)
         assert drawn in (shown, shown[::-1]), (view, shown, drawn)
@@ -680,7 +682,8 @@ def test_interpretation_r5_06_one_cluster_one_colour_on_every_plot_and_export(bu
     ticks = next(a.get("ticktext") for k, a in heat["layout"].items()
                  if re.fullmatch(r"[xy]axis\d*", k) and isinstance(a, dict) and a.get("ticktext"))
     for text in ticks:
-        name = text.rsplit("</span> ", 1)[1]
+        # The group's square, its id, then its suggested name when it has one (muted, in a span of its own).
+        name = re.sub(r" <span[^>]*>\(.*\)</span>$", "", text.split("</span> ", 1)[1])
         assert kept[name] in text.lower(), text
     from plexora.plugins.scimap.server import embedding, notebooks, store
 

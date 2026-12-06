@@ -134,6 +134,20 @@ window.ScimapEmbed = (function () {
         if (sel) legend.append(h("div.sm-emb-legend-sel", null, h("strong", null, fmt(sel.total) + " selected"),
             h("span", null, " of " + fmt(o.n || 0))));
         if (collapsed) return;
+        // Clustering's suggested names (ScimapUi.names): muted beside each id, said once to be inferred.
+        // The legend's own names (the server's, for the data object it draws), else the page's lookup on the main data.
+        const N = window.ScimapUi && window.ScimapUi.names;
+        const own = Boolean(N && Array.isArray(meta.names) && meta.names.some(Boolean));
+        const nameOf = own ? (cat) => {
+            const i = meta.categories.indexOf(cat);
+            const named = i >= 0 ? meta.names[i] : null;
+            if (!named) return null;
+            // The page's record (its candidates for the hover) only when it says the same name.
+            const rec = N.of(meta.column, meta.data)(cat);
+            return rec && rec.name === named ? rec : { name: named, top: [] };
+        } : (N && N.has(meta.column, meta.data) ? N.of(meta.column, meta.data) : null);
+        legend.classList.toggle("has-names", Boolean(nameOf));
+        if (nameOf) legend.append(N.inferred("is-legend"));
         const list = h("div.sm-emb-legend-list", { role: "listbox", "aria-multiselectable": "true", "aria-label": "Groups shown" });
         codes.forEach((code) => {
             const name = code === MISSING ? "No value" : meta.categories[code];
@@ -147,7 +161,8 @@ window.ScimapEmbed = (function () {
                 "aria-selected": String(!off), "data-code": String(code),
                 title: sel ? name + ": " + fmt(inSel) + " of the " + fmt(sel.total) + " selected, " + fmt(all) + " in all" : name },
             pick && code !== MISSING ? swatchPicker(legend, color, name, (hex) => o.onColor(code, hex))
-                : h("span.sm-emb-swatch", { style: { background: color } }), h("span.sm-emb-legend-name", null, name),
+                : h("span.sm-emb-swatch", { style: { background: color } }), h("span.sm-emb-legend-name", null, name,
+                nameOf && code !== MISSING ? N.tag(nameOf(name), { focusable: false }) : null),
             h("span.sm-emb-legend-n", null, fmt(count)), h("span.sm-emb-legend-p", null, pct(count, sel ? sel.total : o.n || 0))));
         });
         legend.append(list);
