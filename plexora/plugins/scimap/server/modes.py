@@ -52,7 +52,9 @@ FIELD_ARGS = {
     "normalize": {"target": ("pp.normalizeTotal", "targetSum")},
     "pca": {"components": ("pp.pca", "nComps"), "variable": ("pp.pca", "useHighlyVariable"),
             "neighbors": ("pp.neighbors", "nNeighbors")},
-    "cluster": {"resolution": ("tl.cluster", "leidenResolution")},
+    # No "cluster" entry: the notebook's own Leiden resolution (tools.LEIDEN_RESOLUTION,
+    # 0.6) holds; SCIMAP Pro's imaging workflow says 1.0, which over-splits most
+    # panels (owner, 2026-12-05).
     "svg": {"method": ("sp.spatiallyVariableFeatures", "method"),
             "graph": ("sp.spatiallyVariableFeatures", "graphMethod"),
             "knn": ("sp.spatiallyVariableFeatures", "knn"), "radius": (None, "@maxDistance")},

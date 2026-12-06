@@ -179,7 +179,9 @@ window.ScimapUi = (function () {
         const picked = new Set(multiple ? (Array.isArray(o.value) && (o.value.length || o.allowEmpty) ? o.value : all) : []);
         const cols = columnsFor(items.map((it) => String(it.label)));
         const grid = cols > 1;
-        const searchable = items.length > 8;
+        // `search`: forced on or off; else a list of images gets one from two images on
+        // (owner, 2026-12-05), any other list past 8 items.
+        const searchable = typeof o.search === "boolean" ? o.search : (o.noun === "images" ? items.length > 1 : items.length > 8);
         let query = "";
         let tab = "all";
         let tabSet = null; // the values the Selected tab lists, fixed when it opens

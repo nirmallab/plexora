@@ -155,6 +155,11 @@ def _f(name, label, kind, default=None, **extra):
     return {"name": name, "label": label, "kind": kind, "default": default, **extra}
 
 
+#: Clustering's Leiden resolution when none is chosen (owner, 2026-12-05: 1.0
+#: split most panels into more clusters than there are cell types).
+LEIDEN_RESOLUTION = 0.6
+
+
 TOOLS = {
     "prepare": {
         "name": "Prepare data", "icon": "table", "call": None,
@@ -185,8 +190,8 @@ TOOLS = {
             _f("method", "Method", "segmented", "leiden", group="advanced",
                choices=[["leiden", "Leiden"], ["kmeans", "k-means"]],
                help="Leiden finds the number of clusters; k-means makes as many as asked."),
-            _f("resolution", "Resolution", "slider", 1.0, min=0.1, max=3.0, step=0.1,
-               show_if={"method": "leiden"}, help="Higher finds more, smaller clusters."),
+            _f("resolution", "Resolution", "slider", LEIDEN_RESOLUTION, min=0.1, max=3.0, step=0.1,
+               show_if={"method": "leiden"}, help="Higher finds more, smaller clusters. 0.6 suits most panels."),
             _f("k", "Clusters", "number", 10, min=2, max=60, step=1, show_if={"method": "kmeans"}),
             _f("markers", "Markers", "markers", None),
             _f("label", "Result name", "label", None),
@@ -1338,7 +1343,7 @@ def default_label(tool_id, params, taken, source=None) -> str:
         if params.get("method", "leiden") == "kmeans":
             base = f"kmeans_k{int(params.get('k', 10))}"
         else:
-            base = f"leiden_r{_short(params.get('resolution', 1.0))}"
+            base = f"leiden_r{_short(params.get('resolution', LEIDEN_RESOLUTION))}"
     elif tool_id == "umap":
         base = "umap"
     elif tool_id == "name_groups":
@@ -1707,7 +1712,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                   "fitSample": "auto" if p.get("fit", "auto") == "auto" else None,
                   **expression_layer(work, p.get("layer"))}
         if p["method"] == "leiden":
-            kwargs["leidenResolution"] = float(p.get("resolution", 1.0))
+            kwargs["leidenResolution"] = float(p.get("resolution", LEIDEN_RESOLUTION))
         else:
             kwargs["k"] = int(p.get("k", 10))
         markers = _markers(p.get("markers"), work)

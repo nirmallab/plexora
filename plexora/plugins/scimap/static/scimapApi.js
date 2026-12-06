@@ -32,6 +32,39 @@ window.ScimapApi = (function () {
         settled.then(() => { if (held === settled) held = null; });
     }
 
+    // A request the page waits on that takes more than BUSY_AFTER ms shows a
+    // thin moving bar under the top bar, so a slow read never looks like a
+    // stall. Background polls (QUIET) never show it.
+    const BUSY_AFTER = 400;
+    const QUIET = /^\/api\/(stamp|status|licence|overlay)\b/;
+    let pending = 0;
+    let busyTimer = 0;
+    let busyNode = null;
+
+    function busy(on) {
+        pending = Math.max(0, pending + (on ? 1 : -1));
+        if (pending && !busyTimer && !(busyNode && busyNode.isConnected)) {
+            busyTimer = setTimeout(() => {
+                busyTimer = 0;
+                if (!pending) return;
+                const root = document.querySelector(".sm-workspace");
+                if (!root) return;
+                const header = root.querySelector(".sm-header");
+                busyNode = document.createElement("div");
+                busyNode.className = "sm-busy";
+                busyNode.setAttribute("role", "progressbar");
+                busyNode.setAttribute("aria-label", "Working");
+                busyNode.style.top = header ? (header.offsetTop + header.offsetHeight) + "px" : "0px";
+                root.append(busyNode);
+            }, BUSY_AFTER);
+        }
+        if (!pending) {
+            clearTimeout(busyTimer);
+            busyTimer = 0;
+            if (busyNode) { busyNode.remove(); busyNode = null; }
+        }
+    }
+
     function setBase(url) {
         base = String(url || "").replace(/\/$/, "");
     }
@@ -50,12 +83,19 @@ window.ScimapApi = (function () {
             init.body = JSON.stringify(body);
         }
         if (options && options.signal) init.signal = options.signal;
-        const response = await fetch(url(path), init);
+        const loud = !(options && options.quiet) && !QUIET.test(path);
+        if (loud) busy(true);
+        let response;
         let payload = null;
         try {
-            payload = await response.json();
-        } catch (err) {
-            payload = null;
+            response = await fetch(url(path), init);
+            try {
+                payload = await response.json();
+            } catch (err) {
+                payload = null;
+            }
+        } finally {
+            if (loud) busy(false);
         }
         if (!response.ok || (payload && payload.success === false)) {
             throw new Refusal(response.status, payload);
@@ -153,7 +193,7 @@ window.ScimapApi = (function () {
         newTable: (path, splitBy) => request("POST", "/api/tables", { path, split_by: splitBy || null }),
         // The start page: what a path is (one table, a folder of them, an image or run), then a project per table.
         inspectTable: (path) => request("POST", "/api/tables/inspect", { path }),
-        newTables: (paths, dataset) => request("POST", "/api/tables", { paths, dataset }),
+        newTables: (paths, dataset, splitBy) => request("POST", "/api/tables", { paths, dataset, split_by: splitBy || null }),
         samples: (id) => request("GET", nb(id) + "/samples"),
         saveSamples: (id, samples) => request("PUT", nb(id) + "/samples", { samples }),
         importSamples: (id, file) => {

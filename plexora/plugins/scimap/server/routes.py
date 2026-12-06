@@ -420,10 +420,13 @@ def inspect_table_path():
 @_guarded
 def new_table_notebook():
     """`{path, split_by}`: a cell table dropped with nothing open. It becomes a
-    project, and a notebook is made for it, opened on Prepare's setup.
-    `{paths, dataset}`: several tables (an inspected folder), one project each
-    in ONE new dataset and a dataset notebook; a table that cannot be read is
-    skipped (`skipped: [{name, reason}]`). One path is the single-table case."""
+    project (one per image with `split_by`, a column), and a notebook is made
+    for it, opened on Prepare's setup.
+    `{paths, dataset, split_by}`: several tables (an inspected folder), one
+    project each -- one per image for a table `split_by` (`{path: column}`)
+    names -- in ONE new dataset and a dataset notebook; a table that cannot be
+    read is skipped (`skipped: [{name, reason}]`). One path is the
+    single-table case."""
     from plexora.plugins.scimap.server import data
 
     body = _body()
@@ -434,13 +437,16 @@ def new_table_notebook():
         paths = [p for p in paths if p.strip()]
         if not paths:
             raise RunError("invalid_input", "Choose a cell table.")
+    split = body.get("split_by")
     if paths and len(paths) > 1:
-        made = data.create_tables(paths, body.get("dataset"))
+        # `split_by` here is `{path: column}`: the tables to make one project per image of.
+        made = data.create_tables(paths, body.get("dataset"), split if isinstance(split, dict) else None)
         document = notebooks.create("dataset", made["dataset_id"])
         return _ok(notebook_id=document["id"], dataset_id=made["dataset_id"],
                    projects=made["projects"], skipped=made["skipped"],
                    view=notebooks.view(document["id"]))
-    made = data.create_table_project(paths[0] if paths else body.get("path"), split_by=body.get("split_by"))
+    made = data.create_table_project(paths[0] if paths else body.get("path"),
+                                     split_by=split if isinstance(split, str) else None)
     names = made.get("projects") or [made["name"]]
     dataset_id = None
     if len(names) > 1:

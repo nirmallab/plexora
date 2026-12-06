@@ -433,7 +433,12 @@ def create_table_project(path, dataset=None, split_by=None) -> dict:
     from plexora import api
 
     try:
-        return api.create_table_project(_table_path(path), dataset=dataset, split_by=split_by or None)
+        source = _table_path(path)
+        made = api.create_table_project(source, dataset=dataset, split_by=split_by or None)
+        # A CSV is copied in: remember where it came from, so its results
+        # default to a folder beside the person's file.
+        ctx.remember_sources(made.get("projects") or [made["name"]], source)
+        return made
     except api.TableSpansImages as exc:
         raise RunError("table_spans_images", str(exc),
                        {"path": str(path), "column": exc.column, "images": exc.images}) from exc
@@ -453,14 +458,17 @@ def _free_dataset_name(wanted) -> str:
     return out
 
 
-def create_tables(paths, dataset=None) -> dict:
+def create_tables(paths, dataset=None, split_by=None) -> dict:
     """Several cell tables (a folder the start page inspected), one project
     each, filed in ONE new dataset named `dataset` ("Name 2" when taken).
+    `split_by` (`{path: column}`): a table holding several images becomes
+    one project per image, by that column, in the same dataset.
     A table that cannot be registered is skipped with its reason, never
     fatal; when every one fails the refusal names each reason. Returns
     `{dataset_id, projects, skipped}`."""
     from plexora import api
 
+    split_by = split_by if isinstance(split_by, dict) else {}
     paths = [str(p) for p in (paths or []) if str(p or "").strip()]
     if not paths:
         raise RunError("invalid_input", "Choose a cell table.")
@@ -471,7 +479,7 @@ def create_tables(paths, dataset=None) -> dict:
     for each in paths:
         label = Path(each.strip().strip("'\"").rstrip("/")).stem or each
         try:
-            made = create_table_project(each, dataset=target)
+            made = create_table_project(each, dataset=target, split_by=split_by.get(each) or None)
             projects.extend(made.get("projects") or [made["name"]])
         except RunError as exc:
             skipped.append({"name": label, "reason": exc.message})

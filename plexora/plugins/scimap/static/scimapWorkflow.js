@@ -427,8 +427,11 @@ window.ScimapWorkflow = (function () {
         rowNode.append(main);
         const said = ws.wfNotices && ws.wfNotices[st.id];
         if (said) {
+            // "Switch to Custom analysis" once: as the quiet second way only when
+            // the refusal's own button is not that already.
+            const switches = said.action && said.action.kind === "workflow";
             rowNode.append(ws.noticeNode(said, () => { delete ws.wfNotices[st.id]; ws.paintSidebar(); },
-                [h("button.sm-ui-link", { type: "button", onclick: () => chooseMode(ws, "custom") }, "Switch to Custom analysis")]));
+                switches ? [] : [h("button.sm-ui-link", { type: "button", onclick: () => chooseMode(ws, "custom") }, "Switch to Custom analysis")]));
         }
         if (st.choose && !["locked", "blocked"].includes(st.status)) rowNode.append(h("div.sm-wf-extra", null, branchField(ws, st)));
         if (st.status === "skipped") {

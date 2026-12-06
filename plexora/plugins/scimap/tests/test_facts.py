@@ -116,6 +116,8 @@ def test_qa_state_05_the_gates_poll_never_opens_a_table_a_step_writes(tmp_path, 
         name=name, table=types.SimpleNamespace(markers=["CD3", "CD8"]),
         project=types.SimpleNamespace(log_transformed=False)))
     monkeypatch.setattr(model, "active_gates", lambda ds: opened.append(ds.name) or {"CD3": (1.0, 9.0)})
+    # Stored rows exist, so gates._gates_of reads the ranges.
+    monkeypatch.setattr(model, "gate_rows", lambda ds: [{"channel": "stored"}])
     monkeypatch.setattr(model, "revision", lambda ds: "r1")
     document = {"context": {"projects": ["p1"]}}
     held, release = threading.Event(), threading.Event()

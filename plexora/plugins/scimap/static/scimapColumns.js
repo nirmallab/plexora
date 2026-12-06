@@ -33,8 +33,8 @@ window.ScimapColumns = (function () {
           help: "The cell's vertical centre in image pixels, such as Y_centroid." },
         { key: "image_id", label: "Image ID", short: "Image", empty: "One image",
           help: "Which image (sample, ROI or core) each row comes from, when one table holds several. Leave it as One image otherwise." },
-        { key: "celltype", label: "Cell type", short: "Type", empty: "None",
-          help: "Cell labels you already have, from another tool. The notebook can also name cell types from gates or clusters." },
+        // No Cell type role: no step reads it. A column of labels from another
+        // tool stays metadata, and any step's Group by can use it.
     ];
     const WORDS = { markers: "Markers", metadata: "Metadata" };
     const HELP = {
@@ -47,7 +47,6 @@ window.ScimapColumns = (function () {
         x: /^(x|x[ _]?centroid|centroid[ _]?x|cell[ _]?x|x[ _]?(position|coord|coordinate|location)|center[ _]?x|x[ _]?um|x_?centroid[ _]?um)$/i,
         y: /^(y|y[ _]?centroid|centroid[ _]?y|cell[ _]?y|y[ _]?(position|coord|coordinate|location)|center[ _]?y|y[ _]?um|y_?centroid[ _]?um)$/i,
         image_id: /^(image[ _]?id|imageid|sample[ _]?id|sample|image|roi|core|fov)$/i,
-        celltype: /^(cell[ _]?type|celltype|phenotype|cell[ _]?label|annotation)$/i,
     };
     // Shape and position measurements: metadata, whatever their type.
     const SHAPE = /^(area|eccentricity|solidity|extent|orientation|perimeter|major[ _]?axis[ _]?length|minor[ _]?axis[ _]?length|convex[ _]?area|equivalent[ _]?diameter|euler[ _]?number|compactness|circularity|roundness|nucleus[ _]?area|cell[ _]?area|[xyz][ _]?centroid|centroid[ _]?[xyz]|[xyz])$/i;

@@ -258,7 +258,7 @@ window.ScimapCells = (function () {
             };
             const act = button(offer.label, { class: "sm-btn-sm", onclick: async () => {
                 const params = Object.assign({}, offer.params, { where: whereOf() });
-                const id = await ctx.addTool(offer.tool, params, cell.id);
+                const id = await ctx.addTool(offer.tool, params, cell.id, { offer: true });
                 if (id && offer.run) ctx.run(id);
             } });
             const chips = h("div.sm-followup-reasons", { role: "group", "aria-label": "Reasons to leave out" });
@@ -1048,10 +1048,19 @@ window.ScimapCells = (function () {
 
     // The headline and the unit line are the server's (headlines.py, A7):
     // effect first, p only as a gate, the unit in words. The page prints them.
+    /** The words under a result's plots, in three tiers (owner, 2026-12-05:
+     *  plot first, then the text, with a hierarchy): the headline and the
+     *  unit; what needs checking before going on (warnings, labels a neighbor
+     *  decided); then, folded, the result's own suggestions, checks and the
+     *  hypothesis line. */
     function headline(cell, body, ctx) {
         const parts = [];
+        const top = parts;
+        const alerts = [];
+        const offers = [];
+        const more = [];
         if (body.headline) {
-            parts.push(h("p", null, h("strong", null, body.headline.strong), body.headline.rest || ""));
+            top.push(h("p.sm-headline-main", null, h("strong", null, body.headline.strong), body.headline.rest || ""));
         }
         const scope = cell.scope_note && shownResult(cell) ? cell.scope_note : null;
         if ((body.unit && body.unit.text) || scope) {
@@ -1062,37 +1071,61 @@ window.ScimapCells = (function () {
                 scope ? scopeSwitch(cell, ctx, scope) : null));
         }
         // WP36 (BIOLOGIST-R5-02): what the labels rest on, under the headline; nothing when the report is clean.
-        if ((body.check_these || []).length) parts.push(checkThese(cell, ctx, body.check_these));
+        if ((body.check_these || []).length) alerts.push(checkThese(cell, ctx, body.check_these));
         // D: what a result says beside its headline (clusters that follow images).
         (body.notes || []).forEach((note) => {
             if (!note || !note.text) return;
             if (note.leave_out) {
                 // WP36 (BIOLOGIST-R5-01): labels a neighbor decided, and the offer to leave those cells out.
-                parts.push(basisNote(cell, ctx, note));
+                alerts.push(basisNote(cell, ctx, note));
                 return;
             }
             if (note.offer) {
                 // WP30 (BIOLOGIST-R5-06): an offer, never a default. It adds a step; the user runs it.
-                const offer = note.offer;
-                parts.push(h("p.sm-result-note.sm-result-offer", null,
-                    button(offer.label, { class: "sm-btn-sm", icon: "plus",
-                        onclick: () => ctx.addTool(offer.tool, offer.params || {}, cell.id) }),
-                    h("span.sm-muted", null, note.text)));
+                offers.push(note);
                 return;
             }
-            parts.push(h("p.sm-result-note" + (note.kind === "follows" ? ".is-warn" : ""), null, note.text));
+            if (note.kind === "follows") alerts.push(h("p.sm-result-note.is-warn", null, icon("warning", "xs"), h("span", null, note.text)));
+            else more.push(h("p.sm-result-note", null, note.text));
         });
+        if (offers.length) more.unshift(offerRow(cell, ctx, offers));
         // COMPUTATIONAL-R5-08 (WP32): Neighborhood detection has the check too.
-        if ((cell.tool === "cluster" || cell.tool === "neighborhoods") && ctx.stability) parts.push(stabilityRow(cell, ctx));
+        if ((cell.tool === "cluster" || cell.tool === "neighborhoods") && ctx.stability) more.push(stabilityRow(cell, ctx));
         // C7: one interpretation line, labelled Hypothesis, and the way to the
         // step's reading help in the sidebar (scimapReading.js).
         const said = window.ScimapReading && ctx.readHelp
             ? window.ScimapReading.line(body.interpretation, () => ctx.readHelp(cell.id)) : null;
-        if (said) parts.push(said);
-        // UX-R5-07 (M3): the guided Next, one line under the headline, so it is on screen when the step finishes.
-        const next = ctx.nextLine ? ctx.nextLine(cell) : null;
-        if (next) parts.push(next);
-        return parts.length ? h("div.sm-headline", null, parts) : null;
+        if (said) more.push(said);
+        // The guided Next is not in the result: it stands under the step,
+        // outside its card (render's `smAfter`), where it is not read as part
+        // of the result and a folded step still shows it (owner, 2026-12-05).
+        if (!top.length && !alerts.length && !more.length) return null;
+        const local = ctx.local(cell.id);
+        const fold = more.length ? h("details.sm-result-more", { open: local.moreOpen ? true : null,
+            ontoggle: (e) => { local.moreOpen = e.currentTarget.open; } },
+        h("summary", null, icon("chevR", "xs"), h("span", null, foldTitle(offers.length, more.length - (offers.length ? 1 : 0)))),
+        h("div.sm-result-more-body", null, more)) : null;
+        return h("div.sm-headline", null, top, alerts.length ? h("div.sm-result-alerts", null, alerts) : null, fold);
+    }
+
+    /** The fold's title: what is in it, counted. */
+    function foldTitle(offers, others) {
+        const bits = [];
+        if (offers) bits.push(offers === 1 ? "1 suggestion" : offers + " suggestions");
+        if (others) bits.push(others === 1 ? "1 note" : others + " notes");
+        return "Suggestions and notes" + (bits.length ? " · " + bits.join(", ") : "");
+    }
+
+    /** A result's offers in one row (Merge 3 and 4, Merge 12 and 25…): one
+     *  button each, what it does on hover, and one line for what they share. */
+    function offerRow(cell, ctx, notes) {
+        const allMerge = notes.every((nt) => nt.offer.tool === "name_groups");
+        return h("div.sm-result-offers", null,
+            h("div.sm-result-offer-buttons", null, notes.map((nt) => button(nt.offer.label, { class: "sm-btn-sm", icon: "plus",
+                title: nt.text, onclick: () => ctx.addTool(nt.offer.tool, nt.offer.params || {}, cell.id, { offer: true }) }))),
+            h("p.sm-result-note", null, allMerge
+                ? "Each adds a Name groups step that gives the pair one name, in a new column; these clusters are kept."
+                : notes.length === 1 ? notes[0].text : "Each adds a step; nothing here is changed."));
     }
 
     /** A Computed tag: a number the run counted, not a reading of it. */
@@ -1150,7 +1183,7 @@ window.ScimapCells = (function () {
                 const cells = (nb && nb.cells) || [];
                 const at = cells.findIndex((c) => c.id === cell.id);
                 const answer = await ctx.op({ op: "add_cell", tool: offer.tool, params: offer.params,
-                    after: at > 0 ? cells[at - 1].id : null, data_id: offer.data_id, switch: [cell.id] });
+                    after: at > 0 ? cells[at - 1].id : null, data_id: offer.data_id, switch: [cell.id], offer: true });
                 const id = answer && answer.created && answer.created[0];
                 if (!id) return;
                 await ctx.run(id);
@@ -1291,13 +1324,13 @@ window.ScimapCells = (function () {
         if (niches.name_offer) {
             const offer = niches.name_offer;
             actions.push(button(offer.label, { class: "sm-btn-sm", icon: "pen", title: offer.text,
-                onclick: () => ctx.addTool(offer.tool, offer.params || {}, cell.id) }));
+                onclick: () => ctx.addTool(offer.tool, offer.params || {}, cell.id, { offer: true }) }));
         }
         const compare = niches.compare || {};
         if ((compare.offers || []).length) {
             actions.push(button("Compare by…", { class: "sm-btn-sm", icon: "compare", title: compare.text,
                 onclick: (e) => ctx.menu(e.currentTarget, compare.offers.map((o) => ({ label: o.label, icon: "compare",
-                    title: compare.text, onSelect: () => ctx.addTool(o.tool, o.params || {}, cell.id) }))) }));
+                    title: compare.text, onSelect: () => ctx.addTool(o.tool, o.params || {}, cell.id, { offer: true }) }))) }));
         } else if (compare.reason) {
             actions.push(h("span.sm-muted", null, compare.reason));
         }
@@ -1554,7 +1587,7 @@ window.ScimapCells = (function () {
         // Export, CSV and Figure Builder are the plot's, in the sidebar.
         // The image the tissue plots show is the one the viewer opens.
         const actions = [act("View in tissue", "image", () => ctx.viewInViewer(cell.id, imageBody()), !viewable.ok, viewable.why)];
-        return h("div.sm-cell-foot", null, h("div.sm-foot-actions", null, actions), nextPart(cell, ctx));
+        return h("div.sm-cell-foot", null, h("div.sm-foot-actions", null, actions));
     }
 
     // The "Suggested next" row: the server's list for this step (graph.yaml's
@@ -1584,9 +1617,16 @@ window.ScimapCells = (function () {
                 "+ " + ctx.tools[id].name)), fold);
     }
 
-    function nextRow(cell, ctx) {
-        const part = nextPart(cell, ctx);
-        return part ? h("div.sm-cell-foot", null, h("span.sm-spacer"), part) : null;
+    /** What comes after a step, drawn under it and outside its card: the
+     *  guided Next block, or (Custom) the suggested next steps. Shown on a
+     *  folded step too: folding Prepare once hid the way on. */
+    function after(cell, ctx, foot) {
+        let part = foot || null;
+        const busy = cell.state === "running" || cell.state === "queued";
+        // Custom's suggestions under an open step only: a column of folded
+        // steps each with its own "Next" was clutter.
+        if (!part && !busy && !cell.collapsed && cell.state !== "failed" && shownRun(cell)) part = nextPart(cell, ctx);
+        return part ? h("div.sm-cell-after", { "data-after": cell.id }, part) : null;
     }
 
     // -- states ----------------------------------------------------------------
@@ -1786,11 +1826,15 @@ window.ScimapCells = (function () {
     function render(...args) {
         const section = renderStep(...args);
         const [cell, ctx] = args;
-        // A guided step ends on the way to the next one, and Skip.
-        if (section && ctx.stepFoot && section.classList.contains("is-open") && !section.classList.contains("is-settings")) {
-            const foot = ctx.stepFoot(cell);
-            if (foot) section.append(foot);
+        // A guided step: Skip inside it while it is open; once it is done, the
+        // Next block, under it and outside its card (`smAfter`, which the page
+        // places after the step), folded or not.
+        const foot = section && ctx.stepFoot ? ctx.stepFoot(cell) : null;
+        const isNext = Boolean(foot && foot.classList && foot.classList.contains("is-next"));
+        if (foot && !isNext && section.classList.contains("is-open") && !section.classList.contains("is-settings")) {
+            section.append(foot);
         }
+        if (section && !section.classList.contains("is-settings")) section.smAfter = after(cell, ctx, isNext ? foot : null);
         if (section && window.ScimapPicker) window.ScimapPicker.upgrade(section, { theme: "light" });
         return section;
     }
@@ -1922,8 +1966,6 @@ window.ScimapCells = (function () {
         }
         if (cell.tool === "prepare") {
             section.append(window.ScimapPrepare.done(cell, ctx));
-            const next = nextRow(cell, ctx);
-            if (next) section.append(next);
             return section;
         }
         // data-guide-state: whether the figures are in yet, the one signal a
@@ -1942,10 +1984,12 @@ window.ScimapCells = (function () {
             // embedding is drawn by the page, so nothing is drawn for it here.
             ctx.figures(cell.id, run.run_id)]).then(([body, figs]) => {
             slot.innerHTML = "";
-            const line = headline(cell, body, ctx);
-            if (line) slot.append(line);
+            // The plots first, then the words that read them (owner, 2026-12-05).
             const drawn = resultBody(cell, ctx, body, figs, run);
             if (drawn) slot.append(drawn);
+            const line = headline(cell, body, ctx);
+            if (line) slot.append(line);
+            if (line && drawn) line.classList.add("is-under");
             requestAnimationFrame(() => {
                 if (!slot.isConnected) return;
                 slot.style.minHeight = "";

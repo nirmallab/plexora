@@ -511,6 +511,15 @@ window.ScimapWorkspace = (function () {
             const fresh = this.header("project", { notebook: true, actions: true });
             node.replaceWith(fresh);
             if (window.ScimapLoad) window.ScimapLoad.under(fresh);
+            if (this.flashDataPicker) {
+                // The data new steps use just changed (a Subset was made): the picker lights up once.
+                this.flashDataPicker = false;
+                const pick = fresh.querySelector(".sm-tbtn.is-data");
+                if (pick) {
+                    pick.classList.add("is-changed");
+                    setTimeout(() => pick.classList.remove("is-changed"), 1600);
+                }
+            }
         }
 
         /** The selected step, when it is one that works on data (not Prepare). */
@@ -1256,6 +1265,7 @@ window.ScimapWorkspace = (function () {
             const wanted = new Set(nb.cells.map((c) => c.id));
             for (const [id, node] of this.cellNodes) {
                 if (!wanted.has(id)) {
+                    if (node.smAfter) node.smAfter.remove();
                     node.remove();
                     this.cellNodes.delete(id);
                     this.signatures.delete(id);
@@ -1277,6 +1287,7 @@ window.ScimapWorkspace = (function () {
                     // slides from its old height to its new one.
                     const from = node && this.sliding.has(cell.id) ? node.getBoundingClientRect().height : null;
                     this.sliding.delete(cell.id);
+                    if (node && node.smAfter) node.smAfter.remove();
                     if (node) node.replaceWith(fresh);
                     if (from !== null) window.ScimapDom.slide(fresh, from);
                     node = fresh;
@@ -1286,6 +1297,11 @@ window.ScimapWorkspace = (function () {
                 if (anchor.nextSibling !== node) anchor.after(node);
                 node.classList.toggle("is-selected", cell.id === this.selectedId);
                 anchor = node;
+                // What comes next stands under the step, outside its card.
+                if (node.smAfter) {
+                    if (node.nextSibling !== node.smAfter) node.after(node.smAfter);
+                    anchor = node.smAfter;
+                }
             });
             this.paintEmpty(nb, anchor);
             this.paintFinal(anchor);
@@ -1937,8 +1953,15 @@ window.ScimapWorkspace = (function () {
         followDataCurrent() {
             const server = (this.view && this.view.notebook && this.view.notebook.data_current) || "main";
             if (server !== this.serverCurrent) {
+                const first = this.serverCurrent === undefined;
                 this.serverCurrent = server;
                 this.dataCurrent = server;
+                // Said, not only switched: the top bar's data changes under the person's eyes.
+                const entry = (this.view.data || []).find((d) => d.id === server);
+                if (!first && entry && server !== "main") {
+                    this.toast("New steps now use " + entry.name + (entry.n_cells ? " · " + n(entry.n_cells) + " cells" : ""));
+                    this.flashDataPicker = true;
+                }
             }
         }
 
@@ -1960,6 +1983,9 @@ window.ScimapWorkspace = (function () {
             const op = { op: "add_cell", tool: toolId, params: params || {}, after: after || null };
             // A shortcut row (Cell density): the step opens on that view.
             if (opts && opts.views) op.views = opts.views;
+            // A result's own offer (Merge 3 and 4, Leave flagged cells out): the
+            // guided analysis does not hold it back for a later step.
+            if (opts && opts.offer) op.offer = true;
             let prior = null;
             if (opts && opts.stage && toolId !== "prepare") {
                 op.staged = true;
@@ -1988,7 +2014,8 @@ window.ScimapWorkspace = (function () {
             const others = this.view.notebook.cells.filter((c) => c.id !== id && !c.collapsed &&
                 c.state !== "running" && c.state !== "queued");
             if (others.length) {
-                others.forEach((c) => { c.collapsed = true; });
+                // The steps before fold away with a slide, not a jump, so the move on reads as one motion.
+                others.forEach((c) => { c.collapsed = true; this.sliding.add(c.id); });
                 this.paintColumn();
                 API.patch(this.notebookId, others.map((c) => ({ op: "set_collapsed", id: c.id, collapsed: true })))
                     .then((a) => { this.view = a.view; }).catch(() => {});
@@ -2007,10 +2034,34 @@ window.ScimapWorkspace = (function () {
             setTimeout(() => node.classList.remove("is-flash"), 900);
         }
 
+        /** The Run button that was pressed answers at once: a spinner and
+         *  "Starting…" until the step's own progress line takes over (a run
+         *  is queued by the server, which can take a moment to answer). */
+        startingRun(cellId) {
+            const node = this.cellNodes.get(cellId);
+            const btn = node && (node.querySelector(".sm-run-row .sm-btn-primary") ||
+                [...node.querySelectorAll("button")].find((b) => /^(Run( again| as v\d+)?|Retry)$/.test(b.textContent.trim())));
+            if (!btn || btn.disabled) return () => {};
+            const before = Array.from(btn.childNodes);
+            btn.disabled = true;
+            btn.classList.add("is-starting");
+            btn.replaceChildren(h("span.sm-spin"), h("span", null, "Starting…"));
+            if (node) node.classList.add("is-starting");
+            return () => {
+                if (!btn.isConnected) return;
+                btn.disabled = false;
+                btn.classList.remove("is-starting");
+                btn.replaceChildren(...before);
+                if (node) node.classList.remove("is-starting");
+            };
+        }
+
         async run(cellId, body) {
+            const undoStart = this.startingRun(cellId);
             await this.flush();
             if (this.pending.size) {
                 // A setting the server never got: Run would use the old value.
+                undoStart();
                 this.toast("Not saved yet. Reconnecting…");
                 return;
             }
@@ -2022,6 +2073,7 @@ window.ScimapWorkspace = (function () {
                 const answer = await API.run(this.notebookId, cellId, Object.assign({ revision: this.revision() }, body || {}));
                 this.apply(answer.view);
             } catch (err) {
+                undoStart();
                 if (err && err.status === 409 && err.code === "stale_revision") {
                     // The step's settings changed in another window: its form
                     // reloads, and nothing runs until the person looks.
@@ -2939,6 +2991,14 @@ window.ScimapWorkspace = (function () {
 
         async setResultsDir(cellId, path) {
             const answer = await this.op({ op: "set_results_dir", path });
+            // Prepare's setup draws the folder from its own read of the data:
+            // without this it kept showing the old one, as if the change was lost.
+            const setup = this.setupView;
+            if (answer && setup && setup.data && this.view && this.view.notebook) {
+                setup.data.results_dir = this.view.notebook.results_dir;
+                setup.plan = null;
+                if (this.setupOpen && typeof setup.paintStage === "function") setup.paintStage();
+            }
             if (answer && cellId) this.rerender(cellId);
         }
 

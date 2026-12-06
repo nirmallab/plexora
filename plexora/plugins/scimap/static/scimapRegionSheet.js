@@ -139,14 +139,24 @@ window.ScimapRegionSheet = (function () {
         const ink = h("canvas.sm-rg-ink", { "aria-hidden": "true" });
         const stage = h("div.sm-rg-stage", { tabindex: "0", "aria-label": "Tissue map: the cells of the image and the ROIs over them" },
             glCanvas, ink);
-        const barLeft = h("div.sm-rg-bar.is-left");
-        const barRight = h("div.sm-rg-bar.is-right");
-        // Below: what the cells are coloured by (left), their size (right). Always there.
-        const barColor = h("div.sm-rg-dock.is-left");
+        // Laid out as View data's Spatial tab is (owner, 2026-12-05): a bar above the map -- Color by, the
+        // image, then the drawing tools -- the colour key in a column beside it, the point size at the
+        // bottom right of the map.
+        const colorSlot = h("span.sm-rg-topslot");
+        const imageSlot = h("span.sm-rg-topslot");
+        const toolSlot = h("span.sm-rg-topslot.is-tools");
+        const topBar = h("div.sm-rg-top", { role: "toolbar", "aria-label": "Tissue map" },
+            h("span.sm-rg-toplabel", null, "Color by"), colorSlot, imageSlot, h("span.sm-spacer"), toolSlot);
+        const keyNode = h("div.sm-emb-legend", { hidden: true });
+        const keyCol = h("div.sm-emb.is-light.sm-rg-keycol", { hidden: true }, h("div.sm-emb-legcol", null, keyNode));
         const barSize = h("div.sm-rg-dock.is-right");
         const status = h("div.sm-rg-status", { role: "status" });
         const mapWait = h("div.sm-rg-wait", null, h("span.sm-spin"), "Reading the cells…");
-        const map = h("main.sm-rg-map", null, stage, barLeft, barRight, barColor, barSize, status, mapWait);
+        const canvasBox = h("div.sm-rg-canvas", null, stage, barSize, status, mapWait);
+        const map = h("main.sm-rg-map", null, topBar, h("div.sm-rg-mapbody", null, canvasBox, keyCol));
+        // The map's size changes with the key column, not only with the window.
+        const stageSize = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (gl) gl.redraw(); }) : null;
+        if (stageSize) stageSize.observe(stage);
         const sheet = window.ScimapSheet.open(ws, {
             label: "ROIs", cls: "sm-rg", origin: o.origin, instant: Boolean(o.instant),
             closeTo: () => { const b = document.querySelector('.sm-tbtn[data-guide="tool:regions"]'); return b && b.offsetParent ? b : null; },
@@ -159,6 +169,7 @@ window.ScimapRegionSheet = (function () {
                 // Closed by hand (or saved): a refresh no longer brings it back.
                 if (window.ScimapRegions) window.ScimapRegions.forgetSheet();
                 window.removeEventListener("resize", onResize);
+                if (stageSize) stageSize.disconnect();
                 if (picker) picker.destroy();
                 if (S.gl) S.gl.destroy();
             },
@@ -1404,11 +1415,10 @@ window.ScimapRegionSheet = (function () {
                 ].filter((g) => g.items.length));
                 picker.setValue(S.colorBy || BY_ROI);
             }
-            barColor.innerHTML = "";
+            // Color by in the bar above the map, as on View data's Spatial tab.
+            if (picker && picker.root.parentNode !== colorSlot) colorSlot.replaceChildren(picker.root);
             const by = S.colorBy && S.colorData.get(S.colorBy);
-            const legend = loading ? h("span.sm-rg-legend", null, h("span.sm-spin")) : by ? legendOf(by.meta) : null;
-            barColor.append(h("div.sm-rg-dockrow", null, h("span.sm-rg-docklabel", null, "Color"), picker ? picker.root : null));
-            if (legend) barColor.append(legend);
+            paintKey(loading ? null : by ? by.meta : null, loading);
             if (!barSize.firstChild) {
                 // The viewer's own slider (core views/slider.js): its rail, thumb, halo and typeable number.
                 const mount = h("div.sm-rg-slider");
@@ -1432,35 +1442,51 @@ window.ScimapRegionSheet = (function () {
             return S.hidden.get(column);
         }
 
-        function legendOf(meta) {
-            if (meta.kind === "category") {
-                // Each group turns on and off: its cells leave the map. Alt-click shows that group alone.
+        /** The colour key beside the map: View data's (ScimapEmbed.fillLegend) -- each group with its
+         *  swatch, count and share, a click hides or shows it, Alt-click shows it alone; a marker's
+         *  low-to-high ramp. */
+        let keyFolded = false;
+        function paintKey(meta, loading) {
+            keyNode.textContent = "";
+            keyNode.className = "sm-emb-legend";
+            const shown = Boolean(meta) || Boolean(loading);
+            keyNode.hidden = !shown;
+            keyCol.hidden = !shown;
+            if (loading) { keyNode.append(h("span.sm-spin")); return; }
+            if (!meta) return;
+            const Embed = window.ScimapEmbed;
+            if (meta.kind === "category" && Embed && Embed.fillLegend) {
                 const cats = meta.categories || [];
                 const off = hiddenOf(S.colorBy);
-                const order = cats.map((name, i) => i).sort((a, b) => (meta.counts[b] || 0) - (meta.counts[a] || 0));
-                const flip = (i, alone) => {
-                    if (alone) {
-                        const only = off.size === cats.length - 1 && !off.has(i);
+                const total = (meta.counts || []).reduce((a, b) => a + (b || 0), 0) + (meta.missing || 0);
+                keyNode.classList.toggle("is-collapsed", keyFolded);
+                Embed.fillLegend(keyNode, Object.assign({ column: S.colorBy }, meta), {
+                    n: total, hidden: off, collapsed: keyFolded,
+                    onFold: () => { keyFolded = !keyFolded; paintKey(meta); },
+                    onAll: (codes) => { off.clear(); codes.filter((c) => c < cats.length).forEach((c) => off.add(c)); paintKey(meta); recolor(); },
+                });
+                keyNode.onclick = (e) => {
+                    const row = e.target.closest(".sm-emb-legend-row");
+                    const code = row ? Number(row.dataset.code) : -1;
+                    if (!(code >= 0 && code < cats.length)) return;
+                    if (e.altKey) {
+                        const only = off.size === cats.length - 1 && !off.has(code);
                         off.clear();
-                        if (!only) cats.forEach((_, k) => { if (k !== i) off.add(k); });
-                    } else if (off.has(i)) off.delete(i);
-                    else off.add(i);
-                    paintDock();
+                        if (!only) cats.forEach((_, k) => { if (k !== code) off.add(k); });
+                    } else if (off.has(code)) off.delete(code);
+                    else off.add(code);
+                    paintKey(meta);
                     recolor();
                 };
-                return h("div.sm-rg-legend.is-cats", null,
-                    off.size ? h("button.sm-rg-link.sm-rg-showall", { type: "button", onclick: () => { off.clear(); paintDock(); recolor(); } },
-                        "Show all " + n(cats.length)) : null,
-                    order.map((i) => h("button.sm-rg-legrow" + (off.has(i) ? ".is-off" : ""), { type: "button", "aria-pressed": String(!off.has(i)),
-                        "data-tooltip": (off.has(i) ? "Show " : "Hide ") + cats[i] + " · Alt-click: only this",
-                        onclick: (e) => flip(i, e.altKey) },
-                    h("span.sm-rg-swatch", { style: { background: meta.colors[i] } }), h("span.sm-rg-legname", null, cats[i]),
-                    h("span.sm-rg-legn", null, n(meta.counts[i] || 0)))));
+                return;
             }
             const fmt = (x) => Math.abs(x) >= 100 ? Math.round(x).toString() : Number(x.toPrecision(3)).toString();
-            return h("div.sm-rg-legend", null, h("span.sm-rg-legn", null, fmt(meta.range[0])),
-                h("span.sm-rg-ramp", { style: { background: "linear-gradient(90deg," + RAMP.join(",") + ")" } }),
-                h("span.sm-rg-legn", null, fmt(meta.range[1])));
+            keyNode.classList.add("is-scale");
+            keyNode.onclick = null;
+            keyNode.append(h("span.sm-emb-scale-name", null, S.colorBy),
+                h("span.sm-emb-scale-end", null, fmt(meta.range[0])),
+                h("span.sm-emb-ramp", { style: { background: "linear-gradient(90deg," + RAMP.join(",") + ")" } }),
+                h("span.sm-emb-scale-end", null, fmt(meta.range[1])));
         }
 
         function focusRegion(r) {
@@ -1625,28 +1651,24 @@ window.ScimapRegionSheet = (function () {
 
         // -- the bars on the map ------------------------------------------------------------------------------------
         function paintBars() {
-            barLeft.innerHTML = "";
-            barRight.innerHTML = "";
+            imageSlot.replaceChildren();
+            toolSlot.replaceChildren();
             if (!S.setup) return;
             if (!S.single) {
-                const names = S.setup.images.map((i) => i.name);
-                const at = names.indexOf(S.image);
-                const step = (d) => { const next = names[(at + d + names.length) % names.length]; if (next) showImage(next); };
-                barLeft.append(h("div.sm-rg-imgsw", null,
-                    h("button.sm-icon-btn", { type: "button", "aria-label": "Previous image", onclick: () => step(-1) }, icon("chevL")),
-                    h("button.sm-rg-imgname", { type: "button", "aria-haspopup": "listbox", onclick: (e) => {
-                        UI().pickList(e.currentTarget, { title: "Image", noun: "images", value: S.image,
-                            items: S.setup.images.map((i) => ({ value: i.name, label: i.name, hint: i.regions ? plural(i.regions, "ROI") : "" })),
-                            onChange: (v) => showImage(v) });
-                    } }, icon("image", "xs"), h("span", null, S.image || "Image"), h("span.sm-rg-imgof", null, (at + 1) + " / " + names.length),
-                    icon("chevD", "xs")),
-                    h("button.sm-icon-btn", { type: "button", "aria-label": "Next image", onclick: () => step(1) }, icon("chevR"))));
+                // The notebook's image stepper (scimapImagePick.js), on this sheet's own image.
+                const byName = new Map(S.setup.images.map((i) => [i.name, i]));
+                const stepper = window.ScimapImagePick && window.ScimapImagePick.control({
+                    choices: S.setup.images.map((i) => i.name), value: S.image, label: (v) => v,
+                    tooltip: "The image the ROIs are drawn on",
+                    hint: (v) => { const i = byName.get(v); return i && i.regions ? plural(i.regions, "ROI") : ""; },
+                    onChange: (v) => showImage(v) });
+                if (stepper) imageSlot.append(stepper);
             }
             const tools = UI().segmented({ label: "Map tool", value: S.tool, className: "sm-rg-toolseg",
                 choices: [{ value: "pan", icon: "grip", tip: "Move and pick  V" }, { value: "lasso", icon: "lasso", tip: "Lasso: drag around cells  L" },
                     { value: "polygon", icon: "pen", tip: "Polygon: click the corners, click the first to close  P" }],
                 onChange: (v) => setTool(v) });
-            barRight.append(tools.node,
+            toolSlot.append(tools.node,
                 h("span.sm-rg-barrule"),
                 h("button.sm-icon-btn", { type: "button", "aria-label": "Undo", "data-tooltip": W.undo.length ? "Undo " + W.undo[W.undo.length - 1].what + "  ⌘Z" : "Nothing to undo",
                     disabled: !W.undo.length || null, onclick: () => undoLast() }, icon("undo")),

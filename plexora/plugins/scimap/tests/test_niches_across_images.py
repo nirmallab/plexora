@@ -282,7 +282,7 @@ def test_the_page_draws_the_table_and_wires_both_offers():
     cells = (STATIC / "scimapCells.js").read_text(encoding="utf-8")
     assert 'tool === "neighborhoods" && body.niches' in cells and "function nicheTable(" in cells
     table = cells[cells.index("function nicheTable("):cells.index("// Every cell of the embedding")]
-    assert "niches.name_offer" in table and "ctx.addTool(offer.tool, offer.params || {}, cell.id)" in table
+    assert "niches.name_offer" in table and "ctx.addTool(offer.tool, offer.params || {}, cell.id, { offer: true })" in table
     assert 'button("Compare by…"' in table and "ctx.menu(e.currentTarget, compare.offers" in table
     assert "compare.reason" in table and "ctx.refreshResult(cell.id)" in table
     # No jargon in what is on screen: "log2" only inside tooltips.

@@ -232,8 +232,10 @@ process.stdout.write(JSON.stringify([line && line.attrs["data-next"], text(line)
     assert out[1] == "NextStep 3 · Name the cell typesChoose how"  # a route still to choose: to the cards
     cells = _js("scimapCells.js")
     head = cells[cells.index("function headline(cell, body, ctx)"):cells.index("function stabilityRow")]
-    assert "ctx.nextLine(cell)" in head
-    assert "nextLine: (cell) =>" in _js("scimapWorkspace.js")
+    # Owner 2026-12-05: Next is not in the result; it stands under the step, outside its card.
+    assert "ctx.nextLine(cell)" not in head
+    assert "section.smAfter = after(cell, ctx" in cells
+    assert "node.after(node.smAfter)" in _js("scimapWorkspace.js")
 
 
 # -- UX-11: Custom start cards ----------------------------------------------------------------------------
@@ -331,8 +333,9 @@ def test_ux_r5_02_some_gates_suggest_finishing_them_in_the_viewer_unless_there_i
     assert identity["status"] == "current" and identity["found"]["option"] == "viewer"
     assert identity["found"]["text"] == "Gates set · 11 of 13 markers"
     assert [o["id"] for o in identity["choose"]["options"] if o["recommended"]] == ["viewer"]
-    # A table-only project: the gating routes are locked, so Cluster stays the suggestion (D6).
+    # A table-only project: the viewer route is locked, so gating on the data -- the same gates -- is the
+    # suggestion (D6; owner 2026-12-05).
     bits = {**_bits(doc), "images_missing": ["a"]}
     identity = _stage(workflow.view(doc, WORK, bits), "identity")
     assert identity["status"] != "done" and identity["found"]["text"].startswith("Gates set")
-    assert [o["id"] for o in identity["choose"]["options"] if o["recommended"]] == ["clustering"]
+    assert [o["id"] for o in identity["choose"]["options"] if o["recommended"]] == ["gating"]

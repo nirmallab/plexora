@@ -78,17 +78,15 @@ def inspect(path) -> dict:
         out["kind"] = "other"
     good = [t for t in out["tables"] if not t["error"]]
     warnings = out["plan"]["warnings"]
+    # A table of several images is no warning: the page offers one project
+    # per image (`image_column`, `image_count`), which `/api/tables` makes.
     for table in out["tables"]:
         if table["error"]:
             warnings.append(f"{table['name']}: {table['error']}")
-        elif len(table["images"]) > 1:
-            many = f"{len(table['images'])}{'+' if len(table['images']) >= IMAGES_SHOWN else ''}"
-            if table["format"] in ("h5ad", "zarr"):
-                warnings.append(f"{table['name']} holds {many} images in {table['image_column']}; "
-                                "add it on its own to make one project per image.")
-            else:
-                warnings.append(f"{table['name']} holds {many} images in {table['image_column']}; "
-                                "it opens as one project.")
+    if len(good) > 1:
+        warnings.extend(_column_differences(good))
+    for table in out["tables"]:
+        table.pop("_names", None)
     out["plan"]["count"] = len(good)
     out["plan"]["makes"] = ("dataset" if len(good) > 1 else "project") if good else "none"
     if out["kind"] == "other" or (out["kind"] == "folder" and not out["tables"]):
@@ -123,7 +121,7 @@ def describe(path: Path, fmt: str) -> dict:
     that cannot be read says why in `error` and is never fatal."""
     entry = {"path": str(path), "name": path.stem, "format": fmt,
              "size": 0, "cells": None, "columns": None,
-             "image_column": None, "images": [], "error": None}
+             "image_column": None, "images": [], "image_count": 0, "error": None}
     try:
         entry["size"] = path.stat().st_size if path.is_file() else 0
         if fmt in ("csv", "tsv", "txt"):
@@ -164,19 +162,38 @@ def _delimited(path: Path, fmt: str, entry: dict) -> None:
         raise ValueError(f"{path.name} has no delimited header; it does not look like a table.")
     columns, delimiter = header
     entry["columns"] = len(columns)
+    entry["_names"] = list(columns)
     if entry["size"] <= COUNT_LIMIT:
         entry["cells"] = _rows(path)
     column = _image_column(columns)
     if column:
         entry["image_column"] = column
+        if entry["size"] <= COUNT_LIMIT and _whole_column(path, column, entry):
+            return
         try:
             import polars as pl
 
             frame = pl.read_csv(path, columns=[column], n_rows=SAMPLE_ROWS, separator=delimiter,
                                 infer_schema_length=0, encoding="utf8-lossy")
             entry["images"] = _distinct(frame.get_column(column).to_list())
+            entry["image_count"] = len(entry["images"])
         except Exception:  # noqa: BLE001 -- the column is named, its values unread
             entry["images"] = []
+
+
+def _whole_column(path: Path, column: str, entry: dict) -> bool:
+    """Every image the column names (core's `flat_images`, one column of the
+    whole file): a table sorted by image holds its second image past any
+    sample. False when it cannot be read; the sample answers then."""
+    try:
+        from plexora.api.records import flat_images
+
+        found = flat_images(str(path), column)
+    except Exception:  # noqa: BLE001
+        return False
+    entry["image_count"] = len(found) if len(found) > 1 else 0
+    entry["images"] = [str(v) for v in found[:IMAGES_SHOWN]] if len(found) > 1 else []
+    return True
 
 
 def _rows(path: Path) -> int:
@@ -203,14 +220,11 @@ def _parquet(path: Path, entry: dict) -> None:
     entry["cells"] = int(handle.metadata.num_rows)
     names = list(handle.schema_arrow.names)
     entry["columns"] = len(names)
+    entry["_names"] = names
     column = _image_column(names)
     if column:
         entry["image_column"] = column
-        try:
-            batch = next(handle.iter_batches(batch_size=SAMPLE_ROWS, columns=[column]), None)
-            entry["images"] = _distinct(batch.column(0).to_pylist()) if batch is not None else []
-        except Exception:  # noqa: BLE001
-            entry["images"] = []
+        _whole_column(path, column, entry)
 
 
 def _h5ad(path: Path, entry: dict) -> None:
@@ -267,9 +281,48 @@ def _anndata_images(path: Path, entry: dict) -> None:
     if found:
         entry["image_column"] = found["column"]
         entry["images"] = [str(v) for v in found["values"][:IMAGES_SHOWN]]
+        entry["image_count"] = len(found["values"])
 
 
 # -- shared ---------------------------------------------------------------------
+
+
+#: Column names given as examples in a warning.
+NAMES_SHOWN = 4
+
+
+def _column_differences(tables) -> list:
+    """What a join of these tables would lose, said before anything is made.
+    The notebook joins a dataset's tables on the markers every table has, by
+    exact name (working.prepare, `join="inner"`): a column some tables lack
+    is left out, and "CD3" and "cd3" are two columns. Only flat tables are
+    compared (their header is read already); an AnnData's features are not."""
+    named = [t for t in tables if t.get("_names")]
+    if len(named) < 2:
+        return []
+    sets = [set(t["_names"]) for t in named]
+    common = set.intersection(*sets)
+    partial = sorted(set.union(*sets) - common, key=lambda v: (str(v).casefold(), str(v)))
+    if not partial:
+        return []
+    out = []
+
+    def key(name):
+        return "".join(ch for ch in str(name).casefold() if ch.isalnum())
+
+    groups = {}
+    for name in set.union(*sets):
+        groups.setdefault(key(name), set()).add(name)
+    alike = [sorted(g, key=lambda v: (str(v).casefold(), str(v))) for g in groups.values() if len(g) > 1 and g & set(partial)]
+    shown = ", ".join(partial[:NAMES_SHOWN]) + (f" and {len(partial) - NAMES_SHOWN} more" if len(partial) > NAMES_SHOWN else "")
+    out.append(f"{len(partial)} {'column is' if len(partial) == 1 else 'columns are'} not in every table ({shown}). "
+               f"Markers among them are left out when the tables are joined; {len(common)} "
+               f"{'are' if len(common) != 1 else 'is'} in {'both' if len(named) == 2 else f'all {len(named)}'}.")
+    if alike:
+        pairs = "; ".join(" / ".join(g) for g in sorted(alike)[:3])
+        out.append(f"Some names differ only in spelling or case ({pairs}). They are read as different "
+                   "markers; rename them in the files to keep them.")
+    return out
 
 
 def _image_column(columns) -> str | None:

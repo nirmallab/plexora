@@ -74,14 +74,64 @@ def test_inspect_a_folder_of_three_tables_plans_a_dataset(client, tmp_path):
     assert body["importable"] is False
 
 
-def test_inspect_warns_of_a_table_of_two_images(client, tmp_path):
-    n = 300
-    path = _write(tmp_path / "in" / "cohort.csv", n=n, extra={"imageid": ["s1"] * 150 + ["s2"] * 150})
+def test_inspect_reads_every_image_of_a_table_of_several(client, tmp_path, monkeypatch):
+    from plexora.plugins.scimap.server import table_inspect
+
+    # A table sorted by image: its second image starts past any sample.
+    monkeypatch.setattr(table_inspect, "SAMPLE_ROWS", 10)
+    path = _write(tmp_path / "in" / "cohort.csv", n=300, extra={"imageid": ["s1"] * 150 + ["s2"] * 150})
     body = _inspect(client, path)
     [table] = body["tables"]
-    assert table["image_column"] == "imageid" and table["images"] == ["s1", "s2"]
+    assert table["image_column"] == "imageid" and table["images"] == ["s1", "s2"] and table["image_count"] == 2
     assert body["plan"]["makes"] == "project"
-    assert body["plan"]["warnings"] == ["cohort holds 2 images in imageid; it opens as one project."]
+    assert body["plan"]["warnings"] == []  # the page offers a project per image instead
+
+
+def test_a_csv_of_several_images_becomes_a_project_per_image(client, tmp_path):
+    images = ["core_A"] * 100 + ["core_B"] * 120 + ["core_C"] * 80
+    path = _write(tmp_path / "in" / "cohort.csv", n=300, extra={"imageid": images})
+    body = client.post("/plugins/scimap/api/tables", json={"path": str(path), "split_by": "imageid"}).get_json()
+    assert body["projects"] == ["cohort core_A", "cohort core_B", "cohort core_C"], body
+    assert body["view"]["notebook"]["context"]["kind"] == "dataset"
+    cells = {}
+    for name in body["projects"]:
+        frame = pd.read_csv(api.project_info(name)["src"])
+        assert frame["imageid"].nunique() == 1
+        cells[frame["imageid"].iloc[0]] = len(frame)
+    assert cells == {"core_A": 100, "core_B": 120, "core_C": 80}
+    # Every cell is copied as written, and the person's file is untouched.
+    assert len(pd.read_csv(path)) == 300
+    # Results default beside the person's file, not beside Plexora's copies.
+    assert body["view"]["notebook"]["results_dir"] == str(path.parent / "scimap_analysis")
+
+
+def test_a_csv_of_several_images_can_stay_one_project(client, tmp_path):
+    path = _write(tmp_path / "in" / "cohort.csv", n=300, extra={"imageid": ["s1"] * 150 + ["s2"] * 150})
+    body = client.post("/plugins/scimap/api/tables", json={"path": str(path)}).get_json()
+    assert body["project"] == "cohort" and body["projects"] == ["cohort"]
+
+
+def test_a_folder_splits_the_tables_it_is_told_to(client, tmp_path):
+    folder = tmp_path / "run"
+    plain = _write(folder / "a.csv", seed=1)
+    many = _write(folder / "b.csv", n=200, seed=2, extra={"imageid": ["x"] * 100 + ["y"] * 100})
+    body = client.post("/plugins/scimap/api/tables", json={"paths": [str(plain), str(many)], "dataset": "Run",
+                                                            "split_by": {str(many): "imageid"}}).get_json()
+    assert sorted(body["projects"]) == ["a", "b x", "b y"], body
+    dataset = next(d for d in api.list_datasets() if d["id"] == body["dataset_id"])
+    assert sorted(dataset["projects"]) == ["a", "b x", "b y"]
+
+
+def test_inspect_says_which_columns_a_join_would_lose(client, tmp_path):
+    folder = tmp_path / "run"
+    _write(folder / "a.csv", seed=1, extra={"Ki67": 1.0})
+    b = _write(folder / "b.csv", seed=2)
+    frame = pd.read_csv(b).rename(columns={"CD3": "cd3"})
+    frame.to_csv(b, index=False)
+    warnings = _inspect(client, folder)["plan"]["warnings"]
+    assert warnings[0].startswith("3 columns are not in every table (CD3, cd3, Ki67).")
+    assert "in both" in warnings[0]
+    assert "CD3 / cd3" in warnings[1] and "spelling or case" in warnings[1]
 
 
 def test_inspect_a_missing_path_and_a_text_file_that_is_no_table(client, tmp_path):

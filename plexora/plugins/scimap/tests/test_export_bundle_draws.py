@@ -38,6 +38,8 @@ def _celltypes_effective(monkeypatch, active, params=None):
     monkeypatch.setattr(gates, "_rows_of", lambda project: ([{"channel": "CD3"}, {"channel": "CD4"}], True, "r"))
     monkeypatch.setattr(api, "project_data", lambda project: project)
     monkeypatch.setattr(model, "active_gates", lambda ds: dict(active[ds]))
+    # Stored rows exist, so gates._gates_of reads the ranges.
+    monkeypatch.setattr(model, "gate_rows", lambda ds: [{"channel": "stored"}])
     doc = {"context": {"projects": ["a", "b"]}, "cells": []}
     return tools.effective("celltypes", params or {"rules": [{"name": "T", "pos": ["CD3"]}]},
                            {**WORK, "images": ["a", "b"]}, doc, "c1")
