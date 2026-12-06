@@ -583,25 +583,30 @@ window.ScimapWorkflow = (function () {
             h("span.sm-wf-nextline-ttl", null, "Step " + next.index + " · " + next.title), go);
     }
 
-    /** Under a guided step: while it is not done, Skip and where the guide
-     *  goes next; once it is, the Next block (C3, M3). */
+    /** Under a finished guided step, outside its card: the Next block (C3, M3). While the step is not done,
+     *  where it stands, what follows and Skip are its own footer's (`stepInfo`). */
     function stepFoot(ws, cell) {
         if (!guiding(ws)) return null;
         const st = stageOf(ws, cell);
+        if (!st || !["done", "outdated", "skipped"].includes(st.status) || !nextAfter(ws, st)) return null;
+        const here = nextFrom(ws, cell);
+        return here ? nextBlock(ws, st, here.next, cell) : null;
+    }
+
+    /** What a guided step's footer says on its left (owner, 2026-12-06): step N of M, the share of required
+     *  steps done, and, until the step is resolved, the step after it and Skip (reversible from the step
+     *  list: "Do this step after all"). Null outside a guided analysis. */
+    function stepInfo(ws, cell) {
+        if (!guiding(ws)) return null;
+        const st = stageOf(ws, cell);
         if (!st) return null;
-        const next = nextAfter(ws, st);
+        const list = stages(ws);
         const resolved = ["done", "outdated", "skipped"].includes(st.status);
-        if (resolved && next) {
-            const here = nextFrom(ws, cell);
-            return here ? nextBlock(ws, st, here.next, cell) : null;
-        }
+        const next = resolved ? null : nextAfter(ws, st);
+        const p = wf(ws).progress || {};
         const canSkip = st.id !== "prepare" && !resolved && st.status !== "running";
-        if (!canSkip) return null;
-        return h("div.sm-wf-stepfoot", null,
-            h("span.sm-wf-here", null, icon("compass", "xs"), "Step " + st.index + " of " + stages(ws).length),
-            next ? h("span.sm-wf-later", null, "Next: " + next.title + " · after this step") : null,
-            h("span.sm-spacer"),
-            button("Skip this step", { kind: "quiet", onclick: () => skip(ws, st.id) }));
+        return { index: st.index, total: list.length, done: p.done || 0, of: p.total || list.length,
+                 next: next ? next.title : null, skip: canSkip ? () => skip(ws, st.id) : null };
     }
 
     /** The post-run check line (BEGINNER-R2-05), worded by the server (workflow.check_line). */
@@ -821,6 +826,6 @@ window.ScimapWorkflow = (function () {
         else ws.refusal(e);
     }
 
-    return { guiding, active, chooser, chooseMode, sidebar, folded, rail, open, skip, unskip, stageOf, stepFoot, nextLine,
+    return { guiding, active, chooser, chooseMode, sidebar, folded, rail, open, skip, unskip, stageOf, stepFoot, stepInfo, nextLine,
         about, locked, refused, stage, stages, finalCard, linkImage, routeCards };
 })();

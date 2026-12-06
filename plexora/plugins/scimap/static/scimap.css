@@ -877,24 +877,46 @@ input[type="checkbox"].sm-check {
 /* C9: folded settings that differ from their default, on the card face. */
 /* WP29: a spatial step's unit note (pixel size asked for, cells without a position). */
 .sm-units-note {
-    align-items: baseline;
-    color: var(--text-secondary);
+    align-items: center;
+    background: var(--sm-warn-fill);
+    border: 1px solid var(--sm-warn-edge);
+    border-radius: var(--radius-md, 8px);
+    color: var(--sm-warn-ink);
     display: flex;
-    flex-wrap: wrap;
     font-size: 12px;
-    gap: 4px 8px;
-    margin: 0;
-    padding: 14px 16px 0 44px;
+    gap: 8px;
+    line-height: 18px;
+    margin: 8px 16px 0;
+    min-height: 34px;
+    padding: 3px 4px 3px 10px;
 }
 
+.sm-units-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.sm-units-note > .sm-btn {
+    background: var(--surface-1);
+    border-color: var(--sm-warn-edge);
+    color: var(--sm-warn-ink);
+    flex: none;
+    height: 26px;
+    padding: 0 9px;
+}
+
+/* On the More settings toggle: "· Flag edge cells: on", until it opens. */
 .sm-face-set {
-    align-items: baseline;
-    color: var(--text-secondary);
-    display: flex;
-    flex-wrap: wrap;
-    font-size: 12px;
-    gap: 4px 10px;
-    margin: 0 0 4px;
+    color: var(--text-muted);
+    font-weight: 400;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sm-face-set::before {
+    content: "· ";
 }
 
 .sm-auto-note {
@@ -1165,12 +1187,17 @@ input[type="checkbox"].sm-check {
     box-shadow: 0 0 0 3px rgba(58, 68, 89, 0.16);
 }
 
+/* Compact (owner, 2026-12-06): a 40px head; controls inside a step are 28px, the panel standard's line height. */
+.sm-cell {
+    --sm-control-h: 28px;
+}
+
 .sm-cell-head {
     align-items: center;
     display: flex;
-    gap: 10px;
-    height: 52px;
-    padding: 0 12px 0 16px;
+    gap: 8px;
+    height: 40px;
+    padding: 0 10px 0 16px;
 }
 
 .sm-cell.is-open .sm-cell-head {
@@ -1200,7 +1227,7 @@ input[type="checkbox"].sm-check {
 .sm-cell-title {
     color: var(--sm-ink);
     flex: none;
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
     margin: 0;
     white-space: nowrap;
@@ -1263,22 +1290,24 @@ input[type="checkbox"].sm-check {
     visibility: hidden;
 }
 
+/* A step's state is a word in the head, muted (owner's mock-up: "Not run"); its dot carries the colour. Only
+   what asks for attention (failed, out of date) keeps a tint. */
 .sm-state {
     align-items: center;
-    background: var(--surface-2);
+    background: transparent;
     border-radius: 999px;
-    color: var(--text-secondary);
+    color: var(--text-muted);
     display: flex;
     flex: none;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     gap: 5px;
-    padding: 2px 9px 2px 7px;
+    padding: 1px 6px;
     white-space: nowrap;
 }
 
 .sm-state.is-plain {
-    padding: 2px 9px;
+    padding: 1px 6px;
 }
 
 .sm-dot {
@@ -1288,16 +1317,16 @@ input[type="checkbox"].sm-check {
     width: 6px;
 }
 
-.sm-state-done { background: var(--sm-ok-fill); color: var(--sm-ok-ink); }
+.sm-state-done { color: var(--text-secondary); }
 .sm-state-done .sm-dot { background: var(--sm-ok-dot); }
-.sm-state-running { background: var(--sm-run-fill); color: var(--sm-run-ink); }
-.sm-state-running .sm-dot { animation: sm-pulse 1.2s ease-in-out infinite; background: var(--accent-channel); }
+.sm-state-running { color: var(--text-secondary); }
+.sm-state-running .sm-dot { animation: sm-pulse 1.2s ease-in-out infinite; background: var(--sm-ink); }
 .sm-state-queued .sm-dot { border: 1.5px solid #8a94a6; }
-.sm-state-failed { background: var(--sm-fail-fill); color: var(--sm-fail-ink); }
+.sm-state-failed { background: var(--sm-fail-fill); color: var(--sm-fail-ink); padding: 1px 8px 1px 7px; }
 .sm-state-failed .sm-dot { background: var(--accent-danger); }
-.sm-state-outdated { background: var(--sm-warn-fill); color: var(--sm-warn-ink); }
+.sm-state-outdated { background: var(--sm-warn-fill); color: var(--sm-warn-ink); padding: 1px 8px 1px 7px; }
 .sm-state-outdated .sm-dot { background: var(--sm-warn-dot); }
-.sm-state-cancelled { background: #f7f1e3; color: #6b4a07; }
+.sm-state-cancelled { color: #6b4a07; }
 
 @keyframes sm-pulse {
     0%, 100% { opacity: 1; }
@@ -1362,27 +1391,7 @@ input[type="checkbox"].sm-check {
     font-weight: 600;
 }
 
-/* The footer row of every step: the result's actions on the left, the
-   suggested next steps on the right, one row. A narrow step keeps the
-   actions' icons and folds the suggestions into "Next". */
-.sm-cell-foot {
-    align-items: center;
-    border-top: 1px solid var(--sm-rule);
-    container-type: inline-size;
-    display: flex;
-    gap: 8px;
-    margin-top: 12px;
-    min-height: 48px;
-    padding: 9px 12px 9px 16px;
-}
-
-.sm-foot-actions {
-    align-items: center;
-    display: flex;
-    flex: none;
-    gap: 8px;
-}
-
+/* The suggested next steps under a step (Custom analysis, `after`); a narrow page folds them into "Next". */
 .sm-next {
     align-items: center;
     display: flex;
@@ -1403,16 +1412,6 @@ input[type="checkbox"].sm-check {
 }
 
 @container (max-width: 760px) {
-    .sm-foot-act > span:not(.sm-ic) {
-        display: none;
-    }
-
-    .sm-foot-act {
-        padding: 0;
-        justify-content: center;
-        width: var(--sm-button-h);
-    }
-
     .sm-next-label,
     .sm-next-step {
         display: none;
@@ -1477,19 +1476,19 @@ input[type="checkbox"].sm-check {
     font-size: 11px;
 }
 
-/* configure form */
+/* configure form: one 28px line per setting, label, control and a one-line help beside it (owner, 2026-12-06) */
 .sm-form {
     align-items: center;
-    column-gap: 20px;
+    column-gap: 16px;
     display: grid;
-    grid-template-columns: 150px minmax(0, 1fr);
-    padding: 16px 16px 6px 44px;
-    row-gap: 14px;
+    grid-template-columns: 128px minmax(0, 1fr);
+    padding: 10px 16px 2px 44px;
+    row-gap: 6px;
 }
 
 .sm-form-label {
     color: var(--text-primary);
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 600;
 }
 
@@ -1497,13 +1496,67 @@ input[type="checkbox"].sm-check {
     align-items: center;
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: 8px;
     min-width: 0;
 }
 
 .sm-form-help {
     color: var(--text-muted);
     font-size: 12px;
+}
+
+/* The help beside its control: one line, cut where the row is narrow (its tooltip holds all of it). It wraps
+   under the control only when less than 120px are left. */
+.sm-form-help.is-line {
+    flex: 1 1 0;
+    min-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* A count or a choice said as text beside its Choose button ("35 of 35 selected"). */
+.sm-form-value {
+    color: var(--sm-ink);
+    font-size: 12.5px;
+    white-space: nowrap;
+}
+
+/* A slider is short, so its help fits on its line; its value reads right after the rail. */
+.sm-form-control.is-slider {
+    flex: none;
+    width: 216px;
+}
+
+.sm-form-control.is-slider .plx-number {
+    text-align: left;
+}
+
+/* The result name: a mono chip as wide as the name. */
+.sm-input.sm-label-input {
+    background: var(--surface-2);
+    border-color: var(--border-subtle);
+    field-sizing: content;
+    font-size: 11.5px;
+    height: 26px;
+    max-width: 360px;
+    min-width: 120px;
+    padding: 0 8px;
+    width: 220px;
+}
+
+@supports (field-sizing: content) {
+    .sm-input.sm-label-input {
+        width: auto;
+    }
+}
+
+.sm-input.sm-label-input:hover:not(:disabled) {
+    background: var(--surface-1);
+}
+
+.sm-input.sm-label-input:focus {
+    background: var(--surface-1);
 }
 
 .sm-form-unit {
@@ -1536,18 +1589,168 @@ input[type="checkbox"].sm-check {
     transform: rotate(90deg);
 }
 
+/* Every step's one footer (scimapCells.js `stepBar`): in a guided analysis the step, what follows and a thin
+   progress bar on the left; the reason a run waits, the quiet actions, Skip step and the primary on the right. */
 .sm-run-row {
     align-items: center;
     border-top: 1px solid var(--sm-rule);
     display: flex;
-    gap: 10px;
+    gap: 8px;
     margin-top: 8px;
-    padding: 10px 12px 12px 44px;
+    min-height: 44px;
+    padding: 7px 10px 7px 16px;
 }
 
 .sm-run-row .sm-hint {
     color: var(--text-muted);
     font-size: 12px;
+    min-width: 0;
+    overflow: hidden;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sm-run-row .sm-hint:empty {
+    display: none;
+}
+
+/* A narrow step: View in tissue is its icon (named in its tooltip), the next step's name gives way first. */
+.sm-stepbar {
+    container: sm-stepbar / inline-size;
+}
+
+@container sm-stepbar (max-width: 520px) {
+    .sm-stepbar .sm-foot-act > span:not(.sm-ic) {
+        display: none;
+    }
+
+    .sm-stepbar .sm-foot-act {
+        padding: 0;
+        width: 28px;
+    }
+}
+
+/* A finished step's footer sits between its head and its result. */
+.sm-cell-head + .sm-stepbar,
+.sm-stepbar:first-child {
+    border-top: 0;
+    margin-top: 0;
+}
+
+/* Quiet actions a body hands the footer (Name groups' Clear labels, Accept suggestions). */
+.sm-stepbar-acts {
+    align-items: center;
+    display: inline-flex;
+    flex: none;
+    gap: 6px;
+}
+
+.sm-stepbar-acts:empty {
+    display: none;
+}
+
+.sm-stepbar-acts > .sm-btn,
+.sm-stepbar > .sm-btn:not(.sm-btn-primary) {
+    height: 28px;
+}
+
+.sm-stepbar-where {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+.sm-stepbar-step {
+    color: var(--text-muted);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    line-height: 13px;
+    text-transform: uppercase;
+}
+
+.sm-stepbar-next {
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 16px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sm-stepbar-track {
+    background: var(--sm-rule);
+    border-radius: 999px;
+    display: block;
+    height: 3px;
+    margin-top: 3px;
+    overflow: hidden;
+    width: 88px;
+}
+
+.sm-stepbar-fill {
+    background: var(--text-muted);
+    border-radius: 999px;
+    display: block;
+    height: 100%;
+    transition: width 240ms var(--sm-ease);
+}
+
+/* Skip step and Reset defaults: text actions, quiet until hovered. */
+.sm-stepbar-skip,
+.sm-folds-reset {
+    background: none;
+    border: 0;
+    border-radius: var(--radius-sm, 6px);
+    color: var(--text-muted);
+    cursor: pointer;
+    flex: none;
+    font-size: 12px;
+    font-weight: 500;
+    height: 26px;
+    padding: 0 6px;
+    transition: color var(--sm-fast) var(--sm-ease), background-color var(--sm-fast) var(--sm-ease);
+    white-space: nowrap;
+}
+
+.sm-stepbar-skip:hover,
+.sm-folds-reset:hover {
+    background: var(--sm-hover);
+    color: var(--sm-ink);
+}
+
+.sm-stepbar-skip:focus-visible,
+.sm-folds-reset:focus-visible {
+    box-shadow: var(--sm-focus-ring);
+    outline: none;
+}
+
+/* The primary: solid ink, a little taller than the quiet actions beside it. */
+.sm-stepbar .sm-btn-primary {
+    height: 30px;
+    padding: 0 14px 0 12px;
+}
+
+.sm-stepbar .sm-btn-primary .sm-ic {
+    height: 12px;
+    width: 12px;
+}
+
+/* Running, or starting: the primary keeps its ink and says so, with a light spinner. */
+.sm-btn-primary.is-running:disabled,
+.sm-btn-primary.is-starting:disabled {
+    background: var(--sm-primary);
+    border-color: var(--sm-primary);
+    color: rgba(255, 255, 255, 0.86);
+}
+
+.sm-btn-primary.is-running .sm-spin,
+.sm-btn-primary.is-starting .sm-spin {
+    border-color: rgba(255, 255, 255, 0.28);
+    border-top-color: #ffffff;
 }
 
 .sm-roles {
@@ -1623,8 +1826,8 @@ input[type="checkbox"].sm-check {
 .sm-progress {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 16px 16px 16px 44px;
+    gap: 8px;
+    padding: 10px 16px 12px 44px;
 }
 
 .sm-progress-line {
@@ -1730,16 +1933,18 @@ input[type="checkbox"].sm-check {
     white-space: pre-wrap;
 }
 
-/* outdated */
+/* outdated: a compact amber strip, as the other notes in a step */
 .sm-stale {
     align-items: center;
     background: var(--sm-warn-fill);
-    border-radius: 10px;
+    border: 1px solid var(--sm-warn-edge);
+    border-radius: var(--radius-md, 8px);
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 12px;
-    margin: 12px 16px 0;
-    padding: 8px 10px 8px 12px;
+    gap: 6px 10px;
+    margin: 8px 16px 0;
+    min-height: 34px;
+    padding: 3px 4px 3px 10px;
 }
 
 .sm-stale > .sm-ic {
@@ -1751,13 +1956,20 @@ input[type="checkbox"].sm-check {
 .sm-stale > .sm-stale-text {
     color: #3d2c06;
     flex: 1 1 240px;
-    font-size: 12.5px;
+    font-size: 12px;
     line-height: 18px;
     min-width: 0;
 }
 
 .sm-stale > .sm-btn {
     flex: none;
+    height: 26px;
+    padding: 0 9px;
+}
+
+.sm-stale > .sm-ic {
+    height: 14px;
+    width: 14px;
 }
 
 .sm-stale .sm-btn:not(.sm-btn-warn) {
@@ -3084,7 +3296,6 @@ input[type="checkbox"].sm-check {
 .sm-adv-error .sm-adv-line { color: var(--sm-fail-ink); }
 .sm-adv-fix { border: 0; padding: 0; background: none; font-family: var(--sm-mono); font-size: 12px; color: #0369a1; text-decoration: underline; cursor: pointer; }
 .sm-adv-help { font-size: 12px; color: #6b7689; line-height: 18px; }
-.sm-cell.is-settings .sm-run-row { margin-top: 16px; }
 
 /* History */
 .sm-history { background: #fafbfc; border-bottom: 1px solid var(--sm-rule); padding: 12px 16px 14px 44px; display: flex; flex-direction: column; gap: 10px; }
@@ -6118,7 +6329,7 @@ input[type="checkbox"].sm-check {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
-    padding: 14px 0 6px;
+    padding: 10px 0 0;
 }
 
 .sm-annot > .sm-annot-foot,
@@ -8808,27 +9019,8 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 
 /* -- a guided step's footer ------------------------------------------------ */
 
-.sm-wf-stepfoot {
-    align-items: center;
-    border-top: 1px solid var(--sm-rule);
-    display: flex;
-    gap: 8px;
-    margin-top: 12px;
-    padding: 9px 12px 9px 16px;
-}
-
-.sm-cell-foot + .sm-wf-stepfoot,
-.sm-followups + .sm-wf-stepfoot {
-    margin-top: 0;
-}
-
-.sm-wf-here {
-    align-items: center;
-    color: var(--text-muted);
-    display: inline-flex;
-    font-size: 11px;
-    gap: 6px;
-}
+/* The step, what follows and Skip are the step's own footer now (scimapCells.js `stepBar`); this class is the
+   Next block's, outside a finished step. */
 
 .sm-wf-next {
     align-items: center;
@@ -9364,8 +9556,8 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 
 .sm-form-pick.sm-ui-field {
     height: var(--sm-control-h);
-    max-width: 320px;
-    min-width: 220px;
+    max-width: 280px;
+    min-width: 160px;
     width: auto;
 }
 
@@ -9384,8 +9576,10 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     font-size: 12px;
     font-weight: 600;
     gap: 6px;
-    height: 28px;
+    height: 26px;
     margin-left: -6px;
+    max-width: 100%;
+    min-width: 0;
     padding: 0 6px;
 }
 
@@ -9415,39 +9609,38 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     display: none;
 }
 
-/* "More settings" and "Advanced" on one line: both toggles on the first row, a set-value note above,
+/* "More settings", "Advanced" and "Reset defaults" on one line (owner, 2026-12-06), the reset at its right;
    each opened body full width below. The slot, the More settings wrap and the Advanced box lend their
-   children to this grid. */
+   children to this row. */
 .sm-folds {
     align-items: center;
-    column-gap: 18px;
-    display: grid;
-    grid-template-columns: auto 1fr;
-    padding: 4px 16px 4px 44px;
-    row-gap: 10px;
+    column-gap: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    padding: 4px 10px 6px 44px;
+    row-gap: 8px;
 }
-.sm-folds:not(:has(.sm-more, .sm-adv)) { display: none; }
 .sm-folds > .sm-more-slot,
 .sm-folds > .sm-more-slot > .sm-more-wrap,
 .sm-folds > .sm-adv { display: contents; }
-.sm-folds .sm-face-set { grid-column: 1 / -1; order: 0; margin: 0; }
-.sm-folds .sm-more { grid-column: 1; order: 1; justify-self: start; }
-.sm-folds .sm-adv-head { grid-column: 2; order: 2; min-width: 0; }
-.sm-folds:not(:has(.sm-more)) .sm-adv-head { grid-column: 1 / -1; }
-.sm-folds .sm-more-body { grid-column: 1 / -1; order: 3; }
-.sm-folds .sm-adv > :not(.sm-adv-head) { grid-column: 1 / -1; order: 4; }
-.sm-folds .sm-adv-head .sm-adv-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-folds .sm-more { order: 1; flex: 0 1 auto; }
+.sm-folds .sm-adv-head { order: 2; flex: none; min-width: 0; }
+.sm-folds .sm-folds-reset { order: 3; margin-left: auto; }
+.sm-folds .sm-more-body { order: 4; flex: 1 1 100%; }
+.sm-folds .sm-adv > :not(.sm-adv-head) { order: 5; flex: 1 1 100%; margin-right: 6px; }
 /* Side by side, the two toggles read as one kind of control. */
 .sm-folds .sm-adv-pill {
     border-radius: var(--radius-sm, 6px);
     color: var(--text-secondary);
     font-weight: 600;
     gap: 6px;
-    height: 28px;
+    height: 26px;
     margin-left: -6px;
     padding: 0 6px;
 }
 .sm-folds .sm-adv-pill:hover { background: var(--sm-hover); color: var(--sm-ink); }
+.sm-folds .sm-adv-pill.is-open { color: var(--sm-ink); }
+.sm-folds .sm-adv-pill .sm-ic { height: 12px; width: 12px; }
 
 /* -- the Guide, at the foot of the plot sidebar ----------------------------------- */
 
@@ -10174,8 +10367,8 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 }
 
 /* Each label sits on its control's first line, not the middle of the control
-   and its help: both first lines are 36px, the control's held by a zero-width
-   strut (its gap cancelled). */
+   and its help: both first lines are 28px (the step's control height), the
+   control's held by a zero-width strut (its gap cancelled). */
 .sm-form {
     align-items: start;
 }
@@ -10183,13 +10376,13 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 .sm-form > .sm-form-label {
     align-items: center;
     display: flex;
-    min-height: 36px;
+    min-height: 28px;
 }
 
 .sm-form > .sm-form-control::before {
     content: "";
-    height: 36px;
-    margin-right: -10px;
+    height: 28px;
+    margin-right: -8px;
     width: 0;
 }
 
@@ -10227,28 +10420,55 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     display: none;
 }
 
-/* The seed input stays on the label's line; the note wraps under it. */
+/* The seed input stays on the label's line, its note beside it on one line (its tooltip holds all of it). */
 .sm-form-control > .sm-form-control:has(> .sm-seed-warn) {
     flex: 1;
+    flex-wrap: nowrap;
     min-width: 0;
 }
 
 .sm-seed-warn {
-    flex-basis: 100%;
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
+/* A step's notes (the data it reads, a confirm, a run that was stopped): one compact amber strip each, its
+   button small and outlined at its right (owner, 2026-12-06). Other notes built on these classes (a slide
+   effect before Clustering) take the same look. */
 .sm-confirm,
 .sm-scope-note {
     align-items: center;
     border: 1px solid var(--sm-warn-edge);
-    border-radius: 8px;
+    border-radius: var(--radius-md, 8px);
     background: var(--sm-warn-fill);
     color: var(--sm-warn-ink);
     display: flex;
-    font-size: 13px;
-    gap: 10px;
+    font-size: 12px;
+    gap: 8px;
+    line-height: 18px;
     margin: 0 0 12px;
-    padding: 8px 12px;
+    min-height: 34px;
+    padding: 3px 4px 3px 10px;
+}
+
+.sm-confirm > .sm-btn,
+.sm-scope-note > .sm-btn {
+    background: var(--surface-1);
+    border-color: var(--sm-warn-edge);
+    color: var(--sm-warn-ink);
+    flex: none;
+    font-weight: 500;
+    height: 26px;
+    padding: 0 9px;
+}
+
+.sm-confirm > .sm-btn:hover:not(:disabled),
+.sm-scope-note > .sm-btn:hover:not(:disabled) {
+    background: #fffaf0;
+    border-color: #ddc48c;
 }
 
 .sm-scope-note,
@@ -10262,12 +10482,26 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     font-weight: 600;
 }
 
+/* The note's mark: a small circled "!" (the owner's mock-up), drawn from the dot every note already carries. */
 .sm-scope-note .sm-dot {
-    background: var(--sm-warn-dot);
+    align-items: center;
+    background: transparent;
+    border: 1.5px solid var(--sm-warn-dot);
     border-radius: 50%;
+    box-sizing: border-box;
+    color: var(--sm-warn-dot);
+    display: inline-flex;
     flex: none;
-    height: 7px;
-    width: 7px;
+    height: 14px;
+    justify-content: center;
+    width: 14px;
+}
+
+.sm-scope-note .sm-dot::after {
+    content: "!";
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1;
 }
 
 .sm-scope-note .sm-banner-text {
@@ -10278,11 +10512,6 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 .sm-wf-stepfoot.is-next {
     display: block;
     padding: 12px 16px 14px;
-}
-
-.sm-wf-later {
-    color: var(--text-muted);
-    font-size: 11px;
 }
 
 .sm-wf-nextblock {
@@ -11569,8 +11798,11 @@ p.sm-name-foot { border-top: 1px solid var(--sm-rule); color: var(--text-muted, 
 .sm-read-pill.is-interpretation { background: #f1efe9; color: #5d564a; }
 .sm-headline p.sm-names-note { color: var(--text-secondary, #475467); font-size: 12px; line-height: 1.55; margin-top: 2px; }
 .sm-names-note .sm-read-pill { display: inline-block; margin-right: 6px; vertical-align: 1px; }
-.sm-annot-foot .sm-name-inferred { margin-left: auto; }
-.sm-annot-foot.has-offers .sm-annot-note { flex-basis: 100%; }
+/* Clear labels and Accept suggestions moved to the step's footer (2026-12-06): the note and the "inferred" label
+   share one line, the note read as one sentence. */
+.sm-annot-foot .sm-name-inferred { margin-left: auto; order: 2; }
+.sm-annot-foot.has-offers .sm-annot-note { display: block; flex: 1 1 0; }
+.sm-annot-foot.has-offers .sm-annot-note > .sm-ic { margin-right: 6px; vertical-align: -2px; }
 @media (prefers-reduced-motion: reduce) { .sm-name-sug, .sm-ui-combo-input { transition: none; } }
 /* The name field's own suggestion (U.combo `accept`): a muted placeholder with a dot before it, a check at the
    right that fills it in. Gone once a value is typed or taken; the row stays one line. */

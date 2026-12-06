@@ -51,8 +51,9 @@ window.ScimapProgress = (function () {
         return null;
     }
 
-    /** The running step's body: the line, the bar, and Cancel. */
-    function line(cell, ctx) {
+    /** The running step's body: the line, the bar, and Cancel. `opts.actions === false`: no Cancel row, the
+     *  step's footer holds Stop (scimapCells.js `stepBar`). */
+    function line(cell, ctx, opts) {
         const job = cell.job || {};
         const state = { job, eta: null, etaAt: 0, started: startedAt(job) };
         const left = h("span.sm-progress-what");
@@ -62,7 +63,7 @@ window.ScimapProgress = (function () {
         const node = h("div.sm-progress", null,
             h("div.sm-progress-line", null, left, right),
             bar,
-            h("div.sm-progress-actions", null,
+            opts && opts.actions === false ? null : h("div.sm-progress-actions", null,
                 button("Cancel", { icon: "stop", onclick: () => ctx.cancel(cell.id) }),
                 h("span", null, "Stops after the current stage. Earlier results stay as they are.")));
 

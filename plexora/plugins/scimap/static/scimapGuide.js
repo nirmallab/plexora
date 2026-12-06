@@ -63,8 +63,8 @@ window.ScimapGuide = (function () {
     }
 
     function runButton(section) {
-        return section.querySelector(".sm-run-row .sm-btn-primary") ||
-            byText(section, "button", [/^Save names$/, /^Save( all)?$/, /^Run again$/, /^Retry$/, /^Run( as v\d+)?$/]);
+        return section.querySelector("[data-run]:not(:disabled)") || section.querySelector(".sm-run-row .sm-btn-primary") ||
+            byText(section, "button", [/^Save names$/, /^Save( all)?$/, /^Run again$/, /^Rerun$/, /^Retry$/, /^Run( as v\d+)?$/]);
     }
 
     const ANCHORS = {
@@ -97,7 +97,7 @@ window.ScimapGuide = (function () {
         "cell.result": (t, s) => s && s.querySelector(".sm-result"),
         "cell.figure": (t, s) => s && ((t.panel && s.querySelector('figure.sm-view[data-panel="' + t.panel + '"]')) ||
             s.querySelector("figure.sm-view") || s.querySelector(".sm-result")),
-        "cell.foot": (t, s) => s && (s.querySelector(".sm-cell-foot") || s),
+        "cell.foot": (t, s) => s && (s.querySelector(".sm-stepbar") || s.querySelector(".sm-cell-foot") || s),
         // Under the step, outside its card (`smAfter`).
         "cell.next": (t, s) => {
             const places = [s && s.smAfter, s].filter(Boolean);

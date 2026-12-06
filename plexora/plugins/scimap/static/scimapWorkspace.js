@@ -1479,6 +1479,7 @@ window.ScimapWorkspace = (function () {
                 locked: (tool) => Boolean(Flow && Flow.locked(this, tool)),
                 guidedActive: () => Boolean(Flow && Flow.active(this)),
                 stepFoot: (cell) => (Flow ? Flow.stepFoot(this, cell) : null),
+                stepInfo: (cell) => (Flow && Flow.stepInfo ? Flow.stepInfo(this, cell) : null),
                 nextLine: (cell) => (Flow && Flow.nextLine ? Flow.nextLine(this, cell) : null),
                 aboutStep: (cell) => (Flow ? Flow.about(this, cell) : null),
                 guideButton: (compact) => (window.ScimapGuide ? window.ScimapGuide.footButton(this, compact) : null),
@@ -2176,8 +2177,9 @@ window.ScimapWorkspace = (function () {
          *  is queued by the server, which can take a moment to answer). */
         startingRun(cellId) {
             const node = this.cellNodes.get(cellId);
-            const btn = node && (node.querySelector(".sm-run-row .sm-btn-primary") ||
-                [...node.querySelectorAll("button")].find((b) => /^(Run( again| as v\d+)?|Retry)$/.test(b.textContent.trim())));
+            // The footer's primary carries `data-run` (its words are the tool's own: "Run clustering").
+            const btn = node && (node.querySelector("[data-run]:not(:disabled)") || node.querySelector(".sm-run-row .sm-btn-primary") ||
+                [...node.querySelectorAll("button")].find((b) => /^(Run( again| as v\d+)?|Rerun|Retry)$/.test(b.textContent.trim())));
             if (!btn || btn.disabled) return () => {};
             const before = Array.from(btn.childNodes);
             btn.disabled = true;

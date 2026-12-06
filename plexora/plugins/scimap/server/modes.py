@@ -339,6 +339,9 @@ def _worded(tool, mode, defaults):
     for key in ("name", "summary"):
         if key in text:
             tool[key] = lexicon.fill(text[key], mode)
+    # The primary button follows the name it is shown under, unless the tool has words of its own (RUN_LABELS).
+    if "name" in text and "run_label" in tool:
+        tool["run_label"] = tools.run_label(tool["id"], tool["name"])
     for field in tool.get("fields") or ():
         for key, value in (text.get("fields") or {}).get(field["name"], {}).items():
             field[key] = lexicon.fill(value, mode)
