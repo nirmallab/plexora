@@ -114,6 +114,17 @@ def notebook_dir(notebook_id) -> Path:
     return root() / notebook_id
 
 
+def cache_dir(notebook_id) -> Path:
+    """Plexora's own folder for a notebook's data no one saved -- a Subset
+    step's cells, Prepare's Measured cells. Never the results folder: the
+    notebook keeps how each was made (its step and conditions) and makes it
+    again when the file is gone; a person keeps one with Save data or Export
+    (owner, 2026-12-05)."""
+    if not valid_id(notebook_id):
+        raise UnknownNotebook(notebook_id)
+    return root() / "cache" / notebook_id
+
+
 def _db_path(notebook_id) -> Path:
     return notebook_dir(notebook_id) / "notebook.db"
 

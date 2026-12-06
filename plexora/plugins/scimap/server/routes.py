@@ -211,16 +211,28 @@ def patch_notebook(notebook_id):
     return _ok(view=view, created=created, replaced=replaced)
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/delete_plan", methods=["GET"])
+@_guarded
+def notebook_delete_plan(notebook_id):
+    """What deleting a notebook could also delete: its data files, and the
+    other notebooks working on the same data (`notebooks.delete_plan`)."""
+    return _ok(**notebooks.delete_plan(notebook_id))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>", methods=["DELETE"])
 @_guarded
 def delete_notebook(notebook_id):
+    """`{data, also}`: delete the notebook -- and `also` (other notebooks on
+    its data) -- and, with `data`, the data files no remaining notebook uses."""
     if not store.exists(notebook_id):
         raise store.UnknownNotebook(notebook_id)
-    store.delete(notebook_id)
+    body = request.get_json(silent=True) or {}
+    also = body.get("also") if isinstance(body.get("also"), list) else []
+    out = notebooks.delete_notebooks([notebook_id] + [str(a) for a in also], data=bool(body.get("data")))
     record = overlay.get()
-    if record and record.get("notebook_id") == notebook_id:
+    if record and record.get("notebook_id") in out["deleted"]:
         overlay.clear()
-    return _ok()
+    return _ok(**out)
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/duplicate", methods=["POST"])
@@ -784,8 +796,9 @@ def gate_setup(notebook_id):
 @_guarded
 def objects_check(notebook_id):
     """The data objects whose file is gone (the page's missing-files modal);
-    those found by name nearby are taken up without asking."""
-    return _ok(missing=notebooks.check_data(notebook_id))
+    those found by name nearby are taken up without asking, and data no one
+    saved is made again from its record (`remade`, the names)."""
+    return _ok(**notebooks.check_files(notebook_id))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/objects/save", methods=["POST"])
@@ -1430,6 +1443,16 @@ def notebook_page():
         except ContextError:
             pass
     return render_template("scimap/workspace.html", data=_page_data(notebook_id=""))
+
+
+@scimap_bp.route("/notebooks", methods=["GET"])
+def notebooks_page():
+    """Every saved notebook, to open or delete: the Samples page's
+    Single-cell analysis tab (owner, 2026-12-05). Drawn by scimapLibrary.js."""
+    if _on_the_website():
+        return render_template("scimap/workspace.html",
+                               data=_page_data(notebook_id="", handoff=_website_notice()))
+    return render_template("scimap/workspace.html", data=_page_data(notebook_id="", view="library"))
 
 
 @scimap_bp.route("/notebook/<notebook_id>", methods=["GET"])

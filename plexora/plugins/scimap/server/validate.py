@@ -282,7 +282,8 @@ def leave_out(notebook_id, document, made, say=None) -> dict | None:
     path = made["path"]
     say("Flagging cells with unmeasured values")
     adapter.execute(path, "pp.flagInvalid", {"label": FLAG_COLUMN}, label=None, writes=(f"obs:{FLAG_COLUMN}",))
-    folder = store.notebook_dir(notebook_id) / "data"
+    # Plexora's own cache, not the results folder: made again from this rule when gone.
+    folder = store.cache_dir(notebook_id) / "data"
     folder.mkdir(parents=True, exist_ok=True)
     target = str(folder / "measured-cells.h5ad")
     where = {FLAG_COLUMN: ["keep"]}

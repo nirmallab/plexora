@@ -418,12 +418,9 @@ window.ScimapStart = (function () {
                 icon("chevR", "xs"));
         }
 
-        allNotebooks(anchor) {
-            this.ws.menu(anchor, this.contexts.map((c) => ({
-                label: c.nb.context.name, icon: c.nb.context.kind === "dataset" ? "layers" : "image",
-                hint: c.count + (c.count === 1 ? " notebook" : " notebooks"),
-                onSelect: () => this.ws.goNotebook(c.nb.id),
-            })), { scroll: true });
+        /** Every saved notebook, on the page of its own (scimapLibrary.js). */
+        allNotebooks() {
+            this.ws.go(this.ws.base + "/notebooks");
         }
     }
 

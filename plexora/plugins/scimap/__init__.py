@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261205_split"
+VERSION = "20261205_library"
 
 
 def _blueprint():
@@ -119,6 +119,8 @@ PLUGIN = Plugin(
         "scimapColumns.js",
         "scimapSetup.js",
         "scimapStart.js",
+        # Every saved notebook (the Samples page's tab) and the delete dialog.
+        "scimapLibrary.js",
         # Guided or Custom analysis, and each step's intro.
         "scimapIntro.js",
         "scimapWorkflow.js",
@@ -145,7 +147,8 @@ PLUGIN = Plugin(
     # twice. With no project open, Tools still lists it ("tools" nav item): a
     # notebook starts from a cell table with no project (renderNoContext).
     nav_items=(
-        NavItem(menu="open_project", label="Single-cell analysis", path="/notebook"),
+        # The Samples page's tab: every saved notebook (owner, 2026-12-05), not the analysis page itself.
+        NavItem(menu="open_project", label="Single-cell analysis", path="/notebooks"),
         NavItem(menu="tools", label="Single-cell analysis", path="/notebook", icon="chart-simple",
                 shortcut="mod+shift+a"),
     ),

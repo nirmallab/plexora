@@ -134,7 +134,9 @@ window.ScimapApi = (function () {
             return request("GET", nb(id) + (query.length ? "?" + query.join("&") : ""));
         },
         patch: (id, ops, revision) => request("PATCH", nb(id), { ops, revision }),
-        remove: (id) => request("DELETE", nb(id)),
+        // `{data, also}`: also the data files no notebook left uses, and other notebooks on the same data.
+        remove: (id, body) => request("DELETE", nb(id), body || {}),
+        deletePlan: (id) => request("GET", nb(id) + "/delete_plan"),
         duplicate: (id) => request("POST", nb(id) + "/duplicate", {}),
         plan: (id, folder) => request("GET", nb(id) + "/plan" + (folder ? "?folder=" + encodeURIComponent(folder) : "")),
         // `unverified`: "Re-run the notebook" also runs what an older Plexora made.

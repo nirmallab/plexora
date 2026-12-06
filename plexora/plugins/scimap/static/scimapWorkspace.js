@@ -176,7 +176,9 @@ window.ScimapWorkspace = (function () {
             }
             if (!this.notebookId) {
                 if (Load) Load.stop();
-                this.renderNoContext();
+                // The Samples page's tab: every saved notebook (scimapLibrary.js).
+                if (this.root.dataset.view === "library" && window.ScimapLibrary) window.ScimapLibrary.render(this);
+                else this.renderNoContext();
                 return;
             }
             if (this.needsLicenceChoice()) {
@@ -2687,17 +2689,9 @@ window.ScimapWorkspace = (function () {
         }
 
         confirmDeleteNotebook() {
+            // One dialog for every delete (scimapLibrary.js): its data too, and the other notebooks on it.
             const nb = this.view.notebook;
-            this.dialog((close) => [
-                h("div.sm-dialog-head", null, h("div", null, h("h1", null, "Delete “" + nb.title + "”?"))),
-                h("div.sm-dialog-body", null, h("p", null, "The notebook's steps and their records go. The working file and the results in it stay in the results folder.")),
-                h("div.sm-dialog-foot", null, button("Cancel", { onclick: close }),
-                    button("Delete notebook", { kind: "danger", onclick: async () => {
-                        close();
-                        await API.remove(nb.id);
-                        window.location.href = this.base + "/notebook";
-                    } })),
-            ], { alert: true, width: 460 });
+            window.ScimapLibrary.confirmDelete(this, nb, () => { window.location.href = this.base + "/notebooks"; });
         }
 
         importFile() {
@@ -2803,7 +2797,13 @@ window.ScimapWorkspace = (function () {
          *  a subset from its step, or take it out of the notebook. */
         async checkMissingData() {
             let missing = [];
-            try { missing = (await API.checkObjects(this.notebookId)).missing || []; } catch (err) { return; }
+            let answer = {};
+            try { answer = await API.checkObjects(this.notebookId); missing = answer.missing || []; } catch (err) { return; }
+            if ((answer.remade || []).length) {
+                // Data no one saved is made again from how it was made (owner, 2026-12-05).
+                this.toast("Making " + answer.remade.join(", ") + " again from " + (answer.remade.length === 1 ? "its step" : "their steps"));
+                this.loadView().then(() => this.apply(this.view)).catch(() => null);
+            }
             if (!missing.length) return;
             const nb = this.view.notebook;
             const rows = h("div");

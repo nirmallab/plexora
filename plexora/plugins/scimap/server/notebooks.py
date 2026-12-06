@@ -2136,7 +2136,8 @@ def _run_cell(notebook_id, cell_id, *, sample, initiated_by, auto, on_clash, con
         return _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp)
 
     job = runner.Job("run", work_fn, notebook_id=notebook_id, cell_id=cell_id,
-                     label=tools.TOOLS[tool_id]["name"] + (" (following the viewer)" if auto else ""))
+                     label=tools.TOOLS[tool_id]["name"] + (" (making its cells again)" if initiated_by == "rebuild"
+                                                    else " (following the viewer)" if auto else ""))
 
     def mark(document):
         c = _find(document, cell_id)
@@ -2895,7 +2896,9 @@ def _register_subset(document, cell, run, previous):
         for other in moved:
             other["data_id"] = made["id"]
         lineage.mark_done(moved, f"Now on {entry['name']}; this result was made on other data.")
-    elif previous.get("status") == "done":
+    elif previous.get("status") == "done" and not run.get("auto"):
+        # A rebuild of a file no one saved (`remake_data`, same version, same conditions) makes the
+        # same cells: the steps on them stay current.
         lineage.mark_done([c for c in document["cells"] if c.get("data_id") == made["id"]],
                           f"The subset {entry['name']} was rebuilt.")
 
@@ -2960,7 +2963,13 @@ def save_data(notebook_id, items) -> dict:
 
 
 def check_data(notebook_id) -> list:
-    """The data objects whose file is not where the notebook left it.
+    """`check_files(notebook_id)["missing"]`."""
+    return check_files(notebook_id)["missing"]
+
+
+def check_files(notebook_id) -> dict:
+    """`{missing, remade}`: the data objects whose file is not where the
+    notebook left it, and the names of those being made again.
 
     Each is looked for first at its path, then under its own file name in the
     results folder and the notebook's folder; one found there is taken up
@@ -2968,24 +2977,69 @@ def check_data(notebook_id) -> list:
     import os
 
     document = store.load(notebook_id)
-    missing, found = [], {}
+    missing, found, remake = [], {}, []
     for obj in data_list(document):
         path = obj.get("path")
         if not path or os.path.exists(path):
             continue
         name = os.path.basename(path)
-        places = [document.get("results_dir"), str(store.notebook_dir(notebook_id) / "data"),
-                  str(store.notebook_dir(notebook_id))]
+        places = [document.get("results_dir"), str(store.cache_dir(notebook_id) / "data"),
+                  str(store.notebook_dir(notebook_id) / "data"), str(store.notebook_dir(notebook_id))]
         hit = next((os.path.join(p, name) for p in places if p and os.path.exists(os.path.join(p, name))), None)
         if hit:
             found[obj["id"]] = hit
+        elif obj.get("kind") == "subset" and not obj.get("saved") and (obj.get("cell_id") or obj.get("system")):
+            # Data no one saved is made again from how it was made -- its Subset step, or
+            # Prepare's rule for Measured cells -- without asking (owner, 2026-12-05).
+            remake.append(obj)
         else:
             missing.append({"id": obj["id"], "name": obj["name"], "kind": obj["kind"], "path": path,
                             "n_cells": obj.get("n_cells"), "rebuild": obj["kind"] == "subset"
                             and bool(obj.get("cell_id"))})
     if found:
         store.mutate(notebook_id, lambda doc: _repoint(doc, found))
-    return missing
+    remade = []
+    for obj in remake:
+        try:
+            remake_data(notebook_id, obj)
+            remade.append(obj["name"])
+        except RunError:
+            missing.append({"id": obj["id"], "name": obj["name"], "kind": obj["kind"], "path": obj.get("path"),
+                            "n_cells": obj.get("n_cells"), "rebuild": bool(obj.get("cell_id"))})
+    return {"missing": missing, "remade": remade}
+
+
+def remake_data(notebook_id, obj) -> None:
+    """Make an unsaved data object's file again from its record. A Subset
+    step reruns as the same version (`auto`): the cells and every step on
+    them stay as they were. Measured cells are Prepare's rule, applied to
+    the prepared file again. Queued; nothing to wait for here."""
+    if obj.get("cell_id"):
+        document = store.load(notebook_id)
+        cell = next((c for c in document.get("cells") or [] if c["id"] == obj["cell_id"]), None)
+        if cell is None or runner.find(notebook_id, cell["id"]):
+            return
+        _run_cell(notebook_id, cell["id"], sample=None, initiated_by="rebuild", auto=True,
+                  on_clash=None, confirm=False, keep_as=None, revision=None)
+        return
+    from plexora.plugins.scimap.server import validate
+
+    if obj.get("id") != validate.VALID_ID:
+        raise RunError("invalid_input", f"{obj.get('name') or 'This data'} cannot be made again here.")
+
+    def work_fn(job):
+        document = store.load(notebook_id)
+        made = dict(document.get("working") or {})
+        if not made.get("path"):
+            return {}
+        with working.writing(made["path"]):
+            kept = validate.leave_out(notebook_id, document, made, say=job.say)
+        if kept:
+            def change(doc):
+                doc["data"] = [kept["data"] if d.get("id") == validate.VALID_ID else d for d in doc.get("data") or []]
+            store.mutate(notebook_id, change)
+        return {}
+    runner.submit(runner.Job("rebuild", work_fn, notebook_id=notebook_id, label="Making the measured cells again"))
 
 
 def _repoint(document, found):
@@ -3037,6 +3091,76 @@ def remove_data(notebook_id, data_id) -> dict:
             doc["data_current"] = MAIN
     store.mutate(notebook_id, change)
     return view(notebook_id)
+
+
+def _owned_files(document) -> list:
+    """The data files a notebook made that deleting it could also delete:
+    its working file (never a table read in place -- that is the person's own
+    file) and the subsets someone saved. Unsaved subsets are Plexora's cache
+    and go with the notebook whatever is chosen."""
+    out = []
+    work = document.get("working") or {}
+    path = work.get("path")
+    if path and work.get("mode") != "in_place" and os.path.isfile(path):
+        out.append({"kind": "working", "name": os.path.basename(path), "path": path, "size": os.path.getsize(path)})
+    for obj in data_list(document):
+        if obj.get("kind") != "subset" or not obj.get("saved"):
+            continue
+        p = obj.get("path")
+        if p and os.path.isfile(p):
+            out.append({"kind": "subset", "name": obj.get("name") or os.path.basename(p), "path": p,
+                        "size": os.path.getsize(p)})
+    return out
+
+
+def delete_plan(notebook_id) -> dict:
+    """`{title, files, shared}`: what deleting the notebook could also delete
+    (`_owned_files`) and the other notebooks on the same working file
+    (`[{id, title, context}]`), which the page offers to delete with it."""
+    from plexora.plugins.scimap.server import sharing
+
+    document = store.load(notebook_id)
+    path = (document.get("working") or {}).get("path")
+    shared = [{"id": u["id"], "title": u["title"],
+               "context": ((u.get("document") or {}).get("context") or {}).get("name")}
+              for u in (sharing.users(path, skip=notebook_id) if path else [])]
+    return {"title": document.get("title") or "Untitled notebook", "files": _owned_files(document), "shared": shared}
+
+
+def delete_notebooks(ids, data=False) -> dict:
+    """Delete notebooks (their steps, records and cached data) and, with
+    `data`, the files they made that no notebook left uses. A file another
+    notebook still works on is kept and said. `{deleted, removed, kept}`."""
+    import shutil
+
+    from plexora.plugins.scimap.server import sharing
+
+    documents = {}
+    for notebook_id in dict.fromkeys(str(i) for i in ids):
+        if store.exists(notebook_id):
+            documents[notebook_id] = store.load(notebook_id)
+    files = {}
+    if data:
+        for document in documents.values():
+            for f in _owned_files(document):
+                files.setdefault(os.path.realpath(f["path"]), f)
+    deleted = []
+    for notebook_id in documents:
+        shutil.rmtree(store.cache_dir(notebook_id), ignore_errors=True)
+        store.delete(notebook_id)
+        deleted.append(notebook_id)
+    removed, kept = [], []
+    for f in files.values():
+        users = sharing.users(f["path"])
+        if users:
+            kept.append({"name": f["name"], "path": f["path"], "by": [u["title"] for u in users]})
+            continue
+        try:
+            os.remove(f["path"])
+            removed.append(f["path"])
+        except OSError as exc:
+            kept.append({"name": f["name"], "path": f["path"], "by": [], "why": exc.strerror or str(exc)})
+    return {"deleted": deleted, "removed": removed, "kept": kept}
 
 
 def rebuild_data(notebook_id, data_id) -> dict:
