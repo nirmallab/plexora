@@ -206,6 +206,7 @@ def test_the_build_passes_the_markers_to_tl_subset(monkeypatch, tmp_path):
     from plexora.plugins.scimap.server import install, store, subsetstep
 
     monkeypatch.setattr(store, "notebook_dir", lambda notebook_id: tmp_path)
+    monkeypatch.setattr(store, "cache_dir", lambda notebook_id: tmp_path)
     monkeypatch.setattr(install, "supports", lambda feature: True)
     nodes = [{"id": "k", "parent": None, "name": "Kept", "expr": {"ROI": ["T"]}, "markers": ["CD8", "CD3", "GONE"]}]
     work = {"exists": True, "path": "/tmp/w.h5ad", "n_cells": 10, "markers": ["CD3", "CD8", "CD20"], "data_id": "main",

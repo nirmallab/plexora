@@ -39,6 +39,8 @@ def test_the_subset_step_is_tl_subset_into_the_notebooks_folder(monkeypatch, tmp
     from plexora.plugins.scimap.server import install, store
 
     monkeypatch.setattr(store, "notebook_dir", lambda notebook_id: tmp_path)
+    # Unsaved subsets go to Plexora's cache, never the results folder (owner, 2026-12-05).
+    monkeypatch.setattr(store, "cache_dir", lambda notebook_id: tmp_path)
     monkeypatch.setattr(install, "supports", lambda feature: True)
     made = tools.effective("subset", {"where": {"ROI": ["Tumor"]}, "name": "Tumour cells"}, WORK, document(), "c9")
     assert made["key"] == "tl.subset" and made["derives"] is True
@@ -136,13 +138,19 @@ def test_missing_files_are_found_nearby_or_listed(monkeypatch, tmp_path):
     (nearby / "moved.h5ad").write_bytes(b"x")
     doc = document(results_dir=str(nearby), data=[
         {"id": "d_1", "name": "Moved", "kind": "subset", "path": "/gone/moved.h5ad", "cell_id": "s1"},
-        {"id": "d_2", "name": "Lost", "kind": "subset", "path": "/gone/lost.h5ad", "cell_id": "s2"}])
+        {"id": "d_2", "name": "Lost", "kind": "subset", "path": "/gone/lost.h5ad", "cell_id": "s2", "saved": True},
+        {"id": "d_3", "name": "Unsaved", "kind": "subset", "path": "/gone/unsaved.h5ad", "cell_id": "s3"}])
     doc["working"]["path"] = str(tmp_path / "work.h5ad")
     (tmp_path / "work.h5ad").write_bytes(b"x")
     saved = {}
     monkeypatch.setattr(store, "load", lambda notebook_id: doc)
     monkeypatch.setattr(store, "notebook_dir", lambda notebook_id: tmp_path / "nb")
+    monkeypatch.setattr(store, "cache_dir", lambda notebook_id: tmp_path / "cache")
     monkeypatch.setattr(store, "mutate", lambda notebook_id, change, *a: (change(doc), saved.update(doc=doc)))
+    remade = []
+    monkeypatch.setattr(notebooks, "remake_data", lambda notebook_id, obj: remade.append(obj["id"]))
     missing = notebooks.check_data("nb_x")
+    # A saved subset's lost file is asked about; an unsaved one is made again from its step.
     assert [m["id"] for m in missing] == ["d_2"] and missing[0]["rebuild"] is True
+    assert remade == ["d_3"]
     assert doc["data"][0]["path"] == str(nearby / "moved.h5ad")

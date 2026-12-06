@@ -99,14 +99,16 @@ def data_id(cell_id) -> str:
 
 
 def target(document, cell_id, name) -> str:
-    """Where a Subset step's file goes before it is saved: the notebook's own
-    folder, so a restart keeps it. Once saved, it lives where it was saved."""
+    """Where a Subset step's file goes before it is saved: Plexora's own cache
+    (`store.cache_dir`), never the person's results folder -- the step is the
+    record, and the file is made again from it when it is gone. Once saved,
+    it lives where it was saved."""
     from plexora.plugins.scimap.server import notebooks, store
 
     existing = notebooks.data_object(document, data_id(cell_id))
     if existing and existing.get("saved") and existing.get("path"):
         return existing["path"]
-    folder = store.notebook_dir(document["id"]) / "data"
+    folder = store.cache_dir(document["id"]) / "data"
     folder.mkdir(parents=True, exist_ok=True)
     return str(folder / f"{_slug(name)}-{cell_id}.h5ad")
 

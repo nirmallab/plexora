@@ -285,9 +285,9 @@ def test_qa_state_09_adv_qa_r4_11_scimap_import_remaps_ids_and_shows_the_exporte
     # The data here is asked for, as for a new notebook (owner D1).
     assert copy["data_choice"]["notebooks"] == ["Analysis"]
     _ok(client.post(f"{API}/{made}/data_choice", json={"data": "copy"}))
-    # Run here, the subset is made in this notebook's own folder.
+    # Run here, the subset is made in this notebook's own cache (never the results folder).
     for cell in (new_ids[0], step["id"], new_subset):
         _run(client, made, cell)
     rebuilt = notebooks.data_object(store.load(made), f"d_{new_subset}")["path"]
     assert rebuilt and rebuilt != source_subset and os.path.isfile(rebuilt)
-    assert str(store.notebook_dir(made)) in rebuilt
+    assert str(store.cache_dir(made)) in rebuilt
