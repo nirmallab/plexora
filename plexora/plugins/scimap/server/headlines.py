@@ -1087,7 +1087,7 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
     extreme = max(readable, key=lambda p: abs(p["log_ratio"]), default=None)
     if extreme is not None and not large(extreme):
         rest += (f" The most extreme pairs involve kinds under {int(floor['cells'])} cells; see the matrix.")
-    rest += _across_line(readable, across)
+    rest += _across_line(readable, across, n_images)
     if floored:
         rest += (f" {floored} of {len(pairs)} pairs rest on fewer than {COUNT_FLOOR:.0f} expected "
                  "neighbors and are not read.")
@@ -1112,10 +1112,18 @@ def _about(value) -> str:
     return f"{round(v, -digits):,.0f}"
 
 
-def _across_line(readable, across) -> str:
+#: Images (or replicates) the cross-image interaction test needs: under it the step runs no test (tools reads it).
+ACROSS_MIN = 3
+
+
+def _across_line(readable, across, n_images=0) -> str:
     """The cross-image test in words, p read only as a gate: the pairs that
-    differ from chance across the replicates, or why the test cannot say."""
+    differ from chance across the replicates, or why the test cannot say.
+    Under ACROSS_MIN images the step makes no test, and says so."""
     if not across:
+        n = int(n_images or 0)
+        if 1 < n < ACROSS_MIN:
+            return f" With {n} {plural(n, 'image')} there are too few to test across them: this describes the images."
         return ""
     n, unit = int(across.get("n") or 0), str(across.get("unit") or "image")
     units = f"{n} {plural(n, unit)}"
