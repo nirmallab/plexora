@@ -329,6 +329,14 @@ def _stability_recipe(sm, sample, eff, work) -> tuple[dict, dict]:
     kwargs["useGraph"] = False
     kwargs.pop("graphKey", None)
     space = {"useRep": None, "layer": kwargs.get("layer")}
+    rep = kwargs.get("useRep")
+    if graph.get("from") == "rep" or (rep and not leiden):
+        # A Batch correction's representation: reclustered and measured on the sample's rows of it.
+        if rep not in sample.obsm:
+            raise ValueError(f"the sample has no {rep}")
+        if leiden:
+            kwargs.setdefault("leidenNearestNeighbors", tools.CLUSTER_NEIGHBORS)
+        return kwargs, {"useRep": rep, "layer": None}
     if partitioned and graph.get("from") != "file" and "X_pca" in sample.obsm:
         kwargs.update(useRep="X_pca", leidenNearestNeighbors=int(
             graph.get("neighbors") or kwargs.get("leidenNearestNeighbors") or tools.CLUSTER_NEIGHBORS))
@@ -952,6 +960,45 @@ def _across_images(path, key, pairs, symmetric, work=None) -> dict | None:
     return {"n": n, "unit": unit, "column": column or None,
             "min_p": min_p, "can_reach_alpha": bool(params.get("canReachAlpha")),
             "n_tested": len(tested), "test": "signed-rank, each pair's log ratio against 0"}
+
+
+def interaction_evidence(path, label, across=None) -> dict:
+    """What each cell of the interaction matrix rests on, for its hover: `{(from, to): (p, n)}`.
+
+    With the step's test across images (`across`, the `tl.summarizeSamples` key): its adjusted p and the
+    replicates it counted. One image: that image's own adjusted p (`sp.spatialCooccurrence`'s `pval_adj`).
+    Otherwise: no p, and the images that have the pair. A pair is stored once on a radius graph (A-B is
+    B-A), so each is also set under its mirror where that is not stored."""
+    frame = _uns_frame(path, label)
+    out = {}
+    if hasattr(frame, "columns") and {"phenotype", "neighbour_phenotype", "image"} <= set(frame.columns):
+        images = frame["image"].astype(str)
+        single = images.nunique() == 1
+        pairs = frame.assign(_a=frame["phenotype"].astype(str), _b=frame["neighbour_phenotype"].astype(str),
+                             _i=images)
+        for (a, b), sub in pairs.groupby(["_a", "_b"], sort=False):
+            p = None
+            if single and "pval_adj" in sub.columns:
+                p = _num(sub["pval_adj"].astype(float).iloc[0], 12)
+            out[(a, b)] = (p, int(sub["_i"].nunique()))
+    if across:
+        try:
+            table = _uns_frame(path, across)
+        except KeyError:
+            table = None
+        found = {}
+        if table is not None and hasattr(table, "iterrows"):
+            for name, row in table.iterrows():
+                a, _, b = str(name).partition("::")
+                tested = str(row.get("test", "")) != "insufficient"
+                found[(a, b)] = (_num(row.get("pval_adj"), 12) if tested else None, int(row.get("n") or 0))
+        for (a, b), value in found.items():
+            out[(a, b)] = value
+            if (b, a) not in found:
+                out[(b, a)] = value
+    for (a, b), value in list(out.items()):
+        out.setdefault((b, a), value)
+    return out
 
 
 def neighborhoods(path, label, source, work):
@@ -2172,6 +2219,65 @@ def normalize_summary(eff, work):
                                  "steps read it from here on."}}
 
 
+#: `pp.batchMetrics`' metrics in the order the table lists them, with their names in words.
+BATCH_METRICS = (("iLISI", "Batch mixing (iLISI)"), ("batchSilhouette", "Batch overlap (silhouette)"),
+                 ("cLISI", "Cell-type purity (cLISI)"), ("labelSilhouette", "Cell-type separation (silhouette)"),
+                 ("graphConnectivity", "Cell-type connectivity"))
+
+
+def _metric_rows(path, key) -> dict:
+    """`{metric: {value, higher, range, n}}` of one `pp.batchMetrics` table, as SCIMAP Pro stored it."""
+    try:
+        frame = _uns_frame(path, key)
+    except KeyError:
+        return {}
+    out = {}
+    if not hasattr(frame, "iterrows"):
+        return out
+    for name, row in frame.iterrows():
+        value = row.get("value")
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            value = None
+        out[str(name)] = {"value": None if value is None or not math.isfinite(value) else value,
+                          "higher": bool(row.get("higherIsBetter")), "range": str(row.get("range") or ""),
+                          "n": int(row.get("nCells") or 0)}
+    return out
+
+
+def batch_summary(path, label, work, eff) -> dict:
+    """Batch correction: SCIMAP Pro's `pp.batchMetrics` before and after `pp.integrate`, side by side, and the
+    headline read from them. Nothing here is computed: each number is a stored table's."""
+    from plexora.plugins.scimap.server import headlines
+
+    display = eff.get("display") or {}
+    keys = display.get("metrics") or {"before": f"{label}_before", "after": f"{label}_after"}
+    before, after = _metric_rows(path, keys.get("before")), _metric_rows(path, keys.get("after"))
+    params = _uns_dict(path, f"{keys.get('after')}_params")
+    n = int(params.get("nBatches") or display.get("n_batches") or 0)
+    rows = []
+    for metric, name in BATCH_METRICS:
+        if metric not in before and metric not in after:
+            continue
+        b, a = before.get(metric) or {}, after.get(metric) or {}
+        rows.append({"metric": metric, "name": name, "before": b.get("value"), "after": a.get("value"),
+                     "higher": bool(a.get("higher", b.get("higher"))), "range": a.get("range") or b.get("range")})
+    columns = [{"key": "name", "label": "Measure", "num": False}, {"key": "before", "label": "Before", "num": True},
+               {"key": "after", "label": "After", "num": True}, {"key": "better", "label": "Better", "num": False},
+               {"key": "range", "label": "Range", "num": False}]
+    table = {"columns": columns,
+             "rows": [[r["name"], _num(r["before"], 3) if r["before"] is not None else None,
+                       _num(r["after"], 3) if r["after"] is not None else None,
+                       "higher" if r["higher"] else "lower", r["range"]] for r in rows]}
+    body = {"method": display.get("method"), "batch": display.get("batch"), "n_batches": n,
+            "rep": display.get("rep"), "uncorrected": display.get("uncorrected"), "labels": display.get("labels"),
+            "metrics": rows, "table": table}
+    body.update(headlines.batch(rows, n, display.get("batch"), work, method=display.get("method"),
+                                labels=display.get("labels"), rep=display.get("rep")))
+    return body
+
+
 #: Tools whose result is a test across replicates: the unit line names them.
 TESTED = frozenset({"compare", "region_expression", "association", "survival", "mixed_model"})
 
@@ -2264,6 +2370,8 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         body = normalize_summary(eff, work)
     elif tool_id == "pca":
         body = pca_summary(eff, work)
+    elif tool_id == "batch":
+        body = batch_summary(path, label, work, eff)
     elif tool_id == "umap":
         # The points are in SCIMAP Pro's figure (figures.py); the summary
         # carries only what the page prints.

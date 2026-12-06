@@ -103,7 +103,7 @@ steps:
         A gate is right when the cells it calls positive are the cells that are stained. Only the
         image can show that.
       how: >-
-        Press **View in viewer**. Look at the positive cells against the stain, move the gate there
+        Press **Gate on the image**. Look at the positive cells against the stain, move the gate there
         if it needs it, then come back with **Back to analysis**.
       next: >-
         When the {features} you need are gated, name the cell types from them.

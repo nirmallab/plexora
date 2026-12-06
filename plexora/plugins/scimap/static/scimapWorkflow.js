@@ -627,15 +627,32 @@ window.ScimapWorkflow = (function () {
 
     // -- the end of the guide ----------------------------------------------------------
 
-    /** BEGINNER-13: the guided analysis's last card, under the last step:
-     *  what the steps computed, what to check, the replicate caveat, and
-     *  Make a figure / Export report / Compare groups. */
+    /** The final card's chip for a line's kind: what the line may claim. */
+    const FINAL_CHIP = { computed: "Computed", check: "To check", hypothesis: "Interpretation" };
+
+    /** BEGINNER-13: the guided analysis's last card, under the last step: one
+     *  heading, the replicate caveat as one line under it, the findings
+     *  (Computed, each with its check, then Interpretation; BIOLOGIST-12),
+     *  each linked to its step, Look next, and Make a figure / Export report /
+     *  Compare groups. */
     function finalCard(ws) {
         const w = wf(ws);
         const f = w.final;
         if (w.mode !== "guided" || !f) return null;
         const cells = (ws.view.notebook && ws.view.notebook.cells) || [];
         const cellOf = (id) => cells.find((c) => c.id === id) || null;
+        // The step a line came from: its guided stage's title, else its tool's name.
+        const stepLink = (id) => {
+            const cell = cellOf(id);
+            if (!cell) return null;
+            const st = stageOf(ws, cell);
+            const name = (st && st.title) || ((ws.tools || {})[cell.tool] || {}).name;
+            if (!name) return null;
+            const label = st ? "Go to step " + st.index + ": " + name : "Go to " + name;
+            return h("button.sm-wf-final-step", { type: "button", title: label, "aria-label": label,
+                onclick: () => { ws.select(cell.id); ws.focusCell(cell.id, true); } },
+            h("span", null, name), icon("chevR", "xs"));
+        };
         const act = {
             figure: async (anchor) => {
                 const pick = cellOf((f.sentences.find((s) => s.kind === "computed") || {}).cell);
@@ -658,22 +675,30 @@ window.ScimapWorkflow = (function () {
         const compare = (f.actions || []).find((a) => a.id === "compare" && !a.cell && a.reason);
         const why = h("p.sm-wf-final-why", { id: "sm-wf-final-why", role: "status", hidden: true },
             icon("info", "xs"), h("span", null, compare ? compare.reason + (compare.instead ? " " + compare.instead : "") : ""));
-        const item = (s) => h("li.is-" + s.kind, null,
-            s.kind === "check" ? h("span.sm-wf-final-pill.is-check", null, "For you to check") : null,
-            h("span", null, s.text));
-        // BIOLOGIST-12: observations, then what they could mean, then what to look at next.
+        // A check stands under its finding and shares its step link.
+        const finding = (s) => h("li.sm-wf-final-item.is-" + s.kind, null,
+            h("span.sm-wf-final-chip.is-" + s.kind, null, FINAL_CHIP[s.kind] || "Computed"),
+            h("span.sm-wf-final-text", null, s.text),
+            s.kind === "check" ? null : stepLink(s.cell));
+        const nextItem = (s) => h("li.sm-wf-final-item.is-next", null, h("span.sm-wf-final-text", null, s.text));
+        // BIOLOGIST-12: what was computed, then what it could mean (one list), then what to look at next.
         const sections = (f.sections || [{ id: "computed", title: "Computed", items: f.sentences || [] }])
             .filter((s) => s.items && s.items.length);
-        return h("section.sm-wf-final", { "aria-label": f.title },
-            h("div.sm-wf-final-head", null, h("span.sm-wf-final-mark", { "aria-hidden": "true" }, icon("check", "sm")),
-                h("h2", null, f.title)),
-            sections.length ? h("div.sm-wf-final-sections", null, sections.map((s) => h("div.sm-wf-final-sec.is-" + s.id, null,
-                h("h3.sm-wf-final-sec-ttl", null, s.title),
-                h("ul.sm-wf-final-list", null, s.items.map(item)))))
+        const findings = sections.filter((s) => s.id !== "look_next").flatMap((s) => s.items);
+        const later = sections.find((s) => s.id === "look_next");
+        const ICONS = { figure: "figure", export: "download", compare: "compare" };
+        return h("section.sm-wf-final", { "aria-labelledby": "sm-wf-final-ttl" },
+            h("header.sm-wf-final-head", null,
+                h("span.sm-wf-final-mark", { "aria-hidden": "true" }, icon("check", "xs")),
+                h("h2", { id: "sm-wf-final-ttl" }, f.title),
+                f.caveat ? h("p.sm-wf-final-caveat", null, f.caveat) : null),
+            findings.length ? h("ul.sm-wf-final-list", { "aria-label": "Findings" }, findings.map(finding))
                 : h("p.sm-wf-final-empty", null, "No step has a result to report yet."),
-            h("p.sm-wf-final-caveat", null, icon("info", "xs"), h("span", null, f.caveat)),
+            later ? h("div.sm-wf-final-later", null,
+                h("h3.sm-wf-final-sec-ttl", null, later.title),
+                h("ul.sm-wf-final-list.is-next", null, later.items.map(nextItem))) : null,
             h("div.sm-wf-final-actions", null, (f.actions || []).map((a, i) => {
-                const btn = button(a.label, { kind: i === 0 ? "primary" : "quiet",
+                const btn = button(a.label, { kind: i === 0 ? "primary" : null, icon: ICONS[a.id],
                     onclick: (e) => act[a.id] && act[a.id](e.currentTarget, a) });
                 if (a === compare) btn.setAttribute("aria-describedby", "sm-wf-final-why");
                 return btn;

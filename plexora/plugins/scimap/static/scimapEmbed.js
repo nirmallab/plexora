@@ -34,8 +34,9 @@ window.ScimapEmbed = (function () {
     "use strict";
 
     const MISSING = 0xFFFF;
-    // The continuous ramp of the boards (dark violet to yellow), as stops.
-    const RAMP = ["#2b1d55", "#4a2a7a", "#7c3a8f", "#b0457f", "#e5525b", "#f6905a", "#fbd55b"];
+    // A continuous colour's maps (viridis, magma, ...) are scimapColormaps.js's,
+    // shared with the ROIs sheet and the plot sidebar.
+    const CM = () => window.ScimapColormaps;
     const SETTINGS_KEY = "plexora:scimap-embed:settings";
     const kept = new Map();
     const dataCache = new Map();
@@ -193,19 +194,6 @@ window.ScimapEmbed = (function () {
         const v = parseInt(m[1], 16);
         return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
     }
-
-    const RAMP_LUT = (function () {
-        const stops = RAMP.map(hex);
-        const out = new Uint8Array(256 * 3);
-        for (let i = 0; i < 256; i += 1) {
-            const t = (i / 255) * (stops.length - 1);
-            const a = Math.floor(t);
-            const b = Math.min(stops.length - 1, a + 1);
-            const f = t - a;
-            for (let k = 0; k < 3; k += 1) out[i * 3 + k] = Math.round(stops[a][k] * (1 - f) + stops[b][k] * f);
-        }
-        return out;
-    })();
 
     function defaultBase() {
         const root = document.getElementById("sm_workspace");
@@ -374,6 +362,95 @@ window.ScimapEmbed = (function () {
         return v >= 1000 && v % 1000 === 0 && v >= 10000 ? (v / 1000) + "k" : String(Math.round(v * 1000) / 1000);
     }
 
+    /** Bins along the longer side of a heat surface, the blur in bins, the score at which colour starts (a
+     *  score near 0 says nothing) and the score at full colour. */
+    const HEAT_BINS = 160;
+    const HEAT_SIGMA = 2.2;
+    const HEAT_FROM = 0.5;
+    const HEAT_FULL = 3;
+
+    function blur(grid, nx, ny, sigma) {
+        const r = Math.max(1, Math.ceil(sigma * 3));
+        const k = new Float32Array(2 * r + 1);
+        for (let i = -r; i <= r; i += 1) k[i + r] = Math.exp(-(i * i) / (2 * sigma * sigma));
+        const tmp = new Float32Array(grid.length);
+        const out = new Float32Array(grid.length);
+        for (let y = 0; y < ny; y += 1) {
+            for (let x = 0; x < nx; x += 1) {
+                let s = 0;
+                for (let i = -r; i <= r; i += 1) {
+                    const xx = x + i;
+                    if (xx >= 0 && xx < nx) s += grid[y * nx + xx] * k[i + r];
+                }
+                tmp[y * nx + x] = s;
+            }
+        }
+        for (let y = 0; y < ny; y += 1) {
+            for (let x = 0; x < nx; x += 1) {
+                let s = 0;
+                for (let i = -r; i <= r; i += 1) {
+                    const yy = y + i;
+                    if (yy >= 0 && yy < ny) s += tmp[yy * nx + x] * k[i + r];
+                }
+                out[y * nx + x] = s;
+            }
+        }
+        return out;
+    }
+
+    /** A smooth surface of one score per cell over the cells drawn (`xy` interleaved, NaN where a cell is not
+     *  drawn): the mean score of each bin, both sums blurred, coloured blue (low) to red (high) through clear
+     *  at 0, and faded where few cells are. `{image, x0, y0, bin, nx, ny}` or null when nothing is scored. */
+    function heatSurface(xy, n, extent, values) {
+        const [x0, x1, y0, y1] = extent;
+        const span = Math.max(x1 - x0, y1 - y0);
+        if (!(span > 0) || !values || !n) return null;
+        const bin = span / HEAT_BINS;
+        const nx = Math.max(1, Math.ceil((x1 - x0) / bin) + 1);
+        const ny = Math.max(1, Math.ceil((y1 - y0) / bin) + 1);
+        const sum = new Float32Array(nx * ny);
+        const count = new Float32Array(nx * ny);
+        let scored = 0;
+        for (let i = 0, p = 0; i < n; i += 1, p += 2) {
+            const x = xy[p];
+            const y = xy[p + 1];
+            const v = values[i];
+            if (!(x === x) || !(y === y) || !(v === v) || !isFinite(v)) continue;
+            const j = Math.min(ny - 1, Math.floor((y - y0) / bin)) * nx + Math.min(nx - 1, Math.floor((x - x0) / bin));
+            sum[j] += v;
+            count[j] += 1;
+            scored += 1;
+        }
+        if (!scored) return null;
+        const s = blur(sum, nx, ny, HEAT_SIGMA);
+        const c = blur(count, nx, ny, HEAT_SIGMA);
+        // Faded out where the blurred cell count drops below a third of a typical bin inside the tissue.
+        const filled = Array.from(c).filter((v) => v > 1e-3).sort((a, b) => a - b);
+        const typical = filled.length ? filled[Math.floor(filled.length / 2)] : 1;
+        const canvas = document.createElement("canvas");
+        canvas.width = nx;
+        canvas.height = ny;
+        const g = canvas.getContext("2d");
+        const img = g.createImageData(nx, ny);
+        const hot = [215, 48, 39];
+        const cold = [49, 104, 180];
+        for (let j = 0; j < nx * ny; j += 1) {
+            if (c[j] <= 1e-3) continue;
+            const z = s[j] / c[j];
+            const t = Math.max(0, Math.min(1, (Math.abs(z) - HEAT_FROM) / (HEAT_FULL - HEAT_FROM)));
+            if (t <= 0) continue;
+            const fade = Math.min(1, c[j] / (typical / 3));
+            const rgb = z >= 0 ? hot : cold;
+            const q = j * 4;
+            img.data[q] = rgb[0];
+            img.data[q + 1] = rgb[1];
+            img.data[q + 2] = rgb[2];
+            img.data[q + 3] = Math.round(255 * 0.85 * Math.pow(t, 0.75) * fade);
+        }
+        g.putImageData(img, 0, 0);
+        return { image: canvas, x0, y0, bin, nx, ny };
+    }
+
     function bitmaskBase64(rows) {
         const bytes = new Uint8Array((rows.length + 7) >> 3);
         for (let i = 0; i < rows.length; i += 1) if (rows[i]) bytes[i >> 3] |= 1 << (i & 7);
@@ -412,8 +489,11 @@ window.ScimapEmbed = (function () {
             // the point size. The same spec the download draws from (A9b).
             this.scatter = this.o.scatter || null;
             const sc = this.scatter || {};
+            // `cmap`: the colour map a number column is drawn with, kept where
+            // the point size is (the view's spec, else this page's settings).
             this.state = { info: null, key: sc.key || this.o.key || null, column: sc.color || this.o.color || null,
-                           image: sc.image || null, layer: sc.layer || null, error: null, loading: true };
+                           image: sc.image || null, layer: sc.layer || null, cmap: sc.cmap || this.o.cmap || null,
+                           error: null, loading: true };
             // "Select cells" (owner D5): the tools stay folded until asked
             // for; zoom and pan work either way.
             this.selecting = Boolean(this.glass);
@@ -471,6 +551,11 @@ window.ScimapEmbed = (function () {
             const P = window.ScimapPicker;
             this.canvas = h("canvas.sm-emb-gl", { "aria-label": "Embedding: every cell, colored", role: "img" });
             this.overlay = h("canvas.sm-emb-overlay", { "aria-hidden": "true" });
+            // A smooth surface of a per-cell score under the cells (a Hotspots map's `scatter.heat`).
+            this.heatCanvas = h("canvas.sm-emb-heat", { "aria-hidden": "true" });
+            this.heatKey = h("div.sm-emb-heatkey", { hidden: true, "aria-label": "Hotspot score: blue low, red high" },
+                h("span.sm-emb-heatkey-label", null, "Hotspot score"),
+                h("span.sm-emb-heatkey-row", null, h("span", null, "−3"), h("span.sm-emb-heatkey-bar"), h("span", null, "+3")));
             // Under the selection's own ink, so a lasso is drawn over the ROIs.
             this.roiCanvas = this.o.outlines ? h("canvas.sm-emb-rois", { "aria-hidden": "true" }) : null;
             this.roiButton = this.o.outlines ? h("button.sm-emb-btn.sm-emb-roi-toggle", { type: "button", hidden: true,
@@ -486,8 +571,8 @@ window.ScimapEmbed = (function () {
             this.selectButton = this.glass ? null : h("button.sm-emb-select", { type: "button", "aria-expanded": "false",
                 "data-tip": "Lasso, polygon, brush; add, take away, undo", onclick: () => this.setSelecting(!this.selecting) },
             icon("lasso", 13), h("span", null, "Select cells"));
-            this.plot = h("div.sm-emb-plot", { tabindex: "0", "aria-label": this.plotLabel() }, this.canvas, this.roiCanvas,
-                this.overlay, this.selectButton, this.rail, this.zoom, this.dock, this.glass ? this.legend : null, this.regionChip,
+            this.plot = h("div.sm-emb-plot", { tabindex: "0", "aria-label": this.plotLabel() }, this.heatCanvas, this.canvas,
+                this.roiCanvas, this.overlay, this.heatKey, this.selectButton, this.rail, this.zoom, this.dock, this.glass ? this.legend : null, this.regionChip,
                 this.card, this.message);
             this.tipNode = h("div.sm-emb-tip", { role: "tooltip", hidden: true });
             this.toast = h("div.sm-emb-toast", { hidden: true, role: "status" });
@@ -604,8 +689,94 @@ window.ScimapEmbed = (function () {
             this.dock = !docked ? null : h("div.sm-emb-dock", { role: "group", "aria-label": "Display" },
                 this.sliderRow("Point size", 0.3, 3, 0.1, this.pointScale(), "×", (v) => this.setPointScale(v)),
                 this.sliderRow("Opacity", 0.1, 1, 0.05, this.opacity(), "", (v) => this.setOpacity(v)),
+                this.cmapRow = this.cmapControl("dock"),
                 this.brushRow = this.sliderRow("Brush", 4, 80, 2, this.settings.brush, "px", (v) => this.saveSettings({ brush: v })));
             if (this.brushRow) this.brushRow.hidden = true;
+            // The colour map only while a number colours the cells.
+            if (this.cmapRow) this.cmapRow.hidden = true;
+        }
+
+        /** The colour map's swatches with their name: a row of the dock (`where`
+         *  "dock") or of the Display popover ("pop"). Null without the maps. */
+        cmapControl(where) {
+            const cm = CM();
+            if (!cm) return null;
+            const strip = cm.strip({ value: this.cmapName(), tip: "data-tip", onChange: (name) => this.setCmap(name) });
+            if (where === "dock") this.dockStrip = strip;
+            else this.popStrip = strip;
+            return where === "dock"
+                ? h("div.sm-emb-dock-row.sm-emb-cmap-row", null, h("span.sm-emb-dock-label", null, "Color map"), strip.node)
+                : h("div.sm-emb-range-row.sm-emb-cmap-row", null, h("span", null, "Color map"), strip.node);
+        }
+
+        /** The colour map a number column is drawn with: the view's choice
+         *  (or its owner's, `onCmap`), else this page's, else viridis. */
+        cmapName() {
+            const cm = CM();
+            if (!cm) return "viridis";
+            if (this.scatter || this.o.onCmap) return cm.name(this.state.cmap);
+            return cm.name(this.state.cmap || this.settings.cmap);
+        }
+
+        /** Is the colour a number (a marker, a score), drawn with a colour map? */
+        isContinuous() {
+            return Boolean(this.colorMeta && this.colorMeta.kind !== "category");
+        }
+
+        /** 256 RGB steps of the chosen map; a grey ramp if the maps are not loaded. */
+        rampLut() {
+            const cm = CM();
+            if (cm) return cm.lut(this.cmapName());
+            if (!this.greyLut) {
+                this.greyLut = new Uint8Array(256 * 3);
+                for (let i = 0; i < 768; i += 1) this.greyLut[i] = Math.floor(i / 3);
+            }
+            return this.greyLut;
+        }
+
+        rampStops() {
+            return CM() ? CM().stops(this.cmapName()) : ["#000000", "#ffffff"];
+        }
+
+        /** Choose the colour map: the cells and the legend repaint once, and
+         *  the plot sidebar follows (`sm-emb-display`). */
+        setCmap(name) {
+            const cm = CM();
+            const next = cm ? cm.name(name) : null;
+            if (!next || next === this.cmapName()) return;
+            this.state.cmap = next;
+            if (this.scatter) this.scatter = Object.assign({}, this.scatter, { cmap: next });
+            else if (!this.o.onCmap) this.saveSettings({ cmap: next });
+            this.paintColors();
+            this.paintLegend();
+            this.paintCmap();
+            if (this.o.onCmap) this.o.onCmap(next);
+            this.announce();
+        }
+
+        /** The map's controls show the chosen map, only while a number colours the cells; the Color by
+         *  menu's marker ramps draw it too. */
+        paintCmap() {
+            const name = this.cmapName();
+            const on = this.isContinuous();
+            if (this.dockStrip) this.dockStrip.set(name);
+            if (this.popStrip) this.popStrip.set(name);
+            if (this.cmapRow) this.cmapRow.hidden = !on;
+            if (this.lastGroups && this.lastRamp !== name) {
+                this.lastRamp = name;
+                const ramp = this.rampStops();
+                this.lastGroups = this.lastGroups.map((g) => Object.assign({}, g,
+                    { items: g.items.map((it) => (it.ramp ? Object.assign({}, it, { ramp }) : it)) }));
+                this.colorPicker.setGroups(this.lastGroups);
+                this.colorPicker.setValue(this.state.column);
+            }
+        }
+
+        /** Tell the plot sidebar what this plot is coloured by and with which map
+         *  (the step's bar is this plot's own; the sidebar follows it). */
+        announce() {
+            this.root.dispatchEvent(new CustomEvent("sm-emb-display", {
+                detail: { column: this.state.column, cmap: this.cmapName(), continuous: this.isContinuous() } }));
         }
 
         /** One named slider of the display dock: core's slider (views/slider.js), a number field without it. */
@@ -771,7 +942,7 @@ window.ScimapEmbed = (function () {
                 }
                 if (!this.gl) {
                     this.gl = window.ScimapScatterGL.create(this.canvas);
-                    this.gl.onView = () => { this.paintOverlay(); this.paintRois(); this.placeCard(); };
+                    this.gl.onView = () => { this.paintHeat(); this.paintOverlay(); this.paintRois(); this.placeCard(); };
                 }
                 this.coordMeta = xy.meta;
                 this.gl.setPoints(xy.arrays.xy, xy.meta.extent, Boolean(xy.meta.y_down));
@@ -786,6 +957,7 @@ window.ScimapEmbed = (function () {
                 this.applyRegion();
                 this.paintAll();
                 this.loadOutlines();
+                this.loadHeat();
             } catch (err) {
                 this.state.error = err.message;
                 this.message.textContent = err.message;
@@ -803,15 +975,18 @@ window.ScimapEmbed = (function () {
             const info = this.state.info;
             const c = info.columns;
             const made = new Set(info.label_columns || []);
+            // A number's ramp in the menu is drawn with the chosen colour map.
+            const ramp = this.rampStops();
             const groups = [
                 { title: "Labels", items: (c.labels || []).map((v) => ({ value: v, label: v, mono: true, hint: made.has(v) ? "labels" : "" })) },
                 // Numbers (areas, scores) sit with the samples and metadata.
                 { title: "Samples and metadata", items: (c.metadata || []).map((v) => ({ value: v, label: v, mono: true }))
-                    .concat((c.numbers || []).map((v) => ({ value: v, label: v, mono: true, ramp: RAMP }))) },
-                { title: "Markers", items: (c.markers || []).map((v) => ({ value: v, label: v, mono: true, ramp: RAMP })) },
+                    .concat((c.numbers || []).map((v) => ({ value: v, label: v, mono: true, ramp }))) },
+                { title: "Markers", items: (c.markers || []).map((v) => ({ value: v, label: v, mono: true, ramp })) },
             ];
             this.colorPicker.setGroups(groups);
             this.lastGroups = groups;
+            this.lastRamp = this.cmapName();
             this.colorPicker.setValue(this.state.column);
             this.paintImageField();
             this.keyPicker.setGroups([{ title: null, items: info.embeddings.map((e) => ({ value: e.key, label: e.label })) }]);
@@ -853,7 +1028,8 @@ window.ScimapEmbed = (function () {
             this.paintImageField();
             if (this.state.loading || !this.gl) {
                 Object.assign(this.state, { key: spec.key, column: spec.color || this.state.column,
-                                            image: spec.image || null, layer: spec.layer || null });
+                                            image: spec.image || null, layer: spec.layer || null,
+                                            cmap: spec.cmap || null });
                 return;
             }
             const moved = spec.key !== before.key || (spec.image || null) !== (before.image || null)
@@ -870,19 +1046,78 @@ window.ScimapEmbed = (function () {
                 this.plot.setAttribute("aria-label", this.plotLabel());
                 this.loadOutlines();
             }
-            const recolor = (spec.color || null) !== (before.color || null) || (spec.layer || null) !== (before.layer || null);
-            if (recolor) {
+            // A new colour or layer in the spec is taken; the colour is read
+            // again only if it is not what is drawn already (a colour picked on
+            // this plot comes back in the view's spec: one redraw, not two).
+            if ((spec.color || null) !== (before.color || null) || (spec.layer || null) !== (before.layer || null)) {
                 this.state.layer = spec.layer || null;
                 if (spec.color) {
                     this.state.column = spec.color;
                     this.colorPicker.setValue(spec.color);
                 }
+            }
+            const cmapWas = this.cmapName();
+            this.state.cmap = spec.cmap || null;
+            const recolor = this.colorKey() !== this.drawnColor;
+            const recmap = this.cmapName() !== cmapWas;
+            if (recolor) {
                 await this.applyColor();
-            } else if (spec.opacity !== before.opacity) {
+            } else if (spec.opacity !== before.opacity || recmap) {
                 this.paintColors();
+                if (recmap) { this.paintLegend(); this.paintCmap(); this.announce(); }
             }
             if (Number(spec.points || 1) !== Number(before.points || 1)) this.gl.setStyle({ scale: this.pointScale() });
             this.paintAll();
+            if (moved || ((spec.heat || {}).column || null) !== ((before.heat || {}).column || null)) this.loadHeat();
+        }
+
+        // -- the heat surface (a Hotspots map's `scatter.heat`) ------------------
+
+        /** Reads the per-cell score the spec names and bins it over the image drawn: the mean score of the
+         *  cells in each bin, smoothed (Gaussian, both sums blurred, so empty space stays empty). */
+        async loadHeat() {
+            const column = ((this.scatter || {}).heat || {}).column || null;
+            const seq = (this.heatSeq = (this.heatSeq || 0) + 1);
+            this.heat = null;
+            if (column && this.gl && this.state.info) {
+                try {
+                    const got = await this.data.color(column, this.state.info.stamp, null);
+                    if (seq !== this.heatSeq) return;
+                    this.heat = heatSurface(this.gl.xy, this.gl.n, this.gl.extent, got.arrays.values);
+                } catch (err) {
+                    if (seq !== this.heatSeq) return;
+                    this.heat = null;
+                }
+            }
+            this.heatKey.hidden = !this.heat;
+            this.paintHeat();
+        }
+
+        paintHeat() {
+            const canvas = this.heatCanvas;
+            if (!canvas) return;
+            const dpr = window.devicePixelRatio || 1;
+            const w = canvas.clientWidth;
+            const hgt = canvas.clientHeight;
+            if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(hgt * dpr)) {
+                canvas.width = Math.round(w * dpr);
+                canvas.height = Math.round(hgt * dpr);
+            }
+            const g = canvas.getContext("2d");
+            g.setTransform(dpr, 0, 0, dpr, 0, 0);
+            g.clearRect(0, 0, w, hgt);
+            const heat = this.heat;
+            if (!heat || !this.gl || this.state.loading) return;
+            // Bin (0, 0)'s corner and the far corner, on screen: a y-down map flips nothing, a y-up one does.
+            const [ax, ay] = this.gl.toScreen(heat.x0, heat.y0);
+            const [bx, by] = this.gl.toScreen(heat.x0 + heat.nx * heat.bin, heat.y0 + heat.ny * heat.bin);
+            g.save();
+            g.imageSmoothingEnabled = true;
+            g.imageSmoothingQuality = "high";
+            g.translate(ax, ay);
+            g.scale((bx - ax) / heat.nx, (by - ay) / heat.ny);
+            g.drawImage(heat.image, 0, 0);
+            g.restore();
         }
 
         /** The image picker on the plot (scimapImagePick.js): one image for
@@ -898,8 +1133,12 @@ window.ScimapEmbed = (function () {
             this.imageField.hidden = !node;
         }
 
+        /** Colour by `column`. The one owner of the plot's Color by: its own
+         *  menu and the plot sidebar's both call this, and both show what it
+         *  draws (`sm-emb-display`). The same column again draws nothing. */
         async setColumn(column) {
             if (!this.gl) return;
+            if (column === this.state.column && this.drawnColor === this.colorKey()) return;
             this.state.column = column;
             this.colorPicker.setValue(column);
             await this.applyColor();
@@ -907,18 +1146,30 @@ window.ScimapEmbed = (function () {
             if (this.o.onColor) this.o.onColor(column, this.colorMeta);
         }
 
+        /** What a colour is read as: the column, and the layer when it is the spec's own column. */
+        colorLayer(column) {
+            return column && column === (this.scatter && this.scatter.color) ? this.state.layer : null;
+        }
+
+        colorKey() {
+            const column = this.state.column || "";
+            return column + "|" + (this.colorLayer(column) || "");
+        }
+
         async applyColor() {
             const column = this.state.column;
             this.colorMeta = null;
             this.colorValues = null;
+            this.drawnColor = this.colorKey();
             if (column) {
-                const got = await this.data.color(column, this.state.info.stamp,
-                    column === (this.scatter && this.scatter.color) ? this.state.layer : null);
+                const got = await this.data.color(column, this.state.info.stamp, this.colorLayer(column));
                 this.colorMeta = got.meta;
                 this.colorValues = got.arrays.values;
             }
             this.paintColors();
             this.paintLegend();
+            this.paintCmap();
+            this.announce();
             // A card left open reads the new colour's value.
             if (this.card && !this.card.hidden && this.inspect.hit >= 0) this.showCard(this.inspect.hit, this.inspect.pinned);
         }
@@ -962,11 +1213,12 @@ window.ScimapEmbed = (function () {
             } else if (meta) {
                 const [lo, hi] = meta.range;
                 const span = hi > lo ? hi - lo : 1;
+                const lut = this.rampLut();
                 for (let i = 0, o = 0; i < n; i += 1, o += 4) {
                     const v = values[i];
                     if (!(v === v)) { rgba[o] = none[0]; rgba[o + 1] = none[1]; rgba[o + 2] = none[2]; rgba[o + 3] = nanAlpha; continue; }
                     const k = Math.max(0, Math.min(255, Math.round(((v - lo) / span) * 255))) * 3;
-                    rgba[o] = RAMP_LUT[k]; rgba[o + 1] = RAMP_LUT[k + 1]; rgba[o + 2] = RAMP_LUT[k + 2]; rgba[o + 3] = alpha;
+                    rgba[o] = lut[k]; rgba[o + 1] = lut[k + 1]; rgba[o + 2] = lut[k + 2]; rgba[o + 3] = alpha;
                 }
             } else {
                 for (let o = 0; o < n * 4; o += 4) { rgba[o] = 78; rgba[o + 1] = 121; rgba[o + 2] = 167; rgba[o + 3] = alpha; }
@@ -1605,7 +1857,8 @@ window.ScimapEmbed = (function () {
                 legend.classList.toggle("has-sel", Boolean(means));
                 append(legend, h("span.sm-emb-scale-name", null, meta.column),
                     h("span.sm-emb-scale-end", null, lo.toFixed(digits)),
-                    h("span.sm-emb-ramp", { style: { background: "linear-gradient(90deg," + RAMP.join(",") + ")" } }),
+                    h("span.sm-emb-ramp", { "data-cmap": this.cmapName(),
+                        style: { background: "linear-gradient(90deg," + this.rampStops().join(",") + ")" } }),
                     h("span.sm-emb-scale-end", null, hi.toFixed(digits)),
                     means ? h("span.sm-emb-scale-sel", null, h("strong", null, fmt(means.count) + " selected"),
                         " · mean " + fmtValue(means.selected) + " · all " + fmtValue(means.all)) : null);
@@ -2222,9 +2475,12 @@ window.ScimapEmbed = (function () {
                     // The core slider names itself; the fallback field needs a name beside it.
                     return h("div.sm-emb-range-row", null, mount.querySelector("input[type=number]:only-child") ? h("span", null, label) : null, mount);
                 };
+                this.popStrip = null;
                 append(body, h("div.sm-emb-pop-title", null, "Display"),
                     row("Point size", 0.3, 3, 0.1, this.pointScale(), "×", (v) => this.setPointScale(v)),
                     row("Opacity", 0.1, 1, 0.05, this.opacity(), "", (v) => this.setOpacity(v)),
+                    // The colour map only while a number colours the cells.
+                    this.isContinuous() ? this.cmapControl("pop") : null,
                     row("Brush", 4, 80, 2, this.settings.brush, "px", (v) => {
                         this.saveSettings({ brush: v });
                     }));
@@ -2672,7 +2928,7 @@ window.ScimapEmbed = (function () {
             Object.assign(embed.o, { onViewInTissue: options.onViewInTissue, onOpenInViewer: options.onOpenInViewer,
                                      onColor: options.onColor, onLabeled: options.onLabeled, download: options.download,
                                      onPoints: options.onPoints, onAnnotate: options.onAnnotate || embed.o.onAnnotate,
-                                     onOpacity: options.onOpacity, onOpenCell: options.onOpenCell,
+                                     onOpacity: options.onOpacity, onCmap: options.onCmap, onOpenCell: options.onOpenCell,
                                      onSelection: options.onSelection || embed.o.onSelection });
             if (options.scatter) embed.setScatter(options.scatter);
         }

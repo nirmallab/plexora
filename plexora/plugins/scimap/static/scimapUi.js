@@ -211,7 +211,8 @@ window.ScimapUi = (function () {
             "aria-multiselectable": multiple ? "true" : null, "aria-label": o.title });
         const hint = h("span.sm-ui-pop-hint");
         const undoBtn = h("button.sm-ui-link", { type: "button", hidden: true, onclick: () => back() }, icon("undo", "xs"), "Undo");
-        const foot = multiple ? h("div.sm-ui-pop-foot", null, hint, undoBtn, h("span.sm-ui-pop-live", null, "Changes apply instantly")) : null;
+        // One row, shown only when it has something to say: "Choose at least one", and Undo.
+        const foot = multiple ? h("div.sm-ui-pop-foot", { hidden: true }, hint, undoBtn) : null;
         const node = h("div.sm-ui-picker", { role: "dialog", "aria-label": o.title },
             h("div.sm-ui-pop-head", null, h("strong", null, o.title), count, shut),
             search, tabs && tabs.node, actions, list, foot);
@@ -239,8 +240,11 @@ window.ScimapUi = (function () {
             }
             undoBtn.hidden = !undo.length;
             const empty = picked.size === 0 && !o.allowEmpty;
-            hint.textContent = empty ? "Choose at least one" : "Esc to close";
+            hint.textContent = empty ? "Choose at least one" : "";
             hint.classList.toggle("is-warn", empty);
+            const wasHidden = foot.hidden;
+            foot.hidden = !empty && !undo.length;
+            if (wasHidden !== foot.hidden && current && current.node === node) requestAnimationFrame(() => current && current.node === node && place(current));
         }
 
         function paintRow(row) {

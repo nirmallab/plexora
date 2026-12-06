@@ -67,6 +67,20 @@ class View:
 #: the same coordinates, colour, image and point size (C5, A9b).
 SCATTER_FNS = ("spatialScatterPlot", "umap", "pca")
 
+#: The colour maps a number colour (a marker, a score) can be drawn with on
+#: those scatters: the page's name (static/scimapColormaps.js, the same stops)
+#: and the matplotlib name SCIMAP Pro's `cmap` takes for the download. Viridis,
+#: the first, is SCIMAP Pro's own default and the page's. A category keeps its
+#: own colours: SCIMAP Pro reads `cmap` for numbers only.
+CMAPS = {"viridis": "viridis", "magma": "magma", "inferno": "inferno", "plasma": "plasma",
+         "cividis": "cividis", "turbo": "turbo", "greys": "Greys"}
+
+
+def chosen_cmap(o) -> str | None:
+    """The colour map chosen on a scatter (the page's name), or None for the default."""
+    name = str(o.get("cmap") or "").lower()
+    return name if name in CMAPS else None
+
 
 @dataclass
 class Ctx:
@@ -135,6 +149,11 @@ class Ctx:
     #: Marker expression comparing two values of its Group by column (`sp.roiPseudobulkDE`):
     #: `{label, target, reference, unit}`.
     compared: dict | None = None
+    #: Cell-cell interaction's test across images (`tl.summarizeSamples`, run after it on 3 images or more):
+    #: `{key, n, unit, min_p, can_reach}`, the uns key `pl.spatialCooccurrence(significance=)` reads.
+    significance: dict | None = None
+    #: Batch correction: the representations before and after (`{before, after}`, obsm keys) and the batch column.
+    reps: dict | None = None
 
     @property
     def imaging(self) -> bool:
@@ -185,6 +204,52 @@ def _svg_top(work, label):
         return None
 
 
+#: `(path, mtime, key) -> test`: a step's views ask for their context many times per page.
+_ACROSS = {}
+
+
+def across_test(eff, work) -> dict | None:
+    """Cell-cell interaction's test across images, as SCIMAP Pro recorded it: the `tl.summarizeSamples` call
+    the step ran after `sp.spatialCooccurrence` (3 images or more, each replicate counted once). Its uns key is
+    what `pl.spatialCooccurrence(significance=)` reads. None when the step made no such test."""
+    import os
+
+    step = next((s for s in (eff or {}).get("after") or () if s.get("key") == "tl.summarizeSamples"), None)
+    path = (work or {}).get("path")
+    if not step or not step.get("label") or not path:
+        return None
+    key = str(step["label"])
+    try:
+        stamp = (str(path), os.stat(path).st_mtime_ns, key)
+    except OSError:
+        return None
+    if stamp in _ACROSS:
+        return _ACROSS[stamp]
+    from plexora.plugins.scimap.server import lexicon, results
+
+    try:
+        params = results._uns_dict(path, f"{key}_params")
+    except Exception:  # noqa: BLE001 -- a file that cannot be read has no test to show
+        params = {}
+    out = None
+    if params:
+        column = str(params.get("unitOfReplication") or params.get("replicateBy") or "")
+        image = (work or {}).get("image_column") or "imageid"
+        unit = (lexicon.words((work or {}).get("data_mode")).get("sample") or "image") \
+            if not column or column == image else column
+        try:
+            min_p = float(params.get("minP"))
+        except (TypeError, ValueError):
+            min_p = None
+        out = {"key": key, "n": int(params.get("nReplicates") or 0), "unit": unit,
+               "min_p": min_p if min_p is not None and min_p == min_p else None,
+               "can_reach": bool(params.get("canReachAlpha"))}
+    if len(_ACROSS) > 64:
+        _ACROSS.clear()
+    _ACROSS[stamp] = out
+    return out
+
+
 def context(tool_id, eff, work, display=None) -> Ctx:
     label = eff.get("label")
     source = (eff.get("inputs") or {}).get("source")
@@ -213,6 +278,8 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         step.get("key") == "sp.domainEnrichment" for step in eff.get("after") or ())
     if tool_id == "svg":
         c.top = _svg_top(work, label)
+    if tool_id == "interaction":
+        c.significance = across_test(eff, work)
     c.group = label if FAMILY.get(tool_id) in ("groups", "neighborhoods", "nbh_labels") else source
     if tool_id == "umap":
         c.group = c.color
@@ -252,6 +319,10 @@ def context(tool_id, eff, work, display=None) -> Ctx:
     if tool_id == "boundary":
         # The cell labels each interface's make-up is split by (and coloured as the notebook keeps them).
         c.group = inputs.get("labels") if inputs.get("labels") in columns else None
+    if tool_id == "batch":
+        # The components before and after the correction, each colored by the batch (or by a column chosen).
+        c.reps = {"before": shown.get("uncorrected"), "after": shown.get("rep")}
+        c.group = inputs.get("by") or image
     if tool_id == "mixed_model":
         # What it modelled (each label's share, or a spatial result's pairs), the patient column, and the feature
         # the images view opens on (the lowest p, as the headline leads).
@@ -480,6 +551,12 @@ def controls(c: Ctx) -> dict:
                        "choices": _seg(("v", "Vertical"), ("h", "Horizontal"))},
         "points": {"label": "Point size", "section": "style", "type": "range",
                    "min": 0.4, "max": 4, "step": 0.1, "unit": "×"},
+        # Hotspots: the page's smooth surface of the per-cell score SCIMAP Pro wrote (`<label>_<name>_z`).
+        "heat": {"label": "Heat surface", "section": "style", "type": "toggle",
+                 "note": "A smooth surface of the hotspot score under the cells: red where it is high, blue where "
+                         "low. Drawn on the page only; the download is the map alone."},
+        # A page-drawn scatter's colour map, for a number colour; the page shows it as swatches.
+        "cmap": {"label": "Color map", "section": "style", "type": "cmap", "choices": list(CMAPS)},
         "top": {"label": "Top per group", "section": "data", "type": "range", "min": 3, "max": 15, "step": 1,
                 "unit": "", "note": "How many of each group's highest {features} the plot shows."},
         "all": {"label": "Show all {features}", "section": "data", "type": "toggle",
@@ -494,7 +571,27 @@ def controls(c: Ctx) -> dict:
         "color": {"label": "Color by", "section": "data", "type": "one", "choices": c.colorable},
         "rank": {"label": "Rank by", "section": "order", "type": "segment",
                  "choices": _seg(("auroc", "AUROC"), ("score", "Score"), ("logFC", "Fold change"))},
+        # Cell-cell interaction's test across images: only the pairs below the cut, the rest grey or left out.
+        "significant": {"label": "Significant only", "section": "statistic", "type": "toggle",
+                        "note": _significant_note(c)},
+        "pval": {"label": "Adjusted p below", "section": "statistic", "type": "range",
+                 "min": 0.001, "max": 0.2, "step": 0.001, "unit": "", "prefix": "p < ", "requires": "significant"},
     }
+
+
+def _significant_note(c: Ctx) -> str:
+    """What Significant only keeps, the test and its n, and when the n cannot reach 0.05."""
+    sig = c.significance
+    if not sig:
+        return ""
+    from plexora.plugins.scimap.server.headlines import plural
+
+    n, unit = int(sig.get("n") or 0), str(sig.get("unit") or "image")
+    out = (f"Keeps the pairs whose adjusted p across the {n} {plural(n, unit)} is below the cut; "
+           f"each {unit} counted once (signed-rank).")
+    if not sig.get("can_reach") and sig.get("min_p") is not None:
+        out += f" With {n} {plural(n, unit)} the smallest possible p is {sig['min_p']:.2g}."
+    return out
 
 
 # -- the views of each kind of step -------------------------------------------
@@ -678,9 +775,10 @@ def _tissue(name="Tissue map", hint="Where each group is"):
 
 
 def _colored(c, o):
-    """The column a UMAP's tissue map is colored by: the one chosen, else the step's."""
+    """The column a UMAP's tissue map is colored by: the one chosen (a column or a marker, as on the plot), else
+    the step's."""
     chosen = _clean(o, "color")
-    return chosen if chosen in c.colorable else c.group
+    return chosen if chosen in c.colorable or chosen in c.markers else c.group
 
 
 #: A UMAP's tissue map, with its own Color by: the step's color is where it
@@ -789,8 +887,31 @@ def _cooccurrence(**fixed):
         if out["kind"] != "heatmap":
             out.pop("clusterRows")
             out.pop("clusterColumns")
+        if c.significance and out.get("summarizePlot") is not False and o.get("significant"):
+            # The test across images (`tl.summarizeSamples`): the pairs at or above the cut grey out, and the
+            # network keeps only the pairs below it. Off, every pair is drawn on its effect, as before.
+            out.update(significance=c.significance["key"], pVal=p_cut(o))
         return out
     return kw
+
+
+#: The cut Significant only starts from.
+P_CUT = 0.05
+
+
+def p_cut(o) -> float:
+    """The Significant only cut, kept within the control's range."""
+    try:
+        value = float(o.get("pval") or P_CUT)
+    except (TypeError, ValueError):
+        value = P_CUT
+    return min(0.2, max(0.001, value)) if value == value else P_CUT
+
+
+#: Significant only and its cut: offered only on a step that tested its pairs across images.
+SIGNIFICANCE = ("significant", "pval")
+SIGNIFICANCE_DEFAULTS = {"significant": lambda c: bool((getattr(c, "significance", None) or {}).get("can_reach")),
+                         "pval": P_CUT}
 
 
 def _radii(c, o):
@@ -973,18 +1094,19 @@ CATALOGUE = {
     ),
     "interaction": (
         View("matrix", "Matrix", "Every pair against chance", "grid", "spatialCooccurrence", _cooccurrence(),
-             "Neighbors against chance (log2 ratio: above 0 more, below 0 fewer)", controls=("from", "to", "order"), axes=PAIR,
+             "Neighbors against chance (log2 ratio: above 0 more, below 0 fewer)",
+             controls=("from", "to") + SIGNIFICANCE + ("order",), axes=PAIR, defaults=dict(SIGNIFICANCE_DEFAULTS),
              actions=({"label": "{y} and {x} in each image", "view": "byimage", "set": {"from": "y", "to": "x"}},
                       {"label": "Only from {y}, to every kind", "set": {"from": "y", "to": None}})),
         View("network", "Network", "The pairs that stand out, as a graph", "network", "spatialCooccurrence",
              _cooccurrence(kind="network"), "Pairs that are neighbors more or less than chance",
-             controls=("from", "to")),
+             controls=("from", "to") + SIGNIFICANCE, defaults=dict(SIGNIFICANCE_DEFAULTS)),
         View("byimage", "By image", "The scores of each image", "grid", "spatialCooccurrence",
              _cooccurrence(summarizePlot=False), "Neighbors against chance, in each image",
              controls=("from", "to", "order"), axes={"x": "to", "y": "from"}, when=lambda c: c.many),
         View("binary", "More or less only", "Only whether a pair is together more or less than chance",
              "grid", "spatialCooccurrence", _cooccurrence(binaryView=True), "More or less than chance",
-             controls=("from", "to", "order"), axes=PAIR),
+             controls=("from", "to") + SIGNIFICANCE + ("order",), axes=PAIR, defaults=dict(SIGNIFICANCE_DEFAULTS)),
         View("radii", "Across radii", "The pairs scored at 20, 50, 100 and 200 {coord_unit}", "radii",
              "spatialCooccurrence", _radii, lambda c, o: f"Neighbors against chance, across radii ({c.unit})",
              controls=("from", "to"), kind="compute", cost="a few seconds"),
@@ -1160,7 +1282,7 @@ CATALOGUE["aggregates"] = (
 CATALOGUE["hotspots"] = (
     _map("Hot, cold and other cells, for one cell type or marker",
          lambda c, o: f"Hotspots of {_hot_name(c, o) or 'each'}",
-         lambda c, o: f"{c.label}_{_hot_name(c, o)}", controls=("feature", "image", "points"),
+         lambda c, o: f"{c.label}_{_hot_name(c, o)}", controls=("feature", "image", "points", "heat"),
          quick=("feature", "image"), when=lambda c: bool(c.images) and bool(c.features)),
     TABLE,
 )
@@ -1278,6 +1400,31 @@ CATALOGUE["graph"] = (
                                                        if _chosen_color(c, o, None) else ""),
          controls=("color", "points"), defaults={"points": 1.0}, kind="embedding"),
 )
+
+
+def _batch_view(when, name, hint):
+    """Batch correction's components before or after, colored by the batch: the two drawn side by side."""
+    def kw(c, o):
+        color = _chosen_color(c, o, c.group)
+        return dict(useRep=(c.reps or {}).get(when), showVariance=False, components=[0, 1], colorBy=color,
+                    customColors=_custom_colors(c, color))
+
+    return View(when, name, hint, "scatter", "pca", kw,
+                lambda c, o: f"{name}: components 1 and 2, colored by {_chosen_color(c, o, c.group)}",
+                controls=("color", "points"), defaults={"points": 1.0}, kind="embedding",
+                when=lambda c: bool((c.reps or {}).get(when)))
+
+
+# Batch correction: SCIMAP Pro's measures before and after, side by side in the table (what the step opens on),
+# then the corrected components beside it; the components before are a view away.
+CATALOGUE["batch"] = (
+    View("table", "Before and after", "Each measure before and after the correction, side by side", "table", None,
+         kind="table"),
+    _batch_view("after", "After", "The cells on their first two corrected components"),
+    _batch_view("before", "Before", "The cells on their first two components before the correction"),
+)
+
+
 def _svg_gene(c, o):
     """The gene the SVG map shows: the one chosen, else the step's top gene (INTERPRETATION-R5-15), else
     the panel's first."""
@@ -1319,6 +1466,7 @@ FAMILY = {
     "association": "association", "survival": "survival",
     "proximity": "proximity", "aggregates": "aggregates", "hotspots": "hotspots",
     "gradients": "gradients", "boundary": "boundary", "mixed_model": "mixed_model", "fold_change": "fold_change",
+    "batch": "batch",
 }
 
 #: What a step opens on: its primary view, one panel that answers the step's
@@ -1347,6 +1495,7 @@ DEFAULTS = {
     "quality": ("perimage",),
     "normalized": ("histograms",),
     "graph": ("pca",),
+    "batch": ("table",),
     "svg": ("table",),
     "regions": ("bars",),
 }
@@ -1401,7 +1550,8 @@ def default_panels(tool_id, c: Ctx | None = None) -> list[dict]:
     # A folded call's result beside the step's own (owner, 2026-12-05): Cell composition's enrichment beside
     # the shares, Marker expression's heatmap beside its comparison.
     second = ("enrichment" if c is not None and c.enrichment else
-              "heatmap" if c is not None and c.compared else None)
+              "heatmap" if c is not None and c.compared else
+              "after" if FAMILY.get(tool_id) == "batch" else None)
     if view and second and second != view.id and find(tool_id, second, c) is not None:
         out.append({"id": second, "view": second, "opts": {}})
     return out
@@ -1412,7 +1562,8 @@ def default_panels(tool_id, c: Ctx | None = None) -> list[dict]:
 
 _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "markerA", "markerB", "split",
          "groupby", "averaged", "scale", "standard", "dotscale", "bars", "prevalence", "order",
-         "horizontal", "points", "layer", "log", "top", "all", "feature", "rank", "group", "color", "gate_layer"}
+         "horizontal", "points", "layer", "log", "top", "all", "feature", "rank", "group", "color", "gate_layer",
+         "significant", "pval", "heat", "cmap"}
 
 
 def clean_opts(opts) -> dict:
@@ -1481,6 +1632,9 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
     o = {**base, **opts}
     title = view.title(c, o) if callable(view.title) else (view.title or view.name)
     kwargs = view.kw(c, o) if view.kw else {}
+    if view.fn in SCATTER_FNS and chosen_cmap(o):
+        # The colour map chosen on the page's scatter: SCIMAP Pro's own `cmap`, so the download draws it too.
+        kwargs = {**kwargs, "cmap": CMAPS[chosen_cmap(o)]}
     out = {"name": view.id, "title": title, "fn": view.fn, "kwargs": kwargs, "kind": view.kind}
     if view.kind == "embedding" and view.fn in SCATTER_FNS:
         out["scatter"] = scatter_spec(view.fn, kwargs, c, o)
@@ -1520,10 +1674,14 @@ def scatter_spec(fn, kwargs, c: Ctx, o) -> dict:
         return value
 
     out = {"color": one(kwargs.get("colorBy")), "layer": kwargs.get("layer"),
-           "points": float(o.get("points") or 1.0)}
+           "points": float(o.get("points") or 1.0), "cmap": chosen_cmap(o)}
     if fn == "spatialScatterPlot":
         out.update(key=embedding.SPATIAL, dims=[0, 1], image=one(kwargs.get("subset")), y_down=True, equal=True,
                    unit=c.unit, x=kwargs.get("xCoordinate"), y=kwargs.get("yCoordinate"))
+        if c.tool == "hotspots" and o.get("heat") and out["color"]:
+            # The Gi* z score sp.spatialHotspots wrote beside each call (`<label>_<name>_z`), drawn by the page
+            # as a smooth surface under the cells. No SCIMAP Pro plot draws one.
+            out["heat"] = {"column": f"{out['color']}_z"}
     elif fn == "pca":
         dims = list(kwargs.get("components") or (0, 1))[:2]
         out.update(key=kwargs.get("useRep") or "X_pca", dims=[int(d) for d in dims], image=None,
@@ -1558,8 +1716,14 @@ def catalogue(tool_id, c: Ctx) -> dict:
     for v in offered(tool_id, c):
         names = [k for k in v.controls
                  # Top per group and Show all only where there are too many to show (D4).
-                 if c.many_features or v.fn not in ("heatmap", "dotplot") or k not in ("top", "all")]
+                 if (c.many_features or v.fn not in ("heatmap", "dotplot") or k not in ("top", "all"))
+                 # Significant only where the step tested its pairs across images.
+                 and (k not in SIGNIFICANCE or c.significance)]
+        if v.kind == "embedding" and v.fn in SCATTER_FNS:
+            names.append("cmap")  # every page-drawn scatter: its colour map, for a number colour
         given = defaults(v, c)
+        if not c.significance:
+            given = {k: value for k, value in given.items() if k not in SIGNIFICANCE}
         if v.fn == "dotplot" and _gated_dots(c):
             names = ["gate_layer" if k == "layer" else k for k in names if k != "log"]
             given = {**given, "gate_layer": GATED}

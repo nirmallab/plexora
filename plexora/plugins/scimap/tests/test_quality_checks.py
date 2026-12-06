@@ -161,7 +161,7 @@ def test_the_folds_land_in_the_reasons_column(tmp_path, tails):
                         "Area": rng.gamma(9.0, 20.0, n)}, index=[str(i) for i in range(n)])
     viewer = np.ones(n, dtype=bool)
     viewer[[210, 211, 5]] = False          # 5 is in image a, which QC did not come back for
-    obs["spatialOutlier_image"] = viewer
+    obs[tools.setting_name("quality", {}) + "_image"] = viewer  # quality_r30_image
     X = rng.gamma(2.0, 30.0, (n, 3)).astype("float32")
     adata = anndata.AnnData(X, obs=obs, var=pd.DataFrame(index=["CD3", "DNA1", "DNA2"]))
     path = tmp_path / "w.h5ad"

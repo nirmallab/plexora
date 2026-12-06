@@ -59,7 +59,8 @@ def test_pack_lays_arrays_out_aligned():
 
 def test_an_embedding_is_every_cell_with_its_identity(client, notebook):  # noqa: F811
     info = _ok(client.get(f"/plugins/scimap/api/notebooks/{notebook}/embedding"))["embedding"]
-    assert info["embeddings"][0]["label"] == "UMAP"
+    # Named by its settings (umap_n15_md0p1), so the picker says which UMAP.
+    assert info["embeddings"][0]["label"] == "UMAP (umap_n15_md0p1)"
     assert info["projects"] == ["tonsil"]
     assert "CD20" in info["columns"]["markers"]
     assert info["label_columns"] == []

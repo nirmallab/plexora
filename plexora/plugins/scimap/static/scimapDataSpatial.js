@@ -3,7 +3,7 @@
 // The notebook's own tissue map (ScimapEmbed, the WebGL scatter every step
 // view uses) in its read-only form: the image (only when there are several),
 // colour by any marker, number or label column with its layer, the legend's
-// groups shown or hidden, point size and opacity, pan, zoom and fit, the ROIs'
+// groups shown or hidden, point size, opacity and a number's colour map, pan, zoom and fit, the ROIs'
 // outlines, a card for the cell under the pointer, and lasso selection.
 // Nothing here writes: a selection is temporary, shared with the Data and
 // Distributions tabs (and the viewer's selection bus) and gone when the sheet
@@ -67,12 +67,14 @@ window.ScimapDataSpatial = (function () {
             const scatter = { key: "spatial", image: imageFor(), color: kept.color || firstColor(), layer: kept.layer || null,
                 points: kept.points || 1 };
             if (kept.opacity) scatter.opacity = kept.opacity;
+            if (kept.cmap) scatter.cmap = kept.cmap;
             embed = window.ScimapEmbed.create({
                 notebookId: shared.nbId, dataId: shared.dataId, theme: "light",
                 readOnly: true, outlines: true, inspect: true, dock: true, scatter,
                 onColor: (column) => save({ color: column }),
                 onPoints: (points) => save({ points }),
                 onOpacity: (opacity) => save({ opacity }),
+                onCmap: (cmap) => save({ cmap }),
                 onSelection: (sel) => {
                     if (!sel || !sel.changed) return;
                     shared.setSelection(sel.count ? { rows: sel.rows, count: sel.count } : null);

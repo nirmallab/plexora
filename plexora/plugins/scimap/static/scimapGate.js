@@ -523,7 +523,7 @@ window.ScimapGate = (function () {
         ["dist", "two"].forEach((k) => { if (view.refs[k] && view.refs[k].wrap) keepHeight[k] = view.refs[k].wrap.offsetHeight; });
         node.innerHTML = "";
         view.refs = {};
-        node.append(bar(view));
+        node.append(top(view), bar(view));
         // Notices a button opens (why a save is refused, an unsaved gate
         // before the viewer, a layer switch): a row in the step, where the
         // eye is, never a float that lands in a side panel.
@@ -534,7 +534,7 @@ window.ScimapGate = (function () {
         node.append(h("div.sm-gate-grid" + (g.p.markerB ? "" : ".is-one"), null, markerList(view), plotCard(view, "dist"),
             g.p.markerB ? plotCard(view, "two") : null));
         view.refs.strip = strip(view);
-        node.append(view.refs.strip);
+        node.append(h("div.sm-gate-under", null, view.refs.strip, saveActs(view)));
         if (images(g).length > 1) node.append(imageTable(view));
         const tail = foot(view);
         if (tail) node.append(tail);
@@ -563,6 +563,19 @@ window.ScimapGate = (function () {
         } catch (err) {
             if (view.refs.dist) view.refs.dist.note.textContent = err.message;
         }
+    }
+
+    // -- top -------------------------------------------------------------------------
+
+    /** The step's first action, gating on the image, and one line of guidance. */
+    function top(view) {
+        const go = button("Gate on the image (preferred)", { kind: "primary", icon: "image", class: "sm-gate-go",
+            onclick: (e) => viewInViewer(view, e.currentTarget) });
+        // Guided analysis points at it (scimapGuide.js, `gate.viewer`).
+        go.setAttribute("data-guide", "gate.viewer");
+        return h("div.sm-gate-top", null, go,
+            h("p.sm-gate-guide", null, "Set a gate for every marker, ideally for each image. " +
+                "A marker left ungated is gated automatically by GMM (Gaussian mixture)."));
     }
 
     // -- bar -------------------------------------------------------------------------
@@ -607,12 +620,15 @@ window.ScimapGate = (function () {
         }
         const layers = g.setup.layers || [];
         const layerLabel = (name) => (layers.find((l) => l.name === name) || {}).label || name;
-        parts.push(picker("Values", layerLabel(g.p.layer), (anchor) => UI().pickList(anchor, {
+        const values = picker("Values", layerLabel(g.p.layer), (anchor) => UI().pickList(anchor, {
             title: "Values to gate on", noun: "layers",
-            items: layers.map((l) => ({ value: l.name, label: l.label + (l.hint ? " · " + l.hint : "") })),
+            items: layers.map((l) => ({ value: l.name, label: l.label + (l.hint ? " · " + l.hint : "") +
+                (l.savable === false ? " · explore only" : "") })),
             value: g.p.layer,
             onChange: (v) => changeLayer(view, anchor, v),
-        }), "layers"));
+        }), "layers");
+        // Values gates can't be saved from: said beside the control, and kept with it on a wrap.
+        parts.push(g.setup.savable ? values : h("span.sm-gate-values", null, values, exploreOnly(view)));
         const logToggle = UI().toggle({ label: "Log", on: g.p.log, onChange: (on) => changeLog(view, on) });
         parts.push(h("label.sm-gate-log", null, logToggle.node, h("span", null, "Log")));
         const gmmToggle = UI().toggle({ label: "Auto GMM", on: g.p.autoGmm, onChange: (on) => {
@@ -623,8 +639,12 @@ window.ScimapGate = (function () {
         } });
         parts.push(h("label.sm-gate-log", { "data-tooltip": "Propose a gate by GMM for every marker without one, ahead of you" },
             gmmToggle.node, h("span", null, "GMM")));
-        if (!g.setup.savable) parts.push(warnChip(view));
-        parts.push(h("span.sm-spacer"));
+        return h("div.sm-gate-bar", null, parts);
+    }
+
+    /** Undo, redo, reset and save, on the row of gates under the plots. */
+    function saveActs(view) {
+        const { g } = view;
         const undo = iconAct("undo", "Undo  ⌘Z", () => undoRedo(view, "undo"));
         const redo = iconAct("redo", "Redo  ⇧⌘Z", () => undoRedo(view, "redo"));
         const reset = button("Reset", { icon: "refresh", class: "sm-gate-quiet sm-gate-squeeze", aria: "Reset", title: "Back to the viewer's gates",
@@ -645,9 +665,7 @@ window.ScimapGate = (function () {
         view.refs.saveAll = saveAll;
         saveBtn.disabled = true;      // until update() has counted the drafts
         saveAll.hidden = true;
-        parts.push(h("span.sm-gate-acts", null, undo, redo, reset), saveAll, saveBtn,
-            button("View in tissue", { icon: "external", class: "sm-gate-view sm-gate-squeeze", aria: "View in tissue", title: "View in tissue", onclick: (e) => viewInViewer(view, e.currentTarget) }));
-        return h("div.sm-gate-bar", null, parts);
+        return h("div.sm-gate-save", null, h("span.sm-gate-acts", null, undo, redo, reset), saveAll, saveBtn);
     }
 
     function iconAct(name, label, onclick) {
@@ -674,14 +692,35 @@ window.ScimapGate = (function () {
         anchor.setAttribute("aria-expanded", "true");
     }
 
-    /** A short warning; its details on a click (gone on the next). */
-    function warnChip(view) {
+    /** Values gates cannot be saved from, chosen on purpose: said quietly beside
+     *  Values (the reason as its tooltip), with the switch to values that can. */
+    function exploreOnly(view) {
         const { g } = view;
-        const chip = h("button.sm-gate-warn", { type: "button", "aria-expanded": "false" }, icon("warning", "xs"), "Can't save on these values");
-        chip.addEventListener("click", () => toggleTip(view, chip, () => h("div.sm-gate-pop", { role: "dialog", "aria-label": "Why these gates cannot be saved" },
-            h("p", null, g.setup.reason || "Gates set on these values cannot be turned back into the viewer's."),
-            h("p.sm-muted", null, "Explore here; switch Values to raw or X to save."))));
-        return chip;
+        const to = g.setup.switch;
+        const layers = g.setup.layers || [];
+        const label = to ? ((layers.find((l) => l.name === to.layer) || {}).label || to.layer) : "";
+        return h("span.sm-gate-explore", null,
+            h("span.sm-muted", { "data-tooltip": g.setup.reason || "Gates on these values can't go back to the viewer." },
+                "Explore only: not saved"),
+            to ? h("button.sm-ui-link.sm-gate-switch", { type: "button", onclick: (e) => switchValues(view, e.currentTarget, to) },
+                "Use " + label) : null);
+    }
+
+    /** One click to values the gates can be saved from. */
+    function switchValues(view, anchor, to) {
+        const { g, cell, ctx } = view;
+        const go = () => {
+            g.p.layer = to.layer;
+            g.p.log = Boolean(to.log);
+            g.p.drafts = {};
+            g.undo = [];
+            g.redo = [];
+            save(g, cell, ctx, ["layer", "log", "drafts"]);
+            g.setupKey = null;
+            load(view).catch((err) => failed(view, err));
+        };
+        if (draftCount(g)) confirmPop(view, anchor, "Unsaved gates are on " + g.p.layer + ". Switching drops them.", "Drop and switch", go);
+        else go();
     }
 
     function confirmPop(view, anchor, text, okLabel, ok) {
@@ -911,39 +950,49 @@ window.ScimapGate = (function () {
         const host = h("div.sm-gate-fig");
         const overlay = h("div.sm-gate-ov");
         const note = h("p.sm-muted.sm-gate-drawing", null, "Drawing…");
-        const wrap = h("div.sm-gate-figwrap.is-drawing", null, host, overlay, note);
-        // Under the biplot: what a pair from the marker graph should look like, and a note when too
-        // many cells are positive for both.
-        const pair = which === "two" ? h("div.sm-gate-pair", { "aria-live": "polite" }) : null;
-        view.refs[which] = { head, host, overlay, note, wrap, pair };
+        // The pointer's image, when the distribution draws one curve per image (no legend).
+        const readout = which === "dist" ? h("div.sm-gate-readout", { hidden: true, "aria-hidden": "true" }) : null;
+        const wrap = h("div.sm-gate-figwrap.is-drawing", null, host, overlay, note, readout);
+        // On the biplot's head: the relation the marker graph gives the pair, in one word.
+        const pair = which === "two" ? h("span.sm-gate-rel", { hidden: true }) : null;
+        view.refs[which] = { head, host, overlay, note, wrap, pair, readout };
         fillHead(view, which);
         drawFigure(view, which);
+        if (readout) hoverImages(view, which);
         // Guided analysis points at a plot by `gate.plot:dist` or `gate.plot:2d`.
-        return h("div.sm-gate-plot", { "data-guide": "gate.plot:" + (which === "two" ? "2d" : which) }, head, wrap, pair);
+        return h("div.sm-gate-plot", { "data-guide": "gate.plot:" + (which === "two" ? "2d" : which) }, head, wrap);
     }
 
     /** Above this share of cells positive for both markers of a pair, the biplot says so. */
     const BOTH_SHARE = 0.05;
 
-    /** The line under the biplot when X and Y are a pair from the marker graph, and the both-positive
-     *  note (Computed) from the quadrant counts `q`. */
+    /** The relation chip when X and Y are a pair from the marker graph ("Exclusive"), its tooltip
+     *  the graph's reason, and the both-positive share (Computed) from the quadrant counts `q`. */
     function fillPair(view, q) {
         const { g } = view;
         const ref = view.refs.two;
         if (!ref || !ref.pair) return;
         const pair = pairOf(g, g.p.marker, g.p.markerB);
-        ref.pair.textContent = "";
-        ref.pair.hidden = !pair;
+        const chip = ref.pair;
+        chip.textContent = "";
+        chip.hidden = !pair;
+        chip.classList.remove("is-warn");
         if (!pair) return;
-        ref.pair.append(h("p.sm-muted.sm-gate-pairline", { title: pair.why + " (" + (pair.source || "marker graph") + ", "
-            + pair.confidence + " confidence)" }, g.p.marker + " vs " + g.p.markerB
-            + ": these mark cells that don't overlap, so positives should sit in two corners."));
+        // The graph's pairs are exclusive today; a pair it marks co-expressed reads so.
+        const together = /co-?express/i.test(String(pair.relation || ""));
+        const word = together ? "Co-expressed" : "Exclusive";
+        let tip = (pair.why || (together ? "These markers mark the same cells" : "These markers mark cells that don't overlap"))
+            + " (" + (pair.source || "marker graph") + (pair.confidence ? ", " + pair.confidence + " confidence" : "") + ")";
+        chip.append(word);
         const share = q && q.cells ? q.pp / q.cells : 0;
-        if (share > BOTH_SHARE) {
+        if (!together && share > BOTH_SHARE) {
             const pct = Math.round(100 * share);
-            ref.pair.append(h("p.sm-gate-both", null, h("span.sm-gate-kind", null, "Computed"),
-                (pct < 1 ? "<1" : String(pct)) + "% are positive for both: check the gates or segmentation."));
+            const said = (pct < 1 ? "<1" : String(pct)) + "%";
+            chip.classList.add("is-warn");
+            chip.append(h("span.sm-gate-rel-n", null, said + " both"));
+            tip += ". Computed: " + said + " are positive for both: check the gates or segmentation.";
         }
+        chip.setAttribute("data-tooltip", tip);
     }
 
     function fillHead(view, which) {
@@ -951,8 +1000,10 @@ window.ScimapGate = (function () {
         const head = view.refs[which].head;
         head.textContent = "";
         if (which === "dist") {
+            // Element.append writes a null as "null": the chip only when there is one.
+            const chip = imagesChip(view);
             head.append(h("span.sm-gate-axis.is-x", null, h("b", null, g.p.marker)), chevrons(view, "x", "marker"),
-                h("span.sm-muted.sm-gate-sub", null, "Distribution" + (g.p.log ? " (log)" : "")), h("span.sm-spacer"),
+                ...(chip ? [chip] : []), h("span.sm-spacer"),
                 h("button.sm-icon-btn.sm-gate-ib", { type: "button", "aria-label": "Propose a gate (GMM)",
                     "data-tooltip": "Propose a gate (GMM)", "aria-pressed": g.showGmm[g.p.marker] ? "true" : "false",
                     onclick: (e) => {
@@ -976,11 +1027,92 @@ window.ScimapGate = (function () {
             },
         });
         fillPair(view, null);
-        head.append(h("span.sm-gate-axis.is-x", null, h("b", null, g.p.marker)), chevrons(view, "x", "marker"),
-            h("span.sm-muted", null, "vs"), h("span.sm-gate-axis.is-y", null, yPick.node), chevrons(view, "y", "second marker"),
-            h("span.sm-spacer"),
+        // The X marker steps on the distribution's head; here only the second marker does
+        // (its arrows and X's name give way on a narrow step, so the head stays one line).
+        const yNav = chevrons(view, "y", "second marker");
+        yNav.classList.add("is-y");
+        head.append(h("span.sm-gate-axis.is-x.sm-gate-two-x", null, h("b", null, g.p.marker)),
+            h("span.sm-muted.sm-gate-vs", null, "vs"), h("span.sm-gate-axis.is-y", null, yPick.node), yNav,
+            view.refs.two.pair, h("span.sm-spacer"),
             h("button.sm-icon-btn.sm-gate-ib", { type: "button", "aria-label": "Swap the axes", "data-tooltip": "Swap the axes  S",
                 onclick: () => swap(view) }, icon("swap")));
+    }
+
+    // -- several images on the distribution: a chip, and the image under the pointer --------
+
+    /** `{image: colour}` of the distribution's curves, once it is drawn. */
+    function curveColors(view) {
+        const div = view.refs.dist && view.refs.dist.div;
+        const out = {};
+        ((div && div._fullData) || []).forEach((t) => {
+            if (t && t.name) out[t.name] = (t.line && t.line.color) || (t.marker && t.marker.color) || "";
+        });
+        return out;
+    }
+
+    /** "4 images" with the curves' colours; the names on hover. Nothing for one image. */
+    function imagesChip(view) {
+        const shown = images(view.g);
+        if (shown.length < 2) { view.refs.imgs = null; return null; }
+        const chip = h("span.sm-gate-imgs", { tabindex: "0", "aria-label": shown.length + " images: " + shown.join(", ") });
+        view.refs.imgs = chip;
+        paintImagesChip(view);
+        return chip;
+    }
+
+    function paintImagesChip(view) {
+        const chip = view.refs.imgs;
+        if (!chip) return;
+        const shown = images(view.g);
+        const colors = curveColors(view);
+        const dot = (img) => h("i.sm-gate-imgs-dot", { style: colors[img] ? { background: colors[img] } : null });
+        chip.textContent = "";
+        chip.append(h("span.sm-gate-imgs-dots", { "aria-hidden": "true" }, shown.slice(0, 5).map(dot)),
+            shown.length + " images",
+            h("span.sm-gate-imgs-list", { "aria-hidden": "true" }, shown.map((img) => h("span", null, dot(img), img))));
+    }
+
+    /** The curve nearest the pointer names its image beside it (the plot has no legend). */
+    function hoverImages(view, which) {
+        const ref = view.refs[which];
+        const out = ref.readout;
+        const hide = () => { out.hidden = true; };
+        ref.wrap.addEventListener("pointerleave", hide);
+        ref.wrap.addEventListener("pointermove", (e) => {
+            const v = view.live || view;
+            const f = frame(ref);
+            const traces = (ref.div && ref.div._fullData) || [];
+            if (!f || images(v.g).length < 2 || traces.length < 2 || ref.wrap.querySelector(".is-dragging")) { hide(); return; }
+            const box = ref.wrap.getBoundingClientRect();
+            const px = e.clientX - box.left;
+            const py = e.clientY - box.top;
+            if (px < f.left || px > f.left + f.width || py < f.top || py > f.top + f.height) { hide(); return; }
+            const xv = f.vx(px);
+            let best = null;
+            traces.forEach((t) => {
+                const xs = t.x;
+                const ys = t.y;
+                if (!t.name || !xs || !ys || !xs.length || t.visible === false) return;
+                // The curves are steps (shape "hv"): the value of the last x at or before the pointer.
+                let lo = 0;
+                let hi = xs.length - 1;
+                if (xv < xs[0] || xv > xs[hi]) return;
+                while (lo < hi) {
+                    const mid = (lo + hi + 1) >> 1;
+                    if (xs[mid] <= xv) lo = mid; else hi = mid - 1;
+                }
+                const d = Math.abs(f.py(ys[lo]) - py);
+                if (!best || d < best.d) best = { d, name: t.name, color: (t.line && t.line.color) || "" };
+            });
+            if (!best || best.d > 28) { hide(); return; }
+            out.textContent = "";
+            out.append(h("i.sm-gate-imgs-dot", { style: best.color ? { background: best.color } : null }), best.name);
+            out.hidden = false;
+            const right = px > f.left + f.width * 0.62;
+            out.style.left = px + "px";
+            out.style.top = py + "px";
+            out.classList.toggle("is-left", right);
+        });
     }
 
     /** After the marker or the second marker changed: the plots redraw in
@@ -1078,7 +1210,7 @@ window.ScimapGate = (function () {
             ref.wrap.style.minHeight = "";
             ref.wrap.classList.remove("is-drawing");
             update(view);
-            if (which === "dist") { revealActive(view); prefetch(view); }
+            if (which === "dist") { revealActive(view); prefetch(view); paintImagesChip(view); }
         } catch (err) {
             if (!live()) return;
             ref.note.textContent = err.message;
@@ -1132,10 +1264,9 @@ window.ScimapGate = (function () {
             ...(range ? { range, autorange: false } : {}) });
         Object.assign(layout, {
             width: geo.width, height: geo.height, margin: geo.margin, autosize: false, annotations: [],
-            dragmode: false, hovermode: false,
+            // No legend over the data: the head's images chip and the pointer's readout name the curves.
+            dragmode: false, hovermode: false, showlegend: false,
             xaxis: axis(layout.xaxis, xRange), yaxis: axis(layout.yaxis, yRange),
-            legend: { ...(layout.legend || {}), x: 0.01, y: 0.99, xanchor: "left", yanchor: "top",
-                orientation: "v", bgcolor: "rgba(255,255,255,0.75)", font: { size: 10.5 } },
         });
         if (layout.coloraxis) layout.coloraxis = { ...layout.coloraxis, showscale: false };
         const data = (figure.data || []).map((t) => {
@@ -1335,7 +1466,9 @@ window.ScimapGate = (function () {
         if (px) {
             const x = Math.max(f.left, Math.min(f.left + f.width, f.px(px.value)));
             Object.assign(ref.gmmX.style, { left: x + "px", top: f.top + "px", height: f.height + "px" });
-            ref.gmmX.querySelector("span:not(.sm-ic)").textContent = "GMM " + fmt(px.value) + (px.varies ? " (median of " + px.n + ")" : "");
+            // Past the middle the pill sits left of its line, inside the plot.
+            ref.gmmX.classList.toggle("is-flip", x > f.left + f.width * 0.55);
+            gmmLabel(ref.gmmX, px);
         }
         if (which !== "two" || !ref.gmmY) return;
         const py = show(g.p.markerB) ? proposal(view, g.p.markerB) : null;
@@ -1343,8 +1476,15 @@ window.ScimapGate = (function () {
         if (py) {
             const y = Math.max(f.top, Math.min(f.top + f.height, f.py(py.value)));
             Object.assign(ref.gmmY.style, { top: y + "px", left: f.left + "px", width: f.width + "px" });
-            ref.gmmY.querySelector("span:not(.sm-ic)").textContent = "GMM " + fmt(py.value) + (py.varies ? " (median of " + py.n + ")" : "");
+            gmmLabel(ref.gmmY, py);
         }
+    }
+
+    /** "GMM 1.29" on the pill; over several images, the median, said in its tooltip. */
+    function gmmLabel(line, p) {
+        line.querySelector("span:not(.sm-ic)").textContent = "GMM " + fmt(p.value);
+        line.querySelector(".sm-gate-gmm-pill").setAttribute("data-tooltip",
+            (p.varies ? "Median of " + p.n + " images. " : "") + "Use this gate (unsaved until you save)");
     }
 
     function acceptGmm(view, axis) {
@@ -1370,14 +1510,16 @@ window.ScimapGate = (function () {
         const box = (cls, title, value, total, pick) => {
             out.append(h((pick ? "button" : "div") + ".sm-gate-box" + cls + (pick && g.p.quadrant === pick ? ".is-on" : ""), pick ? {
                 type: "button", "aria-pressed": g.p.quadrant === pick ? "true" : "false",
-                "data-tooltip": "These cells go to the viewer with View in tissue",
+                // A quadrant shows its share; its count is in the tooltip, so four fit a small plot.
+                "data-tooltip": n(value) + " cells. Click to open them with Gate on the image",
                 onclick: () => {
                     g.p.quadrant = g.p.quadrant === pick ? null : pick;
                     save(g, cell, ctx, ["quadrant"]);
                     update(view);
                 },
             } : null, h("span.sm-gate-box-k", null, title),
-            h("span.sm-gate-box-v", null, n(value), h("small", null, " (" + pct(value, total) + ")"))));
+            pick ? h("span.sm-gate-box-v", null, pct(value, total))
+                : h("span.sm-gate-box-v", null, n(value), h("small", null, " (" + pct(value, total) + ")"))));
         };
         const la = line(g, a).value !== null;
         const lb = which === "two" && b && line(g, b).value !== null;
@@ -1400,7 +1542,7 @@ window.ScimapGate = (function () {
         const { g } = view;
         const chips = [gateChip(view, g.p.marker, "x")];
         if (g.p.markerB) chips.push(gateChip(view, g.p.markerB, "y"));
-        return h("div.sm-gate-strip", null, h("span.sm-gate-lab", null, "Gates"), chips);
+        return h("div.sm-gate-strip", { role: "group", "aria-label": "Gates" }, chips);
     }
 
     function gateChip(view, marker, axis) {

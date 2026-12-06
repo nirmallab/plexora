@@ -103,6 +103,60 @@ def test_defaults_are_the_viewers_values():
     assert gatestep.scale_label("raw", True) == "log(raw + 1)"
 
 
+def _setup(monkeypatch, work, stored, layer=None, log=None):
+    """`gatestep.setup` with the viewer answering `stored(layer, log) -> (gates, reason)`."""
+    import contextlib
+
+    monkeypatch.setattr(notebooks, "_embedding_work", lambda nb: (DOCUMENT, {"path": "unused.h5ad", **work}))
+    monkeypatch.setattr(notebooks, "_reading", lambda path: contextlib.nullcontext())
+    monkeypatch.setattr(gatestep, "_viewer_state", lambda project: {"status": {}, "revision": "r1"})
+    monkeypatch.setattr(gatestep, "_copy", lambda path: None)
+    monkeypatch.setattr(gatestep, "pairs", lambda document, markers: {})
+    monkeypatch.setattr(gatestep, "_stored", lambda adata, images, at, lg, col: stored(at, lg))
+    return gatestep.setup("nb", layer=layer, log=log)
+
+
+def test_an_empty_viewer_is_not_a_reason_the_values_cannot_be_saved(monkeypatch):
+    """Owner, 2026-12-05: "Can't save on these values" showed on a dataset with no gates yet."""
+    class Fake:
+        class hl:  # noqa: N801
+            @staticmethod
+            def syncFromViewer(*a, **k):
+                raise ValueError("The viewer had nothing to bring back for gates.")
+
+    monkeypatch.setattr(adapter, "scimappro", lambda: Fake)
+
+    class Data:  # only uns is touched
+        uns = {}
+
+    images = [{"name": "imgA", "project": "imgA"}]
+    assert gatestep._stored(Data(), images, "raw", True, "imageid") == ({}, "")
+    assert gatestep._empty_answer("The viewer had nothing to bring back for gates.")
+    assert not gatestep._empty_answer("The viewer had nothing to bring back for gates: gates for 'imgA': no scale.")
+
+    setup = _setup(monkeypatch, WORK, lambda at, lg: ({}, ""))
+    assert (setup["layer"], setup["log"], setup["savable"], setup["switch"]) == ("raw", True, True, None)
+
+
+def test_the_step_opens_on_values_it_can_save(monkeypatch):
+    """No layer chosen: raw when the viewer can take gates on it, else X; a chosen layer is kept."""
+    def viewer(at, lg):
+        return ({}, "raw intensities are not on the viewer's scale") if at == "raw" else ({}, "")
+
+    opened = _setup(monkeypatch, WORK, viewer)
+    assert (opened["layer"], opened["log"], opened["savable"]) == ("X", False, True)
+
+    kept = _setup(monkeypatch, WORK, viewer, layer="raw", log=True)
+    assert kept["layer"] == "raw" and kept["savable"] is False
+    assert kept["switch"] == {"layer": "X", "log": False}
+
+    work = {**WORK, "layers": ["raw", "X", "log"]}
+    chosen = _setup(monkeypatch, work, lambda at, lg: ({}, ""), layer="log", log=False)
+    assert chosen["layer"] == "log" and chosen["savable"] is False, "explore only, as chosen"
+    assert chosen["switch"] == {"layer": "raw", "log": True}
+    assert [row["savable"] for row in chosen["layers"]] == [True, True, False]
+
+
 def test_a_returned_table_is_kept_as_rows():
     import numpy as np
     import pandas as pd

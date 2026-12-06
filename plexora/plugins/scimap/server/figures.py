@@ -21,7 +21,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 37  # 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 38  # 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -422,6 +422,9 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
             figure = made[0] if isinstance(made, tuple) else made
             raw = json.loads(figure.to_json())
             note = _subtitle(raw)
+            if view.fn == "spatialCooccurrence" and data is None:
+                # Before restyle, which drops the figure's own menu (its "every pair" values are read here).
+                pair_hover(raw, spec, c, path)
             fig, thinned = restyle(raw, spec, opts)
             _image_axes(fig, c)
             if view.fn == "spatialProximityScore":
@@ -432,6 +435,7 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
                 note = (note + " · " if note else "") + thinned
             note = _spec_note(spec, note)
             note = _pooling_note(view, c, spec, opts, note, entry["title"])
+            note = _significance_note(spec, c, note)
             entry.update(note=note, figure=fig, shows=shows(spec))
             r = spec.get("resolved") or {}
             if r.get("top"):
@@ -663,6 +667,149 @@ def _spec_note(spec, note) -> str:
     if note:
         parts.append(note.replace("ranked by auroc", "ranked by AUROC"))
     return " · ".join(parts)
+
+
+def _significance_note(spec, c, note) -> str:
+    """Cell-cell interaction with Significant only: the cut, the test and its n, and when that n cannot reach
+    the cut at all (so an all-grey matrix is read as too few images, not as chance)."""
+    kw = spec.get("kwargs") or {}
+    sig = getattr(c, "significance", None)
+    if spec.get("fn") != "spatialCooccurrence" or not kw.get("significance") or not sig:
+        return note
+    from plexora.plugins.scimap.server.headlines import plural
+
+    n, unit = int(sig.get("n") or 0), str(sig.get("unit") or "image")
+    units = f"{n} {plural(n, unit)}"
+    cut = float(kw.get("pVal") or views.P_CUT)
+    said = (f"Only pairs with adjusted p < {cut:g} across {units}" if kw.get("kind") == "network"
+            else f"Grey: adjusted p ≥ {cut:g} across {units}")
+    floor = sig.get("min_p")
+    if floor is not None and floor >= cut:
+        said += f"; {units} cannot give a p below {floor:.2g}"
+    return (note + " · " if note else "") + said
+
+
+#: SCIMAP Pro's interaction rows carry their cell count: "2 (n=3,222)".
+_ROW_COUNT = re.compile(r"^(.*) \(n=[\d,]+\)$")
+#: SCIMAP Pro's own p line in the matrix hover.
+_P_LINE = re.compile(r"<br>p: %\{customdata\[(\d+)\][^}]*\}")
+
+
+def pair_hover(fig, spec, c, path) -> None:
+    """Each cell of the interaction matrix says the adjusted p it rests on and how many images: SCIMAP Pro's own
+    p where its figure carries one, else the step's test across images (`tl.summarizeSamples`), else one image's
+    own adjusted p; and the images (or replicates) behind it.
+
+    On a radius graph the test stores each pair once (A-B is B-A), under the spelling first in text order
+    ("10::2"), while the matrix draws its upper half in natural order (row 2, column 10); SCIMAP Pro then finds
+    no p for that cell and leaves it coloured whatever the cut. Its p is read from the mirror here, and with
+    Significant only the cell greys out as the others do."""
+    import numpy as np
+
+    from plexora.plugins.scimap.server import headlines, lexicon, results
+
+    kw = spec.get("kwargs") or {}
+    if kw.get("kind", "heatmap") != "heatmap" or kw.get("summarizePlot") is False:
+        return
+    sig = getattr(c, "significance", None) or {}
+    try:
+        evidence = results.interaction_evidence(path, kw.get("label") or c.label, sig.get("key"))
+    except Exception:  # noqa: BLE001 -- the hover stays SCIMAP Pro's own
+        return
+    data = fig.get("data") or []
+    main = next((t for t in data if t.get("type") == "heatmap" and t.get("hovertemplate")
+                 and t.get("customdata") is not None), None)
+    if main is None or not evidence or not isinstance(main.get("x"), list) or not isinstance(main.get("y"), list):
+        return
+    rows = [_ROW_COUNT.sub(r"\1", str(v)) for v in main["y"]]
+    cols = [str(v) for v in main["x"]]
+    try:
+        z = np.array(_decode(main["z"]), dtype="float64").reshape(len(rows), len(cols))
+        given = np.array(_decode(main["customdata"]), dtype="float64").reshape(len(rows), len(cols), -1)
+    except (TypeError, ValueError):
+        return
+    template = str(main["hovertemplate"])
+    found = _P_LINE.search(template)
+    own = int(found.group(1)) if found else None
+    every = _every_pair(fig, data.index(main), z.shape)
+    if every is not None and own is not None:
+        # A greyed cell's hover keeps its value: SCIMAP Pro's own "every pair" state.
+        gone = ~np.isfinite(given[:, :, 0]) & np.isfinite(every)
+        given[:, :, 0][gone] = every[gone]
+    p = np.full(z.shape, np.nan)
+    n = np.zeros(z.shape, dtype=int)
+    for i, a in enumerate(rows):
+        for j, b in enumerate(cols):
+            ev_p, ev_n = evidence.get((a, b), (None, 0))
+            mine = given[i, j, own] if own is not None else np.nan
+            p[i, j] = mine if np.isfinite(mine) else (ev_p if ev_p is not None else np.nan)
+            n[i, j] = int(ev_n or 0)
+    if kw.get("significance"):
+        cut = float(kw.get("pVal") or views.P_CUT)
+        late = np.isfinite(z) & np.isfinite(p) & (p >= cut)
+        if late.any():
+            z[late] = np.nan
+            main["z"] = np.where(np.isfinite(z), z, None).tolist()
+            grey = next((t for t in data if t is not main and t.get("type") == "heatmap"), None)
+            if grey is not None:
+                bg = np.array(_decode(grey["z"]), dtype="float64").reshape(z.shape)
+                bg[late] = 1.0
+                grey["z"] = np.where(np.isfinite(bg), bg, None).tolist()
+    single = len(c.images) == 1
+    word = str(sig.get("unit") or lexicon.words(c.mode).get("sample") or "image")
+    many = headlines.plural(2, word)
+    if sig:
+        p_label, n_label = f"Adjusted p, across {many}", f"{many.capitalize()} tested"
+    elif single:
+        p_label, n_label = "Adjusted p, this image", many.capitalize()
+    else:
+        p_label, n_label = None, f"{many.capitalize()} with this pair"
+    if own is not None:
+        template = _P_LINE.sub("", template)
+    width = given.shape[2]
+    cells = []
+    for i in range(len(rows)):
+        line = []
+        for j in range(len(cols)):
+            values = [None if not np.isfinite(v) else float(v) for v in given[i, j]]
+            if own is not None:
+                values[own] = None
+            line.append(values + [headlines.p_text(p[i, j]) if np.isfinite(p[i, j]) else "not tested",
+                                  str(n[i, j]) if n[i, j] else "–"])
+        cells.append(line)
+    extra = (f"{p_label}: %{{customdata[{width}]}}<br>" if p_label else "") + \
+        f"{n_label}: %{{customdata[{width + 1}]}}<br>"
+    template = template.replace("<extra></extra>", extra + "<extra></extra>") if "<extra>" in template \
+        else template + "<br>" + extra
+    main["customdata"] = cells
+    main["hovertemplate"] = template
+    grey = next((t for t in data if t is not main and t.get("type") == "heatmap"), None)
+    if grey is not None and kw.get("significance"):
+        # The greyed pairs keep their hover: the p that put them there.
+        grey.pop("hoverinfo", None)
+        grey.update(customdata=cells, hovertemplate=template, hoverongaps=False)
+
+
+def _every_pair(fig, index, shape):
+    """The matrix with no cut, from SCIMAP Pro's own menu of cuts (its "every pair" state), or None."""
+    import numpy as np
+
+    for menu in (fig.get("layout") or {}).get("updatemenus") or []:
+        for button in (menu or {}).get("buttons") or []:
+            args = button.get("args") or []
+            if str(button.get("label") or "").strip() != "every pair" or not args or not isinstance(args[0], dict):
+                continue
+            targets = args[1] if len(args) > 1 and isinstance(args[1], list) else None
+            values = args[0].get("z")
+            if values is None or (targets is not None and index not in targets):
+                continue
+            if isinstance(values, list) and len(values) == 1 and targets:
+                values = values[0]
+            try:
+                return np.array(_decode(values), dtype="float64").reshape(shape)
+            except (TypeError, ValueError):
+                return None
+    return None
 
 
 def _sizes_vary(fig) -> bool:

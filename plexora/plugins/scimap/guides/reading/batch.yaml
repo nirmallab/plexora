@@ -1,0 +1,41 @@
+# How to read this: Batch correction's views (pp.batchMetrics before and after pp.integrate).
+# `see`, `question`, `cannot_conclude`, `mistakes` and `next` describe the plot (Observed); `may_mean`, `or` and
+# `note.hypothesis` are readings of it (Hypothesis). {sample} and the other braces are the lexicon's words.
+family: batch
+line: 'Could mean: {sample}s that still sit apart after the correction differ by biology, not only by batch.'
+views:
+  before:
+    question: Do the {units} group by batch before the correction?
+    patterns:
+    - see: Each batch's {units} sit in a region of their own.
+      may_mean: A batch effect between the batches.
+      or: The batches hold different cell types, which a correction would also remove.
+    - see: The batches overlap.
+      may_mean: Little batch effect on these components.
+    cannot_conclude: Whether a separation is technical or biological.
+    mistakes: Correcting batches that match a condition.
+    next: After; the table.
+  after:
+    question: Do the batches overlap after the correction?
+    patterns:
+    - see: The batches overlap where they sat apart before.
+      may_mean: The correction removed the batch effect.
+      or: It removed biology that differed between the batches too; check that cell types stay apart.
+    - see: The batches still sit apart.
+      may_mean: Biology that differs between the batches.
+      or: A batch effect the method did not remove; try the other method.
+    cannot_conclude: That the biology survived, without cell labels.
+    mistakes: Testing differences on corrected values; tests read the marker values.
+    next: Clustering or UMAP on the corrected input.
+  table:
+    question: How much did the mixing change, and did cell types stay apart?
+    patterns:
+    - see: Batch mixing rises after the correction.
+      may_mean: The batches now share neighbors.
+      or: Cell types merged across batches; read the cell-type rows.
+    - see: Cell-type separation falls after the correction.
+      may_mean: The correction removed biology as well as batch.
+    cannot_conclude: Which method is right for the next step.
+    mistakes: Comparing these numbers across datasets.
+    next: Clustering on the corrected input.
+look_next: 'If {sample}s still sit apart after the correction, check whether a condition differs between them.'

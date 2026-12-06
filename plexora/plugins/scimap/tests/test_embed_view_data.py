@@ -198,7 +198,7 @@ def test_opacity_scales_every_alpha_and_keeps_no_value_fainter():
             const numbers = { glass, scatter: opacity === null ? null : { opacity }, settings: {},
                 gl: { n: 2, setShown() {}, setColors(c) { colors = c; } },
                 colorMeta: { kind: "number", range: [0, 1] }, colorValues: new Float32Array([0.5, NaN]),
-                chosenOpacity: P.chosenOpacity };
+                chosenOpacity: P.chosenOpacity, rampLut: P.rampLut, cmapName: P.cmapName, state: {}, o: {} };
             const cat = [colors[3], colors[7]];
             P.paintColors.call(numbers);
             return { cat, num: [colors[3], colors[7]], shown: P.opacity.call(view) };

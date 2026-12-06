@@ -118,7 +118,7 @@ window.ScimapGuide = (function () {
         "gate.markers": (t, s) => s && (s.querySelector(".sm-gate-markers") || s.querySelector(".sm-gate")),
         "gate.plot": (t, s) => s && (s.querySelector('[data-guide="gate.plot:' + t.which + '"]') || s.querySelector(".sm-gate")),
         "gate.save": (t, s) => s && byText(s, "button", [/^Save( all)?$/]),
-        "gate.viewer": (t, s) => s && byText(s, "button", [/viewer/i]),
+        "gate.viewer": (t, s) => s && (s.querySelector('[data-guide="gate.viewer"]') || byText(s, "button", [/viewer|on the image/i])),
     };
 
     function resolve(target, ctx) {

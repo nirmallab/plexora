@@ -217,8 +217,12 @@ def test_a_csv_project_from_prepare_to_export(client, tmp_path):
     assert flagged["n_cells"] == body["n_cells"] and flagged["table"]["rows"]
     # A flag column is not offered as cell labels.
     roles = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}"))["view"]["roles"]
-    assert roles.get("spatialOutlier") == "flags"
-    assert all(r == "flags" for c, r in roles.items() if c.startswith("spatialOutlier_qc_"))
+    flags = step["run"]["effective"]["label"]
+    # Named by its settings, which a new step takes from the data (radius from the cell spacing).
+    from plexora.plugins.scimap.server import tools
+
+    assert flags == tools.setting_name("quality", step["run"]["params"]) and roles.get(flags) == "flags"
+    assert all(r == "flags" for c, r in roles.items() if c.startswith(f"{flags}_qc_"))
 
     composition = _add(client, nb, "composition", {"source": "kmeans_k4"})
     _run(client, nb, composition)
@@ -263,7 +267,9 @@ def test_a_csv_project_from_prepare_to_export(client, tmp_path):
     assert history["versions"][-1]["how"] == "Reused v1 (same inputs)"
     compared = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/compare?a=2&b=3"))["compare"]
     assert compared["agreement"]["cells"] == 3000 and 0 <= compared["agreement"]["ari"] <= 1
-    assert compared["calls"] == [{"name": "randomState", "left": "3", "right": "0"}]
+    # The seed is in the automatic name too (kmeans_k4_s3 beside kmeans_k4).
+    assert compared["calls"] == [{"name": "label", "left": "'kmeans_k4_s3'", "right": "'kmeans_k4'"},
+                                 {"name": "randomState", "left": "3", "right": "0"}]
     same = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/compare?a=1&b=3"))["compare"]
     assert same["agreement"]["ari"] == 1.0
     view = _ok(client.post(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/current", json={"version": 2}))["view"]
@@ -280,7 +286,8 @@ def test_a_csv_project_from_prepare_to_export(client, tmp_path):
     shown = _ok(client.post(f"/plugins/scimap/api/notebooks/{nb}/cells/{cluster}/view", json={}))
     assert shown["project"] == "tonsil" and shown["annotation"] == "scimap"
     overlay = _ok(client.get("/plugins/scimap/api/overlay"))["overlay"]
-    assert overlay["column"] == "kmeans_k4" and "path" not in overlay
+    # v2 is current: the column its seed named.
+    assert overlay["column"] == "kmeans_k4_s3" and "path" not in overlay
     from plexora.plugins.scimap.server import overlay as overlay_module
 
     class _Table:

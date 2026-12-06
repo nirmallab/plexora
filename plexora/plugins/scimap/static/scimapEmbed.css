@@ -131,6 +131,7 @@
     outline: none;
 }
 
+.sm-emb-heat,
 .sm-emb-gl,
 .sm-emb-rois,
 .sm-emb-overlay {
@@ -140,9 +141,56 @@
     width: 100%;
 }
 
+.sm-emb-heat,
 .sm-emb-rois,
 .sm-emb-overlay {
     pointer-events: none;
+}
+
+/* A Hotspots map's heat surface: its key, small, bottom left; above the selection pill when there is one. */
+.sm-emb-heatkey {
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    background: var(--e-float-bg, rgba(255, 255, 255, 0.88));
+    border: 1px solid var(--e-edge, rgba(43, 50, 75, 0.12));
+    border-radius: 8px;
+    bottom: 10px;
+    color: var(--e-ink-2, #3d4560);
+    display: flex;
+    flex-direction: column;
+    font-size: 11px;
+    gap: 3px;
+    left: 10px;
+    padding: 5px 9px 6px;
+    pointer-events: none;
+    position: absolute;
+}
+
+.has-selection .sm-emb-heatkey {
+    bottom: 48px;
+}
+
+.sm-emb-heatkey[hidden] {
+    display: none;
+}
+
+.sm-emb-heatkey-label {
+    font-weight: 500;
+}
+
+.sm-emb-heatkey-row {
+    align-items: center;
+    display: flex;
+    font-variant-numeric: tabular-nums;
+    gap: 6px;
+}
+
+.sm-emb-heatkey-bar {
+    background: linear-gradient(90deg, rgb(49, 104, 180), rgba(255, 255, 255, 0) 50%, rgb(215, 48, 39));
+    border: 1px solid rgba(43, 50, 75, 0.15);
+    border-radius: 2px;
+    height: 7px;
+    width: 72px;
 }
 
 /* ROI outlines on or off; shown only when the image has some. */
@@ -2190,3 +2238,27 @@
 .sm-emb-dock-row[hidden] { display: none; }
 .sm-emb-dock-label { color: var(--e-ink-3); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 .sm-emb-dock .sm-emb-slider { min-width: 0; }
+
+/* A number's colour map (scimapColormaps.js): small gradient swatches, the chosen one ringed in ink. In the
+   plot's dock and Display popover, the plot sidebar and the ROIs sheet. */
+.sm-cmap { align-items: center; display: flex; gap: 3px; min-width: 0; }
+.sm-cmap-opt {
+    -webkit-appearance: none; appearance: none; background: none; border: 0; border-radius: 6px; cursor: pointer;
+    flex: 1 1 0; height: 20px; max-width: 30px; min-width: 14px; padding: 2px; transition: box-shadow 120ms;
+}
+.sm-cmap-swatch {
+    border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.12); display: block; height: 100%;
+    pointer-events: none; width: 100%;
+}
+.sm-cmap-opt:hover { box-shadow: 0 0 0 1px var(--e-edge-2, #d5dae3); }
+.sm-cmap-opt.is-on { box-shadow: 0 0 0 1.5px var(--e-ink, var(--text-primary, #1d2939)); }
+.sm-cmap-opt:focus { outline: 0; }
+.sm-cmap-opt:focus-visible { box-shadow: 0 0 0 1.5px var(--e-ink, var(--text-primary, #1d2939)); }
+.sm-emb-dock-row.sm-emb-cmap-row { padding: 3px 0 2px; }
+.sm-emb-dock-row.sm-emb-cmap-row .sm-cmap { flex: 1; justify-content: flex-end; }
+/* Named as core's sliders above it name themselves. */
+.sm-emb-dock-row.sm-emb-cmap-row .sm-emb-dock-label { color: var(--e-ink-2); font-weight: 500; }
+.sm-emb-range-row.sm-emb-cmap-row { display: flex; }
+.sm-emb-range-row.sm-emb-cmap-row > span { flex: none; }
+.sm-emb-range-row.sm-emb-cmap-row .sm-cmap { flex: 1; }
+.sm-emb-range-row.sm-emb-cmap-row .sm-cmap-opt { max-width: 26px; }

@@ -4106,6 +4106,11 @@ input[type="checkbox"].sm-check {
     display: contents;
 }
 
+/* `display: contents` defeats [hidden]: a row shown only sometimes (the colour map, for a number). */
+.sm-ui-row[hidden] {
+    display: none;
+}
+
 @container sm-insp (max-width: 296px) {
     .sm-ui-acc-inner {
         grid-template-columns: minmax(0, 1fr);
@@ -4971,15 +4976,29 @@ input[type="checkbox"].sm-check {
     text-align: center;
 }
 
+/* One row: the "Choose at least one" warning on the left, Undo on the right. */
 .sm-ui-pop-foot {
     align-items: center;
     border-top: 1px solid var(--sm-rule);
     color: var(--text-muted);
     display: flex;
     flex: none;
-    font-size: 11px;
+    flex-wrap: nowrap;
+    font-size: 12px;
     gap: 10px;
-    padding: 8px 16px;
+    min-height: 34px;
+    padding: 4px 16px;
+    white-space: nowrap;
+}
+
+.sm-ui-pop-foot[hidden] {
+    display: none;
+}
+
+.sm-ui-pop-hint {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .sm-ui-pop-hint.is-warn {
@@ -4987,12 +5006,10 @@ input[type="checkbox"].sm-check {
     font-weight: 600;
 }
 
-.sm-ui-pop-live {
-    margin-left: auto;
-}
-
 .sm-ui-pop-foot .sm-ui-link {
-    font-size: 11px;
+    flex: none;
+    font-size: 12px;
+    margin-left: auto;
 }
 
 /* The embedding's Color by menu (scimapPicker.js) in the same dress. */
@@ -5909,10 +5926,17 @@ input[type="checkbox"].sm-check {
     outline: none;
 }
 .sm-gate-loading { padding: 14px 16px; }
+/* First: gating on the image, and one line of guidance. */
+.sm-gate-top { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 14px; padding: 12px 14px 4px; }
+.sm-gate .sm-btn.sm-gate-go { flex: none; }
+.sm-gate-guide { color: var(--text-secondary, #475467); flex: 1 1 320px; font-size: 12.5px; line-height: 1.45; margin: 0; min-width: 0; }
 .sm-gate-bar { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 10px; padding: 10px 14px; }
+.sm-gate-values { align-items: center; display: inline-flex; gap: 10px; min-width: 0; }
+.sm-gate-explore { align-items: center; display: inline-flex; font-size: 12px; gap: 8px; white-space: nowrap; }
+.sm-gate-explore .sm-ui-link { margin: 0; }
 .sm-gate-pick { align-items: center; color: var(--text-muted); display: inline-flex; gap: 6px; min-width: 0; }
 .sm-gate-lab { color: var(--text-muted); font-size: 12.5px; white-space: nowrap; }
-.sm-gate-pick .sm-ui-field { height: 30px; max-width: 200px; min-width: 96px; width: auto; }
+.sm-gate-pick .sm-ui-field { height: 30px; max-width: 200px; min-width: 72px; width: auto; }
 .sm-gate-bar .sm-ui-seg { flex: none; }
 .sm-gate-log { align-items: center; display: inline-flex; font-size: 12.5px; gap: 7px; }
 .sm-gate-acts { align-items: center; display: inline-flex; gap: 2px; }
@@ -5965,7 +5989,6 @@ input[type="checkbox"].sm-check {
 }
 .sm-gate-ph { align-items: center; display: flex; flex-wrap: nowrap; font-size: 13px; gap: 4px 6px; height: 30px; min-width: 0; overflow: hidden; }
 .sm-gate-ph b { font-size: 14px; font-weight: 600; }
-.sm-gate-sub { font-size: 12px; margin-left: 4px; white-space: nowrap; }
 .sm-gate-axis { align-items: center; display: inline-flex; gap: 6px; min-width: 0; }
 .sm-gate-axis::before { content: ""; flex: none; height: 14px; width: 3px; }
 .sm-gate-axis.is-x::before { background: var(--gx); }
@@ -6031,6 +6054,7 @@ input[type="checkbox"].sm-check {
 }
 .sm-gate-gmm-pill:hover { background: var(--gx-fill); border-style: solid; }
 .sm-gate-gmm.is-v .sm-gate-gmm-pill { left: 4px; top: 30%; }
+.sm-gate-gmm.is-v.is-flip .sm-gate-gmm-pill { left: auto; right: 4px; }
 .sm-gate-gmm.is-h .sm-gate-gmm-pill { border-color: var(--gy); color: var(--gy); left: 30%; top: 4px; }
 .sm-gate-gmm.is-h .sm-gate-gmm-pill:hover { background: var(--gy-fill); }
 .sm-gate-gmm-pill .sm-ic { height: 11px; width: 11px; }
@@ -6052,9 +6076,12 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
 .sm-gate-box-v { font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 600; }
 .sm-gate-box-v small { color: var(--text-muted); font-size: 11px; font-weight: 500; }
 .sm-gate-hint { color: var(--text-muted); font-size: 12px; left: 50%; pointer-events: none; position: absolute; top: 12px; transform: translateX(-50%); white-space: nowrap; }
-.sm-gate-strip {
-    align-items: center; border-top: 1px solid var(--sm-rule); display: flex; flex-wrap: wrap; gap: 8px 10px; padding: 10px 14px;
+/* Under the plots, one row: the gates as numbers, then undo, reset and save. */
+.sm-gate-under {
+    align-items: center; border-top: 1px solid var(--sm-rule); display: flex; flex-wrap: wrap; gap: 8px 14px; padding: 10px 14px;
 }
+.sm-gate-strip { align-items: center; display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 8px 10px; min-width: 0; }
+.sm-gate-save { align-items: center; display: inline-flex; flex: none; gap: 6px; margin-left: auto; }
 .sm-gate-chip {
     align-items: center; border: 1px solid var(--sm-ui-edge); border-radius: 9px; display: inline-flex; font-size: 13px;
     gap: 7px; height: 34px; padding: 0 4px 0 10px;
@@ -6069,7 +6096,7 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
 }
 .sm-gate-field:focus-within { border-color: var(--accent-channel); box-shadow: var(--sm-focus-ring); }
 .sm-gate-gt { color: var(--text-muted); font: 12px var(--sm-mono); }
-.sm-gate-input { background: transparent; border: 0; color: var(--sm-ink); font: 12.5px var(--sm-mono); outline: 0; padding: 0; width: 64px; }
+.sm-gate-input { background: transparent; border: 0; color: var(--sm-ink); font: 12.5px var(--sm-mono); outline: 0; padding: 0; width: 56px; }
 .sm-gate-input::placeholder { color: var(--text-muted); }
 .sm-gate-input:disabled { color: var(--sm-disabled-ink); }
 .sm-gate-x {
@@ -6085,15 +6112,43 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
 .sm-gate-table tr.is-pick { cursor: pointer; }
 .sm-gate-table tr.is-on td { background: var(--sm-tint-solid); }
 .sm-gate-small { font-size: 12px; margin: 6px 0 0; }
-/* Under the biplot: a pair from the marker graph, and too many cells positive for both. */
-.sm-gate-pair { display: flex; flex-direction: column; gap: 4px; padding: 4px 4px 2px; }
-.sm-gate-pair[hidden] { display: none; }
-.sm-gate-pairline { font-size: 12px; line-height: 1.4; margin: 0; }
-.sm-gate-both { align-items: center; color: var(--sm-warn-ink); display: flex; flex-wrap: wrap; font-size: 12px; gap: 6px; margin: 0; }
-.sm-gate-kind {
-    background: var(--sm-ui-fill); border-radius: 999px; color: var(--text-secondary, #475467); font-size: 11px;
-    font-weight: 600; padding: 1px 7px;
+/* On the biplot's head: the pair's relation in one word; amber with the both-positive share. */
+.sm-gate-rel {
+    align-items: center; background: var(--sm-ui-fill); border-radius: 999px; color: var(--text-secondary, #475467);
+    cursor: default; display: inline-flex; flex: none; font-size: 11.5px; font-weight: 600; gap: 5px; height: 20px;
+    margin-left: 4px; padding: 0 8px; white-space: nowrap;
 }
+.sm-gate-rel[hidden] { display: none; }
+.sm-gate-rel.is-warn { background: var(--sm-warn-fill); color: var(--sm-warn-ink); }
+.sm-gate-rel-n { font-variant-numeric: tabular-nums; font-weight: 500; }
+.sm-gate-rel-n::before { content: "·"; margin-right: 5px; }
+/* Several images on the distribution: "4 images", the names on hover. */
+.sm-gate-imgs {
+    align-items: center; border-radius: 999px; color: var(--text-muted); cursor: default; display: inline-flex; flex: none;
+    font-size: 12px; gap: 6px; height: 22px; margin-left: 2px; padding: 0 8px 0 6px; position: relative; white-space: nowrap;
+}
+.sm-gate-imgs:hover, .sm-gate-imgs:focus-visible { background: var(--sm-hover); color: var(--sm-ink); outline: none; }
+.sm-gate-imgs-dots { display: inline-flex; }
+.sm-gate-imgs-dots .sm-gate-imgs-dot + .sm-gate-imgs-dot { margin-left: -2px; }
+.sm-gate-imgs-dot {
+    background: var(--text-muted); border-radius: 50%; box-shadow: 0 0 0 1.5px var(--surface-1, #fff); display: inline-block;
+    flex: none; height: 7px; width: 7px;
+}
+.sm-gate-imgs-list {
+    background: var(--surface-1, #fff); border: 1px solid var(--sm-ui-edge); border-radius: 8px; box-shadow: var(--sm-pop);
+    color: var(--sm-ink); display: none; flex-direction: column; gap: 3px; left: 0; padding: 7px 10px; position: absolute;
+    top: calc(100% + 4px); z-index: 20;
+}
+.sm-gate-imgs-list > span { align-items: center; display: flex; gap: 7px; }
+.sm-gate-imgs:hover .sm-gate-imgs-list, .sm-gate-imgs:focus-visible .sm-gate-imgs-list { display: flex; }
+.sm-gate-ph:has(.sm-gate-imgs:hover), .sm-gate-ph:has(.sm-gate-imgs:focus-visible) { overflow: visible; }
+.sm-gate-readout {
+    align-items: center; background: rgba(255, 255, 255, 0.92); border: 1px solid var(--sm-ui-edge); border-radius: 6px;
+    color: var(--sm-ink); display: flex; font-size: 11.5px; gap: 6px; padding: 2px 7px; pointer-events: none; position: absolute;
+    transform: translate(12px, -50%); white-space: nowrap; z-index: 5;
+}
+.sm-gate-readout.is-left { transform: translate(calc(-100% - 12px), -50%); }
+.sm-gate-readout[hidden] { display: none; }
 .sm-gate-foot { padding: 0 14px 10px; }
 .sm-gate-pop {
     animation: sm-gate-pop-in 140ms var(--sm-ease); background: var(--surface-1, #fff); border: 1px solid var(--sm-ui-edge);
@@ -6111,8 +6166,10 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
 .sm-gate-notice .sm-gate-pop-acts { flex: none; }
 @keyframes sm-gate-pop-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .sm-gate-pop { animation: none; } }
-/* A narrower step keeps the bar on one line: Reset and View in viewer as icons. */
+/* A narrower step keeps the bar on one line: Reset as an icon; the biplot's head
+   keeps the second marker, its relation and swap. */
 @container (max-width: 980px) {
+    .sm-gate-nav.is-y, .sm-gate-two-x, .sm-gate-vs { display: none; }
     .sm-gate-squeeze > span:not(.sm-ic) { display: none; }
     .sm-gate .sm-btn.sm-gate-squeeze { padding-left: 8px; padding-right: 8px; }
 }
@@ -9960,19 +10017,36 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     gap: 4px;
 }
 
+/* BEGINNER-13, BIOLOGIST-12: the last card. One heading with the replicate
+   caveat under it, the findings as rows (chip, sentence, step link), Look
+   next, then the actions. Tokens and buttons are the notebook's own. */
 .sm-wf-final {
     background: var(--surface-1);
     border: 1px solid var(--sm-ui-edge-strong);
     border-radius: var(--sm-ui-radius);
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 14px;
     margin: 16px 0 24px;
-    padding: 16px 18px;
+    padding: 18px 20px 16px;
 }
 
-.sm-wf-final-head { align-items: center; display: flex; gap: 8px; }
-.sm-wf-final-head h2 { color: var(--sm-ink); font-size: 15px; margin: 0; }
+.sm-wf-final-head {
+    align-items: center;
+    column-gap: 10px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 3px;
+}
+
+.sm-wf-final-head h2 {
+    color: var(--sm-ink);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    margin: 0;
+}
 
 .sm-wf-final-mark {
     align-items: center;
@@ -9980,55 +10054,103 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     border-radius: 999px;
     color: var(--sm-ok-ink);
     display: inline-flex;
-    height: 22px;
+    height: 20px;
     justify-content: center;
-    width: 22px;
+    width: 20px;
+}
+
+.sm-wf-final-mark .sm-ic { height: 12px; width: 12px; }
+
+/* The images and replicates behind every line: one quiet line under the heading. */
+.sm-wf-final-caveat {
+    color: var(--text-muted);
+    font-size: 12px;
+    grid-column: 2;
+    line-height: 1.45;
+    margin: 0;
 }
 
 .sm-wf-final-list {
+    border-top: 1px solid var(--sm-ui-edge);
     display: flex;
     flex-direction: column;
-    gap: 6px;
     list-style: none;
     margin: 0;
     padding: 0;
 }
 
-.sm-wf-final-list li {
+.sm-wf-final-item {
     align-items: baseline;
-    color: var(--sm-ink);
-    display: flex;
-    font-size: 13px;
-    gap: 8px;
-    line-height: 1.45;
+    border-bottom: 1px solid var(--sm-rule);
+    column-gap: 12px;
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr) auto;
+    padding: 9px 0;
 }
 
-.sm-wf-final-pill {
+.sm-wf-final-item:last-child { border-bottom: 0; }
+
+/* A check belongs to the finding above it: no rule between them. */
+.sm-wf-final-item:has(+ .is-check) { border-bottom: 0; padding-bottom: 4px; }
+.sm-wf-final-item.is-check { padding-top: 0; }
+
+/* Interpretations start after the last computed line, set apart by a firmer rule. */
+.sm-wf-final-item.is-computed + .is-hypothesis,
+.sm-wf-final-item.is-check + .is-hypothesis { border-top: 1px solid var(--sm-ui-edge); }
+
+.sm-wf-final-chip {
     border-radius: 999px;
-    flex: none;
-    font-size: 10px;
+    font-size: 10.5px;
     font-weight: 600;
-    padding: 1px 7px;
+    justify-self: start;
+    line-height: 18px;
+    padding: 0 7px;
+    white-space: nowrap;
 }
 
-.sm-wf-final-pill.is-computed { background: var(--sm-ui-fill); color: var(--text-secondary, #475467); }
-.sm-wf-final-pill.is-check { background: var(--sm-warn-fill); color: var(--sm-warn-ink); }
+.sm-wf-final-chip.is-computed { background: var(--sm-ui-fill); color: var(--text-secondary, #475467); }
+/* UX-R5-14: blue means running, so an interpretation is a neutral outline. */
+.sm-wf-final-chip.is-hypothesis { box-shadow: inset 0 0 0 1px var(--sm-ui-edge-strong); color: var(--sm-ink); }
+.sm-wf-final-chip.is-check { background: var(--sm-warn-fill); color: var(--sm-warn-ink); }
+
+.sm-wf-final-text {
+    color: var(--sm-ink);
+    font-size: 13px;
+    line-height: 1.5;
+    min-width: 0;
+}
+
+.sm-wf-final-item.is-hypothesis .sm-wf-final-text,
+.sm-wf-final-item.is-check .sm-wf-final-text { color: var(--text-secondary, #475467); }
+
+/* The step a line came from: quiet until hovered; a tint, never a blue ring. */
+.sm-wf-final-step {
+    align-items: center;
+    background: none;
+    border: 0;
+    border-radius: 5px;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    font: inherit;
+    font-size: 12px;
+    gap: 2px;
+    justify-self: end;
+    margin: -2px -6px -2px 0;
+    padding: 2px 4px 2px 6px;
+    transition: background-color var(--sm-fast) var(--sm-ease), color var(--sm-fast) var(--sm-ease);
+    white-space: nowrap;
+}
+
+.sm-wf-final-step .sm-ic { height: 12px; opacity: 0.7; width: 12px; }
+.sm-wf-final-step:hover { background: var(--sm-hover); color: var(--sm-ink); }
+.sm-wf-final-step:focus-visible { box-shadow: var(--sm-ui-ring); color: var(--sm-ink); outline: none; }
+
 .sm-wf-final-empty { color: var(--text-muted); font-size: 12px; margin: 0; }
 
-.sm-wf-final-caveat {
-    align-items: flex-start;
-    color: var(--text-secondary, #475467);
-    display: flex;
-    font-size: 12px;
-    gap: 6px;
-    margin: 0;
-}
+/* Look next: suggestions, not findings, so smaller and without chips. */
+.sm-wf-final-later { display: flex; flex-direction: column; gap: 6px; }
 
-.sm-wf-final-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-
-/* BIOLOGIST-12: Computed, Could mean, Look next. */
-.sm-wf-final-sections { display: flex; flex-direction: column; gap: 12px; }
-.sm-wf-final-sec { display: flex; flex-direction: column; gap: 6px; }
 .sm-wf-final-sec-ttl {
     color: var(--text-muted);
     font-size: 11px;
@@ -10037,8 +10159,36 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     margin: 0;
     text-transform: uppercase;
 }
-.sm-wf-final-sec.is-could_mean .sm-wf-final-list li,
-.sm-wf-final-sec.is-look_next .sm-wf-final-list li { color: var(--text-secondary, #475467); }
+
+.sm-wf-final-list.is-next { border-top: 0; }
+.sm-wf-final-item.is-next { border-bottom: 0; display: block; padding: 2px 0 2px 14px; position: relative; }
+.sm-wf-final-item.is-next::before {
+    background: var(--sm-ui-edge-strong);
+    border-radius: 999px;
+    content: "";
+    height: 4px;
+    left: 3px;
+    position: absolute;
+    top: 9.5px;
+    width: 4px;
+}
+.sm-wf-final-item.is-next .sm-wf-final-text { color: var(--text-secondary, #475467); font-size: 12.5px; line-height: 1.5; }
+
+.sm-wf-final-actions {
+    border-top: 1px solid var(--sm-ui-edge);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 14px;
+}
+
+.sm-wf-final-actions .sm-btn:focus-visible { box-shadow: var(--sm-ui-ring); }
+
+/* A narrow page: chip over the sentence, the step link under it. */
+@container (max-width: 520px) {
+    .sm-wf-final-item { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+    .sm-wf-final-step { justify-self: start; margin: 0 0 0 -6px; }
+}
 
 /* BEGINNER-R5-05: why Compare groups cannot run, shown on its click. */
 .sm-wf-final-why {
@@ -10918,3 +11068,7 @@ label.sm-start-split { cursor: pointer; justify-content: flex-start; }
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
     padding: 14px 16px;
 }
+
+/* A figure never runs past its step: it takes the column's width (scimapFigures.js drops a fixed width). */
+.sm-view .sm-figure-plot { min-width: 0; overflow: hidden; }
+.sm-plotly, .sm-plotly-wrap { max-width: 100%; min-width: 0; }
