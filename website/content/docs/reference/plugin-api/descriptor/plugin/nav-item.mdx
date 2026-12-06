@@ -3,12 +3,12 @@ title: "NavItem"
 description: "One entry a plugin contributes to a core menu."
 generated: true
 symbol: "plexora.api.NavItem"
-signature: "NavItem(menu: str, label: str, path: str = '', order: int = 0, icon: str = '', shortcut: str = '')"
+signature: "NavItem(menu: str, label: str, path: str = '', order: int = 0, icon: str = '', shortcut: str = '', panel: str = '')"
 badge: "class"
 source:
-  end: 739
+  end: 754
   path: "plexora/api/plugin.py"
-  start: 690
+  start: 694
 ---
 
 {/* GENERATED from plexora.api.plugin.NavItem. Edit the docstring or tools/docs/manifest.yaml, then run: python tools/docs/sync_docs.py generate */}
@@ -27,6 +27,7 @@ NavItem(
     order: int = 0,
     icon: str = '',
     shortcut: str = '',
+    panel: str = '',
 )
 ```
 
@@ -41,7 +42,7 @@ contributing to it. Passed as one of `Plugin.nav_items`.
 <Param name={"menu"} type={"str"} required>
 
 Which core menu this entry appears in: one of `NAV_MENUS` ("file",
-"open_project", "help").
+"open_project", "help", "tools").
 
 </Param>
 
@@ -79,6 +80,17 @@ name a glyph, so this stays as much data as `label` is.
 Keystroke that follows this link, written as in `normalize_shortcut`.
 Optional -- an entry with no shortcut simply prints none, and the gutter
 stays aligned either way.
+
+</Param>
+
+<Param name={"panel"} type={"str"} default={"''"}>
+
+`open_project` only: the Samples page draws this tab in place, inside
+the page, rather than following `path`. The plugin's scripts and styles
+are loaded the first time the tab opens, and one of its scripts must
+register `window.PlexoraSamplesTabs[panel] = {mount(host) -> cleanup?}`;
+core hands it an empty element and nothing else (it never calls the
+plugin's routes). `path` stays the link for a page without scripts.
 
 </Param>
 

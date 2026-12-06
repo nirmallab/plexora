@@ -5,7 +5,7 @@ generated: true
 symbol: "plexora.api.create_table_project"
 signature: "create_table_project(path, *, name=None, dataset=None, split_by=None) -> dict"
 source:
-  end: 483
+  end: 516
   path: "plexora/api/records.py"
   start: 398
 ---
@@ -52,11 +52,15 @@ existing dataset's id, or `{"new": "Name"}`.
 
 <Param name={"split_by"} type={"str"} default={"None"} kind={"keyword-only"}>
 
-An AnnData whose cells come from several
-images (`preview_table`'s `images`) is registered one project per
-image, each reading its own cells (`subset`), named
-`"<name> <image>"` and filed together in `dataset` -- a new
-dataset named after the file when none is given.
+The column that tells the table's images
+apart: one project per image, named `"<name> <image>"` and filed
+together in `dataset` -- a new dataset named after the file when
+none is given. An AnnData (`preview_table`'s `images`) keeps one
+file and each project reads its own cells (`subset`); a CSV, TSV
+or Parquet is written again as one file per image (cells copied
+as written), each registered on its own. A flat table is never
+refused for holding several images: without `split_by` it is one
+project.
 
 </Param>
 
