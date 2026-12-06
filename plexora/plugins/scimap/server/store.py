@@ -313,7 +313,9 @@ def list_all() -> list:
 def summary(document) -> dict:
     return {"id": document["id"], "title": document.get("title") or "Untitled notebook",
             "context": document.get("context") or {}, "steps": len(document.get("cells") or []),
-            "updated_at": document.get("updated_at")}
+            "updated_at": document.get("updated_at"),
+            # The Samples tab's sort (Date created) and its locations (where the results are kept).
+            "created_at": document.get("created_at"), "results_dir": document.get("results_dir") or ""}
 
 
 # -- interface state beside the document ------------------------------------

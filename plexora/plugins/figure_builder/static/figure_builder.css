@@ -13098,27 +13098,30 @@ select.fb-dd-native {
     .fb-pg-dot:hover { transform: none; }
 }
 
-/* Figures and Captures drawn in the Samples page's tabs (figureSamplesTabs.js), at the Samples page's sizes
-   (owner, 2026-12-05): the count and the button are in the page's header, the toolbar holds core's search box,
-   and the bin's own bar -- built small for the canvas dialog -- takes the toolbar's sizes here. */
-.fb-samples-captures .fb-bin-bar { gap: var(--space-3); margin-bottom: var(--space-5); }
-.fb-samples-captures .fb-bin-bar .fb-bin-search {
-    align-self: stretch; background: var(--surface-1); border-radius: var(--radius-md); flex: 1 1 260px;
-    gap: var(--space-2); padding: 0 var(--space-3);
-}
-.fb-samples-captures .fb-bin-search input { font-size: 14px; padding: 10px 0; }
-.fb-samples-captures .fb-bin-search svg, .fb-samples-captures .fb-bin-search .fas { color: var(--text-muted); }
-.fb-samples-captures .fb-bin-count { display: none; }
-.fb-samples-captures .fb-bin-chip,
-.fb-samples-captures .fb-bin-link {
+/* Figures and Captures drawn in the Samples page's tabs (figureSamplesTabs.js), on core's Samples toolbar
+   (owner, 2026-12-05): the count and the button in the page's header, Select all, search, sort and grid or list
+   in core's toolbar. The bin's own bar and foot -- made for the canvas dialog -- give way to it here. */
+.fb-samples-captures .fb-bin-bar,
+.fb-samples-captures .fb-bin-foot { display: none; }
+/* The bin's filters as toolbar buttons, sized as Projects' Select all is (the row's height). */
+.fb-samples-chip {
     align-items: center; align-self: stretch; background: var(--surface-1); border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md); color: var(--text-primary); display: inline-flex; font-size: 13px;
-    gap: var(--space-2); padding: 0 var(--space-3);
+    border-radius: var(--radius-md); color: var(--text-primary); cursor: pointer; display: inline-flex; font-size: 13px;
+    gap: var(--space-2); padding: 0 var(--space-3); transition: border-color var(--duration-fast) var(--ease-standard);
+    white-space: nowrap;
 }
-.fb-samples-captures .fb-bin-chip:hover,
-.fb-samples-captures .fb-bin-link:hover { background: var(--surface-1); border-color: var(--accent-channel); }
-.fb-samples-captures .fb-bin-chip.is-active { border-color: var(--accent-channel); color: var(--accent-channel); }
+.fb-samples-chip:hover { border-color: var(--border-strong, var(--text-muted)); }
+.fb-samples-chip.is-active { border-color: var(--accent-channel); color: var(--accent-channel); }
 /* The grid as the Samples page lays out its cards, and the whole page scrolls, not a box inside it. */
 .fb-samples-captures .fb-bin-grid {
     gap: var(--space-4); grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); max-height: none; overflow: visible;
 }
+/* List: one capture per row, the picture small at the left, its name and when beside it. */
+.fb-samples-captures.is-list .fb-bin-grid { gap: var(--space-2); grid-template-columns: minmax(0, 1fr); }
+.fb-samples-captures.is-list .fb-bin-card {
+    align-items: center; column-gap: var(--space-3); display: grid; grid-template-columns: 96px minmax(0, 1fr);
+    grid-template-rows: auto auto; padding: var(--space-2);
+}
+.fb-samples-captures.is-list .fb-bin-thumb { grid-row: 1 / span 2; height: 64px; width: 96px; }
+.fb-samples-captures.is-list .fb-bin-name { align-self: end; }
+.fb-samples-captures.is-list .fb-bin-meta { align-self: start; }
