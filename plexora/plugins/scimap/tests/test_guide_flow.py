@@ -178,9 +178,10 @@ def test_dependents_name_what_a_rerun_marks_out_of_date(client, guides):  # noqa
     assert started["state"]["live"]["cluster/cluster/add.label"] == "kmeans_k4"
     assert started["state"]["live"]["cluster/cluster/add.groups"] == 4
 
-    # A new version under the same column name: exactly the direct readers go out of date.
+    # A new version under the same column name (typed, so other settings keep it): exactly the direct readers
+    # go out of date.
     _ok(client.patch(f"{BASE}/notebooks/{nb}", json={"ops": [{"op": "set_params", "id": cluster,
-                                                                "params": {"seed": 1}}]}))
+                                                                "params": {"seed": 1, "label": "kmeans_k4"}}]}))
     view, _ = _run(client, nb, cluster)
     outdated = {c["id"] for c in view["notebook"]["cells"] if c["state"] == "outdated"}
     assert outdated == set(depends[cluster]["direct"])

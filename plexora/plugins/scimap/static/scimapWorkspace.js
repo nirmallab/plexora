@@ -1610,6 +1610,8 @@ window.ScimapWorkspace = (function () {
         // own rule (tools.default_label), made unique among the data's columns
         // the same way (`_2`, `_3`), so the field can show it filled in.
         defaultLabel(cell) {
+            // The server's own name for these settings (tools.auto_label), sent with each view.
+            if (cell.default_label) return cell.default_label;
             const p = Object.assign({}, cell.params || {});
             const short = (v) => {
                 const text = Number(v).toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
@@ -1620,7 +1622,7 @@ window.ScimapWorkspace = (function () {
             if (cell.tool === "name_groups" && own) return own;
             let base;
             if (cell.tool === "cluster") {
-                base = (p.method || "leiden") === "kmeans" ? "kmeans_k" + parseInt(p.k || 10, 10) : "leiden_r" + short(p.resolution || 1);
+                base = (p.method || "leiden") === "kmeans" ? "kmeans_k" + parseInt(p.k || 10, 10) : "leiden_r" + short(p.resolution || 0.6);
             } else if (cell.tool === "name_groups") {
                 base = (source || "labels") + "_named";
             } else if (cell.tool === "markers") {
@@ -1933,6 +1935,8 @@ window.ScimapWorkspace = (function () {
                 const answer = await this.patchOps(ops);
                 this.view = answer.view;
                 this.setSaving(this.pending.size ? "saving" : "saved");
+                // A Result name left empty follows the settings: the name the next run writes.
+                sent.forEach((_params, id) => this.refreshDefaultLabel(id));
                 // Settings changes alter what a form offers (a method's fields,
                 // a column's choices) but never what a step shows, so only the
                 // sidebar is repainted; the form already shows what was typed.
@@ -1948,6 +1952,19 @@ window.ScimapWorkspace = (function () {
                 this.setSaving(refused ? "saved" : "failed");
                 this.refusal(err);
             }
+        }
+
+        /** An empty Result name field shows the name the settings now give (`default_label`). */
+        refreshDefaultLabel(cellId) {
+            const cell = ((this.view.notebook || {}).cells || []).find((c) => c.id === cellId);
+            if (!cell || !this.root) return;
+            const name = this.defaultLabel(cell);
+            this.root.querySelectorAll("input.sm-label-input").forEach((input) => {
+                if (input.dataset.cell !== cellId || !input.classList.contains("is-default") || document.activeElement === input) return;
+                input.value = name;
+                input.placeholder = name;
+                input.dataset.fallback = name;
+            });
         }
 
         setSaving(state) {

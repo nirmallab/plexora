@@ -196,7 +196,7 @@ TOOLS = {
             _f("markers", "Markers", "markers", None),
             _f("label", "Result name", "label", None),
             _f("seed", "Seed", "seed", 0, group="advanced"),
-            _f("fit", "Fit on", "segmented", "auto", group="advanced",
+            _f("fit", "Fit on", "segmented", "auto", group="advanced", short="fit",
                choices=[["auto", "A sample of large tables"], ["all", "Every cell"]],
                help="A sample of 200,000 cells, chosen per image, then every cell is assigned."),
             _f("layer", "Expression values", "layer", None, group="advanced",
@@ -213,7 +213,7 @@ TOOLS = {
             # D10: seedless by default (it is the slowest step), said on the step.
             _f("seed", "Seed", "seed", None, optional=True, placeholder="None", warn_empty=UMAP_NO_SEED),
             _f("color", "Color by", "column", None, role="labels", display=True, optional=True),
-            _f("fit", "Fit on", "segmented", "auto", group="advanced",
+            _f("fit", "Fit on", "segmented", "auto", group="advanced", short="fit",
                choices=[["auto", "A sample of large tables"], ["all", "Every cell"]]),
             _f("layer", "Expression values", "layer", None, group="advanced",
                help="Which expression values to read. Automatic uses the log layer Prepare wrote when the file has one; else the raw layer, logged; else X."),
@@ -276,12 +276,13 @@ TOOLS = {
                       help="Shuffles of the labels within each image that give the distance expected by "
                            "chance. 0 measures only; each shuffle costs one more measurement."),
                    # INTERPRETATION-R5-01: the headline's kinds, as Cell-cell interaction's.
+                   # What the headline names, not what is computed: never part of the result's name.
                    _f("min_cells", "Headline kinds of at least", "number", 50, min=0, max=100000, step=10,
-                      unit="cells", group="advanced",
+                      unit="cells", group="advanced", naming=False,
                       help="The headline names pairs of kinds at least this large in a typical image. "
                            "Smaller kinds stay in the matrix."),
                    _f("min_share", "Headline kinds' share at least", "number", 0.5, min=0, max=100, step=0.1,
-                      unit="% of an image", group="advanced"),
+                      unit="% of an image", group="advanced", naming=False),
                    _f("label", "Result name", "label", None)],
     },
     "interaction": {
@@ -305,11 +306,11 @@ TOOLS = {
                            "a patient when several images come from one patient."),
                    # INTERPRETATION-R5-01: the headline's kinds; smaller ones stay in the matrix.
                    _f("min_cells", "Headline kinds of at least", "number", 50, min=0, max=100000, step=10,
-                      unit="cells", group="advanced",
+                      unit="cells", group="advanced", naming=False,
                       help="The headline names pairs of kinds at least this large in a typical image. "
                            "Smaller kinds stay in the matrix."),
                    _f("min_share", "Headline kinds' share at least", "number", 0.5, min=0, max=100, step=0.1, unit="% of an image",
-                      group="advanced"),
+                      group="advanced", naming=False),
                    _f("label", "Result name", "label", None)],
     },
     "neighborhoods": {
@@ -1093,6 +1094,11 @@ def column_roles(document, work) -> dict:
             roles[column] = "result"
         if produces == "same":
             produces = roles.get((eff.get("inputs") or {}).get("source"))
+        if produces in ("clusters", "neighborhoods", "aggregates", "flags"):
+            # Its columns from earlier settings, kept beside the current one, keep its role.
+            for name in ((cell.get("names") or {}).values()):
+                if name != column and name in present:
+                    roles[name] = produces
         if produces in ("clusters", "neighborhoods", "aggregates") and column in present:
             # Cell aggregates group cells as neighborhoods do: offered as labels, never the default ones.
             roles[column] = produces
@@ -1338,7 +1344,221 @@ def _unique(base, taken):
     return name
 
 
+# -- result names from the settings -----------------------------------------
+#
+# A step whose result name is left empty gets one that says the settings that
+# change its result: `leiden_r0p6`, `hotspots_CD3_r50`, `neighborhoods_r30_n6`.
+# A rerun with other settings then writes a new column beside the old one; one
+# with the same settings writes its own column again. The rule reads the field
+# specs, so a new field names itself:
+#
+# * a number or slider of the main form always (`r30`), one under More
+#   settings only when it differs from its default;
+# * a choice, switch or seed only when it differs from its default (`knn`,
+#   `wilcoxon`, `within`, `noscale`, `s1`); a choice that only decides which
+#   other fields show is left out when one of those already names it;
+# * a value or a list of values chosen (a marker, a cell type, markers) as it
+#   is, a long list cut to its first two and a count;
+# * never a column (what the step reads), a seed left at its default, the
+#   result name itself, or a field marked `naming=False` (what the headline
+#   says, not what is computed).
+
+#: The longest automatic name; a longer one is cut and ends in a short digest of the whole.
+NAME_MAX = 48
+#: Steps whose result name is not read off the settings: Name groups keeps its column on a rerun.
+FIXED_NAMES = frozenset({"name_groups"})
+#: The field kinds that never name a result: the columns a step reads, its free-form tables, its name.
+_UNNAMED_KINDS = frozenset({"label", "column", "rules", "mapping"})
+
+
+def _word(text, size=16) -> str:
+    """Letters and digits only, at most `size` of them."""
+    return re.sub(r"[^A-Za-z0-9]+", "", str(text))[:size]
+
+
+def _abbrev(field) -> str:
+    """A number's short name: `short` when the spec gives one, else the initials of its words (radius -> r,
+    min_dist -> md)."""
+    return field.get("short") or "".join(w[0] for w in str(field["name"]).split("_") if w)
+
+
+def _list_word(values) -> str:
+    words = [w for w in (_word(v, 12) for v in values or ()) if w]
+    if len(words) <= 2:
+        return "_".join(words)
+    import hashlib
+
+    digest = hashlib.sha1("|".join(sorted(str(v) for v in values)).encode()).hexdigest()[:3]
+    return f"{words[0]}_{words[1]}_{len(words) - 2}more_{digest}"
+
+
+def _shows(field, p, fields, work) -> bool:
+    """Whether a field is on the form for these settings (`show_if`, `only`)."""
+    by_name = {f["name"]: f for f in fields}
+    for key, wanted in (field.get("show_if") or {}).items():
+        value = p.get(key, (by_name.get(key) or {}).get("default"))
+        if (value not in wanted) if isinstance(wanted, (list, tuple)) else (value != wanted):
+            return False
+    only = field.get("only")
+    if only and (only == "counts") != _rna(work):
+        return False
+    return True
+
+
+def _same(value, default) -> bool:
+    if value in (None, "") or default in (None, ""):
+        return value in (None, "") and default in (None, "")
+    try:
+        return float(value) == float(default)
+    except (TypeError, ValueError):
+        return str(value) == str(default)
+
+
+def _field_word(field, value, advanced) -> str:
+    """The part of a name one field gives, or ""."""
+    kind, default = field["kind"], field.get("default")
+    if kind in ("number", "slider"):
+        if value in (None, "") or (advanced and _same(value, default)):
+            return ""
+        try:
+            return f"{_abbrev(field)}{_short(value)}"
+        except (TypeError, ValueError):
+            return ""
+    if kind == "seed":
+        return "" if _same(value, default) or value in (None, "") else f"s{_word(value, 8)}"
+    if kind == "segmented":
+        if _same(value, default) or value in (None, ""):
+            return ""
+        return f"{field.get('short') or ''}{_word(value, 12)}"
+    if kind == "toggle":
+        if bool(value) == bool(default):
+            return ""
+        word = field.get("short") or _word(field["name"], 12).lower()
+        return word if value else f"no{word}"
+    if kind in ("category", "text", "layer"):
+        return _word(value) if value not in (None, "") else ""
+    if kind in ("categories", "markers"):
+        if not value:
+            return ""
+        return _list_word(value if isinstance(value, (list, tuple)) else [value])
+    return ""
+
+
+def name_base(tool_id, params, source=None) -> str:
+    """The word an automatic name starts with: Clustering's method, Find markers' groups, else the tool's id."""
+    if tool_id == "cluster":
+        return "kmeans" if (params or {}).get("method", "leiden") == "kmeans" else "leiden"
+    if tool_id == "markers":
+        return f"markers_{source}" if source else "rankFeatures"
+    return tool_id
+
+
+def setting_name(tool_id, params, work=None, source=None) -> str:
+    """The automatic result name of a step with these settings, before it is made unique: the tool's word, then
+    what its settings say (module comment above). Deterministic: the same settings give the same name."""
+    fields = TOOLS[tool_id]["fields"]
+    p = {**defaults(tool_id), **{k: v for k, v in (params or {}).items() if v not in (None, "")}}
+    skip = {"method"} if tool_id == "cluster" else set()
+    words = {}
+    for f in fields:
+        if f["kind"] in _UNNAMED_KINDS or f.get("display") or f.get("naming") is False or f["name"] in skip:
+            continue
+        if not _shows(f, p, fields, work):
+            continue
+        words[f["name"]] = _field_word(f, p.get(f["name"]), f.get("group") == "advanced")
+    # A choice that only decides which fields show (Map: a cell type or a marker) is said by the field it shows.
+    for name in list(words):
+        revealed = [f["name"] for f in fields if name in (f.get("show_if") or {})]
+        if revealed and any(words.get(r) for r in revealed):
+            words[name] = ""
+    parts = [name_base(tool_id, p, source)] + [w for w in words.values() if w]
+    name = "_".join(parts)
+    if len(name) > NAME_MAX:
+        import hashlib
+
+        digest = hashlib.sha1(name.encode()).hexdigest()[:4]
+        name = name[:NAME_MAX - 5].rstrip("_") + "_" + digest
+    return name
+
+
+def own_names(cell) -> dict:
+    """`{setting name: column}` of the automatic names a step's runs wrote (`cell["names"]`). A step that ran
+    before names were read off the settings counts its shown result's name, under the name its own settings
+    would give now, so a rerun with the same settings writes the same column as before."""
+    from plexora.plugins.scimap.server import lineage
+
+    names = dict((cell or {}).get("names") or {})
+    tool_id = (cell or {}).get("tool")
+    if names or tool_id not in TOOLS or tool_id in FIXED_NAMES:
+        return names
+    shown = lineage.shown_run(cell) or {}
+    eff = shown.get("effective") or {}
+    label = eff.get("label")
+    if not label or not eff.get("key"):
+        return names
+    said = shown.get("params")
+    if said is None:
+        # No settings were kept with that run: read it as made from today's.
+        said = (cell or {}).get("params") or {}
+    elif str(said.get("label") or "").strip():
+        return names  # a name the person typed
+    source = (eff.get("inputs") or {}).get("source")
+    try:
+        # Only a name the older rule gave these settings (`_2` aside): Clustering's `leiden_r1`, made when 1.0
+        # was the default, is not today's default resolution.
+        name = setting_name(tool_id, said, None, source)
+        if re.sub(r"_\d+$", "", label) not in (default_label(tool_id, said, set(), source), name):
+            return names
+        names[name] = label
+    except Exception:  # noqa: BLE001 -- an old run whose settings no longer read: nothing kept
+        pass
+    return names
+
+
+def other_labels(document, cell_id) -> set:
+    """The result names of every other step's runs (shown and kept), on any data."""
+    out = set()
+    for cell in document.get("cells") or []:
+        if cell["id"] == cell_id:
+            continue
+        for run in ((cell.get("run") or {}), (cell.get("run") or {}).get("previous") or {}):
+            if (run.get("effective") or {}).get("label"):
+                out.add(run["effective"]["label"])
+    return out
+
+
+def auto_label(tool_id, params, work, document, cell_id, source=None, taken=None) -> tuple:
+    """`(label, name)`: the result name a step gets when none is typed, and the setting name behind it. Its own
+    earlier column of the same settings is written again; any other name in the file or used by another step
+    makes a new one (`_2`, `_3`)."""
+    name = setting_name(tool_id, params, work, source)
+    cell = next((c for c in (document or {}).get("cells") or [] if c["id"] == cell_id), None)
+    mine = own_names(cell)
+    others = other_labels(document or {}, cell_id)
+    if taken is None:
+        taken = {c["name"] for c in (work or {}).get("columns") or []} | \
+                {str(k) for k in (work or {}).get("uns") or []} | others
+    if mine.get(name) and mine[name] not in others:
+        return mine[name], name
+    free = set(mine.values()) - others
+    return _unique(name, set(taken) - free), name
+
+
+def preview_label(document, work, cell, source=None) -> str | None:
+    """The name the form shows in an empty Result name field: what the next run would write."""
+    tool_id = (cell or {}).get("tool")
+    if tool_id not in TOOLS or not any(f["kind"] == "label" for f in TOOLS[tool_id]["fields"]):
+        return None
+    params = (cell or {}).get("params") or {}
+    if tool_id in FIXED_NAMES:
+        own = ((cell.get("run") or {}).get("effective") or {}).get("label")
+        return own or default_label(tool_id, params, set(), source)
+    return auto_label(tool_id, params, work, document, cell["id"], source)[0]
+
+
 def default_label(tool_id, params, taken, source=None) -> str:
+    """The fixed name of a step that does not read its name off its settings (Name groups), and the older
+    rule's name of any other step (kept for the export of runs made under it)."""
     if tool_id == "cluster":
         if params.get("method", "leiden") == "kmeans":
             base = f"kmeans_k{int(params.get('k', 10))}"
@@ -1628,10 +1848,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     # ARCHITECTURE-R2-01: one name on two data objects).
     taken = {c["name"] for c in work.get("columns") or []} | {str(k) for k in work.get("uns") or []}
     own = None
-    for cell in document.get("cells") or []:
-        for run in ((cell.get("run") or {}), (cell.get("run") or {}).get("previous") or {}):
-            if cell["id"] != cell_id and (run.get("effective") or {}).get("label"):
-                taken.add(run["effective"]["label"])
+    taken |= other_labels(document, cell_id)
     # This step's own previous label is not "taken": a rerun overwrites it.
     for cell in document.get("cells") or []:
         if cell["id"] == cell_id:
@@ -1682,9 +1899,16 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         source = default_choice(field.get("role"), choices, roles, document, exclude=mine)
         if source is None:
             raise ValueError(f"{tool['name']} needs {ROLE_WORDS.get(field.get('role'), 'labels')} first.")
-    label = str(p.get("label") or "").strip() or (
+    label = str(p.get("label") or "").strip()
+    named = None
+    if label:
+        pass
+    elif tool_id in FIXED_NAMES or not any(f["kind"] == "label" for f in tool["fields"]):
         # A rerun of Name groups keeps its column, so the steps reading it stay put.
-        own if tool_id == "name_groups" and own else default_label(tool_id, p, taken, source))
+        label = own if tool_id == "name_groups" and own else default_label(tool_id, p, taken, source)
+    else:
+        # Named by its settings (`auto_label`): other settings, a new column; the same, its own again.
+        label, named = auto_label(tool_id, p, work, document, cell_id, source, taken)
     if p.get("label") and tool_id == "name_groups":
         # A name the user typed: never the column it renames, never another
         # step's column (a rerun of this step may reuse its own).
@@ -2248,6 +2472,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         before = [scaled] + list(before)
     return {"key": call, "kwargs": kwargs, "label": label, "inputs": inputs, "before": before,
             **({"after": after} if after else {}),
+            # The setting name an automatic label was made from (`auto_label`); the run records it on the step.
+            **({"named": named} if named and label else {}),
             # What Check quality's other checks found to read (and the QC
             # revision, which makes a rerun after the QC changed a new run).
             **({"checks": quality} if quality is not None else {}),
@@ -2499,6 +2725,8 @@ def own_outputs(cell) -> set:
         label = (each.get("effective") or {}).get("label")
         if label:
             out.add(label)
+    # The columns its earlier settings wrote, still in the file beside the current one.
+    out |= set(((cell or {}).get("names") or {}).values())
     return out
 
 

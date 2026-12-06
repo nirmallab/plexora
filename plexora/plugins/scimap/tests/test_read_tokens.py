@@ -247,8 +247,21 @@ def test_interpretation_23_two_distance_steps_write_their_own_uns_keys():
         again = tools.effective("distance", {}, work, document, "c_1")
     finally:
         tools.column_roles = original
-    assert second["label"] == "spatialDistance_2"
+    # The first ran under the older rule's name: a rerun with the same settings keeps it; the second gets a
+    # name of its own.
+    assert second["label"] == "distance"
     assert again["label"] == "spatialDistance"  # a rerun keeps its own key
+    # Both named by today's rule: still one key each.
+    first = cell("c_1", "distance", run("distance", key="sp.spatialDistance"))
+    document = {"cells": [first, cell("c_2", "distance")], "context": {}}
+    work = {**work, "uns": ["distance", "distance_params"]}
+    try:
+        tools.column_roles = lambda document, work: roles
+        second = tools.effective("distance", {}, work, document, "c_2")
+        again = tools.effective("distance", {}, work, document, "c_1")
+    finally:
+        tools.column_roles = original
+    assert second["label"] == "distance_2" and again["label"] == "distance"
 
 
 def test_computational_03_chosen_markers_never_partition_the_stored_graph():

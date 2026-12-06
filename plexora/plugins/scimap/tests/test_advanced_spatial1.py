@@ -125,7 +125,8 @@ def test_proximity_arguments_and_refusals(world):
     work, doc = _work(), {"cells": []}
     eff = tools.effective("proximity", {"source": "ct", "types": ["T", "Tumor"], "radius": 25}, work, doc, "c1")
     k = eff["kwargs"]
-    assert eff["key"] == "sp.spatialProximityScore" and eff["label"] == "spatialProximityScore"
+    # Named by its settings: the cell types and the radius.
+    assert eff["key"] == "sp.spatialProximityScore" and eff["label"] == "proximity_T_Tumor_r25"
     assert (k["proximity"], k["phenotype"], k["scoreBy"], k["imageId"]) == (["T", "Tumor"], "ct", "imageid", "imageid")
     assert (k["graphMethod"], k["radius"]) == ("radius", 25.0)
     assert tools.chips("proximity", eff, work)[:2] == ["From ct", "T + Tumor"] and "No test" in tools.chips(
@@ -160,7 +161,7 @@ def test_aggregates_arguments_and_role(world):
     eff = tools.effective("aggregates", {"source": "ct", "purity": 75, "radius": 40}, work, doc, "c1")
     k = eff["kwargs"]
     assert (k["phenotype"], k["purity"], k["radius"], k["graphMethod"]) == ("ct", 75, 40.0, "radius")
-    assert eff["label"] == "spatialAggregate" and "Purity 75%" in tools.chips("aggregates", eff, work)
+    assert eff["label"] == "aggregates_p75_r40" and "Purity 75%" in tools.chips("aggregates", eff, work)
     with pytest.raises(ValueError, match="Purity is a percentage"):
         tools.effective("aggregates", {"source": "ct", "purity": 0}, work, doc, "c1")
     # Grouped by later steps like neighborhoods: offered as labels, never the default labels.
@@ -207,7 +208,7 @@ def test_hotspots_arguments_for_a_cell_type_every_type_and_a_marker(world):
     k = eff["kwargs"]
     assert (k["feature"], k["values"], k["method"], k["alpha"], k["graphMethod"]) == (
         "ct", ["Tumor"], "getisOrd", 0.05, "radius")
-    assert eff["display"]["names"] == ["Tumor"] and eff["label"] == "spatialHotspots"
+    assert eff["display"]["names"] == ["Tumor"] and eff["label"] == "hotspots_Tumor_r30"
     assert tools.chips("hotspots", eff, work)[:2] == ["Tumor of ct", "Getis-Ord"]
     every = tools.effective("hotspots", {"source": "ct"}, work, doc, "c1")
     assert "values" not in every["kwargs"] and every["display"]["names"] == TYPES
@@ -250,7 +251,7 @@ def test_proximity_runs_with_a_per_image_table_and_bars(world, tissue):
     # The two shares open shown; the counts SCIMAP Pro draws on the same axis open hidden.
     shown = {t.get("name") for t in drawn["figure"]["data"] if t.get("visible") != "legendonly"}
     assert shown == set(figures.PROXIMITY_SHARES)
-    assert figures.draw("proximity", eff, tissue, work, "tissue")["scatter"]["color"] == "spatialProximityScore"
+    assert figures.draw("proximity", eff, tissue, work, "tissue")["scatter"]["color"] == "proximity_T_Tumor_r30"
     facts = reading.in_result("proximity", "scores", body, mode="imaging")
     assert facts and not reading.jargon_in(facts)
 
@@ -260,7 +261,7 @@ def test_aggregates_run_writes_a_column_the_tissue_map_and_table_read(world, tis
                           {"cells": []}, "c1")
     _run(tissue, eff)
     work = _work_after(tissue)
-    assert "Tumor" in next(c for c in work["columns"] if c["name"] == "spatialAggregate")["categories"]
+    assert "Tumor" in next(c for c in work["columns"] if c["name"] == "aggregates_p60_r30")["categories"]
     body = results.summarize("aggregates", eff, tissue, work)
     said = headlines.text(body["headline"])
     assert "of cells are in a patch of one cell type" in said and "at 60% purity, within 30 px" in said
@@ -268,7 +269,7 @@ def test_aggregates_run_writes_a_column_the_tissue_map_and_table_read(world, tis
     assert body["unit"]["text"] == "3 images, 2,700 cells – describes these images."
     c = views.context("aggregates", eff, work)
     assert views.primary("aggregates", c).id == "tissue"
-    assert figures.draw("aggregates", eff, tissue, work, "tissue")["scatter"]["color"] == "spatialAggregate"
+    assert figures.draw("aggregates", eff, tissue, work, "tissue")["scatter"]["color"] == "aggregates_p60_r30"
     facts = reading.in_result("aggregates", "tissue", body, mode="imaging")
     assert facts and not reading.jargon_in(facts)
 
@@ -286,7 +287,12 @@ def test_hotspots_run_calls_hot_and_cold_cells_per_image(world, tissue):
     assert body["unit"]["text"].endswith("each counted separately – describes these images.")
     c = views.context("hotspots", eff, work)
     assert c.features == ["Tumor"] and views.primary("hotspots", c).id == "tissue"
-    assert figures.draw("hotspots", eff, tissue, work, "tissue")["scatter"]["color"] == "spatialHotspots_Tumor"
+    assert figures.draw("hotspots", eff, tissue, work, "tissue")["scatter"]["color"] == "hotspots_Tumor_r40_Tumor"
+    # The heat surface: off by default; on, the page reads the per-cell score SCIMAP Pro wrote beside the call.
+    assert "heat" not in figures.draw("hotspots", eff, tissue, work, "tissue")["scatter"]
+    heat = figures.draw("hotspots", eff, tissue, work, "tissue", {"heat": True})["scatter"]["heat"]
+    assert heat == {"column": "hotspots_Tumor_r40_Tumor_z"}
+    assert heat["column"] in {c["name"] for c in work["columns"]}
     facts = reading.in_result("hotspots", "tissue", body, mode="imaging")
     assert facts and not reading.jargon_in(facts)
     marker = tools.effective("hotspots", {"what": "marker", "marker": "KRT", "label": "krtHot"}, _work(tissue),

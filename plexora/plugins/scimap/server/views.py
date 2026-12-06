@@ -531,6 +531,10 @@ def controls(c: Ctx) -> dict:
                        "choices": _seg(("v", "Vertical"), ("h", "Horizontal"))},
         "points": {"label": "Point size", "section": "style", "type": "range",
                    "min": 0.4, "max": 4, "step": 0.1, "unit": "×"},
+        # Hotspots: the page's smooth surface of the per-cell score SCIMAP Pro wrote (`<label>_<name>_z`).
+        "heat": {"label": "Heat surface", "section": "style", "type": "toggle",
+                 "note": "A smooth surface of the hotspot score under the cells: red where it is high, blue where "
+                         "low. Drawn on the page only; the download is the map alone."},
         "top": {"label": "Top per group", "section": "data", "type": "range", "min": 3, "max": 15, "step": 1,
                 "unit": "", "note": "How many of each group's highest {features} the plot shows."},
         "all": {"label": "Show all {features}", "section": "data", "type": "toggle",
@@ -1255,7 +1259,7 @@ CATALOGUE["aggregates"] = (
 CATALOGUE["hotspots"] = (
     _map("Hot, cold and other cells, for one cell type or marker",
          lambda c, o: f"Hotspots of {_hot_name(c, o) or 'each'}",
-         lambda c, o: f"{c.label}_{_hot_name(c, o)}", controls=("feature", "image", "points"),
+         lambda c, o: f"{c.label}_{_hot_name(c, o)}", controls=("feature", "image", "points", "heat"),
          quick=("feature", "image"), when=lambda c: bool(c.images) and bool(c.features)),
     TABLE,
 )
@@ -1508,7 +1512,7 @@ def default_panels(tool_id, c: Ctx | None = None) -> list[dict]:
 _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "markerA", "markerB", "split",
          "groupby", "averaged", "scale", "standard", "dotscale", "bars", "prevalence", "order",
          "horizontal", "points", "layer", "log", "top", "all", "feature", "rank", "group", "color", "gate_layer",
-         "significant", "pval"}
+         "significant", "pval", "heat"}
 
 
 def clean_opts(opts) -> dict:
@@ -1620,6 +1624,10 @@ def scatter_spec(fn, kwargs, c: Ctx, o) -> dict:
     if fn == "spatialScatterPlot":
         out.update(key=embedding.SPATIAL, dims=[0, 1], image=one(kwargs.get("subset")), y_down=True, equal=True,
                    unit=c.unit, x=kwargs.get("xCoordinate"), y=kwargs.get("yCoordinate"))
+        if c.tool == "hotspots" and o.get("heat") and out["color"]:
+            # The Gi* z score sp.spatialHotspots wrote beside each call (`<label>_<name>_z`), drawn by the page
+            # as a smooth surface under the cells. No SCIMAP Pro plot draws one.
+            out["heat"] = {"column": f"{out['color']}_z"}
     elif fn == "pca":
         dims = list(kwargs.get("components") or (0, 1))[:2]
         out.update(key=kwargs.get("useRep") or "X_pca", dims=[int(d) for d in dims], image=None,
