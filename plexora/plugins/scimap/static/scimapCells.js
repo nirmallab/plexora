@@ -1201,7 +1201,7 @@ window.ScimapCells = (function () {
             h("span", { role: "columnheader" }, icon("cluster", "xs"), "Group"),
             h("span.is-num", { role: "columnheader" }, icon("table", "xs"), "Cells"),
             h("span.sm-annot-markers", { role: "columnheader" }, icon("bars", "xs"), "Top markers",
-                h("span.sm-ui-info", { tabindex: "0", "data-tooltip": "The markers highest in each cluster against the others" }, icon("info", "xs"))),
+                h("span.sm-ui-info", { tabindex: "0", "data-tooltip": "Markers at least 1.5 times higher in the group than in the other groups" }, icon("info", "xs"))),
             h("span", { role: "columnheader" }, icon("tag", "xs"), "Name"),
             h("span.sm-annot-preview", { role: "columnheader" }, icon("eye", "xs"), "Preview"),
             h("span.sm-annot-status", { role: "columnheader" }, icon("check", "xs"), "Status"));

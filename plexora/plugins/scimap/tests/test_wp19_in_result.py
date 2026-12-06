@@ -134,7 +134,7 @@ def test_owner_wp19_umap_names_its_colour_groups():
     body = {"n_total": 1000, "color": "leiden_r1", "color_groups": GROUPS["groups"]}
     said = reading.in_result("umap", "embedding", body, mode="imaging")
     texts = _check(said)
-    assert texts[0] == "1,000 cells are drawn, colored by leiden_r1."
+    assert texts[0] == "1,000 cells are drawn, colored by clusters."
     assert "Cluster 0 is the largest: 600 cells (60%)." in texts
     assert said[-1]["kind"] == "hypothesis"
 
@@ -144,7 +144,7 @@ def test_owner_wp19_pca_and_normalize_numbers():
     body = results.pca_summary(eff, {})
     said = reading.in_result("pca", "pca", body, mode="st-cell")
     texts = _check(said)
-    assert "30 components summarise every gene, from the layer log." in texts
+    assert "30 components summarise every gene, from the log layer." in texts
     assert any("its 15 nearest neighbors" in t for t in texts)
     eff = {"before": [{"key": "pp.normalizeTotal", "kwargs": {"targetSum": 10000}}], "inputs": {"layer": "counts"},
            "kwargs": {"targetLayer": "log"}}
@@ -232,7 +232,7 @@ def test_owner_wp19_interaction_names_the_pair_the_multiple_and_the_images():
     said = reading.in_result("interaction", "matrix", INTERACTION, mode="imaging")
     texts = _check(said)
     assert "B cell and T cell are neighbors 1.8x more often than by chance, in 3 of 3 images." in texts
-    assert "B cell and Epithelial are neighbors 2.5x less often than by chance, in 3 of 3 images." in texts
+    assert "B cell and Epithelial are neighbors less often than by chance (0.4x), in 3 of 3 images." in texts
     assert said[0]["target"] == {"pair": ["B cell", "T cell"]}
     assert "log ratio" in said[0]["tip"]
     # Tiny kinds and floored pairs are never named as a finding.
@@ -258,7 +258,7 @@ def test_owner_wp19_distance_against_chance_and_raw():
             "kinds": {k: {"cells": 900, "large": True} for k in "BTE"}, "unit": UNIT_3}
     said = reading.in_result("distance", "chance", body, mode="imaging")
     texts = _check(said)
-    assert ("From B, the nearest T is 2.0x closer than by chance (median of 2 images): 10.0 µm against 20.0."
+    assert ("From B, the nearest T is closer than by chance (median of 2 images): 10.0 µm against 20.0 (0.5x)."
             in texts)
     assert "not proof that they signal" in said[-1]["text"]
     said = reading.in_result("distance", "matrix", body, mode="imaging")
@@ -322,7 +322,7 @@ def test_owner_wp19_regions_enrichment_and_expression():
     said = reading.in_result("region_enrichment", "bars", body, mode="imaging")
     texts = _check(said)
     assert "B cell is 4.0x more common in Follicle (a) than expected." in texts
-    assert "T cell is 4.0x less common in Follicle (a) than expected." in texts
+    assert "T cell is less common in Follicle (a) than expected (0.25x)." in texts
     assert "Mast" not in texts[0] + texts[1]
     body = {"table": {"columns": [{"key": "feature"}, {"key": "logFC"}, {"key": "pval_adj"}],
                       "rows": [["CD3", 1.0, 0.2], ["CD20", -0.5, 0.4]]},
@@ -437,4 +437,4 @@ def test_owner_wp19_near_chance_is_not_called_closer_and_imaging_pca_says_marker
     assert "No two kinds sit clearly closer than by chance." in texts and "1.0x" not in texts
     eff = {"before": [{"key": "pp.pca", "kwargs": {"nComps": 12}}], "kwargs": {"nNeighbors": 15}}
     said = reading.in_result("pca", "pca", results.pca_summary(eff, {}), mode="imaging")
-    assert said[0]["text"] == "12 components summarise every marker, from the layer X."
+    assert said[0]["text"] == "12 components summarise every marker, from the X layer."

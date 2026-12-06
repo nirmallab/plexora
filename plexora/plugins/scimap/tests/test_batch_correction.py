@@ -263,7 +263,7 @@ def test_the_result_shows_scimap_pros_measures_side_by_side(tmp_path):
     from plexora.plugins.scimap.server import reading
 
     said = reading.in_result("batch", "table", body, mode="imaging")
-    assert said[0]["kind"] == "computed" and "1.20 batches before the correction and 3.10 after, of 4" in said[0]["text"]
+    assert said[0]["kind"] == "computed" and "1.20 images before the correction and 3.10 after, of 4" in said[0]["text"]
     assert said[-1]["kind"] == "hypothesis" and not reading.jargon_in(said)
 
 

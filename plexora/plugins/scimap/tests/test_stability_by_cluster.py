@@ -48,7 +48,7 @@ def test_a_stable_clustering_with_one_loose_cluster_names_it():
     per.loc["10", "stability"] = 0.4
     found = results._stability_verdict({"seedAri": 0.9, "separation": 3.1, "nSampled": 5000}, per=per)
     assert found["verdict"] == "separated"
-    assert headlines.stability_words(found).endswith("Except cluster 10, which does not hold up.")
+    assert headlines.stability_words(found).endswith(" Cluster 10 does not hold up.")
 
 
 def test_neighborhoods_are_named_as_neighborhoods():

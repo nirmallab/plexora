@@ -1647,6 +1647,9 @@ def compare_summary(path, label, work):
     what = str(params.get("what") or "")
     noun ={"result": "pairs", "expression": headlines._words(work).get("features") or "markers",  # noqa: SLF001
             "score": "measures"}.get(what, "cell types")
+    values = str(params.get("values") or "")
+    if what == "proportion" and headlines._name_base(values):  # noqa: SLF001 -- "None of 7 clusters", not "cell types"
+        noun = headlines.column_title(values)
     sample = (headlines._words(work).get("sample") or "image")  # noqa: SLF001
     made = headlines.compare(records, params, hand=hand, noun=noun, sample_word=sample,
                              column=str(params.get("values") or "") if what == "proportion" else None)
@@ -1721,9 +1724,20 @@ def stat_top(path, label):
         return None
     if not hasattr(frame, "columns") or "pval" not in frame.columns or not len(frame):
         return None
+    import numpy as np
+
     frame = frame.reset_index()
     feature = "feature" if "feature" in frame.columns else frame.columns[0]
-    ranked = frame.assign(_p=frame["pval"].astype(float).fillna(2.0)).sort_values("_p")
+    # The headline's order (headlines.survival / association): the adjusted p, then the effect furthest from no
+    # effect. By the raw p alone the curve opened on cluster 1 under a headline about cluster 5.
+    p = frame["pval_adj"] if "pval_adj" in frame.columns else frame["pval"]
+    size = np.zeros(len(frame))
+    if "hazardRatio" in frame.columns:
+        hr = frame["hazardRatio"].astype(float).where(lambda v: v > 0)
+        size = np.abs(np.log(hr)).fillna(0.0).to_numpy()
+    elif "auc" in frame.columns:
+        size = (frame["auc"].astype(float) - 0.5).abs().fillna(0.0).to_numpy()
+    ranked = frame.assign(_p=p.astype(float).fillna(2.0), _size=-size).sort_values(["_p", "_size"], kind="stable")
     return str(ranked[feature].iloc[0])
 
 
@@ -2241,7 +2255,12 @@ def _svg_ranked(path, label, work):
     controls = {str(c) for c in (params.get("controls") if params.get("controls") is not None else [])}
     ranked = frame.sort_values("rank")
     ranked = ranked[~ranked["feature"].astype(str).isin(controls)]
-    tops = [str(f) for f in ranked["feature"].astype(str).drop_duplicates().head(10)]
+    # The rank is within each image: read in its order, the list jumped between images, each value from another
+    # one ("CD4 (0.0086), CD68 (0.0071), PANCK (0.0041), SMA (0.0031), KI67 (0.0063)"). Ranked here by the
+    # feature's median over the images instead (Geary's C: lower is more patterned).
+    geary = bool(len(ranked)) and str(ranked["statistic"].iloc[0]) == "C"
+    medians = ranked.groupby(ranked["feature"].astype(str))["value"].median().sort_values(ascending=geary)
+    tops = [str(f) for f in medians.index[:10]]
     return frame, params, tops, ranked
 
 
@@ -2252,16 +2271,17 @@ def svg_summary(path, label, work):
 
     frame, params, tops, ranked = _svg_ranked(path, label, work)
     word = {"I": "Moran's I", "C": "Geary's C"}.get(str(frame["statistic"].iloc[0]) if len(frame) else "", "Statistic")
-    values = {}
-    for r in ranked.to_dict("records"):
-        values.setdefault(str(r["feature"]), _num(r["value"], 4))
+    values = {str(f): _num(v, 4) for f, v in
+              ranked.groupby(ranked["feature"].astype(str))["value"].median().items()}
+    n_images = int(ranked["image"].astype(str).nunique()) if "image" in ranked.columns else 1
     rows = [[str(r["feature"]), str(r["image"]), int(r["rank"]), _num(r["value"], 4), _num(r["zscore"], 3),
              _num(r["pval_adj"], 4)] for r in frame.head(SVG_ROWS).to_dict("records")]
     more = f" Showing the first {SVG_ROWS:,} rows." if len(frame) > SVG_ROWS else ""
-    made = headlines.svg(tops, values, word, params, len(set(ranked["feature"].astype(str))))
+    made = headlines.svg(tops, values, word, params, len(set(ranked["feature"].astype(str))),
+                         features=_words(work).get("features") or "genes", n_images=n_images)
     made["headline"]["rest"] += more
     return {**made,
-            "tops": tops, "column": None,
+            "tops": tops, "column": None, "medians": {f: values.get(f) for f in tops}, "n_images": n_images,
             "table": {"columns": [{"key": "gene", "label": "Gene"}, {"key": "image", "label": "Sample"},
                                   {"key": "rank", "label": "Rank", "num": True},
                                   {"key": "stat", "label": word, "num": True},
@@ -2389,11 +2409,14 @@ def pca_summary(eff, work):
     """PCA & neighbors: what was run, as it was called."""
     pca = next((s.get("kwargs") or {} for s in eff.get("before") or () if s.get("key") == "pp.pca"), {})
     genes = "the most variable genes" if pca.get("useHighlyVariable") else "every gene"
+    # Imaging data has markers, not genes ("10 principal components of every gene" on a 12-marker panel).
+    feature = _words(work).get("feature") or "gene"
+    said = genes.replace("genes", feature + "s").replace("gene", feature)
     k = (eff.get("kwargs") or {}).get("nNeighbors")
     # WP19: the numbers "In your result" reads.
     return {"n_comps": pca.get("nComps"), "k": k, "layer": pca.get("layer") or "X", "genes": genes,
-            "headline": {"strong": f"{pca.get('nComps')} principal components of {genes}",
-                         "rest": f", from the layer {pca.get('layer') or 'X'}, and a graph of each cell's {k} "
+            "headline": {"strong": f"{pca.get('nComps')} principal components of {said}",
+                         "rest": f", from the {pca.get('layer') or 'X'} layer, and a graph of each cell's {k} "
                                  "nearest neighbors in them. Clustering and UMAP read the graph."}}
 
 
@@ -2630,7 +2653,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
                             headline=lambda rows, params: headlines.region_enrichment(
                                 rows, roi, hand=drawn, too_small=(params or {}).get("tooSmall"),
                                 min_cells=(params or {}).get("minCells"),
-                                pooled=pooled_names(path, roi)),
+                                pooled=pooled_names(path, roi), column=source),
                             ranks_only=True)
     elif tool_id == "region_expression":
         body = pseudobulk_table(path, label, kwargs, drawn)
@@ -2642,6 +2665,11 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         # WP36 (BIOLOGIST-R5-01): labels a neighbor decided, said on the headline, with the offer to leave them out.
         labelbasis.annotate(body, tool_id, eff, path, work)
     body.pop("_by_image", None)
+    # The column whose values the result's sentences name, so "In your result" says "cluster 7" and never a bare
+    # "7" (reading._namer): the cell labels, else the step's source.
+    labels_in = (eff.get("inputs") or {}).get("labels") or source
+    if labels_in and tool_id not in ("cluster", "celltypes", "name_groups", "neighborhoods", "markers"):
+        body.setdefault("label_column", labels_in)
     unit = body.pop("experimental_unit", None) or eff.get("experimental_unit")
     described = bool(body.get("described"))
     groups = body.get("groups") if tool_id in ("compare", "association", "mixed_model") and not described else None

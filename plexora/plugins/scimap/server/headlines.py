@@ -81,6 +81,9 @@ def times(log2) -> str:
     if v is None:
         return "–"
     x = 2.0 ** v
+    if 1.0 <= x < 1.1:
+        # Two significant figures read 1.04 as "1x", the same as no change, while 0.96 reads "0.96x".
+        return f"{x:.3g}x"
     return f"{x:.2g}x" if x < 10 else f"{x:,.0f}x"
 
 
@@ -404,7 +407,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
                              "rest": "." + (" " + g["note"] if g["note"] else "")}, "contract": contract}
     lead = ranked[0]
     lead_floor = floored(lead) in ("reference", "group")
-    name = feature_name(lead.get("feature"), column) + _in_stratum(lead)
+    name = _capital(feature_name(lead.get("feature"), column) + _in_stratum(lead))
     if lead_floor:
         strong = f"{name}: {_absent(lead, groups, reference, many)}"
         rest = ""
@@ -423,16 +426,17 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
     for r in ranked[1:3]:
         arm = floored(r)
         e, diff = _finite(r.get("effect")), _finite(r.get("share_difference"))
+        said = feature_name(r.get("feature"), column)  # "cluster 3", never a bare "3"
         if arm in ("reference", "group"):
-            bits.append(f"{r.get('feature')} {_absent(r, groups, reference, many, short=True)}")
+            bits.append(f"{said} {_absent(r, groups, reference, many, short=True)}")
         elif arm:
             continue
         elif lead_floor and diff is not None:
             # The lead is in points, so the rest of the sentence is too.
-            bits.append(f"{r.get('feature')} {diff:+.1f} points")
+            bits.append(f"{said} {diff:+.1f} points")
         elif not lead_floor and e is not None:
-            bits.append(f"{r.get('feature')}{_in_stratum(r)} {times(e)}" if str(r.get("effectType")) == "log2ShareRatio"
-                        else f"{r.get('feature')}{_in_stratum(r)} {e:+.3g}")
+            bits.append(f"{said}{_in_stratum(r)} {times(e)}" if str(r.get("effectType")) == "log2ShareRatio"
+                        else f"{said}{_in_stratum(r)} {e:+.3g}")
     if bits:
         rest += "; then " + ", ".join(bits)
     rest += "."
@@ -532,7 +536,8 @@ def association(rows, params, *, column=None, measure=False, hand=False, sample_
 
 
 def _share(v) -> str:
-    return f"{100 * v:.1f}%"
+    # "16 hot cells (0.0%)" read as none: a share above zero that rounds to it is "<0.1%" (as share_text).
+    return "<0.1%" if 0 < v < 0.0005 else f"{100 * v:.1f}%"
 
 
 def separation(row, responder) -> tuple:
@@ -558,6 +563,19 @@ def hazard_step(rows) -> str | None:
         if words and words != "nan":
             return words
     return None
+
+
+def hazard_text(value) -> str:
+    """A hazard ratio or its bound as a person reads it: "0.73", and past two decimals "<0.01" or ">100" (a fit
+    on few events printed "95% interval 0.00 to 1323990370495895305191424.00")."""
+    v = _finite(value)
+    if v is None:
+        return "–"
+    if v < 0.01:
+        return "<0.01"
+    if v > 100:
+        return ">100"
+    return f"{v:.2f}"
 
 
 def survival(rows, params, *, column=None, measure=False, hand=False, sample_word="sample") -> dict:
@@ -596,8 +614,8 @@ def survival(rows, params, *, column=None, measure=False, hand=False, sample_wor
     what = name if measure else f"a higher share of {name}"
     direction = "a higher" if hr > 1 else "a lower"
     strong = f"{what[:1].upper() + what[1:]} goes with {direction} risk of the event"
-    extra = [f"hazard ratio {hr_s:.2f}{per}" + (f", 95% interval {lo_s:.2f} to {hi_s:.2f}"
-                                                 if lo_s is not None and hi_s is not None else "")]
+    extra = [f"hazard ratio {hazard_text(hr_s)}{per}" + (f", 95% interval {hazard_text(lo_s)} to {hazard_text(hi_s)}"
+                                                          if lo_s is not None and hi_s is not None else "")]
     if n is not None and events is not None:
         extra.append(f"{int(n)} {plural(int(n), one, many)}, {int(events)} {plural(int(events), 'event')}")
     p_adj = _finite(lead.get("pval_adj"))
@@ -863,7 +881,12 @@ def boundary(records, per_image, *, composition=None, regions="", reach="", fore
     shares = [i / t for i, t in per_image.values() if t]
     if len(shares) > 1:
         notes.insert(0, f"From {_share(min(shares))} to {_share(max(shares))} of cells by {sample_word}.")
-    contract.update(lead=f"{region} → {faces}", lead_cells=lead["cells"])
+    # The lead and its make-up in words, for "In your result" ("cells outside aggregates facing cluster 8
+    # aggregates", never "non-significant facing 8").
+    contract.update(lead=f"{region} → {faces}", lead_cells=lead["cells"],
+                    lead_said=[region_name(region), region_name(faces)])
+    if made:
+        contract["makeup_said"] = {str(c["phenotype"]): feature_name(c["phenotype"], labels) for c in made}
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract,
             "notes": [{"text": t, "kind": "caveat"} for t in notes if t]}
 
@@ -1071,13 +1094,15 @@ def markers(tops, scores, n_groups, column, *, measure="AUROC", hand=False, weak
             "notes": [{"text": t, "kind": "caveat"} for t in notes]}
 
 
-def svg(tops, values, word, params, n_rows) -> dict:
+def svg(tops, values, word, params, n_rows, *, features="genes", n_images=1) -> dict:
     """Spatially variable genes: the strongest patterns by the statistic
     itself; the most patterned control probe is a floor, not a null
     (INTERPRETATION-11, COMPUTATIONAL-10, R4-11). p is not read: cells are
-    the observations."""
+    the observations. `tops` in order, `values` each one's median over the `n_images` images."""
     params = params or {}
     lead = ", ".join(f"{f} ({values[f]:.2g})" if values.get(f) is not None else f for f in tops[:5])
+    if lead and n_images > 1:
+        lead += f" (medians over {n_images} images)"
     floors = [_finite(v) for v in (params.get("controlFloor") if params.get("controlFloor") is not None else [])]
     floors = [v for v in floors if v is not None]
     above = params.get("nAboveControls")
@@ -1089,7 +1114,7 @@ def svg(tops, values, word, params, n_rows) -> dict:
         images = len(floors)
         where = "" if images == 1 else f" (summed over {images} samples)"
         floor = max(floors) if word != "Geary's C" else min(floors)
-        rest = (f". {sum(above):,} of {n_rows:,} genes are more patterned than the most patterned control probe "
+        rest = (f". {sum(above):,} of {n_rows:,} {features} are more patterned than the most patterned control probe "
                 f"({word} {floor:.2g}){where}; that floor is background, not a test.")
     else:
         rest = f". No control probes: ranked by {word} alone, with no cut-off between patterned and not."
@@ -1099,7 +1124,9 @@ def svg(tops, values, word, params, n_rows) -> dict:
         rest += f" Within each {within}: each type's mean was taken out first."
         contract["within"] = str(within)
     else:
-        rest += " Genes that mark a cell type are patterned wherever that type clusters."
+        rest += (" Genes that mark a cell type are patterned wherever that type clusters." if features == "genes" else
+                 f" A {features[:-1] if features.endswith('s') else features} specific to a cell type is patterned "
+                 "wherever that type clusters.")
     return {"headline": {"strong": f"Strongest spatial pattern: {lead}" if lead else f"Ranked by {word}",
                          "rest": rest},
             "contract": contract}
@@ -1321,10 +1348,20 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
                        [under, DISTANCE_NULL])
         near = min(pool, key=lambda p: p["log_ratio"])
         far = max(pool, key=lambda p: p["log_ratio"])
-        strong = (f"{_capital(kind(near['from']))} to the nearest {feature_name(near['to'], column)}: "
+
+        def nearest(p):
+            # A kind to its own kind is to the nearest *other* cell of it.
+            to = feature_name(p["to"], column)
+            return f"the nearest other {to} cell" if str(p["from"]) == str(p["to"]) else f"the nearest {to}"
+
+        strong = (f"{_capital(kind(near['from']))} to {nearest(near)}: "
                   f"{times(near['log_ratio'])} the distance expected by chance")
-        rest = (f"; farthest against chance: {kind(far['from'])} to {feature_name(far['to'], column)}, "
-                f"{times(far['log_ratio'])}.")
+        if far["log_ratio"] < math.log2(1.1):
+            # "farthest against chance: ..., 1x" read as a finding where every pair is within 1.1x of chance (the
+            # line "In your result" draws too: reading.CLEAR).
+            rest = "; no pair sits clearly farther apart than chance."
+        else:
+            rest = f"; farthest against chance: {kind(far['from'])} to {nearest(far)}, {times(far['log_ratio'])}."
         extreme = max(measured, key=lambda p: abs(p["log_ratio"]))
         return out(strong, rest, ([under] if not large(extreme) else []) + [DISTANCE_NULL])
     rated = [p for p in measured if p["from"] != p["to"]] or measured
@@ -1351,7 +1388,7 @@ def _floored(row) -> bool:
 
 
 def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None, pooled=None,
-                      split_hint=None) -> dict:
+                      split_hint=None, column=None) -> dict:
     """Cell types by region: most over- and under-represented by observed
     over expected; p ranks pairs within an image, so it is not read
     (BIOLOGIST-04, QA-DATA-20). Pairs under the count floor are not read.
@@ -1365,7 +1402,7 @@ def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None, 
 
     def name(r):
         image = f" ({r['image']})" if r.get("image") not in (None, "") else ""
-        return f"{r.get('feature')} in {r.get('roi')}{image}"
+        return f"{feature_name(r.get('feature'), column)} in {r.get('roi')}{image}"
 
     if up is None and down is None:
         strong, rest = f"No cell type stands out in {roi}", "."
@@ -1481,9 +1518,10 @@ def short_names(names, joiner=None) -> str:
 def near_duplicate_domains(sets, n_groups=None) -> list[str]:
     """Neighborhoods holding nearly the same mix (WP32, BEGINNER-R5-09, BIOLOGIST-13); "All 6" when one set
     holds every neighborhood."""
-    return [f"All {len(members)} hold nearly the same mix: likely one compartment."
+    return [f"All {len(members)} neighborhoods hold nearly the same mix: likely one compartment."
             if n_groups and len(members) >= n_groups > 1 else
-            f"{short_names(members)} hold nearly the same mix: likely one compartment." for members in sets or ()]
+            f"Neighborhoods {short_names(members)} hold nearly the same mix: likely one compartment."
+            for members in sets or ()]
 
 
 #: Pairs of clusters a headline names at most (WP32, BIOLOGIST-R5-06).
@@ -1496,10 +1534,12 @@ def near_duplicate_clusters(pairs) -> list[str]:
     out = []
     for pair in list(pairs or ())[:NEAR_PAIRS]:
         a, b = pair["groups"]
+        # "Clusters 3 and 12", never a bare "3 and 12" (named groups are said as they are).
+        both = f"Clusters {a} and {b}" if all(re.fullmatch(r"-?\d+", str(g)) for g in (a, b)) else f"{a} and {b}"
         if pair.get("left_out") and not pair.get("same_without"):
-            out.append(f"{a} and {b} differ only by {pair['left_out']}: probably one cell type.")
+            out.append(f"{both} differ only by {pair['left_out']}: probably one cell type.")
         else:
-            out.append(f"{a} and {b} hold nearly the same profile: probably one cell type.")
+            out.append(f"{both} hold nearly the same profile: probably one cell type.")
     if len(pairs or ()) > NEAR_PAIRS:
         out.append(f"{count(len(pairs) - NEAR_PAIRS, 'more pair')} alike.")
     return out
@@ -1529,7 +1569,7 @@ def stability_words(found) -> str | None:
     if verdict == "separated":
         said = f"Stable: reseeds agree (ARI {ari:g}) and the groups separate {sep:g}x better than shuffled markers."
         if doubted:
-            said += f" Except {_named(found, doubted)}, which {'do' if len(doubted) > 1 else 'does'} not hold up."
+            said += f" {_capital(_named(found, doubted))} {'do' if len(doubted) > 1 else 'does'} not hold up."
         return said
     if verdict == "unstable":
         who = _named(found, loose) if loose else "many cells"
@@ -1548,7 +1588,10 @@ def stability_words(found) -> str | None:
 
 
 def _capital(text) -> str:
-    return text[:1].upper() + text[1:]
+    """First letter raised when the text starts with a plain word ("cluster 3"), never a name as written
+    ("pSTAT3", "tonsil_LSP1"), as `reading._cap`."""
+    first = str(text).split(" ", 1)[0] if text else ""
+    return text[:1].upper() + text[1:] if first.isalpha() and first.islower() else text
 
 
 #: Said when the checks doubt the clusters and cannot say which.
@@ -1569,7 +1612,7 @@ def doubt_sentence(found) -> str:
         return DOUBT_ALL
     many = len(doubted) > 1
     said = f"Check {_named(found, doubted)} before naming {'them' if many else 'it'}: " \
-           f"{'they' if many else 'it'} may not be distinct cell types."
+           f"{'they may not be distinct cell types' if many else 'it may not be a distinct cell type'}."
     if held:
         said += f" {_capital(_named(found, held))} {'hold' if len(held) > 1 else 'holds'} up."
     return said

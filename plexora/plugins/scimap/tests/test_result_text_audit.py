@@ -1,0 +1,333 @@
+"""Result-text audit (2026-12-06): every sentence a result shows, checked against the numbers.
+
+Each test names the sentence it covers and what was wrong with it, as found on the 4-image tonsil demo and a
+12-image Damond pancreas IMC subset (3 donors, 4 images each).
+"""
+
+from __future__ import annotations
+
+import math
+
+import pandas as pd
+
+from plexora.plugins.scimap.server import headlines, notebooks, reading, results, topmarkers, views, workflow
+
+CLUSTERS = "leiden_r0p6_harmony_imageid"
+UNIT = {"unit": "image", "n": 4, "n_images": 4, "describes": True, "text": "4 images, 39,408 cells – describes."}
+
+
+def _texts(said) -> str:
+    return " ".join(s["text"] for s in said)
+
+
+# -- the name hover's neighbours: a top-marker note that contradicted the suggested name -----------------------
+
+
+def test_top_marker_note_says_its_rule_not_that_nothing_sets_the_group_apart():
+    # Damond cluster 2, suggested "Endothelial?" from CD31, read "No marker sets this group apart": CD31 was higher
+    # there (AUROC 0.65), only not 1.5 times the other groups' mean.
+    assert topmarkers.note([], 3, "markers") == "No marker is 1.5 times higher here than in the other groups"
+    assert topmarkers.note(["CD31"], 3, "markers") == "Only 1 marker is 1.5 times higher here than in the other groups"
+    assert topmarkers.note(["A", "B"], 3, "genes") == "Only 2 genes are 1.5 times higher here than in the other groups"
+    assert topmarkers.note(["A", "B", "C"], 3, "markers") is None
+
+
+# -- check lines -----------------------------------------------------------------------------------------------
+
+
+GROUPS = [{"id": "0", "count": 900, "pct": 45.0}, {"id": "1", "count": 700, "pct": 35.0},
+          {"id": "5", "count": 400, "pct": 20.0}]
+
+
+def test_check_line_never_says_looks_fine_under_a_warning():
+    body = {"groups": GROUPS, "warnings": ["Clusters 1 and 5 differ only by p_Rb: probably one cell type."]}
+    line = workflow.check_line("cluster", body)
+    assert line == {"tone": "warn", "text": "Check this first: clusters 1 and 5 differ only by p_Rb: probably one "
+                                            "cell type."}
+
+
+def test_check_line_reads_the_stability_verdict():
+    body = {"groups": GROUPS, "stability": {"verdict": "continuum"}}
+    line = workflow.check_line("cluster", body)
+    assert line["tone"] == "warn" and "may not hold up" in line["text"]
+    assert workflow.check_line("cluster", {"groups": GROUPS, "stability": {"verdict": "separated"}})["tone"] == "ok"
+
+
+def test_neighborhoods_alike_check_says_neighborhoods():
+    said = headlines.near_duplicate_domains([["domain_0", "domain_1", "domain_2"]], 3)
+    assert said == ["All 3 neighborhoods hold nearly the same mix: likely one compartment."]
+    line = workflow.check_line("neighborhoods", {"groups": GROUPS, "warnings": said})
+    assert line["text"] == "Check this first: all 3 neighborhoods hold nearly the same mix: likely one compartment."
+    assert headlines.near_duplicate_domains([["domain_0", "domain_1"]], 6) == [
+        "Neighborhoods domain_0 and 1 hold nearly the same mix: likely one compartment."]
+
+
+# -- headlines -------------------------------------------------------------------------------------------------
+
+
+def test_near_duplicate_clusters_say_clusters():
+    said = headlines.near_duplicate_clusters([{"groups": ["1", "5"], "left_out": "p_Rb"}])
+    assert said == ["Clusters 1 and 5 differ only by p_Rb: probably one cell type."]
+    named = headlines.near_duplicate_clusters([{"groups": ["T cell", "NK"], "same_without": True}])
+    assert named == ["T cell and NK hold nearly the same profile: probably one cell type."]
+
+
+def test_stability_doubt_is_a_sentence_not_a_fragment():
+    found = {"verdict": "separated", "seed_ari": 0.91, "separation": 2.4, "loose": ["3"], "between": [],
+             "groups": "clusters", "clusters": [{"name": "3"}, {"name": "0"}], "held": ["0"]}
+    said = headlines.stability_words(found)
+    assert said.endswith(" Cluster 3 does not hold up.") and "Except" not in said
+    assert headlines.doubt_sentence(found).startswith("Check cluster 3 before naming it: it may not be a distinct "
+                                                      "cell type.")
+
+
+def test_times_keeps_a_small_change_visible():
+    # Two significant figures read 1.04 as "1x" (no change) while 0.96 read "0.96x".
+    assert headlines.times(math.log2(1.04)) == "1.04x"
+    assert headlines.times(0.0) == "1x"
+    assert headlines.times(math.log2(0.96)) == "0.96x"
+    assert headlines.times(math.log2(2.6)) == "2.6x"
+
+
+def test_a_share_above_zero_never_reads_zero():
+    made = headlines.hotspots([{"feature": "CD3", "image": "a", "hot": 16, "cold": 0, "cells": 39_408}],
+                              marker=True)
+    assert headlines.text(made["headline"]).startswith("CD3: 16 hot cells (<0.1%)")
+
+
+def test_distance_says_when_no_pair_sits_farther_than_chance():
+    kinds = {k: {"cells": 900, "large": True} for k in ("2", "5", "10")}
+    pairs = [{"from": "2", "to": "10", "log_ratio": math.log2(0.92)},
+             {"from": "10", "to": "5", "log_ratio": math.log2(1.01)},
+             {"from": "5", "to": "5", "log_ratio": math.log2(0.95)}]
+    made = headlines.distance(pairs, unit="px", null=True, kinds=kinds, column=CLUSTERS)
+    said = headlines.text(made["headline"])
+    assert said.startswith("Cluster 2 (900 cells) to the nearest cluster 10: 0.92x the distance expected by chance")
+    assert said.endswith("; no pair sits clearly farther apart than chance.") and "1.01x" not in said
+    own = headlines.distance([{"from": "4", "to": "4", "log_ratio": -0.86}, {"from": "0", "to": "6", "log_ratio": 2.4}],
+                             unit="px", null=True, column=CLUSTERS)
+    assert "Cluster 4 to the nearest other cluster 4 cell: 0.55x" in headlines.text(own["headline"])
+
+
+def test_compare_names_every_label_with_its_column():
+    rows = [{"feature": "5", "effect": math.log2(0.62), "effectType": "log2ShareRatio", "pval_adj": 0.26},
+            {"feature": "3", "effect": math.log2(0.71), "effectType": "log2ShareRatio", "pval_adj": 0.5},
+            {"feature": "4", "effect": math.log2(1.4), "effectType": "log2ShareRatio", "pval_adj": 0.5}]
+    made = headlines.compare(rows, {"groups": ["a", "b"], "reference": "a", "nPerGroup": [6, 6]},
+                             column=CLUSTERS, noun="clusters")
+    said = headlines.text(made["headline"])
+    assert said.startswith("Cluster 5: 0.62x the share in b vs a")
+    assert "then cluster 3 0.71x, cluster 4 1.4x" in said
+
+
+def test_region_enrichment_names_the_label():
+    rows = [{"feature": "2", "roi": "interior", "image": "t2", "log2Ratio": 0.26, "expected": 50},
+            {"feature": "2", "roi": "interface", "image": "t2", "log2Ratio": -0.3, "expected": 50}]
+    made = headlines.region_enrichment(rows, "boundary_r42", column=CLUSTERS)
+    assert headlines.text(made["headline"]).startswith("Most over-represented: cluster 2 in interior (t2), 1.2x")
+
+
+def test_hazard_ratio_bounds_stay_readable():
+    assert headlines.hazard_text(1.3e24) == ">100"
+    assert headlines.hazard_text(1e-9) == "<0.01"
+    assert headlines.hazard_text(0.734) == "0.73"
+    made = headlines.survival([{"feature": "5", "hazardRatio": 1e-12, "ci_low": 1e-30, "ci_high": 1e30,
+                                "pval_adj": 0.73, "perUnit": "10 percentage points"}],
+                              {"nSamples": 12, "nEvents": 5}, column=CLUSTERS)
+    said = headlines.text(made["headline"])
+    assert "hazard ratio <0.01 per 10 percentage points, 95% interval <0.01 to >100" in said
+
+
+def test_svg_headline_says_markers_and_medians():
+    made = headlines.svg(["CD4", "SMA"], {"CD4": 0.0043, "SMA": 0.0036}, "Moran's I", {}, 11, features="markers",
+                         n_images=4)
+    said = headlines.text(made["headline"])
+    assert said.startswith("Strongest spatial pattern: CD4 (0.0043), SMA (0.0036) (medians over 4 images)")
+    assert "Genes" not in said and "A marker specific to a cell type" in said
+
+
+def test_svg_ranks_by_the_median_over_images(monkeypatch):
+    # The rank is per image: CD68 led one image (0.0071) and was last in another (-0.0071); listed in rank order
+    # the headline jumped between images and its values were out of order.
+    frame = pd.DataFrame([
+        ("a", "CD4", 1, "I", 0.0086), ("a", "KI67", 2, "I", 0.0063), ("a", "CD68", 3, "I", -0.0071),
+        ("b", "CD68", 1, "I", 0.0071), ("b", "CD4", 2, "I", 0.0040), ("b", "KI67", 3, "I", -0.0050),
+        ("c", "SMA", 1, "I", 0.0041), ("c", "CD4", 2, "I", 0.0030), ("c", "CD68", 3, "I", 0.0001),
+        ("c", "KI67", 4, "I", 0.0000), ("a", "SMA", 4, "I", 0.0035), ("b", "SMA", 4, "I", 0.0036)],
+        columns=["image", "feature", "rank", "statistic", "value"]).assign(zscore=0.0, pval=0.5, pval_adj=0.9)
+    monkeypatch.setattr(results, "scimappro_data", lambda *a, **k: frame)
+    monkeypatch.setattr(results, "_uns_dict", lambda *a, **k: {})
+    body = results.svg_summary("x.h5ad", "svg", {"markers": ["CD4", "KI67", "CD68", "SMA"], "data_mode": "imaging"})
+    assert body["tops"][:2] == ["CD4", "SMA"]
+    assert headlines.text(body["headline"]).startswith("Strongest spatial pattern: CD4 (0.004), SMA (0.0036)")
+    said = reading.in_result("svg", "table", body, mode="imaging")
+    assert said[0]["text"] == "CD4 has the strongest spatial pattern: a median score of 0.004 over 3 images (1 is a " \
+                              "perfect pattern, 0 none)."
+
+
+def test_pca_says_markers_on_imaging_data():
+    eff = {"before": [{"key": "pp.pca", "kwargs": {"nComps": 10, "layer": "scaled"}}], "kwargs": {"nNeighbors": 15}}
+    said = headlines.text(results.pca_summary(eff, {"data_mode": "imaging"})["headline"])
+    assert said.startswith("10 principal components of every marker, from the scaled layer")
+
+
+# -- "In your result" ------------------------------------------------------------------------------------------
+
+
+def _pair(a, b, r, above, n=4):
+    return {"from": a, "to": b, "log_ratio": r, "observed": 40.0, "expected": 20.0, "n_images": n, "above": above,
+            "absent": 0, "floored": False}
+
+
+def test_interaction_facts_name_clusters_and_say_a_ratio_under_one_plainly():
+    body = {"categories": ["2", "4", "10"], "images": ["a", "b", "c", "d"], "label_column": CLUSTERS,
+            "pairs": [_pair("4", "10", 0.38, 3), _pair("2", "4", -0.38, 0)],
+            "kinds": {k: {"cells": 900, "large": True} for k in ("2", "4", "10")}, "unit": UNIT}
+    texts = _texts(reading.in_result("interaction", "matrix", body, mode="imaging"))
+    assert "Cluster 4 and cluster 10 are neighbors 1.3x more often than by chance, in 3 of 4 images." in texts
+    assert "Cluster 2 and cluster 4 are neighbors less often than by chance (0.77x), in 4 of 4 images." in texts
+    assert "Group" not in texts and "less often than by chance (0.77x)" in texts and "x less" not in texts
+
+
+def test_spatial_facts_never_say_a_bare_number():
+    agg = {"label_column": CLUSTERS, "contract": {"in_aggregates": 0.29, "purity": 60,
+                                                  "types": {"8": 2167, "0": 1970, "6": 1458}}}
+    texts = _texts(reading.in_result("aggregates", "tissue", agg, mode="imaging"))
+    assert "Patches of cluster 8 and cluster 0 hold the most of them." in texts
+    assert "Most of them" not in texts  # 2 of 11 types held 36% of the patch cells
+    hot = {"label_column": CLUSTERS, "names": ["4"], "contract": {"alpha": 0.05},
+           "table": {"columns": [{"key": k} for k in ("feature", "image", "hot", "cold", "cells", "pct_hot")],
+                     "rows": [["4", "a", 893, 0, 39_408, 2.3]]}}
+    texts = _texts(reading.in_result("hotspots", "tissue", hot, mode="imaging"))
+    assert texts.startswith("Cluster 4: 893 cells are hot") and "hot area of cluster 4" in texts
+    prox = {"label_column": CLUSTERS, "kinds": ["3", "7"],
+            "table": {"columns": [{"key": "image"}, {"key": "volume"}, {"key": "density"}],
+                      "rows": [["a", 5.8, 18.0], ["b", 8.0, 23.0]]}}
+    texts = _texts(reading.in_result("proximity", "scores", prox, mode="imaging"))
+    assert "of the cluster 3 and cluster 7 cells are in the zone" in texts
+
+
+def test_boundary_facts_use_the_headline_words():
+    made = headlines.boundary([{"image": "a", "region": "non-significant", "faces": "8", "cells": 1734,
+                                "share": 0.063}], {"a": (19_700, 39_408)},
+                              composition=[{"region": "non-significant", "faces": "8", "phenotype": "8",
+                                            "share": 0.847}],
+                              regions="aggregates_p60_r42", labels=CLUSTERS, below="non-significant", foreign=0.25)
+    body = {"contract": made["contract"], "label_column": CLUSTERS}
+    texts = _texts(reading.in_result("boundary", "meets", body, mode="imaging"))
+    assert "The largest interface is cells outside aggregates facing cluster 8 aggregates: 1,734 cells." in texts
+    assert "Most of its cells are cluster 8 (85%)." in texts and "non-significant" not in texts
+
+
+def test_region_and_fold_change_facts_say_ratios_under_one_as_multiples():
+    regions = {"label_column": CLUSTERS, "contract": {},
+               "table": {"columns": [{"key": k} for k in ("feature", "roi", "image", "log2Ratio", "expected")],
+                         "rows": [["2", "interior", "t2", 0.26, 50], ["2", "interface", "t2", -0.3, 50]]}}
+    texts = _texts(reading.in_result("region_enrichment", "bars", regions, mode="imaging"))
+    assert "Cluster 2 is 1.2x more common in interior (t2) than expected." in texts
+    assert "Cluster 2 is less common in interface (t2) than expected (0.81x)." in texts
+    fold = {"label_column": CLUSTERS, "samples": ["Onset"], "contract": {"reference": ["Non-diabetic"]},
+            "table": {"columns": [{"key": k} for k in ("sample", "type", "ratio", "log2", "share", "ref")],
+                      "rows": [["Onset", "4", 2.6, math.log2(2.6), 4.6, 1.8],
+                               ["Onset", "3", 0.55, math.log2(0.55), 5.0, 9.0]]}}
+    texts = _texts(reading.in_result("fold_change", "heatmap", fold, mode="imaging"))
+    assert "Cluster 4: 2.6x its share in Non-diabetic (4.6% against 1.8%)." in texts
+    assert "Cluster 3: 0.55x its share in Non-diabetic (5.0% against 9.0%)." in texts
+
+
+def test_compare_facts_count_the_replicate_the_test_counted():
+    body = {"label_column": CLUSTERS, "unit": {"unit": "donor", "text": "6 donors, each counted once."},
+            "contract": {"groups": ["ctrl", "trt"], "reference": "ctrl", "effect": "log2ShareRatio",
+                         "per_group": [3, 3], "can_reach_alpha": True, "n_tests": 1},
+            "table": {"columns": [{"key": "type"}, {"key": "effect"}],
+                      "rows": [["5", math.log2(0.62)]]}}
+    texts = _texts(reading.in_result("compare", "forest", body, mode="imaging"))
+    assert "Cluster 5: 0.62x the share in trt vs ctrl." in texts and "less of the share" not in texts
+    assert "Each donor counted once: 3 ctrl, 3 trt." in texts
+
+
+def test_umap_facts_say_the_column_in_words_and_name_no_island():
+    body = {"n_total": 1000, "color": CLUSTERS,
+            "color_groups": [{"id": "8", "count": 600, "pct": 60.0}, {"id": "2", "count": 400, "pct": 40.0}]}
+    said = reading.in_result("umap", "embedding", body, mode="imaging")
+    assert said[0]["text"] == "1,000 cells are drawn, colored by clusters."
+    # Nothing measures which group is an island: the largest one is not named as one.
+    assert "such as" not in said[-1]["text"]
+
+
+# -- offers, confirms and titles -------------------------------------------------------------------------------
+
+
+def test_merge_offer_says_clusters():
+    offer = notebooks._merge_offer(CLUSTERS, ["1", "5"], "cluster", "Epithelial")
+    assert offer["offer"]["label"] == "Merge clusters 1 and 5 as Epithelial"
+    assert offer["text"].startswith("Adds a Name groups step that names clusters 1 and 5 as one cluster, Epithelial,")
+
+
+def test_every_neighborhood_alike_offers_no_merge_into_one():
+    body = {"column": "neighborhoods_r42_n6", "groups": [{"id": f"domain_{i}"} for i in range(3)],
+            "near_duplicates": [["domain_0", "domain_1", "domain_2"]]}
+    said, out = notebooks._near_duplicates({"cells": []}, "neighborhoods", body, None)
+    assert not [n for n in out.get("notes") or () if n.get("kind") == "merge"]
+    assert "ask for fewer neighborhoods" in said["text"]
+
+
+def test_compare_confirm_says_the_replicate_in_words(monkeypatch):
+    monkeypatch.setattr(notebooks.tools, "column_roles", lambda *a, **k: {})
+    monkeypatch.setattr(notebooks.tools, "compare_prefill",
+                        lambda *a, **k: {"by": "stage", "replicate": "imageid", "why": None})
+    asked = notebooks.compare_confirm({"cells": []}, {"params": {}}, {"data_mode": "imaging"})
+    assert asked["text"] == "Compare stage, counting each image once. Confirm before the first run."
+
+
+def test_titles_say_a_colour_column_in_words():
+    class C:
+        image = "imageid"
+        source = CLUSTERS
+    assert views._color_said(C, "imageid") == "image"
+    assert views._color_said(C, CLUSTERS) == "clusters"
+    assert views._color_said(C, "CD3") == "CD3"
+    assert views._label_said(C, "4") == "cluster 4"
+
+
+def test_quality_never_reads_the_join_column_as_cell_types(monkeypatch):
+    monkeypatch.setattr(notebooks.tools, "column_roles", lambda *a, **k: {"batch": "labels", CLUSTERS: "clusters"})
+    monkeypatch.setattr(notebooks.tools, "_latest", lambda choices, document: choices[0])
+    assert notebooks._types_column({}, {"mode": "concatenate"}) == CLUSTERS
+
+
+def test_statistics_views_open_on_the_headline_lead(monkeypatch):
+    frame = pd.DataFrame({"feature": ["1", "5"], "hazardRatio": [1.2, 1e-9], "pval": [0.01, 0.02],
+                          "pval_adj": [0.73, 0.73]})
+    monkeypatch.setattr(results, "_uns_frame", lambda *a, **k: frame)
+    assert results.stat_top("x.h5ad", "survival") == "5"
+
+
+def test_final_card_counts_donors_when_images_nest_in_them(monkeypatch):
+    rows = {f"i{k}": {"donor": f"d{k % 3}", "stage": "x"} for k in range(12)}
+    from plexora.plugins.scimap.server import tools
+
+    monkeypatch.setattr(tools, "column_roles", lambda *a, **k: {})
+    monkeypatch.setattr(tools, "compare_prefill", lambda *a, **k: {"by": "stage", "replicate": "donor"})
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: rows)
+    assert workflow._nested_unit({}, {"images": list(rows), "image_column": "imageid"}) == ("donors", 3)
+    monkeypatch.setattr(tools, "compare_prefill", lambda *a, **k: {"by": "stage", "replicate": "imageid"})
+    assert workflow._nested_unit({}, {"images": list(rows), "image_column": "imageid"}) is None
+
+
+def test_mixed_model_points_are_percentage_points_of_a_proportion():
+    # tl.mixedModel fits each image's proportion (0 to 1): "points" are that times 100, in the headline and table.
+    said, interval = headlines._mixed_effect({"effect": 0.052, "ci_low": 0.01, "ci_high": 0.094}, True)  # noqa: SLF001
+    assert said == "+5.2 points of share" and interval == "95% interval +1.0 to +9.4"
+
+
+def test_distance_matrix_title_says_the_average_it_draws():
+    class C:
+        unit = "µm"
+        many = True
+    assert views._distance_title(C, {}) == ("Mean of each image's median distance to the nearest cell of each kind "
+                                            "(µm)")
+    assert views._distance_title(C, {"averaged": "cell"}).startswith("Mean distance to the nearest cell of each kind, "
+                                                                      "every cell pooled")
+    C.many = False
+    assert views._distance_title(C, {}).startswith("Median distance")

@@ -2894,6 +2894,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                                {"density_ask": found.get("refuse") or (
                                    "Cells per mm² needs the pixel size"
                                    + (f" of {', '.join(found['ask'][:3])}" if found.get("ask") else "")
+                                   # Three named of twelve read as if only those three lacked it.
+                                   + (f" and {len(found['ask']) - 3} more" if len(found.get("ask") or ()) > 3
+                                      else "")
                                    + ": set it in Prepare.")})
             # The columns the images may be grouped by: the sample table's groupings, the condition first
             # (PRINCIPLES-08). Never a QC column, never a column such as "batch" the sample table does not hold.

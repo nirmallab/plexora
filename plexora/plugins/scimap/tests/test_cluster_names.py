@@ -455,10 +455,10 @@ def test_siblings_sharing_a_suggested_name_are_merged_under_it():
                                 {"groups": ["0", "1"], "left_out": None, "r": 0.97, "same_without": True}]}
     _said, out = notebooks._near_duplicates(document, "cluster", body, None)  # noqa: SLF001
     shared, other = out["notes"]
-    assert shared["offer"] == {"label": "Merge 0 and 2 as T cells", "tool": "name_groups",
+    assert shared["offer"] == {"label": "Merge clusters 0 and 2 as T cells", "tool": "name_groups",
                                "params": {"source": "km", "names": {"0": "T cells", "2": "T cells"}}}
     assert ", T cells," in shared["text"]
-    assert other["offer"]["label"] == "Merge 0 and 1"
+    assert other["offer"]["label"] == "Merge clusters 0 and 1"
     assert other["offer"]["params"]["names"] == {"0": "0+1", "1": "0+1"}
     assert other["text"].startswith("Adds a Name groups step that names 0 and 1 as one cluster, in a new column")
 
