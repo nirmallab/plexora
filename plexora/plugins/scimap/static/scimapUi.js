@@ -622,11 +622,18 @@ window.ScimapUi = (function () {
      */
     function combo(options) {
         const o = Object.assign({ placeholder: "", value: "" }, options || {});
-        const input = h("input.sm-ui-combo-input", { type: "text", value: o.value || "", placeholder: o.placeholder,
+        // `accept` ({value, label}): a value offered in the empty field itself -- its placeholder, muted, with a dot
+        // before it and a check at the right that fills it in (as do Enter and Tab in the empty field).
+        const offer = o.accept && o.accept.value ? o.accept : null;
+        const input = h("input.sm-ui-combo-input", { type: "text", value: o.value || "",
+            placeholder: offer ? offer.value : o.placeholder,
             autocomplete: "off", spellcheck: "false", "aria-label": o.label || o.placeholder, role: "combobox",
             "aria-expanded": "false", "aria-autocomplete": "list" });
         const chev = h("button.sm-ui-combo-chev", { type: "button", tabindex: "-1", "aria-label": "Show the labels" }, icon("chevD", "xs"));
-        const node = h("div.sm-ui-combo", null, input, chev);
+        const take = offer ? h("button.sm-ui-combo-accept", { type: "button", tabindex: "-1",
+            "aria-label": offer.label || "Use " + offer.value, "data-tooltip": offer.label || "Use " + offer.value }, icon("check", "xs")) : null;
+        const node = h("div.sm-ui-combo" + (offer ? ".has-offer" : ""), null,
+            offer ? h("span.sm-ui-combo-dot", { "aria-hidden": "true" }) : null, input, take, chev);
         let list = null;
         let rows = [];
         let active = -1;
@@ -647,27 +654,52 @@ window.ScimapUi = (function () {
             rows.forEach((r, k) => r.classList.toggle("is-active", k === active));
             if (rows[active]) rows[active].scrollIntoView({ block: "nearest" });
         };
+        // `suggest()` gives values, or {value, aside, section, icon} and {note, section}: sections in the order given,
+        // each under its own head (a plain value sits under "Labels in this notebook"); `aside` is muted at the
+        // right; a note is a line of text, not a choice.
+        const LABELS = "Labels in this notebook";
         function open(all) {
             const q = all ? "" : input.value.trim().toLowerCase();
-            const values = (o.suggest ? o.suggest() : []).filter((v) => v && (!q || v.toLowerCase().includes(q)) && v !== input.value.trim());
-            if (!values.length) { close(); return; }
-            rows = values.map((v) => {
-                const row = h("div.sm-ui-opt.is-plain", { role: "option" }, icon("tag", "xs"), marked(v, q));
-                row.addEventListener("pointerdown", (e) => { e.preventDefault(); choose(v); });
-                return row;
+            const items = (o.suggest ? o.suggest() : []).map((v) => (typeof v === "string" ? { value: v } : v))
+                .filter((it) => it && (it.note ? !q : (it.value && (!q || it.value.toLowerCase().includes(q))
+                    && it.value !== input.value.trim())));
+            if (!items.some((it) => it.value)) { close(); return; }
+            const groups = [];
+            items.forEach((it) => {
+                const title = it.section || LABELS;
+                let g = groups.find((x) => x.title === title);
+                if (!g) { g = { title, items: [] }; groups.push(g); }
+                g.items.push(it);
+            });
+            rows = [];
+            const nodes = [];
+            groups.forEach((g, k) => {
+                if (!g.items.some((it) => it.value)) return;
+                if (k > 0) nodes.push(h("div.sm-ui-combo-head.is-inline", null, g.title));
+                g.items.forEach((it) => {
+                    if (it.note) { nodes.push(h("p.sm-ui-combo-note", { title: it.note }, it.note)); return; }
+                    const row = h("div.sm-ui-opt.is-plain", { role: "option", "data-value": it.value },
+                        icon(it.icon || "tag", "xs"), marked(it.value, q),
+                        it.aside !== undefined && it.aside !== null ? h("span.sm-ui-opt-aside", null, String(it.aside)) : null);
+                    row.addEventListener("pointerdown", (e) => { e.preventDefault(); choose(it.value); });
+                    rows.push(row);
+                    nodes.push(row);
+                });
             });
             if (!list || !isOpen(node)) {
                 list = h("div.sm-ui-combo-list", { role: "listbox" });
-                const head = h("div.sm-ui-combo-head", null, "Labels in this notebook");
+                const head = h("div.sm-ui-combo-head", null, LABELS);
                 const box = h("div.sm-ui-pop-list.is-plain");
                 list.append(head, box);
                 list._box = box;
+                list._head = head;
                 float(node, list, { width: Math.max(node.offsetWidth, 220), maxHeight: 280,
                     onClose: () => { input.setAttribute("aria-expanded", "false"); list = null; } });
                 input.setAttribute("aria-expanded", "true");
             }
+            list._head.textContent = (groups.find((g) => g.items.some((it) => it.value)) || {}).title || LABELS;
             list._box.textContent = "";
-            list._box.append(...rows);
+            list._box.append(...nodes);
             active = -1;
             if (current && current.node === list) place(current);
         }
@@ -676,18 +708,26 @@ window.ScimapUi = (function () {
         input.addEventListener("blur", () => { setTimeout(() => { if (document.activeElement !== input) close(); }, 0); commit(); });
         input.addEventListener("keydown", (e) => {
             const listOpen = Boolean(list && rows.length);
+            const empty = !input.value.trim();
             if (e.key === "ArrowDown" && e.altKey) { e.preventDefault(); open(true); }
             else if (e.key === "ArrowDown") { e.preventDefault(); if (listOpen) highlight(active + 1); else { commit(); o.onNav && o.onNav(1); } }
             else if (e.key === "ArrowUp") { e.preventDefault(); if (listOpen) highlight(active - 1); else { commit(); o.onNav && o.onNav(-1); } }
             else if (e.key === "Enter") {
                 e.preventDefault();
-                if (listOpen && active >= 0) choose(rows[active].textContent.trim());
+                if (listOpen && active >= 0) choose(rows[active].dataset.value);
+                else if (offer && empty) choose(offer.value);
                 else { close(); commit(); }
                 if (o.onNav) o.onNav(e.shiftKey ? -1 : 1);
+            } else if (e.key === "Tab" && !e.shiftKey && offer && empty && !(listOpen && active >= 0)) {
+                choose(offer.value); // and Tab moves on as usual
             } else if (e.key === "Escape" && listOpen) { e.preventDefault(); e.stopPropagation(); close(); }
         });
         chev.addEventListener("pointerdown", (e) => e.preventDefault());
         chev.addEventListener("click", () => { input.focus(); if (list) close(); else open(true); });
+        if (take) {
+            take.addEventListener("pointerdown", (e) => e.preventDefault());
+            take.addEventListener("click", () => choose(offer.value));
+        }
         node.classList.toggle("has-value", Boolean(input.value.trim()));
         return { node, input, focus: () => { input.focus(); input.select(); },
             set: (v) => { input.value = v || ""; last = input.value.trim(); node.classList.toggle("has-value", Boolean(last)); } };
@@ -919,23 +959,25 @@ window.ScimapUi = (function () {
     // summary (the view's `names`, and each result as it arrives), so the legend, the tables and Find markers
     // read the same names. A name is an inference: it is drawn muted beside the id, never as the group's name.
 
-    // column -> {cluster: {name, tier, top: [[name, confidence]], other, note}}: from results as they arrive.
+    // "data|column" -> {cluster: {name, tier, top: [[name, confidence]], other, note}}: from results as they arrive.
+    // Keyed by the data object too: two clusterings on different data that share a column name never share names.
     const nameStore = new Map();
-    // The workspace's view `names` (the server's, from each Clustering step's summary): read on every lookup.
+    // The workspace's view `names` ({data: {column: lookup}}, the server's): read on every lookup.
     let nameSource = () => null;
 
-    const lookupOf = (column) => {
+    const lookupOf = (column, data) => {
         if (!column) return null;
-        const fromView = (nameSource() || {})[column];
-        return fromView || nameStore.get(column) || null;
+        const where = data || "main";
+        const fromView = ((nameSource() || {})[where] || {})[column];
+        return fromView || nameStore.get(where + "|" + column) || null;
     };
 
     const names = {
         INFERRED: "Inferred: name them yourself",
         /** Where the view's names are read from (the workspace sets it). */
         source(fn) { nameSource = typeof fn === "function" ? fn : () => null; },
-        /** One column's names, from a result summary's `names` records. */
-        take(column, records) {
+        /** One column's names, from a result summary's `names` records, on data object `data` ("main" by default). */
+        take(column, records, data) {
             if (!column || !Array.isArray(records)) return;
             const lookup = {};
             records.forEach((r) => {
@@ -943,12 +985,12 @@ window.ScimapUi = (function () {
                     top: (r.candidates || []).map((c) => [c.name, c.confidence]), other: r.other,
                     note: leadNote(r.notes) };
             });
-            nameStore.set(column, lookup);
+            nameStore.set((data || "main") + "|" + column, lookup);
         },
-        has(column) { const l = lookupOf(column); return Boolean(l && Object.keys(l).length); },
-        /** `(category) => record or null` for one column. */
-        of(column) {
-            const lookup = lookupOf(column);
+        has(column, data) { const l = lookupOf(column, data); return Boolean(l && Object.keys(l).length); },
+        /** `(category) => record or null` for one column of data object `data` ("main" by default). */
+        of(column, data) {
+            const lookup = lookupOf(column, data);
             return (category) => (lookup && lookup[String(category)]) || null;
         },
         /** " (T cells)", muted, with the top suggestions on hover; null without a name. */
@@ -988,7 +1030,7 @@ window.ScimapUi = (function () {
         return h("div.sm-name-pop-body", null,
             rows.length ? h("table.sm-name-top", null, h("tbody", null, rows.map(([name, c], i) =>
                 h("tr" + (i === 0 ? ".is-first" : ""), null, h("td", null, name), h("td.is-num", null, conf(c))))))
-                : h("p.sm-name-none", null, "No cell type fits these markers."),
+                : (record.tier === "unknown" ? h("p.sm-name-none", null, "No cell type fits these markers.") : null),
             record.note ? h("p.sm-name-note", null, record.note) : null,
             h("p.sm-name-foot", null, names.INFERRED));
     }

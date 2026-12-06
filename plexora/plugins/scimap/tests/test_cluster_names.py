@@ -292,7 +292,96 @@ def test_every_place_reads_one_lookup_per_column(monkeypatch):
     from plexora.plugins.scimap.server import store
 
     monkeypatch.setattr(store, "get_result", lambda nb, run_id: {"names": names} if run_id == "r_k" else {})
-    assert notebooks._names_view("nb", {"cells": cells}) == {"km": lookup}  # noqa: SLF001
+    assert notebooks._names_view("nb", {"cells": cells}) == {"main": {"km": lookup}}  # noqa: SLF001
+
+
+def test_two_clusterings_on_different_data_never_share_names(monkeypatch):
+    """The lookup is keyed by data object and column: a subset's `km` is not the main data's `km`."""
+    from plexora.plugins.scimap.server import store
+
+    main = [results._name_record(r) for r in CONTRACT]  # noqa: SLF001
+    sub = [{**r, "name": "B cell"} for r in main]
+    cells = [{"id": "k1", "tool": "cluster", "run": {"status": "done", "run_id": "r1", "effective": {"label": "km"}}},
+             {"id": "k2", "tool": "cluster", "data_id": "sub_1",
+              "run": {"status": "done", "run_id": "r2", "effective": {"label": "km"}}}]
+    monkeypatch.setattr(store, "get_result", lambda nb, run_id: {"names": main if run_id == "r1" else sub})
+    document = {"id": "nb", "cells": cells, "data_list": [{"id": "sub_1"}]}
+    view = notebooks._names_view("nb", document)  # noqa: SLF001
+    assert view["main"]["km"]["0"]["name"] == "T cells" and view["sub_1"]["km"]["0"]["name"] == "B cell"
+    work = {"columns": [{"name": "km", "kind": "category", "categories": ["0", "1", "2"]},
+                        {"name": "imageid", "kind": "category"}]}
+    on_main = notebooks._column_names(document, work, "main")  # noqa: SLF001
+    on_sub = notebooks._column_names(document, work, "sub_1")  # noqa: SLF001
+    assert on_main["columns"][0]["names"]["0"] == "T cells" and on_sub["columns"][0]["names"]["0"] == "B cell"
+    assert "names" not in on_main["columns"][1]
+    js = _js("scimapUi.js")
+    assert 'nameStore.set((data || "main") + "|" + column, lookup);' in js
+
+
+# -- figures -------------------------------------------------------------------------------------------------------
+
+
+def test_a_clusters_axis_says_each_suggested_name_muted():
+    from plexora.plugins.scimap.server import figures
+
+    names = {"0": "T cell (likely)", "1": "B cell"}
+    data = [{"type": "heatmap", "y": ["0", "1"], "x": ["CD3", "CD20"], "z": [[1, 0], [0, 1]]}]
+    layout = {"yaxis": {"tickmode": "array", "tickvals": ["0", "1"],
+                        "ticktext": ["<span style='color:#111'>■</span> 0", "<span style='color:#222'>■</span> 1"]}}
+    figures._named_ticks(data, layout, names)  # noqa: SLF001
+    text = layout["yaxis"]["ticktext"]
+    assert text[0] == f"<span style='color:#111'>■</span> 0 <span style='color:{figures.NAME_INK}'>(T cell (likely))</span>"
+    assert layout["yaxis"]["tickvals"] == ["0", "1"] and "ticktext" not in layout.get("xaxis", {})
+    # A violin's group axis without ticks of its own: natural order, the values stay the ids.
+    violin = [{"type": "violin", "x": ["1", "0", "1"], "y": [1, 2, 3]}]
+    lay = {}
+    figures._named_ticks(violin, lay, names)  # noqa: SLF001
+    assert lay["xaxis"]["tickvals"] == ["0", "1"] and lay["xaxis"]["ticktext"][1].startswith("1 <span")
+    # An axis that is not all clusters of the column is left as it is.
+    other = {}
+    figures._named_ticks([{"type": "bar", "x": ["0", "img_a"], "y": [1, 2]}], other, names)  # noqa: SLF001
+    assert other == {}
+    assert figures.named_label(" 1 ", names) == "1 (B cell)" and figures.named_label("CD3", names) is None
+    assert figures.FIGURE_VERSION >= 41
+
+
+def test_every_view_of_the_clusters_column_carries_its_names():
+    from plexora.plugins.scimap.server import views
+
+    work = {"exists": True, "images": ["i0", "i1"], "image_column": "imageid", "layers": ["X", "log"], "raw": False,
+            "markers": ["CD3", "CD20"], "data_mode": "imaging",
+            "columns": [{"name": "km", "kind": "category", "categories": ["0", "1"], "names": {"0": "T cell"}}]}
+    eff = {"key": "tl.cluster", "label": "km", "kwargs": {}, "inputs": {}}
+    c = views.context("cluster", eff, work)
+    spec = views.spec("cluster", views.find("cluster", "heatmap", c), c, {})
+    assert spec["names"] == {"0": "T cell"}
+    plain = views.context("cluster", eff, {**work, "columns": [{**work["columns"][0], "names": None}]})
+    assert "names" not in views.spec("cluster", views.find("cluster", "heatmap", plain), plain, {})
+
+
+def test_a_download_names_the_clusters_on_its_axis_and_legend():
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from plexora.plugins.scimap.server import figures
+
+    fig, ax = plt.subplots()
+    ax.scatter([0, 1], [0, 1], label="0")
+    ax.scatter([1, 0], [0, 1], label="1")
+    ax.set_yticks([0, 1], ["0", "1"])
+    ax.legend()
+    assert figures.download_words(fig, {"fn": "spatialScatterPlot", "names": {"0": "T cell (likely)", "1": "B cell"}})
+    assert [t.get_text() for t in ax.get_yticklabels()] == ["0 (T cell (likely))", "1 (B cell)"]
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == ["0 (T cell (likely))", "1 (B cell)"]
+    plt.close(fig)
+    # A colour bar's numbers are never read as clusters, even where some are ids.
+    fig, (ax, bar) = plt.subplots(1, 2)
+    bar.set_yticks([-2, 0, 2], ["-2", "0", "2"])
+    figures.download_words(fig, {"fn": "heatmap", "names": {"0": "Unknown", "2": "Immune"}})
+    assert [t.get_text() for t in bar.get_yticklabels()] == ["-2", "0", "2"]
+    plt.close(fig)
 
 
 def test_the_hover_says_a_state_or_spill_note_first():
@@ -377,7 +466,7 @@ const before = N.has("km");
 N.take("km", [{ cluster: "0", name: "T cells", tier: "high", candidates: [{ name: "T cells", confidence: 0.8 }],
                 notes: ["spill"] }]);
 const fromResult = N.of("km")("0");
-view = { names: { km: { "0": { name: "T cells (likely)", tier: "likely", top: [], note: null } } } };
+view = { names: { main: { km: { "0": { name: "T cells (likely)", tier: "likely", top: [], note: null } } } } };
 const fromView = N.of("km")("0");
 process.stdout.write(JSON.stringify({ before, fromResult, fromView: fromView.name, none: N.of("km")("9"),
     other: N.has("leiden"), inferred: N.INFERRED }));
@@ -394,28 +483,72 @@ def test_the_page_lookup_reads_the_view_then_each_result():
 
 def test_every_place_draws_the_same_names():
     ws = _js("scimapWorkspace.js")
-    assert "nameOf: (column) => this.nameOf(column)" in ws
-    assert "window.ScimapUi.names.take(body.column || body.label, body.names)" in ws
-    assert "N.has(meta.column) ? N.of(meta.column)" in _js("scimapEmbed.js")  # fillLegend
+    assert "nameOf: (column, data) => this.nameOf(column, data)" in ws
+    assert "window.ScimapUi.names.take(body.column || body.label, body.names, (cell && cell.data_id) || \"main\")" in ws
+    assert "N.has(meta.column, meta.data) ? N.of(meta.column, meta.data)" in _js("scimapEmbed.js")  # fillLegend
     cells = _js("scimapCells.js")
-    assert "ctx.nameOf(body.column)" in cells  # Cell composition's table
+    assert "ctx.nameOf(body.column, cell.data_id || \"main\")" in cells  # Cell composition's table
     assert 'cell.tool === "markers" ? table.columns.findIndex((c) => c.key === "group")' in cells  # Find markers
-    assert "N.has(by) ? N.of(by)" in _js("scimapDataDist.js")
+    assert "N.has(by, data) ? N.of(by, data)" in _js("scimapDataDist.js")
     assert "function withNames(s, entry)" in _js("scimapViews.js")  # Find markers' panel titles
     # The hover table is the notebook's one floating layer, not a new component.
     ui = _js("scimapUi.js")
     assert "open = float(node, pop," in ui
 
 
-def test_name_groups_offers_chips_and_fills_nothing_without_a_click():
+def test_name_groups_keeps_the_suggestion_in_the_field_and_fills_nothing_without_a_click():
     cells = _js("scimapCells.js")
     table = cells[cells.index("function nameTable("):cells.index("function previewRow(")]
-    # A chip accepts the name as shown; the alternatives are smaller chips.
-    assert 'button.sm-annot-sug.is-main' in table and 'onclick: () => accept(g, i, rec.name)' in table
-    assert 'button.sm-annot-sug.is-alt' in table and "slice(from, from + 2)" in table
+    # One line per row: no chips under the field; the suggestion is the field's own (placeholder + check).
+    assert "sm-annot-sug" not in cells and "fitChips" not in cells
+    assert 'accept: rec && rec.name ? { value: rec.name, label: "Use the suggestion" } : null' in table
+    # The dropdown's Suggested section: the suggestion as shown, then the other candidates, with confidence.
+    assert '({ value, aside: conf(c), section: "Suggested", icon: "wand" })' in table and "top.slice(1)" in table
     assert 'const NO_TYPE_TIERS = new Set(["unknown", "mixed", "artifact"]);' in cells
     # "Accept suggestions": only the empty rows whose tier is high.
     assert 'r.tier === "high"' in table
     assert 'if (!String(names[g.id] || "").trim()) names[g.id] = nameOf(g.id).name;' in table
-    # Nothing is written into the step's names except from those two clicks.
-    assert table.count("names[g.id] =") == 3  # typing, a chip, Accept suggestions
+    # Nothing is written into the step's names except typing or choosing (the combo) and Accept suggestions.
+    assert table.count("names[g.id] =") == 2
+    css = _js("scimap.css")
+    assert ".sm-ui-combo.has-value .sm-ui-combo-accept" in css
+
+
+_COMBO = r"""
+const made = [];
+function h(tag, attrs, ...kids) {
+    const el = { tag, attrs: attrs || {}, kids: kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false),
+        classList: { toggle() {}, add() {}, remove() {}, contains: () => false }, dataset: {}, listeners: {},
+        addEventListener(t, f) { this.listeners[t] = f; }, setAttribute() {}, append(...k) { this.kids.push(...k); },
+        set textContent(v) { this.kids = []; }, get textContent() { return ""; }, focus() {}, select() {} };
+    if (attrs && attrs["data-value"]) el.dataset.value = attrs["data-value"];
+    el.value = (attrs && attrs.value) || "";
+    made.push(el);
+    return el;
+}
+global.document = { querySelector: () => null, body: { append() {} }, addEventListener() {}, removeEventListener() {} };
+global.window = { ScimapDom: { h, icon: () => null }, matchMedia: () => ({ matches: false }), addEventListener() {},
+    removeEventListener() {}, dispatchEvent() {}, innerWidth: 1000, innerHeight: 800 };
+global.Event = function () {};
+global.requestAnimationFrame = (f) => f();
+require("vm").runInThisContext(require("fs").readFileSync(process.argv[1], "utf8"));
+const U = window.ScimapUi;
+const plain = U.combo({ placeholder: "Enter a name", suggest: () => ["B"] });
+const offered = U.combo({ placeholder: "Enter a name", accept: { value: "T cell (likely)", label: "Use the suggestion" } });
+const has = (node, cls) => node.kids.some((k) => String(k.tag).includes(cls));
+let took = null;
+const third = U.combo({ accept: { value: "T cell (likely)" }, onInput: (v) => { took = v; } });
+third.input.listeners.keydown({ key: "Enter", preventDefault() {}, shiftKey: false });
+process.stdout.write(JSON.stringify({
+    plainPlaceholder: plain.input.attrs.placeholder, plainAccept: has(plain.node, "accept"), plainDot: has(plain.node, "dot"),
+    offerPlaceholder: offered.input.attrs.placeholder, offerAccept: has(offered.node, "accept"), offerDot: has(offered.node, "dot"),
+    enterTakes: took }));
+"""
+
+
+def test_the_shared_combo_offers_a_value_only_when_asked():
+    got = _node(_COMBO, str(STATIC / "scimapUi.js"))
+    # Other uses are unchanged: no dot, no check, their own placeholder.
+    assert (got["plainPlaceholder"], got["plainAccept"], got["plainDot"]) == ("Enter a name", False, False)
+    assert (got["offerPlaceholder"], got["offerAccept"], got["offerDot"]) == ("T cell (likely)", True, True)
+    assert got["enterTakes"] == "T cell (likely)"

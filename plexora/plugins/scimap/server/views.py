@@ -111,6 +111,8 @@ class Ctx:
     #: `{column: {category: colour}}`, and the columns whose colours are carried
     #: over from the column they were named from (PRINCIPLES-11).
     colors: dict = field(default_factory=dict)
+    # Clustering's suggested names per column (notebooks._column_names): {column: {cluster: name}}.
+    names: dict = field(default_factory=dict)
     inherited: frozenset = frozenset()
     #: The features no view offers or ranks: nuclear stains, control probes still analysed (WP29, WP30).
     hidden: list = field(default_factory=list)
@@ -270,6 +272,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
             mode=work.get("data_mode"), unit=unit_of(work),
             matrix=dict(work.get("matrix") or {}), x_logged=bool(work.get("x_logged")),
             colors={name: dict(info.get("colors") or {}) for name, info in columns.items()},
+            names={name: dict(info["names"]) for name, info in columns.items() if info.get("names")},
             inherited=frozenset(name for name, info in columns.items() if info.get("colors_from")))
     shown = set(c.markers)
     c.hidden = [str(m) for m in work.get("markers") or [] if m not in shown]
@@ -1687,6 +1690,9 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
         # The colour map chosen on the page's scatter: SCIMAP Pro's own `cmap`, so the download draws it too.
         kwargs = {**kwargs, "cmap": CMAPS[chosen_cmap(o)]}
     out = {"name": view.id, "title": title, "fn": view.fn, "kwargs": kwargs, "kind": view.kind}
+    if c.group and c.names.get(c.group):
+        # Clustering's suggested names beside its ids, on the page's figure and the download (figures._named_ticks).
+        out["names"] = dict(c.names[c.group])
     if view.kind == "embedding" and view.fn in SCATTER_FNS:
         out["scatter"] = scatter_spec(view.fn, kwargs, c, o)
     if "layer" in view.controls or view.fn in ("heatmap", "dotplot", "rankFeatures"):

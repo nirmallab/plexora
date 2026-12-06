@@ -980,33 +980,6 @@ window.ScimapCells = (function () {
         return [box];
     }
 
-    /** Keep a row's suggestion chips on one line: hide the alternatives that do not fit, and say how many as
-     *  "+N". Measured once drawn and again when the row's width changes. */
-    function fitChips(line, alts, more) {
-        const fit = () => {
-            if (!line.isConnected) return;
-            alts.forEach((a) => { a.hidden = false; });
-            more.hidden = true;
-            const room = line.getBoundingClientRect().right + 0.5;
-            const over = () => alts.concat(more).some((a) => !a.hidden && a.getBoundingClientRect().right > room);
-            for (let k = alts.length - 1; k >= 0 && over(); k -= 1) {
-                alts[k].hidden = true;
-                more.textContent = "+" + (alts.length - k);
-                more.hidden = false;
-            }
-        };
-        requestAnimationFrame(fit);
-        if (typeof ResizeObserver === "function") {
-            let width = 0;
-            const watch = new ResizeObserver((entries) => {
-                if (!line.isConnected) { watch.disconnect(); return; }
-                const w = Math.round(entries[0].contentRect.width);
-                if (w !== width) { width = w; fit(); }
-            });
-            requestAnimationFrame(() => { if (line.isConnected) watch.observe(line); });
-        }
-    }
-
     // Suggestion tiers that name no cell type (tl.nameClusters): Unknown, a mixture, an artifact.
     const NO_TYPE_TIERS = new Set(["unknown", "mixed", "artifact"]);
 
@@ -1038,41 +1011,23 @@ window.ScimapCells = (function () {
             clear.disabled = !labeled() && !local.cleared;
         };
         const combos = [];
-        // Clustering's suggested names (tl.nameClusters): a chip a click accepts, the other candidates smaller.
-        // Nothing is filled without a click.
+        // Clustering's suggested names (tl.nameClusters) live in the name field itself: the suggestion is its muted
+        // placeholder, a check at its right (or Enter, Tab) fills it in, and its dropdown lists the top candidates
+        // with their confidence above the notebook's labels. Nothing is filled without a click or a key.
         const N = U.names;
-        const nameOf = N && N.has(source) ? N.of(source) : null;
-        const accept = (g, i, value) => {
-            names[g.id] = value;
-            combos[i].set(value);
-            const row = combos[i].node.closest(".sm-annot-row");
-            if (row) { statusOf(row, g); paintChips(row, g); }
-            paintProgress();
-            ctx.setParams(cell.id, { names: Object.assign({}, names) });
-        };
-        const paintChips = (row, g) => {
-            const now = String(names[g.id] || "").trim();
-            row.querySelectorAll(".sm-annot-sug").forEach((b) => b.classList.toggle("is-taken", b.dataset.value === now));
-        };
-        const chipsFor = (g, i) => {
-            const rec = nameOf ? nameOf(g.id) : null;
-            if (!rec || !rec.name) return null;
-            const main = h("button.sm-annot-sug.is-main", { type: "button", "data-value": rec.name, "data-tier": rec.tier || null,
-                "aria-label": "Use " + rec.name, onclick: () => accept(g, i, rec.name) }, rec.name);
-            N.hover(main, rec);
-            // The next two candidates. A named suggestion is the first candidate's name ("T cells (likely)"); an
-            // Unknown, a mixture or an artifact is none of them, so its first candidate is an alternative too.
-            const from = NO_TYPE_TIERS.has(rec.tier) ? 0 : 1;
-            const others = (rec.top || []).slice(from, from + 2).map(([alt]) => alt).filter((alt) => alt && alt !== rec.name)
-                .map((alt) => h("button.sm-annot-sug.is-alt", { type: "button", "data-value": alt, "aria-label": "Use " + alt,
-                    onclick: () => accept(g, i, alt) }, alt));
-            // One line: the alternatives that fit beside the top chip; the rest fold into "+N", whose hover (like the
-            // top chip's) lists every candidate.
-            const more = h("span.sm-annot-sug-more", { tabindex: "0", hidden: true });
-            N.hover(more, rec);
-            const line = h("span.sm-annot-sugs", null, main, others, more);
-            fitChips(line, others, more);
-            return line;
+        const data = cell.data_id || "main";
+        const nameOf = N && N.has(source, data) ? N.of(source, data) : null;
+        const conf = (c) => (c === null || c === undefined ? null : Number(c).toFixed(2));
+        const suggested = (rec) => {
+            if (!rec || !rec.name) return [];
+            const top = (rec.top || []).slice(0, 3);
+            const named = !NO_TYPE_TIERS.has(rec.tier) && top.length;
+            // A named suggestion is its first candidate as the tier says it ("T cell (likely)"); an Unknown, a
+            // mixture or an artifact is none of them, and the field's placeholder says it.
+            const out = (named ? [[rec.name, top[0][1]], ...top.slice(1)] : top)
+                .map(([value, c]) => ({ value, aside: conf(c), section: "Suggested", icon: "wand" }));
+            if (rec.note) out.push({ note: rec.note, section: "Suggested" });
+            return out;
         };
         const statusOf = (row, g) => {
             const on = Boolean(String(names[g.id] || "").trim());
@@ -1083,8 +1038,13 @@ window.ScimapCells = (function () {
         const rows = shown.map((g, i) => {
             const markers = (summary.top_markers || [])[groups.indexOf(g)] || [];
             const row = h("div.sm-annot-row", { role: "row" });
+            const rec = nameOf ? nameOf(g.id) : null;
             const combo = U.combo({ value: names[g.id] || "", placeholder: "Enter a name", label: "Name for " + g.id,
-                suggest: () => knownLabels(ctx, names),
+                accept: rec && rec.name ? { value: rec.name, label: "Use the suggestion" } : null,
+                suggest: () => {
+                    const top = suggested(rec);
+                    return top.concat(knownLabels(ctx, names).filter((v) => !top.some((t) => t.value === v)));
+                },
                 onInput: (v) => { names[g.id] = v; statusOf(row, g); paintProgress(); },
                 onCommit: () => ctx.setParams(cell.id, { names: Object.assign({}, names) }),
                 onNav: (d) => { const next = combos[i + d]; if (next) next.focus(); } });
@@ -1103,11 +1063,10 @@ window.ScimapCells = (function () {
                     (summary.top_notes || [])[groups.indexOf(g)]
                         ? h("span.sm-annot-few.sm-muted", { "data-tooltip": summary.top_notes[groups.indexOf(g)] },
                             markers.length ? "only " + markers.length : "none") : null),
-                h("span.sm-annot-label" + (nameOf ? ".has-sugs" : ""), { role: "cell" }, combo.node, chipsFor(g, i)),
+                h("span.sm-annot-label", { role: "cell" }, combo.node),
                 h("span.sm-annot-preview", { role: "cell" }, eye),
                 h("span.sm-annot-status", { role: "cell" }, h("i", { "aria-hidden": "true" }, icon("check", "xs")), h("span")));
             statusOf(row, g);
-            paintChips(row, g);
             const out = [row];
             if (local.preview === g.id && producer) out.push(previewRow(cell, ctx, local, producer, g));
             return out;
@@ -1150,8 +1109,9 @@ window.ScimapCells = (function () {
         }
         const more = groups.length > limit ? h("button.sm-btn-link.sm-annot-more", { type: "button",
             onclick: () => { local.showAll = true; ctx.rerender(cell.id); } }, "Show all " + groups.length + " groups") : null;
-        const out = h("div.sm-annot-table" + (nameOf ? ".has-sugs" : ""), { role: "table", "aria-label": "Group names" }, head, rows.flat(), more,
-            h("div.sm-annot-foot", null, save, clear, acceptAll, nameOf ? N.inferred("is-foot") : null, h("span.sm-annot-rule"),
+        const out = h("div.sm-annot-table" + (nameOf ? ".has-offers" : ""), { role: "table", "aria-label": "Group names" }, head, rows.flat(), more,
+            // With suggestions the bar ends on the "inferred" label at the right; the note takes its own line.
+            h("div.sm-annot-foot" + (nameOf ? ".has-offers" : ""), null, save, clear, acceptAll, nameOf ? N.inferred("is-foot") : h("span.sm-annot-rule"),
                 h("span.sm-annot-note", null, icon("info", "xs"), "The same name on several groups joins them. Writes a new column; ",
                     h("span.sm-mono", null, source), " stays as it is.")));
         paintProgress();
@@ -1568,7 +1528,7 @@ window.ScimapCells = (function () {
         if (!N || !(body.names || []).length) return null;
         const column = body.column || body.label;
         const colorOf = ctx.colorOf(column);
-        const nameOf = ctx.nameOf(column);
+        const nameOf = ctx.nameOf(column, cell.data_id || "main");
         const cats = (body.groups || []).map((g) => String(g.id));
         const rows = body.names.map((r) => {
             const rec = nameOf(r.cluster) || { name: r.name, tier: r.tier, top: (r.candidates || []).map((c) => [c.name, c.confidence]),
@@ -1614,7 +1574,7 @@ window.ScimapCells = (function () {
         // Find markers: each group's suggested name beside its id (Clustering's, ScimapUi.names).
         const groupAt = cell.tool === "markers" ? table.columns.findIndex((c) => c.key === "group") : -1;
         const source = groupAt >= 0 ? (((shownRun(cell) || {}).effective || {}).inputs || {}).source : null;
-        const nameOf = source && ctx.nameOf ? ctx.nameOf(source) : () => null;
+        const nameOf = source && ctx.nameOf ? ctx.nameOf(source, cell.data_id || "main") : () => null;
         const named = groupAt >= 0 && rows.some((r) => nameOf(r[groupAt]));
         const body = h("tbody", null, rows.slice(0, limit).map((r) => h("tr", null,
             r.map((v, i) => h("td" + (table.columns[i] && table.columns[i].num ? ".is-num" : ""), null, fmt(v),
@@ -1727,7 +1687,7 @@ window.ScimapCells = (function () {
 
     function compositionTable(cell, ctx, body) {
         const colorOf = ctx.colorOf(body.column);
-        const nameOf = ctx.nameOf ? ctx.nameOf(body.column) : () => null;
+        const nameOf = ctx.nameOf ? ctx.nameOf(body.column, cell.data_id || "main") : () => null;
         const named = body.categories.some((c) => nameOf(c));
         const local = ctx.local(cell.id);
         const sort = local.sort || { key: "count", dir: -1 };

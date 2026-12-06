@@ -51,8 +51,9 @@ window.ScimapViews = (function () {
         const N = window.ScimapUi && window.ScimapUi.names;
         const source = (((s.run || {}).effective || {}).inputs || {}).source;
         const layout = entry && entry.figure && entry.figure.layout;
-        if (!N || s.cell.tool !== "markers" || !source || !N.has(source) || !layout || !(layout.annotations || []).length) return entry;
-        const nameOf = N.of(source);
+        const data = s.cell.data_id || "main";
+        if (!N || s.cell.tool !== "markers" || !source || !N.has(source, data) || !layout || !(layout.annotations || []).length) return entry;
+        const nameOf = N.of(source, data);
         const cut = (t) => (t.length > 24 ? t.slice(0, 23) + "…" : t);
         const conf = (v) => (v === null || v === undefined ? "—" : Number(v).toFixed(2));
         const annotations = layout.annotations.map((a) => {

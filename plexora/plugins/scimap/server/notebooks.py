@@ -277,6 +277,7 @@ def work_of(document, data_id=None) -> dict:
     work = {**record, **info}
     work = _notebook_colors(document, work)
     work = _inherit_colors(document, work)
+    work = _column_names(document, work, data_id or MAIN)
     # The kind of data (imaging, single-cell RNA, spots, bins) and the unit of
     # its coordinates: which matrix a step reads, what a radius is in.
     work = {**work, **modes.work_facts(document, work)}
@@ -987,12 +988,16 @@ def name_lookup(names) -> dict:
     return out
 
 
-def _names_view(notebook_id, document) -> dict:
-    """`{column: name_lookup}` for every Clustering step whose shown result has suggested names, read from its
-    cached summary (no file is opened; a summary not built yet adds nothing until it is)."""
+def _cluster_names(notebook_id, document, data_id=None) -> dict:
+    """`{data_id: {column: names records}}` of every Clustering step whose shown result has suggested names, read
+    from its cached summary (no file is opened; a summary not built yet adds nothing until it is). Keyed by the data
+    object too: two clusterings on different data that share a column name never share names."""
     out = {}
     for cell in document.get("cells") or ():
-        if cell.get("tool") != "cluster":
+        if cell.get("tool") != "cluster" or not notebook_id:
+            continue
+        where = data_id_of(document, cell)
+        if data_id is not None and where != data_id:
             continue
         run = _shown_run(cell) or {}
         label = (run.get("effective") or {}).get("label")
@@ -1003,8 +1008,31 @@ def _names_view(notebook_id, document) -> dict:
         except Exception:  # noqa: BLE001 -- names are a courtesy; the page draws without them
             continue
         if cached.get("names"):
-            out[label] = name_lookup(cached["names"])
+            out.setdefault(where, {})[label] = cached["names"]
     return out
+
+
+def _names_view(notebook_id, document) -> dict:
+    """`{data_id: {column: name_lookup}}`: the page's one lookup (`ScimapUi.names`)."""
+    return {data: {column: name_lookup(records) for column, records in columns.items()}
+            for data, columns in _cluster_names(notebook_id, document).items()}
+
+
+def _column_names(document, work, data_id) -> dict:
+    """Each cluster column of this data object with its suggested names (`names`: {cluster: name}), as columns
+    carry their colours: what the figures' labels and the legends read."""
+    try:
+        found = _cluster_names(document.get("id"), document, data_id).get(data_id) or {}
+    except Exception:  # noqa: BLE001 -- names are a courtesy
+        return work
+    if not found or not work.get("columns"):
+        return work
+    columns = []
+    for column in work["columns"]:
+        records = found.get(column.get("name"))
+        columns.append({**column, "names": {str(r["cluster"]): r["name"] for r in records if r.get("name")}}
+                       if records and column.get("kind") == "category" else column)
+    return {**work, "columns": columns}
 
 
 def _public_work(work):

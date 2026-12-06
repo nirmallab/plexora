@@ -1527,7 +1527,7 @@ window.ScimapWorkspace = (function () {
                 toast: (text) => this.toast(text),
                 refusal: (err, where) => this.refusal(err, where),
                 colorOf: (column) => this.colorOf(column),
-                nameOf: (column) => this.nameOf(column),
+                nameOf: (column, data) => this.nameOf(column, data),
                 defaultLabel: (cell) => this.defaultLabel(cell),
                 chooseMarkers: (anchor, all, chosen, done, onClose) => this.chooseMarkers(anchor, all, chosen, done, onClose),
                 browseFolder: (id, start) => this.browseFolder(id, start),
@@ -1613,9 +1613,9 @@ window.ScimapWorkspace = (function () {
 
         // A cluster's suggested name (tl.nameClusters), as Clustering's result summary says it: one lookup per
         // column, read the same way by every legend and table (ScimapUi.names). `(category) => record or null`.
-        nameOf(column) {
+        nameOf(column, data) {
             const N = window.ScimapUi && window.ScimapUi.names;
-            return N ? N.of(column) : () => null;
+            return N ? N.of(column, data) : () => null;
         }
 
         // The name a run will give its result when none is typed: the server's
@@ -1671,7 +1671,8 @@ window.ScimapWorkspace = (function () {
                     const body = a.result;
                     // A Clustering result's names reach every place its column is shown before the next view does.
                     if (body && body.names && window.ScimapUi && window.ScimapUi.names) {
-                        window.ScimapUi.names.take(body.column || body.label, body.names);
+                        const cell = ((this.view && this.view.notebook && this.view.notebook.cells) || []).find((c) => c.id === cellId);
+                        window.ScimapUi.names.take(body.column || body.label, body.names, (cell && cell.data_id) || "main");
                     }
                     return body;
                 }));

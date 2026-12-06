@@ -338,7 +338,8 @@ window.ScimapDataDist = (function () {
             // Clustering's suggested names beside each group (ScimapUi.names), muted.
             const N = window.ScimapUi && window.ScimapUi.names;
             const by = last && last.group_by;
-            const nameOf = N && by && N.has(by) ? N.of(by) : null;
+            const data = shared.dataId || "main";
+            const nameOf = N && by && N.has(by, data) ? N.of(by, data) : null;
             const rows = groups.map((g, i) => h("tr", null,
                 h("td.sm-dvd-g", null, h("span.sm-dvd-sw", { style: { background: colorOf(g, i) } }), g.name,
                     nameOf && nameOf(g.name) ? N.tag(nameOf(g.name), { focusable: false }) : null),

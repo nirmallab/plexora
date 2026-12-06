@@ -11222,58 +11222,70 @@ p.sm-name-foot { border-top: 1px solid var(--sm-rule); color: var(--text-muted, 
 .sm-read-pill.is-interpretation { background: #f1efe9; color: #5d564a; }
 .sm-headline p.sm-names-note { color: var(--text-secondary, #475467); font-size: 12px; line-height: 1.55; margin-top: 2px; }
 .sm-names-note .sm-read-pill { display: inline-block; margin-right: 6px; vertical-align: 1px; }
-/* Name groups: the suggestion a click accepts, the other candidates smaller. Nothing is filled without one. */
-.sm-annot-label.has-sugs { display: flex; flex-direction: column; gap: 4px; padding: 2px 0; }
-.sm-annot-sugs { align-items: center; display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
-.sm-annot-sug {
-    background: transparent;
-    border: 1px dashed var(--sm-ui-edge-strong);
-    border-radius: 8px;
-    color: var(--text-secondary, #475467);
-    cursor: pointer;
-    font: inherit;
-    font-size: 11.5px;
-    line-height: 18px;
-    max-width: 100%;
-    overflow: hidden;
-    padding: 0 8px;
-    text-overflow: ellipsis;
-    transition: background-color 140ms var(--sm-ui-ease), border-color 140ms var(--sm-ui-ease), color 140ms var(--sm-ui-ease);
-    white-space: nowrap;
+.sm-annot-foot .sm-name-inferred { margin-left: auto; }
+.sm-annot-foot.has-offers .sm-annot-note { flex-basis: 100%; }
+@media (prefers-reduced-motion: reduce) { .sm-name-sug, .sm-ui-combo-input { transition: none; } }
+/* The name field's own suggestion (U.combo `accept`): a muted placeholder with a dot before it, a check at the
+   right that fills it in. Gone once a value is typed or taken; the row stays one line. */
+.sm-ui-combo-dot {
+    background: var(--sm-ui-edge-strong);
+    border-radius: 50%;
+    flex: none;
+    height: 5px;
+    margin-right: 7px;
+    transition: opacity 140ms var(--sm-ui-ease);
+    width: 5px;
 }
-.sm-annot-sug.is-alt { border-color: transparent; color: var(--text-muted, #8993a3); font-size: 11px; padding: 0 6px; }
-.sm-annot-sug:hover { background: var(--sm-ui-fill); border-color: var(--sm-ui-edge-strong); color: var(--sm-ink); }
-.sm-annot-sug:focus-visible { box-shadow: var(--sm-ui-ring); outline: none; }
-.sm-annot-sug.is-taken { background: var(--sm-ui-fill); border-color: transparent; border-style: solid; color: var(--sm-ink); }
-.sm-annot-foot .sm-name-inferred { margin-left: 2px; }
-@media (prefers-reduced-motion: reduce) { .sm-name-sug, .sm-annot-sug { transition: none; } }
-/* With suggestions the name column takes the room the chips need, so they sit on one line. */
-.sm-annot-table.has-sugs .sm-annot-row {
-    grid-template-columns: minmax(48px, 0.5fr) minmax(56px, 0.6fr) minmax(0, 1.2fr) minmax(220px, 2.8fr) 60px 96px;
+.sm-ui-combo.has-offer .sm-ui-combo-input::placeholder { color: var(--text-muted); font-style: normal; font-weight: 500; }
+.sm-ui-combo.has-offer .sm-ui-combo-input { transition: color 160ms var(--sm-ui-ease); }
+.sm-ui-combo-accept {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    flex: none;
+    height: 24px;
+    justify-content: center;
+    padding: 0;
+    transition: background-color 120ms var(--sm-ui-ease), color 120ms var(--sm-ui-ease), opacity 140ms var(--sm-ui-ease);
+    width: 24px;
+}
+.sm-ui-combo-accept:hover { background: var(--sm-ui-fill); color: var(--sm-ink); }
+.sm-ui-combo.has-value .sm-ui-combo-accept, .sm-ui-combo.has-value .sm-ui-combo-dot { display: none; }
+/* The dropdown's sections: a head inside the list, a muted value at the right, a note line. */
+.sm-ui-combo-head.is-inline { padding: 10px 6px 2px; }
+.sm-ui-opt-aside {
+    color: var(--text-muted);
+    flex: none;
+    font-family: var(--sm-mono);
+    font-size: 11px;
+    margin-left: auto;
+    padding-left: 12px;
+}
+.sm-ui-opt.is-plain > .sm-ui-opt-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+p.sm-ui-combo-note {
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    color: var(--text-muted);
+    display: -webkit-box;
+    font-size: 11px;
+    line-height: 1.4;
+    margin: 4px 8px 6px 30px;
+    overflow: hidden;
+}
+.sm-ui-combo.has-offer .sm-ui-combo-input { text-overflow: ellipsis; }
+/* With suggestions the name column takes a little more of the row (the same width on every row). */
+.sm-annot-table.has-offers .sm-annot-row {
+    grid-template-columns: minmax(56px, 0.6fr) minmax(64px, 0.6fr) minmax(0, 1.4fr) minmax(180px, 2.6fr) 60px 96px;
 }
 @container sm-annot (max-width: 600px) {
-    .sm-annot-table.has-sugs .sm-annot-row {
-        grid-template-columns: minmax(44px, 0.5fr) minmax(52px, 0.5fr) minmax(0, 1fr) minmax(160px, 2.4fr) 40px 22px;
+    .sm-annot-table.has-offers .sm-annot-row {
+        grid-template-columns: minmax(44px, 0.5fr) minmax(52px, 0.5fr) minmax(0, 1.1fr) minmax(140px, 2.4fr) 40px 22px;
     }
 }
 @container sm-annot (max-width: 460px) {
-    .sm-annot-table.has-sugs .sm-annot-row { grid-template-columns: minmax(44px, 0.6fr) minmax(0, 1fr) minmax(140px, 2fr) 36px 22px; }
+    .sm-annot-table.has-offers .sm-annot-row { grid-template-columns: minmax(44px, 0.6fr) minmax(0, 1fr) minmax(120px, 2fr) 36px 22px; }
 }
-.sm-annot-table.has-sugs .sm-annot-row.is-head .sm-annot-markers { flex-wrap: nowrap; }
-/* One line of suggestions: the top chip, then smaller muted alternatives while they fit, then "+N". */
-.sm-annot-sugs { flex-wrap: nowrap; overflow: hidden; }
-/* The top chip keeps its whole name; the alternatives give way to it (fitChips hides them, then "+N"). */
-.sm-annot-sug.is-main { flex: none; max-width: 100%; }
-.sm-annot-sug.is-alt { flex: none; font-size: 10.5px; line-height: 16px; padding: 0 5px; }
-.sm-annot-sug[hidden], .sm-annot-sug-more[hidden] { display: none; }
-.sm-annot-sug-more {
-    border-radius: 8px;
-    color: var(--text-muted, #8993a3);
-    cursor: default;
-    flex: none;
-    font-size: 10.5px;
-    line-height: 16px;
-    padding: 0 4px;
-    transition: color 140ms var(--sm-ui-ease);
-}
-.sm-annot-sug-more:hover, .sm-annot-sug-more.is-open, .sm-annot-sug-more:focus-visible { color: var(--sm-ink); outline: none; }

@@ -135,8 +135,17 @@ window.ScimapEmbed = (function () {
             h("span", null, " of " + fmt(o.n || 0))));
         if (collapsed) return;
         // Clustering's suggested names (ScimapUi.names): muted beside each id, said once to be inferred.
+        // The legend's own names (the server's, for the data object it draws), else the page's lookup on the main data.
         const N = window.ScimapUi && window.ScimapUi.names;
-        const nameOf = N && N.has(meta.column) ? N.of(meta.column) : null;
+        const own = Boolean(N && Array.isArray(meta.names) && meta.names.some(Boolean));
+        const nameOf = own ? (cat) => {
+            const i = meta.categories.indexOf(cat);
+            const named = i >= 0 ? meta.names[i] : null;
+            if (!named) return null;
+            // The page's record (its candidates for the hover) only when it says the same name.
+            const rec = N.of(meta.column, meta.data)(cat);
+            return rec && rec.name === named ? rec : { name: named, top: [] };
+        } : (N && N.has(meta.column, meta.data) ? N.of(meta.column, meta.data) : null);
         legend.classList.toggle("has-names", Boolean(nameOf));
         if (nameOf) legend.append(N.inferred("is-legend"));
         const list = h("div.sm-emb-legend-list", { role: "listbox", "aria-multiselectable": "true", "aria-label": "Groups shown" });
