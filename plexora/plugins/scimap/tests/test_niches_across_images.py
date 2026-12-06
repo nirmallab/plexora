@@ -206,9 +206,9 @@ def test_without_a_test_the_top_type_is_not_required_and_without_the_check_nothi
 def test_the_headline_and_hypothesis_name_which_hold_up_and_which_are_doubtful():
     niches = results.niche_calls(_niches(), STABLE)
     line = headlines.niche_sentence(niches)
-    assert line == "Domain_0 (name domain_0) holds up; domain_1 (name domain_1) and 2 (name domain_2) are doubtful."
+    assert line == "domain_0 (name domain_0) holds up; domain_1 (name domain_1) and 2 (name domain_2) are doubtful."
     said = headlines.niche_hypothesis(niches)
-    assert said.startswith("Domain_0 (name domain_0) may be a compartment the tissue forms")
+    assert said.startswith("domain_0 (name domain_0) may be a compartment the tissue forms")
     assert "Check domain_1 (name domain_1) and 2 (name domain_2) before naming them" in said
     assert "p" not in said.replace("compartment", "").split()  # never "real because p"
     assert headlines.niche_sentence(results.niche_calls(_niches(), {"clusters": []})) is not None  # few images
@@ -246,7 +246,7 @@ def test_use_these_names_adds_a_name_groups_step_with_the_suggested_names(monkey
     # The check's calls, the headline and the hypothesis.
     assert body["stability"] is STABLE and body["niches"]["checked"]
     assert body["headline"]["rest"].endswith("are doubtful.")
-    assert said.startswith("Domain_0")
+    assert said.startswith("domain_0")  # a label as written, never re-cased
 
 
 def test_compare_by_says_why_not_with_one_image_or_no_sample_column(monkeypatch):

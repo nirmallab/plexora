@@ -460,7 +460,7 @@ def test_siblings_sharing_a_suggested_name_are_merged_under_it():
     assert ", T cells," in shared["text"]
     assert other["offer"]["label"] == "Merge clusters 0 and 1"
     assert other["offer"]["params"]["names"] == {"0": "0+1", "1": "0+1"}
-    assert other["text"].startswith("Adds a Name groups step that names 0 and 1 as one cluster, in a new column")
+    assert other["text"].startswith("Adds a Name groups step that names clusters 0 and 1 as one cluster, in a new column")
 
 
 def test_a_sibling_set_is_merged_under_the_name_it_shares():

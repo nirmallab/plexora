@@ -228,7 +228,7 @@ def test_compare_runs_on_markers_and_a_measure_with_n_in_the_table(world, cohort
     _run(cohort, eff)
     body = results.summarize("compare", eff, cohort, work)
     said = headlines.text(body["headline"])
-    assert said.startswith("score: shifted +") and "6 vs 6 images" in said and "adjusted p" in said
+    assert said.startswith("Score: shifted +") and "6 vs 6 images" in said and "adjusted p" in said
     labels = [c["label"] for c in body["table"]["columns"]]
     assert labels[0] == "Measure" and {"n ctrl", "n trt", "p", "Adjusted p"} <= set(labels)
     assert body["unit"]["text"] == "12 images (6 ctrl, 6 trt), each counted once."
@@ -246,7 +246,7 @@ def test_compare_headline_names_n_per_group_and_a_numeric_label_with_its_column(
                                     "unitOfReplication": "patient", "canReachAlpha": True, "minP": 0.0003},
                              column="neighborhoods")
     said = headlines.text(made["headline"])
-    assert said.startswith("neighborhoods 3: 2.1x the share in R vs NR")
+    assert said.startswith("Neighborhoods 3: 2.1x the share in R vs NR")
     assert "95% interval 1.4x to 3x" in said and "8 vs 7 patients" in said and "adjusted p 0.02" in said
 
 
