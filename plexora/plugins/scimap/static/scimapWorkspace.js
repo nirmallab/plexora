@@ -1277,6 +1277,13 @@ window.ScimapWorkspace = (function () {
                 anchor.after(this.pageNoticeNode);
                 anchor = this.pageNoticeNode;
             }
+            // The guided Next is said once: under the last step that has one. Earlier steps' Next blocks
+            // (a folded Prepare's, say) point at the same next step and were a second copy of it.
+            const guidedNext = (cell) => {
+                const n = this.cellNodes.get(cell.id);
+                return Boolean(n && n.smAfter && n.smAfter.querySelector(".sm-wf-nextblock"));
+            };
+            let lastNextId = null;
             nb.cells.forEach((cell) => {
                 const signature = this.signature(cell);
                 let node = this.cellNodes.get(cell.id);
@@ -1302,6 +1309,11 @@ window.ScimapWorkspace = (function () {
                     if (node.nextSibling !== node.smAfter) node.after(node.smAfter);
                     anchor = node.smAfter;
                 }
+                if (guidedNext(cell)) lastNextId = cell.id;
+            });
+            nb.cells.forEach((cell) => {
+                const n = this.cellNodes.get(cell.id);
+                if (n && n.smAfter && guidedNext(cell)) n.smAfter.hidden = cell.id !== lastNextId;
             });
             this.paintEmpty(nb, anchor);
             this.paintFinal(anchor);
