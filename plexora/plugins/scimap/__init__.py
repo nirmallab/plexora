@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261206_folds"
+VERSION = "20261206_routes"
 
 
 def _blueprint():

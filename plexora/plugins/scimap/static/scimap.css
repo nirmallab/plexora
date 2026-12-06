@@ -10411,7 +10411,9 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 
 .sm-wf-route:hover:not(.is-locked) { border-color: var(--sm-ui-edge-strong); }
 .sm-wf-route:focus-visible { box-shadow: var(--sm-ui-ring); outline: none; }
-.sm-wf-route.is-suggested { border-color: var(--sm-ink); box-shadow: 0 0 0 1px var(--sm-ink); }
+/* The picked card wears the ink edge; the step opens only on Continue (owner, 2026-12-06). */
+.sm-wf-route.is-selected { border-color: var(--sm-ink); box-shadow: 0 0 0 1px var(--sm-ink); }
+.sm-wf-route-go { align-items: center; display: flex; gap: 12px; justify-content: space-between; margin-top: 2px; }
 .sm-wf-route.is-locked { cursor: not-allowed; opacity: 0.65; }
 
 .sm-wf-route-tag {

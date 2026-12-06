@@ -208,6 +208,21 @@ def test_owner_02_03_next_is_announced_and_opens_inline_from_the_click():
     assert "routeCards(ws, next," in flow  # M4 inside the Next block
 
 
+def test_a_route_card_only_selects_and_continue_opens_the_step():
+    """Owner, 2026-12-06: picking between routes (Gate on the data vs Clustering) never opens a step by
+    itself; the card is selected and a Continue click confirms. The suggested route starts selected."""
+    flow = _js("scimapWorkflow.js")
+    cards = flow[flow.index("function routeCards("):flow.index("function chooseOption(")]
+    click = cards[cards.index("onclick: (e) => { if (!r.locked)"):]
+    assert click.startswith("onclick: (e) => { if (!r.locked) select(o, e.currentTarget); }")
+    assert "ondblclick" not in cards
+    assert 'button("Continue"' in cards and "onPick(chosen" in cards
+    assert "go.disabled = !chosen" in cards and 'role: "radio"' in cards and "is-selected" in cards
+    css = (STATIC / "scimap.css").read_text() if "STATIC" in globals() else ""
+    if css:
+        assert ".sm-wf-route.is-selected" in css
+
+
 def test_owner_02_a_finished_step_never_moves_on_by_itself():
     flow = _js("scimapWorkflow.js")
     assert "function advance" not in flow

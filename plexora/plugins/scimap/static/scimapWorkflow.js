@@ -230,33 +230,54 @@ window.ScimapWorkflow = (function () {
     function routeCards(ws, st, onPick) {
         const options = st.choose.options.filter((o) => o.route).slice().sort((a, b) => a.route.order - b.route.order);
         const missing = wf(ws).images_missing || [];
-        const cards = h("div.sm-wf-routes", { role: "list" }, options.map((o) => {
+        // A card only selects (owner, 2026-12-06): the step opens on Continue, never on the pick itself.
+        // The suggested route starts selected, so Continue alone takes it.
+        const suggestedOpt = options.find((o) => o.recommended && !o.route.locked) || null;
+        let chosen = suggestedOpt;
+        let chosenCard = null;
+        const go = button("Continue", { kind: "primary", onclick: () => { if (chosen) onPick(chosen, chosenCard || go); } });
+        go.disabled = !chosen;
+        const select = (o, card) => {
+            chosen = o;
+            chosenCard = card;
+            cards.querySelectorAll(".sm-wf-route").forEach((c) => {
+                const on = c === card;
+                c.classList.toggle("is-selected", on);
+                c.setAttribute("aria-checked", String(on));
+            });
+            go.disabled = false;
+        };
+        const cards = h("div.sm-wf-routes", { role: "radiogroup", "aria-label": st.title || "Choose a route" }, options.map((o) => {
             const r = o.route;
-            return h("button.sm-wf-route" + (o.recommended && !r.locked ? ".is-suggested" : "") + (r.locked ? ".is-locked" : "") +
-                (o.done ? ".is-done" : ""), {
-                type: "button", role: "listitem", "data-route": o.id, "aria-disabled": r.locked ? "true" : null,
+            const pre = o === suggestedOpt;
+            const card = h("button.sm-wf-route" + (o.recommended && !r.locked ? ".is-suggested" : "") + (pre ? ".is-selected" : "") +
+                (r.locked ? ".is-locked" : "") + (o.done ? ".is-done" : ""), {
+                type: "button", role: "radio", "aria-checked": String(pre), "data-route": o.id, "aria-disabled": r.locked ? "true" : null,
                 title: r.locked ? r.reason : null,
-                onclick: (e) => { if (!r.locked) onPick(o, e.currentTarget); } },
+                onclick: (e) => { if (!r.locked) select(o, e.currentTarget); } },
             h("span.sm-wf-route-tag.is-" + r.tone, null, r.locked ? icon("lock", "xs") : null, r.tag),
             h("span.sm-wf-route-title", null, r.card_title),
             h("span.sm-wf-route-what", null, r.what),
             h("span.sm-wf-route-next", null, r.next),
             // The viewer route's count of gated markers, done only when every one is (WP18a).
             o.progress ? h("span.sm-wf-route-progress" + (o.progress.done ? ".is-done" : ""), null, o.progress.text) : null);
+            if (pre) chosenCard = card;
+            return card;
         }));
-        const out = h("div.sm-wf-routebox", null,
+        const note = missing.length && options.some((o) => o.route.locked)
+            ? h("div.sm-wf-route-note", null, icon("image", "xs"),
+                h("span", null, "Gating needs the tissue image. "),
+                h("button.sm-ui-link", { type: "button", onclick: () => linkImage(ws, missing[0]) }, "Link an image and mask"))
+            : null;
+        return h("div.sm-wf-routebox", null,
             // UX-R5-02: gates the data already holds are said; their card is the suggested one.
             st.found ? h("div.sm-wf-route-found", null, icon("check", "xs"),
                 h("span", null, st.found.note)) : null,
-            cards);
-        if (missing.length && options.some((o) => o.route.locked)) {
-            out.append(h("div.sm-wf-route-note", null, icon("image", "xs"),
-                h("span", null, "Gating needs the tissue image. "),
-                h("button.sm-ui-link", { type: "button", onclick: () => linkImage(ws, missing[0]) }, "Link an image and mask")));
-        }
-        const suggested = options.find((o) => o.recommended && !o.route.locked);
-        if (suggested) out.append(h("div.sm-wf-route-hint", null, "Not sure? Use " + suggested.route.card_title + "."));
-        return out;
+            cards,
+            note,
+            h("div.sm-wf-route-go", null,
+                suggestedOpt ? h("span.sm-wf-route-hint", null, "Not sure? Use " + suggestedOpt.route.card_title + ".") : h("span"),
+                go));
     }
 
     /** The branch of a choose stage, picked from cards. Resolves the option, or null. */
