@@ -780,7 +780,7 @@ def distance(path, label, source, work, floor=None):
                         str(params.get("imageId") or (work or {}).get("image_column") or "imageid"),
                         images, floor)
     made = headlines.distance(null or pooled, unit=unit, null=bool(null), hand=_hand(work), kinds=kinds,
-                              floor=floor)
+                              floor=floor, column=str(params.get("phenotype") or source or "") or None)
     return {**made, "categories": cats, "images": images, "matrices": per, "kinds": kinds, "kind_floor": floor,
             "statistic": params.get("summary", "median"), "distance_unit": "px", "pixel_size": one,
             "unit_scale": scale, "null": null,
@@ -871,7 +871,8 @@ def interaction(path, label, source, work, floor=None):
                         str(params.get("imageId") or (work or {}).get("image_column") or "imageid"),
                         images, floor)
     made = headlines.interaction(pairs, n_images=len(images), symmetric=symmetric, hand=_hand(work),
-                                 across=across, kinds=kinds, floor=floor)
+                                 across=across, kinds=kinds, floor=floor,
+                                 column=str(params.get("phenotype") or source or "") or None)
     perms = params.get("nPerms", params.get("permutation", "?"))
     return {**made, "categories": cats, "images": images, "matrices": per, "statistic": "log_ratio",
             "aggregate": INTERACTION_AGGREGATE,
@@ -1013,7 +1014,7 @@ def neighborhoods(path, label, source, work):
     kinds = natural(table.columns.tolist())
     cats = [g["id"] for g in out["groups"]]
     table = table.reindex(index=cats, columns=kinds).fillna(0.0)  # fractions
-    out["composition"] = {"kinds": kinds, "fractions": np.round(table.to_numpy(float), 4).tolist()}
+    out["composition"] = {"kinds": kinds, "fractions": np.round(table.to_numpy(float), 4).tolist(), "column": source}
     # WP32 (BIOLOGIST-13, BEGINNER-R5-09): SCIMAP Pro's sp.domainEnrichment, when the run made it.
     params = _uns_dict(path, f"{label}_enrichment_params")
     if params:
@@ -1023,7 +1024,7 @@ def neighborhoods(path, label, source, work):
             found if found is not None else ())
         out["near_duplicates"] = [[str(m) for m in members] for members in sets]
         out["enrichment"] = {"threshold": params.get("threshold"), "reference": params.get("reference")}
-        niches = _niches(path, label, params, out["groups"])
+        niches = _niches(path, label, params, out["groups"], source)
         if niches:
             from plexora.plugins.scimap.server import lexicon
 
@@ -1039,7 +1040,20 @@ MOST_IMAGES, FEW_IMAGES = 0.75, 0.5
 NICHE_TYPES = 3
 
 
-def _niches(path, label, params, groups) -> dict | None:
+def niche_name(suggested, source=None) -> str:
+    """SCIMAP Pro's suggested neighborhood name made readable: a cell type that is only a number is named with its
+    column and the neighborhood after it ("0 (1)" -> "Cluster 0-rich (1)"); a named type is kept ("Tumor (2)")."""
+    from plexora.plugins.scimap.server import headlines
+
+    text = str(suggested)
+    m = re.fullmatch(r"(-?\d+(?:\.\d+)?)((?:\s*\(\d+\))?)", text.strip())
+    if not m or not source:
+        return text
+    name = headlines.feature_name(m.group(1), source)
+    return f"{name[:1].upper()}{name[1:]}-rich{(' ' + m.group(2).strip()) if m.group(2) else ''}"
+
+
+def _niches(path, label, params, groups, source=None) -> dict | None:
     """Each neighborhood across images, from SCIMAP Pro's `sp.domainEnrichment(imageId=)`: its suggested
     name, its defining types with the median per-image ratio and "enriched in k of n images" (and the
     adjusted p from six images), and the images it is present in. The image is the unit throughout; no
@@ -1079,7 +1093,8 @@ def _niches(path, label, params, groups) -> dict | None:
                           "k": int(r.get("nEnriched") or 0), "n": int(r.get("nImages") or 0),
                           "p": _num(r.get("p"), 4), "p_adj": _num(r.get("pAdj"), 4),
                           "pooled": median is None})
-        rows.append({"id": gid, "name": str(d.get("suggestedName") or gid), "cells": int(d.get("nCells") or 0),
+        rows.append({"id": gid, "name": niche_name(d.get("suggestedName") or gid, source),
+                     "cells": int(d.get("nCells") or 0),
                      "share": _num(d.get("share"), 4), "present": int(d.get("imagesPresent") or 0),
                      "counted": int(d.get("imagesCounted") or 0), "n_images": n_images, "types": types,
                      "near": [s.strip() for s in str(d.get("nearDuplicates") or "").split(",") if s.strip()]})
@@ -1302,6 +1317,22 @@ def _quality_checks_note(eff, images=None) -> str:
     return out
 
 
+def _skipped_checks(eff) -> list:
+    """The checks Check quality could not make, for its headline (PR-2-3): what the notes' "Also read" leaves out
+    stays said where it is seen."""
+    checks = (eff or {}).get("checks") or {}
+    if checks.get("missing"):
+        return [str(checks["missing"]).strip()]
+    out = []
+    measured = any(checks.get(k) for k in ("size", "dna", "transcripts", "controls"))
+    if not measured and ("tail" in checks or checks.get("per_image")):
+        out.append("Size and stain not checked: no area column or nuclear stain.")
+    if checks.get("no_stain") and not checks.get("dna"):
+        out.append(f"No faint-nucleus check: {checks['no_stain']}" + ("" if str(checks["no_stain"]).endswith(".")
+                                                                       else "."))
+    return out
+
+
 def _image_check(path, eff) -> dict:
     """The whole-image check's verdict (COMPUTATIONAL-R4-13): `{failed: [..],
     rows, text, pooled}` from `pp.filterCells`' per-image table."""
@@ -1412,7 +1443,10 @@ def by_type_report(counts, types, keep=()) -> dict | None:
         least = min(others, key=lambda r: r["pct"] or 0) if others else None
         warn = f"Leaving these out removes {worst['pct']:g}% of {worst['type']}" + (
             f" and {least['pct'] or 0:g}% of {least['type']}." if least else ".")
-    return {"column": types, "overall": _num(overall, 1), "rows": rows, "text": line, "warn": warn,
+    from plexora.plugins.scimap.server import headlines
+
+    return {"column": types, "column_title": headlines.column_title(types) if types else types,
+            "overall": _num(overall, 1), "rows": rows, "text": line, "warn": warn,
             "kept": sorted(set(keep or ()))}
 
 
@@ -1430,14 +1464,24 @@ def quality_summary(path, label, work, eff=None):
         rows.append([str(image), n, bad] + [int(row[k]) for k in kinds] + [_num(100 * bad / max(n, 1), 1)])
     total = int(table.values.sum())
     flagged = int(sum(table[k].sum() for k in kinds))
-    why = ", ".join(f"{int(table[k].sum()):,} {k}" for k in kinds) if kinds else "none"
+    why = ", ".join(f"{int(table[k].sum()):,} {k}" for k in sorted(kinds, key=lambda k: -int(table[k].sum()))
+                    if int(table[k].sum())) if kinds else "none"
+    why = why or "none"
     images = _image_check(path, eff) if (eff.get("checks") or {}).get("per_image") else {}
     by_type = _flagged_by_type(path, label, eff.get("types_column"), work)
-    rest = (f" ({100 * flagged / max(total, 1):.1f}%): {why}. Nothing was deleted; the flags are in {label}."
-            + _quality_checks_note(eff, images))
+    rest = f" ({100 * flagged / max(total, 1):.1f}%): {why}. Nothing was deleted."
+    for said in _skipped_checks(eff):
+        rest += " " + said
+    if images.get("failed"):
+        rest += " " + images["text"]
     if by_type and by_type.get("text"):
         rest += " " + by_type["text"]
+    # What the other checks read, and an image check that found nothing, go under the headline as notes.
+    notes = [_quality_checks_note(eff, None).strip(),
+             images.get("text") if images.get("text") and not images.get("failed") else None,
+             "The flags are a column of their own, for Color by and the leave-out below."]
     return {"headline": {"strong": f"{flagged:,} of {total:,} cells flagged", "rest": rest},
+            "notes": [{"text": t, "kind": "caveat"} for t in notes if t],
             "flagged": flagged, "n_cells": total, "column": label,
             # The reasons a "Leave flagged out" can choose from, largest first.
             "reasons": sorted(({"value": str(k), "label": _reason_word(k), "n": int(table[k].sum())}
@@ -1687,6 +1731,7 @@ def proximity_summary(path, label, work, eff):
                      if record["volume"] is not None else None, record["chosen"],
                      _num(100 * record["density"], 2) if record["density"] is not None else None])
     made = headlines.proximity(records, kinds, reach=_reach(eff, work),
+                               column=((eff or {}).get("inputs") or {}).get("source"),
                                sample_word=headlines._words(work).get("sample") or "image")  # noqa: SLF001
     columns = [{"key": "image", "label": "Image"}, {"key": "zone", "label": "Cells in the zone", "num": True},
                {"key": "cells", "label": "All cells", "num": True},
@@ -1721,6 +1766,7 @@ def aggregates_summary(path, label, work, eff):
                              _num(100 * n / total, 2) if total else None])
     k = (eff or {}).get("kwargs") or {}
     made = headlines.aggregates(per_image, purity=k.get("purity"), reach=_reach(eff, work), below=BELOW_PURITY,
+                                column=((eff or {}).get("inputs") or {}).get("source"),
                                 sample_word=headlines._words(work).get("sample") or "image")  # noqa: SLF001
     columns = [{"key": "image", "label": "Image"}, {"key": "aggregate", "label": "Aggregate of"},
                {"key": "cells", "label": "Cells", "num": True}, {"key": "share", "label": "% of the image", "num": True}]
@@ -1746,6 +1792,7 @@ def hotspots_summary(path, label, work, eff):
     marker = bool(((eff or {}).get("inputs") or {}).get("marker"))
     made = headlines.hotspots(records, alpha=_finite_num(params.get("alpha")) or _finite_num(k.get("alpha")) or 0.05,
                               reach=_reach(eff, work), marker=marker,
+                              column=((eff or {}).get("inputs") or {}).get("source"),
                               sample_word=headlines._words(work).get("sample") or "image")  # noqa: SLF001
     columns = [{"key": "feature", "label": "Marker" if marker else "Cell type"}, {"key": "image", "label": "Image"},
                {"key": "hot", "label": "Hot cells", "num": True}, {"key": "cold", "label": "Cold cells", "num": True},
@@ -1803,6 +1850,7 @@ def gradients_summary(path, label, work, eff):
     words = headlines._words(work)  # noqa: SLF001
     made = headlines.gradients(records, reference, far=f", cells within {far:g} {'µm' if um else 'px'}" if far else "",
                                left_out=left_out, min_cells=k.get("minCells"),
+                               column=((eff or {}).get("inputs") or {}).get("source"),
                                sample_word=words.get("sample") or "image", feature_word=words.get("feature") or "marker")
     order = {f: i for i, (f, _rows) in enumerate(headlines.gradient_rank(records))}
     place = {img: i for i, img in enumerate(measured)}
@@ -1850,6 +1898,8 @@ def boundary_summary(path, label, work, eff):
     k = (eff or {}).get("kwargs") or {}
     made = headlines.boundary(records, per_image, composition=composition, regions=k.get("region") or "",
                               reach=_reach(eff, work), foreign=_finite_num(k.get("minForeign")),
+                              labels=((eff or {}).get("inputs") or {}).get("labels") or k.get("phenotype"),
+                              below=BELOW_PURITY,
                               sample_word=headlines._words(work).get("sample") or "image")  # noqa: SLF001
     order = {img: i for i, img in enumerate(natural({r["image"] for r in records}))}
     records.sort(key=lambda r: (order.get(r["image"], 0), -r["cells"], r["region"], r["faces"]))
@@ -2410,7 +2460,8 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
                                density=display.get("density"))
         if display.get("density_ask"):
             body["density_ask"] = display["density_ask"]
-        body.update(headlines.composition(body, sample_word=headlines._words(work).get("sample") or "image"))  # noqa: SLF001
+        body.update(headlines.composition(body, sample_word=headlines._words(work).get("sample") or "image",  # noqa: SLF001
+                                          column=source))
         if split and eff.get("key") == "sp.roiEnrichment":
             body.update(composition_enrichment(path, label, split, body, drawn))
     elif tool_id == "expression":
@@ -2430,7 +2481,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     elif tool_id == "neighborhoods":
         body = neighborhoods(path, label, source, work)
         body.update(headlines.labels(body, tool_id))
-        said = headlines.near_duplicate_domains(body.get("near_duplicates"))
+        said = headlines.near_duplicate_domains(body.get("near_duplicates"), len(body.get("groups") or ()))
         if said:
             body["warnings"] = said
             body["headline"] = {**body["headline"],

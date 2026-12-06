@@ -1119,7 +1119,7 @@ def _neighborhoods(tool_id, view_id, body, opts, entry, mode):
     name = _namer("neighborhoods", body.get("column"))
     groups = [g for g in body.get("groups") or [] if isinstance(g, dict)]
     comp = body.get("composition") or {}
-    kind = _namer("")
+    kind = _namer("", comp.get("column"))
     kinds = [str(k) for k in comp.get("kinds") or []]
     fr = comp.get("fractions") or []
     want = set(_shown(opts, entry, "groups"))
@@ -1158,8 +1158,9 @@ def _neighborhoods(tool_id, view_id, body, opts, entry, mode):
                 facts.append(_fact(f"{said}: {_pct(share)} of its {w['units']}.", group=gid, marker=kinds[k]))
     caveats = []
     for members in body.get("near_duplicates") or []:
-        caveats.append(_fact(f"{_cap(_and([name(m) for m in members]))} hold nearly the same mix: likely one "
-                             "compartment.", group=str(members[0])))
+        who = (f"All {len(members)} neighborhoods" if len(members) >= len(groups) > 1
+               else _cap(_and([name(m) for m in members])))
+        caveats.append(_fact(f"{who} hold nearly the same mix: likely one compartment.", group=str(members[0])))
         break
     niches = body.get("niches") or {}
     rare = [r for r in niches.get("rows") or [] if (r.get("n_images") or 0) >= 2
@@ -1173,9 +1174,15 @@ def _neighborhoods(tool_id, view_id, body, opts, entry, mode):
                                  f"{w['sample']}'s {w['units']}.", group=r["id"]))
     caveats.append(_tiny(groups, name, w))
     lead = next((f["target"] for f in facts if (f.get("target") or {}).get("group")), {})
-    could = _could(f"{_cap(name(lead['group']))} may be a tissue compartment rich in {kind(lead['marker'])}; check it on "
-                   "the tissue.", group=lead["group"], marker=lead["marker"]) if lead.get("marker") else \
-        _could("Each neighborhood may be a tissue compartment; check them on the tissue.")
+    alike = {str(m) for members in body.get("near_duplicates") or () for m in members}
+    if lead.get("group") and str(lead["group"]) in alike:
+        # Neighborhoods that hold nearly the same mix do not differ: no compartment is read into one of them.
+        could = None
+    elif lead.get("marker"):
+        could = _could(f"{_cap(name(lead['group']))} may be a tissue compartment rich in {kind(lead['marker'])}; check "
+                       "it on the tissue.", group=lead["group"], marker=lead["marker"])
+    else:
+        could = None if alike else _could("Each neighborhood may be a tissue compartment; check them on the tissue.")
     return _fit(facts, caveats, could)
 
 

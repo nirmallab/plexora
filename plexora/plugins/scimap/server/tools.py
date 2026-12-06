@@ -1507,9 +1507,83 @@ def name_base(tool_id, params, source=None) -> str:
     return tool_id
 
 
-def setting_name(tool_id, params, work=None, source=None) -> str:
+def _input_word(value) -> str:
+    """A column a step reads, as a part of a name: `leiden_r1` as it is, at most 24 characters."""
+    return re.sub(r"[^A-Za-z0-9_]+", "", str(value))[:24].strip("_")
+
+
+def naming_inputs(tool_id, params, source=None, work=None) -> dict:
+    """`{field: column}` of the columns a step reads that can tell two runs apart: its main column (`source`, as
+    resolved) and every other column field the settings set and show. Not a column its base word already
+    says (Find markers' groups, Batch correction's batches), nor a display-only one (UMAP's colour)."""
+    if tool_id not in TOOLS or tool_id in FIXED_NAMES:
+        return {}
+    fields = TOOLS[tool_id]["fields"]
+    p = {**defaults(tool_id), **{k: v for k, v in (params or {}).items() if v not in (None, "")}}
+    in_base = {"markers": {"source"}, "batch": {"by"}}.get(tool_id, set())
+    out = {}
+    for f in fields:
+        if f["kind"] != "column" or f.get("display") or f.get("naming") is False or f["name"] in in_base:
+            continue
+        if not _shows(f, p, fields, work):
+            continue
+        value = source if f["name"] == "source" and source else p.get(f["name"])
+        if value not in (None, ""):
+            out[f["name"]] = str(value)
+    return out
+
+
+def run_inputs(tool_id, eff) -> dict:
+    """`{field: column}` a run read, for the fields `naming_inputs` counts: what SCIMAP Pro was called on,
+    pinned values included."""
+    if tool_id not in TOOLS:
+        return {}
+    in_base = {"markers": {"source"}, "batch": {"by"}}.get(tool_id, set())
+    names = {f["name"] for f in TOOLS[tool_id]["fields"]
+             if f["kind"] == "column" and not f.get("display") and f.get("naming") is not False
+             and f["name"] not in in_base}
+    out = {}
+    for name in names:
+        value = _pinned_value(eff, name) if name in PINNED_FIELDS else ((eff or {}).get("inputs") or {}).get(name)
+        if value not in (None, ""):
+            out[name] = str(value)
+    return out
+
+
+def first_inputs(cell) -> dict | None:
+    """The columns a step's names were first made on (`cell["named_on"]`): a name made on them leaves them out,
+    one made on other columns says them. A step that ran before this was kept: what its shown run read. None
+    for a step that has not run."""
+    if (cell or {}).get("named_on") is not None:
+        return dict(cell["named_on"])
+    from plexora.plugins.scimap.server import lineage
+
+    shown = lineage.shown_run(cell) if cell else None
+    eff = (shown or {}).get("effective") or {}
+    if not eff:
+        return None
+    return run_inputs((cell or {}).get("tool"), eff)
+
+
+def _differ(inputs, first) -> dict:
+    """The inputs that are not the step's first choice. A field the first run did not record (or this one does
+    not set) is not a difference: it was resolved to the same default."""
+    if first is None:
+        return {}
+    return {k: v for k, v in sorted(inputs.items()) if k in first and str(first[k]) != str(v)}
+
+
+def name_key(name, differ) -> str:
+    """The key a step keeps a name under (`cell["names"]`): the setting name, then each input that is not its
+    first choice (`hotspots_r42_a0p1|source=leiden_r1`). On the first choice it is the setting name alone, as
+    a step that ran before inputs took part keeps it."""
+    return name + "".join(f"|{k}={v}" for k, v in sorted((differ or {}).items()))
+
+
+def setting_name(tool_id, params, work=None, source=None, inputs=None) -> str:
     """The automatic result name of a step with these settings, before it is made unique: the tool's word, then
-    what its settings say (module comment above). Deterministic: the same settings give the same name."""
+    the columns in `inputs` (`{field: column}`, the ones that are not the step's first choice), then what its
+    settings say (module comment above). Deterministic: the same settings give the same name."""
     fields = TOOLS[tool_id]["fields"]
     p = {**defaults(tool_id), **{k: v for k, v in (params or {}).items() if v not in (None, "")}}
     skip = {"method"} if tool_id in ("cluster", "batch") else set()
@@ -1527,7 +1601,8 @@ def setting_name(tool_id, params, work=None, source=None) -> str:
         revealed = [f["name"] for f in fields if name in (f.get("show_if") or {})]
         if revealed and any(words.get(r) for r in revealed):
             words[name] = ""
-    parts = [name_base(tool_id, p, source)] + [w for w in words.values() if w]
+    said = [_input_word(v) for _, v in sorted((inputs or {}).items())]
+    parts = [name_base(tool_id, p, source)] + [w for w in said if w] + [w for w in words.values() if w]
     name = "_".join(parts)
     if len(name) > NAME_MAX:
         import hashlib
@@ -1583,21 +1658,65 @@ def other_labels(document, cell_id) -> set:
     return out
 
 
+def _key_inputs(key, first) -> dict:
+    """The inputs a name was made on, from its key (`name_key`) and the step's first choice."""
+    out = dict(first or {})
+    for part in str(key).split("|")[1:]:
+        field, _, value = part.partition("=")
+        out[field] = value
+    return out
+
+
+def _writer_inputs(document, column, cell_id) -> dict | None:
+    """The inputs another step wrote `column` from, or None when no other step wrote it (a column of the file)."""
+    for cell in (document or {}).get("cells") or []:
+        if cell["id"] == cell_id:
+            continue
+        for key, value in own_names(cell).items():
+            if value == column:
+                return _key_inputs(key, first_inputs(cell))
+        for run in ((cell.get("run") or {}), (cell.get("run") or {}).get("previous") or {}):
+            eff = run.get("effective") or {}
+            if eff.get("label") == column:
+                return run_inputs(cell.get("tool"), eff)
+    return None
+
+
 def auto_label(tool_id, params, work, document, cell_id, source=None, taken=None) -> tuple:
-    """`(label, name)`: the result name a step gets when none is typed, and the setting name behind it. Its own
-    earlier column of the same settings is written again; any other name in the file or used by another step
-    makes a new one (`_2`, `_3`)."""
-    name = setting_name(tool_id, params, work, source)
+    """`(label, key)`: the result name a step gets when none is typed, and the key its names keep it under.
+
+    A rerun never overwrites an earlier column made otherwise (owner, 2026-12-06). Its own earlier column of the
+    same settings on the same columns is written again; a name made on columns that are not the step's first
+    choice says them (`hotspots_leiden_r1_r42_a0p1`), and so does one another step already wrote from other
+    columns; any other name in the file, used by another step or by this step's other settings makes a new one
+    (`_2`, `_3`)."""
     cell = next((c for c in (document or {}).get("cells") or [] if c["id"] == cell_id), None)
+    inputs = naming_inputs(tool_id, params, source, work)
+    first = first_inputs(cell)
+    differ = _differ(inputs, first)
+    short = setting_name(tool_id, params, work, source)
+    key = name_key(short, differ)
     mine = own_names(cell)
     others = other_labels(document or {}, cell_id)
     if taken is None:
         taken = {c["name"] for c in (work or {}).get("columns") or []} | \
                 {str(k) for k in (work or {}).get("uns") or []} | others
-    if mine.get(name) and mine[name] not in others:
-        return mine[name], name
-    free = set(mine.values()) - others
-    return _unique(name, set(taken) - free), name
+    if mine.get(key) and mine[key] not in others:
+        return mine[key], key
+    # This step's columns from other settings or columns are as taken as anyone's. Its shown run's column is
+    # free only when no recorded name says what made it (a run from before names were kept).
+    blocked = set(taken) | set(mine.values())
+    shown_label = (((cell or {}).get("run") or {}).get("effective") or {}).get("label")
+    if shown_label and shown_label not in mine.values() and shown_label not in others:
+        blocked.discard(shown_label)
+    name = setting_name(tool_id, params, work, source, differ) if differ else short
+    if name in blocked and not differ and inputs:
+        # Written already: from other columns (another step's), say ours; from the same ones, a number.
+        wrote = _writer_inputs(document, name, cell_id)
+        other = {k: v for k, v in inputs.items() if wrote is not None and k in wrote and str(wrote[k]) != str(v)}
+        if other:
+            name = setting_name(tool_id, params, work, source, other)
+    return _unique(name, blocked), key
 
 
 def preview_label(document, work, cell, source=None) -> str | None:
@@ -2054,12 +2173,13 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     # (INTERPRETATION-23: two Distance steps wrote one uns key;
     # ARCHITECTURE-R2-01: one name on two data objects).
     taken = {c["name"] for c in work.get("columns") or []} | {str(k) for k in work.get("uns") or []}
-    own = None
+    own = own_source = None
     taken |= other_labels(document, cell_id)
     # This step's own previous label is not "taken": a rerun overwrites it.
     for cell in document.get("cells") or []:
         if cell["id"] == cell_id:
             own = ((cell.get("run") or {}).get("effective") or {}).get("label")
+            own_source = (((cell.get("run") or {}).get("effective") or {}).get("inputs") or {}).get("source")
             taken.discard(own)
     source = p.get("source")
     field = next((f for f in tool["fields"] if f["name"] == "source"), None)
@@ -2115,7 +2235,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         pass
     elif tool_id in FIXED_NAMES or not any(f["kind"] == "label" for f in tool["fields"]):
         # A rerun of Name groups keeps its column, so the steps reading it stay put.
-        label = own if tool_id == "name_groups" and own else default_label(tool_id, p, taken, source)
+        # Read from another column it names other groups: a column of its own, never the earlier one overwritten.
+        keep = tool_id == "name_groups" and own and (not own_source or own_source == source)
+        label = own if keep else default_label(tool_id, p, taken | ({own} if own else set()), source)
     else:
         # Named by its settings (`auto_label`): other settings, a new column; the same, its own again. A corrected
         # input chosen automatically names the result as a chosen one does.
@@ -3005,9 +3127,31 @@ def pins(tool_id, params, effective) -> dict:
         if name not in fields or (params or {}).get(name) not in (None, ""):
             continue
         value = _pinned_value(effective, name)
+        if not value and name == "use" and effective:
+            # Clustering and UMAP on the marker values: pinned to them, so a Batch correction made later
+            # never moves a step that already ran.
+            value = MARKER_VALUES
         if value:
             out[name] = value
     return out
+
+
+def unpinned_use(cell) -> str | None:
+    """What a Clustering or UMAP step that ran without a Use value read (`MARKER_VALUES`, or the correction its
+    run names), to pin when the notebook opens; None when there is nothing to pin (a new step, or one pinned)."""
+    tool_id = (cell or {}).get("tool")
+    fields = TOOLS.get(tool_id, {}).get("fields") or ()
+    if not any(f["kind"] == "representation" for f in fields):
+        return None
+    if str(((cell or {}).get("params") or {}).get("use") or "").strip():
+        return None
+    from plexora.plugins.scimap.server import lineage
+
+    shown = lineage.shown_run(cell) or {}
+    eff = shown.get("effective") or {}
+    if shown.get("status") != "done" or not eff:
+        return None
+    return _pinned_value(eff, "use") or MARKER_VALUES
 
 
 def _sample_rows(document) -> dict:
@@ -3703,6 +3847,13 @@ def _pseudobulk_chips(k) -> list:
     return out
 
 
+def _rep_words(rep) -> str:
+    """A corrected representation as the settings line says it: "the Harmony-corrected values", never its key."""
+    from plexora.plugins.scimap.server import headlines
+
+    return "the " + headlines.column_title(rep)
+
+
 def chips(tool_id, eff, work, ran=None) -> list:
     """The settings line under a completed step's title. `ran` is the run's
     recorded lineage: what SCIMAP Pro reports it read wins over the form."""
@@ -3723,7 +3874,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
         if k.get("useRep"):
             # A Batch correction's representation, over a graph of its own.
             partitioned = True
-            out.append(f"On {k['useRep']} (corrected)"
+            out.append(f"On {_rep_words(k['useRep'])}"
                        + (f", graph of {k['leidenNearestNeighbors']} neighbors" if k.get("leidenNearestNeighbors")
                           else ""))
         elif partitioned and said.get("from") == "file":
@@ -3756,7 +3907,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
     elif tool_id == "umap":
         out += [f"{k.get('nNeighbors')} neighbors", f"Minimum distance {k.get('minDist'):g}",
                 "No seed" if k.get("randomState") is None else f"Seed {k.get('randomState')}"]
-        out += [f"On {k['useRep']} (corrected)"] if k.get("useRep") else _matrix_chip(k, work)
+        out += [f"On {_rep_words(k['useRep'])}"] if k.get("useRep") else _matrix_chip(k, work)
     elif tool_id == "batch":
         shown = eff.get("display") or {}
         out += ["Harmony" if k.get("method") == "harmony" else "ComBat", f"Batch {k.get('batch')}",

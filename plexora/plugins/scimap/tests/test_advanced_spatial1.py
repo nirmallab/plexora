@@ -24,6 +24,11 @@ OK = {"installed": True, "compatible": True}
 TYPES = ["B", "T", "Tumor"]
 
 
+def _all(made) -> str:
+    """The headline and the notes under it: what a step says, wherever it says it."""
+    return " ".join([headlines.text(made["headline"])] + [n["text"] for n in made.get("notes") or ()])
+
+
 def _work(path=None, **extra):
     return {"exists": True, "path": path, "images": ["img0", "img1", "img2"], "image_column": "imageid",
             "uns": [], "layers": ["X"], "raw": False, "markers": ["DNA1", "CD3", "KRT"], "data_mode": "imaging",
@@ -143,8 +148,8 @@ def test_proximity_arguments_and_refusals(world):
 def test_proximity_headline_says_there_is_no_p_value():
     rows = [{"image": "a", "volume": 0.1, "density": 0.5}, {"image": "b", "volume": 0.3, "density": 0.7},
             {"image": "c", "volume": 0.2, "density": 0.6}]
-    said = headlines.text(headlines.proximity(rows, ["T", "Tumor"], reach=", within 20 px")["headline"])
-    assert said.startswith("A median 20.0% of cells sit where T and Tumor meet (from 10.0% to 30.0% by image)")
+    said = _all(headlines.proximity(rows, ["T", "Tumor"], reach=", within 20 px"))
+    assert said.startswith("A median 20.0% of cells sit where T and Tumor meet (10.0% to 30.0% by image)")
     assert "a median 60.0% of the T and Tumor cells are in that zone" in said
     assert headlines.NO_P in said and "Cell–cell interaction" in said
     one = headlines.proximity(rows[:1], ["T", "Tumor"])
@@ -194,9 +199,10 @@ def test_a_done_aggregates_step_gives_its_column_the_aggregates_role():
 def test_aggregates_headline_names_the_purity_and_that_nothing_is_tested():
     made = headlines.aggregates({"a": {"Tumor": 30, "T": 10, "non-significant": 60},
                                  "b": {"Tumor": 10, "non-significant": 90}}, purity=60, reach=", within 30 px")
-    said = headlines.text(made["headline"])
-    assert said.startswith("25.0% of cells are in a patch of one cell type (Tumor 20.0%, T 5.0%) at 60% purity")
-    assert "from 10.0% to 40.0% by image" in said and "No test" in said and "'non-significant'" in said
+    said = _all(made)
+    assert said.startswith("25.0% of cells are in a patch of one cell type: Tumor (20.0%) and T (5.0%)")
+    assert "10.0% to 40.0% by image" in said and "No test" in said and "'non-significant'" in said
+    assert "within 30 px is at least 60% one cell type" in said and "No test" not in headlines.text(made["headline"])
 
 
 # -- Hotspots --------------------------------------------------------------------------------------------------
@@ -238,7 +244,7 @@ def test_proximity_runs_with_a_per_image_table_and_bars(world, tissue):
     _run(tissue, eff)
     work = _work_after(tissue)
     body = results.summarize("proximity", eff, tissue, work)
-    said = headlines.text(body["headline"])
+    said = _all(body)
     assert said.startswith("A median ") and "of cells sit where T and Tumor meet" in said
     assert ", within 30 px" in said and headlines.NO_P in said
     assert [r[0] for r in body["table"]["rows"]] == ["img0", "img1", "img2"]
@@ -263,8 +269,8 @@ def test_aggregates_run_writes_a_column_the_tissue_map_and_table_read(world, tis
     work = _work_after(tissue)
     assert "Tumor" in next(c for c in work["columns"] if c["name"] == "aggregates_p60_r30")["categories"]
     body = results.summarize("aggregates", eff, tissue, work)
-    said = headlines.text(body["headline"])
-    assert "of cells are in a patch of one cell type" in said and "at 60% purity, within 30 px" in said
+    said = _all(body)
+    assert "of cells are in a patch of one cell type" in said and "within 30 px is at least 60% one cell type" in said
     assert {r[0] for r in body["table"]["rows"]} == {"img0", "img1", "img2"}
     assert body["unit"]["text"] == "3 images, 2,700 cells – describes these images."
     c = views.context("aggregates", eff, work)
@@ -280,7 +286,7 @@ def test_hotspots_run_calls_hot_and_cold_cells_per_image(world, tissue):
     _run(tissue, eff)
     work = _work_after(tissue)
     body = results.summarize("hotspots", eff, tissue, work)
-    said = headlines.text(body["headline"])
+    said = _all(body)
     assert said.startswith("Tumor: ") and " hot cells" in said and "within each image, within 40 px" in said
     assert "not independent" in said
     assert sum(r[2] for r in body["table"]["rows"]) > 0  # the tumor block is hot

@@ -170,7 +170,7 @@ def test_clustering_uses_the_latest_correction_by_default():
     # Named by the corrected input, so a rerun on the marker values writes a column of its own.
     assert eff["label"] == "leiden_r0p6_harmony_imageid"
     assert tools.preview_label(doc, work, {"id": "c_1", "tool": "cluster", "params": {}}) == eff["label"]
-    assert "On integrate_harmony_imageid (corrected), graph of 15 neighbors" in tools.chips("cluster", eff, work)
+    assert "On the Harmony-corrected values, graph of 15 neighbors" in tools.chips("cluster", eff, work)
     # Pinned at the first run: a later correction does not move it.
     assert tools.pins("cluster", {}, eff) == {"use": "integrate_harmony_imageid"}
     assert tools.use_choices(doc, work) == [tools.MARKER_VALUES, "integrate_harmony_imageid"]
@@ -201,7 +201,7 @@ def test_umap_lays_out_the_correction_over_a_graph_of_its_own():
     assert eff["label"] == "umap_n15_md0p1_harmony_imageid"
     plain = tools.effective("umap", {"use": tools.MARKER_VALUES}, work, _doc([_batch_cell()]), "c_u")
     assert plain["label"] == "umap_n15_md0p1" and plain["kwargs"].get("useRep") is None
-    assert "On integrate_harmony_imageid (corrected)" in tools.chips("umap", eff, work)
+    assert "On the Harmony-corrected values" in tools.chips("umap", eff, work)
 
 
 # -- the result ------------------------------------------------------------------------------------------------------

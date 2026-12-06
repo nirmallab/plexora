@@ -284,16 +284,62 @@ def feature_name(feature, column=None) -> str:
     return name
 
 
-#: What a cluster is called, by the word its automatic name starts with (`tools.name_base`).
-_GROUP_WORDS = {"leiden": "cluster", "kmeans": "cluster"}
+#: A step's column in words, by the word its automatic name starts with (`tools.name_base`): `(before a
+#: label, in a sentence)` -- "cluster 7", "the clusters".
+_COLUMN_WORDS = {"leiden": ("cluster", "clusters"), "kmeans": ("cluster", "clusters"), "cluster": ("cluster", "clusters"),
+                 "neighborhoods": ("neighborhoods", "neighborhoods"), "aggregates": ("aggregates", "aggregates"),
+                 "quality": ("quality flag", "quality flags"), "hotspots": ("hotspots", "hotspots"),
+                 "celltypes": ("cell type", "cell types"), "boundary": ("boundary", "boundaries"),
+                 "gradients": ("distance band", "distance bands")}
+#: Words an automatic name can start with besides a tool's id.
+_NAME_BASES = ("leiden", "kmeans", "integrate")
+
+
+def _name_base(column) -> str | None:
+    """The word an automatic name starts with (`tools.name_base`), or None for a name a person chose."""
+    from plexora.plugins.scimap.server import tools
+
+    text = str(column)
+    named = {t for t, spec in tools.TOOLS.items() if any(f["kind"] == "label" for f in spec["fields"])}
+    for base in sorted(named | set(_NAME_BASES), key=len, reverse=True):
+        if text == base or text.startswith(base + "_"):
+            return base
+    return None
 
 
 def column_word(column) -> str:
     """The word a number label is named with: its column without the part its settings add (`tools.setting_name`:
     `leiden_r0p6` -> "cluster", `neighborhoods_r42_n6` -> "neighborhoods"), so a headline says "cluster 7", not
     "leiden_r0p6 7". A name a person chose (no setting part) is kept as it is."""
+    base = _name_base(column)
+    if base in _COLUMN_WORDS:
+        return _COLUMN_WORDS[base][0]
     stem = re.sub(r"(_[a-z]{0,3}\d[0-9a-z]*)+$", "", str(column)) or str(column)
-    return _GROUP_WORDS.get(stem, stem)
+    return _COLUMN_WORDS.get(stem, (stem,))[0]
+
+
+def column_title(column) -> str:
+    """A column as a sentence says it, never its key: `leiden_r0p6` -> "clusters", `quality_r42_edge` ->
+    "quality flags", `aggregates_p60_r42` -> "aggregates", `integrate_harmony_imageid` -> "Harmony-corrected
+    values", `leiden_r1_named` -> "named clusters". A name a person chose is said as it is. Pickers (Color by)
+    keep the true names; this is for text."""
+    text = str(column or "")
+    if not text:
+        return ""
+    if text.endswith("_named") and len(text) > 6:
+        inner = column_title(text[:-6])
+        return f"named {inner}" if inner != text[:-6] else text
+    base = _name_base(text)
+    if base == "integrate":
+        return corrected_words(text.split("_")[1] if text.count("_") >= 1 else None)[len("the "):]
+    if base in _COLUMN_WORDS:
+        return _COLUMN_WORDS[base][1]
+    if base is not None:
+        from plexora.plugins.scimap.server import tools
+
+        name = str(tools.TOOLS[base]["name"])
+        return name if name[1:2].isupper() else name[:1].lower() + name[1:]
+    return text
 
 
 def _in_stratum(row) -> str:
@@ -582,16 +628,18 @@ def _median(values) -> float:
     return ordered[n // 2] if n % 2 else (ordered[n // 2 - 1] + ordered[n // 2]) / 2
 
 
-def proximity(rows, kinds, *, reach="", sample_word="image") -> dict:
+def proximity(rows, kinds, *, reach="", sample_word="image", column=None) -> dict:
     """Proximity score: how much of each image lies where every chosen type is in a cell's neighborhood
     (volume: of all cells) and how much of the chosen types' own cells (density), the median over the images
     when there are several. Nothing is tested (`NO_P`). `rows`: `[{image, volume, density}]`, shares 0-1."""
-    names = _and(kinds) if kinds else "the chosen types"
+    names = _and([feature_name(k, column) for k in kinds]) if kinds else "the chosen types"
     usable = [r for r in rows if _finite(r.get("volume")) is not None]
+    notes = [{"text": NO_P, "kind": "caveat"}]
     contract = {"kinds": list(kinds), "n_images": len(usable), "p_read": False, "test": None}
     if not usable or not any(_finite(r["volume"]) for r in usable):
         return {"headline": {"strong": f"No cell has {names} all in its neighborhood",
-                             "rest": f"{reach}. A wider radius makes the zone larger."}, "contract": contract}
+                             "rest": f"{reach}. A wider radius makes the zone larger."}, "contract": contract,
+                "notes": notes}
     vol = [_finite(r["volume"]) for r in usable]
     den = [_finite(r.get("density")) or 0.0 for r in usable]
     contract.update(volume=_median(vol), density=_median(den))
@@ -600,12 +648,13 @@ def proximity(rows, kinds, *, reach="", sample_word="image") -> dict:
         rest = f"{reach}; {_share(den[0])} of the {names} cells are in that zone."
     else:
         strong = f"A median {_share(_median(vol))} of cells sit where {names} meet"
-        rest = (f" (from {_share(min(vol))} to {_share(max(vol))} by {sample_word}){reach}; a median "
+        rest = (f" ({_share(min(vol))} to {_share(max(vol))} by {sample_word}){reach}; a median "
                 f"{_share(_median(den))} of the {names} cells are in that zone.")
-    return {"headline": {"strong": strong, "rest": f"{rest} {NO_P}"}, "contract": contract}
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": notes}
 
 
-def aggregates(per_image, *, purity=None, reach="", below="non-significant", sample_word="image") -> dict:
+def aggregates(per_image, *, purity=None, reach="", below="non-significant", sample_word="image",
+               column=None) -> dict:
     """Cell aggregates: the share of cells in a patch one cell type fills at `purity`, the types holding most,
     and the range by image. Nothing is tested: the other cells are below the purity threshold, stored as
     `below`. `per_image`: `{image: {aggregate: cells}}`."""
@@ -623,17 +672,22 @@ def aggregates(per_image, *, purity=None, reach="", below="non-significant", sam
     at = f" at {purity:g}% purity" if isinstance(purity, (int, float)) else ""
     contract = {"in_aggregates": n_in / n_cells if n_cells else 0.0, "purity": purity, "p_read": False,
                 "test": None, "types": {k: v for k, v in sorted(by_type.items(), key=lambda kv: -kv[1])}}
-    tail = f" No test: the other cells are below the purity threshold (stored as '{below}')."
+    within = f" {reach.lstrip(', ')}" if reach else ""
+    notes = [{"text": (f"A patch: the neighborhood{within} is at least {purity:g}% one cell type."
+                       if isinstance(purity, (int, float)) else f"A patch: the neighborhood{within} is one cell type."),
+              "kind": "caveat"},
+             {"text": f"No test: the other cells are below the purity threshold (stored as '{below}').",
+              "kind": "caveat"}]
     if not n_in:
         return {"headline": {"strong": "No cell's neighborhood is filled by one cell type",
-                             "rest": f"{at}{reach}. A lower purity finds broader patches.{tail}"},
-                "contract": contract}
+                             "rest": f"{at}. A lower purity finds broader patches."},
+                "contract": contract, "notes": notes}
     top = sorted(by_type.items(), key=lambda kv: -kv[1])[:3]
     strong = f"{_share(n_in / n_cells)} of cells are in a patch of one cell type"
-    rest = f" ({', '.join(f'{k} {_share(v / n_cells)}' for k, v in top)}){at}{reach}"
+    rest = ": " + _and([f"{feature_name(k, column)} ({_share(v / n_cells)})" for k, v in top])
     if len(inside) > 1:
-        rest += f"; from {_share(min(inside))} to {_share(max(inside))} by {sample_word}"
-    return {"headline": {"strong": strong, "rest": rest + "." + tail}, "contract": contract}
+        rest += f"; {_share(min(inside))} to {_share(max(inside))} by {sample_word}"
+    return {"headline": {"strong": strong, "rest": rest + "."}, "contract": contract, "notes": notes}
 
 
 def hotspot_rank(rows) -> list:
@@ -651,7 +705,7 @@ def hotspot_rank(rows) -> list:
                                                  -kv[1]["cold"]))
 
 
-def hotspots(rows, *, alpha=ALPHA, reach="", marker=False, sample_word="image") -> dict:
+def hotspots(rows, *, alpha=ALPHA, reach="", marker=False, sample_word="image", column=None) -> dict:
     """Hotspots: the cell type or marker most often called hot (Getis-Ord, each cell against the rest of its
     own image, the false discovery rate applied per image), its hot and cold cells, and the next ones.
     `rows`: `[{feature, image, hot, cold, cells}]`."""
@@ -660,24 +714,33 @@ def hotspots(rows, *, alpha=ALPHA, reach="", marker=False, sample_word="image") 
     pooled = {name: dict(ranked)[name] for name in dict.fromkeys(str(r["feature"]) for r in rows)}
     contract = {"alpha": alpha, "names": list(pooled), "p_read": True, "unit": "cell",
                 "hot": {k: v["hot"] for k, v in pooled.items()}, "cold": {k: v["cold"] for k, v in pooled.items()}}
-    caveat = (f" Hot and cold are relative to each {sample_word}, so tissue with no structure still gives some "
-              "calls, and neighboring cells share neighbors: the calls are not independent.")
-    how = f", at a false discovery rate of {alpha:g} within each {sample_word}{reach}"
+    # The headline says the calls (computed); what hot means, the method and why calls appear anyway are notes.
+    what_hot = "high" if marker else "concentrated"
+    what_cold = "low" if marker else "sparse"
+    notes = [f"Hot: cells where it is {what_hot} among their neighbors; cold: where it is {what_cold} "
+             f"(Getis-Ord, false discovery rate {alpha:g} within each {sample_word}{reach}).",
+             f"Hot and cold are relative to each {sample_word}, so tissue with no structure still gives some calls, "
+             "and neighboring cells share neighbors: the calls are not independent."]
+    out_notes = [{"text": t, "kind": "caveat"} for t in notes]
     if not ranked or not any(v["hot"] or v["cold"] for _, v in ranked):
         what = "the marker" if marker else ("the cell type" if len(pooled) == 1 else f"{len(pooled)} cell types")
-        return {"headline": {"strong": f"No hot or cold cells for {what}", "rest": how + "." + caveat},
-                "contract": contract}
+        return {"headline": {"strong": f"No hot or cold cells for {what}", "rest": "."},
+                "contract": contract, "notes": out_notes}
+
+    def named(feature):
+        return str(feature) if marker else feature_name(feature, column)
+
     name, lead = ranked[0]
     share = f" ({_share(lead['hot'] / lead['cells'])})" if lead["cells"] else ""
-    strong = f"{name}: {count(lead['hot'], 'hot cell')}{share}, where it is concentrated"
-    rest = f", and {lead['cold']:,} cold, where it is sparse{how}"
+    strong = f"{_capital(named(name))}: {count(lead['hot'], 'hot cell')}{share}"
+    rest = f" and {lead['cold']:,} cold" if lead["cold"] else ""
     if len(lead["shares"]) > 1:
-        rest += f"; from {_share(min(lead['shares']))} to {_share(max(lead['shares']))} hot by {sample_word}"
+        rest += f", {_share(min(lead['shares']))} to {_share(max(lead['shares']))} by {sample_word}"
     rest += "."
-    more = [f"{k} {_share(v['hot'] / v['cells'])}" for k, v in ranked[1:3] if v["cells"] and v["hot"]]
+    more = [f"{named(k)} ({_share(v['hot'] / v['cells'])})" for k, v in ranked[1:3] if v["cells"] and v["hot"]]
     if more:
-        rest += f" Then {', '.join(more)} hot."
-    return {"headline": {"strong": strong, "rest": rest + caveat}, "contract": contract}
+        rest += f" Then {_and(more)}."
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": out_notes}
 
 
 def gradient_rank(records, alpha=ALPHA) -> list:
@@ -698,32 +761,32 @@ def gradient_rank(records, alpha=ALPHA) -> list:
 
 
 def gradients(records, reference, *, alpha=ALPHA, far="", left_out=(), min_cells=None, sample_word="image",
-              feature_word="marker") -> dict:
+              feature_word="marker", column=None) -> dict:
     """Distance gradients: the marker that rises or falls most steadily with distance from the structure (a
     Spearman trend per image, adjusted within it), in how many images, and the next ones. SCIMAP Pro scores a
     monotone trend only, and cells are not independent, so the caveat says both. `records`:
     `[{feature, image, rho, p, cells}]`; `left_out`: the images with no result."""
     ranked = gradient_rank(records, alpha)
     images = sorted({str(r["image"]) for r in records})
-    ref = str(reference or "the structure")
+    ref = feature_name(reference, column) if reference not in (None, "") else "the structure"
     contract = {"reference": reference, "alpha": alpha, "p_read": True, "unit": "cell", "test": "spearman",
                 "names": [f for f, _ in ranked], "n_images": len(images), "left_out": list(left_out)}
-    caveat = (f" Each {sample_word} on its own, a steady rise or fall only: a {feature_word} that peaks partway "
-              f"out scores near zero, so look at the profile. Cells are not independent, so the p-values are "
-              f"small long before a trend is large.")
+    notes = [f"Spearman trend in each {sample_word} on its own, at a false discovery rate of {alpha:g} within "
+             f"it{far}.",
+             f"A steady rise or fall only: a {feature_word} that peaks partway out scores near zero, so look at the "
+             "profile. Cells are not independent, so the p-values are small long before a trend is large."]
     gone = ""
     if left_out:
         why = f"no {ref} cells" + (f", or fewer than {int(min_cells):,} cells" if min_cells else "")
         gone = f" Left out: {_and(list(left_out)[:4])}{' and more' if len(left_out) > 4 else ''} ({why})."
     moving = [(f, rows) for f, rows in ranked
               if any(_finite(r.get("p")) is not None and r["p"] < alpha for r in rows)]
-    how = f", at a false discovery rate of {alpha:g} within each {sample_word}{far}"
+    out_notes = [{"text": t, "kind": "caveat"} for t in notes]
     if not moving:
         n = len(ranked)
         return {"headline": {"strong": f"No {feature_word} rises or falls steadily with distance from {ref}",
-                             "rest": f"{how} ({count(n, feature_word)}, {count(len(images), sample_word)})."
-                                     + gone + caveat},
-                "contract": contract}
+                             "rest": f" ({count(n, feature_word)}, {count(len(images), sample_word)})." + gone},
+                "contract": contract, "notes": out_notes}
 
     def way(rows):
         rhos = [v for v in (_finite(r.get("rho")) for r in rows) if v is not None]
@@ -738,21 +801,22 @@ def gradients(records, reference, *, alpha=ALPHA, far="", left_out=(), min_cells
     if len(images) > 1:
         strong += f" in {len(agree)} of {len(images)} {sample_word}s"
     near = "higher near it" if med < 0 else "lower near it"
-    rest = f" ({near}; Spearman ρ {med:+.2f}{', the median' if len(rows) > 1 else ''}{how})."
+    rest = f" ({near}; Spearman ρ {med:+.2f}{', the median' if len(rows) > 1 else ''})."
     more = [f"{f} {way(rws)[1]}" for f, rws in moving[1:3]]
     if more:
         rest += f" Then {', '.join(more)}."
     contract.update(lead=name, rho=med, agree=len(agree))
-    return {"headline": {"strong": strong, "rest": rest + gone + caveat}, "contract": contract}
+    return {"headline": {"strong": strong, "rest": rest + gone}, "contract": contract, "notes": out_notes}
 
 
 def boundary(records, per_image, *, composition=None, regions="", reach="", foreign=None,
-             sample_word="image") -> dict:
+             sample_word="image", labels=None, below=None) -> dict:
     """Boundaries: the share of cells on an interface between regions, the largest interface (the region, the
-    one it faces, its cells and the share of the region they are), the range by image, and with cell labels
-    what that interface is mostly made of. Nothing is tested. `records`: `[{image, region, faces, cells,
+    one it faces, its cells) and with cell labels what that interface is mostly made of; the range by image, the
+    share of the region and the settings are notes. Nothing is tested. `records`: `[{image, region, faces, cells,
     share}]`; `per_image`: `{image: (interface cells, cells)}`; `composition`: `[{region, faces, phenotype,
-    share}]`."""
+    share}]`; `regions`: the regions column; `labels`: the cell labels column (a region of aggregates is named by
+    its cell type); `below`: the value of cells outside every aggregate."""
     n_in = sum(int(i) for i, _ in per_image.values())
     n = sum(int(t) for _, t in per_image.values())
     pairs = {}
@@ -763,30 +827,45 @@ def boundary(records, per_image, *, composition=None, regions="", reach="", fore
             p["shares"].append(float(r["share"]))
     contract = {"p_read": False, "test": None, "interface": n_in / n if n else 0.0,
                 "pairs": {f"{a} → {b}": v["cells"] for (a, b), v in pairs.items()}}
-    at = f" at {100 * float(foreign):g}% of neighbors in another region" if isinstance(foreign, (int, float)) else ""
-    tail = " No test: two regions that meet along a long line always have many interface cells."
-    what = f" between {regions} regions" if regions else " between regions"
+    aggregates = _name_base(regions) == "aggregates"
+
+    def region_name(value):
+        if below is not None and str(value) == str(below):
+            return "cells outside aggregates" if aggregates else str(value)
+        if aggregates:
+            return f"{feature_name(value, labels)} aggregates"
+        return feature_name(value, regions)
+
+    within = f" {reach.lstrip(', ')}" if reach else ""
+    share = f"at least {100 * float(foreign):g}% of its" if isinstance(foreign, (int, float)) else "some"
+    notes = [f"An interface cell has {share} neighbors{within} in another region.",
+             "No test: two regions that meet along a long line always have many interface cells."]
+    what = (f" between {column_title(regions)}" if _name_base(regions) else f" between {regions} regions") if regions \
+        else " between regions"
     if not n_in or not pairs:
         return {"headline": {"strong": f"No cell sits on an interface{what}",
-                             "rest": f"{reach}{at}. A larger radius or a lower share makes interfaces thicker."
-                                     + tail},
-                "contract": contract}
+                             "rest": ". A larger radius or a lower share makes interfaces thicker."},
+                "contract": contract, "notes": [{"text": t, "kind": "caveat"} for t in notes if t]}
     (region, faces), lead = max(pairs.items(), key=lambda kv: (kv[1]["cells"], kv[0]))
     strong = f"{_share(n_in / n)} of cells sit on an interface{what}"
-    rest = f"{reach}{at}; the largest is {region} facing {faces}, {count(lead['cells'], 'cell')}"
-    if lead["shares"]:
-        word = "a median " if len(lead["shares"]) > 1 else ""
-        rest += f" ({word}{_share(_median(lead['shares']))} of {region}'s cells)"
-    shares = [i / t for i, t in per_image.values() if t]
-    if len(shares) > 1:
-        rest += f"; from {_share(min(shares))} to {_share(max(shares))} of cells by {sample_word}"
+    rest = f"; the largest: {region_name(region)} facing {region_name(faces)}, {count(lead['cells'], 'cell')}"
     made = [c for c in composition or () if str(c.get("region")) == region and str(c.get("faces")) == faces]
     if made:
         top = max(made, key=lambda c: _finite(c.get("share")) or 0.0)
-        rest += f". Its cells are mostly {top['phenotype']} ({_share(_finite(top.get('share')) or 0.0)})"
+        rest += f", mostly {feature_name(top['phenotype'], labels)} ({_share(_finite(top.get('share')) or 0.0)})"
         contract["makeup"] = {str(c["phenotype"]): _finite(c.get("share")) for c in made}
+    rest += "."
+    if lead["shares"]:
+        word = "a median " if len(lead["shares"]) > 1 else ""
+        said = region_name(region)
+        whose = f"the {said}" if said.startswith("cells ") else f"the cells of {said}"
+        notes.insert(0, f"The largest interface holds {word}{_share(_median(lead['shares']))} of {whose}.")
+    shares = [i / t for i, t in per_image.values() if t]
+    if len(shares) > 1:
+        notes.insert(0, f"From {_share(min(shares))} to {_share(max(shares))} of cells by {sample_word}.")
     contract.update(lead=f"{region} → {faces}", lead_cells=lead["cells"])
-    return {"headline": {"strong": strong, "rest": rest + "." + tail}, "contract": contract}
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract,
+            "notes": [{"text": t, "kind": "caveat"} for t in notes if t]}
 
 
 #: What `tl.mixedModel`'s `test` column says of a feature it fitted (else `insufficient` or `failed`).
@@ -906,16 +985,18 @@ def fold_change(rows, params, *, pooled=False, sample_word="image", column=None)
     ranked = sorted(common or finite, key=lambda r: -abs(math.log2(r["ratio"])))
     contract = {"effect": "share ratio" if normalize else "count ratio", "p_read": False, "describes": True,
                 "tested": False, "reference": refs, "samples": samples, "absent_in_reference": absent}
-    tail = " A ratio of one against another: no test and no p-value; Compare groups tests the shares across samples."
-    pool = f" The cells of each {params.get('imageId')} value's {sample_word}s are pooled." if pooled else ""
+    notes = [f"The cells of each {params.get('imageId')} value's {sample_word}s are pooled." if pooled else None,
+             "A ratio of one against another: no test and no p-value; Compare groups tests the shares across "
+             "samples."]
+    notes = [{"text": t, "kind": "caveat"} for t in notes if t]
     if not ranked:
         return {"headline": {"strong": f"No ratio against {reference} could be taken",
-                             "rest": "." + (f" Absent from the reference: {_and(absent[:4])}." if absent else "")
-                                     + pool + tail}, "contract": contract}
+                             "rest": "." + (f" Absent from the reference: {_and(absent[:4])}." if absent else "")},
+                "contract": contract, "notes": notes}
     lead = ranked[0]
     many = len(samples) > 1
     name = feature_name(lead["feature"], column)
-    strong = f"{name}: {times(math.log2(lead['ratio']))} {what} in {lead['sample']} vs {reference}"
+    strong = f"{_capital(name)}: {times(math.log2(lead['ratio']))} {what} in {lead['sample']} vs {reference}"
     extra = []
     share, ref_share = _finite(lead.get("share")), _finite(lead.get("reference"))
     if normalize and share is not None and ref_share is not None:
@@ -936,7 +1017,7 @@ def fold_change(rows, params, *, pooled=False, sample_word="image", column=None)
         rest += (f" Absent from the reference, so no ratio: {_and(absent[:4])}"
                  + (f" and {len(absent) - 4} more" if len(absent) > 4 else "") + ".")
     contract.update(lead=str(lead["feature"]), lead_sample=str(lead["sample"]), lead_ratio=lead["ratio"])
-    return {"headline": {"strong": strong, "rest": rest + pool + tail}, "contract": contract}
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": notes}
 
 
 def _and(items) -> str:
@@ -957,13 +1038,20 @@ def markers(tops, scores, n_groups, column, *, measure="AUROC", hand=False, weak
         if features:
             f = features[0]
             v = scores.get((group, f))
-            shown.append(f"{group}: {f}" + (f" ({v:.2f})" if v is not None else ""))
+            shown.append(f"{feature_name(group, column)}: {f}" + (f" ({v:.2f})" if v is not None else ""))
     lead = "; ".join(shown)
     more = f"; and {n_groups - 4} more" if n_groups > 4 and shown else ""
-    read = (" AUROC is the chance a cell of the group is higher than a cell of the rest (0.5 = no difference)."
-            if measure == "AUROC" else "")
-    gate_note = "" if hand else " They describe the groups; they do not test them."
-    made = (f" Ranked by {measure}; the {method} only made the scores." if method and measure == "AUROC" else "")
+    # What AUROC is, which statistic ranks and that nothing is tested: notes under the headline.
+    notes = []
+    if measure == "AUROC":
+        notes.append("AUROC is the chance a cell of the group is higher than a cell of the rest (0.5 = no "
+                     "difference).")
+    if method and measure == "AUROC":
+        notes.append(f"Ranked by {measure}; the {method} only made the scores.")
+    if not hand:
+        notes.append("They describe the groups; they do not test them.")
+    groups_word = (((column_word(column) if n_groups == 1 else column_title(column))) if column and _name_base(column)
+                   else plural(n_groups, "group"))
     warn = []
     if shared:
         warn.append(f"{shared['feature']} leads {len(shared['groups'])} groups: a technical {word} or one "
@@ -972,15 +1060,15 @@ def markers(tops, scores, n_groups, column, *, measure="AUROC", hand=False, weak
         noun = "clusters" if len(weak) > 1 else "cluster"
         warn.append(f"No {word} sets {noun} {_and(weak)} apart (best AUROC under 0.6): "
                     + ("they may not be distinct cell types." if len(weak) > 1 else "it may not be a distinct cell type."))
-    strong = f"Top markers of {n_groups} groups by {measure}"
-    # The warnings come right after the list they qualify, before the reading notes.
-    rest = (f" in {column}: {lead}{more}." if lead else f" in {column}.") + "".join(" " + w for w in warn) \
-        + read + made + gate_note
+    strong = f"Top markers of {n_groups} {groups_word} by {measure}"
+    # The warnings come right after the list they qualify.
+    rest = (f": {lead}{more}." if lead else ".") + "".join(" " + w for w in warn)
     return {"headline": {"strong": strong, "rest": rest},
             "contract": {"effect": measure.lower(), "ranked_by": measure.lower(), "p_read": False,
                          "describes": True, "drawn_by_hand": bool(hand),
                          **({"shared_leader": shared["feature"]} if shared else {}),
-                         **({"weak_groups": list(weak)} if weak else {})}}
+                         **({"weak_groups": list(weak)} if weak else {})},
+            "notes": [{"text": t, "kind": "caveat"} for t in notes]}
 
 
 def svg(tops, values, word, params, n_rows) -> dict:
@@ -1021,7 +1109,8 @@ def _pair_name(a, b):
     return f"{a} next to {b}"
 
 
-def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=None, floor=None) -> dict:
+def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=None, floor=None,
+                column=None) -> dict:
     """Cell-cell interaction: the most enriched and most avoided pairs by
     observed over expected, pairs under the count floor left unread, the
     null said plainly, and with several images the per-image agreement
@@ -1068,11 +1157,12 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
 
     def kind(k):
         cells = (kinds.get(k) or {}).get("cells")
-        return f"{k} ({count(int(cells), 'cell')})" if isinstance(cells, (int, float)) else str(k)
+        said = feature_name(k, column)
+        return f"{said} ({count(int(cells), 'cell')})" if isinstance(cells, (int, float)) else said
 
     def name(p):
         if p["from"] == p["to"]:
-            return f"{p['from']} next to {kind(p['to'])}"
+            return f"{feature_name(p['from'], column)} next to {kind(p['to'])}"
         return f"{kind(p['from'])} next to {kind(p['to'])}"
 
     def avoided(p):
@@ -1088,7 +1178,7 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
                   f"No pair of kinds with at least {int(floor['cells'])} cells stands out from chance")
         rest = ""
     elif up is not None:
-        strong = f"{name(up)}: {times(up['log_ratio'])} chance"
+        strong = f"{_capital(name(up))}: {times(up['log_ratio'])} chance"
         if down is None:
             rest = ""
         elif _never(down):
@@ -1096,7 +1186,7 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
         else:
             rest = f"; least: {name(down)}, {times(down['log_ratio'])}"
     else:
-        strong = avoided(down) if _never(down) else f"Least: {name(down)}, {times(down['log_ratio'])} chance"
+        strong = _capital(avoided(down)) if _never(down) else f"Least: {name(down)}, {times(down['log_ratio'])} chance"
         rest = ""
     lead = up or down
     if lead is not None and n_images > 1 and not (lead is down and _never(down)):
@@ -1109,7 +1199,7 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
     # The headline says the effect, and the test only when it found pairs (computed); why the test cannot
     # say more, what is left unread and what chance means go to the fold under it, as notes.
     notes = []
-    across_said = _across_line(readable, across, n_images).strip()
+    across_said = _across_line(readable, across, n_images, column).strip()
     if _across_hits(readable, across):
         rest += " " + across_said
     elif across_said:
@@ -1155,7 +1245,7 @@ def _across_hits(readable, across) -> list:
                   key=lambda p: -abs(p["log_ratio"]))
 
 
-def _across_line(readable, across, n_images=0) -> str:
+def _across_line(readable, across, n_images=0, column=None) -> str:
     """The cross-image test in words, p read only as a gate: the pairs that
     differ from chance across the replicates, or why the test cannot say.
     Under ACROSS_MIN images the step makes no test, and says so."""
@@ -1178,14 +1268,15 @@ def _across_line(readable, across, n_images=0) -> str:
     if not hits:
         return (f" Across {units}, no pair differs from chance at an adjusted p below {ALPHA:g}; "
                 "that does not show they are like chance.")
-    named = ", ".join(f"{_pair_name(p['from'], p['to'])} ({times(p['log_ratio'])})" for p in hits[:3])
+    named = ", ".join(f"{_pair_name(feature_name(p['from'], column), feature_name(p['to'], column))} "
+                      f"({times(p['log_ratio'])})" for p in hits[:3])
     more = f" and {len(hits) - 3} more" if len(hits) > 3 else ""
     return (f" Across {units}, {len(hits)} {plural(len(hits), 'pair')} {plural(len(hits), 'differs', 'differ')} "
             f"from chance at an adjusted p below "
             f"{ALPHA:g}: {named}{more}.")
 
 
-def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None) -> dict:
+def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=None) -> dict:
     """Spatial distance. With the label-shuffle null: each pair against the
     distance expected by chance (BEGINNER-09, COMPUTATIONAL-14). Without it:
     the closest and farthest medians, and that rare types look far partly
@@ -1194,7 +1285,8 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None) -> dict:
     `kinds` (`{kind: {cells, large}}`, `results._kind_sizes`): the headline
     names pairs only between kinds above the size floor, with their counts,
     and says when the most extreme pair involves a smaller kind
-    (INTERPRETATION-R5-01, as Cell-cell interaction since WP25)."""
+    (INTERPRETATION-R5-01, as Cell-cell interaction since WP25). What chance
+    is and what is left unread are notes under it."""
     floor = {**KIND_FLOOR, **(floor or {})}
     kinds = kinds or {}
 
@@ -1203,49 +1295,52 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None) -> dict:
 
     def kind(k):
         cells = (kinds.get(k) or {}).get("cells")
-        return f"{k} ({count(int(cells), 'cell')})" if isinstance(cells, (int, float)) else str(k)
+        name = feature_name(k, column)
+        return f"{name} ({count(int(cells), 'cell')})" if isinstance(cells, (int, float)) else name
 
     contract = {"effect": "log2 observed/expected distance" if null else "distance", "unit": unit,
                 "null": DISTANCE_NULL if null else None, "p_read": False, "describes": True,
                 "drawn_by_hand": bool(hand)}
-    hand_note = ""  # the unit line carries the hand-drawn note
     key = "log_ratio" if null else "distance"
     measured = [p for p in pairs if p.get(key) is not None]
     small = sorted({k for p in measured if not large(p) for k in (p["from"], p["to"])
                     if not (kinds.get(k) or {}).get("large", True)})
     contract["kind_floor"] = {**floor, "below": small}
+
+    def out(strong, rest, notes):
+        return {"headline": {"strong": strong, "rest": rest}, "contract": contract,
+                "notes": [{"text": t, "kind": "caveat"} for t in notes]}
+
     if not measured:
-        return {"headline": {"strong": "No pair measured", "rest": "." + hand_note}, "contract": contract}
-    under = f" The most extreme pairs involve kinds under {int(floor['cells'])} cells; see the matrix."
+        return out("No pair measured", ".", [])
+    under = f"The most extreme pairs involve kinds under {int(floor['cells'])} cells; see the matrix."
     if null:
         pool = [p for p in measured if large(p)]
         if not pool:
-            strong = f"No pair of kinds with at least {int(floor['cells'])} cells to read"
-            return {"headline": {"strong": strong, "rest": "." + under + " " + DISTANCE_NULL},
-                    "contract": contract}
+            return out(f"No pair of kinds with at least {int(floor['cells'])} cells to read", ".",
+                       [under, DISTANCE_NULL])
         near = min(pool, key=lambda p: p["log_ratio"])
         far = max(pool, key=lambda p: p["log_ratio"])
-        strong = (f"{kind(near['from'])} to the nearest {near['to']}: {times(near['log_ratio'])} the distance "
-                  "expected by chance")
-        rest = f"; farthest against chance: {kind(far['from'])} to {far['to']}, {times(far['log_ratio'])}."
+        strong = (f"{_capital(kind(near['from']))} to the nearest {feature_name(near['to'], column)}: "
+                  f"{times(near['log_ratio'])} the distance expected by chance")
+        rest = (f"; farthest against chance: {kind(far['from'])} to {feature_name(far['to'], column)}, "
+                f"{times(far['log_ratio'])}.")
         extreme = max(measured, key=lambda p: abs(p["log_ratio"]))
-        if not large(extreme):
-            rest += under
-        rest += " " + DISTANCE_NULL + hand_note
-        return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
+        return out(strong, rest, ([under] if not large(extreme) else []) + [DISTANCE_NULL])
     rated = [p for p in measured if p["from"] != p["to"]] or measured
     pool = [p for p in rated if large(p)]
     left_out = bool(pool) and bool(small)
     pool = pool or rated
     near = min(pool, key=lambda p: p["distance"])
     far = max(pool, key=lambda p: p["distance"])
-    strong = f"Closest: {kind(near['from'])} to the nearest {near['to']}, {near['distance']:,.3g} {unit}"
-    rest = (f"; farthest: {kind(far['from'])} to {far['to']}, {far['distance']:,.3g} {unit} (medians).")
-    if left_out:
-        rest += f" Kinds under {int(floor['cells'])} cells are left out of this line; see the matrix."
-    rest += (" No shuffled baseline: rare types look far partly because there are few of them. Add shuffles in "
-             "the step's settings to compare with chance." + hand_note)
-    return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
+    strong = (f"Closest: {kind(near['from'])} to the nearest {feature_name(near['to'], column)}, "
+              f"{near['distance']:,.3g} {unit}")
+    rest = (f"; farthest: {kind(far['from'])} to {feature_name(far['to'], column)}, {far['distance']:,.3g} {unit} "
+            "(medians).")
+    notes = [f"Kinds under {int(floor['cells'])} cells are left out of this line; see the matrix."] if left_out else []
+    notes.append("No shuffled baseline: rare types look far partly because there are few of them. Add shuffles in "
+                 "the step's settings to compare with chance.")
+    return out(strong, rest, notes)
 
 
 def _floored(row) -> bool:
@@ -1383,9 +1478,12 @@ def short_names(names, joiner=None) -> str:
     return shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + " and " + shown[-1]
 
 
-def near_duplicate_domains(sets) -> list[str]:
-    """Neighborhoods holding nearly the same mix (WP32, BEGINNER-R5-09, BIOLOGIST-13)."""
-    return [f"{short_names(members)} hold nearly the same mix: likely one compartment." for members in sets or ()]
+def near_duplicate_domains(sets, n_groups=None) -> list[str]:
+    """Neighborhoods holding nearly the same mix (WP32, BEGINNER-R5-09, BIOLOGIST-13); "All 6" when one set
+    holds every neighborhood."""
+    return [f"All {len(members)} hold nearly the same mix: likely one compartment."
+            if n_groups and len(members) >= n_groups > 1 else
+            f"{short_names(members)} hold nearly the same mix: likely one compartment." for members in sets or ()]
 
 
 #: Pairs of clusters a headline names at most (WP32, BIOLOGIST-R5-06).
@@ -1534,7 +1632,7 @@ def with_cluster_checks(headline, warnings, stability) -> dict:
     return {**headline, "rest": (headline.get("rest") or "").rstrip() + " " + " ".join(extra)}
 
 
-def composition(body, sample_word="image") -> dict:
+def composition(body, sample_word="image", column=None) -> dict:
     """Cell composition: the kinds and the largest share. On a dataset with sample metadata it says that the
     images are only described ("No test: 2 reactive vs 1 hyperplasia images (describes only)", BIOLOGIST-R5-11);
     with a scale, the range of cells per mm² and what the area is (BIOLOGIST-10)."""
@@ -1543,7 +1641,7 @@ def composition(body, sample_word="image") -> dict:
     lead = ""
     if cats and pooled:
         i = max(range(len(cats)), key=lambda k: pooled[k])
-        lead = f" The largest share: {cats[i]}, {pooled[i]:.1f}% of cells."
+        lead = f" The largest share: {feature_name(cats[i], column)}, {pooled[i]:.1f}% of cells."
     contract = {"effect": "share", "p_read": False, "describes": True}
     if body.get("split"):
         # Split by another column: its values stand where the images stand ("across 3 ROIs").
@@ -1569,7 +1667,9 @@ def composition(body, sample_word="image") -> dict:
         rest += (f" {span} cells per mm² of tissue, the area being the {density.get('bin_um', 50):g} µm squares "
                  "that hold a cell.")
         contract["density"] = True
-    out = {"headline": {"strong": f"{len(cats)} groups", "rest": rest}, "contract": contract}
+    noun = (column_title(column) if len(cats) != 1 else column_word(column)) if column and _name_base(column) \
+        else plural(len(cats), "group")
+    out = {"headline": {"strong": f"{len(cats)} {noun}", "rest": rest}, "contract": contract}
     if body.get("density_ask"):
         out["notes"] = [{"text": body["density_ask"], "kind": "ask"}]
     return out

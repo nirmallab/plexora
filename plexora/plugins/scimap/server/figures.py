@@ -21,7 +21,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 39  # 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 40  # 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -1143,6 +1143,17 @@ def _subtitle(fig) -> str:
     return str(sub.get("text") or "")
 
 
+def _column_words(text):
+    """An axis or legend title that is a step's column key, in words ("Clusters", "Neighborhoods"): SCIMAP Pro
+    titles an axis by the column it was given. Any other title as it is."""
+    from plexora.plugins.scimap.server import headlines
+
+    if not isinstance(text, str) or not text or " " in text or not headlines._name_base(text):  # noqa: SLF001
+        return text
+    said = headlines.column_title(text)
+    return said[:1].upper() + said[1:]
+
+
 def _axis(axis, categorical):
     axis = dict(axis or {})
     if categorical:
@@ -1151,8 +1162,10 @@ def _axis(axis, categorical):
         # only when they do not fit.
         if axis.get("tickangle") in (0, None):
             axis["tickangle"] = "auto"
-    title = dict(axis.get("title") or {})
+    given = axis.get("title")
+    title = dict(given) if isinstance(given, dict) else ({"text": given} if given else {})
     if title.get("text"):
+        title["text"] = _column_words(title["text"])
         title["font"] = {"size": 11, "color": MUTED, "family": FONT}
         title["standoff"] = 8
     axis["title"] = title
@@ -1299,7 +1312,9 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
     legend["font"] = {"family": FONT, "size": 11, "color": INK}
     legend["bgcolor"] = "rgba(0,0,0,0)"
     if legend.get("title"):
-        legend["title"] = {**legend["title"], "font": {"family": FONT, "size": 11, "color": MUTED}}
+        given = legend["title"] if isinstance(legend["title"], dict) else {"text": legend["title"]}
+        legend["title"] = {**given, "text": _column_words(given.get("text")),
+                           "font": {"family": FONT, "size": 11, "color": MUTED}}
     layout["legend"] = legend
     for note in layout.get("annotations") or []:
         if "scimap" in str(note.get("text", "")).lower():

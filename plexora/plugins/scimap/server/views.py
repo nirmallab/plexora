@@ -749,10 +749,26 @@ def _bars_title(o, share, count):
 #: Every expression view's layer and log, from the one reading (`default_reading`).
 READING = {"layer": lambda c: default_reading(c)[0], "log": lambda c: default_reading(c)[1]}
 
+def _said(column) -> str:
+    """A column in a title as text says it ("clusters", "named clusters"), never its key; a name a person chose
+    as it is (`headlines.column_title`)."""
+    from plexora.plugins.scimap.server import headlines
+
+    return headlines.column_title(column)
+
+
+def _said_first(column) -> str:
+    """`_said` at the start of a title: "Clusters on each interface"; a name a person chose as written."""
+    from plexora.plugins.scimap.server import headlines
+
+    said = _said(column)
+    return said[:1].upper() + said[1:] if headlines._name_base(column) else said  # noqa: SLF001
+
+
 def _heatmap_title(c, o):
     """The heatmap's title says what its colour is, as its colour bar does (INTERPRETATION-08)."""
     standard = {"column": "marker", "row": "group"}.get(o.get("standard") or "column")
-    group = c.group or "group"
+    group = _said(c.group) if c.group else "group"
     return f"z-score of the group mean, by {group}" if standard else f"Mean expression by {group}"
 
 
@@ -1328,7 +1344,11 @@ def _profile_feature(c, o):
 
 
 def _from(c) -> str:
-    return f"the nearest {c.reference}" if c.reference else "the structure"
+    if not c.reference:
+        return "the structure"
+    from plexora.plugins.scimap.server import headlines
+
+    return f"the nearest {headlines.feature_name(c.reference, c.source)}"
 
 
 # Distance gradients: SCIMAP Pro stores each image's binned profile (`uns[label_profile]`) and draws none of it,
@@ -1342,7 +1362,7 @@ CATALOGUE["gradients"] = (
     View("bytype", "By cell type", "How far each cell type's cells sit from the structure", "violin", "violin",
          lambda c, o: dict(keys=[f"{c.label}_distance"], groupBy=c.group, subset=_clean(o, "images"),
                            imageId=c.image, customColors=_custom_colors(c, c.group)),
-         lambda c, o: f"Distance ({c.unit}) to {_from(c)}, by {c.group}", controls=("images",),
+         lambda c, o: f"Distance ({c.unit}) to {_from(c)}, by {_said(c.group)}", controls=("images",),
          when=lambda c: bool(c.group) and bool(c.label)),
     TABLE,
 )
@@ -1354,7 +1374,7 @@ CATALOGUE["boundary"] = (
          "Share of each region's cells on its edge with another"),
     View("makeup", "What sits on each edge", "The cell types on each interface", "hbars", "boundary",
          lambda c, o: dict(label=c.label, kind="composition", customColors=_custom_colors(c, c.group)),
-         lambda c, o: f"{c.group} on each interface", when=lambda c: bool(c.group)),
+         lambda c, o: f"{_said_first(c.group)} on each interface", when=lambda c: bool(c.group)),
     _map("Interface and interior cells", lambda c, o: "Interface cells", lambda c, o: c.label),
     TABLE,
 )

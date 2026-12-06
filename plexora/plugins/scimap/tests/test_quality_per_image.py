@@ -141,7 +141,8 @@ def test_computational_r4_13_a_dim_image_is_flagged_whole_and_named(tmp_path, su
     assert body["images_failed"] == ["c"]
     rest = body["headline"]["rest"]
     assert "Flagged as a whole: c (DNA1 median 0.2x the other images')" in rest
-    assert "each against its own image" in rest and "by definition" not in rest
+    notes = " ".join(n["text"] for n in body["notes"])
+    assert "each against its own image" in notes and "by definition" not in notes + rest
     assert {"value": "odd image", "label": "Odd image", "n": int((reasons == "odd image").sum())} in body["reasons"]
 
 

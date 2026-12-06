@@ -263,6 +263,7 @@ window.ScimapCells = (function () {
                 if (id && offer.run) ctx.run(id);
             } });
             const chips = h("div.sm-followup-reasons", { role: "group", "aria-label": "Reasons to leave out" });
+            let reasons = [];
             const types = h("div.sm-followup-types", { hidden: true });
             const recount = () => {
                 if (!offer.count || !window.ScimapSubset) return;
@@ -277,7 +278,9 @@ window.ScimapCells = (function () {
                         return;
                     }
                     act.disabled = !left;
-                    text.textContent = left ? leaveOutWords(left, a.of) : "Nothing left out: tick a reason.";
+                    // Which flags go: the rest are kept by design (BIOLOGIST-R5-04).
+                    const going = reasons.filter((r) => !kept.has(r.value)).map((r) => r.value);
+                    text.textContent = left ? leaveOutWords(left, a.of, going) : "Nothing left out: tick a reason.";
                 }).catch(() => null);
                 retype();
             };
@@ -297,7 +300,7 @@ window.ScimapCells = (function () {
             };
             if (offer.column) {
                 ctx.result(cell.id, (cell.run || {}).run_id).then((body) => {
-                    const reasons = (body && body.reasons) || [];
+                    reasons = (body && body.reasons) || [];
                     reasons.forEach((r) => { if (byDefault.has(r.value)) kept.add(r.value); });
                     if (reasons.length >= 2 || kept.size) {
                         chips.append(h("span.sm-followup-label", null, "Leave out"));
@@ -324,9 +327,19 @@ window.ScimapCells = (function () {
     }
 
     /** UX-R5-04: the leave-out bar is a proposal until it is applied
-     *  (notebooks.leave_out_words says the same on the server). */
-    function leaveOutWords(left, of) {
-        return "Leave out " + n(left) + " flagged cells? " + n(of - left) + " would stay. Nothing is deleted.";
+     *  (notebooks.leave_out_words says the same on the server). `reasons`:
+     *  the flags it leaves out, "Leave out 631 edge-flagged cells?". */
+    function leaveOutWords(left, of, reasons) {
+        const words = (reasons || []).map((r) => String(r).trim().toLowerCase()).filter(Boolean);
+        const said = !words.length ? "flagged" : words.length === 1 ? words[0] + "-flagged"
+            : words.slice(0, -1).map((w) => w + "-").join(", ") + " or " + words[words.length - 1] + "-flagged";
+        return "Leave out " + n(left) + " " + said + " cells? " + n(of - left) + " would stay. Nothing is deleted.";
+    }
+
+    /** "named clusters" -> "Named clusters"; a column a person named stays as written. */
+    function capFirst(text) {
+        const s = String(text || "");
+        return /^[a-z]+( |$)/.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : s;
     }
 
     /** BIOLOGIST-R5-04: the share of each cell type the leave-out removes, as
@@ -341,7 +354,7 @@ window.ScimapCells = (function () {
             h("span.sm-flag-type-pct", null, (r.pct || 0) + "%"))));
         return h("div.sm-flag-types", null,
             h("div.sm-flag-types-head", null, h("span", null, "Flagged by cell type"),
-                h("span.sm-flag-types-of", null, report.column + " · " + (report.overall || 0) + "% of all cells")),
+                h("span.sm-flag-types-of", { title: report.column }, capFirst(report.column_title || report.column) + " · " + (report.overall || 0) + "% of all cells")),
             list,
             report.warn ? h("p.sm-flag-types-warn", { role: "note" }, report.warn) : null);
     }
@@ -570,7 +583,18 @@ window.ScimapCells = (function () {
             // data no longer holds is shown as it is, with the reason (QA-DATA-11).
             const choices = (cell.choices && cell.choices[field.name]) || [];
             const bad = (cell.invalid || []).find((i) => i.field === field.name);
-            const name = (c) => c === "expression" ? "Marker values (uncorrected)" : c + " (corrected)";
+            // A correction in words, never its key: "Harmony-corrected values", with its batch column only when
+            // two corrections share a method ("Harmony-corrected values · slide").
+            const parts = (c) => /^integrate_([A-Za-z]+)_(.+)$/.exec(c);
+            const methods = choices.map((c) => (parts(c) || [])[1]).filter(Boolean);
+            const name = (c) => {
+                if (c === "expression") return "Marker values (uncorrected)";
+                const m = parts(c);
+                if (!m) return c + " (corrected)";
+                const method = { harmony: "Harmony", combat: "ComBat" }[m[1].toLowerCase()] || m[1];
+                const shared = methods.filter((x) => x === m[1]).length > 1;
+                return method + "-corrected values" + (shared ? " · " + m[2] : "");
+            };
             const items = [{ value: "", label: "Automatic" }]
                 .concat(bad ? [{ value: bad.value, label: bad.value + " (gone)" }] : [])
                 .concat(choices.map((c) => ({ value: c, label: name(c) })));
@@ -1319,6 +1343,13 @@ window.ScimapCells = (function () {
             t.p_adj != null ? h("span.sm-niche-k", null, " · p " + pText(t.p_adj)) : null);
     }
 
+    /** The neighborhoods one holds nearly the same mix as, short: "domain_1" -> "1", more than two as a count. */
+    function nearWords(ids) {
+        if (ids.length > 2) return ids.length + " others";
+        const cut = (id) => String(id).replace(/^.*_(?=[^_]+$)/, "");
+        return ids.map(cut).join(" and ");
+    }
+
     function nicheTable(cell, ctx, niches) {
         const unit = niches.word || "image";
         const rows = niches.rows.map((r) => {
@@ -1331,7 +1362,7 @@ window.ScimapCells = (function () {
             return h("tr", null,
                 h("td", null, r.id),
                 h("td", null, r.name, (r.near || []).length ? h("span.sm-niche-near", {
-                    "data-tooltip": "Nearly the same mix as " + r.near.join(", ") + ": likely one compartment." }, " ≈ " + r.near.join(", ")) : null),
+                    "data-tooltip": "Nearly the same mix as " + r.near.join(", ") + ": likely one compartment." }, " ≈ " + nearWords(r.near)) : null),
                 h("td.is-num", null, n(r.cells)),
                 h("td", null, h("div.sm-niche-types", null, (r.types || []).map((t) => nicheType(t, niches)))),
                 h("td.is-num" + (r.few_images ? ".sm-niche-few" : ""), {

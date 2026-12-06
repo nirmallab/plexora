@@ -126,7 +126,7 @@ def test_beginner_r5_09_the_compartment_line_is_dropped_and_merge_offered():
     assert offer["tool"] == "name_groups" and offer["label"] == "Merge domain_0, 1 and 2"
     assert offer["params"] == {"source": "nbh", "names": {"domain_0": "domain_0+1+2", "domain_1": "domain_0+1+2",
                                                           "domain_2": "domain_0+1+2"}}
-    assert "nbh is kept" in body["notes"][0]["text"]
+    assert "the original column is kept" in body["notes"][0]["text"]
 
 
 def test_beginner_r5_09_reading_guide_has_the_enrichment_view_and_the_mixed_voronoi():

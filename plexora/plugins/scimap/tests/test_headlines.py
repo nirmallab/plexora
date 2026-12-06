@@ -22,6 +22,11 @@ WORK = {"images": ["s1"], "n_cells": 247_636, "data_mode": "st-cell"}
 # -- the unit line ---------------------------------------------------------------------
 
 
+def _all(made) -> str:
+    """The headline and the notes under it: what a step says, wherever it says it."""
+    return " ".join([headlines.text(made["headline"])] + [n["text"] for n in made.get("notes") or ()])
+
+
 def test_biologist_05_interpretation_13_beginner_20_cells_are_never_called_replicates():
     line = headlines.unit_line({"unit": "cell", "nReplicates": 247_636}, WORK)
     assert line["text"] == "1 sample, 247,636 cells, each counted separately – describes this sample."
@@ -142,12 +147,12 @@ def test_computational_r4_03_interaction_across_images_counts_the_images_that_ag
 
 def test_beginner_09_distance_reads_against_the_shuffle_or_says_why_rare_types_look_far():
     null = [{"from": "T", "to": "Tumor", "log_ratio": -1.0}, {"from": "B", "to": "T", "log_ratio": 0.5}]
-    said = headlines.text(headlines.distance(null, unit="µm", null=True)["headline"])
+    said = _all(headlines.distance(null, unit="µm", null=True))
     assert said.startswith("T to the nearest Tumor: 0.5x the distance expected by chance")
     assert headlines.DISTANCE_NULL in said
     plain = [{"from": "T", "to": "Tumor", "distance": 12.0}, {"from": "B", "to": "T", "distance": 80.0},
              {"from": "T", "to": "T", "distance": 3.0}]
-    said = headlines.text(headlines.distance(plain, unit="µm", null=False)["headline"])
+    said = _all(headlines.distance(plain, unit="µm", null=False))
     assert said.startswith("Closest: T to the nearest Tumor, 12 µm; farthest: B to T, 80 µm")
     assert "rare types look far partly because there are few of them" in said
 
@@ -193,8 +198,8 @@ def test_interpretation_11_svg_summary_never_lists_a_control_probe_as_a_top_gene
 
 def test_d9_markers_rank_by_auroc_and_describe(monkeypatch):
     made = headlines.markers({"T": ["CD3"], "B": ["CD20"]}, {("T", "CD3"): 0.94, ("B", "CD20"): 0.9}, 2, "groups")
-    said = headlines.text(made["headline"])
-    assert said.startswith("Top markers of 2 groups by AUROC in groups: T: CD3 (0.94); B: CD20 (0.90).")
+    said = _all(made)
+    assert said.startswith("Top markers of 2 groups by AUROC: T: CD3 (0.94); B: CD20 (0.90).")
     assert "they do not test them" in said and made["contract"]["ranked_by"] == "auroc"
 
 
