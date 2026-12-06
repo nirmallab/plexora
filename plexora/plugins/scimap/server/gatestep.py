@@ -65,9 +65,12 @@ def candidates(work) -> list[tuple[str, bool]]:
 _EMPTY = "The viewer had nothing to bring back"
 
 
-def _empty_answer(message) -> bool:
+def empty_answer(message) -> bool:
     text = str(message or "")
     return text.startswith(_EMPTY) and ": " not in text
+
+
+_empty_answer = empty_answer
 
 
 def _images(document, work) -> list[dict]:
@@ -414,7 +417,9 @@ def plan(document, work, p, image_column) -> dict:
                                   "project": project, "markers": gated,
                                   "expectedRevision": expected or None, "overwrite": True,
                                   "peer": "inprocess"}})
-        before.append({"key": "hl.syncFromViewer", "label": None,
+        # `empty_ok`: where the viewer refused every write (a receipt says why),
+        # there is nothing to read back, and the run goes on to say so.
+        before.append({"key": "hl.syncFromViewer", "label": None, "empty_ok": True,
                        "kwargs": {"what": ["gates"], "viewer": "plexora", "project": project,
                                   "subset": shown, "imageId": image_column, "overwrite": True,
                                   "layer": layer_arg, "log": log, "recompute": True,

@@ -2754,10 +2754,19 @@ def _calls(work, effective, document, run_id, job, calls_made):
             raise runner.Cancelled()
         index += 1
         job.say(f"Running {step['key']}")
-        with _progress_step(step["key"], index, calls):
-            ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
-                                  say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
-                                  writes=step.get("writes") or ())
+        try:
+            with _progress_step(step["key"], index, calls):
+                ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
+                                      say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
+                                      writes=step.get("writes") or ())
+        except Exception as exc:  # noqa: BLE001 -- re-raised unless it is an empty answer
+            # The Gate step reads back an image whose write the viewer refused (its
+            # receipt says why): no gates there is an empty answer, not a failure.
+            from plexora.plugins.scimap.server import gatestep
+
+            if step.get("empty_ok") and gatestep.empty_answer(exc):
+                continue
+            raise
         calls_made.append((step, ran))
         if step.get("receipts"):
             receipts.extend(ran.get("returned") or [])
@@ -2766,6 +2775,7 @@ def _calls(work, effective, document, run_id, job, calls_made):
             # the gates there goes now (the rest is the notebook's).
             took = all(r.get("status") in ("written", "unchanged") for r in receipts)
             job.say(VIEWER_SAVED if took else VIEWER_REFUSED)
+    refused_all(receipts)
     index += 1
     with _progress_step(effective["key"], index, calls):
         outcome = adapter.execute(work["path"], effective["key"], effective["kwargs"],
@@ -2795,6 +2805,18 @@ def _calls(work, effective, document, run_id, job, calls_made):
     if receipts:
         outcome["receipts"] = receipts
     return outcome, receipts
+
+
+def refused_all(receipts) -> None:
+    """Every write the viewer was asked for refused: the run stops with the
+    viewer's own reason, not with what the calls after it make of nothing."""
+    if not receipts or any(r.get("status") in ("written", "unchanged") for r in receipts):
+        return
+    first = receipts[0]
+    more = f" (+{len(receipts) - 1} more)" if len(receipts) > 1 else ""
+    reason = first.get("reason") or first.get("status") or "refused"
+    raise RunError("invalid_input",
+                   f"The viewer refused the {first.get('marker')} gate on {first.get('image')}: {reason}{more}.")
 
 
 def _declared(cell, effective) -> list:

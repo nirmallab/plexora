@@ -164,3 +164,79 @@ def test_a_returned_table_is_kept_as_rows():
     rows = adapter._returned_table(pd.DataFrame({"marker": ["CD3"], "thresholdViewer": [np.nan], "n": [np.int64(3)]}))
     assert rows == [{"marker": "CD3", "thresholdViewer": None, "n": 3}]
     assert adapter._returned_table(None) is None
+
+
+class _Job:
+    cancel_requested = False
+
+    def __init__(self):
+        self.said = []
+
+    def say(self, text):
+        self.said.append(text)
+
+
+def _effective_for_two_images():
+    p = {"layer": "raw", "log": True, "marker": "CD3",
+         "drafts": {"CD3": {"imgA": {"value": 6.4}, "imgB": {"value": 6.4}}}}
+    return gatestep.plan(DOCUMENT, WORK, p, "imageid")
+
+
+def test_a_refused_image_is_read_back_as_empty_and_the_run_goes_on(monkeypatch):
+    """The viewer took imgA and refused imgB (its receipt says why): reading imgB
+    back finds no gates, which is an empty answer, and the summary still runs."""
+    effective = _effective_for_two_images()
+    assert [bool(s.get("empty_ok")) for s in effective["before"]] == [False, True, False, True]
+    calls = []
+
+    def execute(path, key, kwargs, **_k):
+        calls.append((key, kwargs.get("project")))
+        if key == "hl.syncToViewer":
+            ok = kwargs["project"] == "imgA"
+            return {"returned": [{"marker": "CD3", "image": kwargs["project"],
+                                  "status": "written" if ok else "not convertible", "reason": "no matrix matches"}]}
+        if key == "hl.syncFromViewer" and kwargs["project"] == "imgB":
+            raise ValueError("The viewer had nothing to bring back for gates.")
+        return {"outputs": []}
+
+    monkeypatch.setattr(adapter, "execute", execute)
+    made = []
+    outcome, receipts = notebooks._calls({"path": "w.h5ad"}, effective, {}, "run_1", _Job(), made)
+    assert calls[-1] == ("tl.gateSummary", None), "the summary ran"
+    assert [r["status"] for r in receipts] == ["written", "not convertible"]
+    assert outcome["receipts"] == receipts
+    assert ("hl.syncFromViewer", "imgB") not in [(s["key"], s["kwargs"].get("project")) for s, _r in made]
+
+
+def test_a_read_back_refusal_with_a_reason_still_fails(monkeypatch):
+    effective = _effective_for_two_images()
+
+    def execute(path, key, kwargs, **_k):
+        if key == "hl.syncToViewer":
+            return {"returned": [{"marker": "CD3", "image": kwargs["project"], "status": "written"}]}
+        if key == "hl.syncFromViewer":
+            raise ValueError("The viewer had nothing to bring back for gates: gates for 'imgA': no scale.")
+        return {"outputs": []}
+
+    monkeypatch.setattr(adapter, "execute", execute)
+    with pytest.raises(ValueError, match="no scale"):
+        notebooks._calls({"path": "w.h5ad"}, effective, {}, "run_1", _Job(), [])
+
+
+def test_every_write_refused_stops_with_the_viewers_reason(monkeypatch):
+    effective = _effective_for_two_images()
+
+    def execute(path, key, kwargs, **_k):
+        if key == "hl.syncToViewer":
+            return {"returned": [{"marker": "CD3", "image": kwargs["project"], "status": "locked",
+                                  "reason": "locked in the viewer"}]}
+        if key == "hl.syncFromViewer":
+            raise ValueError("The viewer had nothing to bring back for gates.")
+        raise AssertionError("the summary must not run on nothing")
+
+    monkeypatch.setattr(adapter, "execute", execute)
+    with pytest.raises(adapter.RunError) as caught:
+        notebooks._calls({"path": "w.h5ad"}, effective, {}, "run_1", _Job(), [])
+    assert caught.value.message == "The viewer refused the CD3 gate on imgA: locked in the viewer (+1 more)."
+    notebooks.refused_all([])  # nothing asked of the viewer: nothing to say
+    notebooks.refused_all([{"status": "written"}, {"status": "locked"}])
