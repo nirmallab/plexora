@@ -4106,6 +4106,11 @@ input[type="checkbox"].sm-check {
     display: contents;
 }
 
+/* `display: contents` defeats [hidden]: a row shown only sometimes (the colour map, for a number). */
+.sm-ui-row[hidden] {
+    display: none;
+}
+
 @container sm-insp (max-width: 296px) {
     .sm-ui-acc-inner {
         grid-template-columns: minmax(0, 1fr);

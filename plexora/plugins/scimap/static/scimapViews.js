@@ -30,8 +30,9 @@ window.ScimapViews = (function () {
     let drillAnchor = null;
 
     // Settings the page applies to a drawn plot itself (no redraw), so they
-    // are not part of what was drawn.
-    const LOCAL = new Set(["points"]);
+    // are not part of what was drawn. The colour map: the page's scatter
+    // repaints itself; the download reads it from the view's settings.
+    const LOCAL = new Set(["points", "cmap"]);
 
     function stable(opts) {
         const out = {};
@@ -199,7 +200,7 @@ window.ScimapViews = (function () {
             p.opts = opts;
             save(s);
             const reg = blocks.get(cellId + "/" + panelId);
-            const div = reg && reg.host.querySelector(".sm-plotly");
+            const div = key === "points" && reg && reg.host.querySelector(".sm-plotly");
             if (div) applyPoints(div, Number(opts.points) || 1);
             notify();
             return;
@@ -605,7 +606,9 @@ window.ScimapViews = (function () {
             if (s.hooks.embedding && p.view === "embedding") {
                 caption(reg, "", "");
                 host.textContent = "";
-                s.hooks.embedding(host, { leading: null, trailing: [customizeButton(s, p)] });
+                // The UMAP's colour map is kept with its panel, as a tissue map's is.
+                s.hooks.embedding(host, { leading: null, trailing: [customizeButton(s, p)], cmap: p.opts.cmap || null,
+                    onCmap: (name) => setOpt(s.cell.id, p.id, "cmap", name) });
                 return;
             }
             // Every other scatter (tissue maps, PCA) is the same WebGL scatter
@@ -645,20 +648,27 @@ window.ScimapViews = (function () {
         Array.from(host.childNodes).forEach((n) => { if (!(n.classList && n.classList.contains("sm-emb"))) n.remove(); });
         const view = viewOf(s, p.view);
         const owns = (k) => (view.controls || []).includes(k);
+        // The colour map is the page's setting (LOCAL): a drawn spec kept from
+        // before it changed must not put the old one back.
+        const scatter = Object.assign({}, entry.scatter, { cmap: p.opts.cmap || null });
         const embed = window.ScimapEmbed.mount(host, s.cell.id + ":" + s.run.run_id + ":" + p.id, {
-            notebookId: s.ctx.nb.id, cell: s.cell.id, theme: "light", scatter: entry.scatter,
+            notebookId: s.ctx.nb.id, cell: s.cell.id, theme: "light", scatter,
             leading: null, trailing: [customizeButton(s, p)],
             onAnnotate: () => s.ctx.inspect(s.cell.id, p.id, "annotate"),
-            // A colour or point size chosen on the plot is the view's: the
-            // download draws it too.
+            // A colour, point size or colour map chosen on the plot is the
+            // view's: the download draws it too.
             onColor: (column) => { if (owns("color")) setOpt(s.cell.id, p.id, "color", column); },
             onPoints: (value) => { if (owns("points")) setOpt(s.cell.id, p.id, "points", value); },
+            onCmap: (name) => setOpt(s.cell.id, p.id, "cmap", name),
             onViewInTissue: () => s.ctx.viewInViewer && s.ctx.viewInViewer(s.cell.id, {}),
             onLabeled: () => s.ctx.refreshView && s.ctx.refreshView(),
             download: (anchor) => download(anchor, s, p),
         });
         s.embeds = s.embeds || {};
+        const fresh = s.embeds[p.id] !== embed;
         s.embeds[p.id] = embed;
+        // The sidebar may have been drawn before this plot was: it takes the plot's Color by now.
+        if (fresh) notify();
     }
 
     function render(s, p, reg, entry) {

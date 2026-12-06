@@ -67,6 +67,20 @@ class View:
 #: the same coordinates, colour, image and point size (C5, A9b).
 SCATTER_FNS = ("spatialScatterPlot", "umap", "pca")
 
+#: The colour maps a number colour (a marker, a score) can be drawn with on
+#: those scatters: the page's name (static/scimapColormaps.js, the same stops)
+#: and the matplotlib name SCIMAP Pro's `cmap` takes for the download. Viridis,
+#: the first, is SCIMAP Pro's own default and the page's. A category keeps its
+#: own colours: SCIMAP Pro reads `cmap` for numbers only.
+CMAPS = {"viridis": "viridis", "magma": "magma", "inferno": "inferno", "plasma": "plasma",
+         "cividis": "cividis", "turbo": "turbo", "greys": "Greys"}
+
+
+def chosen_cmap(o) -> str | None:
+    """The colour map chosen on a scatter (the page's name), or None for the default."""
+    name = str(o.get("cmap") or "").lower()
+    return name if name in CMAPS else None
+
 
 @dataclass
 class Ctx:
@@ -535,6 +549,8 @@ def controls(c: Ctx) -> dict:
         "heat": {"label": "Heat surface", "section": "style", "type": "toggle",
                  "note": "A smooth surface of the hotspot score under the cells: red where it is high, blue where "
                          "low. Drawn on the page only; the download is the map alone."},
+        # A page-drawn scatter's colour map, for a number colour; the page shows it as swatches.
+        "cmap": {"label": "Color map", "section": "style", "type": "cmap", "choices": list(CMAPS)},
         "top": {"label": "Top per group", "section": "data", "type": "range", "min": 3, "max": 15, "step": 1,
                 "unit": "", "note": "How many of each group's highest {features} the plot shows."},
         "all": {"label": "Show all {features}", "section": "data", "type": "toggle",
@@ -753,9 +769,10 @@ def _tissue(name="Tissue map", hint="Where each group is"):
 
 
 def _colored(c, o):
-    """The column a UMAP's tissue map is colored by: the one chosen, else the step's."""
+    """The column a UMAP's tissue map is colored by: the one chosen (a column or a marker, as on the plot), else
+    the step's."""
     chosen = _clean(o, "color")
-    return chosen if chosen in c.colorable else c.group
+    return chosen if chosen in c.colorable or chosen in c.markers else c.group
 
 
 #: A UMAP's tissue map, with its own Color by: the step's color is where it
@@ -1512,7 +1529,7 @@ def default_panels(tool_id, c: Ctx | None = None) -> list[dict]:
 _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "markerA", "markerB", "split",
          "groupby", "averaged", "scale", "standard", "dotscale", "bars", "prevalence", "order",
          "horizontal", "points", "layer", "log", "top", "all", "feature", "rank", "group", "color", "gate_layer",
-         "significant", "pval", "heat"}
+         "significant", "pval", "heat", "cmap"}
 
 
 def clean_opts(opts) -> dict:
@@ -1581,6 +1598,9 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
     o = {**base, **opts}
     title = view.title(c, o) if callable(view.title) else (view.title or view.name)
     kwargs = view.kw(c, o) if view.kw else {}
+    if view.fn in SCATTER_FNS and chosen_cmap(o):
+        # The colour map chosen on the page's scatter: SCIMAP Pro's own `cmap`, so the download draws it too.
+        kwargs = {**kwargs, "cmap": CMAPS[chosen_cmap(o)]}
     out = {"name": view.id, "title": title, "fn": view.fn, "kwargs": kwargs, "kind": view.kind}
     if view.kind == "embedding" and view.fn in SCATTER_FNS:
         out["scatter"] = scatter_spec(view.fn, kwargs, c, o)
@@ -1620,7 +1640,7 @@ def scatter_spec(fn, kwargs, c: Ctx, o) -> dict:
         return value
 
     out = {"color": one(kwargs.get("colorBy")), "layer": kwargs.get("layer"),
-           "points": float(o.get("points") or 1.0)}
+           "points": float(o.get("points") or 1.0), "cmap": chosen_cmap(o)}
     if fn == "spatialScatterPlot":
         out.update(key=embedding.SPATIAL, dims=[0, 1], image=one(kwargs.get("subset")), y_down=True, equal=True,
                    unit=c.unit, x=kwargs.get("xCoordinate"), y=kwargs.get("yCoordinate"))
@@ -1665,6 +1685,8 @@ def catalogue(tool_id, c: Ctx) -> dict:
                  if (c.many_features or v.fn not in ("heatmap", "dotplot") or k not in ("top", "all"))
                  # Significant only where the step tested its pairs across images.
                  and (k not in SIGNIFICANCE or c.significance)]
+        if v.kind == "embedding" and v.fn in SCATTER_FNS:
+            names.append("cmap")  # every page-drawn scatter: its colour map, for a number colour
         given = defaults(v, c)
         if not c.significance:
             given = {k: value for k, value in given.items() if k not in SIGNIFICANCE}
