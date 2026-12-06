@@ -36,7 +36,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 16  # 16: headlines name groups by their column ("cluster 7") and never say a column key; hotspots, boundary, aggregates, gradients, proximity, fold change, distance, markers and quality headlines in one or two sentences, method and caveats as notes; readable neighborhood names; 15: interaction headline in one sentence, its caveats as notes; batch says "the Harmony-corrected values", not the key; 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
+SUMMARY_VERSION = 17  # 17: result-text audit -- "In your result" names labels with their column ("cluster 7"), ratios under 1 said as "0.77x", never "1.3x less"; spatially variable features ranked by their median over images; distance says when no pair sits farther than chance; "Looks fine" never under a warning; the top-marker note says its 1.5x rule; 16:headlines name groups by their column ("cluster 7") and never say a column key; hotspots, boundary, aggregates, gradients, proximity, fold change, distance, markers and quality headlines in one or two sentences, method and caveats as notes; readable neighborhood names; 15: interaction headline in one sentence, its caveats as notes; batch says "the Harmony-corrected values", not the key; 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:
@@ -1905,8 +1905,12 @@ def compare_confirm(document, cell, work, roles=None) -> dict | None:
     replicate = params.get("replicate") or prefill["replicate"]
     if not by:
         return None
+    from plexora.plugins.scimap.server import headlines
+
+    # "counting each image once", never the image column's key ("each imageid once").
+    one = headlines._replicate_word(replicate, headlines._words(work).get("sample") or "image")[0]  # noqa: SLF001
     return {"by": by, "replicate": replicate,
-            "text": f"Compare {by}, counting each {replicate} once. Confirm before the first run."}
+            "text": f"Compare {by}, counting each {one} once. Confirm before the first run."}
 
 
 def _ancestors(document, data_id) -> set:
@@ -3685,6 +3689,10 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
         if kept:
             body = {**body, "stability": kept,
                     "headline": headlines.with_cluster_checks(body.get("headline"), (), kept)}
+            # The check line read again with the verdict: never "Looks fine" under "Not reproducible".
+            again = workflow.check_line(tool, body, document, shown) if document else None
+            if again:
+                body["check"] = again
         warned = bool(body.get("warnings")) or (kept or {}).get("verdict") in ("unstable", "continuum")
     niche_said = None
     if tool == "neighborhoods" and body.get("niches"):
@@ -3762,6 +3770,9 @@ def _merge_offer(source, members, noun, name=None):
     from plexora.plugins.scimap.server import headlines
 
     words = headlines.short_names(members)
+    if all(re.fullmatch(r"-?\d+", str(m)) for m in members):
+        # "clusters 1 and 5", never a bare "1 and 5".
+        words = f"{noun}s {words}"
     joined = name or headlines.short_names(members, joiner="+")
     return {"kind": "merge", "text": f"Adds a Name groups step that names {words} as one {noun}"
                                      + (f", {name}," if name else ",") + " in a new column; the original column is kept.",
@@ -3808,8 +3819,10 @@ def _near_duplicates(document, tool, body, said):
     if tool == "neighborhoods":
         said = {"kind": "hypothesis", "text": "Could mean: fewer compartments than neighborhoods. Merge the near "
                                               "duplicates, or ask for fewer neighborhoods."}
+        groups = len(body.get("groups") or ())
         for members in body["near_duplicates"]:
-            if source:
+            # Every neighborhood alike: merging them all leaves one value, so only "ask for fewer" is offered.
+            if source and not (groups > 1 and len(members) >= groups):
                 notes.append(_merge_offer(source, members, "neighborhood"))
         return said, {**body, "notes": notes}
     pairs = body["near_duplicates"][:3]
@@ -4250,7 +4263,10 @@ def flagged_by_type(notebook_id, cell_id, keep=None) -> dict | None:
 def _types_column(document, work, exclude=None):
     """The latest cell-type labels of the data (cell types, names, clusters), or None."""
     roles = tools.column_roles(document, work)
-    choices = [c for c, r in roles.items() if r in ("labels", "clusters") and c != exclude]
+    # The join of a dataset's projects keeps each cell's project as "batch": the image again, never cell types
+    # (Check quality read "flags by batch correction", one row per image).
+    joined = {"batch"} if (work or {}).get("mode") == "concatenate" else set()
+    choices = [c for c, r in roles.items() if r in ("labels", "clusters") and c != exclude and c not in joined]
     return tools._latest(choices, document) if choices else None  # noqa: SLF001
 
 

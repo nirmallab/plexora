@@ -112,7 +112,7 @@ def test_beginner_r5_09_short_names_say_the_prefix_once():
     assert headlines.short_names(["domain_0", "domain_1"], joiner="+") == "domain_0+1"
     assert headlines.short_names(["3", "12"]) == "3 and 12"
     assert headlines.near_duplicate_domains([["domain_0", "domain_1", "domain_2", "domain_4"]]) == [
-        "domain_0, 1, 2 and 4 hold nearly the same mix: likely one compartment."]
+        "Neighborhoods domain_0, 1, 2 and 4 hold nearly the same mix: likely one compartment."]
 
 
 def test_beginner_r5_09_the_compartment_line_is_dropped_and_merge_offered():
@@ -213,7 +213,7 @@ def test_biologist_r5_06_merge_and_leave_out_are_offered():
     said = {"kind": "hypothesis", "text": "These clusters may not be distinct cell types: check them before naming any."}
     said, body = notebooks._near_duplicates(document, "cluster", body, said)  # noqa: SLF001
     merge, leave = body["notes"]
-    assert merge["offer"] == {"label": "Merge 3 and 12", "tool": "name_groups",
+    assert merge["offer"] == {"label": "Merge clusters 3 and 12", "tool": "name_groups",
                               "params": {"source": "leiden_r1", "names": {"3": "3+12", "12": "3+12"}}}
     assert leave["offer"]["tool"] == "cluster" and leave["offer"]["label"] == "Leave MTRNR2L11 out and cluster again"
     assert leave["offer"]["params"] == {"method": "leiden", "resolution": 1.0, "leave_out": ["MTRNR2L11"]}
@@ -226,8 +226,8 @@ def test_biologist_r5_06_words_for_pairs():
         {"groups": ["2", "10"], "left_out": "X", "same_without": True},
         {"groups": ["3", "12"], "left_out": "MTRNR2L11", "same_without": False},
         {"groups": ["4", "13"], "left_out": "MTRNR2L11", "same_without": False}])
-    assert words[0] == "0 and 5 differ only by MTRNR2L11: probably one cell type."
-    assert words[1] == "2 and 10 hold nearly the same profile: probably one cell type."
+    assert words[0] == "Clusters 0 and 5 differ only by MTRNR2L11: probably one cell type."
+    assert words[1] == "Clusters 2 and 10 hold nearly the same profile: probably one cell type."
     assert words[-1] == "1 more pair alike."
 
 

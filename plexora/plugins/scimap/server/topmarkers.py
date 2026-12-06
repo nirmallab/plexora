@@ -87,7 +87,10 @@ def note(found, n=3, word="markers") -> str | None:
     k = len(found or ())
     if k >= n:
         return None
+    # The rule in the words, not "sets this group apart": a cluster named Endothelial from CD31 read "No marker
+    # sets this group apart" beside its name, where CD31 was higher there, only not 1.5 times.
+    one = word[:-1] if word.endswith("s") else word
     if k == 0:
-        return f"No {word[:-1] if word.endswith('s') else word} sets this group apart"
-    return f"Only {k} {word if k != 1 else (word[:-1] if word.endswith('s') else word)} set{'s' if k == 1 else ''} " \
-           "this group apart"
+        return f"No {one} is {MIN_FOLD:g} times higher here than in the other groups"
+    return f"Only {k} {word if k != 1 else one} {'is' if k == 1 else 'are'} {MIN_FOLD:g} times higher here than in " \
+           "the other groups"

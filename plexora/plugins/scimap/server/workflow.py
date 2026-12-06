@@ -123,6 +123,19 @@ def check_line(tool, body, document=None, cell=None) -> dict | None:
         if (big.get("pct") or 0) >= DOMINANT_PCT:
             return {"tone": "warn", "text": f"Check this first: {one} {big['id']} holds {big['pct']:.0f}% of cells, "
                                             f"so the other {many} are small."}
+        # "Looks fine" sat under a headline saying two clusters are one cell type, or that a reseed regroups them:
+        # the result's own warnings and stability verdict come first.
+        warned = [str(w) for w in body.get("warnings") or [] if str(w).strip()]
+        if warned:
+            said = warned[0]
+            first = said.split(" ", 1)[0]
+            if first.isalpha() and first[:1].isupper() and first[1:].islower():
+                said = said[:1].lower() + said[1:]
+            return {"tone": "warn", "text": f"Check this first: {said}"}
+        verdict = (body.get("stability") or {}).get("verdict") if isinstance(body.get("stability"), dict) else None
+        if verdict in ("unstable", "continuum"):
+            return {"tone": "warn", "text": f"Check this first: these {many} may not hold up when the cells are "
+                                            "regrouped; see the stability check."}
         return {"tone": "ok", "text": f"Looks fine: {len(groups)} {many}, each with at least {TINY_PCT:g}% of cells."}
     if tool == "quality" and body.get("n_cells"):
         pct = 100.0 * (body.get("flagged") or 0) / max(int(body["n_cells"]), 1)
@@ -589,6 +602,28 @@ def _final_line(tool, cached) -> str | None:
     return headlines.text(cached.get("headline"))
 
 
+def _nested_unit(document, work) -> tuple | None:
+    """`(word, n)` when Compare groups would count a sample column that holds several images each ("donors", 3),
+    as its confirm proposes (`tools.compare_prefill`); None when it counts the images."""
+    from plexora.plugins.scimap.server import headlines, tools
+
+    try:
+        roles = tools.column_roles(document, work)
+        replicate = tools.compare_prefill(document, work, roles).get("replicate")
+        image = (work or {}).get("image_column") or "imageid"
+        if not replicate or replicate == image:
+            return None
+        rows = tools._sample_rows(document)  # noqa: SLF001
+        images = [str(i) for i in (work or {}).get("images") or () if str(i) in rows]
+        values = {str((rows.get(i) or {}).get(replicate) or "").strip() for i in images} - {""}
+    except Exception:  # noqa: BLE001 -- the caveat falls back to images
+        return None
+    if not values or len(values) >= len(images):
+        return None
+    many = headlines._replicate_word(replicate, "image")[1]  # noqa: SLF001
+    return (many, len(values)) if many.endswith("s") and not many.startswith("values of") else None
+
+
 def final_summary(document, work, listed, bits=None) -> dict:
     """The guided analysis's last card (BEGINNER-13, BIOLOGIST-12): what the
     steps found, read three ways from each done step's own result and its
@@ -625,7 +660,8 @@ def final_summary(document, work, listed, bits=None) -> dict:
             found = None  # Check quality's flags the person chose to keep: not said again here
         if found and found["tone"] == "warn" and len(sentences) < FINAL_MAX:
             said = found["text"].split(": ", 1)[-1]
-            sentences.append({"kind": "check", "text": said[:1].upper() + said[1:], "cell": cell["id"]})
+            if said.lower().rstrip(".") not in line.lower():  # a warning the headline already says is not said twice
+                sentences.append({"kind": "check", "text": said[:1].upper() + said[1:], "cell": cell["id"]})
         family = reading.family_of(cell["tool"])
         if family in families:
             continue  # Cluster, Name groups and Cell types read alike: once
@@ -656,6 +692,12 @@ def final_summary(document, work, listed, bits=None) -> dict:
     else:
         caveat = (f"From {n_images} images. Each image counts once when groups are compared; "
                   "cells are not replicates.")
+        nested = _nested_unit(document, work)
+        if nested:
+            # Several images per patient (donor): the patient is what Compare groups counts, not the image.
+            many, k = nested
+            caveat = (f"From {n_images} images of {k} {many}. Each {many[:-1]} counts once when groups are "
+                      "compared; cells are not replicates.")
     compare = next((c for c in document.get("cells") or [] if c.get("tool") == "compare"), None)
     action = {"id": "compare", "label": "Compare groups", "cell": compare["id"] if compare else None}
     if compare is None:

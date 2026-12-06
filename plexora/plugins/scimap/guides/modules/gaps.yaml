@@ -12,7 +12,6 @@ steps:
       how: |-
         - **Pattern search**: finding regions that look like one you point at.
         - **Neighborhoods from expression or LDA**: Neighborhood detection here clusters the mix of labeled kinds only.
-        - **Automatic gates during rescaling**: here every {feature} a rule uses needs a gate you set or accepted.
     advance: manual
     docs:
       - {label: "SCIMAP tutorials", url: "https://scimap.xyz/tutorials/md/spatial_biology_scimap/"}

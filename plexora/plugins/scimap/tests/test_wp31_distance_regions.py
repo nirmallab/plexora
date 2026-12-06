@@ -176,8 +176,8 @@ def test_interpretation_r5_01_distance_headline_names_large_kinds_with_counts():
              {"from": "10", "to": "1", "log_ratio": -2.5}, {"from": "1", "to": "10", "log_ratio": 3.0}]
     made = headlines.distance(pairs, unit="µm", null=True, kinds=kinds)
     text = made["headline"]["strong"] + made["headline"]["rest"] + " ".join(n["text"] for n in made["notes"])
-    assert made["headline"]["strong"].startswith("0 (600 cells) to the nearest 0")
-    assert "farthest against chance: 0 (600 cells) to 1" in text
+    assert made["headline"]["strong"].startswith("0 (600 cells) to the nearest other 0 cell")
+    assert "farthest against chance: 0 (600 cells) to the nearest 1" in text
     assert "The most extreme pairs involve kinds under 50 cells; see the matrix." in text
     assert made["contract"]["kind_floor"]["below"] == ["10"]
     # Without shuffles the same floor and counts.

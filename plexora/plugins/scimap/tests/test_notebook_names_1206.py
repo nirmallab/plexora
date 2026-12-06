@@ -284,7 +284,7 @@ def test_neighborhood_names_and_hypothesis_read_plainly():
     assert results.niche_name("4", "leiden_r0p6") == "Cluster 4-rich"
     assert results.niche_name("Tumor (2)", "leiden_r0p6") == "Tumor (2)"
     assert headlines.near_duplicate_domains([["domain_0", "domain_1", "domain_2"]], 3) == \
-        ["All 3 hold nearly the same mix: likely one compartment."]
+        ["All 3 neighborhoods hold nearly the same mix: likely one compartment."]
     groups = [{"id": f"domain_{i}", "count": 100 + i} for i in range(3)]
     body = {"groups": groups, "composition": {"kinds": ["4", "5"], "fractions": [[0.6, 0.4], [0.55, 0.45],
                                                                                 [0.58, 0.42]],

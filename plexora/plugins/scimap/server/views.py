@@ -652,6 +652,27 @@ def _chosen_color(c, o, default):
     return chosen if chosen in c.colorable or chosen in c.markers else default
 
 
+def _label_said(c, value):
+    """A label of the step's source in a title: "cluster 4", never a bare "4" (`headlines.feature_name`)."""
+    if value in (None, ""):
+        return value
+    from plexora.plugins.scimap.server import headlines
+
+    return headlines.feature_name(value, getattr(c, "source", None))
+
+
+def _color_said(c, name):
+    """A colour column as a title says it: "colored by clusters", "colored by image", never its key
+    ("leiden_r0p6_harmony_imageid", "imageid"); a marker or a column a person named stays as it is."""
+    if not name:
+        return name
+    if str(name) == str(getattr(c, "image", None) or "imageid"):
+        return "image"
+    from plexora.plugins.scimap.server import headlines
+
+    return headlines.column_title(name)
+
+
 def _scatter(c, o, color, scale=None):
     """A tissue map's call: one image, every cell (the export draws them all;
     the page's scatter reads the same spec), coloured as chosen on the plot.
@@ -821,7 +842,8 @@ def _tissue(name="Tissue map", hint="Where each group is"):
     return View("tissue", name, hint, "map", "spatialScatterPlot",
                 lambda c, o: _scatter(c, o, c.group),
                 lambda c, o: "Cells in " + (_one(c, o) or "the tissue")
-                + (f", colored by {_chosen_color(c, o, c.group)}" if _chosen_color(c, o, c.group) else ""),
+                + (f", colored by {_color_said(c, _chosen_color(c, o, c.group))}" if _chosen_color(c, o, c.group)
+                   else ""),
                 controls=("color", "image", "points"), quick=("image",), defaults={"points": 1.0},
                 kind="embedding", when=lambda c: bool(c.group) and bool(c.images))
 
@@ -838,7 +860,7 @@ def _colored(c, o):
 UMAP_TISSUE = View("tissue", "Tissue map", "The same colors, in the tissue", "map", "spatialScatterPlot",
                    lambda c, o: _scatter(c, o, _colored(c, o)),
                    lambda c, o: "Cells in " + (_one(c, o) or "the tissue")
-                   + (f", colored by {_colored(c, o)}" if _colored(c, o) else ""),
+                   + (f", colored by {_color_said(c, _colored(c, o))}" if _colored(c, o) else ""),
                    controls=("color", "image", "points"), quick=("color", "image"),
                    defaults={"points": 1.0, "color": lambda c: c.group or (c.colorable[0] if c.colorable else None)},
                    kind="embedding", when=lambda c: bool(c.colorable) and bool(c.images))
@@ -923,8 +945,13 @@ def _distance(kind):
 
 
 def _distance_title(c, o):
-    stat = "Mean" if (o.get("averaged") or "sample") == "cell" else "Median"
-    return f"{stat} distance to the nearest cell of each kind ({c.unit})"
+    # Average = Images draws a median per image, then the mean of those (pl.spatialDistance unit="sample"): the
+    # title said "Median distance" over a mean.
+    if (o.get("averaged") or "sample") == "cell":
+        return f"Mean distance to the nearest cell of each kind, every cell pooled ({c.unit})"
+    if not c.many:
+        return f"Median distance to the nearest cell of each kind ({c.unit})"
+    return f"Mean of each image's median distance to the nearest cell of each kind ({c.unit})"
 
 
 CHANCE_TITLE = "Distance against chance (log2 observed / expected; below 0 closer)"
@@ -1004,7 +1031,8 @@ CATALOGUE = {
         View("embedding", "Embedding", "Every cell on the UMAP", "scatter", "umap",
              lambda c, o: dict(colorBy=_chosen_color(c, o, c.color), basis=c.label,
                                customColors=_custom_colors(c, _chosen_color(c, o, c.color))),
-             lambda c, o: "UMAP" + (f" colored by {_chosen_color(c, o, c.color)}" if _chosen_color(c, o, c.color) else ""),
+             lambda c, o: "UMAP" + (f" colored by {_color_said(c, _chosen_color(c, o, c.color))}"
+                                    if _chosen_color(c, o, c.color) else ""),
              controls=("points",), defaults={"points": 1.0}, kind="embedding"),
         UMAP_TISSUE,
     ),
@@ -1296,8 +1324,8 @@ CATALOGUE["survival"] = (
          "survivalAnalysis",
          lambda c, o: dict(label=f"{c.label}_km", kind="curve", feature=[_curve_feature(c, o)]
                            if _curve_feature(c, o) else None),
-         lambda c, o: ("Share of " if c.what == "composition" else "") + (_curve_feature(c, o) or "Each feature")
-         + ": above and below its median",
+         lambda c, o: ("Share of " if c.what == "composition" else "")
+         + (_label_said(c, _curve_feature(c, o)) or "Each feature") + ": above and below its median",
          controls=("feature",), quick=("feature",), defaults={"feature": lambda c: c.top}),
     TABLE,
 )
@@ -1335,7 +1363,7 @@ CATALOGUE["aggregates"] = (
 )
 CATALOGUE["hotspots"] = (
     _map("Hot, cold and other cells, for one cell type or marker",
-         lambda c, o: f"Hotspots of {_hot_name(c, o) or 'each'}",
+         lambda c, o: f"Hotspots of {_label_said(c, _hot_name(c, o)) or 'each'}",
          lambda c, o: f"{c.label}_{_hot_name(c, o)}", controls=("feature", "image", "points", "heat"),
          quick=("feature", "image"), when=lambda c: bool(c.images) and bool(c.features),
          defaults={"feature": lambda c: _hot_name(c, {})}),
@@ -1457,7 +1485,7 @@ CATALOGUE["graph"] = (
          "scatter", "pca",
          lambda c, o: dict(useRep="X_pca", showVariance=True, components=[0, 1],
                            colorBy=_chosen_color(c, o, None), customColors=_custom_colors(c, _chosen_color(c, o, None))),
-         lambda c, o: "Principal components 1 and 2" + (f", colored by {_chosen_color(c, o, None)}"
+         lambda c, o: "Principal components 1 and 2" + (f", colored by {_color_said(c, _chosen_color(c, o, None))}"
                                                        if _chosen_color(c, o, None) else ""),
          controls=("color", "points"), defaults={"points": 1.0}, kind="embedding"),
 )
@@ -1471,7 +1499,7 @@ def _batch_view(when, name, hint):
                     customColors=_custom_colors(c, color))
 
     return View(when, name, hint, "scatter", "pca", kw,
-                lambda c, o: f"{name}: components 1 and 2, colored by {_chosen_color(c, o, c.group)}",
+                lambda c, o: f"{name}: components 1 and 2, colored by {_color_said(c, _chosen_color(c, o, c.group))}",
                 controls=("color", "points"), defaults={"points": 1.0}, kind="embedding",
                 when=lambda c: bool((c.reps or {}).get(when)))
 

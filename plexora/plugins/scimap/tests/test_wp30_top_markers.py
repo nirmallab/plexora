@@ -54,7 +54,7 @@ def test_interpretation_02_c05_top_markers_a_one_count_control_and_a_two_count_g
     assert "NegControlProbe_1" not in every and "rare1" not in every
     # Poisson noise no longer fills the second and third chips: each group has its one gene, and says so.
     assert all(found == [f"G{c}"] for c, found in enumerate(tops[str(c)] for c in range(6)))
-    assert s["top_notes"][0] == "Only 1 gene sets this group apart"
+    assert s["top_notes"][0] == "Only 1 gene is 1.5 times higher here than in the other groups"
 
 
 def test_interpretation_r5_13_the_picker_needs_an_effect_and_a_share_and_never_a_stain():
@@ -67,8 +67,8 @@ def test_interpretation_r5_13_the_picker_needs_an_effect_and_a_share_and_never_a
     tops = topmarkers.pick(frame, n=3, work=work)
     assert tops["A"] == ["CD3"]  # not DNA1 (a stain), not RARE (2% of the group), not CD20 (1.05x)
     assert tops["B"] == []  # nothing sets B apart: an empty list, not the least-bad three
-    assert topmarkers.note(tops["A"], 3, "markers") == "Only 1 marker sets this group apart"
-    assert topmarkers.note(tops["B"], 3, "markers") == "No marker sets this group apart"
+    assert topmarkers.note(tops["A"], 3, "markers") == "Only 1 marker is 1.5 times higher here than in the other groups"
+    assert topmarkers.note(tops["B"], 3, "markers") == "No marker is 1.5 times higher here than in the other groups"
     # On logged values the fold is read from the difference of the means (log 1.5 is 0.405).
     logged = frame.assign(mean=[1.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0])
     assert topmarkers.pick(logged, n=3, work=work, logged=True)["A"] == ["CD3"]
