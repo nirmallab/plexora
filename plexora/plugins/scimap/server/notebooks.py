@@ -36,7 +36,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 14  # 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
+SUMMARY_VERSION = 15  # 15: interaction headline in one sentence, its caveats as notes; batch says "the Harmony-corrected values", not the key; 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:

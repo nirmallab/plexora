@@ -238,8 +238,10 @@ window.ScimapViews = (function () {
     }
 
     function hasPoints(div) {
+        // A legend-only marker (x: [null], the interaction matrix's grey "p ≥ 0.05" key) draws no point.
+        const drawn = (a) => !a || typeof a.length !== "number" || Array.prototype.some.call(a, (v) => v !== null && v !== undefined);
         return (div.data || []).some((t) => (t.type === "scatter" || t.type === "scattergl") &&
-            String(t.mode || "markers").includes("markers"));
+            String(t.mode || "markers").includes("markers") && drawn(t.x));
     }
 
     function isMap(div) {
@@ -311,7 +313,8 @@ window.ScimapViews = (function () {
         const value = Number(p.opts.points) || 1;
         const put = (v) => setOpt(s.cell.id, p.id, "points", Math.round(Number(v) * 10) / 10);
         if (typeof window.PlexoraSlider === "function") {
-            new window.PlexoraSlider(mount, { min: 0.2, max: 4, step: 0.1, value, unit: "×", label: "Point size",
+            // The popover's head names it: the slider's name is for screen readers only, not a second label.
+            new window.PlexoraSlider(mount, { min: 0.2, max: 4, step: 0.1, value, unit: "×", ariaLabel: "Point size",
                 onInput: put, onChange: put });
         } else {
             mount.append(h("input", { type: "range", min: 0.2, max: 4, step: 0.1, value, "aria-label": "Point size",
@@ -426,9 +429,11 @@ window.ScimapViews = (function () {
         const pickHost = h("span.sm-view-pick", { hidden: true });
         const bar = h("div.sm-view-bar", null, pickHost, caption, chipsHost, toolsHost);
         const host = h("div.sm-figure-plot");
-        block.append(bar, host);
+        // What the drawn view cannot show, said over it (Significant only with no pair below the cut).
+        const notice = h("p.sm-view-notice", { hidden: true, role: "status" });
+        block.append(bar, notice, host);
         block.addEventListener("pointerdown", () => select(s.cell.id, p.id));
-        const reg = { block, bar, caption, chipsHost, toolsHost, pickHost, host, token: 0 };
+        const reg = { block, bar, caption, notice, chipsHost, toolsHost, pickHost, host, token: 0 };
         blocks.set(s.cell.id + "/" + p.id, reg);
         paint(s, p, reg);
         return block;
@@ -545,6 +550,7 @@ window.ScimapViews = (function () {
 
     function caption(reg, title, note, extra) {
         reg.caption.textContent = "";
+        if (reg.notice) { reg.notice.hidden = true; reg.notice.textContent = ""; }
         if (!title) return;
         reg.caption.append(h("b", null, title));
         if (note) reg.caption.append(h("span", { "data-tooltip": note.length > 60 ? note : null }, note));
@@ -720,6 +726,10 @@ window.ScimapViews = (function () {
             return;
         }
         caption(reg, entry.title, entry.note || "", topSwitch(s, p, entry));
+        if (entry.notice && reg.notice) {
+            reg.notice.append(icon("info", "xs"), h("span", null, entry.notice));
+            reg.notice.hidden = false;
+        }
         const k = viewKey(s.cell.id, s.run.run_id, p.view, drawOpts(s, p));
         host.textContent = "";
         window.ScimapFigures.mount(host, entry, k).then((div) => {

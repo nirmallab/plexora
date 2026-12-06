@@ -276,13 +276,13 @@ def test_computational_r4_03_the_headline_reads_p_across_images_only_as_a_gate()
                                  across={"n": 8, "unit": "image", "min_p": 0.0078, "can_reach_alpha": True,
                                          "n_tested": 2})
     rest = made["headline"]["rest"]
-    assert "Across 8 images, 1 pair differ from chance at an adjusted p below 0.05: A next to B" in rest
+    assert "Across 8 images, 1 pair differs from chance at an adjusted p below 0.05: A next to B" in rest
     assert made["contract"]["p_read"] is True and made["contract"]["across_images"]["tested"]
     small = headlines.interaction(pairs, n_images=3, symmetric=True,
                                   across={"n": 3, "unit": "patient", "min_p": 0.25, "can_reach_alpha": False,
                                           "n_tested": 2})
-    assert ("Across 3 patients the test cannot reach p < 0.05 (smallest possible p 0.25): this describes"
-            in small["headline"]["rest"])
+    assert any(n["text"].startswith("Across 3 patients the test cannot reach p < 0.05 (smallest possible p 0.25): "
+                                    "this describes") for n in small["notes"])
     assert small["contract"]["p_read"] is False
 
 

@@ -573,10 +573,14 @@ def controls(c: Ctx) -> dict:
                  "choices": _seg(("auroc", "AUROC"), ("score", "Score"), ("logFC", "Fold change"))},
         # Cell-cell interaction's test across images: only the pairs below the cut, the rest grey or left out.
         "significant": {"label": "Significant only", "section": "statistic", "type": "toggle",
-                        "note": _significant_note(c)},
+                        "note": _significant_note(c), "disabled": _significant_off(c)},
         "pval": {"label": "Adjusted p below", "section": "statistic", "type": "range",
-                 "min": 0.001, "max": 0.2, "step": 0.001, "unit": "", "prefix": "p < ", "requires": "significant"},
+                 "min": 0.001, "max": P_MAX, "step": 0.001, "unit": "", "prefix": "p < ", "requires": "significant"},
     }
+
+
+#: The largest cut the Significant only slider offers.
+P_MAX = 0.2
 
 
 def _significant_note(c: Ctx) -> str:
@@ -590,8 +594,21 @@ def _significant_note(c: Ctx) -> str:
     out = (f"Keeps the pairs whose adjusted p across the {n} {plural(n, unit)} is below the cut; "
            f"each {unit} counted once (signed-rank).")
     if not sig.get("can_reach") and sig.get("min_p") is not None:
-        out += f" With {n} {plural(n, unit)} the smallest possible p is {sig['min_p']:.2g}."
+        out += f" With {n} {plural(n, unit)} the smallest possible p is {sig['min_p']:.3g}."
     return out
+
+
+def _significant_off(c: Ctx) -> str | None:
+    """Why Significant only cannot be turned on: no cut the slider offers is reachable with this many
+    replicates (3 images: the smallest p is 0.25). None while some cut is."""
+    sig = c.significance or {}
+    floor = sig.get("min_p")
+    if floor is None or floor <= P_MAX:
+        return None
+    from plexora.plugins.scimap.server.headlines import plural
+
+    n, unit = int(sig.get("n") or 0), str(sig.get("unit") or "image")
+    return f"With {n} {plural(n, unit)} the smallest possible p is {floor:.3g}: no pair can pass a cut."
 
 
 # -- the views of each kind of step -------------------------------------------
@@ -887,7 +904,8 @@ def _cooccurrence(**fixed):
         if out["kind"] != "heatmap":
             out.pop("clusterRows")
             out.pop("clusterColumns")
-        if c.significance and out.get("summarizePlot") is not False and o.get("significant"):
+        if c.significance and out.get("summarizePlot") is not False and o.get("significant") \
+                and not _significant_off(c):
             # The test across images (`tl.summarizeSamples`): the pairs at or above the cut grey out, and the
             # network keeps only the pairs below it. Off, every pair is drawn on its effect, as before.
             out.update(significance=c.significance["key"], pVal=p_cut(o))
@@ -905,7 +923,7 @@ def p_cut(o) -> float:
         value = float(o.get("pval") or P_CUT)
     except (TypeError, ValueError):
         value = P_CUT
-    return min(0.2, max(0.001, value)) if value == value else P_CUT
+    return min(P_MAX, max(0.001, value)) if value == value else P_CUT
 
 
 #: Significant only and its cut: offered only on a step that tested its pairs across images.

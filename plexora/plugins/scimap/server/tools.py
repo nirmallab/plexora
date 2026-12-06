@@ -33,12 +33,11 @@ from plexora.plugins.scimap.server.adapter import RunError
 #: Gate in the viewer is reached from the Gate step's View in tissue, so
 #: Gating is one row.
 CATEGORIES = (
-    ("qc", "QC", ("prepare", "quality", "regions", "subset")),
+    # Data preparation after the checks: Normalize and PCA & neighbors (listed for counts data only), then
+    # Batch correction, which reads them (counts) and writes the input Clustering and UMAP use.
+    ("qc", "QC", ("prepare", "quality", "normalize", "pca", "batch", "regions", "subset")),
     ("gating", "Gating", ("gate", "gating")),
-    # Normalize and PCA & neighbors are listed for counts data only, where clustering reads them.
-    # Batch correction sits beside them: it reads the logged values and writes the input Clustering and UMAP use.
-    ("phenotyping", "Phenotyping", ("normalize", "pca", "batch", "celltypes", "cluster", "markers", "name_groups",
-                                    "umap")),
+    ("phenotyping", "Phenotyping", ("celltypes", "cluster", "markers", "name_groups", "umap")),
     ("distribution", "Distribution", ("composition", "density", "expression")),
     ("spatial", "Spatial", ("distance", "interaction", "neighborhoods", "region_enrichment", "region_expression",
                             "svg")),

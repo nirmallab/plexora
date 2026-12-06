@@ -577,10 +577,14 @@ def _batch(tool_id, view_id, body, opts, entry, mode):
                            tip="iLISI, pp.batchMetrics."))
     apart = rows.get("labelSilhouette") or {}
     if apart.get("before") is not None and apart.get("after") is not None:
-        facts.append(_fact(f"Cell types in {body.get('labels')} were {apart['before']:.2f} apart before and "
-                           f"{apart['after']:.2f} after (1 is fully apart).", tip="Label silhouette."))
+        facts.append(_fact(f"Cell types were {apart['before']:.2f} apart before and "
+                           f"{apart['after']:.2f} after (1 is fully apart).",
+                           tip=f"Label silhouette of {body.get('labels')}." if body.get("labels") else "Label silhouette."))
     if body.get("rep"):
-        facts.append(_fact(f"The corrected input is {body['rep']}; the marker values are unchanged."))
+        from plexora.plugins.scimap.server.headlines import corrected_words
+
+        facts.append(_fact(f"Clustering and UMAP can use {corrected_words(body.get('method'))}; the marker values "
+                           "are unchanged."))
     could = _could(f"{w['sample'].capitalize()}s that still sit apart may differ by biology; a condition that "
                    "differs between batches is removed with them.")
     return _fit(facts, [], could)

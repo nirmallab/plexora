@@ -1080,19 +1080,29 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
         rest = ""
     lead = up or down
     if lead is not None and n_images > 1 and not (lead is down and _never(down)):
+        # How many images agree, said with the lead: "1.2x chance, above it in 3 of 4 images".
         agree = lead["above"] if lead is up else lead["n_images"] - lead["above"]
-        rest += (f". {'More' if lead is up else 'Fewer'} than chance in {agree} of {lead['n_images']} "
-                 f"{plural(lead['n_images'], 'image')} that have both")
+        k = int(lead["n_images"])
+        rest = (f", {'above' if lead is up else 'below'} it in {agree} of {k} {plural(k, 'image')}"
+                + (" with both" if k < n_images else "") + rest)
     rest += "."
+    # The headline says the effect, and the test only when it found pairs (computed); why the test cannot
+    # say more, what is left unread and what chance means go to the fold under it, as notes.
+    notes = []
+    across_said = _across_line(readable, across, n_images).strip()
+    if _across_hits(readable, across):
+        rest += " " + across_said
+    elif across_said:
+        notes.append(across_said)
     extreme = max(readable, key=lambda p: abs(p["log_ratio"]), default=None)
     if extreme is not None and not large(extreme):
-        rest += (f" The most extreme pairs involve kinds under {int(floor['cells'])} cells; see the matrix.")
-    rest += _across_line(readable, across, n_images)
+        notes.append(f"The most extreme pairs involve kinds under {int(floor['cells'])} cells; see the matrix.")
     if floored:
-        rest += (f" {floored} of {len(pairs)} pairs rest on fewer than {COUNT_FLOOR:.0f} expected "
-                 "neighbors and are not read.")
-    rest += " " + INTERACTION_NULL
-    return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
+        notes.append(f"{floored} of {len(pairs)} pairs rest on fewer than {COUNT_FLOOR:.0f} expected "
+                     "neighbors and are not read.")
+    notes.append(INTERACTION_NULL)
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract,
+            "notes": [{"text": t, "kind": "caveat"} for t in notes]}
 
 
 def _never(p) -> bool:
@@ -1116,6 +1126,15 @@ def _about(value) -> str:
 ACROSS_MIN = 3
 
 
+def _across_hits(readable, across) -> list:
+    """The pairs the cross-image test puts below ALPHA (adjusted), largest effect first; none when the test
+    did not run or cannot reach ALPHA."""
+    if not across or not across.get("n_tested") or not across.get("can_reach_alpha"):
+        return []
+    return sorted((p for p in readable if p.get("p_adjusted") is not None and p["p_adjusted"] < ALPHA),
+                  key=lambda p: -abs(p["log_ratio"]))
+
+
 def _across_line(readable, across, n_images=0) -> str:
     """The cross-image test in words, p read only as a gate: the pairs that
     differ from chance across the replicates, or why the test cannot say.
@@ -1133,16 +1152,16 @@ def _across_line(readable, across, n_images=0) -> str:
     if not across.get("can_reach_alpha"):
         floor = across.get("min_p")
         return (f" Across {units} the test cannot reach p < {ALPHA:g}"
-                + (f" (smallest possible p {floor:.2g})" if floor is not None else "")
+                + (f" (smallest possible p {floor:.3g})" if floor is not None else "")
                 + ": this describes the images, and does not show the pairs are like chance.")
-    hits = sorted((p for p in readable if p.get("p_adjusted") is not None and p["p_adjusted"] < ALPHA),
-                  key=lambda p: -abs(p["log_ratio"]))
+    hits = _across_hits(readable, across)
     if not hits:
         return (f" Across {units}, no pair differs from chance at an adjusted p below {ALPHA:g}; "
                 "that does not show they are like chance.")
     named = ", ".join(f"{_pair_name(p['from'], p['to'])} ({times(p['log_ratio'])})" for p in hits[:3])
     more = f" and {len(hits) - 3} more" if len(hits) > 3 else ""
-    return (f" Across {units}, {len(hits)} {plural(len(hits), 'pair')} differ from chance at an adjusted p below "
+    return (f" Across {units}, {len(hits)} {plural(len(hits), 'pair')} {plural(len(hits), 'differs', 'differ')} "
+            f"from chance at an adjusted p below "
             f"{ALPHA:g}: {named}{more}.")
 
 
@@ -1538,12 +1557,21 @@ def composition(body, sample_word="image") -> dict:
 
 #: A change in a batch measure smaller than this share of its range reads as "barely changed".
 BATCH_STEP = 0.05
+#: Batch correction methods in words (`pp.integrate`'s method).
+BATCH_METHODS = {"harmony": "Harmony", "combat": "ComBat"}
+
+
+def corrected_words(method) -> str:
+    """What a batch correction wrote, in words: "the Harmony-corrected values", never its key."""
+    name = BATCH_METHODS.get(str(method or "").lower())
+    return f"the {name}-corrected values" if name else "the corrected values"
 
 
 def batch(rows, n, by, work, *, method=None, labels=None, rep=None) -> dict:
     """Batch correction: SCIMAP Pro's `pp.batchMetrics` before and after `pp.integrate`. Leads with how many
     batches each cell's neighbors draw from (iLISI), then whether cell types stayed apart (when labels were
-    given), then the small-n caveat. Describes the batches read; never a test."""
+    given), then what Clustering and UMAP can use; what iLISI is and the small-n caveat are notes. Describes the
+    batches read; never a test."""
     sample = _words(work).get("sample") or "image"
     one, many = _replicate_word(by, sample)
     if many == one + "s" and one.endswith(("s", "x", "ch", "sh")):
@@ -1555,6 +1583,8 @@ def batch(rows, n, by, work, *, method=None, labels=None, rep=None) -> dict:
         b, a = _finite(r.get("before")), _finite(r.get("after"))
         return (b, a) if b is not None and a is not None else None
 
+    # The headline says the measures (computed); what they mean and what they cannot say are notes under it.
+    notes = []
     span = max(1.0, float(n) - 1.0)
     mixing = pair("iLISI")
     if mixing:
@@ -1565,8 +1595,8 @@ def batch(rows, n, by, work, *, method=None, labels=None, rep=None) -> dict:
             strong = f"Mixing fell from {b:.2f} to {a:.2f}"
         else:
             strong = f"Mixing barely changed ({b:.2f} to {a:.2f})"
-        rest = (f" of {n} {many}: how many {many} each cell's neighbors come from (iLISI; {n} is even "
-                "mixing).")
+        rest = f" of {n} {many} (iLISI; {n} is even mixing)."
+        notes.append(f"Mixing (iLISI) is how many {many} each cell's neighbors come from.")
     else:
         overlap = pair("batchSilhouette")
         strong = (f"Batch overlap {overlap[0]:.2f} before, {overlap[1]:.2f} after" if overlap
@@ -1574,20 +1604,22 @@ def batch(rows, n, by, work, *, method=None, labels=None, rep=None) -> dict:
         rest = " (silhouette; 1 is full overlap)." if overlap else "."
     apart = pair("labelSilhouette")
     if labels and apart:
+        # The labels column is the step's own Cell labels field: the headline says the separation, not the key.
         b, a = apart
         if b - a > BATCH_STEP:
-            rest += (f" Cell types moved closer together ({labels}: separation {b:.2f} to {a:.2f}): the correction "
+            rest += (f" Cell types moved closer together (separation {b:.2f} to {a:.2f}): the correction "
                      "may have removed biology too.")
         else:
-            rest += f" Cell types stayed apart ({labels}: separation {b:.2f} to {a:.2f})."
+            rest += f" Cell types stayed apart (separation {b:.2f} to {a:.2f})."
     elif not labels:
-        rest += " Choose Cell labels to check that cell types stay apart."
+        notes.append("Choose Cell labels to check that cell types stay apart.")
     if rep:
-        rest += f" The marker values are unchanged; Clustering and UMAP can use {rep}."
-    rest += (f" With {n} {plural(n, one, many)}, this describes them, not a test. Where a condition differs "
-             f"between {many}, the correction removes it too.")
+        rest += f" Clustering and UMAP can use {corrected_words(method)}; the marker values are unchanged."
+    notes.append(f"With {n} {plural(n, one, many)}, this describes them, not a test. Where a condition differs "
+                 f"between {many}, the correction removes it too.")
     return {"headline": {"strong": strong, "rest": rest},
-            "contract": {"effect": "iLISI", "p_read": False, "describes": True, "n": n}}
+            "contract": {"effect": "iLISI", "p_read": False, "describes": True, "n": n},
+            "notes": [{"text": t, "kind": "caveat"} for t in notes]}
 
 
 __all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "association",

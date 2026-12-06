@@ -104,26 +104,38 @@ def _pair(a, b, ratio, o=50.0, e=20.0, n=1, above=1):
             "floored": floored}
 
 
+def _notes(made) -> str:
+    """The caveats folded under a headline, as one text."""
+    return " ".join(n["text"] for n in made.get("notes") or ())
+
+
 def test_computational_02_r4_05_interaction_leads_by_ratio_reads_no_p_and_skips_floored_pairs():
     pairs = [_pair("A", "B", 1.3), _pair("A", "C", -1.0, o=5, e=10), _pair("C", "D", 4.0, o=2, e=0.1)]
     made = headlines.interaction(pairs, n_images=1, symmetric=True)
     said = headlines.text(made["headline"])
     # C-D is the largest ratio but rests on 2 contacts: never the lead.
-    assert said.startswith("A next to B: 2.5x chance; least: A next to C, 0.5x.")
-    assert "1 of 3 pairs rest on fewer than 3 expected neighbors and are not read." in said
+    assert said == "A next to B: 2.5x chance; least: A next to C, 0.5x."
+    # What is left unread is said under the headline, in its notes.
+    assert "1 of 3 pairs rest on fewer than 3 expected neighbors and are not read." in _notes(made)
     assert " p " not in said and "significan" not in said
     assert made["contract"]["p_read"] is False and made["contract"]["count_floor"] == 3.0
 
 
 def test_computational_r4_06_d8_interaction_states_the_null_and_that_proximity_is_not_signalling():
-    said = headlines.text(headlines.interaction([_pair("A", "B", 1.0)], n_images=1, symmetric=False)["headline"])
+    made = headlines.interaction([_pair("A", "B", 1.0)], n_images=1, symmetric=False)
+    said = _notes(made)
     assert "labels shuffled over the whole image, positions kept" in said
     assert "tissue compartments produce this too" in said and "does not show signalling" in said
+    assert all(n["kind"] == "caveat" for n in made["notes"])
+    assert "shuffled" not in headlines.text(made["headline"])
 
 
 def test_computational_r4_03_interaction_across_images_counts_the_images_that_agree():
     made = headlines.interaction([_pair("A", "B", 0.8, n=3, above=2)], n_images=3, symmetric=True)
-    assert "More than chance in 2 of 3 images that have both" in made["headline"]["rest"]
+    assert headlines.text(made["headline"]) == "A next to B: 1.7x chance, above it in 2 of 3 images."
+    # The lead's images are fewer than the step's: "with both".
+    some = headlines.interaction([_pair("A", "B", 0.8, n=3, above=2)], n_images=4, symmetric=True)
+    assert "above it in 2 of 3 images with both." in some["headline"]["rest"]
     # A signed-rank test over 3 images cannot reach 0.05 (floor 2/2^3).
     assert made["contract"]["across_images"] == {"n": 3, "min_p": 0.25, "can_reach_alpha": False, "tested": False}
 

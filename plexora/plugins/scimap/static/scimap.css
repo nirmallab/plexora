@@ -3403,6 +3403,30 @@ input[type="checkbox"].sm-check {
     padding: 24px 14px;
 }
 
+/* Over the plot: what the drawn view cannot show (Significant only with no pair below the cut). */
+.sm-view-notice {
+    align-items: flex-start;
+    background: var(--sm-warn-fill);
+    border: 1px solid var(--sm-warn-edge);
+    border-radius: 8px;
+    color: var(--sm-warn-ink);
+    display: flex;
+    font-size: 12.5px;
+    gap: 8px;
+    line-height: 1.45;
+    margin: 0 14px 6px;
+    padding: 7px 10px;
+}
+
+.sm-view-notice[hidden] {
+    display: none;
+}
+
+.sm-view-notice .sm-ic {
+    flex: none;
+    margin-top: 2px;
+}
+
 .sm-view-title .sm-view-all {
     flex: none;
     font-size: 12px;
@@ -4337,6 +4361,11 @@ input[type="checkbox"].sm-check {
 
 .sm-ui-switch.is-on .sm-ui-switch-knob {
     transform: translateX(14px);
+}
+
+.sm-ui-switch:disabled {
+    cursor: default;
+    opacity: 0.45;
 }
 
 .sm-insp-slider {

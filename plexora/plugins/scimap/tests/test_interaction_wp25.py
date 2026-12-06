@@ -126,12 +126,13 @@ def test_interpretation_r5_01_the_headline_skips_kinds_under_the_floor_and_says_
     said = headlines.text(made["headline"])
     assert said.startswith("6 (12,107 cells) next to 9 (3,884 cells): 2x chance; least: 9 next to 9 (3,884 cells), "
                            "0.71x.")
-    assert "The most extreme pairs involve kinds under 50 cells; see the matrix." in said
+    assert "The most extreme pairs involve kinds under 50 cells; see the matrix." in \
+        " ".join(n["text"] for n in made["notes"])
     assert made["contract"]["kind_floor"] == {"cells": 50, "share": 0.5, "below": ["21"]}
     # Every kind large: no such line.
     big = {k: {**v, "large": True} for k, v in kinds.items()}
-    assert "see the matrix" not in headlines.text(headlines.interaction(pairs, n_images=1, symmetric=True,
-                                                                        kinds=big)["headline"])
+    assert "see the matrix" not in " ".join(n["text"] for n in headlines.interaction(
+        pairs, n_images=1, symmetric=True, kinds=big)["notes"])
 
 
 def test_interpretation_r5_01_kind_sizes_follow_the_setting(apart):
@@ -301,7 +302,7 @@ def test_computational_r5_03_too_few_patients_to_test_is_said_and_the_unit_is_st
               "n_tested": 0}
     made = headlines.interaction([_pair("A", "B", 1.0)], n_images=3, symmetric=True, across=across)
     assert "With 2 patients there are too few to test across them: this describes the images." in \
-        made["headline"]["rest"]
+        [n["text"] for n in made["notes"]]
     assert made["contract"]["across_images"]["tested"] is False and made["contract"]["p_read"] is False
     record = results.interaction_unit({"unitOfReplication": "edge", "nReplicates": 470370}, across)
     assert record == {"unit": "patient", "nReplicates": 2,

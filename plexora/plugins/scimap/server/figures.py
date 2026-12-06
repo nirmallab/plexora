@@ -21,7 +21,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 38  # 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 39  # 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -437,6 +437,9 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
             note = _pooling_note(view, c, spec, opts, note, entry["title"])
             note = _significance_note(spec, c, note)
             entry.update(note=note, figure=fig, shows=shows(spec))
+            notice = significance_notice(spec, c, path if data is None else None)
+            if notice:
+                entry["notice"] = notice
             r = spec.get("resolved") or {}
             if r.get("top"):
                 entry["top"] = dict(r["top"])
@@ -683,10 +686,44 @@ def _significance_note(spec, c, note) -> str:
     cut = float(kw.get("pVal") or views.P_CUT)
     said = (f"Only pairs with adjusted p < {cut:g} across {units}" if kw.get("kind") == "network"
             else f"Grey: adjusted p ≥ {cut:g} across {units}")
+    return (note + " · " if note else "") + said
+
+
+def significance_notice(spec, c, path=None) -> str | None:
+    """Said over the plot when Significant only leaves no pair: the cut is below the smallest p this many
+    replicates can give, or no pair the plot draws reaches it. None while some pair passes."""
+    kw = spec.get("kwargs") or {}
+    sig = getattr(c, "significance", None)
+    if spec.get("fn") != "spatialCooccurrence" or not kw.get("significance") or not sig:
+        return None
+    from plexora.plugins.scimap.server.headlines import plural
+
+    n, unit = int(sig.get("n") or 0), str(sig.get("unit") or "image")
+    units = f"{n} {plural(n, unit)}"
+    cut = float(kw.get("pVal") or views.P_CUT)
     floor = sig.get("min_p")
     if floor is not None and floor >= cut:
-        said += f"; {units} cannot give a p below {floor:.2g}"
-    return (note + " · " if note else "") + said
+        return f"No pair reaches p < {cut:g}; with {units} the smallest possible p is {floor:.3g}."
+    if path is None:
+        return None
+    from plexora.plugins.scimap.server import results
+
+    try:
+        evidence = results.interaction_evidence(path, kw.get("label") or c.label, sig.get("key"))
+    except Exception:  # noqa: BLE001 -- without the p values the plot says it alone
+        return None
+
+    def kept(value):
+        if value in (None, "", []):
+            return None
+        return {str(v) for v in (value if isinstance(value, (list, tuple, set)) else [value])}
+
+    rows, cols = kept(kw.get("subsetPhenotype")), kept(kw.get("subsetNeighbourPhenotype"))
+    shown = [p for (a, b), (p, _n) in evidence.items()
+             if p is not None and (rows is None or a in rows) and (cols is None or b in cols)]
+    if not shown or any(p < cut for p in shown):
+        return None
+    return f"No pair reaches p < {cut:g} across {units}."
 
 
 #: SCIMAP Pro's interaction rows carry their cell count: "2 (n=3,222)".

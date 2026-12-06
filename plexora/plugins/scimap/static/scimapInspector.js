@@ -391,7 +391,7 @@ window.ScimapInspector = (function () {
             // A setting that only counts with another one on (the p cut, with Significant only).
             if (c.requires && !V().effective(s, p, c.requires)) return "";
             if (c.type === "segment") return ((c.choices || []).find((x) => x.value === v) || {}).label || "";
-            if (c.type === "toggle") return v ? c.label : "";
+            if (c.type === "toggle") return v && !c.disabled ? c.label : "";
             if (c.type === "range") {
                 // As many decimals as the step has, one at least: a p cut of 0.05 reads 0.050, not 0.1.
                 const step = String(c.step || 1);
@@ -446,8 +446,11 @@ window.ScimapInspector = (function () {
             if (c.type === "toggle") {
                 // Shows what the view draws (a dot plot logs raw values by
                 // default) and stores the choice either way.
-                const t = U().toggle({ label: c.label, on: Boolean(V().effective(s, p, key)), onChange: (on) => put(on) });
-                this.updaters.push((now) => t.set(Boolean(V().effective(now.s, now.p, key))));
+                // `disabled`: why it cannot be turned on here (Significant only where no cut is reachable).
+                const off = Boolean(c.disabled);
+                const t = U().toggle({ label: c.label, on: !off && Boolean(V().effective(s, p, key)), onChange: (on) => put(on),
+                    disabled: c.disabled || null });
+                this.updaters.push((now) => t.set(!off && Boolean(V().effective(now.s, now.p, key))));
                 return t.node;
             }
             if (c.type === "range") {
