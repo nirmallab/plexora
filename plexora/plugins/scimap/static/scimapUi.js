@@ -959,7 +959,8 @@ window.ScimapUi = (function () {
     // summary (the view's `names`, and each result as it arrives), so the legend, the tables and Find markers
     // read the same names. A name is an inference: it is drawn muted beside the id, never as the group's name.
 
-    // "data|column" -> {cluster: {name, tier, top: [[name, confidence]], other, note}}: from results as they arrive.
+    // "data|column" -> {cluster: {name, tier, top: [[name, confidence]], markers, other, note}}: from results as they
+    // arrive. `markers`: the top candidate's supporting markers (at most `HOVER_MARKERS`), shown under it.
     // Keyed by the data object too: two clusterings on different data that share a column name never share names.
     const nameStore = new Map();
     // The workspace's view `names` ({data: {column: lookup}}, the server's): read on every lookup.
@@ -981,9 +982,11 @@ window.ScimapUi = (function () {
             if (!column || !Array.isArray(records)) return;
             const lookup = {};
             records.forEach((r) => {
+                const cands = r.candidates || [];
                 lookup[String(r.cluster)] = { name: r.name, tier: r.tier,
-                    top: (r.candidates || []).map((c) => [c.name, c.confidence]), other: r.other,
-                    note: leadNote(r.notes) };
+                    top: cands.map((c) => [c.name, c.confidence]),
+                    markers: cands.length ? (cands[0].support || []).slice(0, HOVER_MARKERS).map(String) : [],
+                    other: r.other, note: leadNote(r.notes, r.tier) };
             });
             nameStore.set((data || "main") + "|" + column, lookup);
         },
@@ -1011,10 +1014,16 @@ window.ScimapUi = (function () {
         hover: hoverTable,
     };
 
-    // The one note the hover says, as the server picks it (results.lead_note): a state, spill, a mixture first.
+    // The one note the hover says, as the server picks it (results.lead_note): a state, spill, a mixture first;
+    // beside a named type never "a cell state, not a type" (an older SCIMAP Pro wrote it on every cluster).
     const LEAD_NOTES = ["cell state", "spill", "two populations", "named differently", "artifact", "autofluorescence", "doublet"];
-    function leadNote(notes) {
-        const list = (notes || []).map(String).filter((n) => n.trim());
+    const NO_TYPE = new Set(["unknown", "mixed", "artifact"]);
+    const HOVER_MARKERS = 3;
+    function leadNote(notes, tier) {
+        let list = (notes || []).map(String).filter((n) => n.trim());
+        if (tier && !NO_TYPE.has(String(tier).toLowerCase())) {
+            list = list.filter((n) => !n.toLowerCase().includes("a cell state, not a type"));
+        }
         for (const word of LEAD_NOTES) {
             const found = list.find((n) => n.toLowerCase().includes(word));
             if (found) return found;
@@ -1024,12 +1033,20 @@ window.ScimapUi = (function () {
 
     const conf = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "—" : Number(v).toFixed(2));
 
-    /** The top suggestions as a compact two-column table, and one line from the notes. */
+    /** The top suggestions as a compact two-column table (the first with the markers that support it), one line
+     *  from the notes, the reminder. */
     function suggestionTable(record) {
         const rows = (record.top || []).slice(0, 3);
+        const markers = (record.markers || []).slice(0, HOVER_MARKERS);
+        const body = [];
+        rows.forEach(([name, c], i) => {
+            body.push(h("tr" + (i === 0 ? ".is-first" : ""), null, h("td", null, name), h("td.is-num", null, conf(c))));
+            if (i === 0 && markers.length) {
+                body.push(h("tr.sm-name-why", null, h("td", { colspan: "2" }, "Markers: " + markers.join(", "))));
+            }
+        });
         return h("div.sm-name-pop-body", null,
-            rows.length ? h("table.sm-name-top", null, h("tbody", null, rows.map(([name, c], i) =>
-                h("tr" + (i === 0 ? ".is-first" : ""), null, h("td", null, name), h("td.is-num", null, conf(c))))))
+            rows.length ? h("table.sm-name-top", null, h("tbody", null, body))
                 : (record.tier === "unknown" ? h("p.sm-name-none", null, "No cell type fits these markers.") : null),
             record.note ? h("p.sm-name-note", null, record.note) : null,
             h("p.sm-name-foot", null, names.INFERRED));

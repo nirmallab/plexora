@@ -11562,6 +11562,7 @@ table.sm-name-top { border-collapse: collapse; font-size: 12px; width: 100%; }
 table.sm-name-top td { color: var(--text-secondary, #475467); line-height: 20px; padding: 0; }
 table.sm-name-top td.is-num { font-family: var(--sm-mono); font-size: 11.5px; padding-left: 12px; text-align: right; }
 table.sm-name-top tr.is-first td { color: var(--sm-ink); font-weight: 600; }
+table.sm-name-top tr.sm-name-why td { color: var(--text-muted, #8993a3); font-size: 11px; line-height: 15px; padding: 0 0 4px; }
 p.sm-name-note, p.sm-name-none { color: var(--text-secondary, #475467); font-size: 11.5px; line-height: 1.4; margin: 0; }
 p.sm-name-foot { border-top: 1px solid var(--sm-rule); color: var(--text-muted, #8993a3); font-size: 10.5px; margin: 0; padding-top: 6px; }
 /* The headline's line: an interpretation, said as one. */

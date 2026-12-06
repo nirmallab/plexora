@@ -282,7 +282,7 @@ def test_every_place_reads_one_lookup_per_column(monkeypatch):
     names = [results._name_record(r) for r in CONTRACT]  # noqa: SLF001
     lookup = notebooks.name_lookup(names)
     assert lookup["0"] == {"name": "T cells", "tier": "high",
-                           "top": [["T cells", 0.8], ["B cells", 0.1], ["Macrophage", 0.1]],
+                           "top": [["T cells", 0.8], ["B cells", 0.1], ["Macrophage", 0.1]], "markers": ["CD3"],
                            "other": 0.0, "note": None}
     assert lookup["1"]["note"] == "CD3 here looks like spillover."
     cells = [{"id": "k", "tool": "cluster", "run": {"status": "done", "run_id": "r_k",
@@ -396,6 +396,54 @@ def test_the_hover_says_a_state_or_spill_note_first():
     assert results.LEAD_NOTES[:5] == ("cell state", "spill", "two populations", "named differently", "artifact")
 
 
+def test_beside_a_named_type_the_hover_never_says_a_cell_state():
+    """Owner, 2026-12-06: "Endothelial 0.34 / High in SOX9, NGFR, TIGIT: a cell state, not a type". An older SCIMAP
+    Pro wrote the state note on every cluster; the hover says it only where no type is named."""
+    notes = ["High in SOX9, NGFR, TIGIT: a cell state, not a type", "Named differently in 2 of 4 images (Unknown in A)"]
+    assert results.lead_note(notes, "low") == "Named differently in 2 of 4 images (Unknown in A)"
+    assert results.lead_note(notes[:1], "likely") is None
+    assert results.lead_note(notes, "unknown") == notes[0] and results.lead_note(notes) == notes[0]
+    assert results.lead_note(["Also high in TIGIT (a state marker)"], "high") == "Also high in TIGIT (a state marker)"
+    js = _js("scimapUi.js")
+    assert 'list.filter((n) => !n.toLowerCase().includes("a cell state, not a type"))' in js
+
+
+def test_the_lookup_carries_the_top_candidates_supporting_markers():
+    rec = {"cluster": "3", "name": "Endothelial", "tier": "likely", "other": 0.3,
+           "candidates": [{"name": "Endothelial", "confidence": 0.7, "support": ["CD31", "VWF", "CD34", "LYVE1"]},
+                          {"name": "Smooth muscle cell", "confidence": 0.1, "support": ["SMA"]}],
+           "notes": ["High in TIGIT: a cell state, not a type"]}
+    got = notebooks.name_lookup([rec])["3"]
+    assert got["markers"] == ["CD31", "VWF", "CD34"] and got["note"] is None
+    assert got["top"] == [["Endothelial", 0.7], ["Smooth muscle cell", 0.1]]
+    assert notebooks.name_lookup([{"cluster": "0", "name": "Unknown", "tier": "unknown", "candidates": []}])["0"][
+        "markers"] == []
+
+
+_HOVER = r"""
+const el = (tag, attrs, ...kids) => ({ tag, attrs: attrs || {}, kids: kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false) });
+global.window = { ScimapDom: { h: el, icon() {} }, matchMedia: () => ({ matches: false }) };
+require("vm").runInThisContext(require("fs").readFileSync(process.argv[1], "utf8"));
+const N = window.ScimapUi.names;
+N.take("km", [{ cluster: "3", name: "Endothelial", tier: "likely",
+    candidates: [{ name: "Endothelial", confidence: 0.34, support: ["CD31", "VWF", "CD34", "LYVE1"] },
+                 { name: "Smooth muscle cell", confidence: 0.12, support: ["SMA"] }],
+    notes: ["High in SOX9, NGFR, TIGIT: a cell state, not a type", "Also high in TIGIT (a state marker)"] }]);
+const text = (n) => typeof n === "string" ? n : (n.kids || []).map(text).join("|");
+const body = N.table(N.of("km")("3"));
+const rows = body.kids[0].kids[0].kids;
+process.stdout.write(JSON.stringify({ rows: rows.map((r) => [r.tag, text(r)]), rest: body.kids.slice(1).map((k) => [k.tag, text(k)]) }));
+"""
+
+
+def test_the_hover_shows_the_candidates_the_top_ones_markers_one_note_and_the_reminder():
+    got = _node(_HOVER, str(STATIC / "scimapUi.js"))
+    assert got["rows"] == [["tr.is-first", "Endothelial|0.34"], ["tr.sm-name-why", "Markers: CD31, VWF, CD34"],
+                           ["tr", "Smooth muscle cell|0.12"]]
+    assert got["rest"] == [["p.sm-name-note", "Also high in TIGIT (a state marker)"],
+                           ["p.sm-name-foot", "Inferred: name them yourself"]]
+
+
 # -- merge offers ------------------------------------------------------------------------------------------------
 
 
@@ -476,7 +524,8 @@ process.stdout.write(JSON.stringify({ before, fromResult, fromView: fromView.nam
 def test_the_page_lookup_reads_the_view_then_each_result():
     got = _node(_LOOKUP, str(STATIC / "scimapUi.js"))
     assert got["before"] is False
-    assert got["fromResult"] == {"name": "T cells", "tier": "high", "top": [["T cells", 0.8]], "note": "spill"}
+    assert got["fromResult"] == {"name": "T cells", "tier": "high", "top": [["T cells", 0.8]], "markers": [],
+                                 "note": "spill"}
     assert got["fromView"] == "T cells (likely)" and got["none"] is None and got["other"] is False
     assert got["inferred"] == "Inferred: name them yourself"
 

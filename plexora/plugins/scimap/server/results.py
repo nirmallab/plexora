@@ -1264,9 +1264,18 @@ LEAD_NOTES = ("cell state", "spill", "two populations", "named differently", "ar
               "doublet")
 
 
-def lead_note(notes) -> str | None:
-    """The one note the hover table shows (`LEAD_NOTES` first), or None."""
+#: Tiers that name no type: only there may a note call the cluster a cell state.
+NO_TYPE_TIERS = ("unknown", "mixed", "artifact")
+#: How many supporting markers the hover lists under the top candidate.
+HOVER_MARKERS = 3
+
+
+def lead_note(notes, tier=None) -> str | None:
+    """The one note the hover table shows (`LEAD_NOTES` first), or None. Beside a named type it never says "a cell
+    state, not a type" (an older SCIMAP Pro wrote it whatever the cluster was named)."""
     notes = [str(n) for n in notes or () if str(n).strip()]
+    if tier is not None and str(tier).lower() not in NO_TYPE_TIERS:
+        notes = [n for n in notes if "a cell state, not a type" not in n.lower()]
     for word in LEAD_NOTES:
         found = next((n for n in notes if word in n.lower()), None)
         if found:
