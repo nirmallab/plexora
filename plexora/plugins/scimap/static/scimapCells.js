@@ -980,6 +980,33 @@ window.ScimapCells = (function () {
         return [box];
     }
 
+    /** Keep a row's suggestion chips on one line: hide the alternatives that do not fit, and say how many as
+     *  "+N". Measured once drawn and again when the row's width changes. */
+    function fitChips(line, alts, more) {
+        const fit = () => {
+            if (!line.isConnected) return;
+            alts.forEach((a) => { a.hidden = false; });
+            more.hidden = true;
+            const room = line.getBoundingClientRect().right + 0.5;
+            const over = () => alts.concat(more).some((a) => !a.hidden && a.getBoundingClientRect().right > room);
+            for (let k = alts.length - 1; k >= 0 && over(); k -= 1) {
+                alts[k].hidden = true;
+                more.textContent = "+" + (alts.length - k);
+                more.hidden = false;
+            }
+        };
+        requestAnimationFrame(fit);
+        if (typeof ResizeObserver === "function") {
+            let width = 0;
+            const watch = new ResizeObserver((entries) => {
+                if (!line.isConnected) { watch.disconnect(); return; }
+                const w = Math.round(entries[0].contentRect.width);
+                if (w !== width) { width = w; fit(); }
+            });
+            requestAnimationFrame(() => { if (line.isConnected) watch.observe(line); });
+        }
+    }
+
     // Suggestion tiers that name no cell type (tl.nameClusters): Unknown, a mixture, an artifact.
     const NO_TYPE_TIERS = new Set(["unknown", "mixed", "artifact"]);
 
@@ -1039,7 +1066,13 @@ window.ScimapCells = (function () {
             const others = (rec.top || []).slice(from, from + 2).map(([alt]) => alt).filter((alt) => alt && alt !== rec.name)
                 .map((alt) => h("button.sm-annot-sug.is-alt", { type: "button", "data-value": alt, "aria-label": "Use " + alt,
                     onclick: () => accept(g, i, alt) }, alt));
-            return h("span.sm-annot-sugs", null, main, others);
+            // One line: the alternatives that fit beside the top chip; the rest fold into "+N", whose hover (like the
+            // top chip's) lists every candidate.
+            const more = h("span.sm-annot-sug-more", { tabindex: "0", hidden: true });
+            N.hover(more, rec);
+            const line = h("span.sm-annot-sugs", null, main, others, more);
+            fitChips(line, others, more);
+            return line;
         };
         const statusOf = (row, g) => {
             const on = Boolean(String(names[g.id] || "").trim());
@@ -1539,7 +1572,7 @@ window.ScimapCells = (function () {
         const cats = (body.groups || []).map((g) => String(g.id));
         const rows = body.names.map((r) => {
             const rec = nameOf(r.cluster) || { name: r.name, tier: r.tier, top: (r.candidates || []).map((c) => [c.name, c.confidence]),
-                note: (r.notes || [])[0] || null };
+                note: null };
             // The markers behind the suggestion; an Unknown or a mixture has none of its own.
             const first = (!NO_TYPE_TIERS.has(r.tier) && (r.candidates || [])[0]) || {};
             return h("tr", null,

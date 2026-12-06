@@ -983,7 +983,7 @@ def name_lookup(names) -> dict:
     for r in names or ():
         out[str(r["cluster"])] = {"name": r.get("name"), "tier": r.get("tier"),
                                   "top": [[c["name"], c.get("confidence")] for c in r.get("candidates") or []],
-                                  "other": r.get("other"), "note": (r.get("notes") or [None])[0]}
+                                  "other": r.get("other"), "note": results.lead_note(r.get("notes"))}
     return out
 
 

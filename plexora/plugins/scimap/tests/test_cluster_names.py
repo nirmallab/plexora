@@ -91,6 +91,30 @@ def test_the_released_signature_reads_its_own_evidence_on_the_ranking_matrix(mon
     assert named["kwargs"] == {"groupBy": "km", "label": "km_names", "imageId": "imageid", "layer": "log"}
 
 
+def test_a_rerun_never_rewrites_the_ranking_a_find_markers_step_holds(roles, engine):
+    """Find markers took the ranking's name; Clustering run again leaves it to that step (out of date, it ranks
+    again itself), so its result is never "changed by Clustering"."""
+    held = {"id": "c2", "tool": "markers", "params": {},
+            "run": {"status": "done", "run_id": "r2", "effective": {"key": "sc.rankFeatures", "label": "markers_km"}}}
+    eff = tools.effective("cluster", {"method": "kmeans", "k": 3, "label": "km"}, _work(), {"cells": [held]}, "c1")
+    assert not _after(eff, "sc.rankFeatures") and _after(eff, "tl.nameClusters")
+
+
+def test_the_ranking_is_no_part_of_the_clustering_identity(roles, engine):
+    """With or without the courtesy ranking (a Find markers step took its name), the same clustering is the same
+    run: a kept version is put back, not computed again."""
+    from plexora.plugins.scimap.server import lineage
+
+    held = {"id": "c2", "tool": "markers", "params": {},
+            "run": {"status": "done", "run_id": "r2", "effective": {"key": "sc.rankFeatures", "label": "markers_km"}}}
+    p = {"method": "kmeans", "k": 3, "label": "km"}
+    alone = tools.effective("cluster", p, _work(), {"cells": []}, "c1")
+    beside = tools.effective("cluster", p, _work(), {"cells": [held]}, "c1")
+    assert alone["after"] != beside["after"]
+    same = [lineage.identity({"cells": []}, e, prepared={"run_id": "p"}, facets={}) for e in (alone, beside)]
+    assert same[0] == same[1]
+
+
 def test_raw_values_are_logged_once_for_the_ranking(roles, engine):
     work = _work(layers=["raw", "X"], raw=True)
     calls = tools.cluster_name_calls(work, "km", "imageid")
@@ -218,6 +242,13 @@ def test_the_real_function_writes_what_the_page_reads(tmp_path):
                     writes=("uns:km_names", "uns:km_names_params", "uns:km_names_markers"))
     names = results.cluster_names(path, "km")
     assert [r["cluster"] for r in names] == ["0", "1", "2"]
+    # The same records SCIMAP Pro's own reader gives, from the file as written (the clusters a JSON string).
+    import anndata as ad
+
+    stored = ad.read_h5ad(path)
+    assert isinstance(stored.uns["km_names"]["clusters"], str)
+    own = sm.tl.nameClusters.records(stored, "km_names")
+    assert [(r["cluster"], r["name"], r["tier"]) for r in names] == [(str(r["cluster"]), r["name"], r["tier"]) for r in own]
     for r in names:
         assert r["tier"] in results.NAME_TIERS and r["name"]
         assert len(r["candidates"]) <= 3
@@ -262,6 +293,18 @@ def test_every_place_reads_one_lookup_per_column(monkeypatch):
 
     monkeypatch.setattr(store, "get_result", lambda nb, run_id: {"names": names} if run_id == "r_k" else {})
     assert notebooks._names_view("nb", {"cells": cells}) == {"km": lookup}  # noqa: SLF001
+
+
+def test_the_hover_says_a_state_or_spill_note_first():
+    notes = ["Panel cannot separate Gamma-delta T cell from T cell (TCRγδ not on the panel)",
+             "High in KI67: a cell state, not a type", "No lineage marker above background"]
+    assert results.lead_note(notes) == "High in KI67: a cell state, not a type"
+    assert results.lead_note(["CD45 low: named from its own markers", "CD20 here looks like spillover."]) == \
+        "CD20 here looks like spillover."
+    assert results.lead_note(["Only note"]) == "Only note" and results.lead_note([]) is None
+    js = _js("scimapUi.js")
+    assert 'const LEAD_NOTES = ["cell state", "spill", "two populations", "named differently", "artifact"' in js
+    assert results.LEAD_NOTES[:5] == ("cell state", "spill", "two populations", "named differently", "artifact")
 
 
 # -- merge offers ------------------------------------------------------------------------------------------------

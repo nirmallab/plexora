@@ -1258,6 +1258,22 @@ def _name_record(raw) -> dict | None:
             "notes": _strings(raw.get("notes"))[:4]}
 
 
+#: The notes the hover's one line says first (tl.nameClusters' words): a cell state, spillover, a mixture, images
+#: that disagree, an artifact. Otherwise the first note.
+LEAD_NOTES = ("cell state", "spill", "two populations", "named differently", "artifact", "autofluorescence",
+              "doublet")
+
+
+def lead_note(notes) -> str | None:
+    """The one note the hover table shows (`LEAD_NOTES` first), or None."""
+    notes = [str(n) for n in notes or () if str(n).strip()]
+    for word in LEAD_NOTES:
+        found = next((n for n in notes if word in n.lower()), None)
+        if found:
+            return found
+    return notes[0] if notes else None
+
+
 def cluster_names(path, label) -> list:
     """Clustering's suggested names (`tl.nameClusters`, kept at `uns["<label>_names"]`): one record per cluster in
     the contract's words, in the clusters' natural order. Empty when the run made none (an older SCIMAP Pro)."""

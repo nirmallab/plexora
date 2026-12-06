@@ -786,6 +786,7 @@ functions:
     sp.spatialDomains: neighborhoods
     sp.domainEnrichment: neighborhoods
     tl.groupDistinctness: cluster
+    tl.nameClusters: cluster
     tl.compareGroups: compare
     cl.responseAssociation: association
     cl.survivalAnalysis: survival

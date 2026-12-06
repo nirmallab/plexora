@@ -284,7 +284,9 @@ def identity(document, effective, *, prepared, facets, data_id=None) -> str:
               for name, run in input_versions(document, effective, data_id).items()}
     body = {"key": effective.get("key"), "kwargs": effective.get("kwargs"), "inputs": inputs,
             "advanced": effective.get("advanced"), "before": effective.get("before") or None,
-            "after": effective.get("after") or None,
+            # Not Clustering's courtesy ranking for Find markers (`tools.cluster_name_calls`, role "markers"): made
+            # only while no Find markers step holds its name, it is no part of the clustering's answer.
+            "after": [c for c in effective.get("after") or () if c.get("role") != "markers"] or None,
             "gates": effective.get("gates"),
             "regions": (effective.get("regions") or {}).get("fingerprint"),
             **({"qc": (effective.get("checks") or {}).get("qc_revision")}

@@ -11260,3 +11260,20 @@ p.sm-name-foot { border-top: 1px solid var(--sm-rule); color: var(--text-muted, 
     .sm-annot-table.has-sugs .sm-annot-row { grid-template-columns: minmax(44px, 0.6fr) minmax(0, 1fr) minmax(140px, 2fr) 36px 22px; }
 }
 .sm-annot-table.has-sugs .sm-annot-row.is-head .sm-annot-markers { flex-wrap: nowrap; }
+/* One line of suggestions: the top chip, then smaller muted alternatives while they fit, then "+N". */
+.sm-annot-sugs { flex-wrap: nowrap; overflow: hidden; }
+/* The top chip keeps its whole name; the alternatives give way to it (fitChips hides them, then "+N"). */
+.sm-annot-sug.is-main { flex: none; max-width: 100%; }
+.sm-annot-sug.is-alt { flex: none; font-size: 10.5px; line-height: 16px; padding: 0 5px; }
+.sm-annot-sug[hidden], .sm-annot-sug-more[hidden] { display: none; }
+.sm-annot-sug-more {
+    border-radius: 8px;
+    color: var(--text-muted, #8993a3);
+    cursor: default;
+    flex: none;
+    font-size: 10.5px;
+    line-height: 16px;
+    padding: 0 4px;
+    transition: color 140ms var(--sm-ui-ease);
+}
+.sm-annot-sug-more:hover, .sm-annot-sug-more.is-open, .sm-annot-sug-more:focus-visible { color: var(--sm-ink); outline: none; }

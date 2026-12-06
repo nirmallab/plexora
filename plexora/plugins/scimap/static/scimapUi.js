@@ -941,7 +941,7 @@ window.ScimapUi = (function () {
             records.forEach((r) => {
                 lookup[String(r.cluster)] = { name: r.name, tier: r.tier,
                     top: (r.candidates || []).map((c) => [c.name, c.confidence]), other: r.other,
-                    note: (r.notes || [])[0] || null };
+                    note: leadNote(r.notes) };
             });
             nameStore.set(column, lookup);
         },
@@ -968,6 +968,17 @@ window.ScimapUi = (function () {
         table: suggestionTable,
         hover: hoverTable,
     };
+
+    // The one note the hover says, as the server picks it (results.lead_note): a state, spill, a mixture first.
+    const LEAD_NOTES = ["cell state", "spill", "two populations", "named differently", "artifact", "autofluorescence", "doublet"];
+    function leadNote(notes) {
+        const list = (notes || []).map(String).filter((n) => n.trim());
+        for (const word of LEAD_NOTES) {
+            const found = list.find((n) => n.toLowerCase().includes(word));
+            if (found) return found;
+        }
+        return list[0] || null;
+    }
 
     const conf = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "—" : Number(v).toFixed(2));
 

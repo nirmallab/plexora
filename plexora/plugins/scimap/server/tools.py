@@ -1900,10 +1900,12 @@ def names_label(label) -> str:
     return f"{label}_names"
 
 
-def cluster_name_calls(work, label, image, before=()) -> list:
+def cluster_name_calls(work, label, image, before=(), document=None) -> list:
     """The calls Clustering makes after itself for suggested names (owner, 2026-12-06): Find markers' ranking
     under the name and settings a Find markers step on these clusters would use, then `tl.nameClusters` on it.
-    Nothing when the installed SCIMAP Pro has no `tl.nameClusters`, or no `sc.rankFeatures`."""
+    Nothing when the installed SCIMAP Pro has no `tl.nameClusters`, or no `sc.rankFeatures`. The ranking is left
+    out when a Find markers step already holds that name: a rerun never rewrites another step's result (that step
+    is out of date and ranks again itself)."""
     from plexora.plugins.scimap.server import install
 
     if not label or not install.has_function("tl.nameClusters") or not install.has_function("sc.rankFeatures"):
@@ -1917,9 +1919,12 @@ def cluster_name_calls(work, label, image, before=()) -> list:
                  for c in before or ())
     calls = [] if logged else list(made)
     ranked = setting_name("markers", {}, work, label)
-    calls.append({"key": "sc.rankFeatures", "label": ranked, "role": "markers",
-                  "writes": [f"uns:{ranked}", f"uns:{ranked}_params"],
-                  "kwargs": markers_kwargs(label, defaults("markers").get("method"), ranked, matrix)})
+    owned = {((c.get("run") or {}).get("effective") or {}).get("label") for c in (document or {}).get("cells") or ()
+             if c.get("tool") != "cluster"}
+    if ranked not in owned:
+        calls.append({"key": "sc.rankFeatures", "label": ranked, "role": "markers",
+                      "writes": [f"uns:{ranked}", f"uns:{ranked}_params"],
+                      "kwargs": markers_kwargs(label, defaults("markers").get("method"), ranked, matrix)})
     named = names_label(label)
     kwargs = {"groupBy": label, "label": named}
     for arg in NAME_RANKING_ARGS:
@@ -2435,7 +2440,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         # Suggested names (owner, 2026-12-06): Find markers' own call, as that step would make it on these
         # clusters (same settings, same result name), so a Find markers step run later reuses it; then
         # tl.nameClusters on that ranking. Skipped where the installed SCIMAP Pro lacks either.
-        after += cluster_name_calls(work, label, image, before)
+        after += cluster_name_calls(work, label, image, before, document)
     elif tool_id == "umap":
         if not use_rep:
             _two_features("UMAP", len(work.get("markers") or []), work)
