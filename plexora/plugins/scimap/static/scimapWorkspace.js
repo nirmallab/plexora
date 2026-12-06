@@ -2068,6 +2068,34 @@ window.ScimapWorkspace = (function () {
             return id;
         }
 
+        /** A refusal's "Show composition per image by condition": the Composition step already on the page
+         *  switches to that view and comes into sight; with none, one is added on that view and run. */
+        async showStepView(toolId, viewId, opts) {
+            const cells = this.view.notebook.cells.filter((c) => c.tool === toolId);
+            const cell = cells.find((c) => c.state === "done") || cells[0];
+            if (!cell) {
+                const id = await this.addTool(toolId, {}, null, { offer: true, views: [{ id: viewId, view: viewId, opts: opts || {} }] });
+                if (id) this.run(id);
+                return id;
+            }
+            if (cell.collapsed) await this.op({ op: "set_collapsed", id: cell.id, collapsed: false });
+            this.select(cell.id);
+            requestAnimationFrame(() => this.stage(cell.id));
+            if (cell.state !== "done") {
+                this.toast((this.tools[toolId] || {}).name + " needs running first.");
+                return cell.id;
+            }
+            // The step's views are known once its result is drawn.
+            const V = window.ScimapViews;
+            for (let i = 0; i < 60 && V && !V.step(cell.id); i++) await new Promise((r) => setTimeout(r, 100));
+            if (V && V.show(cell.id, viewId, opts)) return cell.id;
+            // A result made before the column was in the sample details does not offer the view yet: it is
+            // run again on that view.
+            await this.op({ op: "set_views", id: cell.id, views: [{ id: viewId, view: viewId, opts: opts || {} }] });
+            this.run(cell.id);
+            return cell.id;
+        }
+
         stage(cellId) {
             const node = this.cellNodes.get(cellId);
             const scroller = this.column && this.column.closest(".sm-main");

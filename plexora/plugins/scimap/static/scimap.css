@@ -1251,7 +1251,14 @@ input[type="checkbox"].sm-check {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    transition: opacity 0.16s ease, visibility 0.16s;
     white-space: nowrap;
+}
+
+/* Too little room for a meaningful part of it (scimapCells.js measures): hidden, the title's tooltip keeps it. */
+.sm-cell-sub.is-cramped {
+    opacity: 0;
+    visibility: hidden;
 }
 
 .sm-state {
@@ -5187,6 +5194,18 @@ input[type="checkbox"].sm-check {
     outline: none;
 }
 
+/* The core slider (Point size, Resolution, Top per group) in the notebook's ink, not the viewer's blue:
+   its own custom properties, set here only, so the viewer keeps its accent. A plot in fullscreen leaves
+   the workspace for the body and keeps them. */
+.sm-workspace .plx-slider,
+.sm-emb.is-light .plx-slider {
+    --plx-slider-accent: var(--sm-ink);
+    --plx-slider-rail: var(--sm-field-edge);
+    --plx-slider-halo: rgba(29, 41, 57, 0.08);
+    --plx-slider-halo-active: rgba(29, 41, 57, 0.14);
+    --plx-slider-ring-gap: var(--surface-1);
+}
+
 /* A step's head: the settings summary gives way before it is cut to "F…". */
 .sm-cell-head {
     container: sm-head / inline-size;
@@ -8192,6 +8211,8 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     margin-left: auto;
 }
 
+.sm-wf-complete.is-outdated { color: var(--sm-warn-ink); }
+
 .sm-wf-list {
     display: flex;
     flex: 1;
@@ -10129,6 +10150,23 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 }
 
 .sm-wf-final-mark .sm-ic { height: 12px; width: 12px; }
+.sm-wf-final.is-outdated .sm-wf-final-mark { background: var(--sm-warn-fill); color: var(--sm-warn-ink); }
+
+/* Steps rerun since: said under the heading, with Rerun. */
+.sm-wf-final-status {
+    align-items: center;
+    color: var(--sm-warn-ink);
+    display: flex;
+    font-size: 12px;
+    font-weight: 500;
+    gap: 6px;
+    grid-column: 2;
+    line-height: 1.45;
+    margin: 0;
+}
+
+.sm-wf-final-dot { color: var(--text-muted); }
+.sm-wf-final-rerun { font-weight: 600; margin: -2px 0 -2px -4px; padding: 2px 4px; }
 
 /* The images and replicates behind every line: one quiet line under the heading. */
 .sm-wf-final-caveat {

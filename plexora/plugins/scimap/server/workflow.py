@@ -515,6 +515,18 @@ def _plain(text, lead) -> str:
     return text[:1].upper() + text[1:]
 
 
+def _final_line(tool, cached) -> str | None:
+    """A step's sentence on the last card: its headline, except Check quality,
+    whose headline (column name, image QC) reads as one short count here."""
+    cached = cached or {}
+    if tool == "quality" and cached.get("n_cells"):
+        n, flagged = int(cached["n_cells"]), int(cached.get("flagged") or 0)
+        return f"{flagged:,} of {n:,} cells flagged ({100.0 * flagged / max(n, 1):.1f}%)."
+    from plexora.plugins.scimap.server import headlines
+
+    return headlines.text(cached.get("headline"))
+
+
 def final_summary(document, work, listed, bits=None) -> dict:
     """The guided analysis's last card (BEGINNER-13, BIOLOGIST-12): what the
     steps found, read three ways from each done step's own result and its
@@ -530,17 +542,21 @@ def final_summary(document, work, listed, bits=None) -> dict:
     cells = {c["id"]: c for c in document.get("cells") or []}
     done = [cells[cid] for s in listed if s["status"] == "done" for cid in s.get("cells") or [] if cid in cells]
     done.sort(key=lambda c: FINAL_ORDER.index(c["tool"]) if c["tool"] in FINAL_ORDER else len(FINAL_ORDER))
-    sentences, hypotheses, look, seen, families = [], [], [], set(), set()
+    sentences, hypotheses, look, seen, families, told = [], [], [], set(), set(), set()
     for cell in done:
         if len(sentences) >= FINAL_MAX or cell["tool"] in seen:
+            continue
+        # Cell types, Name groups and Clustering say the same groups: the most named one speaks (FINAL_ORDER).
+        if reading.family_of(cell["tool"]) == "groups" and "groups" in told:
             continue
         run = notebooks._shown_run(cell)
         cached = (store.get_result(document["id"], run["run_id"])
                   if run and run.get("run_id") and document.get("id") else None)
-        line = headlines.text((cached or {}).get("headline"))
+        line = _final_line(cell["tool"], cached)
         if not line:
             continue
         seen.add(cell["tool"])
+        told.add(reading.family_of(cell["tool"]))
         sentences.append({"kind": "computed", "text": line, "cell": cell["id"]})
         found = check_line(cell["tool"], cached)
         if found and found["tone"] == "warn" and len(sentences) < FINAL_MAX:
@@ -586,8 +602,11 @@ def final_summary(document, work, listed, bits=None) -> dict:
                 "Comparing groups needs at least 3 samples in each group."
             if n_images >= 2:
                 action["instead"] = "You can still look: Cell composition shows the images side by side."
+    # A step rerun since: the card says so instead of reading as finished.
+    outdated = [{"id": s["id"], "title": s.get("title"), "cells": s.get("cells") or []}
+                for s in listed if s.get("status") == "outdated"]
     return {"title": "What this analysis found", "sentences": sentences, "caveat": caveat,
-            "n_images": n_images,
+            "n_images": n_images, "outdated": outdated,
             "sections": [{"id": "computed", "title": "Computed", "items": sentences},
                          {"id": "could_mean", "title": "Could mean", "items": hypotheses},
                          {"id": "look_next", "title": "Look next", "items": look}],

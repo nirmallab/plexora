@@ -183,6 +183,16 @@ window.ScimapViews = (function () {
         update(cellId, panelId, { view: viewId });
     }
 
+    /** One step's view with these settings, in one change: the panel already on it, else the first.
+     *  False when the step does not offer the view (or is not drawn yet). */
+    function show(cellId, viewId, opts) {
+        const s = step(cellId);
+        if (!s || !s.panels.length || !(s.catalogue.views || []).some((v) => v.id === viewId)) return false;
+        const p = s.panels.find((x) => x.view === viewId) || s.panels[0];
+        update(cellId, p.id, { view: viewId, opts: Object.assign({}, p.view === viewId ? p.opts : {}, opts || {}) });
+        return true;
+    }
+
     function setOpt(cellId, panelId, key, value) {
         const p = panelOf(step(cellId), panelId);
         if (!p) return;
@@ -1059,7 +1069,7 @@ window.ScimapViews = (function () {
     }
 
     return {
-        grid, step, viewOf, control, effective, valueOf, choiceLabel, multiText, setView, setOpt, reset, add, remove,
+        grid, step, viewOf, control, effective, valueOf, choiceLabel, multiText, setView, show, setOpt, reset, add, remove,
         select, setPicking, watch, current, nth, forget, firstPanel, csv, call, download, multiPicker, onePicker,
         selected: () => selected, WIDE, scatterOf, entryOf, drawnKey, focus,
     };
