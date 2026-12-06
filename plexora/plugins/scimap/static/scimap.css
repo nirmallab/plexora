@@ -9415,6 +9415,40 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     display: none;
 }
 
+/* "More settings" and "Advanced" on one line: both toggles on the first row, a set-value note above,
+   each opened body full width below. The slot, the More settings wrap and the Advanced box lend their
+   children to this grid. */
+.sm-folds {
+    align-items: center;
+    column-gap: 18px;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    padding: 4px 16px 4px 44px;
+    row-gap: 10px;
+}
+.sm-folds:not(:has(.sm-more, .sm-adv)) { display: none; }
+.sm-folds > .sm-more-slot,
+.sm-folds > .sm-more-slot > .sm-more-wrap,
+.sm-folds > .sm-adv { display: contents; }
+.sm-folds .sm-face-set { grid-column: 1 / -1; order: 0; margin: 0; }
+.sm-folds .sm-more { grid-column: 1; order: 1; justify-self: start; }
+.sm-folds .sm-adv-head { grid-column: 2; order: 2; min-width: 0; }
+.sm-folds:not(:has(.sm-more)) .sm-adv-head { grid-column: 1 / -1; }
+.sm-folds .sm-more-body { grid-column: 1 / -1; order: 3; }
+.sm-folds .sm-adv > :not(.sm-adv-head) { grid-column: 1 / -1; order: 4; }
+.sm-folds .sm-adv-head .sm-adv-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Side by side, the two toggles read as one kind of control. */
+.sm-folds .sm-adv-pill {
+    border-radius: var(--radius-sm, 6px);
+    color: var(--text-secondary);
+    font-weight: 600;
+    gap: 6px;
+    height: 28px;
+    margin-left: -6px;
+    padding: 0 6px;
+}
+.sm-folds .sm-adv-pill:hover { background: var(--sm-hover); color: var(--sm-ink); }
+
 /* -- the Guide, at the foot of the plot sidebar ----------------------------------- */
 
 .sm-insp-guide {

@@ -791,9 +791,16 @@ window.ScimapCells = (function () {
         const local = ctx.local(cell.id);
         const values = Object.assign({}, cell.params || {});
         const wrap = h("div");
+        // "More settings" and "Advanced" share one line (owner, 2026-12-06): the More settings fold lives in a
+        // slot beside the Advanced box, and `.sm-folds` lays both toggles on one row, their bodies below.
+        const moreSlot = h("div.sm-more-slot");
         const refresh = () => {
             wrap.innerHTML = "";
-            wrap.append(...build());
+            moreSlot.innerHTML = "";
+            const parts = build();
+            const more = parts.find((p) => p && p.classList && p.classList.contains("sm-more-wrap"));
+            wrap.append(...parts.filter((p) => p !== more));
+            if (more) moreSlot.append(more);
         };
         const build = () => {
             const common = tool.fields.filter((f) => !f.group && !["mapping", "groups", "rules"].includes(f.kind) && visible(f, values, tool.fields, cell));
@@ -854,7 +861,7 @@ window.ScimapCells = (function () {
         const adv = window.ScimapAdvanced ? window.ScimapAdvanced.box(cell, ctx, blocked) : null;
         if (window.ScimapAdvanced) setTimeout(() => blocked(window.ScimapAdvanced.blockedText(cell, ctx)), 0);
         else if (cell.confirm || (cell.invalid || []).length) blocked(null);
-        return [wrap, adv, row];
+        return [wrap, h("div.sm-folds", null, moreSlot, adv), row];
     }
 
     /** Compare groups' pre-filled choices, confirmed once before the first
