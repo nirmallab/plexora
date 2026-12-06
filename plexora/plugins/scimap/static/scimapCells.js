@@ -87,6 +87,19 @@ window.ScimapCells = (function () {
 
     // -- the head ------------------------------------------------------------
 
+    /** Under this width a cut settings summary says nothing ("Ch…", "4 pr…"): it is hidden, and the
+     *  title's tooltip still holds it. A summary that fits whole stays. */
+    const SUB_MIN = 80;
+    const cramp = typeof ResizeObserver === "function" ? new ResizeObserver((entries) => entries.forEach((e) => {
+        const el = e.target;
+        if (!el.isConnected) { cramp.unobserve(el); return; }
+        el.classList.toggle("is-cramped", subCramped(e.contentRect.width, el.scrollWidth));
+    })) : null;
+
+    function subCramped(width, needed) {
+        return width < SUB_MIN && needed > Math.ceil(width) + 1;
+    }
+
     function head(cell, ctx, opts) {
         const tool = ctx.tools[cell.tool];
         const run = shownRun(cell);
@@ -128,7 +141,9 @@ window.ScimapCells = (function () {
         if (opts.showing) parts.push(h("span.sm-cell-showing", null, opts.showing));
         // The settings in short; where the head has no room it gives way, and
         // the title still says it on hover.
-        parts.push(h("span.sm-cell-sub", { "data-tooltip": opts.sub && opts.sub.length > 30 ? opts.sub : null }, opts.sub || ""));
+        const sub = h("span.sm-cell-sub", { "data-tooltip": opts.sub && opts.sub.length > 30 ? opts.sub : null }, opts.sub || "");
+        if (opts.sub && cramp) cramp.observe(sub);
+        parts.push(sub);
         if (opts.sub) parts[2].setAttribute("data-tooltip", opts.sub);
         // The TV: view this step in the image viewer -- until the step has a
         // result, whose footer row offers View in tissue (one action, once).

@@ -44,7 +44,7 @@ window.ScimapError = (function () {
     }
 
     /** Send the person where the action points. Returns false for a kind the page does not know. */
-    function act(action, ws) {
+    function act(action, ws, err) {
         if (!action || !ws) return false;
         const kind = action.kind;
         const target = action.target;
@@ -54,7 +54,13 @@ window.ScimapError = (function () {
         if ((kind === "prepare" || kind === "setup") && ws.openSetup) { ws.openSetup(target || "review"); return true; }
         if (kind === "viewer" && ws.openViewer) { ws.openViewer(); return true; }
         if ((kind === "tool" || kind === "step") && target && ws.pickTool) { ws.pickTool(target, { stage: false }); return true; }
-        // BEGINNER-R5-06: a step added as it stands ("Show composition per image by condition").
+        // BEGINNER-R5-06: "Show composition per image by condition" switches the Composition step already there to
+        // its By sample column view on that column; only with none is a step added (and run).
+        const by = err && err.detail && err.detail.reason === "too_few_samples" ? err.detail.by : null;
+        if (kind === "add_step" && target === "composition" && by && ws.showStepView) {
+            ws.showStepView(target, "grouped", { groupby: by });
+            return true;
+        }
         if (kind === "add_step" && target && ws.addTool) { ws.addTool(target, action.params || {}); return true; }
         if (kind === "stage" && target && window.ScimapWorkflow) { window.ScimapWorkflow.open(ws, target); return true; }
         if (kind === "link_image" && window.ScimapWorkflow) { window.ScimapWorkflow.linkImage(ws, target); return true; }
@@ -103,7 +109,7 @@ window.ScimapError = (function () {
         if (routed) {
             actions.push(button(e.action.label || "Fix it", { kind: o.retry ? null : "primary",
                 icon: e.action.kind === "data_settings" ? "sliders" : e.action.kind === "workflow" ? "swap" : null,
-                onclick: () => { act(e.action, o.ws); if (o.onAct) o.onAct(); } }));
+                onclick: () => { act(e.action, o.ws, e); if (o.onAct) o.onAct(); } }));
         }
         if (o.retry) actions.unshift(button(o.retryLabel || "Retry", { kind: "primary", icon: "refresh", onclick: o.retry }));
         (o.extra || []).forEach((b) => { if (b) actions.push(b); });
