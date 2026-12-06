@@ -76,6 +76,9 @@ window.ScimapFigures = (function () {
         }
         host.appendChild(node);
         const layout = Object.assign({}, entry.figure.layout, opts.layout || {}, legend ? { showlegend: false } : {});
+        // The step's width, never the figure's own: a network drawn at a fixed width ran past the step's edge.
+        delete layout.width;
+        layout.autosize = true;
         await Plotly.newPlot(div, entry.figure.data, layout, Object.assign({}, CONFIG, opts.config || {}));
         if (legend) groupLegend(node, div, legend);
         if (states) stateControl(node, div, states, Plotly);
