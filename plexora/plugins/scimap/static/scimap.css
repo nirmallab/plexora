@@ -41,8 +41,9 @@
     --sm-rule: #eef0f4;
     --sm-field-edge: #d5dae3;
     --sm-disabled-ink: #8993a3;
-    /* Neutral, never blue: the same ring as the shared controls (--sm-ui-ring). */
+    /* Keyboard focus and a focused field: a soft dark ring, never blue (owner: no blue outlines). */
     --sm-focus-ring: 0 0 0 3px rgba(58, 68, 89, 0.14);
+    --sm-focus-edge: #c9d0db;
     --sm-float: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 28px rgba(15, 23, 42, 0.12);
     --sm-pop: 0 1px 2px rgba(15, 23, 42, 0.08), 0 10px 30px rgba(15, 23, 42, 0.16);
     --sm-dialog: 0 1px 2px rgba(15, 23, 42, 0.10), 0 20px 50px rgba(15, 23, 42, 0.28);
@@ -175,6 +176,13 @@
 .sm-menu-item:focus-visible {
     box-shadow: var(--sm-focus-ring);
     outline: none;
+}
+
+/* Any control on the notebook page without a focus style of its own (Name groups' preview eye, say) kept the
+   browser's blue ring: keep the ring for the keyboard, in the page's dark ink. Only the colour is set, so a rule
+   that removes the outline still does. Popovers hang off the body, beside the workspace. */
+body:has(> .sm-workspace) :focus-visible {
+    outline-color: rgba(58, 68, 89, 0.5);
 }
 
 .sm-btn .sm-ic {
@@ -338,7 +346,7 @@
 
 .sm-input:focus,
 .sm-select:focus {
-    border-color: var(--sm-ui-edge-strong);
+    border-color: var(--sm-focus-edge);
     box-shadow: var(--sm-focus-ring);
     outline: none;
 }
@@ -529,8 +537,8 @@ input[type="checkbox"].sm-check {
 
 .sm-chip-btn.is-open {
     background: var(--surface-1);
-    border-color: var(--sm-ui-edge-strong);
-    box-shadow: var(--sm-ui-ring);
+    border-color: var(--sm-focus-edge);
+    box-shadow: var(--sm-focus-ring);
 }
 
 .sm-chip-btn.is-static {
@@ -685,7 +693,7 @@ input[type="checkbox"].sm-check {
 
 .sm-search:focus-within {
     background: var(--surface-1);
-    border-color: var(--sm-ui-edge-strong);
+    border-color: var(--sm-focus-edge);
     box-shadow: var(--sm-focus-ring);
 }
 
@@ -1066,7 +1074,7 @@ input[type="checkbox"].sm-check {
 
 .sm-title-input:focus {
     background: var(--surface-1);
-    border-color: var(--sm-ui-edge-strong);
+    border-color: var(--sm-focus-edge);
     box-shadow: var(--sm-focus-ring);
     outline: none;
 }
@@ -1137,10 +1145,10 @@ input[type="checkbox"].sm-check {
     to { opacity: 1; transform: none; }
 }
 
-/* A step not run yet: a grey edge and the shared ring, never blue. */
+/* A step being set up, and a step flashed by a link: a quiet dark ring, not a blue one. */
 .sm-cell.is-configure {
-    border-color: var(--sm-ui-edge-strong);
-    box-shadow: var(--sm-ui-ring);
+    border-color: #d5dae3;
+    box-shadow: 0 0 0 3px rgba(58, 68, 89, 0.07);
 }
 
 .sm-cell.is-failed {
@@ -1152,7 +1160,7 @@ input[type="checkbox"].sm-check {
 }
 
 .sm-cell.is-flash {
-    box-shadow: var(--sm-ui-ring);
+    box-shadow: 0 0 0 3px rgba(58, 68, 89, 0.16);
 }
 
 .sm-cell-head {
@@ -1598,7 +1606,7 @@ input[type="checkbox"].sm-check {
 }
 
 .sm-path-field:focus-within {
-    border-color: var(--sm-ui-edge-strong);
+    border-color: var(--sm-focus-edge);
     box-shadow: var(--sm-focus-ring);
 }
 
@@ -2221,8 +2229,8 @@ input[type="checkbox"].sm-check {
 }
 
 .sm-menu-item.is-current {
-    background: var(--sm-tint);
-    color: var(--accent-channel-strong);
+    background: var(--sm-hover);
+    color: var(--sm-ink);
     font-weight: 600;
 }
 
@@ -2435,9 +2443,9 @@ input[type="checkbox"].sm-check {
 }
 
 .sm-format[aria-checked="true"] {
-    background: #f2f8fd;
-    border: 1px solid var(--accent-channel);
-    box-shadow: inset 0 0 0 0.5px var(--accent-channel);
+    background: #f6f7f9;
+    border: 1px solid var(--sm-ui-mark, #3a4459);
+    box-shadow: inset 0 0 0 0.5px var(--sm-ui-mark, #3a4459);
 }
 
 .sm-format strong {
@@ -2447,7 +2455,7 @@ input[type="checkbox"].sm-check {
 }
 
 .sm-format[aria-checked="true"] strong {
-    color: var(--accent-channel-strong);
+    color: var(--sm-ink);
 }
 
 .sm-format span {
@@ -3140,9 +3148,11 @@ input[type="checkbox"].sm-check {
     transition: border-color var(--sm-fast) var(--sm-ease), box-shadow var(--sm-fast) var(--sm-ease);
 }
 
+/* The plot the sidebar customizes: a dark edge and a soft ring ("selection is a tint and a dark mark, never a
+   blue ring", as in the sidebar). */
 .sm-view.is-picked {
-    border-color: var(--accent-channel);
-    box-shadow: 0 0 0 3px var(--sm-tint);
+    border-color: #9aa3b2;
+    box-shadow: 0 0 0 3px rgba(58, 68, 89, 0.10);
 }
 
 .sm-view.is-embedding {
@@ -4479,6 +4489,18 @@ input[type="checkbox"].sm-check {
 
 .sm-insp-fb:hover {
     background: var(--sm-ui-fill);
+}
+
+/* The default sidebar (about 340 px) cannot hold Guide, Reset view, Copy and Figure Builder in words: Figure
+   Builder was squeezed until its label ran past its border. Reset view goes to its icon first. */
+.sm-insp-fb {
+    flex: none;
+}
+
+@container sm-insp (max-width: 380px) {
+    .sm-insp-reset.is-view-reset > span:not(.sm-ic) {
+        display: none;
+    }
 }
 
 @container sm-insp (max-width: 300px) {
@@ -9856,7 +9878,9 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     padding: 8px 12px;
 }
 
-.sm-scope-note {
+.sm-scope-note,
+.sm-confirm {
+    /* Inset like the other notes in a step: the confirm strip ran edge to edge, under the step's border. */
     margin: 8px 16px 0;
 }
 

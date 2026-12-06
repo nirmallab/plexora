@@ -1391,6 +1391,8 @@ window.ScimapWorkspace = (function () {
             const job = cell.job || {};
             return JSON.stringify([cell.state, cell.collapsed, cell.run && cell.run.run_id, cell.run && cell.run.status,
                 cell.stale, job.status, job.stage, job.ahead, cell.chips, cell.choices,
+                // Compare groups' Confirm: the strip goes and Run comes on without a reload.
+                cell.confirm ? cell.confirm.text || true : null,
                 this.view.working && this.view.working.mtime, this.view.notebook.cells.length,
                 this.locals.get(cell.id) && this.locals.get(cell.id).version,
                 cell.tool === "celltypes" ? [cell.params.rules, cell.params.states, cell.params.engine, cell.gated] : null, cell.params.source,
@@ -2167,7 +2169,10 @@ window.ScimapWorkspace = (function () {
                         const c = answer.view.notebook.cells.find((x) => x.id === q.cell_id);
                         return c ? "step " + (answer.view.notebook.cells.indexOf(c) + 1) + " (" + this.tools[c.tool].name + ")" : "a step";
                     });
-                    this.pageNotice = { code: "precondition_missing", title: "Run all stopped",
+                    // A refused Statistics step does not stop the steps after it (they ran): only say "stopped"
+                    // when nothing was queued.
+                    const ran = (answer.queued || []).some((q) => q.job_id);
+                    this.pageNotice = { code: "precondition_missing", title: ran ? "Some steps did not run" : "Run all stopped",
                         message: (refused.length === 1 ? "Needs attention: " : refused.length + " steps need attention: ") + names.join(", ") + "." };
                 } else {
                     this.pageNotice = null;
@@ -2481,7 +2486,9 @@ window.ScimapWorkspace = (function () {
             this.closeFloating();
             const node = h("div.sm-menu", { role: "menu" });
             if (options && options.scroll) {
-                node.style.maxHeight = "360px";
+                // As tall as the room under the anchor allows: a fixed 360 px cut the last item in half.
+                const below = window.innerHeight - anchor.getBoundingClientRect().bottom - 24;
+                node.style.maxHeight = Math.max(240, Math.min(560, below)) + "px";
                 node.style.overflow = "auto";
             }
             items.forEach((item) => {
