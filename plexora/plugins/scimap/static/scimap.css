@@ -1025,10 +1025,12 @@ input[type="checkbox"].sm-check {
 }
 
 .sm-main {
+    /* The side gutter, which the rail of steps sits in (scimapFollow.js). */
+    --sm-main-pad-x: 32px;
     flex: 1;
     min-width: 0;
     overflow: auto;
-    padding: 24px 32px 56px;
+    padding: 24px var(--sm-main-pad-x) 56px;
 }
 
 .sm-column {
@@ -2738,7 +2740,8 @@ input[type="checkbox"].sm-check {
 
 @media (max-width: 1100px) {
     .sm-main {
-        padding: 20px 20px 48px;
+        --sm-main-pad-x: 20px;
+        padding: 20px var(--sm-main-pad-x) 48px;
     }
 
     .sm-grid-2,
@@ -4521,37 +4524,117 @@ input[type="checkbox"].sm-check {
     }
 }
 
-/* -- the notebook overview (no plot chosen) -- */
+/* -- the notebook summary (no step in view; scimapInspector.js paintSummary) -- */
 
-.sm-insp-hint {
+.sm-insp-sum {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px var(--sm-ui-gutter) 16px;
+    position: relative;
+}
+
+.sm-insp-sum + .sm-insp-sum::before {
+    background: var(--sm-rule);
+    content: "";
+    height: 1px;
+    left: var(--sm-ui-gutter);
+    position: absolute;
+    right: var(--sm-ui-gutter);
+    top: 0;
+}
+
+.sm-insp-sum-head {
+    align-items: baseline;
+    display: flex;
+    gap: 10px;
+    justify-content: space-between;
+}
+
+.sm-insp-sum-sub,
+.sm-insp-quiet {
+    color: var(--text-muted);
+    font-size: 11.5px;
+    margin: 0;
+}
+
+/* The data in use: the top bar's picker, as one field. */
+.sm-insp-datapick {
     align-items: center;
+    background: var(--surface-1);
+    border: 1px solid var(--sm-ui-edge);
+    border-radius: var(--sm-ui-radius);
+    color: var(--sm-ink);
+    cursor: pointer;
+    display: flex;
+    font-size: 12.5px;
+    font-weight: 600;
+    gap: 8px;
+    height: var(--sm-ui-h);
+    padding: 0 10px;
+    text-align: left;
+    transition: background-color 120ms var(--sm-ui-ease), border-color 120ms var(--sm-ui-ease);
+    width: 100%;
+}
+
+.sm-insp-datapick:hover,
+.sm-insp-datapick.is-open {
+    background: var(--sm-ui-fill);
+    border-color: var(--sm-ui-edge-strong);
+}
+
+.sm-insp-datapick > .sm-ic { color: var(--text-muted); flex: none; }
+
+.sm-insp-datapick-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sm-insp-stats {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.sm-insp-stat {
     background: var(--sm-ui-fill);
     border-radius: var(--sm-ui-radius);
-    color: var(--text-secondary);
     display: flex;
-    font-size: 12px;
-    gap: 8px;
-    margin: 14px var(--sm-ui-gutter) 12px;
-    padding: 8px 10px;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    padding: 7px 10px 8px;
 }
 
-.sm-insp-hint .sm-ic {
+.sm-insp-stat strong {
+    color: var(--sm-ink);
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    line-height: 20px;
+}
+
+.sm-insp-stat span {
     color: var(--text-muted);
-    flex: none;
+    font-size: 11px;
 }
 
-.sm-insp-steps {
+/* A step's row: Needs attention. */
+.sm-insp-rows {
     display: flex;
     flex-direction: column;
     gap: 2px;
     margin: 0 -8px;
 }
 
-.sm-insp-step {
+.sm-insp-row {
     align-items: center;
     background: transparent;
     border: 0;
-    border-radius: 7px;
+    border-radius: var(--sm-ui-radius);
     color: var(--text-primary);
     cursor: pointer;
     display: flex;
@@ -4563,28 +4646,18 @@ input[type="checkbox"].sm-check {
     width: 100%;
 }
 
-.sm-insp-step:hover {
-    background: #f5f6f9;
-}
+.sm-insp-row:hover { background: #f5f6f9; }
 
-.sm-insp-step.is-on {
-    background: #eef1f5;
-    color: var(--sm-ink);
-}
+.sm-insp-row > .sm-ic { color: var(--text-muted); flex: none; }
 
-.sm-insp-step > .sm-ic {
-    color: var(--text-muted);
-    flex: none;
-}
-
-.sm-insp-step-num {
+.sm-insp-row-num {
     color: var(--text-muted);
     flex: none;
     font-family: var(--sm-mono);
     font-size: 11px;
 }
 
-.sm-insp-step-name {
+.sm-insp-row-name {
     flex: 1;
     font-size: 12.5px;
     font-weight: 600;
@@ -4594,30 +4667,269 @@ input[type="checkbox"].sm-check {
     white-space: nowrap;
 }
 
-.sm-insp-step-n {
-    background: var(--sm-ui-fill-strong);
-    border-radius: 5px;
-    color: var(--text-secondary);
+.sm-insp-row-why {
+    align-items: center;
+    color: var(--sm-warn-ink);
+    display: inline-flex;
     flex: none;
-    font-size: 10.5px;
-    font-weight: 600;
-    line-height: 16px;
-    padding: 0 5px;
+    font-size: 11.5px;
+    gap: 6px;
 }
 
-.sm-insp-step-state {
-    background: #c9d0db;
+.sm-insp-row-dot {
+    background: var(--sm-warn-dot);
     border-radius: 50%;
-    flex: none;
-    height: 7px;
-    width: 7px;
+    height: 6px;
+    width: 6px;
 }
 
-.sm-insp-step-state.is-done { background: var(--sm-ok-dot); }
-.sm-insp-step-state.is-running,
-.sm-insp-step-state.is-queued { background: var(--sm-run-ink); }
-.sm-insp-step-state.is-failed { background: var(--sm-fail-ink); }
-.sm-insp-step-state.is-outdated { background: var(--sm-warn-dot); }
+.sm-insp-row.is-failed .sm-insp-row-why { color: var(--sm-fail-ink); }
+.sm-insp-row.is-failed .sm-insp-row-dot { background: var(--sm-fail-ink); }
+
+/* Found so far: the final card's lines, each with its step. */
+.sm-insp-found {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.sm-insp-found li {
+    border-left: 2px solid var(--sm-ui-edge-strong);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding-left: 10px;
+}
+
+.sm-insp-found-text {
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    color: var(--sm-ink);
+    display: -webkit-box;
+    font-size: 12.5px;
+    line-height: 1.45;
+    margin: 0;
+    overflow: hidden;
+}
+
+.sm-insp-found-step {
+    align-items: center;
+    align-self: flex-start;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    font-size: 11.5px;
+    gap: 3px;
+    margin-left: -4px;
+    padding: 1px 4px;
+    transition: background-color 100ms var(--sm-ui-ease), color 100ms var(--sm-ui-ease);
+}
+
+.sm-insp-found-step:hover {
+    background: var(--sm-ui-fill);
+    color: var(--sm-ink);
+}
+
+/* Next: the one suggested step. */
+.sm-insp-next {
+    align-items: center;
+    background: var(--surface-1);
+    border: 1px dashed var(--sm-ui-edge-strong);
+    border-radius: var(--sm-ui-radius);
+    color: var(--sm-ink);
+    cursor: pointer;
+    display: flex;
+    gap: 10px;
+    padding: 9px 10px;
+    text-align: left;
+    transition: background-color 120ms var(--sm-ui-ease), border-color 120ms var(--sm-ui-ease);
+    width: 100%;
+}
+
+.sm-insp-next:hover {
+    background: var(--sm-ui-fill);
+    border-style: solid;
+}
+
+.sm-insp-next > .sm-ic { color: var(--text-muted); flex: none; }
+
+.sm-insp-next-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+.sm-insp-next-text strong {
+    font-size: 12.5px;
+    font-weight: 700;
+}
+
+.sm-insp-next-text span {
+    color: var(--text-muted);
+    font-size: 11.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* A step's state, as a dot (the step card; the rail's colours). */
+.sm-insp-step-state {
+    background: transparent;
+    border: 1.5px solid #a9b3c3;
+    border-radius: 50%;
+    box-sizing: border-box;
+    flex: none;
+    height: 8px;
+    width: 8px;
+}
+
+.sm-insp-step-state.is-done { background: var(--sm-ui-mark); border-color: var(--sm-ui-mark); }
+.sm-insp-step-state.is-running { border-color: var(--sm-ui-mark); animation: sm-rail-pulse 1.4s ease-in-out infinite; }
+.sm-insp-step-state.is-failed { background: var(--sm-fail-ink); border-color: var(--sm-fail-ink); }
+.sm-insp-step-state.is-outdated { background: var(--sm-warn-dot); border-color: var(--sm-warn-dot); }
+
+/* A step's settings in short, as the plot sections' rows. */
+.sm-insp-settings {
+    align-items: center;
+    column-gap: 14px;
+    display: grid;
+    grid-template-columns: fit-content(46%) minmax(0, 1fr);
+    margin: 6px 0 2px;
+    row-gap: 10px;
+}
+
+.sm-insp-settings .sm-ui-label { margin-left: 0; }
+
+.sm-insp-settings .sm-ui-control { display: flex; justify-content: flex-end; min-width: 0; }
+
+/* -- pinned: a click on a plot holds the sidebar on it -- */
+
+.sm-insp-pinhost:empty { display: none; }
+
+.sm-insp-pin {
+    align-items: center;
+    background: var(--sm-ui-fill);
+    border: 1px solid var(--sm-ui-edge);
+    border-radius: var(--sm-ui-radius);
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: inline-flex;
+    flex: none;
+    font-size: 11px;
+    font-weight: 600;
+    gap: 4px;
+    height: 24px;
+    padding: 0 6px 0 8px;
+    transition: background-color 120ms var(--sm-ui-ease), color 120ms var(--sm-ui-ease);
+}
+
+.sm-insp-pin:hover {
+    background: var(--sm-ui-fill-strong);
+    color: var(--sm-ink);
+}
+
+/* -- the crossfade: the old content lies over the new and fades out -- */
+
+.sm-insp-ghost {
+    background: var(--surface-1);
+    display: flex;
+    flex-direction: column;
+    inset: 0;
+    pointer-events: none;
+    position: absolute;
+    transition: opacity 220ms var(--sm-ui-ease);
+    z-index: 3;
+}
+
+.sm-insp-ghost.is-out { opacity: 0; }
+
+/* -- the rail: one mark per step at the column's left edge (scimapFollow.js) -- */
+
+.sm-follow-top {
+    height: 1px;
+    margin-bottom: -1px;
+}
+
+/* Sticky at the middle of the scroller with no height: it never moves the steps. */
+.sm-rail-dock {
+    height: 0;
+    position: sticky;
+    top: 50%;
+    z-index: 4;
+}
+
+.sm-rail-dock[hidden] { display: none; }
+
+.sm-rail {
+    display: flex;
+    flex-direction: column;
+    /* In the gutter beside the column, never past the scroller's edge. */
+    left: max(calc(3px - var(--sm-main-pad-x, 32px)), calc((100% - 1040px) / 2 - 26px));
+    position: absolute;
+    top: 0;
+    transform: translateY(-50%);
+    width: 14px;
+}
+
+.sm-rail-step {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+    display: flex;
+    height: 14px;
+    justify-content: center;
+    padding: 0;
+    width: 14px;
+}
+
+.sm-rail.is-dense .sm-rail-step { height: 9px; }
+
+.sm-rail-step:focus { outline: none; }
+
+.sm-rail-step:focus-visible { box-shadow: 0 0 0 2px rgba(58, 68, 89, 0.28); }
+
+.sm-rail-mark {
+    background: transparent;
+    border: 1.5px solid #b4bccb;
+    border-radius: 4px;
+    box-sizing: border-box;
+    height: 6px;
+    transition: width 200ms var(--sm-ui-ease), height 200ms var(--sm-ui-ease), background-color 160ms var(--sm-ui-ease),
+                border-color 160ms var(--sm-ui-ease);
+    width: 6px;
+}
+
+.sm-rail-step:hover .sm-rail-mark { border-color: var(--sm-ui-mark); }
+.sm-rail-step.is-done .sm-rail-mark { background: #9aa3b2; border-color: #9aa3b2; }
+.sm-rail-step.is-outdated .sm-rail-mark { background: var(--sm-warn-dot); border-color: var(--sm-warn-dot); }
+.sm-rail-step.is-failed .sm-rail-mark { background: var(--sm-fail-ink); border-color: var(--sm-fail-ink); }
+.sm-rail-step.is-running .sm-rail-mark { border-color: var(--sm-ui-mark); animation: sm-rail-pulse 1.4s ease-in-out infinite; }
+.sm-rail-step.is-done:hover .sm-rail-mark { background: var(--sm-ui-mark); border-color: var(--sm-ui-mark); }
+
+/* The step the sidebar shows: a short tick, darker. */
+.sm-rail-step.is-current .sm-rail-mark { height: 4px; width: 14px; }
+.sm-rail-step.is-current.is-done .sm-rail-mark { background: var(--sm-ui-mark); border-color: var(--sm-ui-mark); }
+.sm-rail-step.is-current.is-idle .sm-rail-mark { border-color: var(--sm-ui-mark); }
+
+@keyframes sm-rail-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sm-rail-mark, .sm-insp-ghost { transition: none; }
+    .sm-rail-step.is-running .sm-rail-mark, .sm-insp-step-state.is-running { animation: none; }
+}
 
 .sm-insp-fact {
     color: var(--sm-ink);
@@ -5261,6 +5573,12 @@ input[type="checkbox"].sm-check {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* A stub of a result name ("int…") says nothing: hidden, its tooltip keeps the name (scimapCells.js measures). */
+.sm-cell-head .sm-code-chip.is-cramped {
+    opacity: 0;
+    visibility: hidden;
 }
 
 /* -- the tools inside a plot of points (zoom, fit, point size), as the UMAP's -- */
@@ -10468,7 +10786,6 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 
 /* A chosen step with no plot yet: it is still named, and says what it does. */
 .sm-insp-stepcard {
-    border-bottom: 1px solid var(--sm-ui-edge);
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -10494,13 +10811,6 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     gap: 7px;
 }
 
-.sm-insp-back {
-    align-items: center;
-    align-self: flex-start;
-    display: inline-flex;
-    font-size: 12px;
-    gap: 4px;
-}
 
 /* Under 1180 px: the reading help folds open under the step's line (PR-7). */
 .sm-read-inline {

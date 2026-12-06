@@ -176,18 +176,19 @@ def test_d2_sidebar_is_open_by_default_and_cards_replace_the_plot():
     assert "V().setView(s.cell.id, p.id, v.id)" in cards and "V().add(" not in cards
 
 
-def test_beginner_r4_14_sidebar_names_the_chosen_step_before_it_has_plots():
+def test_beginner_r4_14_sidebar_names_the_step_in_view_before_it_has_plots():
     insp = _js("scimapInspector.js")
-    empty = _between(insp, "paintEmpty() {", "closeButton() {")
-    # The chosen step is named in the head and described, with the way back to
-    # the views of the nearest step above it that has some.
-    assert "this.stepCard(chosen, nb)" in empty
-    assert '"Step " + String(this.ctx.index(chosen.id)).padStart(2, "0")' in empty
-    card = _between(insp, "stepCard(cell, nb) {", "closeButton() {")
-    assert '"Views of " + backTool.name' in card and "this.ctx.goStep(back.id)" in card
+    empty = _between(insp, "paintEmpty() {", "frame(titles, body, foot) {")
+    # The step in view (scimapFollow.js) is named in the head and described, with its settings in short
+    # and its one action.
+    assert "this.paintStep(step)" in empty
+    step = _between(insp, "paintStep(cell) {", "stepAction(cell) {")
+    assert '"Step " + String(this.ctx.index(cell.id)).padStart(2, "0")' in step and "this.stepAction(cell)" in step
+    card = _between(insp, "stepCard(cell) {", "closeButton() {")
     assert "tool.summary" in card and "Its views show here once it has run." in card
-    # Once the chosen step has plots (it ran), the sidebar shows them.
-    assert "V().select(chosenNow, first)" in empty
+    assert "window.ScimapFollow.settings(" in card
+    # Once the step has plots (it ran), the sidebar shows them.
+    assert "V().select(step.id, first)" in empty
     grid = _between(_js("scimapViews.js"), "function grid(cell, ctx, run, figs, hooks) {", "function paintGrid(")
     assert "if (!selected) notify();" in grid
 
