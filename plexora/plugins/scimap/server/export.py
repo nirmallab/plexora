@@ -624,6 +624,10 @@ def report(document, work) -> str:
             parts.append(f"<p>{html.escape(said)}</p>")
         if unit.get("text"):
             parts.append(f"<p class='meta'>{html.escape(unit['text'])}</p>")
+        # The caveats the page folds under the headline (what the test cannot say, what chance means).
+        for note in body.get("notes") or ():
+            if isinstance(note, dict) and note.get("kind") == "caveat" and note.get("text"):
+                parts.append(f"<p class='note'>{html.escape(str(note['text']))}</p>")
         said = _in_result(cell, body, work)
         if said:
             # WP19: "In your result" for the step's first view, each sentence tagged as on the page.

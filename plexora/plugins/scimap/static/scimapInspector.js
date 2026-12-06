@@ -173,7 +173,9 @@ window.ScimapInspector = (function () {
                 h("span.sm-insp-step-num", null, String(this.ctx.index(cell.id)).padStart(2, "0")),
                 icon(tool.icon || "grid", "sm"),
                 h("span.sm-insp-step-name", null, tool.name),
-                n ? h("span.sm-insp-step-n", { "data-tooltip": n + (n === 1 ? " plot" : " plots") }, String(n)) : null,
+                // Only a step showing several plots says how many: a "1" on every step was noise, and it came
+                // and went as steps scrolled into view and drew.
+                n > 1 ? h("span.sm-insp-step-n", { "data-tooltip": n + " plots" }, String(n)) : null,
                 h("span.sm-insp-step-state.is-" + (window.ScimapKit.stateOf(cell.state, cell) === "needs_fixing"
                     ? "failed" : (cell.state || "idle")), { "data-tooltip": stateWord(cell),
                     "aria-label": stateWord(cell) }));
@@ -232,7 +234,9 @@ window.ScimapInspector = (function () {
                     h("span", null, stateWord(cell))),
                 tool.summary ? h("p", null, tool.summary) : null,
                 h("p.sm-insp-stepcard-note", null, cell.tool === "prepare" ? "Prepare has no plots."
-                    : running ? "Its views show here when it finishes." : "Its views show here once it has run."),
+                    : running ? "Its views show here when it finishes."
+                        : cell.state === "done" ? "Select one of its plots to customize it."
+                            : "Its views show here once it has run."),
                 back ? h("button.sm-btn-link.sm-insp-back", { type: "button", onclick: () => this.ctx.goStep(back.id) },
                     icon("chevL", "xs"), h("span", null, "Views of " + backTool.name)) : null);
         }
@@ -391,7 +395,7 @@ window.ScimapInspector = (function () {
             // A setting that only counts with another one on (the p cut, with Significant only).
             if (c.requires && !V().effective(s, p, c.requires)) return "";
             if (c.type === "segment") return ((c.choices || []).find((x) => x.value === v) || {}).label || "";
-            if (c.type === "toggle") return v ? c.label : "";
+            if (c.type === "toggle") return v && !c.disabled ? c.label : "";
             if (c.type === "range") {
                 // As many decimals as the step has, one at least: a p cut of 0.05 reads 0.050, not 0.1.
                 const step = String(c.step || 1);
@@ -446,8 +450,11 @@ window.ScimapInspector = (function () {
             if (c.type === "toggle") {
                 // Shows what the view draws (a dot plot logs raw values by
                 // default) and stores the choice either way.
-                const t = U().toggle({ label: c.label, on: Boolean(V().effective(s, p, key)), onChange: (on) => put(on) });
-                this.updaters.push((now) => t.set(Boolean(V().effective(now.s, now.p, key))));
+                // `disabled`: why it cannot be turned on here (Significant only where no cut is reachable).
+                const off = Boolean(c.disabled);
+                const t = U().toggle({ label: c.label, on: !off && Boolean(V().effective(s, p, key)), onChange: (on) => put(on),
+                    disabled: c.disabled || null });
+                this.updaters.push((now) => t.set(!off && Boolean(V().effective(now.s, now.p, key))));
                 return t.node;
             }
             if (c.type === "range") {
@@ -517,8 +524,8 @@ window.ScimapInspector = (function () {
             const guide = this.ctx.guideButton ? this.ctx.guideButton(true) : null;
             if (guide) this.footHost.append(guide, h("span.sm-insp-foot-rule", { "aria-hidden": "true" }));
             if (view.kind !== "embedding") {
-                this.footHost.append(h("button.sm-insp-reset", { type: "button", disabled: !touched || null,
-                    "data-tooltip": touched ? "Back to how this view first drew" : null,
+                this.footHost.append(h("button.sm-insp-reset.is-view-reset", { type: "button", disabled: !touched || null,
+                    "aria-label": "Reset view", "data-tooltip": touched ? "Back to how this view first drew" : null,
                     onclick: () => { const now = V().current() || cur; V().reset(cell.id, now.p.id); } },
                 icon("undo", "sm"), h("span", null, "Reset view")));
             }

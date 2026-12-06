@@ -110,8 +110,8 @@ def test_rc_5_a_run_pins_what_it_resolved_and_marks_it_default():
     assert tools.pins("compare", {}, eff) == {"source": "leiden_r1", "by": "condition", "replicate": "patient"}
     # A value the person set is theirs, not a pin.
     assert tools.pins("compare", {"by": "timepoint"}, eff) == {"source": "leiden_r1", "replicate": "patient"}
-    # A display field (UMAP's colour) is not an input.
-    assert tools.pins("umap", {}, {"inputs": {"source": "x"}}) == {}
+    # A display field (UMAP's colour) is not an input; the marker values it read are its Use.
+    assert tools.pins("umap", {}, {"inputs": {"source": "x"}}) == {"use": tools.MARKER_VALUES}
 
 
 def test_rc_5_setting_a_pinned_field_by_hand_unpins_it():

@@ -87,6 +87,19 @@ window.ScimapCells = (function () {
 
     // -- the head ------------------------------------------------------------
 
+    /** Under this width a cut settings summary says nothing ("Ch…", "4 pr…"): it is hidden, and the
+     *  title's tooltip still holds it. A summary that fits whole stays. */
+    const SUB_MIN = 80;
+    const cramp = typeof ResizeObserver === "function" ? new ResizeObserver((entries) => entries.forEach((e) => {
+        const el = e.target;
+        if (!el.isConnected) { cramp.unobserve(el); return; }
+        el.classList.toggle("is-cramped", subCramped(e.contentRect.width, el.scrollWidth));
+    })) : null;
+
+    function subCramped(width, needed) {
+        return width < SUB_MIN && needed > Math.ceil(width) + 1;
+    }
+
     function head(cell, ctx, opts) {
         const tool = ctx.tools[cell.tool];
         const run = shownRun(cell);
@@ -128,7 +141,9 @@ window.ScimapCells = (function () {
         if (opts.showing) parts.push(h("span.sm-cell-showing", null, opts.showing));
         // The settings in short; where the head has no room it gives way, and
         // the title still says it on hover.
-        parts.push(h("span.sm-cell-sub", { "data-tooltip": opts.sub && opts.sub.length > 30 ? opts.sub : null }, opts.sub || ""));
+        const sub = h("span.sm-cell-sub", { "data-tooltip": opts.sub && opts.sub.length > 30 ? opts.sub : null }, opts.sub || "");
+        if (opts.sub && cramp) cramp.observe(sub);
+        parts.push(sub);
         if (opts.sub) parts[2].setAttribute("data-tooltip", opts.sub);
         // The TV: view this step in the image viewer -- until the step has a
         // result, whose footer row offers View in tissue (one action, once).
@@ -144,7 +159,8 @@ window.ScimapCells = (function () {
         if (tv) parts.push(tv);
         // Prepare's head carries the data settings (coordinates, image matching): they set the data it prepared.
         if (cell.tool === "prepare" && ctx.work.exists && cell.state !== "running" && cell.state !== "queued") {
-            const ds = h("button.sm-chip-btn.sm-data-settings", { type: "button", "data-tooltip": "Coordinates and image matching",
+            const ds = h("button.sm-chip-btn.sm-data-settings", { type: "button", "aria-label": "Data settings",
+                "data-tooltip": "Coordinates and image matching",
                 onclick: (e) => { e.stopPropagation(); if (window.__scimap) window.__scimap.openDataSettings(); } },
             icon("sliders", "xs"), h("span", null, "Data settings"));
             parts.push(ds);
@@ -262,6 +278,7 @@ window.ScimapCells = (function () {
                 if (id && offer.run) ctx.run(id);
             } });
             const chips = h("div.sm-followup-reasons", { role: "group", "aria-label": "Reasons to leave out" });
+            let reasons = [];
             const types = h("div.sm-followup-types", { hidden: true });
             const recount = () => {
                 if (!offer.count || !window.ScimapSubset) return;
@@ -276,7 +293,9 @@ window.ScimapCells = (function () {
                         return;
                     }
                     act.disabled = !left;
-                    text.textContent = left ? leaveOutWords(left, a.of) : "Nothing left out: tick a reason.";
+                    // Which flags go: the rest are kept by design (BIOLOGIST-R5-04).
+                    const going = reasons.filter((r) => !kept.has(r.value)).map((r) => r.value);
+                    text.textContent = left ? leaveOutWords(left, a.of, going) : "Nothing left out: tick a reason.";
                 }).catch(() => null);
                 retype();
             };
@@ -296,7 +315,7 @@ window.ScimapCells = (function () {
             };
             if (offer.column) {
                 ctx.result(cell.id, (cell.run || {}).run_id).then((body) => {
-                    const reasons = (body && body.reasons) || [];
+                    reasons = (body && body.reasons) || [];
                     reasons.forEach((r) => { if (byDefault.has(r.value)) kept.add(r.value); });
                     if (reasons.length >= 2 || kept.size) {
                         chips.append(h("span.sm-followup-label", null, "Leave out"));
@@ -323,9 +342,19 @@ window.ScimapCells = (function () {
     }
 
     /** UX-R5-04: the leave-out bar is a proposal until it is applied
-     *  (notebooks.leave_out_words says the same on the server). */
-    function leaveOutWords(left, of) {
-        return "Leave out " + n(left) + " flagged cells? " + n(of - left) + " would stay. Nothing is deleted.";
+     *  (notebooks.leave_out_words says the same on the server). `reasons`:
+     *  the flags it leaves out, "Leave out 631 edge-flagged cells?". */
+    function leaveOutWords(left, of, reasons) {
+        const words = (reasons || []).map((r) => String(r).trim().toLowerCase()).filter(Boolean);
+        const said = !words.length ? "flagged" : words.length === 1 ? words[0] + "-flagged"
+            : words.slice(0, -1).map((w) => w + "-").join(", ") + " or " + words[words.length - 1] + "-flagged";
+        return "Leave out " + n(left) + " " + said + " cells? " + n(of - left) + " would stay. Nothing is deleted.";
+    }
+
+    /** "named clusters" -> "Named clusters"; a column a person named stays as written. */
+    function capFirst(text) {
+        const s = String(text || "");
+        return /^[a-z]+( |$)/.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : s;
     }
 
     /** BIOLOGIST-R5-04: the share of each cell type the leave-out removes, as
@@ -340,7 +369,7 @@ window.ScimapCells = (function () {
             h("span.sm-flag-type-pct", null, (r.pct || 0) + "%"))));
         return h("div.sm-flag-types", null,
             h("div.sm-flag-types-head", null, h("span", null, "Flagged by cell type"),
-                h("span.sm-flag-types-of", null, report.column + " · " + (report.overall || 0) + "% of all cells")),
+                h("span.sm-flag-types-of", { title: report.column }, capFirst(report.column_title || report.column) + " · " + (report.overall || 0) + "% of all cells")),
             list,
             report.warn ? h("p.sm-flag-types-warn", { role: "note" }, report.warn) : null);
     }
@@ -417,7 +446,7 @@ window.ScimapCells = (function () {
         if (cell.state !== "running") {
             items.push({ label: run ? "Run again" : "Run", icon: "play", onSelect: () => ctx.run(cell.id) });
         }
-        if (cell.state !== "running" && cell.state !== "queued") {
+        if (cell.state !== "running" && cell.state !== "queued" && cell.tool !== "gate") {
             items.push({ label: "Settings", icon: "cog", onSelect: () => openSettings(cell, ctx) });
         }
         if (cell.versions && cell.tool !== "prepare") {
@@ -569,7 +598,18 @@ window.ScimapCells = (function () {
             // data no longer holds is shown as it is, with the reason (QA-DATA-11).
             const choices = (cell.choices && cell.choices[field.name]) || [];
             const bad = (cell.invalid || []).find((i) => i.field === field.name);
-            const name = (c) => c === "expression" ? "Marker values (uncorrected)" : c + " (corrected)";
+            // A correction in words, never its key: "Harmony-corrected values", with its batch column only when
+            // two corrections share a method ("Harmony-corrected values · slide").
+            const parts = (c) => /^integrate_([A-Za-z]+)_(.+)$/.exec(c);
+            const methods = choices.map((c) => (parts(c) || [])[1]).filter(Boolean);
+            const name = (c) => {
+                if (c === "expression") return "Marker values (uncorrected)";
+                const m = parts(c);
+                if (!m) return c + " (corrected)";
+                const method = { harmony: "Harmony", combat: "ComBat" }[m[1].toLowerCase()] || m[1];
+                const shared = methods.filter((x) => x === m[1]).length > 1;
+                return method + "-corrected values" + (shared ? " · " + m[2] : "");
+            };
             const items = [{ value: "", label: "Automatic" }]
                 .concat(bad ? [{ value: bad.value, label: bad.value + " (gone)" }] : [])
                 .concat(choices.map((c) => ({ value: c, label: name(c) })));
@@ -1318,6 +1358,13 @@ window.ScimapCells = (function () {
             t.p_adj != null ? h("span.sm-niche-k", null, " · p " + pText(t.p_adj)) : null);
     }
 
+    /** The neighborhoods one holds nearly the same mix as, short: "domain_1" -> "1", more than two as a count. */
+    function nearWords(ids) {
+        if (ids.length > 2) return ids.length + " others";
+        const cut = (id) => String(id).replace(/^.*_(?=[^_]+$)/, "");
+        return ids.map(cut).join(" and ");
+    }
+
     function nicheTable(cell, ctx, niches) {
         const unit = niches.word || "image";
         const rows = niches.rows.map((r) => {
@@ -1330,7 +1377,7 @@ window.ScimapCells = (function () {
             return h("tr", null,
                 h("td", null, r.id),
                 h("td", null, r.name, (r.near || []).length ? h("span.sm-niche-near", {
-                    "data-tooltip": "Nearly the same mix as " + r.near.join(", ") + ": likely one compartment." }, " ≈ " + r.near.join(", ")) : null),
+                    "data-tooltip": "Nearly the same mix as " + r.near.join(", ") + ": likely one compartment." }, " ≈ " + nearWords(r.near)) : null),
                 h("td.is-num", null, n(r.cells)),
                 h("td", null, h("div.sm-niche-types", null, (r.types || []).map((t) => nicheType(t, niches)))),
                 h("td.is-num" + (r.few_images ? ".sm-niche-few" : ""), {
@@ -1705,8 +1752,10 @@ window.ScimapCells = (function () {
                 // A study-size refusal: running again changes nothing, so its way forward leads.
                 ws: ctx.ws, where: "step", retry: err.code === "too_few_samples" ? null : () => ctx.run(cell.id),
                 // POWER-USER-R5-06: a refused comparison offers another grouping, not a bare "Settings".
-                extra: [button(cell.tool === "prepare" ? "Edit the setup" : err.code === "too_few_samples" ? "Change the grouping" : "Settings",
-                    { icon: "cog", onclick: () => openSettings(cell, ctx) })],
+                // The Gate step has no settings form (its head has no cog either).
+                extra: [cell.tool === "gate" ? null : button(cell.tool === "prepare" ? "Edit the setup"
+                    : err.code === "too_few_samples" ? "Change the grouping" : "Settings",
+                { icon: "cog", onclick: () => openSettings(cell, ctx) })],
                 note: shownRun(cell) ? "Nothing was written. The previous result is still shown below." : "Nothing was written.",
             }));
         }
@@ -1724,7 +1773,7 @@ window.ScimapCells = (function () {
             local.details && err.detail && err.detail.traceback ? h("pre.sm-details", null, err.detail.traceback) : null,
             h("div.sm-failure-actions", null,
                 button("Retry", { kind: "primary", icon: "refresh", onclick: () => ctx.run(cell.id) }),
-                button("Settings", { icon: "cog", onclick: () => openSettings(cell, ctx) }),
+                cell.tool === "gate" ? null : button("Settings", { icon: "cog", onclick: () => openSettings(cell, ctx) }),
                 h("span", null, shownRun(cell) ? "Nothing was written. The previous result of this step is still shown below."
                     : "Nothing was written.")));
     }
@@ -1879,7 +1928,8 @@ window.ScimapCells = (function () {
         const settings = !!local.settings && !busy;
         const configure = !settings && (cell.state === "idle" || (cell.state === "cancelled" && !run));
         const classes = ["sm-cell"];
-        if (configure || settings) classes.push("is-configure");
+        // The Gate step has no settings to run: idle is its normal state, not one waiting for Run.
+        if ((configure && cell.tool !== "gate") || settings) classes.push("is-configure");
         if (settings) classes.push("is-settings");
         if (cell.state === "failed") classes.push("is-failed");
         if (cell.state === "outdated") classes.push("is-outdated");
@@ -1901,7 +1951,8 @@ window.ScimapCells = (function () {
         }
         let sub = "";
         const opts = {};
-        if (cell.tool === "gate" && !cell.collapsed) sub = "Gates on marker values, shared with the image viewer";
+        // One line, folded or open (owner review r1: "Shared with the image viewer").
+        if (cell.tool === "gate" && cell.state !== "queued") sub = "Shared with the image viewer";
         else if (cell.state === "queued") sub = queuedSub(cell, ctx);
         else if (configure && cell.tool === NAMES_TOOL) {
             // A draft keeps its progress when folded.

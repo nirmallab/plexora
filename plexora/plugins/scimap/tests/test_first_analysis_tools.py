@@ -12,7 +12,8 @@ from plexora.plugins.scimap.server import adapter, gates, tools
 def test_sidebar_runs_in_the_order_of_a_first_analysis():
     order = [t for _key, _title, ids in tools.CATEGORIES for t in ids]
     # Normalize and Spatially variable genes are listed for counts data only (modes.COUNTS_ONLY).
-    assert order == ["prepare", "quality", "regions", "subset", "gate", "gating", "normalize", "pca", "batch",
+    # Data preparation with the checks: Normalize, PCA & neighbors (counts only) and Batch correction (owner).
+    assert order == ["prepare", "quality", "normalize", "pca", "batch", "regions", "subset", "gate", "gating",
                      "celltypes",
                      "cluster", "markers", "name_groups", "umap", "composition", "density", "expression", "distance",
                      "interaction", "neighborhoods", "region_enrichment", "region_expression", "svg",

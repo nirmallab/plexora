@@ -170,8 +170,8 @@ def test_interpretation_r5_13_find_markers_never_leads_with_a_stain_a_control_or
 def test_interpretation_r5_08_ux_r5_18_one_statistic_in_the_headline_and_the_bars():
     made = headlines.markers({"0": ["CD3"]}, {("0", "CD3"): 0.91}, 1, "leiden_r1", measure="AUROC",
                              method="t-test", word="gene")
-    assert made["headline"]["strong"] == "Top markers of 1 groups by AUROC"
-    assert "Ranked by AUROC; the t-test only made the scores." in made["headline"]["rest"]
+    assert made["headline"]["strong"] == "Top markers of 1 cluster by AUROC"
+    assert "Ranked by AUROC; the t-test only made the scores." in [n["text"] for n in made["notes"]]
     # The Top markers panels rank by AUROC by default, and name it on their axis, from 0.5.
     work = {"markers": ["CD3", "DNA1"], "columns": [{"name": "leiden", "kind": "category", "n": 2,
                                                      "categories": ["0", "1"]}], "data_mode": "imaging",
@@ -236,9 +236,9 @@ def _groups_file(tmp_path, gated=False):
 def test_interpretation_08_the_heatmap_title_says_z_score_on_the_page():
     c = views.context("cluster", {"label": "kmeans"}, _groups_work(["CD3", "CD20"]))
     heat = views.spec("cluster", views.find("cluster", "heatmap", c), c, {})
-    assert heat["title"] == "z-score of the group mean, by kmeans"
+    assert heat["title"] == "z-score of the group mean, by clusters"
     plain = views.spec("cluster", views.find("cluster", "heatmap", c), c, {"standard": "none"})
-    assert plain["title"] == "Mean expression by kmeans"
+    assert plain["title"] == "Mean expression by clusters"
 
 
 def test_interpretation_r5_17_the_download_has_the_pages_words(tmp_path):
@@ -251,7 +251,7 @@ def test_interpretation_r5_17_the_download_has_the_pages_words(tmp_path):
     labels = {a.get_xlabel() for a in fig.axes} | {a.get_ylabel() for a in fig.axes}
     assert "z-score of the group mean (each marker)" in labels and "kmeans" in labels
     assert "Mean expression in group" not in labels and "Categories" not in labels
-    assert any(a.get_title(loc="left") == "z-score of the group mean, by kmeans" for a in fig.axes)
+    assert any(a.get_title(loc="left") == "z-score of the group mean, by clusters" for a in fig.axes)
     # A stacked share in percent, as on the page.
     fig, _ax = sm.pl.barplot(str(path), xAxis="imageid", yAxis="kmeans", method="percent", show=False,
                              returnFig=True, verbose=False)

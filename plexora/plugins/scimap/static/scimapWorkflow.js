@@ -452,7 +452,7 @@ window.ScimapWorkflow = (function () {
         return h("div.sm-wf-progress", null, ring.node,
             h("span", null, h("strong", null, p.done + " of " + p.total), " required steps done",
                 said.length ? h("span.sm-wf-optional", null, " · " + said.join(" · ")) : null),
-            w.status === "completed" || w.complete ? h("span.sm-wf-complete", null, "Complete") : null);
+            (w.status === "completed" || w.complete) && !p.outdated ? h("span.sm-wf-complete", null, "Complete") : null);
     }
 
     function foldOpen() {
@@ -489,6 +489,7 @@ window.ScimapWorkflow = (function () {
     /** After completion: the step list folded, above the usual tool list. */
     function folded(ws) {
         const on = foldOpen();
+        const outdated = (wf(ws).progress || {}).outdated || 0;
         const body = h("div.sm-wf-fold-body", { hidden: !on }, stages(ws).map((st) => row(ws, st)));
         const head = h("button.sm-wf-fold", { type: "button", "aria-expanded": String(on), onclick: () => {
             const now = body.hidden;
@@ -496,7 +497,8 @@ window.ScimapWorkflow = (function () {
             head.setAttribute("aria-expanded", String(now));
             setFold(now);
         } }, icon("chevR", "xs"), icon("compass", "sm"), h("span", null, "Guided analysis"),
-        h("span.sm-wf-complete", null, icon("check", "xs"), "Complete"));
+        outdated ? h("span.sm-wf-complete.is-outdated", null, outdated + " out of date")
+            : h("span.sm-wf-complete", null, icon("check", "xs"), "Complete"));
         return h("div.sm-wf-folded", null, head, body);
     }
 
@@ -687,10 +689,26 @@ window.ScimapWorkflow = (function () {
         const findings = sections.filter((s) => s.id !== "look_next").flatMap((s) => s.items);
         const later = sections.find((s) => s.id === "look_next");
         const ICONS = { figure: "figure", export: "download", compare: "compare" };
-        return h("section.sm-wf-final", { "aria-labelledby": "sm-wf-final-ttl" },
+        // Steps rerun since are said, with Rerun, instead of a finished mark. Rerun runs what can run again;
+        // a step that must first choose its input (Keep or Switch) is brought into view instead.
+        const stale = (f.outdated || []).length;
+        const rerun = async () => {
+            await ws.runAll();
+            const ids = f.outdated.flatMap((s) => s.cells);
+            const waiting = ((ws.view.notebook && ws.view.notebook.cells) || []).find((c) => ids.includes(c.id) && c.state === "outdated");
+            if (waiting) { ws.select(waiting.id); ws.stage(waiting.id); }
+        };
+        const status = stale ? h("p.sm-wf-final-status", { role: "status" },
+            h("span", null, stale + (stale === 1 ? " step" : " steps") + " out of date"),
+            h("span.sm-wf-final-dot", { "aria-hidden": "true" }, "·"),
+            h("button.sm-ui-link.sm-wf-final-rerun", { type: "button",
+                title: f.outdated.map((s) => s.title).filter(Boolean).join(", "),
+                onclick: rerun }, "Rerun")) : null;
+        return h("section.sm-wf-final" + (stale ? ".is-outdated" : ""), { "aria-labelledby": "sm-wf-final-ttl" },
             h("header.sm-wf-final-head", null,
-                h("span.sm-wf-final-mark", { "aria-hidden": "true" }, icon("check", "xs")),
+                h("span.sm-wf-final-mark", { "aria-hidden": "true" }, icon(stale ? "refresh" : "check", "xs")),
                 h("h2", { id: "sm-wf-final-ttl" }, f.title),
+                status,
                 f.caveat ? h("p.sm-wf-final-caveat", null, f.caveat) : null),
             findings.length ? h("ul.sm-wf-final-list", { "aria-label": "Findings" }, findings.map(finding))
                 : h("p.sm-wf-final-empty", null, "No step has a result to report yet."),

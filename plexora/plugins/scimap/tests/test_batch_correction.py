@@ -45,9 +45,10 @@ def test_the_fields_ask_for_the_batch_the_method_and_optional_cell_labels():
     assert fields["by"]["role"] == "batches" and not fields["by"].get("optional")
     assert fields["labels"]["optional"] and fields["labels"]["placeholder"] == "None"
     assert fields["theta"]["show_if"] == {"method": "harmony"} and fields["theta"]["group"] == "advanced"
-    # Listed beside Normalize and PCA & neighbors, before Clustering.
+    # Listed with data preparation (QC), after Normalize and PCA & neighbors, before Clustering.
     order = [t for _k, _t, ids in tools.CATEGORIES for t in ids]
     assert order.index("pca") < order.index("batch") < order.index("cluster")
+    assert "batch" in dict((k, ids) for k, _t, ids in tools.CATEGORIES)["qc"]
 
 
 def test_the_batch_is_the_images_by_default_or_any_sample_column():
@@ -169,7 +170,7 @@ def test_clustering_uses_the_latest_correction_by_default():
     # Named by the corrected input, so a rerun on the marker values writes a column of its own.
     assert eff["label"] == "leiden_r0p6_harmony_imageid"
     assert tools.preview_label(doc, work, {"id": "c_1", "tool": "cluster", "params": {}}) == eff["label"]
-    assert "On integrate_harmony_imageid (corrected), graph of 15 neighbors" in tools.chips("cluster", eff, work)
+    assert "On the Harmony-corrected values, graph of 15 neighbors" in tools.chips("cluster", eff, work)
     # Pinned at the first run: a later correction does not move it.
     assert tools.pins("cluster", {}, eff) == {"use": "integrate_harmony_imageid"}
     assert tools.use_choices(doc, work) == [tools.MARKER_VALUES, "integrate_harmony_imageid"]
@@ -200,7 +201,7 @@ def test_umap_lays_out_the_correction_over_a_graph_of_its_own():
     assert eff["label"] == "umap_n15_md0p1_harmony_imageid"
     plain = tools.effective("umap", {"use": tools.MARKER_VALUES}, work, _doc([_batch_cell()]), "c_u")
     assert plain["label"] == "umap_n15_md0p1" and plain["kwargs"].get("useRep") is None
-    assert "On integrate_harmony_imageid (corrected)" in tools.chips("umap", eff, work)
+    assert "On the Harmony-corrected values" in tools.chips("umap", eff, work)
 
 
 # -- the result ------------------------------------------------------------------------------------------------------
@@ -213,16 +214,26 @@ ROWS = [{"metric": "iLISI", "before": 1.31, "after": 3.02, "higher": True, "rang
 def test_the_headline_reads_the_mixing_before_and_after_with_the_small_n_caveat():
     said = headlines.batch(ROWS, 4, "imageid", _work(), method="harmony", rep="integrate_harmony_imageid")
     text = headlines.text(said["headline"])
-    assert text.startswith("Mixing rose from 1.31 to 3.02 of 4 images")
-    assert "With 4 images, this describes them, not a test." in text
-    assert "Choose Cell labels to check that cell types stay apart." in text
-    assert "Clustering and UMAP can use integrate_harmony_imageid" in text
+    # The measures and what Clustering and UMAP can use; the corrected values in words, never their key.
+    assert text == ("Mixing rose from 1.31 to 3.02 of 4 images (iLISI; 4 is even mixing). Clustering and UMAP can "
+                    "use the Harmony-corrected values; the marker values are unchanged.")
+    # What iLISI is, the suggestion and the small-n caveat are folded under it.
+    notes = [n["text"] for n in said["notes"]]
+    assert notes == ["Mixing (iLISI) is how many images each cell's neighbors come from.",
+                     "Choose Cell labels to check that cell types stay apart.",
+                     "With 4 images, this describes them, not a test. Where a condition differs between images, "
+                     "the correction removes it too."]
+    assert all(n["kind"] == "caveat" for n in said["notes"])
+    combat = headlines.batch(ROWS, 4, "imageid", _work(), method="combat", rep="integrate_combat_imageid_pca")
+    assert "Clustering and UMAP can use the ComBat-corrected values" in headlines.text(combat["headline"])
+    assert headlines.corrected_words(None) == "the corrected values"
     same = headlines.batch([{**ROWS[0], "after": 1.33}], 4, "slide", _work())
     assert headlines.text(same["headline"]).startswith("Mixing barely changed (1.31 to 1.33) of 4 slides")
     lost = headlines.batch(ROWS + [{"metric": "labelSilhouette", "before": 0.7, "after": 0.5, "higher": True,
                                     "range": "0 to 1"}], 2, "batch", _work(), labels="celltype")
-    assert "Cell types moved closer together (celltype: separation 0.70 to 0.50)" in headlines.text(lost["headline"])
-    assert "With 2 batches" in headlines.text(lost["headline"])
+    assert "Cell types moved closer together (separation 0.70 to 0.50)" in headlines.text(lost["headline"])
+    assert "celltype" not in headlines.text(lost["headline"])
+    assert any(n["text"].startswith("With 2 batches") for n in lost["notes"])
 
 
 def test_the_result_shows_scimap_pros_measures_side_by_side(tmp_path):
@@ -276,3 +287,24 @@ def test_the_exported_script_makes_the_same_calls():
         < text.index("sm.pp.batchMetrics(")
     assert text.count("sm.pp.batchMetrics(") == 2
     assert "print(adata.uns['integrate_harmony_imageid_before']" in text
+
+
+def test_in_your_result_says_the_corrected_values_in_words():
+    from plexora.plugins.scimap.server import reading
+
+    body = {"method": "harmony", "rep": "integrate_harmony_imageid", "labels": "leiden_r0p6", "n_batches": 4,
+            "metrics": [{"metric": "iLISI", "before": 3.42, "after": 3.44},
+                        {"metric": "labelSilhouette", "before": 0.52, "after": 0.52}]}
+    said = reading._batch("batch", "before", body, {}, {}, "imaging")
+    text = " ".join(s["text"] for s in said)
+    assert "Clustering and UMAP can use the Harmony-corrected values; the marker values are unchanged." in text
+    assert "integrate_" not in text and "leiden_r0p6" not in text
+    # The labels column stays one hover away.
+    assert any(s.get("tip") == "Label silhouette of leiden_r0p6." for s in said)
+
+
+def test_the_report_keeps_the_caveats_the_page_folds():
+    import inspect
+
+    src = inspect.getsource(export)
+    assert 'note.get("kind") == "caveat"' in src

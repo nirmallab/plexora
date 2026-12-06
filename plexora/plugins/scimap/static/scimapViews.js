@@ -183,6 +183,16 @@ window.ScimapViews = (function () {
         update(cellId, panelId, { view: viewId });
     }
 
+    /** One step's view with these settings, in one change: the panel already on it, else the first.
+     *  False when the step does not offer the view (or is not drawn yet). */
+    function show(cellId, viewId, opts) {
+        const s = step(cellId);
+        if (!s || !s.panels.length || !(s.catalogue.views || []).some((v) => v.id === viewId)) return false;
+        const p = s.panels.find((x) => x.view === viewId) || s.panels[0];
+        update(cellId, p.id, { view: viewId, opts: Object.assign({}, p.view === viewId ? p.opts : {}, opts || {}) });
+        return true;
+    }
+
     function setOpt(cellId, panelId, key, value) {
         const p = panelOf(step(cellId), panelId);
         if (!p) return;
@@ -238,8 +248,10 @@ window.ScimapViews = (function () {
     }
 
     function hasPoints(div) {
+        // A legend-only marker (x: [null], the interaction matrix's grey "p ≥ 0.05" key) draws no point.
+        const drawn = (a) => !a || typeof a.length !== "number" || Array.prototype.some.call(a, (v) => v !== null && v !== undefined);
         return (div.data || []).some((t) => (t.type === "scatter" || t.type === "scattergl") &&
-            String(t.mode || "markers").includes("markers"));
+            String(t.mode || "markers").includes("markers") && drawn(t.x));
     }
 
     function isMap(div) {
@@ -311,7 +323,8 @@ window.ScimapViews = (function () {
         const value = Number(p.opts.points) || 1;
         const put = (v) => setOpt(s.cell.id, p.id, "points", Math.round(Number(v) * 10) / 10);
         if (typeof window.PlexoraSlider === "function") {
-            new window.PlexoraSlider(mount, { min: 0.2, max: 4, step: 0.1, value, unit: "×", label: "Point size",
+            // The popover's head names it: the slider's name is for screen readers only, not a second label.
+            new window.PlexoraSlider(mount, { min: 0.2, max: 4, step: 0.1, value, unit: "×", ariaLabel: "Point size",
                 onInput: put, onChange: put });
         } else {
             mount.append(h("input", { type: "range", min: 0.2, max: 4, step: 0.1, value, "aria-label": "Point size",
@@ -426,9 +439,11 @@ window.ScimapViews = (function () {
         const pickHost = h("span.sm-view-pick", { hidden: true });
         const bar = h("div.sm-view-bar", null, pickHost, caption, chipsHost, toolsHost);
         const host = h("div.sm-figure-plot");
-        block.append(bar, host);
+        // What the drawn view cannot show, said over it (Significant only with no pair below the cut).
+        const notice = h("p.sm-view-notice", { hidden: true, role: "status" });
+        block.append(bar, notice, host);
         block.addEventListener("pointerdown", () => select(s.cell.id, p.id));
-        const reg = { block, bar, caption, chipsHost, toolsHost, pickHost, host, token: 0 };
+        const reg = { block, bar, caption, notice, chipsHost, toolsHost, pickHost, host, token: 0 };
         blocks.set(s.cell.id + "/" + p.id, reg);
         paint(s, p, reg);
         return block;
@@ -545,6 +560,7 @@ window.ScimapViews = (function () {
 
     function caption(reg, title, note, extra) {
         reg.caption.textContent = "";
+        if (reg.notice) { reg.notice.hidden = true; reg.notice.textContent = ""; }
         if (!title) return;
         reg.caption.append(h("b", null, title));
         if (note) reg.caption.append(h("span", { "data-tooltip": note.length > 60 ? note : null }, note));
@@ -720,6 +736,10 @@ window.ScimapViews = (function () {
             return;
         }
         caption(reg, entry.title, entry.note || "", topSwitch(s, p, entry));
+        if (entry.notice && reg.notice) {
+            reg.notice.append(icon("info", "xs"), h("span", null, entry.notice));
+            reg.notice.hidden = false;
+        }
         const k = viewKey(s.cell.id, s.run.run_id, p.view, drawOpts(s, p));
         host.textContent = "";
         window.ScimapFigures.mount(host, entry, k).then((div) => {
@@ -1049,7 +1069,7 @@ window.ScimapViews = (function () {
     }
 
     return {
-        grid, step, viewOf, control, effective, valueOf, choiceLabel, multiText, setView, setOpt, reset, add, remove,
+        grid, step, viewOf, control, effective, valueOf, choiceLabel, multiText, setView, show, setOpt, reset, add, remove,
         select, setPicking, watch, current, nth, forget, firstPanel, csv, call, download, multiPicker, onePicker,
         selected: () => selected, WIDE, scatterOf, entryOf, drawnKey, focus,
     };

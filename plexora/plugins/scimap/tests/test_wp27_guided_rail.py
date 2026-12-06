@@ -274,8 +274,9 @@ def test_biologist_12_end_card_reads_computed_could_mean_look_next(monkeypatch):
     card = workflow.final_summary(doc, WORK, listed)
     sections = {s["id"]: s for s in card["sections"]}
     assert [s["title"] for s in card["sections"]] == ["Computed", "Could mean", "Look next"]
+    # Name groups and Clustering say the same groups: the named ones speak, once (2026-12-06 audit).
     assert [i["text"] for i in sections["computed"]["items"]] == [
-        "2 groups named.", "2 clusters across 100 cells.", "B cells sit next to T cells 1.8x more than by chance."]
+        "2 groups named.", "B cells sit next to T cells 1.8x more than by chance."]
     could = [i["text"] for i in sections["could_mean"]["items"]]
     # One line per kind of result (Name groups and Clustering read alike), without its "Could mean:" lead.
     assert len(could) == 2 and could[0].startswith("Each of the 2 groups is a different cell type")

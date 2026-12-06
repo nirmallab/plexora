@@ -238,7 +238,7 @@ def test_use_these_names_adds_a_name_groups_step_with_the_suggested_names(monkey
     offer = body["niches"]["name_offer"]
     assert offer["tool"] == "name_groups" and offer["label"] == "Use these names"
     assert offer["params"] == {"source": "nbh", "names": {f"domain_{i}": f"name domain_{i}" for i in range(5)}}
-    assert "nbh is kept" in offer["text"]
+    assert "the original column is kept" in offer["text"] and "nbh" not in offer["text"]
     compare = body["niches"]["compare"]
     assert compare["offers"] == [{"label": "condition", "tool": "compare",
                                   "params": {"what": "composition", "source": "nbh", "by": "condition"}}]

@@ -183,10 +183,16 @@ def test_the_control_opens_off_when_the_images_cannot_reach_the_cut(ran, monkeyp
     cat = views.catalogue("interaction", c)
     matrix = next(v for v in cat["views"] if v["id"] == "matrix")
     assert matrix["defaults"]["significant"] is False
-    assert "With 4 images the smallest possible p is 0.12." in cat["controls"]["significant"]["note"]
-    note = figures._significance_note({"fn": "spatialCooccurrence", "kwargs": {"significance": "co_across",
-                                                                               "pVal": 0.05}}, c, "")
-    assert note == "Grey: adjusted p ≥ 0.05 across 4 images; 4 images cannot give a p below 0.12"
+    assert "With 4 images the smallest possible p is 0.125." in cat["controls"]["significant"]["note"]
+    # A cut on the slider (up to 0.2) can still be reached: the toggle stays on offer, off by default.
+    assert not cat["controls"]["significant"].get("disabled")
+    spec = {"fn": "spatialCooccurrence", "kwargs": {"significance": "co_across", "pVal": 0.05}}
+    assert figures._significance_note(spec, c, "") == "Grey: adjusted p ≥ 0.05 across 4 images"
+    # Turned on, the plot says why every square is grey, over it.
+    assert figures.significance_notice(spec, c) == (
+        "No pair reaches p < 0.05; with 4 images the smallest possible p is 0.125.")
+    # A cut above the floor: no notice without the p values to check.
+    assert figures.significance_notice({**spec, "kwargs": {**spec["kwargs"], "pVal": 0.15}}, c) is None
 
 
 def test_no_control_without_the_test(ran):
@@ -310,7 +316,104 @@ def _pair(a, b, ratio, e=40.0):
 def test_under_three_images_the_headline_says_the_test_is_too_weak():
     two = headlines.interaction([_pair("A", "B", 1.0)], n_images=2, symmetric=True, across=None)
     assert "With 2 images there are too few to test across them: this describes the images." in \
-        two["headline"]["rest"]
+        [n["text"] for n in two["notes"]]
     one = headlines.interaction([_pair("A", "B", 1.0)], n_images=1, symmetric=True, across=None)
-    assert "too few to test" not in one["headline"]["rest"]
+    assert not any("too few to test" in n["text"] for n in one["notes"])
     assert tools.ACROSS_MIN == headlines.ACROSS_MIN == 3
+
+
+# -- Significant only with no pair below the cut (2026-12-07) ----------------------------------------------------
+
+
+def _sig_ctx(n, min_p, can_reach):
+    """A step context with the test across `n` images and nothing else (the notice and the toggle read it)."""
+    c = views.Ctx(tool="interaction", label="co", source="ct", image="imageid", images=[f"i{k}" for k in range(n)],
+                  markers=[], columns={}, layer="X", log=None, x="X_centroid", y="Y_centroid", layers=["X"])
+    c.significance = {"key": "co_across", "n": n, "unit": "image", "min_p": min_p, "can_reach": can_reach}
+    return c
+
+
+def test_the_plot_says_when_no_pair_reaches_the_cut(monkeypatch):
+    spec = {"fn": "spatialCooccurrence", "kwargs": {"significance": "co_across", "pVal": 0.05, "label": "co"}}
+    six = _sig_ctx(6, 0.03125, True)
+    # Reachable, but none of the pairs drawn is below the cut.
+    monkeypatch.setattr(results, "interaction_evidence",
+                        lambda path, label, across=None: {("A", "B"): (0.09, 6), ("B", "A"): (0.09, 6),
+                                                          ("A", "A"): (0.2, 6), ("C", "C"): (0.01, 6)})
+    only = {**spec, "kwargs": {**spec["kwargs"], "subsetPhenotype": ["A", "B"]}}
+    assert figures.significance_notice(only, six, "x.h5ad") == "No pair reaches p < 0.05 across 6 images."
+    # C-C passes once every row is drawn: no notice.
+    assert figures.significance_notice(spec, six, "x.h5ad") is None
+    # Off, or another figure: nothing to say.
+    off = {**spec, "kwargs": {k: v for k, v in spec["kwargs"].items() if k != "significance"}}
+    assert figures.significance_notice(off, six, "x.h5ad") is None
+    assert figures.significance_notice({**spec, "fn": "heatmap"}, six, "x.h5ad") is None
+
+
+def test_the_toggle_is_off_limits_when_no_cut_on_the_slider_is_reachable():
+    three = _sig_ctx(3, 0.25, False)
+    toggle = views.controls(three)["significant"]
+    assert toggle["disabled"] == "With 3 images the smallest possible p is 0.25: no pair can pass a cut."
+    # The drawn view ignores a stored "on" then.
+    kw = views._cooccurrence()(three, {"significant": True})
+    assert "significance" not in kw
+    four = _sig_ctx(4, 0.125, False)
+    assert views.controls(four)["significant"]["disabled"] is None
+    assert views._cooccurrence()(four, {"significant": True, "pval": 0.15})["pVal"] == 0.15
+
+
+def test_the_page_draws_the_notice_and_a_disabled_switch():
+    static = Path(__file__).resolve().parents[1] / "static"
+    js = (static / "scimapViews.js").read_text()
+    assert 'h("p.sm-view-notice", { hidden: true, role: "status" })' in js
+    assert "entry.notice && reg.notice" in js
+    # The grey key's legend-only marker (x: [null]) gives the matrix no point tools.
+    assert 'String(t.mode || "markers").includes("markers") && drawn(t.x)' in js
+    # The plot's Point size popover is named once, by its head.
+    assert 'unit: "×", ariaLabel: "Point size"' in js and 'unit: "×", label: "Point size"' not in js
+    css = (static / "scimap.css").read_text()
+    assert ".sm-view-notice[hidden]" in css and ".sm-ui-switch:disabled" in css
+    ui = (static / "scimapUi.js").read_text()
+    assert 'disabled: o.disabled ? true : null' in ui
+    insp = (static / "scimapInspector.js").read_text()
+    assert "disabled: c.disabled || null" in insp
+
+
+# -- the headline in one sentence, its caveats folded (2026-12-07) -----------------------------------------------
+
+
+def _four(a, b, ratio, above):
+    return {"from": a, "to": b, "log_ratio": ratio, "observed": 40.0 * 2 ** ratio, "expected": 40.0,
+            "n_images": 4, "above": above, "absent": 0, "floored": False}
+
+
+def test_the_headline_is_the_effect_and_the_caveats_are_notes():
+    kinds = {"3": {"cells": 2442, "large": True}, "7": {"cells": 925, "large": True},
+             "10": {"cells": 1212, "large": True}}
+    across = {"n": 4, "unit": "image", "column": "imageid", "min_p": 0.125, "can_reach_alpha": False,
+              "n_tested": 3}
+    made = headlines.interaction([_four("3", "7", 0.26, 3), _four("10", "10", -0.76, 0)], n_images=4,
+                                 symmetric=True, across=across, kinds=kinds)
+    said = headlines.text(made["headline"])
+    assert said == ("3 (2,442 cells) next to 7 (925 cells): 1.2x chance, above it in 3 of 4 images; "
+                    "least: 10 next to 10 (1,212 cells), 0.59x.")
+    notes = [n["text"] for n in made["notes"]]
+    assert notes[0] == ("Across 4 images the test cannot reach p < 0.05 (smallest possible p 0.125): this "
+                        "describes the images, and does not show the pairs are like chance.")
+    assert notes[-1] == headlines.INTERACTION_NULL
+    assert made["contract"]["p_read"] is False and made["contract"]["describes"] is True
+
+
+def test_pairs_the_test_finds_stay_in_the_headline():
+    pairs = [{**_four("A", "B", 1.0, 4), "n_images": 8, "above": 8, "p_adjusted": 0.01},
+             {**_four("A", "C", 0.3, 4), "n_images": 8, "above": 5, "p_adjusted": 0.4}]
+    across = {"n": 8, "unit": "image", "column": "imageid", "min_p": 0.0078, "can_reach_alpha": True,
+              "n_tested": 2}
+    made = headlines.interaction(pairs, n_images=8, symmetric=True, across=across)
+    assert made["headline"]["rest"].endswith(
+        " Across 8 images, 1 pair differs from chance at an adjusted p below 0.05: A next to B (2x).")
+    assert not any("adjusted p" in n["text"] for n in made["notes"])
+    # None below the cut: said as a note, not in the headline.
+    none = headlines.interaction([{**pairs[0], "p_adjusted": 0.2}], n_images=8, symmetric=True, across=across)
+    assert "adjusted p" not in headlines.text(none["headline"])
+    assert any("no pair differs from chance" in n["text"] for n in none["notes"])

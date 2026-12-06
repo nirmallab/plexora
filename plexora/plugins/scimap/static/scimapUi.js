@@ -517,7 +517,9 @@ window.ScimapUi = (function () {
     function toggle(options) {
         const o = options || {};
         let on = Boolean(o.on);
+        // `disabled`: the reason it cannot be turned on, shown on hover.
         const node = h("button.sm-ui-switch", { type: "button", role: "switch", "aria-label": o.label || null,
+            disabled: o.disabled ? true : null, "data-tooltip": typeof o.disabled === "string" ? o.disabled : null,
             onclick: () => { set(!on); if (o.onChange) o.onChange(on); } }, h("span.sm-ui-switch-knob"));
         function set(v) { on = Boolean(v); node.classList.toggle("is-on", on); node.setAttribute("aria-checked", String(on)); }
         set(on);

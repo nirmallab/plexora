@@ -171,7 +171,7 @@ def test_interpretation_r5_01_distance_headline_names_large_kinds_with_counts():
     pairs = [{"from": "0", "to": "1", "log_ratio": 0.5}, {"from": "0", "to": "0", "log_ratio": -0.3},
              {"from": "10", "to": "1", "log_ratio": -2.5}, {"from": "1", "to": "10", "log_ratio": 3.0}]
     made = headlines.distance(pairs, unit="µm", null=True, kinds=kinds)
-    text = made["headline"]["strong"] + made["headline"]["rest"]
+    text = made["headline"]["strong"] + made["headline"]["rest"] + " ".join(n["text"] for n in made["notes"])
     assert made["headline"]["strong"].startswith("0 (600 cells) to the nearest 0")
     assert "farthest against chance: 0 (600 cells) to 1" in text
     assert "The most extreme pairs involve kinds under 50 cells; see the matrix." in text
@@ -181,7 +181,7 @@ def test_interpretation_r5_01_distance_headline_names_large_kinds_with_counts():
            {"from": "1", "to": "0", "distance": 40.0}]
     made = headlines.distance(raw, unit="µm", null=False, kinds=kinds)
     assert "farthest: 1 (500 cells) to 0, 40 µm" in made["headline"]["rest"]
-    assert "left out of this line" in made["headline"]["rest"]
+    assert "left out of this line" in made["notes"][0]["text"]
 
 
 def test_interpretation_r5_01_distance_floor_is_a_step_setting_read_by_the_summary(spaced, roles):

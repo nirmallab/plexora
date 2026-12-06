@@ -36,7 +36,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 14  # 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
+SUMMARY_VERSION = 16  # 16: headlines name groups by their column ("cluster 7") and never say a column key; hotspots, boundary, aggregates, gradients, proximity, fold change, distance, markers and quality headlines in one or two sentences, method and caveats as notes; readable neighborhood names; 15: interaction headline in one sentence, its caveats as notes; batch says "the Harmony-corrected values", not the key; 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:
@@ -612,6 +612,26 @@ def _recheck_legacy(notebook_id, document, work) -> None:
         pass
 
 
+def _pin_use(notebook_id, document) -> None:
+    """A Clustering or UMAP step that ran before Batch correction existed has no Use value: pinned, the first
+    time the notebook opens, to what it read (the marker values), so a rerun that changes another setting never
+    switches it onto a correction made since (`tools.unpinned_use`). A new step still starts on Automatic."""
+    found = {c["id"]: v for c in document.get("cells") or [] for v in [tools.unpinned_use(c)] if v}
+    if not found:
+        return
+
+    def change(doc):
+        for c in doc.get("cells") or []:
+            if c["id"] in found and not str((c.get("params") or {}).get("use") or "").strip():
+                c["params"] = {**(c.get("params") or {}), "use": found[c["id"]]}
+                c["pinned"] = sorted(set(c.get("pinned") or ()) | {"use"})
+    try:
+        saved = store.mutate(notebook_id, change)
+        document.update(cells=saved["cells"], revision=saved["revision"])
+    except Exception:  # noqa: BLE001 -- pinned on the next open
+        pass
+
+
 def _check_outside(notebook_id, document, work) -> list:
     """Writes to the working file from outside Plexora (a script, the SCIMAP
     Pro agent), on opening the notebook and when its page comes back into
@@ -659,6 +679,7 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
     document = _reconcile(document)
     work = work_of(document)
     _recheck_legacy(notebook_id, document, work)
+    _pin_use(notebook_id, document)
     if check:
         try:
             _check_outside(notebook_id, document, work)
@@ -1318,12 +1339,25 @@ def _left_out(document, subset) -> dict | None:
             "text": leave_out_words(left, int(n_wide), applied=True, name=narrow.get("name"))}
 
 
-def leave_out_words(left, of, applied=False, name=None) -> str:
-    """The leave-out bar (UX-R5-04): a proposal until it is applied, then what was done."""
+def flag_words(reasons) -> str:
+    """"edge-flagged", "edge- or isolated-flagged": the reasons a leave-out takes, or "flagged" when not known.
+    The other flagged cells stay by design (KEPT_FLAGS), so the bar says which ones go."""
+    words = [str(r).strip().lower() for r in reasons or () if str(r).strip()]
+    if not words:
+        return "flagged"
+    if len(words) == 1:
+        return f"{words[0]}-flagged"
+    return ", ".join(f"{w}-" for w in words[:-1]) + f" or {words[-1]}-flagged"
+
+
+def leave_out_words(left, of, applied=False, name=None, reasons=None) -> str:
+    """The leave-out bar (UX-R5-04): a proposal until it is applied, then what was done. `reasons`: the flags it
+    leaves out ("Leave out 631 edge-flagged cells?")."""
     stay = of - left
+    said = flag_words(reasons)
     if applied:
-        return f"{left:,} flagged cells left out; {stay:,} stay in {name or 'the filtered data'}."
-    return f"Leave out {left:,} flagged cells? {stay:,} would stay. Nothing is deleted."
+        return f"{left:,} {said} cells left out; {stay:,} stay in {name or 'the filtered data'}."
+    return f"Leave out {left:,} {said} cells? {stay:,} would stay. Nothing is deleted."
 
 
 def _gates_changed(cell, document) -> str:
@@ -2548,6 +2582,11 @@ def run_all(notebook_id, unverified=False) -> list:
                     jobs.append(queued[-1]["job_id"])
                 except RunError as exc:
                     queued.append({"cell_id": cell["id"], "error": exc.to_dict()})
+                    if cell["tool"] in tools.STAT_TOOLS:
+                        # No step reads a Statistics result, so its refusal (too few samples, a column
+                        # missing) holds back nothing after it: with 4 images Compare groups can never test,
+                        # and stopping there left every later step unrun.
+                        continue
                     break
     return queued
 
@@ -2754,18 +2793,33 @@ def _calls(work, effective, document, run_id, job, calls_made):
             raise runner.Cancelled()
         index += 1
         job.say(f"Running {step['key']}")
-        with _progress_step(step["key"], index, calls):
-            ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
-                                  say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
-                                  writes=step.get("writes") or ())
+        try:
+            with _progress_step(step["key"], index, calls):
+                ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
+                                      say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
+                                      writes=step.get("writes") or ())
+        except Exception as exc:  # noqa: BLE001 -- re-raised unless it is an empty answer
+            # The Gate step reads back an image whose write the viewer refused (its
+            # receipt says why): no gates there is an empty answer, not a failure.
+            from plexora.plugins.scimap.server import gatestep
+
+            if step.get("empty_ok") and gatestep.empty_answer(exc):
+                continue
+            raise
         calls_made.append((step, ran))
         if step.get("receipts"):
-            receipts.extend(ran.get("returned") or [])
+            from plexora.plugins.scimap.server import gatestep
+
+            for r in ran.get("returned") or []:
+                if isinstance(r, dict) and r.get("status") not in ("written", "unchanged"):
+                    r["why"] = gatestep.plain_reason(r)
+                receipts.append(r)
         if step.get("viewer_done"):
             # The last write to the viewer: a page waiting to show
             # the gates there goes now (the rest is the notebook's).
             took = all(r.get("status") in ("written", "unchanged") for r in receipts)
             job.say(VIEWER_SAVED if took else VIEWER_REFUSED)
+    refused_all(receipts)
     index += 1
     with _progress_step(effective["key"], index, calls):
         outcome = adapter.execute(work["path"], effective["key"], effective["kwargs"],
@@ -2795,6 +2849,19 @@ def _calls(work, effective, document, run_id, job, calls_made):
     if receipts:
         outcome["receipts"] = receipts
     return outcome, receipts
+
+
+def refused_all(receipts) -> None:
+    """Every write the viewer was asked for refused: the run stops with the
+    viewer's own reason, not with what the calls after it make of nothing."""
+    if not receipts or any(r.get("status") in ("written", "unchanged") for r in receipts):
+        return
+    from plexora.plugins.scimap.server import gatestep
+
+    # The plain sentence on the step; SCIMAP Pro's own reasons behind Details.
+    raw = "\n".join(f"{r.get('marker')} ({r.get('image')}): {r.get('reason') or r.get('status')}" for r in receipts)
+    raise RunError("invalid_input", " ".join(gatestep.refusal_lines(receipts)), {"raised": raw},
+                   title="Not saved to the viewer")
 
 
 def _declared(cell, effective) -> list:
@@ -2834,6 +2901,24 @@ def _progress_step(key, index, total):
         return contextlib.nullcontext()
 
 
+def record_names(cell, run) -> None:
+    """Before a finished run becomes the step's shown one: the automatic name it wrote, under its key
+    (`tools.auto_label`). The same settings on the same columns write the same column again, and its earlier
+    columns stay its own. Started from the name an older run gave, so that column is not taken for another
+    step's; `named_on` keeps the columns its names are made on from now (an older step's: what its shown run read,
+    as its names were keyed)."""
+    named = (run.get("effective") or {}).get("named")
+    label = (run.get("effective") or {}).get("label")
+    if not (named and label):
+        return
+    names = tools.own_names(cell)
+    names[named] = label
+    cell["names"] = names
+    if cell.get("named_on") is None:
+        first = tools.first_inputs(cell)
+        cell["named_on"] = first if first is not None else tools.run_inputs(cell["tool"], run.get("effective"))
+
+
 def _finish(notebook_id, cell_id, run):
     store.put_run(notebook_id, run)
 
@@ -2843,15 +2928,7 @@ def _finish(notebook_id, cell_id, run):
         cell.pop("interrupted", None)
         previous = cell.get("run") or {}
         if run["status"] == "done":
-            named = (run.get("effective") or {}).get("named")
-            label = (run.get("effective") or {}).get("label")
-            if named and label:
-                # The automatic names its runs wrote, by setting name: the same settings write the same
-                # column again, and its earlier columns stay its own (tools.auto_label). Started from the
-                # name an older run gave, so that column is not taken for another step's.
-                names = tools.own_names(cell)
-                names[named] = label
-                cell["names"] = names
+            record_names(cell, run)
             cell["run"] = run
             lineage.clear(cell)
             if cell["tool"] == "gate":
@@ -3554,8 +3631,8 @@ def _niches_read(notebook_id, cell_id, document, body):
         names = {r["id"]: r["name"] for r in niches["rows"] if r.get("name")}
         if any(k != v for k, v in names.items()):
             niches["name_offer"] = {"label": "Use these names", "tool": "name_groups",
-                                    "text": f"Adds a Name groups step with these names, in a new column; {source} "
-                                            "is kept. Edit any name before running it.",
+                                    "text": "Adds a Name groups step with these names, in a new column; the "
+                                            "original column is kept. Edit any name before running it.",
                                     "params": {"source": source, "names": names}}
         niches["compare"] = _niche_compare(document, cell_id, source, niches.get("n_images") or 0)
     body = {**body, "niches": niches}
@@ -3593,7 +3670,7 @@ def _merge_offer(source, members, noun):
     words = headlines.short_names(members)
     joined = headlines.short_names(members, joiner="+")
     return {"kind": "merge", "text": f"Adds a Name groups step that names {words} as one {noun}, in a new column; "
-                                     f"{source} is kept.",
+                                     "the original column is kept.",
             "offer": {"label": f"Merge {words}", "tool": "name_groups",
                       "params": {"source": source, "names": {str(m): joined for m in members}}}}
 
@@ -4135,9 +4212,18 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
         # The cells of the chosen types the zone reaches.
         column = effective.get("label")
     elif tool_id == "hotspots":
-        # The first thing mapped, as hot / cold / none.
-        names = (effective.get("display") or {}).get("names") or []
-        column = f"{effective.get('label')}_{names[0]}" if names and effective.get("label") else None
+        # The thing the headline names first (else the first mapped), as hot / cold / none.
+        names = [str(n) for n in (effective.get("display") or {}).get("names") or []]
+        top = None
+        if len(names) > 1 and effective.get("label") and work.get("path"):
+            try:
+                from plexora.plugins.scimap.server import results
+
+                top = results.hotspots_top(work.get("path"), effective.get("label"))
+            except Exception:  # noqa: BLE001 -- the first mapped stands
+                top = None
+        name = top if top in names else (names[0] if names else None)
+        column = f"{effective.get('label')}_{name}" if name and effective.get("label") else None
     elif tool_id == "gradients":
         # The column the structure is in (its distances are numbers, not groups to colour).
         column = (effective.get("inputs") or {}).get("source")

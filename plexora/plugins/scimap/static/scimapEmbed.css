@@ -30,7 +30,8 @@
     --e-primary: #2b324b;
     --e-primary-ink: #ffffff;
     --e-red: #b42318;
-    --e-ring: 0 0 0 2px rgba(2, 132, 199, 0.32);
+    /* Keyboard focus on the light page: a soft dark ring, never blue (the sidebar's --sm-ui-ring). */
+    --e-ring: 0 0 0 3px rgba(58, 68, 89, 0.16);
     --e-ease: cubic-bezier(0.2, 0, 0, 1);
     box-sizing: border-box;
     color: var(--e-ink);
@@ -1598,7 +1599,7 @@
 }
 
 .sm-emb-input:focus {
-    border-color: var(--e-acc);
+    border-color: var(--e-edge-2);
     box-shadow: var(--e-ring);
 }
 
@@ -1631,10 +1632,11 @@
     outline: none;
 }
 
+/* Open or keyboard-focused: the same neutral ring as the sidebar's picker (.sm-insp-pick), not a blue box. */
 .sm-pick:focus-visible,
 .sm-pick.is-open {
-    border-color: #0284c7;
-    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.22);
+    border-color: #c9d0db;
+    box-shadow: 0 0 0 3px rgba(58, 68, 89, 0.14);
 }
 
 .sm-pick:disabled {
@@ -1888,7 +1890,11 @@
 }
 
 .sm-pick-group.is-fold:focus-visible {
-    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.3);
+    box-shadow: 0 0 0 3px rgba(58, 68, 89, 0.14);
+}
+
+.sm-pick-menu.is-glass .sm-pick-group.is-fold:focus-visible {
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.3);
 }
 
 .sm-pick-fold-chev {

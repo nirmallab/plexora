@@ -302,6 +302,14 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         # What a Hotspots run mapped, each written as `<label>_<name>` (hot, cold or none): its map's choices.
         c.features = [str(n) for n in shown.get("names") or []]
         c.what = "expression" if shown.get("what") == "marker" else None
+        if label and work.get("path") and len(c.features) > 1:
+            # The map opens on the one the headline names first, not on the first in the list.
+            try:
+                from plexora.plugins.scimap.server import results
+
+                c.top = results.hotspots_top(work.get("path"), label)
+            except Exception:  # noqa: BLE001 -- the map falls back to the first mapped
+                c.top = None
     if tool_id == "gradients":
         # The markers it measured (the profile's choices, opened on the one the headline names), the structure,
         # and the cell labels the By cell type view groups by.
@@ -570,13 +578,18 @@ def controls(c: Ctx) -> dict:
                   "labels": {"": "Every group"}},
         "color": {"label": "Color by", "section": "data", "type": "one", "choices": c.colorable},
         "rank": {"label": "Rank by", "section": "order", "type": "segment",
-                 "choices": _seg(("auroc", "AUROC"), ("score", "Score"), ("logFC", "Fold change"))},
+                 # Short labels: the segments share the sidebar's width equally ("Fold change" was cut).
+                 "choices": _seg(("auroc", "AUROC"), ("score", "Score"), ("logFC", "Log FC"))},
         # Cell-cell interaction's test across images: only the pairs below the cut, the rest grey or left out.
         "significant": {"label": "Significant only", "section": "statistic", "type": "toggle",
-                        "note": _significant_note(c)},
+                        "note": _significant_note(c), "disabled": _significant_off(c)},
         "pval": {"label": "Adjusted p below", "section": "statistic", "type": "range",
-                 "min": 0.001, "max": 0.2, "step": 0.001, "unit": "", "prefix": "p < ", "requires": "significant"},
+                 "min": 0.001, "max": P_MAX, "step": 0.001, "unit": "", "prefix": "p < ", "requires": "significant"},
     }
+
+
+#: The largest cut the Significant only slider offers.
+P_MAX = 0.2
 
 
 def _significant_note(c: Ctx) -> str:
@@ -590,8 +603,21 @@ def _significant_note(c: Ctx) -> str:
     out = (f"Keeps the pairs whose adjusted p across the {n} {plural(n, unit)} is below the cut; "
            f"each {unit} counted once (signed-rank).")
     if not sig.get("can_reach") and sig.get("min_p") is not None:
-        out += f" With {n} {plural(n, unit)} the smallest possible p is {sig['min_p']:.2g}."
+        out += f" With {n} {plural(n, unit)} the smallest possible p is {sig['min_p']:.3g}."
     return out
+
+
+def _significant_off(c: Ctx) -> str | None:
+    """Why Significant only cannot be turned on: no cut the slider offers is reachable with this many
+    replicates (3 images: the smallest p is 0.25). None while some cut is."""
+    sig = c.significance or {}
+    floor = sig.get("min_p")
+    if floor is None or floor <= P_MAX:
+        return None
+    from plexora.plugins.scimap.server.headlines import plural
+
+    n, unit = int(sig.get("n") or 0), str(sig.get("unit") or "image")
+    return f"With {n} {plural(n, unit)} the smallest possible p is {floor:.3g}: no pair can pass a cut."
 
 
 # -- the views of each kind of step -------------------------------------------
@@ -723,10 +749,26 @@ def _bars_title(o, share, count):
 #: Every expression view's layer and log, from the one reading (`default_reading`).
 READING = {"layer": lambda c: default_reading(c)[0], "log": lambda c: default_reading(c)[1]}
 
+def _said(column) -> str:
+    """A column in a title as text says it ("clusters", "named clusters"), never its key; a name a person chose
+    as it is (`headlines.column_title`)."""
+    from plexora.plugins.scimap.server import headlines
+
+    return headlines.column_title(column)
+
+
+def _said_first(column) -> str:
+    """`_said` at the start of a title: "Clusters on each interface"; a name a person chose as written."""
+    from plexora.plugins.scimap.server import headlines
+
+    said = _said(column)
+    return said[:1].upper() + said[1:] if headlines._name_base(column) else said  # noqa: SLF001
+
+
 def _heatmap_title(c, o):
     """The heatmap's title says what its colour is, as its colour bar does (INTERPRETATION-08)."""
     standard = {"column": "marker", "row": "group"}.get(o.get("standard") or "column")
-    group = c.group or "group"
+    group = _said(c.group) if c.group else "group"
     return f"z-score of the group mean, by {group}" if standard else f"Mean expression by {group}"
 
 
@@ -887,7 +929,8 @@ def _cooccurrence(**fixed):
         if out["kind"] != "heatmap":
             out.pop("clusterRows")
             out.pop("clusterColumns")
-        if c.significance and out.get("summarizePlot") is not False and o.get("significant"):
+        if c.significance and out.get("summarizePlot") is not False and o.get("significant") \
+                and not _significant_off(c):
             # The test across images (`tl.summarizeSamples`): the pairs at or above the cut grey out, and the
             # network keeps only the pairs below it. Off, every pair is drawn on its effect, as before.
             out.update(significance=c.significance["key"], pVal=p_cut(o))
@@ -905,7 +948,7 @@ def p_cut(o) -> float:
         value = float(o.get("pval") or P_CUT)
     except (TypeError, ValueError):
         value = P_CUT
-    return min(0.2, max(0.001, value)) if value == value else P_CUT
+    return min(P_MAX, max(0.001, value)) if value == value else P_CUT
 
 
 #: Significant only and its cut: offered only on a step that tested its pairs across images.
@@ -1250,18 +1293,21 @@ CATALOGUE["survival"] = (
          controls=("feature",), quick=("feature",), defaults={"feature": lambda c: c.top}),
     TABLE,
 )
-def _map(hint, title, color, *, controls=("image", "points"), quick=("image",), when=None):
+def _map(hint, title, color, *, controls=("image", "points"), quick=("image",), when=None, defaults=None):
     """A tissue map of one image, coloured by a column the step wrote (drawn by the page from every cell)."""
     return View("tissue", "Tissue map", hint, "map", "spatialScatterPlot", lambda c, o: _scatter(c, o, color(c, o)),
                 lambda c, o: title(c, o) + " in " + (_one(c, o) or "the tissue"), controls=controls, quick=quick,
-                defaults={"points": 1.0}, kind="embedding",
+                defaults={"points": 1.0, **(defaults or {})}, kind="embedding",
                 when=when or (lambda c: bool(c.images) and bool(c.label)))
 
 
 def _hot_name(c, o):
-    """The cell type or marker a Hotspots map shows: the one chosen, else the first mapped."""
+    """The cell type or marker a Hotspots map shows: the one chosen, else the one the headline names first, else
+    the first mapped."""
     pick = _clean(o, "feature")
-    return pick if pick in c.features else (c.features[0] if c.features else None)
+    if pick in c.features:
+        return pick
+    return c.top if c.top in c.features else (c.features[0] if c.features else None)
 
 
 # Advanced. Proximity score: SCIMAP Pro's bars of the two shares per image (pl.spatialProximityScore), and the
@@ -1283,7 +1329,8 @@ CATALOGUE["hotspots"] = (
     _map("Hot, cold and other cells, for one cell type or marker",
          lambda c, o: f"Hotspots of {_hot_name(c, o) or 'each'}",
          lambda c, o: f"{c.label}_{_hot_name(c, o)}", controls=("feature", "image", "points", "heat"),
-         quick=("feature", "image"), when=lambda c: bool(c.images) and bool(c.features)),
+         quick=("feature", "image"), when=lambda c: bool(c.images) and bool(c.features),
+         defaults={"feature": lambda c: _hot_name(c, {})}),
     TABLE,
 )
 
@@ -1297,7 +1344,11 @@ def _profile_feature(c, o):
 
 
 def _from(c) -> str:
-    return f"the nearest {c.reference}" if c.reference else "the structure"
+    if not c.reference:
+        return "the structure"
+    from plexora.plugins.scimap.server import headlines
+
+    return f"the nearest {headlines.feature_name(c.reference, c.source)}"
 
 
 # Distance gradients: SCIMAP Pro stores each image's binned profile (`uns[label_profile]`) and draws none of it,
@@ -1311,7 +1362,7 @@ CATALOGUE["gradients"] = (
     View("bytype", "By cell type", "How far each cell type's cells sit from the structure", "violin", "violin",
          lambda c, o: dict(keys=[f"{c.label}_distance"], groupBy=c.group, subset=_clean(o, "images"),
                            imageId=c.image, customColors=_custom_colors(c, c.group)),
-         lambda c, o: f"Distance ({c.unit}) to {_from(c)}, by {c.group}", controls=("images",),
+         lambda c, o: f"Distance ({c.unit}) to {_from(c)}, by {_said(c.group)}", controls=("images",),
          when=lambda c: bool(c.group) and bool(c.label)),
     TABLE,
 )
@@ -1323,7 +1374,7 @@ CATALOGUE["boundary"] = (
          "Share of each region's cells on its edge with another"),
     View("makeup", "What sits on each edge", "The cell types on each interface", "hbars", "boundary",
          lambda c, o: dict(label=c.label, kind="composition", customColors=_custom_colors(c, c.group)),
-         lambda c, o: f"{c.group} on each interface", when=lambda c: bool(c.group)),
+         lambda c, o: f"{_said_first(c.group)} on each interface", when=lambda c: bool(c.group)),
     _map("Interface and interior cells", lambda c, o: "Interface cells", lambda c, o: c.label),
     TABLE,
 )

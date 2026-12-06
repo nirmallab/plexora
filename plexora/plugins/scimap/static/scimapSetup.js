@@ -32,6 +32,16 @@ window.ScimapSetup = (function () {
     const ROLE_WORDS = { cell_id: "Cell ID", x: "X", y: "Y", image_id: "Image ID", celltype: "Cell type" };
     const STORE_KEY = "plexora.scimap.setup.";
 
+    /** A sample sheet compared by what it says: its columns, and each image's filled values (an emptied
+     *  cell is the same as one never filled, so typing a value back reads as no change). */
+    function sheetKey(sheet) {
+        const cols = (sheet && sheet.columns) || [];
+        const rows = (sheet && sheet.rows) || {};
+        const kept = Object.keys(rows).sort().map((image) => [image, cols.map((c) => String((rows[image] || {})[c] ?? "").trim())])
+            .filter(([, values]) => values.some(Boolean));
+        return JSON.stringify([cols, kept]);
+    }
+
     /** Text every marker name shares at its start or end, such as
      *  "_cellRingMask" or "Cell: ", when removing it leaves every name
      *  non-empty and distinct; "" when there is none. */
@@ -426,10 +436,19 @@ window.ScimapSetup = (function () {
             ["strip", "drop_dna", "log"].forEach((k) => { if (!same(params[k], s.params[k])) out.add("preprocessing"); });
             if (!same(params.drop_dna, s.params.drop_dna)) out.add("markers");
             if ((this.nb.results_dir || "") !== s.resultsDir) out.add("output");
-            if (!same(this.data.samples || null, s.samples)) out.add("samples");
+            if (sheetKey(this.liveSamples()) !== sheetKey(s.samples)) out.add("samples");
             if (this.state.sample !== s.sample) out.add("preprocessing");
             if (!same((this.data.rows || []).map((r) => r.project), s.projects)) out.add("projects");
             return out;
+        }
+
+        /** The sample sheet as the person has it now: the sheet being typed into (it saves half a second
+         *  later), else the saved one. */
+        liveSamples() {
+            const cell = this.prepare;
+            const local = cell && this.ws.locals && this.ws.locals.get(cell.id);
+            if (local && local.samples && local.samplesStamp === this.data.stamp) return local.samples;
+            return this.data.samples || null;
         }
 
         /** Changes Cancel can put back (projects are not among them). */
@@ -1892,5 +1911,5 @@ window.ScimapSetup = (function () {
         return result.path;
     }
 
-    return { Setup, STEPS, dropArea, pickTable, remember };
+    return { Setup, STEPS, dropArea, pickTable, remember, sheetKey };
 })();

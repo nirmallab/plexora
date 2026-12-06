@@ -487,6 +487,10 @@ def _groups(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, [_tiny(groups, name, w), _unit(body, mode)], could)
 
 
+#: Below this (either sign), a correlation between two features is too weak to name a pair by.
+WEAK_CORRELATION = 0.2
+
+
 def _correlation(entry, w) -> list[dict]:
     """The correlation view: the most and least correlated pair of features in the drawn matrix."""
     fig = (entry or {}).get("figure") or {}
@@ -505,6 +509,10 @@ def _correlation(entry, w) -> list[dict]:
     if not cells:
         return []
     hi, lo = max(cells), min(cells)
+    if hi[0] < WEAK_CORRELATION and lo[0] > -WEAK_CORRELATION:
+        # Nothing to single out: saying a pair "rises and falls together the most" at 0.01 reads as a finding.
+        return [_fact(f"No two {w.get('features') or 'markers'} rise and fall together: every correlation is "
+                      f"between {lo[0]:.2f} and {hi[0]:.2f}.")]
     out = [_fact(f"{hi[1]} and {hi[2]} rise and fall together the most (correlation {hi[0]:.2f}).",
                  pair=[hi[1], hi[2]])]
     if lo[0] < 0:
@@ -520,9 +528,9 @@ def _expression(tool_id, view_id, body, opts, entry, mode):
         w = _words(mode)
         facts = _correlation(entry, w)
         if facts:
-            pair = facts[0]["target"]["pair"]
+            pair = (facts[0].get("target") or {}).get("pair")
             could = _could(f"{pair[0]} and {pair[1]} may mark the same {w['units']}; a shared background or "
-                           "spillover moves them together too.", pair=pair)
+                           "spillover moves them together too.", pair=pair) if pair else None
             return _fit(facts, [_unit(body, mode)], could)
     return _groups(tool_id, view_id, body, opts, entry, mode)
 
@@ -577,10 +585,14 @@ def _batch(tool_id, view_id, body, opts, entry, mode):
                            tip="iLISI, pp.batchMetrics."))
     apart = rows.get("labelSilhouette") or {}
     if apart.get("before") is not None and apart.get("after") is not None:
-        facts.append(_fact(f"Cell types in {body.get('labels')} were {apart['before']:.2f} apart before and "
-                           f"{apart['after']:.2f} after (1 is fully apart).", tip="Label silhouette."))
+        facts.append(_fact(f"Cell types were {apart['before']:.2f} apart before and "
+                           f"{apart['after']:.2f} after (1 is fully apart).",
+                           tip=f"Label silhouette of {body.get('labels')}." if body.get("labels") else "Label silhouette."))
     if body.get("rep"):
-        facts.append(_fact(f"The corrected input is {body['rep']}; the marker values are unchanged."))
+        from plexora.plugins.scimap.server.headlines import corrected_words
+
+        facts.append(_fact(f"Clustering and UMAP can use {corrected_words(body.get('method'))}; the marker values "
+                           "are unchanged."))
     could = _could(f"{w['sample'].capitalize()}s that still sit apart may differ by biology; a condition that "
                    "differs between batches is removed with them.")
     return _fit(facts, [], could)
@@ -1107,7 +1119,7 @@ def _neighborhoods(tool_id, view_id, body, opts, entry, mode):
     name = _namer("neighborhoods", body.get("column"))
     groups = [g for g in body.get("groups") or [] if isinstance(g, dict)]
     comp = body.get("composition") or {}
-    kind = _namer("")
+    kind = _namer("", comp.get("column"))
     kinds = [str(k) for k in comp.get("kinds") or []]
     fr = comp.get("fractions") or []
     want = set(_shown(opts, entry, "groups"))
@@ -1139,12 +1151,16 @@ def _neighborhoods(tool_id, view_id, body, opts, entry, mode):
             for d in ranked:
                 k = max(range(len(kinds)), key=lambda k: float(fr[d][k]))
                 gid = str(groups[d]["id"])
-                facts.append(_fact(f"{_cap(name(gid))} is mostly {kind(kinds[k])}: {_pct(float(fr[d][k]) * scale)} of its "
-                                   f"{w['units']}.", group=gid, marker=kinds[k]))
+                share = float(fr[d][k]) * scale
+                # "Mostly" only when it is most of them: 19% is the largest share, not most.
+                said = (f"{_cap(name(gid))} is mostly {kind(kinds[k])}" if share >= 50
+                        else f"{_cap(name(gid))}'s largest share is {kind(kinds[k])}")
+                facts.append(_fact(f"{said}: {_pct(share)} of its {w['units']}.", group=gid, marker=kinds[k]))
     caveats = []
     for members in body.get("near_duplicates") or []:
-        caveats.append(_fact(f"{_cap(_and([name(m) for m in members]))} hold nearly the same mix: likely one "
-                             "compartment.", group=str(members[0])))
+        who = (f"All {len(members)} neighborhoods" if len(members) >= len(groups) > 1
+               else _cap(_and([name(m) for m in members])))
+        caveats.append(_fact(f"{who} hold nearly the same mix: likely one compartment.", group=str(members[0])))
         break
     niches = body.get("niches") or {}
     rare = [r for r in niches.get("rows") or [] if (r.get("n_images") or 0) >= 2
@@ -1158,9 +1174,15 @@ def _neighborhoods(tool_id, view_id, body, opts, entry, mode):
                                  f"{w['sample']}'s {w['units']}.", group=r["id"]))
     caveats.append(_tiny(groups, name, w))
     lead = next((f["target"] for f in facts if (f.get("target") or {}).get("group")), {})
-    could = _could(f"{_cap(name(lead['group']))} may be a tissue compartment rich in {kind(lead['marker'])}; check it on "
-                   "the tissue.", group=lead["group"], marker=lead["marker"]) if lead.get("marker") else \
-        _could("Each neighborhood may be a tissue compartment; check them on the tissue.")
+    alike = {str(m) for members in body.get("near_duplicates") or () for m in members}
+    if lead.get("group") and str(lead["group"]) in alike:
+        # Neighborhoods that hold nearly the same mix do not differ: no compartment is read into one of them.
+        could = None
+    elif lead.get("marker"):
+        could = _could(f"{_cap(name(lead['group']))} may be a tissue compartment rich in {kind(lead['marker'])}; check "
+                       "it on the tissue.", group=lead["group"], marker=lead["marker"])
+    else:
+        could = None if alike else _could("Each neighborhood may be a tissue compartment; check them on the tissue.")
     return _fit(facts, caveats, could)
 
 

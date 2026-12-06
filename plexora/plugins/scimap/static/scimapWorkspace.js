@@ -1391,6 +1391,8 @@ window.ScimapWorkspace = (function () {
             const job = cell.job || {};
             return JSON.stringify([cell.state, cell.collapsed, cell.run && cell.run.run_id, cell.run && cell.run.status,
                 cell.stale, job.status, job.stage, job.ahead, cell.chips, cell.choices,
+                // Compare groups' Confirm: the strip goes and Run comes on without a reload.
+                cell.confirm ? cell.confirm.text || true : null,
                 this.view.working && this.view.working.mtime, this.view.notebook.cells.length,
                 this.locals.get(cell.id) && this.locals.get(cell.id).version,
                 cell.tool === "celltypes" ? [cell.params.rules, cell.params.states, cell.params.engine, cell.gated] : null, cell.params.source,
@@ -1922,9 +1924,22 @@ window.ScimapWorkspace = (function () {
             this.flushTimer = setTimeout(() => this.flush(), immediate ? 0 : 600);
         }
 
+        /** One PATCH at a time: a second sent while the first is out carries the
+         *  same revision and is refused as "changed in another window" (409). */
         async flush() {
             clearTimeout(this.flushTimer);
+            while (this.flushing) await this.flushing;
             if (!this.pending.size) return;
+            const out = this.sendPending();
+            this.flushing = out;
+            try {
+                await out;
+            } finally {
+                if (this.flushing === out) this.flushing = null;
+            }
+        }
+
+        async sendPending() {
             const sent = new Map(this.pending);
             const auto = this.pendingAuto || new Set();
             const ops = Array.from(sent.entries()).map(([id, params]) =>
@@ -2053,6 +2068,34 @@ window.ScimapWorkspace = (function () {
             return id;
         }
 
+        /** A refusal's "Show composition per image by condition": the Composition step already on the page
+         *  switches to that view and comes into sight; with none, one is added on that view and run. */
+        async showStepView(toolId, viewId, opts) {
+            const cells = this.view.notebook.cells.filter((c) => c.tool === toolId);
+            const cell = cells.find((c) => c.state === "done") || cells[0];
+            if (!cell) {
+                const id = await this.addTool(toolId, {}, null, { offer: true, views: [{ id: viewId, view: viewId, opts: opts || {} }] });
+                if (id) this.run(id);
+                return id;
+            }
+            if (cell.collapsed) await this.op({ op: "set_collapsed", id: cell.id, collapsed: false });
+            this.select(cell.id);
+            requestAnimationFrame(() => this.stage(cell.id));
+            if (cell.state !== "done") {
+                this.toast((this.tools[toolId] || {}).name + " needs running first.");
+                return cell.id;
+            }
+            // The step's views are known once its result is drawn.
+            const V = window.ScimapViews;
+            for (let i = 0; i < 60 && V && !V.step(cell.id); i++) await new Promise((r) => setTimeout(r, 100));
+            if (V && V.show(cell.id, viewId, opts)) return cell.id;
+            // A result made before the column was in the sample details does not offer the view yet: it is
+            // run again on that view.
+            await this.op({ op: "set_views", id: cell.id, views: [{ id: viewId, view: viewId, opts: opts || {} }] });
+            this.run(cell.id);
+            return cell.id;
+        }
+
         stage(cellId) {
             const node = this.cellNodes.get(cellId);
             const scroller = this.column && this.column.closest(".sm-main");
@@ -2154,7 +2197,10 @@ window.ScimapWorkspace = (function () {
                         const c = answer.view.notebook.cells.find((x) => x.id === q.cell_id);
                         return c ? "step " + (answer.view.notebook.cells.indexOf(c) + 1) + " (" + this.tools[c.tool].name + ")" : "a step";
                     });
-                    this.pageNotice = { code: "precondition_missing", title: "Run all stopped",
+                    // A refused Statistics step does not stop the steps after it (they ran): only say "stopped"
+                    // when nothing was queued.
+                    const ran = (answer.queued || []).some((q) => q.job_id);
+                    this.pageNotice = { code: "precondition_missing", title: ran ? "Some steps did not run" : "Run all stopped",
                         message: (refused.length === 1 ? "Needs attention: " : refused.length + " steps need attention: ") + names.join(", ") + "." };
                 } else {
                     this.pageNotice = null;
@@ -2468,7 +2514,9 @@ window.ScimapWorkspace = (function () {
             this.closeFloating();
             const node = h("div.sm-menu", { role: "menu" });
             if (options && options.scroll) {
-                node.style.maxHeight = "360px";
+                // As tall as the room under the anchor allows: a fixed 360 px cut the last item in half.
+                const below = window.innerHeight - anchor.getBoundingClientRect().bottom - 24;
+                node.style.maxHeight = Math.max(240, Math.min(560, below)) + "px";
                 node.style.overflow = "auto";
             }
             items.forEach((item) => {

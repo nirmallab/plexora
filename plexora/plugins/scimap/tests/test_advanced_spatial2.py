@@ -26,6 +26,11 @@ TYPES = ["B", "T", "Tumor"]
 ZONES = ["Stroma", "Tumor zone"]
 
 
+def _all(made) -> str:
+    """The headline and the notes under it: what a step says, wherever it says it."""
+    return " ".join([headlines.text(made["headline"])] + [n["text"] for n in made.get("notes") or ()])
+
+
 def _work(path=None, **extra):
     return {"exists": True, "path": path, "images": ["img0", "img1", "img2"], "image_column": "imageid",
             "uns": [], "layers": ["X"], "raw": False, "markers": ["DNA1", "CD3", "KRT"], "data_mode": "imaging",
@@ -187,9 +192,10 @@ def test_gradients_headline_names_the_marker_that_moves_and_what_a_trend_cannot_
             {"feature": "KRT", "image": "b", "rho": 0.02, "p": 0.6, "cells": 500},
             {"feature": "CD8", "image": "a", "rho": 0.01, "p": 0.9, "cells": 500}]
     made = headlines.gradients(rows, "Tumor", far=", cells within 200 µm", left_out=["c"], min_cells=10)
-    said = headlines.text(made["headline"])
+    said = _all(made)
     assert said.startswith("CD3 falls with distance from Tumor in 2 of 2 images (higher near it; Spearman ρ -0.50, "
-                           "the median, at a false discovery rate of 0.05 within each image, cells within 200 µm).")
+                           "the median).")
+    assert "at a false discovery rate of 0.05 within it, cells within 200 µm." in said
     assert "Then KRT rises." in said and "Left out: c (no Tumor cells, or fewer than 10 cells)." in said
     assert "peaks partway out scores near zero" in said and "not independent" in said
     assert made["contract"]["lead"] == "CD3" and made["contract"]["names"][0] == "CD3"
@@ -254,10 +260,11 @@ def test_boundary_headline_names_the_largest_interface_and_that_nothing_is_teste
                               composition=[{"region": "T", "faces": "Tumor", "phenotype": "CD8", "share": 0.7},
                                            {"region": "T", "faces": "Tumor", "phenotype": "CD4", "share": 0.3}],
                               regions="zone", reach=", within 30 px", foreign=0.25)
-    said = headlines.text(made["headline"])
-    assert said.startswith("8.0% of cells sit on an interface between zone regions, within 30 px at 25% of "
-                           "neighbors in another region; the largest is T facing Tumor, 50 cells (a median 30.0% "
-                           "of T's cells); from 5.0% to 10.0% of cells by image. Its cells are mostly CD8 (70.0%).")
+    said = _all(made)
+    assert said.startswith("8.0% of cells sit on an interface between zone regions; the largest: T facing Tumor, "
+                           "50 cells, mostly CD8 (70.0%).")
+    assert "From 5.0% to 10.0% of cells by image." in said and "a median 30.0% of the cells of T" in said
+    assert "at least 25% of its neighbors within 30 px in another region" in said
     assert "No test" in said and made["contract"]["p_read"] is False
     empty = headlines.boundary([], {"a": (0, 100)}, regions="zone")
     assert empty["headline"]["strong"] == "No cell sits on an interface between zone regions"
@@ -308,9 +315,10 @@ def test_boundary_runs_with_interfaces_a_matrix_the_make_up_and_the_tissue(world
     assert next(c for c in work["columns"] if c["name"] == "boundary")["categories"] == [
         "interface", "interior"]
     body = results.summarize("boundary", eff, tissue, work)
-    said = headlines.text(body["headline"])
-    assert "of cells sit on an interface between zone regions, within 30 px at 25% of neighbors" in said
-    assert "the largest is " in said and "Its cells are mostly" in said and "No test" in said
+    said = _all(body)
+    assert "of cells sit on an interface between zone regions" in said
+    assert "at least 25% of its neighbors within 30 px" in said
+    assert "the largest: " in said and ", mostly " in said and "No test" in said
     assert {r[0] for r in body["table"]["rows"]} == {"img0", "img1", "img2"}
     assert {(r[1], r[2]) for r in body["table"]["rows"]} == {("Stroma", "Tumor zone"), ("Tumor zone", "Stroma")}
     assert body["unit"]["text"] == "3 images, 2,700 cells – describes these images."

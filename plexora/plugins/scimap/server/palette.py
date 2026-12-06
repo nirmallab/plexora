@@ -119,9 +119,35 @@ def distinct(series):
     return pd.Series(values, dtype=dtype)
 
 
+#: Categories whose colour says what they are, whatever their order: a hotspot call (Hotspots' `<label>_<name>`)
+#: is warm when hot and cool when cold, and a cell Check quality keeps is a quiet grey under the coloured flags.
+SEMANTIC = {"hot": "#D55E00", "cold": "#0072B2", "none": "#B9C0CB"}
+KEEP, KEEP_COLOR = "keep", "#C9CED6"
+
+
+def _semantic(names) -> dict | None:
+    """The fixed colours of a hot / cold / none column, else None."""
+    names = {str(n) for n in names}
+    if names and names <= set(SEMANTIC) and names & {"hot", "cold"}:
+        return {n: SEMANTIC[n] for n in names}
+    return None
+
+
 def assign(series, stored=None) -> dict[str, str]:
     """SCIMAP Pro's colours for the categories of `series` (a pandas Series; `distinct(series)` gives the
-    same colours, faster)."""
+    same colours, faster), except the categories whose colour carries a meaning (`SEMANTIC`, `KEEP`)."""
+    out = _assign(series, stored)
+    if stored is not None and len(stored) == len(out):
+        return out
+    fixed = _semantic(out)
+    if fixed:
+        return fixed
+    if KEEP in out and len(out) > 1:
+        out[KEEP] = KEEP_COLOR
+    return out
+
+
+def _assign(series, stored=None) -> dict[str, str]:
     try:
         from scimappro.pl._theme import categoryColors, categoryOrder
 

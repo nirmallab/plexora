@@ -26,6 +26,11 @@ OK = {"installed": True, "compatible": True}
 ROLES = {"ct": "labels", "condition": "samples", "patient": "samples", "site": "samples"}
 
 
+def _all(made) -> str:
+    """The headline and the notes under it: what a step says, wherever it says it."""
+    return " ".join([headlines.text(made["headline"])] + [n["text"] for n in made.get("notes") or ()])
+
+
 def _cohort_rows():
     """Eight patients, alternately ctrl and trt, with 1, 2 or 3 images each (15 images: 7 ctrl, 8 trt)."""
     rows = {}
@@ -262,7 +267,7 @@ def test_fold_change_headline_reads_common_types_first_and_says_no_test():
             {"sample": "S2", "feature": "B", "ratio": 0.5, "share": 0.3, "reference": 0.6},
             {"sample": "S2", "feature": "Mac", "ratio": float("inf"), "share": 0.1, "reference": 0.0}]
     made = headlines.fold_change(rows, {"fromGroup": ["S1"], "normalize": True})
-    said = headlines.text(made["headline"])
+    said = _all(made)
     # Under 0.5% in the reference, Rare is not named however large its ratio: a few cells make it (the table has it).
     assert said.startswith("T: 2x the share in S2 vs S1 (40.0% vs 20.0%); then B 0.5x.")
     assert "Rare" not in said
@@ -277,7 +282,7 @@ def test_fold_change_runs_with_a_heatmap_a_table_and_a_description(world, cohort
                           {"cells": []}, "c1")
     _run(cohort, eff)
     body = results.summarize("fold_change", eff, cohort, work)
-    said = headlines.text(body["headline"])
+    said = _all(body)
     assert " the share in P" in body["headline"]["strong"] and " vs P0_0" in body["headline"]["strong"]
     assert "Absent from the reference, so no ratio: Mac." in said and "no test and no p-value" in said
     assert body["unit"]["describes"] and "describes these images" in body["unit"]["text"]

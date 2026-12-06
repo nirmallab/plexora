@@ -22,6 +22,11 @@ WORK = {"images": ["s1"], "n_cells": 247_636, "data_mode": "st-cell"}
 # -- the unit line ---------------------------------------------------------------------
 
 
+def _all(made) -> str:
+    """The headline and the notes under it: what a step says, wherever it says it."""
+    return " ".join([headlines.text(made["headline"])] + [n["text"] for n in made.get("notes") or ()])
+
+
 def test_biologist_05_interpretation_13_beginner_20_cells_are_never_called_replicates():
     line = headlines.unit_line({"unit": "cell", "nReplicates": 247_636}, WORK)
     assert line["text"] == "1 sample, 247,636 cells, each counted separately – describes this sample."
@@ -104,38 +109,50 @@ def _pair(a, b, ratio, o=50.0, e=20.0, n=1, above=1):
             "floored": floored}
 
 
+def _notes(made) -> str:
+    """The caveats folded under a headline, as one text."""
+    return " ".join(n["text"] for n in made.get("notes") or ())
+
+
 def test_computational_02_r4_05_interaction_leads_by_ratio_reads_no_p_and_skips_floored_pairs():
     pairs = [_pair("A", "B", 1.3), _pair("A", "C", -1.0, o=5, e=10), _pair("C", "D", 4.0, o=2, e=0.1)]
     made = headlines.interaction(pairs, n_images=1, symmetric=True)
     said = headlines.text(made["headline"])
     # C-D is the largest ratio but rests on 2 contacts: never the lead.
-    assert said.startswith("A next to B: 2.5x chance; least: A next to C, 0.5x.")
-    assert "1 of 3 pairs rest on fewer than 3 expected neighbors and are not read." in said
+    assert said == "A next to B: 2.5x chance; least: A next to C, 0.5x."
+    # What is left unread is said under the headline, in its notes.
+    assert "1 of 3 pairs rest on fewer than 3 expected neighbors and are not read." in _notes(made)
     assert " p " not in said and "significan" not in said
     assert made["contract"]["p_read"] is False and made["contract"]["count_floor"] == 3.0
 
 
 def test_computational_r4_06_d8_interaction_states_the_null_and_that_proximity_is_not_signalling():
-    said = headlines.text(headlines.interaction([_pair("A", "B", 1.0)], n_images=1, symmetric=False)["headline"])
+    made = headlines.interaction([_pair("A", "B", 1.0)], n_images=1, symmetric=False)
+    said = _notes(made)
     assert "labels shuffled over the whole image, positions kept" in said
     assert "tissue compartments produce this too" in said and "does not show signalling" in said
+    assert all(n["kind"] == "caveat" for n in made["notes"])
+    assert "shuffled" not in headlines.text(made["headline"])
 
 
 def test_computational_r4_03_interaction_across_images_counts_the_images_that_agree():
     made = headlines.interaction([_pair("A", "B", 0.8, n=3, above=2)], n_images=3, symmetric=True)
-    assert "More than chance in 2 of 3 images that have both" in made["headline"]["rest"]
+    assert headlines.text(made["headline"]) == "A next to B: 1.7x chance, above it in 2 of 3 images."
+    # The lead's images are fewer than the step's: "with both".
+    some = headlines.interaction([_pair("A", "B", 0.8, n=3, above=2)], n_images=4, symmetric=True)
+    assert "above it in 2 of 3 images with both." in some["headline"]["rest"]
     # A signed-rank test over 3 images cannot reach 0.05 (floor 2/2^3).
     assert made["contract"]["across_images"] == {"n": 3, "min_p": 0.25, "can_reach_alpha": False, "tested": False}
 
 
 def test_beginner_09_distance_reads_against_the_shuffle_or_says_why_rare_types_look_far():
     null = [{"from": "T", "to": "Tumor", "log_ratio": -1.0}, {"from": "B", "to": "T", "log_ratio": 0.5}]
-    said = headlines.text(headlines.distance(null, unit="µm", null=True)["headline"])
+    said = _all(headlines.distance(null, unit="µm", null=True))
     assert said.startswith("T to the nearest Tumor: 0.5x the distance expected by chance")
     assert headlines.DISTANCE_NULL in said
     plain = [{"from": "T", "to": "Tumor", "distance": 12.0}, {"from": "B", "to": "T", "distance": 80.0},
              {"from": "T", "to": "T", "distance": 3.0}]
-    said = headlines.text(headlines.distance(plain, unit="µm", null=False)["headline"])
+    said = _all(headlines.distance(plain, unit="µm", null=False))
     assert said.startswith("Closest: T to the nearest Tumor, 12 µm; farthest: B to T, 80 µm")
     assert "rare types look far partly because there are few of them" in said
 
@@ -181,8 +198,8 @@ def test_interpretation_11_svg_summary_never_lists_a_control_probe_as_a_top_gene
 
 def test_d9_markers_rank_by_auroc_and_describe(monkeypatch):
     made = headlines.markers({"T": ["CD3"], "B": ["CD20"]}, {("T", "CD3"): 0.94, ("B", "CD20"): 0.9}, 2, "groups")
-    said = headlines.text(made["headline"])
-    assert said.startswith("Top markers of 2 groups by AUROC in groups: T: CD3 (0.94); B: CD20 (0.90).")
+    said = _all(made)
+    assert said.startswith("Top markers of 2 groups by AUROC: T: CD3 (0.94); B: CD20 (0.90).")
     assert "they do not test them" in said and made["contract"]["ranked_by"] == "auroc"
 
 
