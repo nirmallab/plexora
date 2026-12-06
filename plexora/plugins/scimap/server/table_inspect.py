@@ -83,6 +83,17 @@ def inspect(path) -> dict:
     for table in out["tables"]:
         if table["error"]:
             warnings.append(f"{table['name']}: {table['error']}")
+    # A notebook's working file made from tables listed beside it holds their cells again: left out by
+    # default (`duplicate_of`), with a line saying why (owner, 2026-12-05).
+    names = {Path(t["path"]).name for t in good}
+    for table in good:
+        made = [n for n in made_from(table["path"]) if n in names and n != Path(table["path"]).name]
+        if made:
+            table["duplicate_of"] = made
+            shown = ", ".join(made[:2]) + (f" and {len(made) - 2} more" if len(made) > 2 else "")
+            warnings.append(f"{Path(table['path']).name} was made by Plexora from {shown}; it is left out so "
+                            "their cells are not added twice.")
+    good = [t for t in good if not t.get("duplicate_of")] or good
     if len(good) > 1:
         warnings.extend(_column_differences(good))
     for table in out["tables"]:
@@ -285,6 +296,31 @@ def _anndata_images(path: Path, entry: dict) -> None:
 
 
 # -- shared ---------------------------------------------------------------------
+
+
+def made_from(path) -> list:
+    """The file names a table Plexora prepared says it was made from (its
+    `uns["plexora_analysis"]` record's `sources`), read from the record alone;
+    [] for any other file."""
+    path = Path(path)
+    if path.suffix.lower() != ".h5ad" or not path.is_file():
+        return []
+    try:
+        import h5py
+
+        with h5py.File(path, "r") as handle:
+            uns = handle.get("uns")
+            node = uns.get("plexora_analysis") if uns is not None else None
+            if node is None or not hasattr(node, "shape"):
+                return []
+            value = node[()]
+        text = value.decode() if isinstance(value, bytes) else str(value)
+        record = json.loads(text)
+    except Exception:  # noqa: BLE001 -- no record to read: not one of ours
+        return []
+    return [Path(str(s.get("file") or "")).name for s in record.get("sources") or ()
+            if isinstance(s, dict) and s.get("file")]
+
 
 
 #: Column names given as examples in a warning.
