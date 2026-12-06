@@ -49,10 +49,25 @@ def scale_label(layer, log) -> str:
 def defaults(work) -> tuple[str, bool]:
     """Raw intensities, logged, when the file keeps them (what the viewer
     reads); else X as it is."""
+    return candidates(work)[0]
+
+
+def candidates(work) -> list[tuple[str, bool]]:
+    """`[(layer, log)]` the step can open on, best first: raw logged, then X
+    (logged unless it already is). Both are values gates can be saved from."""
     layers = work.get("layers") or ["X"]
-    if "raw" in layers:
-        return "raw", True
-    return "X", not bool(work.get("x_logged"))
+    out = [("raw", True)] if "raw" in layers else []
+    return out + [("X", not bool(work.get("x_logged")))]
+
+
+#: hl.syncFromViewer's words when the viewer simply holds no gates yet. With
+#: nothing after them it is an empty answer, not a refusal.
+_EMPTY = "The viewer had nothing to bring back"
+
+
+def _empty_answer(message) -> bool:
+    text = str(message or "")
+    return text.startswith(_EMPTY) and ": " not in text
 
 
 def _images(document, work) -> list[dict]:
@@ -93,7 +108,9 @@ def _stored(adata, images, layer, log, image_column):
                                  layer=None if layer in (None, "", "X") else layer, log=bool(log),
                                  recompute=True, peer="inprocess", verbose=False, progress=False)
         except ValueError as exc:
-            reason = str(exc).splitlines()[0][:300]
+            # No gates in the viewer yet is not a reason the values cannot be saved.
+            if not _empty_answer(exc):
+                reason = str(exc).splitlines()[0][:300]
             continue
         except Exception as exc:  # noqa: BLE001 -- a bridge refusal: said, not raised
             reason = reason or (str(exc).splitlines() or [type(exc).__name__])[0][:300]
@@ -155,7 +172,9 @@ def setup(notebook_id, layer=None, log=None) -> dict:
     document, work = notebooks._embedding_work(notebook_id)
     layers = list(work.get("layers") or ["X"])
     d_layer, d_log = defaults(work)
-    layer = layer if layer in layers else d_layer
+    chosen = layer in layers          # the person's choice; else the step picks
+    given_log = log is not None
+    layer = layer if chosen else d_layer
     log = d_log if log is None else bool(log)
     images = _images(document, work)
     image_column = work.get("image_column") or "imageid"
@@ -171,15 +190,37 @@ def setup(notebook_id, layer=None, log=None) -> dict:
         for marker, value in state["status"].items():
             status[marker] = value
 
-    savable, why = _savable(work, layer)
     with notebooks._reading(work["path"]):
         adata = _copy(work["path"])
-    # SCIMAP Pro's sync reads the working file again: under its lock (WP18 lock audit). The GMM lock is
-    # never held while the file's is taken, so the order cannot deadlock.
-    with notebooks._reading(work["path"]), _GMM_LOCK:  # the same copy tl.gmmGate works on
-        stored, reason = _stored(adata, images, layer, log, image_column)
-    if reason and savable and not stored:
-        savable, why = False, reason
+
+    def read(at_layer, at_log):
+        ok, because = _savable(work, at_layer)
+        # SCIMAP Pro's sync reads the working file again: under its lock (WP18 lock audit). The GMM lock
+        # is never held while the file's is taken, so the order cannot deadlock.
+        with notebooks._reading(work["path"]), _GMM_LOCK:  # the same copy tl.gmmGate works on
+            got, reason = _stored(adata, images, at_layer, at_log, image_column)
+        if reason and ok and not got:
+            ok, because = False, reason
+        return got, ok, because
+
+    stored, savable, why = read(layer, log)
+    if not savable and not chosen:
+        # Nobody chose these values: open on ones the gates can be saved from, when there are some.
+        for c_layer, c_log in candidates(work):
+            if c_layer == layer:
+                continue
+            c_log = log if given_log else c_log
+            got, ok, because = read(c_layer, c_log)
+            if ok:
+                layer, log, stored, savable, why = c_layer, c_log, got, ok, because
+                break
+    # On values that cannot be saved, the one-click way back to some that can.
+    switch = None
+    if not savable:
+        for c_layer, c_log in candidates(work):
+            if c_layer != layer:
+                switch = {"layer": c_layer, "log": c_log}
+                break
 
     by_project = {}
     for image in images:
@@ -203,6 +244,7 @@ def setup(notebook_id, layer=None, log=None) -> dict:
         "revision": revision,
         "savable": savable,
         "reason": why,
+        "switch": switch,
         "note": refused,
         "shares": shares,
     }
