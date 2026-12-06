@@ -29,14 +29,16 @@ views:
   dotplot:
     question: How strongly and in what share of cells is each {feature} expressed in each group?
     patterns:
-    - see: Large dark dot.
-      may_mean: 'Most cells of the group express the {feature} strongly: a defining {feature}.'
-      or: On imaging, intensities are never zero, so 'share expressing' depends on the threshold used.
-    - see: Small dark dot.
+    # Text audit 2026-12-06: red is high on the dot plot's color scale; on imaging the size is the share above
+    # the gate (the gated dot plot), on counts the share above zero.
+    - see: Large red dot.
+      may_mean: 'Most {units} of the group express the {feature} strongly: a defining {feature}.'
+      or: The share is counted against a threshold (the gate on imaging, zero on counts), so it moves with it.
+    - see: Small red dot.
       may_mean: A sub-population of the group expresses it strongly (a state, e.g. Ki67+ cycling cells).
       or: A few mis-assigned or doublet cells.
-    cannot_conclude: Whether the subset is spatially organised or consistent across samples.
-    mistakes: Comparing dot sizes across imaging {features} with different backgrounds.
+    cannot_conclude: Whether the subset is spatially organized or consistent across samples.
+    mistakes: Reading a dot's size without checking that {feature}'s gate (imaging).
     next: Violin for the {feature}; gate the {feature} and check positivity within the group on the tissue.
   above_gate:
     question: What share of each group is at or above each gate, in each image?
@@ -66,26 +68,26 @@ views:
     question: Where in the tissue are the cells of each label (or with this value)?
     patterns:
     - see: A label forms compact patches or bands.
-      may_mean: A tissue compartment (tumour nests, follicles, stroma).
-      or: A staining or segmentation artefact limited to a region (check the image).
+      may_mean: A tissue compartment (tumor nests, follicles, stroma).
+      or: A staining or segmentation artifact limited to a region (check the image).
     - see: A label is scattered evenly.
       may_mean: A dispersed cell type (e.g. macrophages in stroma).
       or: 'Noise labels: a cluster with no tissue structure is worth checking.'
     - see: A label lines the tissue edge or a fold.
-      may_mean: Edge or damage artefact.
+      may_mean: Edge or damage artifact.
       or: A real border compartment (capsule, invasive margin).
     cannot_conclude: Statistics; this is one image.
     mistakes: Over-reading color overlap at low zoom.
-    next: Open the viewer on the same cells; run Spatial distance or Cell-cell interaction for the pair you suspect.
+    next: Open the viewer on the same cells; run Spatial distance or Cell–cell interaction for the pair you suspect.
   sizes:
     question: How many cells does each group hold, per image?
     patterns:
     - see: One group tiny (tens of cells).
-      may_mean: Debris, doublets or an artefact cluster.
+      may_mean: Debris, doublets or an artifact cluster.
       or: A genuinely rare population (check {features} and tissue).
     - see: A group comes almost only from one image.
       may_mean: Batch or staining difference in that image.
-      or: Biology specific to that sample (a tumour region only it contains).
+      or: Biology specific to that sample (a tumor region only it contains).
     cannot_conclude: A difference between conditions.
     mistakes: Comparing counts between images of different sizes.
     next: Composition (shares); for a group from one image, check that image's staining.
@@ -94,13 +96,21 @@ look_next: 'Check each group''s top {features} and where it sits in the tissue b
 # Cell types from gates reads these views with its own line, and first the words its labels use (WP36,
 # BIOLOGIST-R5-02): a label rests on the gates, not on groups found in the data.
 tools:
+  # Clustering's suggested names (tl.nameClusters) are guesses from each cluster's markers: said so first.
+  cluster:
+    line: 'Could mean: each of the {n} groups is a different {identity}. A suggested name is a guess from the group''s {features}: check it before you keep it.'
+    first_on: [heatmap, sizes]
+    patterns:
+    - see: A suggested name beside a cluster's number.
+      may_mean: The most likely cell type for the cluster's {features}, from a knowledge base of cell types; hover it for the {features} behind it and the next candidates.
+      or: A wrong guess, from spill between neighbors, merged {units} or a type the knowledge base lacks. Check its top {features} and the tissue.
   celltypes:
     line: 'Could mean: each label is the {identity} its gates and rules call it. A label is only as sure as the gates it rests on: check the list under the headline first.'
     first_on: [heatmap, sizes, tissue]
     patterns:
     - see: A type named "... (likely)".
       may_mean: The positive markers fit several types the panel cannot tell apart; this is the most likely of them.
-      or: None of its own markers is on the panel, or its parent marker (CD45 for immune types) reads negative. Check these names both.
+      or: None of its own markers is on the panel, or its parent marker (CD45 for immune types) reads negative. Check both before using the name.
     - see: '"Immune" or another broad lineage.'
       may_mean: Positive for the lineage marker (CD45 for Immune) with no subtype marker positive, or several equally.
       or: A subtype marker's gate is too high, or that subtype is not on the panel.

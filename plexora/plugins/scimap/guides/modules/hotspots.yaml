@@ -53,6 +53,7 @@ steps:
     target: {anchor: cell.figure, cell: "@add", panel: tissue}
     text:
       look: >-
-        Hot and cold are relative to each {sample}: a {sample} with no structure still gives a few calls,
-        and neighboring {units} share neighbors, so the calls are not independent.
+        Hot {units} are red, cold ones blue, the rest gray. Hot and cold are relative to each {sample}:
+        a {sample} with no structure still gives a few calls, and neighboring {units} share neighbors,
+        so the calls are not independent.
     advance: manual

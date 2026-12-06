@@ -5,7 +5,8 @@ summary: Find groups of {units} that share a {feature} profile, then read and na
 done_when: {column: {role: clusters}}
 intro:
   what: >-
-    Groups {units} that have similar {feature} profiles. Each group gets a number.
+    Groups {units} that have similar {feature} profiles. Each group gets a number and, where SCIMAP Pro
+    can, a suggested name: a guess from its {features}, to check.
   why: >-
     Clusters are a fast first look at what kinds of {units} are in the data. You name them in a
     later step.
@@ -94,7 +95,8 @@ steps:
         Each row is a cluster, each column a {feature}. With the default **Color scale** the colors
         are z-scores centered on zero, so a strong color says a value is high relative to the
         others, not how much there is. Clusters you can tell apart by a few {features} you know are
-        a good sign.
+        a good sign. A suggested name beside a cluster is a guess from its {features}; hover it to
+        see which.
       more: >-
         If {features} that should never share a {unit} are high in the same cluster, or a type you
         know is there has no cluster of its own, change the settings and run again. Each run is

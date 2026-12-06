@@ -10,8 +10,8 @@ intro:
     Names make every later plot readable. Giving several clusters the same name joins them into
     one group.
   how: >-
-    Type a name for each group, using its top {features} as a guide. Use the eye button to see
-    where a group sits in the tissue. Then press Save names.
+    Accept a suggested name or type your own, using each group's top {features} as a guide. Use
+    the eye button to see where a group sits in the tissue. Then press Save names.
 steps:
   - id: add
     title: What is each group?
@@ -39,6 +39,7 @@ steps:
       how: |-
         **Groups to name** opens on the latest clustering; each row is one of its groups with its size and **Top markers**. Type a **Name** for each.
 
+        - A suggested name, where Clustering made one, is a guess from the group's {features}: click it to accept it, or type over it.
         - The same name on several groups joins them into one.
         - A group you leave without a name keeps its old label in the new column.
         - The eye in **Preview** shows where that group is in the tissue.

@@ -13,8 +13,8 @@ views:
       may_mean: The {feature} is kept away from the structure, such as exclusion.
       or: A gradient of staining across the {sample}.
     - see: A peak partway out, then a fall.
-      may_mean: A band at some distance from the structure.
-      or: Few {units} behind the far bins; the trend reads this as no trend.
+      may_mean: A band at some distance from the structure; the trend (a steady rise or fall only) reads it as none.
+      or: Noise in a {sample} with few {units}; each bin holds the same number of them.
     - see: The {sample}s disagree.
       may_mean: The structure differs between them.
       or: One {sample} has few {units} near the structure.

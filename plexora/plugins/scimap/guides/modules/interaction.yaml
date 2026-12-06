@@ -68,21 +68,23 @@ steps:
     target: {anchor: cell.figure, cell: "@add", panel: matrix}
     text:
       look: |-
-        Rows are the kind looked from, columns its neighbors. The sign of the color says whether the pair was seen more often than chance (red) or less (blue); its strength is the pair's count, divided by the number of {units} of the row's kind and scaled so each row's largest value is 1, not a fold change. Every pair is colored whether or not it passed the test: the matrix does not mark significance.
+        Rows are the kind looked from, columns its neighbors. The color is the log2 ratio of the neighbor pairs seen to those the shuffled labels give, the median over {sample}s: red is more often than chance, blue less, 1 is twice as often. A hatched square is too few to judge: chance expects under 3 pairs there.
 
-        Read the strongest pairs first, then check them on the tissue. A rare kind gives noisy scores however many shuffles run, and the matrix still draws it at full strength.
+        Read the strongest pairs first, then check them on the tissue. A rare kind's ratio rests on few pairs, so read it with care.
       more: >-
-        The test is within each {sample}: the p-value is a statement about that {sample}'s
-        arrangement, not about a condition. Being neighbors more often than chance says the kinds
-        share space; it does not show that they signal to each other.
+        Each {sample}'s p-value is about that {sample}'s arrangement, not about a condition. Being
+        neighbors more often than chance says the kinds share space; it does not show that they
+        signal to each other.
     variants:
       - when: {images: {min: 2}}
         text:
           more: >-
-            With several {sample}s the matrix averages their scores; **By image** shows each
-            {sample}'s own. Each p-value is about one {sample}'s arrangement. Whether a pair differs
-            between conditions needs the {sample}s compared as replicates, which this notebook does
-            not do for interaction scores yet.
+            With several {sample}s the matrix shows the median of their ratios; **By image** shows
+            each {sample}'s own. With 3 {sample}s or more, **Significant only** grays out the pairs
+            whose ratios do not differ from chance across them (a signed-rank test, each {sample} or
+            patient counted once).
+            Whether a pair differs between conditions is Compare groups' question, with **What** set
+            to A spatial result.
       - when: {images: {max: 1}}
         text:
           more: >-

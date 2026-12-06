@@ -65,8 +65,8 @@ steps:
         {units} on the outer edge of the tissue, whose neighborhood is half missing.
       more: >-
         The bound is set from each {sample}'s own crowding, so a dense {sample} is not judged
-        against a sparse one. Strictness also sets how much of the size and nuclear-stain extremes
-        is flagged: 0.5%, 1% or 2% at each end.
+        against a sparse one. Strictness sets the size and nuclear-stain bounds the same way: 7, 5
+        or 3 median absolute deviations from the {sample}'s median.
     advance: manual
   - id: checks
     title: Image QC, size and nuclear stain
@@ -82,9 +82,11 @@ steps:
         Leave both on. {Sample}s with no QC in the viewer are skipped; run QC there and check
         quality again to add it.
       more: >-
-        Size and stain flag a fixed share of the {units} at each extreme, so some {units} are
-        flagged even in clean data. Each {unit} gets one reason: image QC first, then position,
-        then size, then a faint nucleus. Each check's own verdict stays in its own column.
+        Size and stain are judged against each {sample}'s own median, so a {sample} that stains
+        brighter is not flagged for it; a {sample} whose {units} as a whole differ from the others
+        is flagged as an odd image. Each {unit} gets one reason: image QC first, then position,
+        then the odd image, size and a faint nucleus. Each check's own verdict stays in its own
+        column.
     advance: manual
   - id: run
     title: Run the check
@@ -103,7 +105,7 @@ steps:
     text:
       look: |-
         The headline counts the flagged {units} and the reason for each: image QC, isolated,
-        crowded, size or a faint nucleus. It also says which {sample}s had image QC to bring back.
+        crowded, odd image, size or a faint nucleus. It also says which {sample}s had image QC to bring back.
 
         Compare the {sample}s: one far above the others is worth opening on the tissue.
       more: >-

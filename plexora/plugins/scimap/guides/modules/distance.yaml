@@ -22,8 +22,9 @@ steps:
         radius itself.
       how: Press **Spatial distance** in the tool list to add the step.
       more: >-
-        Nothing is shuffled here, so there is no test against chance; Cell–cell interaction is the
-        step that has one.
+        By default nothing is shuffled, so nothing is compared with chance. **Shuffles**, among the
+        form's other settings, adds the Against chance view: each distance over the distance with
+        the labels shuffled within each {sample}.
     complete: {when: {cell: {tool: distance, is: present}}, on: click}
     bind: {cell: {tool: distance, pick: new}}
     advance: auto

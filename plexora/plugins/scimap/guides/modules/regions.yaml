@@ -18,7 +18,7 @@ steps:
     target: {anchor: tool, tool: regions}
     text:
       why: >-
-        ROIs drawn in the viewer, a tumour bed, a margin, a structure someone outlined, are
+        ROIs drawn in the viewer, a tumor bed, a margin, a structure someone outlined, are
         kept by the viewer. This step makes them columns, so every step can group, compare or
         subset by them. Nothing is exported or imported by hand.
       how: >-
@@ -38,8 +38,8 @@ steps:
         On the ROIs sheet, tick the ROIs to use, review the changes, then press **Save and
         label cells**. **Edit ROIs** on the step opens the sheet again.
       more: >-
-        A {unit} is in an ROI when its centre is. {Units} in no ROI are labelled Outside, and
-        those of a {sample} with no ROIs are labelled No regions, so an unannotated {sample} is
+        A {unit} is in an ROI when its center is. {Units} in no ROI are labeled Outside, and
+        those of a {sample} with no ROIs are labeled No regions, so an unannotated {sample} is
         never counted as outside. When the ROIs are drawn, reshaped or deleted in the viewer
         later, the columns follow by themselves once the notebook is idle, and the steps that read
         them are marked outdated.

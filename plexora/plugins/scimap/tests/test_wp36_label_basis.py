@@ -282,4 +282,4 @@ def test_biologist_r5_01_export_records_the_leave_out():
 def test_biologist_r5_01_interaction_guide_names_the_labelling_split():
     help_ = reading.for_view(views.FAMILY["interaction"], "matrix", "imaging")
     row = next(p for p in help_["patterns"] if p["see"] == "Blue on the diagonal.")
-    assert row["or"] == "The labelling step split touching cells of one kind (labels decided partly by neighbors)."
+    assert row["or"] == "The labeling step split touching cells of one kind (labels decided partly by neighbors)."
