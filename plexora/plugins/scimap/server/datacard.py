@@ -179,6 +179,9 @@ def _made_by_steps(document) -> set:
         for run in (cell.get("run"), (cell.get("run") or {}).get("previous")):
             if run:
                 out |= lineage.columns_made(run)
+        # Every result name its runs wrote (`cell["names"]`): a rerun with other settings leaves the earlier
+        # column in the data, and that one is the step's own, never "already in the file".
+        out |= {str(c) for c in (cell.get("names") or {}).values()}
     return out
 
 

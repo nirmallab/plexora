@@ -1756,6 +1756,18 @@ def hotspots_summary(path, label, work, eff):
             "table": {"columns": columns, "rows": rows}}
 
 
+def hotspots_top(path, label):
+    """The cell type or marker the Hotspots headline names first: its tissue map opens on it."""
+    from plexora.plugins.scimap.server import headlines
+
+    frame = _uns_frame(path, label).reset_index()
+    feature = "feature" if "feature" in frame.columns else frame.columns[0]
+    rows = [{"feature": str(r.get(feature)), "hot": _count(r.get("hot")), "cold": _count(r.get("cold")),
+             "cells": _count(r.get("nCells"))} for r in frame.to_dict("records")]
+    ranked = headlines.hotspot_rank(rows)
+    return ranked[0][0] if ranked and (ranked[0][1]["hot"] or ranked[0][1]["cold"]) else None
+
+
 def _gradient_records(path, label) -> list:
     """SCIMAP Pro's trend table (`uns[label]`), one row per marker and image: `{feature, image, rho, p, cells}`,
     `p` adjusted within the image."""

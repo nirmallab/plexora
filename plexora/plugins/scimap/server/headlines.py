@@ -280,8 +280,20 @@ def feature_name(feature, column=None) -> str:
     with its column ("neighborhoods 3")."""
     name = str(feature)
     if column and re.fullmatch(r"-?\d+(\.\d+)?", name):
-        return f"{column} {name}"
+        return f"{column_word(column)} {name}"
     return name
+
+
+#: What a cluster is called, by the word its automatic name starts with (`tools.name_base`).
+_GROUP_WORDS = {"leiden": "cluster", "kmeans": "cluster"}
+
+
+def column_word(column) -> str:
+    """The word a number label is named with: its column without the part its settings add (`tools.setting_name`:
+    `leiden_r0p6` -> "cluster", `neighborhoods_r42_n6` -> "neighborhoods"), so a headline says "cluster 7", not
+    "leiden_r0p6 7". A name a person chose (no setting part) is kept as it is."""
+    stem = re.sub(r"(_[a-z]{0,3}\d[0-9a-z]*)+$", "", str(column)) or str(column)
+    return _GROUP_WORDS.get(stem, stem)
 
 
 def _in_stratum(row) -> str:
@@ -624,10 +636,9 @@ def aggregates(per_image, *, purity=None, reach="", below="non-significant", sam
     return {"headline": {"strong": strong, "rest": rest + "." + tail}, "contract": contract}
 
 
-def hotspots(rows, *, alpha=ALPHA, reach="", marker=False, sample_word="image") -> dict:
-    """Hotspots: the cell type or marker most often called hot (Getis-Ord, each cell against the rest of its
-    own image, the false discovery rate applied per image), its hot and cold cells, and the next ones.
-    `rows`: `[{feature, image, hot, cold, cells}]`."""
+def hotspot_rank(rows) -> list:
+    """`[(feature, {hot, cold, cells, shares})]`, the share of hot cells highest first: the order the Hotspots
+    headline names them in, and the one its tissue map opens on (`results.hotspots_top`)."""
     pooled = {}
     for r in rows:
         p = pooled.setdefault(str(r["feature"]), {"hot": 0, "cold": 0, "cells": 0, "shares": []})
@@ -636,8 +647,17 @@ def hotspots(rows, *, alpha=ALPHA, reach="", marker=False, sample_word="image") 
         p["cells"] += int(r.get("cells") or 0)
         if r.get("cells"):
             p["shares"].append(int(r.get("hot") or 0) / int(r["cells"]))
-    ranked = sorted(pooled.items(), key=lambda kv: (-(kv[1]["hot"] / kv[1]["cells"] if kv[1]["cells"] else 0),
-                                                   -kv[1]["cold"]))
+    return sorted(pooled.items(), key=lambda kv: (-(kv[1]["hot"] / kv[1]["cells"] if kv[1]["cells"] else 0),
+                                                 -kv[1]["cold"]))
+
+
+def hotspots(rows, *, alpha=ALPHA, reach="", marker=False, sample_word="image") -> dict:
+    """Hotspots: the cell type or marker most often called hot (Getis-Ord, each cell against the rest of its
+    own image, the false discovery rate applied per image), its hot and cold cells, and the next ones.
+    `rows`: `[{feature, image, hot, cold, cells}]`."""
+    ranked = hotspot_rank(rows)
+    # In the rows' own order (the contract's names), not the ranking's.
+    pooled = {name: dict(ranked)[name] for name in dict.fromkeys(str(r["feature"]) for r in rows)}
     contract = {"alpha": alpha, "names": list(pooled), "p_read": True, "unit": "cell",
                 "hot": {k: v["hot"] for k, v in pooled.items()}, "cold": {k: v["cold"] for k, v in pooled.items()}}
     caveat = (f" Hot and cold are relative to each {sample_word}, so tissue with no structure still gives some "

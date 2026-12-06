@@ -376,7 +376,7 @@ TOOLS = {
                    _f("label", "Result name", "label", None)],
     },
     "association": {
-        "name": "Association with outcome", "icon": "dots", "call": "cl.responseAssociation", "produces": "table",
+        "name": "Association with outcome", "icon": "strip", "call": "cl.responseAssociation", "produces": "table",
         "summary": "Whether a share or a measure tracks an outcome with two groups, such as responder and "
                    "non-responder, counting each sample or patient once.",
         "fields": [_f("what", "What", "segmented", "composition",
@@ -2520,7 +2520,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             raise ValueError(f"Choose two or more cell types of {source}: the zone is where they all meet.")
         kwargs = {"proximity": kinds, "phenotype": source, "scoreBy": image, "graphMethod": "radius",
                   "radius": float(p.get("radius", 20)), "imageId": image, "label": label, **xy}
-        inputs["types"] = kinds
+        # The chosen types stay in `kwargs` only: `inputs` holds the columns a step reads, and every reader of
+        # it (lineage, the stale-Regions check) takes its values as column names. A list there made the run
+        # fail with "unhashable type: 'list'" before it started.
     elif tool_id == "aggregates":
         purity = int(round(float(p.get("purity", 60))))
         if not 1 <= purity <= 100:

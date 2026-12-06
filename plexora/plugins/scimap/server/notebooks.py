@@ -2548,6 +2548,11 @@ def run_all(notebook_id, unverified=False) -> list:
                     jobs.append(queued[-1]["job_id"])
                 except RunError as exc:
                     queued.append({"cell_id": cell["id"], "error": exc.to_dict()})
+                    if cell["tool"] in tools.STAT_TOOLS:
+                        # No step reads a Statistics result, so its refusal (too few samples, a column
+                        # missing) holds back nothing after it: with 4 images Compare groups can never test,
+                        # and stopping there left every later step unrun.
+                        continue
                     break
     return queued
 
@@ -4135,9 +4140,18 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
         # The cells of the chosen types the zone reaches.
         column = effective.get("label")
     elif tool_id == "hotspots":
-        # The first thing mapped, as hot / cold / none.
-        names = (effective.get("display") or {}).get("names") or []
-        column = f"{effective.get('label')}_{names[0]}" if names and effective.get("label") else None
+        # The thing the headline names first (else the first mapped), as hot / cold / none.
+        names = [str(n) for n in (effective.get("display") or {}).get("names") or []]
+        top = None
+        if len(names) > 1 and effective.get("label") and work.get("path"):
+            try:
+                from plexora.plugins.scimap.server import results
+
+                top = results.hotspots_top(work.get("path"), effective.get("label"))
+            except Exception:  # noqa: BLE001 -- the first mapped stands
+                top = None
+        name = top if top in names else (names[0] if names else None)
+        column = f"{effective.get('label')}_{name}" if name and effective.get("label") else None
     elif tool_id == "gradients":
         # The column the structure is in (its distances are numbers, not groups to colour).
         column = (effective.get("inputs") or {}).get("source")

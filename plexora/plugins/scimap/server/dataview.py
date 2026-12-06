@@ -70,12 +70,33 @@ def _made_by(document) -> dict:
         eff = run.get("effective") or {}
         for spec in list(run.get("outputs") or []) + list(eff.get("writes_columns") or []):
             out.setdefault(str(spec), name)
+        slot = "obs"
         if eff.get("label"):
-            out.setdefault(f"obs:{eff['label']}", name)
+            # The slot the result name lives in (an obs column, or an obsm key for Batch correction).
+            slot = next((str(s).partition(":")[0] for s in run.get("outputs") or []
+                         if str(s).partition(":")[2] == eff["label"]), "obs")
+            out.setdefault(f"{slot}:{eff['label']}", name)
         for step in (eff.get("before") or []) + (eff.get("after") or []):
             for spec in step.get("writes") or []:
                 out.setdefault(str(spec), name)
+        # A rerun with other settings writes a new column and leaves the earlier one in the data
+        # (`cell["names"]`): that one is still this step's, not something that came with the data.
+        # A table result (`uns`, Hotspots) writes its per-cell columns as `<name>_<x>` in obs.
+        for column in (cell.get("names") or {}).values():
+            for where in ({slot, "obs"} if slot == "uns" else {slot}):
+                out.setdefault(f"{where}:{column}", name)
     return out
+
+
+def _made_by_prefix(made, block, name):
+    """The step behind an obs column a step wrote beside its result (`<label>_<name>`: Hotspots' call per
+    type, Check quality's per-check flags), by the longest result name it starts with; else None."""
+    best = None
+    for key, step in made.items():
+        slot, _, label = key.partition(":")
+        if slot == block and label and str(name).startswith(label + "_") and (best is None or len(label) > best[0]):
+            best = (len(label), step)
+    return best[1] if best else None
 
 
 def structure(document, data_id=None) -> dict:
@@ -91,8 +112,9 @@ def structure(document, data_id=None) -> dict:
             name = column.get("name")
             if block == "obs" and name in roles:
                 column["role"] = roles[name]
-            if f"{block}:{name}" in made:
-                column["made_by"] = made[f"{block}:{name}"]
+            by = made.get(f"{block}:{name}") or (_made_by_prefix(made, block, name) if block == "obs" else None)
+            if by:
+                column["made_by"] = by
     for block in ("layers", "obsm", "obsp", "varm"):
         entries = found.get(block)
         items = entries.items() if isinstance(entries, dict) else ((e.get("name"), e) for e in entries or [])

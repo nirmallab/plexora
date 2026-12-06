@@ -487,6 +487,10 @@ def _groups(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, [_tiny(groups, name, w), _unit(body, mode)], could)
 
 
+#: Below this (either sign), a correlation between two features is too weak to name a pair by.
+WEAK_CORRELATION = 0.2
+
+
 def _correlation(entry, w) -> list[dict]:
     """The correlation view: the most and least correlated pair of features in the drawn matrix."""
     fig = (entry or {}).get("figure") or {}
@@ -505,6 +509,10 @@ def _correlation(entry, w) -> list[dict]:
     if not cells:
         return []
     hi, lo = max(cells), min(cells)
+    if hi[0] < WEAK_CORRELATION and lo[0] > -WEAK_CORRELATION:
+        # Nothing to single out: saying a pair "rises and falls together the most" at 0.01 reads as a finding.
+        return [_fact(f"No two {w.get('features') or 'markers'} rise and fall together: every correlation is "
+                      f"between {lo[0]:.2f} and {hi[0]:.2f}.")]
     out = [_fact(f"{hi[1]} and {hi[2]} rise and fall together the most (correlation {hi[0]:.2f}).",
                  pair=[hi[1], hi[2]])]
     if lo[0] < 0:
@@ -520,9 +528,9 @@ def _expression(tool_id, view_id, body, opts, entry, mode):
         w = _words(mode)
         facts = _correlation(entry, w)
         if facts:
-            pair = facts[0]["target"]["pair"]
+            pair = (facts[0].get("target") or {}).get("pair")
             could = _could(f"{pair[0]} and {pair[1]} may mark the same {w['units']}; a shared background or "
-                           "spillover moves them together too.", pair=pair)
+                           "spillover moves them together too.", pair=pair) if pair else None
             return _fit(facts, [_unit(body, mode)], could)
     return _groups(tool_id, view_id, body, opts, entry, mode)
 
@@ -1139,8 +1147,11 @@ def _neighborhoods(tool_id, view_id, body, opts, entry, mode):
             for d in ranked:
                 k = max(range(len(kinds)), key=lambda k: float(fr[d][k]))
                 gid = str(groups[d]["id"])
-                facts.append(_fact(f"{_cap(name(gid))} is mostly {kind(kinds[k])}: {_pct(float(fr[d][k]) * scale)} of its "
-                                   f"{w['units']}.", group=gid, marker=kinds[k]))
+                share = float(fr[d][k]) * scale
+                # "Mostly" only when it is most of them: 19% is the largest share, not most.
+                said = (f"{_cap(name(gid))} is mostly {kind(kinds[k])}" if share >= 50
+                        else f"{_cap(name(gid))}'s largest share is {kind(kinds[k])}")
+                facts.append(_fact(f"{said}: {_pct(share)} of its {w['units']}.", group=gid, marker=kinds[k]))
     caveats = []
     for members in body.get("near_duplicates") or []:
         caveats.append(_fact(f"{_cap(_and([name(m) for m in members]))} hold nearly the same mix: likely one "

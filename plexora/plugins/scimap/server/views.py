@@ -302,6 +302,14 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         # What a Hotspots run mapped, each written as `<label>_<name>` (hot, cold or none): its map's choices.
         c.features = [str(n) for n in shown.get("names") or []]
         c.what = "expression" if shown.get("what") == "marker" else None
+        if label and work.get("path") and len(c.features) > 1:
+            # The map opens on the one the headline names first, not on the first in the list.
+            try:
+                from plexora.plugins.scimap.server import results
+
+                c.top = results.hotspots_top(work.get("path"), label)
+            except Exception:  # noqa: BLE001 -- the map falls back to the first mapped
+                c.top = None
     if tool_id == "gradients":
         # The markers it measured (the profile's choices, opened on the one the headline names), the structure,
         # and the cell labels the By cell type view groups by.
@@ -570,7 +578,8 @@ def controls(c: Ctx) -> dict:
                   "labels": {"": "Every group"}},
         "color": {"label": "Color by", "section": "data", "type": "one", "choices": c.colorable},
         "rank": {"label": "Rank by", "section": "order", "type": "segment",
-                 "choices": _seg(("auroc", "AUROC"), ("score", "Score"), ("logFC", "Fold change"))},
+                 # Short labels: the segments share the sidebar's width equally ("Fold change" was cut).
+                 "choices": _seg(("auroc", "AUROC"), ("score", "Score"), ("logFC", "Log FC"))},
         # Cell-cell interaction's test across images: only the pairs below the cut, the rest grey or left out.
         "significant": {"label": "Significant only", "section": "statistic", "type": "toggle",
                         "note": _significant_note(c)},
@@ -1250,18 +1259,21 @@ CATALOGUE["survival"] = (
          controls=("feature",), quick=("feature",), defaults={"feature": lambda c: c.top}),
     TABLE,
 )
-def _map(hint, title, color, *, controls=("image", "points"), quick=("image",), when=None):
+def _map(hint, title, color, *, controls=("image", "points"), quick=("image",), when=None, defaults=None):
     """A tissue map of one image, coloured by a column the step wrote (drawn by the page from every cell)."""
     return View("tissue", "Tissue map", hint, "map", "spatialScatterPlot", lambda c, o: _scatter(c, o, color(c, o)),
                 lambda c, o: title(c, o) + " in " + (_one(c, o) or "the tissue"), controls=controls, quick=quick,
-                defaults={"points": 1.0}, kind="embedding",
+                defaults={"points": 1.0, **(defaults or {})}, kind="embedding",
                 when=when or (lambda c: bool(c.images) and bool(c.label)))
 
 
 def _hot_name(c, o):
-    """The cell type or marker a Hotspots map shows: the one chosen, else the first mapped."""
+    """The cell type or marker a Hotspots map shows: the one chosen, else the one the headline names first, else
+    the first mapped."""
     pick = _clean(o, "feature")
-    return pick if pick in c.features else (c.features[0] if c.features else None)
+    if pick in c.features:
+        return pick
+    return c.top if c.top in c.features else (c.features[0] if c.features else None)
 
 
 # Advanced. Proximity score: SCIMAP Pro's bars of the two shares per image (pl.spatialProximityScore), and the
@@ -1283,7 +1295,8 @@ CATALOGUE["hotspots"] = (
     _map("Hot, cold and other cells, for one cell type or marker",
          lambda c, o: f"Hotspots of {_hot_name(c, o) or 'each'}",
          lambda c, o: f"{c.label}_{_hot_name(c, o)}", controls=("feature", "image", "points", "heat"),
-         quick=("feature", "image"), when=lambda c: bool(c.images) and bool(c.features)),
+         quick=("feature", "image"), when=lambda c: bool(c.images) and bool(c.features),
+         defaults={"feature": lambda c: _hot_name(c, {})}),
     TABLE,
 )
 

@@ -303,6 +303,40 @@ def test_hotspots_run_calls_hot_and_cold_cells_per_image(world, tissue):
     assert body["table"]["columns"][0]["label"] == "Marker"
 
 
+def test_proximity_inputs_hold_columns_only_so_the_run_can_start(world):
+    """Audit 2026-12-06: the chosen types sat in `inputs` as a list, and the run failed before it started
+    ("unhashable type: 'list'", from the stale-Regions check that reads inputs as column names)."""
+    from plexora.plugins.scimap.server import lineage, notebooks
+
+    eff = tools.effective("proximity", {"source": "ct", "types": ["T", "Tumor"]}, _work(), {"cells": []}, "c1")
+    assert all(isinstance(v, str) for v in (eff.get("inputs") or {}).values())
+    assert eff["kwargs"]["proximity"] == ["T", "Tumor"]
+    assert notebooks._stale_regions({"cells": []}, _work(), eff, "c1") == []  # noqa: SLF001
+    assert "ct" in lineage.reads({"run": {"effective": eff}})
+
+
+def test_hotspots_map_opens_on_the_type_the_headline_names(world, tissue):
+    """Audit 2026-12-06: with every type mapped, the map opened on the first in the list while the headline led
+    with another; and hot was drawn blue, cold orange."""
+    from plexora.plugins.scimap.server import palette
+
+    eff = tools.effective("hotspots", {"source": "ct", "radius": 40, "label": "hotAll"}, _work(tissue),
+                          {"cells": []}, "c3")
+    _run(tissue, eff)
+    work = _work_after(tissue)
+    body = results.summarize("hotspots", eff, tissue, work)
+    lead = body["headline"]["strong"].split(":")[0]
+    assert lead == results.hotspots_top(tissue, "hotAll")
+    c = views.context("hotspots", eff, work)
+    assert c.features == TYPES and c.top == lead
+    assert figures.draw("hotspots", eff, tissue, work, "tissue")["scatter"]["color"] == f"hotAll_{lead}"
+    # A chosen type still wins.
+    assert figures.draw("hotspots", eff, tissue, work, "tissue", {"feature": "B"})["scatter"]["color"] == "hotAll_B"
+    shades = palette.colors(tissue, f"hotAll_{lead}")
+    assert shades["hot"] == palette.SEMANTIC["hot"] and shades.get("cold", palette.SEMANTIC["cold"]) == \
+        palette.SEMANTIC["cold"]
+
+
 # -- registered everywhere --------------------------------------------------------------------------------------
 
 

@@ -173,7 +173,9 @@ window.ScimapInspector = (function () {
                 h("span.sm-insp-step-num", null, String(this.ctx.index(cell.id)).padStart(2, "0")),
                 icon(tool.icon || "grid", "sm"),
                 h("span.sm-insp-step-name", null, tool.name),
-                n ? h("span.sm-insp-step-n", { "data-tooltip": n + (n === 1 ? " plot" : " plots") }, String(n)) : null,
+                // Only a step showing several plots says how many: a "1" on every step was noise, and it came
+                // and went as steps scrolled into view and drew.
+                n > 1 ? h("span.sm-insp-step-n", { "data-tooltip": n + " plots" }, String(n)) : null,
                 h("span.sm-insp-step-state.is-" + (window.ScimapKit.stateOf(cell.state, cell) === "needs_fixing"
                     ? "failed" : (cell.state || "idle")), { "data-tooltip": stateWord(cell),
                     "aria-label": stateWord(cell) }));
@@ -232,7 +234,9 @@ window.ScimapInspector = (function () {
                     h("span", null, stateWord(cell))),
                 tool.summary ? h("p", null, tool.summary) : null,
                 h("p.sm-insp-stepcard-note", null, cell.tool === "prepare" ? "Prepare has no plots."
-                    : running ? "Its views show here when it finishes." : "Its views show here once it has run."),
+                    : running ? "Its views show here when it finishes."
+                        : cell.state === "done" ? "Select one of its plots to customize it."
+                            : "Its views show here once it has run."),
                 back ? h("button.sm-btn-link.sm-insp-back", { type: "button", onclick: () => this.ctx.goStep(back.id) },
                     icon("chevL", "xs"), h("span", null, "Views of " + backTool.name)) : null);
         }
@@ -517,8 +521,8 @@ window.ScimapInspector = (function () {
             const guide = this.ctx.guideButton ? this.ctx.guideButton(true) : null;
             if (guide) this.footHost.append(guide, h("span.sm-insp-foot-rule", { "aria-hidden": "true" }));
             if (view.kind !== "embedding") {
-                this.footHost.append(h("button.sm-insp-reset", { type: "button", disabled: !touched || null,
-                    "data-tooltip": touched ? "Back to how this view first drew" : null,
+                this.footHost.append(h("button.sm-insp-reset.is-view-reset", { type: "button", disabled: !touched || null,
+                    "aria-label": "Reset view", "data-tooltip": touched ? "Back to how this view first drew" : null,
                     onclick: () => { const now = V().current() || cur; V().reset(cell.id, now.p.id); } },
                 icon("undo", "sm"), h("span", null, "Reset view")));
             }
