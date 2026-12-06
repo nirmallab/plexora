@@ -396,7 +396,7 @@ def test_the_headline_is_the_effect_and_the_caveats_are_notes():
                                  symmetric=True, across=across, kinds=kinds)
     said = headlines.text(made["headline"])
     assert said == ("3 (2,442 cells) next to 7 (925 cells): 1.2x chance, above it in 3 of 4 images; "
-                    "least: 10 next to 10 (1,212 cells), 0.59x.")
+                    "least: 10 cells next to each other (1,212 cells), 0.59x.")
     notes = [n["text"] for n in made["notes"]]
     assert notes[0] == ("Across 4 images the test cannot reach p < 0.05 (smallest possible p 0.125): this "
                         "describes the images, and does not show the pairs are like chance.")
