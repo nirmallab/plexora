@@ -29,6 +29,7 @@ keeps it, and a bin from before bookmarks reads as having none.
 """
 
 import json
+from pathlib import Path
 import sqlite3
 
 import pytest
@@ -37,6 +38,8 @@ import plexora
 from plexora.plugins.figure_builder.server import captures, repository
 from plexora.server import plugins as plugin_registry
 from tests.helpers import ALL_CONFIRMED, image_spec, project, use_data_root
+
+STATIC = Path(__file__).resolve().parent.parent / "static"
 
 API = "/plugins/figure_builder/api"
 
@@ -585,22 +588,23 @@ def test_a_bin_from_before_bookmarks_gains_them_and_has_none(store):
 def test_the_captures_page_renders_with_no_project_open(client):
     """Needing a datasource even less than the figure library does: the bin
     spans images by construction, and the person who wants to see what they
-    collected on Tuesday most often has nothing open at all."""
+    collected on Tuesday most often has nothing open at all. It is a tab of
+    the Samples page now (owner, 2026-12-05), drawn there in place by
+    figureSamplesTabs.js; the old address leads to it."""
     response = client.get("/plugins/figure_builder/captures")
-    assert response.status_code == 200
-    html = response.get_data(as_text=True)
-    assert 'id="fb_captures_root"' in html
-    # Its own assets, through the descriptor, so this page cannot drift from
+    assert response.status_code == 302 and response.headers["Location"].endswith("/open_project?tab=captures")
+    html = client.get("/open_project").get_data(as_text=True)
+    assert 'data-panel="captures"' in html
+    # Its own assets, through the descriptor, so the tab cannot drift from
     # what the tool path serves.
-    assert "figureCaptureBinGrid.js" in html
-    # And the sheet the borrowed .open-project- classes come from, which
-    # base.html links only for the page core owns.
+    assert "figureCaptureBinGrid.js" in html and "figureSamplesTabs.js" in html
+    assert 'id="fb_captures_root"' in (STATIC / "figureSamplesTabs.js").read_text(encoding="utf-8")
     assert "css/openProject.css" in html
 
 
 def test_the_figures_page_offers_the_way_to_the_bin(client):
     """Discoverability is the whole reason the bin is a tab rather than only a
     dialog on the canvas: a store nobody can find is a store people assume has
-    lost their work."""
-    html = client.get("/plugins/figure_builder/figures").get_data(as_text=True)
-    assert "/plugins/figure_builder/captures" in html
+    lost their work. A tab of its own beside Figures, not one inside it."""
+    html = client.get("/open_project").get_data(as_text=True)
+    assert 'data-panel="figures"' in html and 'data-panel="captures"' in html

@@ -134,7 +134,23 @@ def test_a_nav_item_carries_its_own_icon_and_key_through_to_the_client():
         "href": "/plugins/figure_builder/figures",
         "id": "nav_figure_builder_figures", "order": 0,
         "plugin": "figure_builder", "icon": "images", "shortcut": "mod+k",
+        "panel": "", "assets": None,
     }]
+
+
+def test_a_samples_tab_with_a_panel_brings_its_plugins_assets_as_data():
+    """A Samples-page tab drawn in place: core gets the panel id and the
+    plugin's asset URLs as data, and never names the plugin itself."""
+    plugin = Plugin(name="figure_builder", label="Figures", scripts=("a.js",), styles=("a.css",),
+                    nav_items=(NavItem(menu="open_project", label="Figures", path="/figures", panel="figures"),))
+    [item] = plugin.describe_nav()
+    assert item["panel"] == "figures"
+    assert item["assets"]["scripts"][0].startswith("/plugins/figure_builder/static/a.js?v=")
+    assert item["assets"]["styles"][0].startswith("/plugins/figure_builder/static/a.css?v=")
+    with pytest.raises(ValueError, match="only an open_project tab"):
+        NavItem(menu="file", label="Figures", panel="figures")
+    with pytest.raises(ValueError, match="lowercase identifier"):
+        NavItem(menu="open_project", label="Figures", panel="Figures!")
 
 
 def test_a_nav_item_without_a_shortcut_says_so_rather_than_omitting_the_field():

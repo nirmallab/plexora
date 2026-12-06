@@ -1,13 +1,17 @@
 /* Every saved notebook: the Samples page's "Single-cell analysis" tab (owner, 2026-12-05).
  *
- * Shaped as the Samples page is -- its tabs, a heading with the count, a
- * search, a list -- and drawn by the SCIMAP page (`data-view="library"`), so
- * its dialogs and toasts are the notebook's own. A row opens its notebook; its
- * trash button asks what to delete with it (`confirmDelete`, also the
- * notebook's own Delete): the data files the notebook made, and the other
- * notebooks working on the same data, each a tick.
+ * Drawn inside core's Samples page (views/samplesTabs.js calls
+ * `PlexoraSamplesTabs.notebooks.mount(host)`), beside Projects, Figures and
+ * Captures: a toolbar (search, the count, New notebook) and a row per notebook.
+ * A row opens its notebook; its trash button asks what to delete with it
+ * (`confirmDelete`, also the notebook's own Delete): the data files the
+ * notebook made, and the other notebooks working on the same data, each a tick.
  *
- * Public: ScimapLibrary.render(ws), ScimapLibrary.confirmDelete(ws, nb, onDone) */
+ * Outside the notebook page there is no workspace, so the panel brings a small
+ * one of its own (`panelHost`): the notebook's dialog and toast, its look (the
+ * `.sm-workspace` scope, sized to the panel), and its way to a notebook.
+ *
+ * Public: ScimapLibrary.mount(host), ScimapLibrary.confirmDelete(ws, nb, onDone) */
 window.ScimapLibrary = (function () {
     "use strict";
 
@@ -24,23 +28,69 @@ window.ScimapLibrary = (function () {
         return new Date(t * 1000).toLocaleDateString();
     };
 
-    /** The Samples page's tab strip: Projects, then each plugin's tab, this one current. */
-    function tabs(ws) {
-        let items = [];
-        try { items = JSON.parse(ws.root.dataset.tabs || "[]") || []; } catch (err) { items = []; }
-        const here = (href) => /\/notebooks\/?$/.test(String(href || ""));
-        return h("div.open-project-tabs.sm-lib-tabs", { role: "tablist" },
-            h("a.open-project-tab", { role: "tab", "aria-selected": "false", href: ws.root.dataset.projectsUrl || "/open_project" }, "Projects"),
-            items.map((it) => here(it.href)
-                ? h("span.open-project-tab.is-active", { role: "tab", "aria-selected": "true" }, it.label)
-                : h("a.open-project-tab", { role: "tab", "aria-selected": "false", href: it.href }, it.label)));
+    /** What the list and the delete dialog need of a workspace, on a page that has none. */
+    function panelHost(scope) {
+        const base = typeof window.plexoraUrl === "function" ? window.plexoraUrl("plugins/scimap") : "/plugins/scimap";
+        API.setBase(base);
+        let toastNode = null;
+        let toastTimer = 0;
+        return {
+            root: scope,
+            base,
+            go(href) { window.location.href = href; },
+            goNotebook(id) { window.location.href = base + "/notebook/" + encodeURIComponent(id); },
+            toast(text) {
+                if (toastNode) toastNode.remove();
+                toastNode = h("div.sm-toast", { role: "status" }, h("span", null, text));
+                scope.append(toastNode);
+                clearTimeout(toastTimer);
+                toastTimer = setTimeout(() => { if (toastNode) toastNode.remove(); }, 4200);
+            },
+            dialog(content, options) {
+                const o = options || {};
+                const scrim = h("div.sm-scrim");
+                const box = h("div.sm-dialog", { role: o.alert ? "alertdialog" : "dialog", "aria-modal": "true",
+                    style: o.width ? { width: o.width + "px" } : null });
+                const opener = document.activeElement;
+                let closed = false;
+                const close = () => {
+                    if (closed) return;
+                    closed = true;
+                    scrim.remove();
+                    document.removeEventListener("keydown", onKey, true);
+                    if (opener && opener.isConnected && typeof opener.focus === "function") opener.focus();
+                };
+                const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+                box.append(...[].concat(content(close)).filter(Boolean));
+                scrim.addEventListener("pointerdown", (e) => { if (e.target === scrim) close(); });
+                scrim.append(box);
+                scope.append(scrim);
+                document.addEventListener("keydown", onKey, true);
+                const first = box.querySelector("button:not([disabled])");
+                if (first) first.focus();
+                return close;
+            },
+        };
     }
 
-    function render(ws) {
-        ws.clear();
-        const count = h("p.sm-lib-count", null, "Loading…");
+    /** The Samples page's tab: the list in `host`, until the tab closes. */
+    function mount(host) {
+        // The list wears the Samples page's own look (its tokens, search box and button), as Figures does;
+        // only the delete dialog and the notices bring the notebook's (.sm-workspace scope).
+        const scope = h("div.sm-lib-embed");
+        const modals = h("div.sm-workspace.sm-lib-modals");
+        host.append(scope, modals);
+        draw(panelHost(modals), scope);
+        return () => { scope.remove(); modals.remove(); };
+    }
+
+    function draw(ws, into) {
+        const count = h("span.sm-lib-count", null, "Loading…");
         const list = h("div.sm-lib-list", { role: "list", "aria-label": "Notebooks" });
-        const search = window.ScimapKit.input({ icon: "search", placeholder: "Search notebooks", label: "Search notebooks", clearable: true });
+        const field = h("input", { type: "text", placeholder: "Search notebooks…", autocomplete: "off", "aria-label": "Search notebooks" });
+        const search = { input: field, node: h("div.open-project-search", null, h("span.fas.fa-magnifying-glass"), field) };
+        const create = () => h("button.btn.btn-primary.open-project-create", { type: "button", onclick: () => ws.go(ws.base + "/notebook") },
+            h("span.fas.fa-plus"), " New notebook");
         let all = [];
         let query = "";
         const paint = () => {
@@ -49,9 +99,9 @@ window.ScimapLibrary = (function () {
             const shown = all.filter((nb) => !q || (nb.title + " " + ((nb.context || {}).name || "")).toLowerCase().includes(q));
             count.textContent = all.length ? (all.length === 1 ? "1 notebook" : n(all.length) + " notebooks") : "No notebooks yet";
             if (!all.length) {
-                list.append(h("div.sm-lib-empty", null, icon("book", "lg"), h("strong", null, "No notebooks yet"),
+                list.append(h("div.open-project-state.sm-lib-empty", null, h("span.fas.fa-book.open-project-state-icon"), h("p", null, "No notebooks yet"),
                     h("span", null, "Start one from a cell table, or from a project or dataset in Plexora."),
-                    button("New notebook", { kind: "primary", icon: "plus", onclick: () => ws.go(ws.base + "/notebook") })));
+                    create()));
                 return;
             }
             if (!shown.length) { list.append(h("p.sm-lib-none", null, "No notebook matches “" + query + "”.")); return; }
@@ -60,14 +110,14 @@ window.ScimapLibrary = (function () {
         const row = (nb) => {
             const ctx = nb.context || {};
             const open = () => ws.goNotebook(nb.id);
-            const trash = h("button.sm-icon-btn.sm-lib-trash", { type: "button", "aria-label": "Delete " + nb.title,
+            const trash = h("button.project-action.project-action-danger.sm-lib-trash", { type: "button", "aria-label": "Delete " + nb.title,
                 "data-tooltip": "Delete", onclick: (e) => {
                     e.stopPropagation();
                     confirmDelete(ws, nb, (out) => {
                         all = all.filter((x) => !(out.deleted || []).includes(x.id));
                         paint();
                     });
-                } }, icon("trash", "sm"));
+                } }, h("span.fas.fa-trash"));
             return h("div.sm-lib-row", { role: "listitem", tabindex: "0", onclick: open,
                 onkeydown: (e) => { if (e.key === "Enter") open(); } },
             h("span.sm-lib-icon", null, icon(ctx.kind === "dataset" ? "layers" : "image", "sm")),
@@ -78,13 +128,9 @@ window.ScimapLibrary = (function () {
             trash, icon("chevR", "xs"));
         };
         search.input.addEventListener("input", () => { query = search.input.value; paint(); });
-        const page = h("div.sm-lib", null,
-            tabs(ws),
-            h("div.sm-lib-head", null, h("div", null, h("h1", null, "Notebooks"), count), h("span.sm-spacer"),
-                button("New notebook", { kind: "primary", icon: "plus", onclick: () => ws.go(ws.base + "/notebook") })),
-            h("div.sm-lib-tools", null, search.node),
-            list);
-        ws.root.append(ws.header("none"), h("div.sm-state-page.sm-lib-page", null, page));
+        into.append(h("div.sm-lib", null,
+            h("div.open-project-toolbar.sm-lib-tools", null, search.node, count, h("span.sm-lib-spacer"), create()),
+            list));
         API.notebooks().then((answer) => { all = answer.notebooks || []; paint(); })
             .catch((err) => { count.textContent = err.message; });
     }
@@ -155,5 +201,8 @@ window.ScimapLibrary = (function () {
         return close;
     }
 
-    return { render, confirmDelete };
+    window.PlexoraSamplesTabs = window.PlexoraSamplesTabs || {};
+    window.PlexoraSamplesTabs.notebooks = { mount };
+
+    return { mount, confirmDelete };
 })();

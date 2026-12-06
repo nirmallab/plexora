@@ -1517,6 +1517,11 @@ window.PlexoraToolLoader = (function () {
     return {
         hideToolPanel: hideTool,
         registerLoaded,
+        /** A plugin's assets, loaded once each, scripts run in the order
+         *  given: the Samples page's tabs load a plugin's files with these
+         *  (samplesTabs.js) exactly as opening its tool does. */
+        loadScripts,
+        loadStyle,
         /** Which tool's panels are showing, for a tool deciding whether its own
          *  global shortcuts should be listening. */
         activeTool: () => activeToolName,

@@ -799,22 +799,31 @@ def _loaded_datasource():
         return ""
 
 
+def _samples_tab(tab):
+    """The Samples page on one of this plugin's tabs, drawn there in place
+    (figureSamplesTabs.js); the address's other parameters ride along
+    (`bookmarked=1`), and the browser keeps a `#capture` fragment."""
+    from urllib.parse import urlencode
+
+    from flask import current_app, redirect
+
+    base_url = current_app.config.get("PLEXORA_BASE_URL", "")
+    query = urlencode([("tab", tab)] + [(k, v) for k, v in request.args.items(multi=True) if k != "tab"])
+    return redirect(f"{base_url}/open_project?{query}")
+
+
 @figure_builder_bp.route('/figures', methods=['GET'])
 def library_page():
-    """The figure library: every figure on this machine."""
-    return render_template('figure_builder/library.html', data=_page_data())
+    """The figure library: every figure on this machine -- the Samples page's
+    Figures tab (owner, 2026-12-05: one page, the lists as its tabs)."""
+    return _samples_tab("figures")
 
 
 @figure_builder_bp.route('/captures', methods=['GET'])
 def captures_page():
-    """The captures bin: everything captured and not yet in a figure.
-
-    A third tab beside Projects and Figures, and needing a datasource even less
-    than the other two: the bin spans images by construction, and the user who
-    wants to see what they have collected is most often the one with nothing
-    open.
-    """
-    return render_template('figure_builder/captures.html', data=_page_data())
+    """The captures bin: everything captured and not yet in a figure -- the
+    Samples page's Captures tab, beside Figures rather than inside it."""
+    return _samples_tab("captures")
 
 
 @figure_builder_bp.route('/figure/<figure_id>', methods=['GET'])

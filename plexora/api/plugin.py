@@ -729,8 +729,19 @@ class NavItem:
     #: Optional -- an entry with no shortcut simply prints none, and the gutter
     #: stays aligned either way.
     shortcut: str = ""
+    #: `open_project` only: the Samples page draws this tab in place, inside
+    #: the page, rather than following `path`. The plugin's scripts and styles
+    #: are loaded the first time the tab opens, and one of its scripts must
+    #: register `window.PlexoraSamplesTabs[panel] = {mount(host) -> cleanup?}`;
+    #: core hands it an empty element and nothing else (it never calls the
+    #: plugin's routes). `path` stays the link for a page without scripts.
+    panel: str = ""
 
     def __post_init__(self):
+        if self.panel and self.menu != "open_project":
+            raise ValueError(f"nav item {self.label!r}: only an open_project tab can have a panel")
+        if self.panel and not re.fullmatch(r"[a-z][a-z0-9_]*", self.panel):
+            raise ValueError(f"nav item {self.label!r}: panel {self.panel!r} must be a lowercase identifier")
         if self.menu not in NAV_MENUS:
             raise ValueError(
                 f"unknown nav menu {self.menu!r}: expected any of {list(NAV_MENUS)}"
@@ -1070,6 +1081,11 @@ class Plugin:
                 "plugin": self.name,
                 "icon": item.icon,
                 "shortcut": item.shortcut,
+                # A Samples-page tab drawn in place: the panel id its script
+                # registers, and the plugin's assets to load first.
+                "panel": item.panel,
+                "assets": ({"scripts": self.asset_urls("scripts", base_url),
+                            "styles": self.asset_urls("styles", base_url)} if item.panel else None),
             }
             for item in self.nav_items
         ]

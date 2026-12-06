@@ -133,11 +133,13 @@ def test_the_samples_tab_lists_every_notebook(client):
     from plexora.plugins.scimap import PLUGIN
 
     tab = next(i for i in PLUGIN.nav_items if i.menu == "open_project")
-    assert tab.path == "/notebooks"
+    assert tab.path == "/notebooks" and tab.panel == "notebooks"
+    # Drawn inside the Samples page (core views/samplesTabs.js); the old page leads there.
     page = client.get("/plugins/scimap/notebooks")
-    assert page.status_code == 200 and b'data-view="library"' in page.data
+    assert page.status_code == 302 and page.headers["Location"].endswith("/open_project?tab=notebooks")
     assert "scimapLibrary.js" in PLUGIN.scripts
     ws = (STATIC / "scimapWorkspace.js").read_text()
-    assert 'this.root.dataset.view === "library"' in ws and "ScimapLibrary.confirmDelete(this, nb" in ws
+    assert "ScimapLibrary.confirmDelete(this, nb" in ws
     lib = (STATIC / "scimapLibrary.js").read_text()
     assert "API.deletePlan(nb.id)" in lib and "also: [...also]" in lib
+    assert "window.PlexoraSamplesTabs.notebooks = { mount };" in lib
