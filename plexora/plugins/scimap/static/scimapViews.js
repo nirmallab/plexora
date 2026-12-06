@@ -523,9 +523,23 @@ window.ScimapViews = (function () {
             ? window.ScimapImagePick.control({ choices: imageControl.choices }) : null;
         if (picker) reg.pickHost.append(picker);
         reg.pickHost.hidden = !picker;
-        reg.chipsHost.append(...chips(s, p));
+        reg.chipsHost.append(...chips(s, p), ...quickSegments(s, p));
         reg.chipsHost.hidden = !reg.chipsHost.childNodes.length;
         reg.toolsHost.append(...tools(s, p, reg));
+    }
+
+    // A view's quick two-way switch (a distance's Linear / Log) on the plot's own bar, the same setting as the
+    // sidebar's. Only segment controls show here: a view's other quick controls stay in the sidebar.
+    function quickSegments(s, p) {
+        const view = viewOf(s, p.view);
+        return (view.quick || []).map((k) => {
+            const c = control(s, k);
+            if (!c || c.type !== "segment" || !(view.controls || []).includes(k) || !window.ScimapUi) return null;
+            const seg = window.ScimapUi.segmented({ label: c.label, className: "sm-view-quick",
+                choices: c.choices.map((x) => ({ value: x.value, label: x.label })),
+                value: effective(s, p, k), onChange: (v) => setOpt(s.cell.id, p.id, k, v) });
+            return seg.node;
+        }).filter(Boolean);
     }
 
     function tools(s, p, reg) {
@@ -693,7 +707,7 @@ window.ScimapViews = (function () {
         const scatter = Object.assign({}, entry.scatter, { cmap: p.opts.cmap || null });
         const embed = window.ScimapEmbed.mount(host, s.cell.id + ":" + s.run.run_id + ":" + p.id, {
             notebookId: s.ctx.nb.id, cell: s.cell.id, theme: "light", scatter,
-            leading: null, trailing: [customizeButton(s, p)],
+            leading: null, trailing: [customizeButton(s, p)], legendExtras: quickSegments(s, p),
             onAnnotate: () => s.ctx.inspect(s.cell.id, p.id, "annotate"),
             // A colour, point size or colour map chosen on the plot is the
             // view's: the download draws it too.

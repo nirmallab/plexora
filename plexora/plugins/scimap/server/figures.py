@@ -21,7 +21,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 41  # 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 42  # 42: distance on a log scale -- the matrix's colour bar and hover in real units, the gradient profile's log axis; 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -523,6 +523,12 @@ def profile_entry(spec, data, c, eff) -> dict:
                                       "showlegend": len(lines) > 1, "height": 340,
                                       "legend": {"title": {"text": "Image"}}}}
     fig, _thinned = restyle(raw, spec)
+    xs = [x for line in lines for x in line["x"] if x and x > 0]
+    if spec["kwargs"].get("log") and xs:
+        # Distance on a log axis, ticked at round distances in real units.
+        ticks = log_ticks(min(xs), max(xs))
+        fig["layout"]["xaxis"] = {**fig["layout"].get("xaxis", {}), "type": "log", "tickmode": "array",
+                                  "tickvals": ticks, "ticktext": [tick_text(t) for t in ticks]}
     k = (eff or {}).get("kwargs") or {}
     bins = int(k.get("nBins") or 10)
     note = (f"Reads {views.reads_text(c, k.get('layer') or 'X', False)} · Each image on its own, cut into {bins} "
@@ -547,6 +553,8 @@ def profile_export(spec, data, c, work, fmt) -> bytes:
         ax.plot(line["x"], ys, marker="o", markersize=3, linewidth=1.4, label=line["image"])
     ax.set_xlabel(xtitle)
     ax.set_ylabel(ytitle)
+    if spec["kwargs"].get("log"):
+        _log_axis(ax, "x")
     if spec.get("title"):
         ax.set_title(str(spec["title"]), fontsize=9, loc="left")
     for side in ("top", "right"):
@@ -891,6 +899,8 @@ def call_text(spec) -> str:
     line = f"sm.pl.{spec['fn']}(adata{', ' + args if args else ''})"
     if spec["kwargs"].get("_log"):
         line += "  # on log1p of the layer's values, made in memory"
+    if spec["kwargs"].get("_scale") == "log":
+        line += "  # colours on a log scale (log1p)"
     return line
 
 
@@ -1011,6 +1021,76 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
         return files[0].read_bytes(), files[0].name
 
 
+def _log_axis(ax, which) -> None:
+    """A matplotlib axis on a log scale, ticked at round values in real units (5, 10, 20, 50), never 10^1."""
+    from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
+
+    (ax.set_xscale if which == "x" else ax.set_yscale)("log")
+    lo, hi = ax.get_xlim() if which == "x" else ax.get_ylim()
+    axis = ax.xaxis if which == "x" else ax.yaxis
+    ticks = log_ticks(lo, hi)
+    if ticks:
+        axis.set_major_locator(FixedLocator(ticks))
+        axis.set_minor_locator(NullLocator())
+        axis.set_major_formatter(FuncFormatter(lambda v, _pos: tick_text(v)))
+
+
+def _log_distances(figure, spec) -> bool:
+    """A log distance download in real units. SCIMAP Pro's static matrix holds log1p distances, ticked in those
+    logs ("log distance"): its colour bar is ticked at round distances. Its static distribution ignores `log`:
+    the distance axis is put on a log scale here, as the page draws it. A tissue map coloured by log1p
+    (`_scale`) has its cells' colours on a log1p scale, the colour bar ticked in real units."""
+    import numpy as np
+
+    kw = spec.get("kwargs") or {}
+    changed = False
+    if spec.get("fn") == "spatialDistance" and kw.get("log") and kw.get("kind") == "heatmap":
+        for axis in figure.axes:
+            for which in ("x", "y"):
+                label = axis.get_xlabel() if which == "x" else axis.get_ylabel()
+                if not label.startswith("log distance"):
+                    continue
+                lo, hi = axis.get_xlim() if which == "x" else axis.get_ylim()
+                ticks = log_ticks(np.expm1(min(lo, hi)), np.expm1(max(lo, hi)))
+                (axis.set_xticks if which == "x" else axis.set_yticks)(
+                    [float(np.log1p(t)) for t in ticks], [tick_text(t) for t in ticks])
+                (axis.set_xlabel if which == "x" else axis.set_ylabel)(label[4:] + ", log scale")
+                changed = True
+    elif spec.get("fn") == "spatialDistance" and kw.get("log") and kw.get("kind") == "distribution":
+        for axis in figure.axes:
+            if axis.get_ylabel().lower().startswith("distance") and axis.get_yscale() != "log":
+                axis.set_yscale("log")
+                if axis.get_ylim()[0] <= 0:
+                    axis.autoscale(axis="y")
+                _log_axis(axis, "y")
+                changed = True
+    elif spec.get("fn") == "spatialScatterPlot" and kw.get("_scale") == "log":
+        from matplotlib.colors import FuncNorm
+
+        for axis in figure.axes:
+            for artist in axis.collections:
+                values = artist.get_array()
+                if values is None or getattr(artist, "colorbar", None) is None:
+                    continue
+                vals = np.asarray(values, dtype=float)
+                vals = vals[np.isfinite(vals)]
+                if not vals.size:
+                    continue
+                lo, hi = max(0.0, float(artist.norm.vmin)), float(artist.norm.vmax)
+                fwd = lambda x: np.log1p(np.clip(x, 0, None))  # noqa: E731
+                artist.set_norm(FuncNorm((fwd, np.expm1), vmin=lo, vmax=hi))
+                bar = artist.colorbar
+                bar.update_normal(artist)
+                ticks = log_ticks(lo, hi)
+                if ticks:
+                    bar.set_ticks(ticks, labels=[tick_text(t) for t in ticks])
+                    bar.minorticks_off()
+                said = bar.ax.get_ylabel() or bar.ax.get_xlabel()
+                bar.set_label((said + ", log scale") if said else "log scale")
+                changed = True
+    return changed
+
+
 def download_words(figure, spec) -> bool:
     """The download in the page's words (INTERPRETATION-R5-17, INTERPRETATION-08): a heatmap's title, colour
     bar and axes; a stacked share's axis in percent, as the page draws it; a violin's group axis named.
@@ -1018,7 +1098,7 @@ def download_words(figure, spec) -> bool:
     from matplotlib.ticker import PercentFormatter
 
     fn = spec.get("fn")
-    changed = False
+    changed = _log_distances(figure, spec)
 
     def relabel(axis, which, old, new):
         nonlocal changed
@@ -1426,11 +1506,107 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
         for name in [k for k in layout if k.startswith("yaxis")]:
             if layout[name].get("type") == "log":
                 layout[name]["type"] = "linear"
+    if spec.get("fn") == "spatialDistance" and (spec.get("kwargs") or {}).get("log") \
+            and (spec.get("kwargs") or {}).get("kind") == "heatmap":
+        _log_distance_bar(data)
+    if spec.get("fn") == "spatialDistance" and (spec.get("kwargs") or {}).get("log") \
+            and (spec.get("kwargs") or {}).get("kind") == "distribution":
+        _log_distance_axis(data, layout)
     _named_ticks(data, layout, spec.get("names"))
     out = {"data": data, "layout": layout}
     if states:
         out["states"] = states
     return out, thinned
+
+
+def log_ticks(lo, hi) -> list:
+    """Round distances between `lo` and `hi` for a log scale's ticks: 1, 2, 5 times a power of ten; over a
+    wide span 1, 3 or only the powers of ten (at most eight ticks); over a narrow one finer (1, 1.5, 2, 3, 5,
+    7) when it holds fewer than three, and the two ends when even that is short."""
+    import math
+
+    lo, hi = max(0.0, float(lo)), float(hi)
+    if not (hi > lo) or not math.isfinite(hi):
+        return [round(hi, 3)] if math.isfinite(hi) else []
+    # From 0 (a log1p scale's own start), the ticks are 0 and then whole units.
+    zero = lo == 0 or (lo < 0.5 and hi >= 2)
+    first = 0 if zero and hi >= 2 else math.floor(math.log10(max(lo, hi / 100)))
+    last = math.ceil(math.log10(max(hi, 1e-3)))
+
+    def within(steps):
+        return ([0.0] if zero and lo == 0 else []) + [t for k in range(first, last + 1) for m in steps
+                                                       if lo <= (t := float(f"{m * 10 ** k:.6g}")) <= hi]
+
+    ticks = within((1, 2, 5))
+    if len(ticks) > 8:
+        ticks = within((1, 3))
+        return ticks if len(ticks) <= 8 else within((1,))
+    if len(ticks) >= 3:
+        return ticks
+    finer = within((1, 1.5, 2, 3, 5, 7))
+    if len(finer) >= 2:
+        return finer
+    return sorted({float(f"{lo:.2g}"), float(f"{hi:.2g}")})
+
+
+def tick_text(value) -> str:
+    """A tick in real units, as a person writes it: 5, 50, 1,000, 0.5."""
+    return f"{value:,.0f}" if value >= 1 or value == 0 else f"{value:.2g}"
+
+
+def _log_distance_bar(data) -> None:
+    """SCIMAP Pro's log distance matrix holds log1p of each distance, ticked in those logs ("log distance"):
+    its colour bar is ticked here at round distances instead, and the hover's value is the distance itself.
+    The colours are untouched."""
+    import numpy as np
+
+    for trace in data:
+        if trace.get("type") != "heatmap":
+            continue
+        z = np.asarray(_decode(trace.get("z")) if trace.get("z") is not None else [], dtype=float)
+        finite = z[np.isfinite(z)] if z.size else z
+        lo = trace.get("zmin") if trace.get("zmin") is not None else (float(finite.min()) if finite.size else None)
+        hi = trace.get("zmax") if trace.get("zmax") is not None else (float(finite.max()) if finite.size else None)
+        if lo is None or hi is None:
+            continue
+        ticks = log_ticks(np.expm1(lo), np.expm1(hi))
+        bar = trace.setdefault("colorbar", {})
+        bar.update(tickmode="array", tickvals=[float(np.log1p(t)) for t in ticks], ticktext=[tick_text(t) for t in ticks])
+        title = bar.get("title")
+        text = title.get("text") if isinstance(title, dict) else title
+        if isinstance(text, str) and text.startswith("log "):
+            said = text[4:] + ", log scale"
+            bar["title"] = {**title, "text": said} if isinstance(title, dict) else {"text": said}
+        custom = trace.get("customdata")
+        if custom is not None and "customdata[0]" in str(trace.get("hovertemplate") or ""):
+            arr = np.asarray(_decode(custom), dtype=float)
+            if isinstance(custom, dict) and "bdata" in custom and not custom.get("shape") and z.ndim == 2:
+                arr = arr.reshape(z.shape[0], z.shape[1], -1)
+            if arr.ndim == 3 and arr.shape[-1] >= 1:
+                arr = arr.copy()
+                arr[..., 0] = np.expm1(arr[..., 0])
+                packed = arr.astype(np.dtype(custom.get("dtype", "f8"))) if isinstance(custom, dict) else arr
+                trace["customdata"] = _encode(packed, custom) if isinstance(custom, dict) else arr.tolist()
+
+
+def _log_distance_axis(data, layout) -> None:
+    """SCIMAP Pro's log distance spread is on plotly's log axis, which labels the ticks between powers of ten
+    with a bare digit ("2", "5" for 20 and 50): ticked here at round distances, written out in full."""
+    import numpy as np
+
+    values = []
+    for trace in data:
+        if trace.get("type") in ("violin", "box") and trace.get("y") is not None:
+            y = np.asarray(_decode(trace["y"]), dtype=float).ravel()
+            y = y[np.isfinite(y) & (y > 0)]
+            if y.size:
+                values.append((float(y.min()), float(y.max())))
+    if not values:
+        return
+    ticks = log_ticks(min(v[0] for v in values), max(v[1] for v in values))
+    for name in [k for k in layout if k.startswith("yaxis")]:
+        if layout[name].get("type") == "log" and ticks:
+            layout[name].update(tickmode="array", tickvals=ticks, ticktext=[tick_text(t) for t in ticks])
 
 
 #: A heatmap draws gaps between its cells only up to this many rows and columns.

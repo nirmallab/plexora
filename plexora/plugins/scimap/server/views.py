@@ -544,8 +544,10 @@ def controls(c: Ctx) -> dict:
         "averaged": {"label": "Average", "section": "statistic", "type": "segment",
                      "choices": _seg(("sample", "Images"), ("cell", "Cells")),
                      "note": "Images: a median per image, then the mean of those. Cells: every cell pooled."},
+        # A distance's Linear / Log: on the plot's own bar as well as under Display (quick).
         "scale": {"label": "Scale", "section": "statistic", "type": "segment",
-                  "choices": _seg(("linear", "Linear"), ("log", "Log"))},
+                  "choices": _seg(("linear", "Linear"), ("log", "Log")),
+                  "note": "Log spreads out the short distances. Ticks stay in real units."},
         "standard": {"label": "Color scale", "section": "statistic", "type": "segment",
                      "choices": _seg(("column", "Marker"), ("row", "Group"), ("none", "None")),
                      "note": "Each marker, or each group, scaled to its own range; or the means as they are."},
@@ -650,13 +652,18 @@ def _chosen_color(c, o, default):
     return chosen if chosen in c.colorable or chosen in c.markers else default
 
 
-def _scatter(c, o, color):
+def _scatter(c, o, color, scale=None):
     """A tissue map's call: one image, every cell (the export draws them all;
-    the page's scatter reads the same spec), coloured as chosen on the plot."""
+    the page's scatter reads the same spec), coloured as chosen on the plot.
+    `scale="log"` colours a number by log1p (`_scale`: the page's scatter and the
+    download's colour bar; SCIMAP Pro's call is unchanged)."""
     image = _one(c, o)
     color = _chosen_color(c, o, color)
-    return dict(colorBy=[color], subset=[image] if image else None,
-                xCoordinate=c.x, yCoordinate=c.y, imageId=c.image, customColors=_custom_colors(c, color))
+    out = dict(colorBy=[color], subset=[image] if image else None,
+               xCoordinate=c.x, yCoordinate=c.y, imageId=c.image, customColors=_custom_colors(c, color))
+    if scale == "log":
+        out["_scale"] = "log"
+    return out
 
 
 def _heatmap(c, o):
@@ -1116,7 +1123,7 @@ CATALOGUE = {
                       {"label": "Only from {y}, to every kind", "set": {"from": "y", "to": None}})),
         View("matrix", "Matrix", "Every pair at once", "grid", "spatialDistance", _distance("matrix"),
              _distance_title, controls=("images", "from", "to", "averaged", "scale", "order"),
-             quick=("images",), axes=PAIR,
+             quick=("images", "scale"), axes=PAIR,
              actions=({"label": "Distribution for this pair", "view": "distribution", "set": {"from": "y", "to": "x"}},
                       {"label": "Only from {y}, to every kind", "set": {"from": "y", "to": None}},
                       {"label": "{y} by distance to {x}, in the tissue", "view": "tissue", "set": {"target": "x"}})),
@@ -1125,18 +1132,19 @@ CATALOGUE = {
              lambda c, o: "Distance from each cell" + (f" of {', '.join(o['from'])}" if _clean(o, "from") else "")
              + (f" to the nearest {', '.join(o['to'])}" if _clean(o, "to") else " to the nearest cell of each kind")
              + f" ({c.unit})",
-             controls=("from", "to", "split", "images", "scale"), quick=("from", "to", "split"),
+             controls=("from", "to", "split", "images", "scale"), quick=("from", "to", "split", "scale"),
              axes={"x": "to"}),
         View("byimage", "By image", "One image's matrix at a time", "grid", "spatialDistance", _distance("one"),
              lambda c, o: f"Median distance in {_one(c, o)} ({c.unit})", controls=("image", "from", "to", "scale", "order"),
-             quick=("image",), axes=PAIR, when=lambda c: c.many,
+             quick=("image", "scale"), axes=PAIR, when=lambda c: c.many,
              actions=({"label": "Distribution for this pair", "view": "distribution", "set": {"from": "y", "to": "x"}},)),
         View("tissue", "Tissue map", "Cells colored by distance to one kind", "map", "spatialScatterPlot",
-             lambda c, o: _scatter(c, o, f"{c.label}:{_clean(o, 'target') or (c.kinds[0] if c.kinds else '')}"),
+             lambda c, o: _scatter(c, o, f"{c.label}:{_clean(o, 'target') or (c.kinds[0] if c.kinds else '')}",
+                                   scale=o.get("scale")),
              lambda c, o: f"Distance ({c.unit}) to the nearest {_clean(o, 'target') or (c.kinds[0] if c.kinds else '')}, "
              f"in {_one(c, o)}",
-             controls=("target", "image", "points"), quick=("target", "image"), defaults={"points": 1.0},
-             kind="embedding"),
+             controls=("target", "image", "scale", "points"), quick=("target", "image", "scale"),
+             defaults={"points": 1.0}, kind="embedding"),
     ),
     "interaction": (
         View("matrix", "Matrix", "Every pair against chance", "grid", "spatialCooccurrence", _cooccurrence(),
@@ -1356,9 +1364,11 @@ def _from(c) -> str:
 # type sits is SCIMAP Pro's violin of the distance column it wrote.
 CATALOGUE["gradients"] = (
     View("profile", "Against distance", "Each image's mean of one marker in each distance bin", "scatter", None,
-         lambda c, o: dict(label=c.label, feature=_profile_feature(c, o), images=_clean(o, "images")),
+         lambda c, o: dict(label=c.label, feature=_profile_feature(c, o), images=_clean(o, "images"),
+                           log=(o.get("scale") or "linear") == "log"),
          lambda c, o: f"{_profile_feature(c, o)} against distance to {_from(c)}",
-         controls=("feature", "images"), quick=("feature",), kind="lines", when=lambda c: bool(c.features)),
+         controls=("feature", "images", "scale"), quick=("feature", "scale"), kind="lines",
+         when=lambda c: bool(c.features)),
     View("bytype", "By cell type", "How far each cell type's cells sit from the structure", "violin", "violin",
          lambda c, o: dict(keys=[f"{c.label}_distance"], groupBy=c.group, subset=_clean(o, "images"),
                            imageId=c.image, customColors=_custom_colors(c, c.group)),
@@ -1735,6 +1745,8 @@ def scatter_spec(fn, kwargs, c: Ctx, o) -> dict:
 
     out = {"color": one(kwargs.get("colorBy")), "layer": kwargs.get("layer"),
            "points": float(o.get("points") or 1.0), "cmap": chosen_cmap(o)}
+    if kwargs.get("_scale") == "log":
+        out["scale"] = "log"  # a number coloured by log1p, its legend in real units (scimapEmbed.js)
     if fn == "spatialScatterPlot":
         out.update(key=embedding.SPATIAL, dims=[0, 1], image=one(kwargs.get("subset")), y_down=True, equal=True,
                    unit=c.unit, x=kwargs.get("xCoordinate"), y=kwargs.get("yCoordinate"))
