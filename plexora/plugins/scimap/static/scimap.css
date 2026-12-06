@@ -10918,3 +10918,7 @@ label.sm-start-split { cursor: pointer; justify-content: flex-start; }
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
     padding: 14px 16px;
 }
+
+/* A figure never runs past its step: it takes the column's width (scimapFigures.js drops a fixed width). */
+.sm-view .sm-figure-plot { min-width: 0; overflow: hidden; }
+.sm-plotly, .sm-plotly-wrap { max-width: 100%; min-width: 0; }
