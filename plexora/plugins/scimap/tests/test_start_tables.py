@@ -190,3 +190,39 @@ def test_tables_from_paths_refuse_when_every_table_fails_and_keep_one_path_simpl
     # The single-path body still refuses a bare folder (the page inspects first).
     folder = client.post("/plugins/scimap/api/tables", json={"path": str(tmp_path / "in")})
     assert folder.status_code == 400 and folder.get_json()["error"] == "invalid_input"
+
+
+def _plexora_made(path, sources):
+    """An .h5ad carrying a Plexora working file's record (`uns["plexora_analysis"]`), made from `sources`."""
+    import json
+
+    import h5py
+
+    with h5py.File(path, "w") as handle:
+        handle.create_group("uns").create_dataset(
+            "plexora_analysis", data=json.dumps({"sources": [{"file": s, "type": "csv"} for s in sources]}))
+    return path
+
+
+def test_a_working_file_made_from_the_tables_beside_it_is_left_out(client, tmp_path):
+    """A folder holding CSVs and the .h5ad Plexora prepared from them: the
+    .h5ad is their cells again, so it is left out, and said (owner, 2026-12-05)."""
+    folder = tmp_path / "run"
+    a, b = _write(folder / "a.csv", seed=1), _write(folder / "b.csv", seed=2)
+    made = _plexora_made(folder / "joined.h5ad", ["a.csv", "b.csv"])
+    body = _inspect(client, folder)
+    flagged = {t["name"]: t.get("duplicate_of") for t in body["tables"]}
+    assert flagged["joined"] == ["a.csv", "b.csv"] and not flagged["a"] and not flagged["b"]
+    assert body["plan"]["count"] == 2
+    assert any("joined.h5ad was made by Plexora" in w for w in body["plan"]["warnings"])
+    # Given anyway, the server leaves it out too.
+    out = client.post("/plugins/scimap/api/tables",
+                      json={"paths": [str(a), str(b), str(made)], "dataset": "Run"}).get_json()
+    assert sorted(out["projects"]) == ["a", "b"]
+    assert [s["name"] for s in out["skipped"]] == ["joined"] and "added twice" in out["skipped"][0]["reason"]
+
+
+def test_a_working_file_on_its_own_still_opens(client, tmp_path):
+    made = _plexora_made(tmp_path / "joined.h5ad", ["a.csv"])
+    body = _inspect(client, made)
+    assert not body["tables"][0].get("duplicate_of")

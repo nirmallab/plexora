@@ -470,12 +470,24 @@ def create_tables(paths, dataset=None, split_by=None) -> dict:
 
     split_by = split_by if isinstance(split_by, dict) else {}
     paths = [str(p) for p in (paths or []) if str(p or "").strip()]
+    # A working file Plexora made from tables also given here holds their cells again: skipped, said.
+    from plexora.plugins.scimap.server.table_inspect import made_from
+
+    given = {Path(os.path.expanduser(p.strip().strip("'\""))).name for p in paths}
+    doubled = []
+    for each in list(paths):
+        name = Path(os.path.expanduser(each.strip().strip("'\""))).name
+        made = [n for n in made_from(os.path.expanduser(each.strip().strip("'\""))) if n in given and n != name]
+        if made and len(paths) - len(doubled) > 1:
+            doubled.append({"name": Path(name).stem, "reason": f"made from {', '.join(made[:2])}"
+                            f"{' and more' if len(made) > 2 else ''}, given too: left out so its cells are not added twice"})
+            paths.remove(each)
     if not paths:
         raise RunError("invalid_input", "Choose a cell table.")
     first = Path(os.path.expanduser(paths[0].strip().strip("'\"")))
     name = str(dataset or "").strip() or first.parent.name or "Tables"
     target = {"new": _free_dataset_name(name)}
-    projects, skipped = [], []
+    projects, skipped = [], list(doubled)
     for each in paths:
         label = Path(each.strip().strip("'\"").rstrip("/")).stem or each
         try:

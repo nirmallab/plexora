@@ -251,7 +251,8 @@ window.ScimapStart = (function () {
 
         showMany(found) {
             const kit = window.ScimapKit;
-            const picked = new Set(found.tables.filter((t) => !t.error).map((t) => t.path));
+            // A working file Plexora made from tables listed here starts unticked: its cells are theirs again.
+            const picked = new Set(found.tables.filter((t) => !t.error && !(t.duplicate_of || []).length).map((t) => t.path));
             const nameInput = h("input.sm-start-name", { type: "text", value: found.name || "", "aria-label": "Dataset name",
                 spellcheck: "false", oninput: () => paintFoot() });
             const count = h("span.sm-start-quiet");
@@ -283,7 +284,8 @@ window.ScimapStart = (function () {
                     onChange: (on) => { if (on) picked.add(t.path); else picked.delete(t.path); paintFoot(); } });
                 return h("label.sm-start-table" + (t.error ? ".is-off" : ""), { title: t.error || t.path }, box.node,
                     h("span.sm-start-table-name", null, baseName(t.path)),
-                    h("span.sm-start-table-meta", null, t.error || this.meta(t)));
+                    h("span.sm-start-table-meta", null, t.error || ((t.duplicate_of || []).length
+                        ? "Made by Plexora from the tables here · left out" : this.meta(t))));
             });
             this.append(
                 h("div.sm-start-found-head", null, h("span.sm-start-section", null, "Found"),
