@@ -239,7 +239,7 @@ def test_fold_change_arguments_and_refusals(world):
     k = eff["kwargs"]
     assert (k["fromGroup"], k["toGroup"], k["imageId"], k["phenotype"], k["normalize"]) == \
         (["P0_0"], ["P1_0", "P1_1"], "imageid", "ct", True)
-    assert eff["inputs"]["by"] == "imageid" and eff["label"] == "foldChange"
+    assert eff["inputs"]["by"] == "imageid" and eff["label"] == "fold_change_P00_P10_P11"
     assert tools.chips("fold_change", eff, work) == ["Of ct", "From P0_0", "To P1_0, P1_1", "Shares", "No test"]
     eff = tools.effective("fold_change", {"source": "ct", "by": "condition", "from": "ctrl", "normalize": False},
                           work, doc, "c1")

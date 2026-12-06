@@ -1024,6 +1024,13 @@ def _cell_view(cell, document, work, roles):
     out["choice_defaults"] = {name: ran.get(name) or tools.default_choice(roles_of.get(name), choices, roles,
                                                                          document, exclude=mine)
                               for name, choices in out["choices"].items()}
+    if work.get("exists") and any(f["kind"] == "label" for f in tool.get("fields", [])):
+        # The name an empty Result name field shows: what the next run would write (tools.auto_label).
+        try:
+            out["default_label"] = tools.preview_label(
+                document, work, cell, (cell.get("params") or {}).get("source") or out["choice_defaults"].get("source"))
+        except Exception:  # noqa: BLE001 -- the form falls back to its own guess
+            pass
     if cell["tool"] == "composition" and "split_by" in out["choices"]:
         # Split by never offers the step's own Cell labels column.
         reads = (cell.get("params") or {}).get("source") or out["choice_defaults"].get("source")
@@ -1912,6 +1919,9 @@ def clash(document, cell, work, effective) -> dict | None:
         elsewhere = sharing.writers_elsewhere(document, label, work.get("path"))
         if elsewhere:
             kind, source = "notebook", elsewhere[0]
+    if kind is None and label in set(tools.own_names(cell).values()):
+        # Its own column from earlier settings, kept as a version when the step moved on: no clash.
+        return None
     if kind is None:
         kind = "imported"
     said = {"step": f"from the {source} step", "notebook": f"from the notebook “{source}”",
@@ -2520,7 +2530,12 @@ def run_all(notebook_id, unverified=False) -> list:
     path = (document.get("working") or {}).get("path") or ""
     with sharing.chain(path, notebook_id, document.get("title") or "another notebook") as jobs:
         for cell in document["cells"]:
-            state = _cell_view(cell, document, {}, {})["state"]
+            shown = _cell_view(cell, document, {}, {})
+            state = shown["state"]
+            if (shown.get("derived") or {}).get("switch") and not lineage.stale(cell) and cell["id"] not in again:
+                # The step it reads now writes another column (a rerun with other settings): it keeps
+                # reading the old one until the person keeps it or switches. Running it again changes nothing.
+                continue
             if state in ("idle", "failed", "outdated", "cancelled") or cell["id"] in again:
                 try:
                     queued.append(run_cell(notebook_id, cell["id"]))
@@ -2822,6 +2837,15 @@ def _finish(notebook_id, cell_id, run):
         cell.pop("interrupted", None)
         previous = cell.get("run") or {}
         if run["status"] == "done":
+            named = (run.get("effective") or {}).get("named")
+            label = (run.get("effective") or {}).get("label")
+            if named and label:
+                # The automatic names its runs wrote, by setting name: the same settings write the same
+                # column again, and its earlier columns stay its own (tools.auto_label). Started from the
+                # name an older run gave, so that column is not taken for another step's.
+                names = tools.own_names(cell)
+                names[named] = label
+                cell["names"] = names
             cell["run"] = run
             lineage.clear(cell)
             if cell["tool"] == "gate":

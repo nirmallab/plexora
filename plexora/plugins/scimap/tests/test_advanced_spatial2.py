@@ -141,7 +141,7 @@ def test_gradients_arguments_and_refusals(world):
     eff = tools.effective("gradients", {"source": "ct", "reference": "Tumor", "max_distance": 200, "bins": 8},
                           work, doc, "c1")
     k = eff["kwargs"]
-    assert eff["key"] == "sp.spatialGradients" and eff["label"] == "spatialGradients"
+    assert eff["key"] == "sp.spatialGradients" and eff["label"] == "gradients_Tumor_b8_md200"
     assert (k["reference"], k["referenceValue"], k["nBins"], k["maxDistance"], k["minCells"]) == (
         "ct", "Tumor", 8, 200.0, 10)
     # Every marker but the nuclear stain, logged first (never raw intensities).
@@ -204,7 +204,7 @@ def test_boundary_arguments_and_refusals(world):
     work, doc = _work(), {"cells": []}
     eff = tools.effective("boundary", {"source": "zone", "radius": 25, "min_foreign": 30}, work, doc, "c1")
     k = eff["kwargs"]
-    assert eff["key"] == "sp.boundaryAnalysis" and eff["label"] == "boundaryAnalysis"
+    assert eff["key"] == "sp.boundaryAnalysis" and eff["label"] == "boundary_r25_mf30"
     assert (k["region"], k["phenotype"], k["graphMethod"], k["radius"], k["minForeign"]) == (
         "zone", "ct", "radius", 25.0, 0.3)
     assert eff["inputs"] == {"source": "zone", "labels": "ct"}
@@ -293,7 +293,7 @@ def test_gradients_runs_with_trends_a_profile_drawn_from_the_stored_table_and_a_
     one = figures.draw("gradients", eff, tissue, work, "profile", {"feature": "KRT", "images": ["img1"]})
     assert [t["name"] for t in one["figure"]["data"]] == ["img1"] and one["title"].startswith("KRT")
     png, name = figures.export("gradients", eff, tissue, work, "profile", "png", view="profile")
-    assert png[:4] == b"\x89PNG" and name == "spatialGradients_profile.png"
+    assert png[:4] == b"\x89PNG" and name == "gradients_Tumor_b6_profile.png"
     violin = figures.draw("gradients", eff, tissue, work, "bytype")
     assert violin.get("figure") and not violin.get("error"), violin.get("error")
     facts = reading.in_result("gradients", "profile", body, mode="imaging")
@@ -305,7 +305,7 @@ def test_boundary_runs_with_interfaces_a_matrix_the_make_up_and_the_tissue(world
     eff = tools.effective("boundary", {"source": "zone", "radius": 30}, _work(tissue), {"cells": []}, "c1")
     _run(tissue, eff)
     work = _work_after(tissue)
-    assert next(c for c in work["columns"] if c["name"] == "boundaryAnalysis")["categories"] == [
+    assert next(c for c in work["columns"] if c["name"] == "boundary")["categories"] == [
         "interface", "interior"]
     body = results.summarize("boundary", eff, tissue, work)
     said = headlines.text(body["headline"])
@@ -322,7 +322,7 @@ def test_boundary_runs_with_interfaces_a_matrix_the_make_up_and_the_tissue(world
     assert "where the two meet" in meets["note"]
     makeup = figures.draw("boundary", eff, tissue, work, "makeup")
     assert makeup.get("figure") and not makeup.get("error"), makeup.get("error")
-    assert figures.draw("boundary", eff, tissue, work, "tissue")["scatter"]["color"] == "boundaryAnalysis"
+    assert figures.draw("boundary", eff, tissue, work, "tissue")["scatter"]["color"] == "boundary"
     facts = reading.in_result("boundary", "meets", body, mode="imaging")
     assert facts and not reading.jargon_in(facts)
 

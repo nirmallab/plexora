@@ -374,6 +374,95 @@ window.ScimapEmbed = (function () {
         return v >= 1000 && v % 1000 === 0 && v >= 10000 ? (v / 1000) + "k" : String(Math.round(v * 1000) / 1000);
     }
 
+    /** Bins along the longer side of a heat surface, the blur in bins, the score at which colour starts (a
+     *  score near 0 says nothing) and the score at full colour. */
+    const HEAT_BINS = 160;
+    const HEAT_SIGMA = 2.2;
+    const HEAT_FROM = 0.5;
+    const HEAT_FULL = 3;
+
+    function blur(grid, nx, ny, sigma) {
+        const r = Math.max(1, Math.ceil(sigma * 3));
+        const k = new Float32Array(2 * r + 1);
+        for (let i = -r; i <= r; i += 1) k[i + r] = Math.exp(-(i * i) / (2 * sigma * sigma));
+        const tmp = new Float32Array(grid.length);
+        const out = new Float32Array(grid.length);
+        for (let y = 0; y < ny; y += 1) {
+            for (let x = 0; x < nx; x += 1) {
+                let s = 0;
+                for (let i = -r; i <= r; i += 1) {
+                    const xx = x + i;
+                    if (xx >= 0 && xx < nx) s += grid[y * nx + xx] * k[i + r];
+                }
+                tmp[y * nx + x] = s;
+            }
+        }
+        for (let y = 0; y < ny; y += 1) {
+            for (let x = 0; x < nx; x += 1) {
+                let s = 0;
+                for (let i = -r; i <= r; i += 1) {
+                    const yy = y + i;
+                    if (yy >= 0 && yy < ny) s += tmp[yy * nx + x] * k[i + r];
+                }
+                out[y * nx + x] = s;
+            }
+        }
+        return out;
+    }
+
+    /** A smooth surface of one score per cell over the cells drawn (`xy` interleaved, NaN where a cell is not
+     *  drawn): the mean score of each bin, both sums blurred, coloured blue (low) to red (high) through clear
+     *  at 0, and faded where few cells are. `{image, x0, y0, bin, nx, ny}` or null when nothing is scored. */
+    function heatSurface(xy, n, extent, values) {
+        const [x0, x1, y0, y1] = extent;
+        const span = Math.max(x1 - x0, y1 - y0);
+        if (!(span > 0) || !values || !n) return null;
+        const bin = span / HEAT_BINS;
+        const nx = Math.max(1, Math.ceil((x1 - x0) / bin) + 1);
+        const ny = Math.max(1, Math.ceil((y1 - y0) / bin) + 1);
+        const sum = new Float32Array(nx * ny);
+        const count = new Float32Array(nx * ny);
+        let scored = 0;
+        for (let i = 0, p = 0; i < n; i += 1, p += 2) {
+            const x = xy[p];
+            const y = xy[p + 1];
+            const v = values[i];
+            if (!(x === x) || !(y === y) || !(v === v) || !isFinite(v)) continue;
+            const j = Math.min(ny - 1, Math.floor((y - y0) / bin)) * nx + Math.min(nx - 1, Math.floor((x - x0) / bin));
+            sum[j] += v;
+            count[j] += 1;
+            scored += 1;
+        }
+        if (!scored) return null;
+        const s = blur(sum, nx, ny, HEAT_SIGMA);
+        const c = blur(count, nx, ny, HEAT_SIGMA);
+        // Faded out where the blurred cell count drops below a third of a typical bin inside the tissue.
+        const filled = Array.from(c).filter((v) => v > 1e-3).sort((a, b) => a - b);
+        const typical = filled.length ? filled[Math.floor(filled.length / 2)] : 1;
+        const canvas = document.createElement("canvas");
+        canvas.width = nx;
+        canvas.height = ny;
+        const g = canvas.getContext("2d");
+        const img = g.createImageData(nx, ny);
+        const hot = [215, 48, 39];
+        const cold = [49, 104, 180];
+        for (let j = 0; j < nx * ny; j += 1) {
+            if (c[j] <= 1e-3) continue;
+            const z = s[j] / c[j];
+            const t = Math.max(0, Math.min(1, (Math.abs(z) - HEAT_FROM) / (HEAT_FULL - HEAT_FROM)));
+            if (t <= 0) continue;
+            const fade = Math.min(1, c[j] / (typical / 3));
+            const rgb = z >= 0 ? hot : cold;
+            const q = j * 4;
+            img.data[q] = rgb[0];
+            img.data[q + 1] = rgb[1];
+            img.data[q + 2] = rgb[2];
+            img.data[q + 3] = Math.round(255 * 0.85 * Math.pow(t, 0.75) * fade);
+        }
+        g.putImageData(img, 0, 0);
+        return { image: canvas, x0, y0, bin, nx, ny };
+    }
+
     function bitmaskBase64(rows) {
         const bytes = new Uint8Array((rows.length + 7) >> 3);
         for (let i = 0; i < rows.length; i += 1) if (rows[i]) bytes[i >> 3] |= 1 << (i & 7);
@@ -471,6 +560,11 @@ window.ScimapEmbed = (function () {
             const P = window.ScimapPicker;
             this.canvas = h("canvas.sm-emb-gl", { "aria-label": "Embedding: every cell, colored", role: "img" });
             this.overlay = h("canvas.sm-emb-overlay", { "aria-hidden": "true" });
+            // A smooth surface of a per-cell score under the cells (a Hotspots map's `scatter.heat`).
+            this.heatCanvas = h("canvas.sm-emb-heat", { "aria-hidden": "true" });
+            this.heatKey = h("div.sm-emb-heatkey", { hidden: true, "aria-label": "Hotspot score: blue low, red high" },
+                h("span.sm-emb-heatkey-label", null, "Hotspot score"),
+                h("span.sm-emb-heatkey-row", null, h("span", null, "−3"), h("span.sm-emb-heatkey-bar"), h("span", null, "+3")));
             // Under the selection's own ink, so a lasso is drawn over the ROIs.
             this.roiCanvas = this.o.outlines ? h("canvas.sm-emb-rois", { "aria-hidden": "true" }) : null;
             this.roiButton = this.o.outlines ? h("button.sm-emb-btn.sm-emb-roi-toggle", { type: "button", hidden: true,
@@ -486,8 +580,8 @@ window.ScimapEmbed = (function () {
             this.selectButton = this.glass ? null : h("button.sm-emb-select", { type: "button", "aria-expanded": "false",
                 "data-tip": "Lasso, polygon, brush; add, take away, undo", onclick: () => this.setSelecting(!this.selecting) },
             icon("lasso", 13), h("span", null, "Select cells"));
-            this.plot = h("div.sm-emb-plot", { tabindex: "0", "aria-label": this.plotLabel() }, this.canvas, this.roiCanvas,
-                this.overlay, this.selectButton, this.rail, this.zoom, this.dock, this.glass ? this.legend : null, this.regionChip,
+            this.plot = h("div.sm-emb-plot", { tabindex: "0", "aria-label": this.plotLabel() }, this.heatCanvas, this.canvas,
+                this.roiCanvas, this.overlay, this.heatKey, this.selectButton, this.rail, this.zoom, this.dock, this.glass ? this.legend : null, this.regionChip,
                 this.card, this.message);
             this.tipNode = h("div.sm-emb-tip", { role: "tooltip", hidden: true });
             this.toast = h("div.sm-emb-toast", { hidden: true, role: "status" });
@@ -771,7 +865,7 @@ window.ScimapEmbed = (function () {
                 }
                 if (!this.gl) {
                     this.gl = window.ScimapScatterGL.create(this.canvas);
-                    this.gl.onView = () => { this.paintOverlay(); this.paintRois(); this.placeCard(); };
+                    this.gl.onView = () => { this.paintHeat(); this.paintOverlay(); this.paintRois(); this.placeCard(); };
                 }
                 this.coordMeta = xy.meta;
                 this.gl.setPoints(xy.arrays.xy, xy.meta.extent, Boolean(xy.meta.y_down));
@@ -786,6 +880,7 @@ window.ScimapEmbed = (function () {
                 this.applyRegion();
                 this.paintAll();
                 this.loadOutlines();
+                this.loadHeat();
             } catch (err) {
                 this.state.error = err.message;
                 this.message.textContent = err.message;
@@ -883,6 +978,56 @@ window.ScimapEmbed = (function () {
             }
             if (Number(spec.points || 1) !== Number(before.points || 1)) this.gl.setStyle({ scale: this.pointScale() });
             this.paintAll();
+            if (moved || ((spec.heat || {}).column || null) !== ((before.heat || {}).column || null)) this.loadHeat();
+        }
+
+        // -- the heat surface (a Hotspots map's `scatter.heat`) ------------------
+
+        /** Reads the per-cell score the spec names and bins it over the image drawn: the mean score of the
+         *  cells in each bin, smoothed (Gaussian, both sums blurred, so empty space stays empty). */
+        async loadHeat() {
+            const column = ((this.scatter || {}).heat || {}).column || null;
+            const seq = (this.heatSeq = (this.heatSeq || 0) + 1);
+            this.heat = null;
+            if (column && this.gl && this.state.info) {
+                try {
+                    const got = await this.data.color(column, this.state.info.stamp, null);
+                    if (seq !== this.heatSeq) return;
+                    this.heat = heatSurface(this.gl.xy, this.gl.n, this.gl.extent, got.arrays.values);
+                } catch (err) {
+                    if (seq !== this.heatSeq) return;
+                    this.heat = null;
+                }
+            }
+            this.heatKey.hidden = !this.heat;
+            this.paintHeat();
+        }
+
+        paintHeat() {
+            const canvas = this.heatCanvas;
+            if (!canvas) return;
+            const dpr = window.devicePixelRatio || 1;
+            const w = canvas.clientWidth;
+            const hgt = canvas.clientHeight;
+            if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(hgt * dpr)) {
+                canvas.width = Math.round(w * dpr);
+                canvas.height = Math.round(hgt * dpr);
+            }
+            const g = canvas.getContext("2d");
+            g.setTransform(dpr, 0, 0, dpr, 0, 0);
+            g.clearRect(0, 0, w, hgt);
+            const heat = this.heat;
+            if (!heat || !this.gl || this.state.loading) return;
+            // Bin (0, 0)'s corner and the far corner, on screen: a y-down map flips nothing, a y-up one does.
+            const [ax, ay] = this.gl.toScreen(heat.x0, heat.y0);
+            const [bx, by] = this.gl.toScreen(heat.x0 + heat.nx * heat.bin, heat.y0 + heat.ny * heat.bin);
+            g.save();
+            g.imageSmoothingEnabled = true;
+            g.imageSmoothingQuality = "high";
+            g.translate(ax, ay);
+            g.scale((bx - ax) / heat.nx, (by - ay) / heat.ny);
+            g.drawImage(heat.image, 0, 0);
+            g.restore();
         }
 
         /** The image picker on the plot (scimapImagePick.js): one image for

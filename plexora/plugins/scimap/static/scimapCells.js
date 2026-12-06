@@ -523,15 +523,20 @@ window.ScimapCells = (function () {
             // Filled with the name the run will use (unique among the data's
             // columns), so the result's name is never a surprise; typing over
             // it keeps the typed name, and clearing it goes back to the default.
+            // The default follows the settings (tools.auto_label): changing one updates the field
+            // while it holds the default (scimapWorkspace.js refreshDefaultLabel).
             const fallback = ctx.defaultLabel(cell) || "";
-            const input = h("input.sm-input.is-mono", { "aria-label": field.label, value: values.label || fallback,
-                placeholder: fallback, style: { width: "280px" }, spellcheck: "false" });
+            const input = h("input.sm-input.is-mono.sm-label-input", { "aria-label": field.label, value: values.label || fallback,
+                placeholder: fallback, style: { width: "280px" }, spellcheck: "false",
+                "data-cell": cell.id, "data-fallback": fallback });
             input.classList.toggle("is-default", !values.label);
             input.addEventListener("change", () => {
                 const v = input.value.trim();
-                if (!v) input.value = fallback;
-                input.classList.toggle("is-default", !v || v === fallback);
-                set(v && v !== fallback ? v : null, true);
+                const now = input.dataset.fallback || fallback;
+                if (!v) input.value = now;
+                const automatic = !v || v === now || v === fallback;
+                input.classList.toggle("is-default", automatic);
+                set(automatic ? null : v, true);
             });
             return input;
         }

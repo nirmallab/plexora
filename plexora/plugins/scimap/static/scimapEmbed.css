@@ -131,6 +131,7 @@
     outline: none;
 }
 
+.sm-emb-heat,
 .sm-emb-gl,
 .sm-emb-rois,
 .sm-emb-overlay {
@@ -140,9 +141,56 @@
     width: 100%;
 }
 
+.sm-emb-heat,
 .sm-emb-rois,
 .sm-emb-overlay {
     pointer-events: none;
+}
+
+/* A Hotspots map's heat surface: its key, small, bottom left; above the selection pill when there is one. */
+.sm-emb-heatkey {
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    background: var(--e-float-bg, rgba(255, 255, 255, 0.88));
+    border: 1px solid var(--e-edge, rgba(43, 50, 75, 0.12));
+    border-radius: 8px;
+    bottom: 10px;
+    color: var(--e-ink-2, #3d4560);
+    display: flex;
+    flex-direction: column;
+    font-size: 11px;
+    gap: 3px;
+    left: 10px;
+    padding: 5px 9px 6px;
+    pointer-events: none;
+    position: absolute;
+}
+
+.has-selection .sm-emb-heatkey {
+    bottom: 48px;
+}
+
+.sm-emb-heatkey[hidden] {
+    display: none;
+}
+
+.sm-emb-heatkey-label {
+    font-weight: 500;
+}
+
+.sm-emb-heatkey-row {
+    align-items: center;
+    display: flex;
+    font-variant-numeric: tabular-nums;
+    gap: 6px;
+}
+
+.sm-emb-heatkey-bar {
+    background: linear-gradient(90deg, rgb(49, 104, 180), rgba(255, 255, 255, 0) 50%, rgb(215, 48, 39));
+    border: 1px solid rgba(43, 50, 75, 0.15);
+    border-radius: 2px;
+    height: 7px;
+    width: 72px;
 }
 
 /* ROI outlines on or off; shown only when the image has some. */
