@@ -19,14 +19,14 @@ steps:
     target: {anchor: tool, tool: neighborhoods}
     text:
       why: >-
-        Around each {unit}, the step counts how many {units} of each kind lie within reach, then
-        clusters those counts. {Units} with similar surroundings get the same neighborhood, so a
+        Around each {unit}, the step takes the share of each kind among the {units} within reach,
+        then clusters those mixes. {Units} with similar surroundings get the same neighborhood, so a
         neighborhood is a recurring mixture, such as tumor with infiltrating immune cells, wherever
         it occurs.
       how: Press **Neighborhood detection** in the tool list to add the step.
       more: >-
-        The counts are standardized per kind before clustering, so a rare kind counts as much as a
-        shift in a common one. Neighborhoods are a description; they test nothing.
+        The shares are standardized per kind before clustering, so a shift in a rare kind counts as
+        much as one in a common kind. Neighborhoods are a description; they test nothing.
     complete: {when: {cell: {tool: neighborhoods, is: present}}, on: click}
     bind: {cell: {tool: neighborhoods, pick: new}}
     advance: auto

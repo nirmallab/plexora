@@ -45,6 +45,21 @@ def test_beginner_r4_13_every_view_of_every_family_has_reading_help():
     assert set(reading.families()) == set(views.FAMILY.values())
 
 
+#: Views whose first pattern no longer reads as the draft did, and why.
+REWRITTEN = {
+    # UX-R5-16 (WP27): the flag map has its own reading, not the generic tissue-map draft.
+    ("quality", "tissue"): "flags",
+    # Text audit 2026-12-06: these maps color every cell by a number (a distance, a gene), not by a label.
+    ("distance", "tissue"): "distance map", ("svg", "tissue"): "gene map",
+    # These tables hold counts, shares or ranks, with no p: the draft read every table as a test table.
+    ("composition", "table"): "counts", ("markers", "table"): "ranks", ("quality", "table"): "flags",
+    # Red is high on the dot plot's diverging scale; "dark" is either end.
+    ("groups", "dotplot"): "red", ("expression", "dotplot"): "red", ("markers", "dotplot"): "red",
+    # One word for a neighborhood: "domain" is SCIMAP Pro's.
+    ("neighborhoods", "holds"): "neighborhood",
+}
+
+
 def test_beginner_r4_13_reading_is_seeded_from_the_biologist_drafts():
     if not DRAFTS.is_file():
         pytest.skip("the review drafts are not in this checkout")
@@ -65,8 +80,8 @@ def test_beginner_r4_13_reading_is_seeded_from_the_biologist_drafts():
                 continue  # a view since retired (interaction "More or less only", owner 2026-12-06)
             entry = reading.for_view(fam, view, "imaging")
             assert entry, (fam, view)
-            if (fam, view) == ("quality", "tissue"):
-                continue  # UX-R5-16 (WP27): the flag map has its own reading, not the generic tissue-map draft
+            if (fam, view) in REWRITTEN:
+                continue
             first = strip(d["patterns"][0]["looks_like"]) if d.get("patterns") else None
             if first and "marker" not in first and "sampled" not in first:
                 assert entry["patterns"][0]["see"] == first, (fam, view)

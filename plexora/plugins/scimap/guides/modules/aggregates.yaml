@@ -19,7 +19,7 @@ steps:
     text:
       why: >-
         For each {unit}, the most common type in its neighborhood is taken; when it fills at least the
-        purity share, the {unit} is labelled with it.
+        purity share, the {unit} is labeled with it.
       how: Press **Cell aggregates** in the tool list to add the step.
       more: >-
         The other {units} are stored as 'non-significant': below the purity threshold, not a test result.

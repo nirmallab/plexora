@@ -22,7 +22,7 @@ steps:
         Each {sample}, or each patient, has one follow-up time, so each counts once however many {units} it
         holds. A patient still without the event at the end of follow-up counts for as long as they were seen.
       how: |-
-        Survival needs, under **Sample metadata** in Prepare data:
+        Survival needs, under **Sample details** in Prepare data:
 
         - a follow-up time per sample, in one unit (months, days),
         - an event per sample: 1 or 0, yes or no, dead or alive,

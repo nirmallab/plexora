@@ -143,9 +143,13 @@ def test_interpretation_r5_05_download_in_natural_order_on_the_pages_map(spaced,
 
 
 def test_beginner_r5_10_biologist_r5_03_reading_guide_matches_the_headline():
+    # Text audit 2026-12-06: Against chance says what its shuffle cannot separate; the matrix, which compares
+    # nothing with chance, points to Against chance rather than claiming it shows more.
+    assert "beyond shared compartments (the shuffle keeps where cells are" in \
+        reading.for_view("distance", "chance", "imaging", "µm")["cannot_conclude"]
+    assert "that is Against chance" in reading.for_view("distance", "matrix", "imaging", "µm")["cannot_conclude"]
     for view_id in ("chance", "matrix"):
         entry = reading.for_view("distance", view_id, "imaging", "µm")
-        assert "beyond shared compartments (the shuffle keeps positions, not compartments)" in entry["cannot_conclude"]
         assert "no chance comparison" not in entry["cannot_conclude"]
         assert "µm" not in str(entry)
     px = reading.for_view("distance", "matrix", "imaging", "px")

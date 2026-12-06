@@ -22,7 +22,7 @@ steps:
       how: |-
         Association with outcome needs:
 
-        - a sample column with two values, such as responder and non-responder, added under **Sample metadata** in Prepare data,
+        - a sample column with two values, such as responder and non-responder, added under **Sample details** in Prepare data,
         - at least 3 samples in each outcome and 5 in all.
       more: >-
         With fewer there is no test. The shares of each {sample}, side by side in {Unit} composition, still

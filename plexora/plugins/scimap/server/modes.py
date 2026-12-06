@@ -78,8 +78,8 @@ TEXT = {
     "umap": {"summary": "A two-dimensional map of the {units} by expression."},
     "markers": {"summary": "The {features} that set each cluster apart from the rest: what to read before "
                            "naming it.",
-                "fields": {"method": {"help": "Ranks the {features}; with {units} as the unit it describes the "
-                                              "groups, it does not test them."}}},
+                "fields": {"method": {"help": "Which statistic ranks the {features}. Cells are the unit, so it "
+                                              "describes the groups and tests nothing."}}},
     "composition": {"name": "{Unit} composition", "summary": "How many {units} of each kind, per {sample}, ROI or "
                                                              "other group.",
                     "fields": {"source": {"label": "{Unit} labels"}}},
@@ -92,8 +92,8 @@ TEXT = {
                     "fields": {"source": {"label": "{Unit} labels"}}},
     "neighborhoods": {"summary": "Finds recurring mixtures of {unit} kinds around each {unit}.",
                       "fields": {"source": {"label": "{Unit} labels"}}},
-    "compare": {"summary": "Whether something differs between groups of samples: the share of each {identity}, "
-                           "a {feature}, a measure or a spatial result, counting each sample once.",
+    "compare": {"summary": "Tests whether a share, a {feature}, a measure or a spatial result differs between "
+                           "groups of samples, counting each sample once.",
                 "fields": {"markers": {"label": "{Features}", "help": "Leave empty to compare every {feature}."}}},
     "regions": {"summary": "Labels each {unit} with the ROI it is in. Draw ROIs in the viewer or on the tissue "
                            "map, or bring them in from Plexora or external tools. Follows the viewer: an ROI drawn, "
@@ -103,18 +103,16 @@ TEXT = {
     "region_enrichment": {"summary": "Which {identity}s are over- or under-represented in each ROI, "
                                      "{sample} by {sample}.",
                           "fields": {"source": {"label": "{Unit} labels"}}},
-    "quality": {"summary": "Flags {units} in regions Plexora's image QC left out, {units} whose position looks "
-                           "wrong (isolated specks, crowded pile-ups), and {units} of odd size or with a faint "
-                           "nuclear stain. Nothing is deleted.",
+    "quality": {"summary": "Flags {units} that image QC left out, {units} alone or in pile-ups, and {units} of "
+                           "odd size or with a faint nuclear stain. Nothing is deleted.",
                 "fields": {"radius": {"help": "How far around each {unit} its neighbors are counted."},
-                           "strict": {"help": "How far from its {sample}'s usual crowding, size and nuclear stain "
-                                              "a {unit} must be to be flagged."},
-                           "image_qc": {"help": "Flag the {units} Plexora's image QC excluded: artifact regions, "
-                                                "blur, lost tissue. {Sample}s with no QC in the viewer are "
-                                                "skipped."},
-                           "cells": {"help": "Flag {units} far from their own {sample}'s usual size, nuclear stain "
-                                             "or, on spatial RNA, transcript count and control-probe share; and "
-                                             "any {sample} whose {units} as a whole differ from the others."},
+                           "strict": {"help": "How far from its {sample}'s usual crowding, size and stain a "
+                                              "{unit} must be to be flagged."},
+                           "image_qc": {"help": "Flag the {units} the viewer's image QC excluded (artifacts, blur, "
+                                                "lost tissue). {Sample}s with no QC are skipped."},
+                           "cells": {"help": "Flag {units} far from their {sample}'s usual size and nuclear stain "
+                                             "(on spatial RNA, transcripts and control share). Also flags "
+                                             "{sample}s whose {units} differ as a whole."},
                            "edge": {"label": "Flag edge {units}",
                                     "help": "Also flag {units} on the outer edge of the tissue."}}},
     "normalize": {"summary": "Scales each {unit} to the same total count, then logs it, into a layer every later "
@@ -133,8 +131,8 @@ TEXT = {
     "gradients": {"summary": "How each {feature} changes with distance from a structure, such as an ROI or a "
                              "{identity}, each {sample} on its own.",
                   "fields": {"markers": {"label": "{Features}",
-                                         "help": "Whether each one rises or falls with distance. Leave empty for "
-                                                 "every {feature}."},
+                                         "help": "The {features} scored for a rise or fall with distance. Leave "
+                                                 "empty for every {feature}."},
                              "labels": {"label": "{Identity}s",
                                         "help": "For the By cell type view: how far each {identity} sits from the "
                                                 "structure. Trends are scored for {features} only."}}},

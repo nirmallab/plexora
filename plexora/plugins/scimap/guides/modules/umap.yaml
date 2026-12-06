@@ -46,7 +46,9 @@ steps:
     title: Run the UMAP
     target: {anchor: cell.run, cell: "@add"}
     text:
-      how: Press **Run**. The seed is stored with the run, so the layout can be repeated.
+      how: >-
+        Press **Run**. With no **Seed** (the default) the layout differs each run; add a seed to
+        repeat it.
       done: The layout is stored with the step.
       outdated: The data it lays out has changed. Run it again for a layout of the current data.
     complete: {when: {cell: {ref: "@add", is: result}}, on: click}

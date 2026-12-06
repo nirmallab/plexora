@@ -14,7 +14,7 @@ views:
       or: Two images with different staining.
     - see: One peak with a long tail.
       may_mean: A small positive population.
-      or: Bright artefacts (debris, edges).
+      or: Bright artifacts (debris, edges).
     - see: (normalized ST) a spike at zero and few non-zero cells.
       may_mean: A gene expressed in a rare type.
       or: A lowly detected or control feature.

@@ -17,7 +17,7 @@ steps:
     target: {anchor: tool, tool: subset}
     text:
       why: >-
-        Some questions are about part of the tissue or one population: the tumour region only, the
+        Some questions are about part of the tissue or one population: the tumor region only, the
         immune {units}, the {units} that passed quality control.
       how: >-
         Press **Subsets** in the bar at the top of the page. Add a subset, give it a filter, and

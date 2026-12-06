@@ -26,7 +26,7 @@ steps:
         Compare groups needs three things, and the tool list says which is missing:
 
         - several {sample}s in the data,
-        - a sample column with at least two groups, such as condition, added under **Sample metadata** in Prepare data,
+        - a sample column with at least two groups, such as condition, added under **Sample details** in Prepare data,
         - at least 3 samples in every group.
       more: |-
         With fewer than 3 samples in a group there is no test here, and that is the honest answer: two against two cannot separate a real difference from the spread between patients.
@@ -72,12 +72,13 @@ steps:
     target: {anchor: cell.figure, cell: "@add", panel: forest}
     text:
       look: >-
-        One row per {identity}. With two groups, the point is the difference between the groups'
-        median shares, with a bootstrap 95% interval; an interval far from zero is a clearer
-        difference than one that crosses it. With three or more groups and no **Against**, one
-        rank test runs across all of them and there is no single difference to draw. The headline
-        counts the {identity} kinds with an adjusted p (Benjamini-Hochberg) below 0.05, and says how
-        many samples were counted.
+        One row per {identity}. With two groups, the point is the log2 ratio of the groups' shares
+        (a Hodges-Lehmann shift: 1 is twice the share, -1 half), with its interval; an interval clear
+        of zero is a clearer difference than one that crosses it. With few samples the interval
+        cannot reach 95%, and the table says the level it reached. With three or more groups and no
+        **Against**, one rank test runs across all of them and there is no single difference to
+        draw. The headline counts the rows with an adjusted p (Benjamini-Hochberg) below 0.05, and
+        says how many samples were counted.
       more: >-
         A share can change because another kind changed: if one kind doubles, every other kind's
         share falls. Read the differences together, and check the counts in {Unit} composition.
