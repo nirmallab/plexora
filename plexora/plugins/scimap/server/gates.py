@@ -70,8 +70,12 @@ def _gates_of(project) -> dict:
     try:
         ds = api.project_data(project)
         # Only gates narrowed from the marker's full range: a row the panel seeded
-        # by visiting a marker is not a gate (`model.active_gates`).
-        found = {"active": dict(model.active_gates(ds)),
+        # by visiting a marker is not a gate (`model.active_gates`). Telling them
+        # apart needs each marker's range, which loads the whole table (and its
+        # spatial index); a project with no stored rows has no gates, and the
+        # store alone says so -- a new notebook of four large tables waited
+        # seconds on every view for that.
+        found = {"active": dict(model.active_gates(ds)) if model.gate_rows(ds) else {},
                  "logged": bool(getattr(getattr(ds, "project", None), "log_transformed", False))}
         # Each caller needs only some of these: one that cannot be read fails
         # only the callers that ask for it (`_rows_of`, `marker_status`).

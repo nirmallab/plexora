@@ -98,7 +98,16 @@ window.ScimapGuide = (function () {
         "cell.figure": (t, s) => s && ((t.panel && s.querySelector('figure.sm-view[data-panel="' + t.panel + '"]')) ||
             s.querySelector("figure.sm-view") || s.querySelector(".sm-result")),
         "cell.foot": (t, s) => s && (s.querySelector(".sm-cell-foot") || s),
-        "cell.next": (t, s) => s && ((t.tool && s.querySelector('[data-guide="next:' + t.tool + '"]')) || s.querySelector(".sm-next")),
+        // Under the step, outside its card (`smAfter`).
+        "cell.next": (t, s) => {
+            const places = [s && s.smAfter, s].filter(Boolean);
+            for (const p of places) {
+                const hit = (t.tool && p.querySelector('[data-guide="next:' + t.tool + '"]')) || p.querySelector(".sm-next")
+                    || p.querySelector(".sm-wf-nextblock");
+                if (hit) return hit;
+            }
+            return null;
+        },
         "cell.tv": (t, s) => s && (s.querySelector(".sm-foot-act") || s.querySelector(".sm-tv")),
         "cell.menu": (t, s) => s && s.querySelector('.sm-cell-head button[aria-label="Step menu"]'),
         "cell.stale": (t, s) => s && (s.querySelector(".sm-stale") || s.querySelector(".sm-cell-head")),

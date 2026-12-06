@@ -1340,7 +1340,7 @@ window.ScimapSetup = (function () {
             const facts = h("ul.sm-setup-facts", null,
                 fact(plural(first.markers || 0, "variable") + " are the features; " + plural(obs.length, "obs column") + " " + (obs.length === 1 ? "is" : "are") + " metadata."),
                 split ? fact("Each project is one image of this file: " + some(group.rows.map((r) => (r.subset || {}).value).filter(Boolean), 5) + ", by " + split + ".") : null);
-            const pickers = split ? [["celltype", "Cell type", "None"]] : [["image_id", "Image ID", "One image"], ["celltype", "Cell type", "None"]];
+            const pickers = split ? [] : [["image_id", "Image ID", "One image"]];
             // X and Y always: the file may hold several position pairs (µm and pixels).
             ["y", "x"].forEach((m) => pickers.unshift([m, ROLE_WORDS[m], (first.missing || []).includes(m) ? "" : "From the file"]));
             const grid = h("div.sm-cb-map.is-pairs");
@@ -1564,12 +1564,10 @@ window.ScimapSetup = (function () {
         folderFold() {
             const cell = this.prepare;
             const d = this.data;
-            const fold = Kit.fold({ label: "Advanced", hint: "Results folder", open: this.state.advanced,
-                onToggle: (v) => { this.state.advanced = v; },
-                content: () => h("div.sm-setup-rows", null, Kit.row({ title: "Results folder",
-                    desc: "The working file, every step's results and their history go here.",
-                    below: window.ScimapPrepare.folderBlock(cell, this.ctx(), d) })) });
-            return h("div.sm-kit-card.is-fold", null, fold.node);
+            // In plain sight, not under Advanced: where the results go is a
+            // choice people make, not a setting they hunt for.
+            return Kit.card({ title: "Results folder" }, h("div.sm-kit-card-body", null,
+                window.ScimapPrepare.folderBlock(cell, this.ctx(), d)));
         }
 
         // -- 4. Review ----------------------------------------------------------------

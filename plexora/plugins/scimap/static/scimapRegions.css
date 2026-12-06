@@ -424,3 +424,27 @@
 .sm-rg-change .sm-rg-perimg li { color: var(--text-secondary); font-size: 11.5px; justify-content: space-between; }
 .sm-rg-perimg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-rg-perimg-n { color: var(--text-muted); flex: none; font-variant-numeric: tabular-nums; }
+
+/* The map laid out as View data's Spatial tab (owner, 2026-12-05): a bar above it (Color by, the image,
+   then the drawing tools), the colour key in a column beside it, the point size at its bottom right. */
+.sm-rg-map { display: flex; flex-direction: column; }
+.sm-rg-top {
+    align-items: center; background: var(--surface-1); border-bottom: 1px solid var(--border-subtle); display: flex;
+    flex: none; flex-wrap: wrap; gap: 8px 10px; min-height: 48px; padding: 7px 12px;
+}
+.sm-rg-toplabel { color: var(--text-muted); font-size: 12.5px; }
+.sm-rg-topslot { align-items: center; display: inline-flex; gap: 2px; min-width: 0; }
+.sm-rg-topslot:empty { display: none; }
+.sm-rg-topslot .sm-rg-pick.sm-pick { border-color: var(--sm-ui-edge); min-width: 150px; }
+.sm-rg-topslot .sm-rg-pick.sm-pick:hover { border-color: var(--sm-ui-edge-strong); }
+.sm-rg-mapbody { display: flex; flex: 1; gap: 10px; min-height: 0; min-width: 0; }
+.sm-rg-canvas { flex: 1; min-height: 0; min-width: 0; position: relative; }
+.sm-rg-keycol { flex: none; max-width: 250px; min-width: 184px; overflow: auto; padding: 12px 12px 12px 0; width: 24%; }
+.sm-rg-keycol[hidden] { display: none; }
+.sm-rg-keycol .sm-emb-legcol { max-width: none; min-width: 0; width: 100%; }
+@media (max-width: 900px) {
+    .sm-rg-keycol { display: none; }
+    .sm-rg-top .sm-rg-barbtn span { display: none; }
+}
+/* The point size reads as View data's display dock does: a plain label, not a heading. */
+.sm-rg-dock.is-right .sm-rg-docktitle { color: var(--text-secondary); font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; }

@@ -410,11 +410,15 @@ def create_table_project(path, *, name=None, dataset=None, split_by=None) -> dic
             when that name is taken.
         dataset (str | dict, optional): File it under this dataset: an
             existing dataset's id, or `{"new": "Name"}`.
-        split_by (str, optional): An AnnData whose cells come from several
-            images (`preview_table`'s `images`) is registered one project per
-            image, each reading its own cells (`subset`), named
-            `"<name> <image>"` and filed together in `dataset` -- a new
-            dataset named after the file when none is given.
+        split_by (str, optional): The column that tells the table's images
+            apart: one project per image, named `"<name> <image>"` and filed
+            together in `dataset` -- a new dataset named after the file when
+            none is given. An AnnData (`preview_table`'s `images`) keeps one
+            file and each project reads its own cells (`subset`); a CSV, TSV
+            or Parquet is written again as one file per image (cells copied
+            as written), each registered on its own. A flat table is never
+            refused for holding several images: without `split_by` it is one
+            project.
 
     Returns:
         dict: `project_info` of the new project (the first one, when split),
@@ -445,7 +449,42 @@ def create_table_project(path, *, name=None, dataset=None, split_by=None) -> dic
             out, i = f"{wanted} {i}", i + 1
         taken.add(out.casefold())
         return out
-    images = preview_table(path).get("images") or {} if _table_type(path) == "anndata" else {}
+    def own_dataset():
+        # A dataset of its own, never one that happens to share the name.
+        names = {d["name"].casefold() for d in list_datasets()}
+        label, i = base, 2
+        while label.casefold() in names:
+            label, i = f"{base} {i}", i + 1
+        return {"new": label}
+
+    kind = _table_type(path)
+    if split_by is not None and kind in ("csv", "parquet"):
+        # A flat table of several images: one file per image, each registered
+        # as its own project (each is copied into its project's folder, so the
+        # parts are written to a temporary folder and gone afterwards).
+        import tempfile
+
+        try:
+            with tempfile.TemporaryDirectory(prefix="plexora-split-") as tmp:
+                parts = _split_flat(path, split_by, tmp)
+                if len(parts) < 2:
+                    made = [scripting.import_sample(str(path), name=free(base), dataset=dataset, wait=True)]
+                else:
+                    dataset = dataset or own_dataset()
+                    made = []
+                    for label, part in parts:
+                        project = scripting.import_sample(part, name=free(f"{base} {label}"), dataset=dataset,
+                                                          wait=True)
+                        made.append(project)
+                        if isinstance(dataset, dict):
+                            dataset = _dataset_of(project) or dataset
+        except Exception as exc:  # noqa: BLE001 -- one message for any refusal
+            raise ValueError(str(exc) or f"{Path(path).name} could not be registered") from exc
+        info = project_info(made[0])
+        if not info["has_table"]:
+            raise ValueError(f"{Path(path).name} was registered but holds no cell table")
+        return {**info, "projects": made}
+    images = preview_table(path).get("images") or {} if kind == "anndata" else {}
     if images and split_by is None:
         column, values = next(iter(images.items()))
         shown = ", ".join(str(v) for v in values[:4]) + (" ..." if len(values) > 4 else "")
@@ -457,13 +496,7 @@ def create_table_project(path, *, name=None, dataset=None, split_by=None) -> dic
         else:
             if split_by not in images:
                 raise ValueError(f"{split_by!r} is not a column that splits {Path(path).name} into images")
-            if not dataset:
-                # A dataset of its own, never one that happens to share the name.
-                names = {d["name"].casefold() for d in list_datasets()}
-                label, i = base, 2
-                while label.casefold() in names:
-                    label, i = f"{base} {i}", i + 1
-                dataset = {"new": label}
+            dataset = dataset or own_dataset()
             made = []
             for value in images[split_by]:
                 project = scripting.import_sample(str(path), name=free(f"{base} {value}"), dataset=dataset, wait=True)
@@ -481,6 +514,70 @@ def create_table_project(path, *, name=None, dataset=None, split_by=None) -> dic
     if not info["has_table"]:
         raise ValueError(f"{Path(path).name} was registered but holds no cell table")
     return {**info, "projects": made}
+
+
+def flat_images(path, column) -> list:
+    """The distinct values of `column` in a CSV, TSV or Parquet, in the order
+    they first appear, read from the whole column (never a sample: a table
+    sorted by image holds its second image past any sample). Empty cells are
+    not an image."""
+    from pathlib import Path
+
+    import polars as pl
+
+    from plexora.server.models.adapters.flat_table import delimited_options
+
+    kind = _table_type(path)
+    if kind == "parquet":
+        frame = pl.scan_parquet(str(path))
+    else:
+        options = delimited_options(Path(path))
+        options.pop("decimal_comma", None)
+        frame = pl.scan_csv(str(path), infer_schema=False, **options)
+    if column not in frame.collect_schema().names():
+        raise ValueError(f"{Path(path).name} has no column {column!r}")
+    values = (frame.select(pl.col(column).cast(pl.Utf8)).unique(maintain_order=True)
+              .collect().get_column(column).to_list())
+    return [v for v in values if v is not None and str(v).strip() != ""]
+
+
+def _split_flat(path, column, folder) -> list:
+    """`[(image, part)]`: the table at `path` written again as one file per
+    value of `column`, into `folder`, in the table's own format. A delimited
+    table's cells are copied as the text they were written as (`as_text`), so
+    no value is re-spelled; a Parquet keeps its types. Rows with no image are
+    one more part, named "no image"."""
+    import re
+    from pathlib import Path
+
+    import polars as pl
+
+    from plexora.server.models.adapters.flat_table import delimited_options, read_flat_table
+
+    source = Path(path)
+    kind = _table_type(path)
+    frame = read_flat_table(source, kind, as_text=True)
+    if column not in frame.columns:
+        raise ValueError(f"{source.name} has no column {column!r}")
+    key = pl.col(column).cast(pl.Utf8)
+    frame = frame.with_columns(pl.when(key.str.strip_chars() == "").then(None).otherwise(key).alias("__image__"))
+    separator = delimited_options(source).get("separator", ",") if kind != "parquet" else None
+    out, used = [], set()
+    for (value,), part in frame.partition_by("__image__", as_dict=True, maintain_order=True).items():
+        part = part.drop("__image__")
+        label = "no image" if value is None else str(value)
+        stem = re.sub(r"[^\w.+-]+", "_", f"{source.stem}_{label}").strip("_") or "part"
+        name, i = stem, 2
+        while name.casefold() in used:
+            name, i = f"{stem}_{i}", i + 1
+        used.add(name.casefold())
+        target = Path(folder) / (name + (source.suffix or ".csv"))
+        if kind == "parquet":
+            part.write_parquet(target)
+        else:
+            part.write_csv(target, separator=separator)
+        out.append((label, str(target)))
+    return out
 
 
 def _dataset_of(project):

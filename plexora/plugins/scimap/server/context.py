@@ -273,10 +273,55 @@ def resolve(kind, ref) -> dict:
 RESULTS_DIRNAME = "scimap_analysis"
 
 
+#: Where each table added on the start page came from: `{project: folder}`.
+#: A CSV or Parquet is copied into the project's own folder when it is
+#: registered, so the record alone says the copy's folder, never the person's.
+SOURCES_FILE = "table_sources.json"
+
+
+def _sources_path():
+    from plexora.plugins.scimap.server import store
+
+    return store.root() / SOURCES_FILE
+
+
+def remember_sources(projects, path) -> None:
+    """Record that `projects` were made from the table at `path`: their
+    results then default to a folder beside it, not beside Plexora's copy."""
+    import json
+    import os
+
+    folder = str(Path(os.path.expanduser(str(path).strip().strip("'\"").rstrip("/\\"))).absolute().parent)
+    target = _sources_path()
+    try:
+        known = json.loads(target.read_text()) if target.is_file() else {}
+    except (OSError, ValueError):
+        known = {}
+    known.update({str(p): folder for p in projects or ()})
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".tmp")
+        tmp.write_text(json.dumps(known, indent=1))
+        os.replace(tmp, target)
+    except OSError:
+        pass  # only a default is lost
+
+
+def source_folder(project) -> str | None:
+    """The folder `project`'s table was added from, when the start page added it."""
+    import json
+
+    try:
+        return json.loads(_sources_path().read_text()).get(str(project))
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def default_results_dir(context) -> str:
     """`scimap_analysis/` beside the data: for a project, in its table's
-    folder; for a dataset, in the folder its tables share, else the first
-    project's. Plexora's own folder when that cannot be written to."""
+    folder (the folder it was added from, for a table copied in); for a
+    dataset, in the folder its tables share, else the first project's.
+    Plexora's own folder when that cannot be written to."""
     import os
 
     folders = []
@@ -286,7 +331,7 @@ def default_results_dir(context) -> str:
         except ContextError:
             continue
         if info.get("has_table"):
-            folders.append(info["folder"])
+            folders.append(source_folder(name) or info["folder"])
     if folders:
         shared = folders[0] if len(set(folders)) == 1 else None
         base = Path(shared or folders[0])

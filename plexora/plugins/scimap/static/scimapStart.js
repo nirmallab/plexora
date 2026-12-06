@@ -24,6 +24,12 @@ window.ScimapStart = (function () {
     const desktop = () => Boolean(window.PlexoraDesktop) && typeof attachDropTarget === "function";
     const baseName = (path) => String(path || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop();
     const parentName = (path) => baseName(String(path || "").replace(/[\\/]+$/, "").replace(/[\\/][^\\/]*$/, ""));
+    //: Formats always made one project per image (a project is one image).
+    const ANNDATA_FORMATS = ["h5ad", "zarr"];
+    //: How many images a table's image column names (the whole column; 0 or 1: one image).
+    const imagesOf = (t) => (t && (t.image_count || (t.images || []).length)) || 0;
+    const plural = (k, word) => n(k) + " " + word + (k === 1 ? "" : "s");
+    const some = (list, k) => list.slice(0, k).join(", ") + (list.length > k ? ", …" : "");
 
     function render(ws) {
         ws.clear();
@@ -207,21 +213,37 @@ window.ScimapStart = (function () {
 
         meta(t) {
             const bits = [FORMATS[t.format] || String(t.format || "").toUpperCase()];
-            if (t.cells != null) bits.push(n(t.cells) + " cells");
+            if (t.cells != null) bits.push(plural(t.cells, "cell"));
             else if (t.size) bits.push(bytes(t.size));
-            if (t.columns != null) bits.push(n(t.columns) + " columns");
-            if (t.images && t.images.length > 1) bits.push(t.images.length + " images");
+            if (t.columns != null) bits.push(plural(t.columns, "column"));
+            if (imagesOf(t) > 1) bits.push(imagesOf(t) + " images");
             return bits.join(" · ");
         }
 
+        /** One table of several images: a project per image (by its image
+         *  column), or, for a CSV or Parquet, one project. An AnnData is
+         *  always split: a project is one image. */
         showOne(t, found) {
-            const go = button("Create notebook", { kind: "primary", onclick: () => this.createOne(t, go) });
+            const many = imagesOf(t) > 1;
+            const mustSplit = many && ANNDATA_FORMATS.includes(t.format);
+            let split = many;
+            const quiet = h("span.sm-start-quiet");
+            const go = button("Create notebook", { kind: "primary", onclick: () => this.createOne(t, go, split ? t.image_column : null) });
+            const paint = () => {
+                quiet.textContent = split ? "becomes " + imagesOf(t) + " projects, one per image" : "becomes a project";
+            };
+            const choice = many && !mustSplit ? window.ScimapUi.segmented({ label: "Projects", value: "split",
+                choices: [{ value: "split", label: "A project per image" }, { value: "one", label: "One project" }],
+                onChange: (v) => { split = v === "split"; paint(); } }) : null;
+            paint();
             this.append(
-                h("div.sm-start-found-head", null, h("span.sm-start-section", null, "Found"),
-                    h("span.sm-start-quiet", null, "becomes a project")),
+                h("div.sm-start-found-head", null, h("span.sm-start-section", null, "Found"), quiet),
                 h("div.sm-start-table", null, icon("fileTable", "sm"),
                     h("span.sm-start-table-name", { title: t.path }, baseName(t.path)),
                     h("span.sm-start-table-meta", null, this.meta(t))),
+                many ? h("div.sm-start-split", null,
+                    h("span", null, imagesOf(t) + " images in " + t.image_column + (t.images.length ? " (" + some(t.images, 3) + ")" : "")),
+                    choice ? choice.node : null) : null,
                 ...found.warnings.map((w) => this.note("info", w)),
                 this.leftOut(found),
                 h("div.sm-start-found-foot", null, h("span.sm-spacer"), go));
@@ -233,11 +255,29 @@ window.ScimapStart = (function () {
             const nameInput = h("input.sm-start-name", { type: "text", value: found.name || "", "aria-label": "Dataset name",
                 spellcheck: "false", oninput: () => paintFoot() });
             const count = h("span.sm-start-quiet");
-            const go = button("Create dataset notebook", { kind: "primary", onclick: () => this.createMany(found, picked, nameInput.value.trim(), go) });
+            // Tables of several images: a project per image, unless switched off
+            // (an AnnData is split either way: a project is one image).
+            const multi = found.tables.filter((t) => !t.error && imagesOf(t) > 1);
+            let split = true;
+            const splitMap = () => {
+                const out = {};
+                multi.forEach((t) => { if (picked.has(t.path) && (split || ANNDATA_FORMATS.includes(t.format))) out[t.path] = t.image_column; });
+                return out;
+            };
+            const go = button("Create dataset notebook", { kind: "primary",
+                onclick: () => this.createMany(found, picked, nameInput.value.trim(), go, splitMap()) });
             const paintFoot = () => {
-                count.textContent = picked.size + " of " + found.tables.length + " tables · a project each";
+                const map = splitMap();
+                const projects = [...picked].reduce((sum, p) => {
+                    const t = found.tables.find((x) => x.path === p);
+                    return sum + (map[p] ? imagesOf(t) : 1);
+                }, 0);
+                count.textContent = picked.size + " of " + found.tables.length + " tables · " + plural(projects, "project");
                 go.disabled = picked.size === 0 || !nameInput.value.trim();
             };
+            const splitBox = multi.some((t) => !ANNDATA_FORMATS.includes(t.format)) ? window.ScimapKit.checkbox({ checked: true,
+                label: "A project per image, for " + (multi.length === 1 ? "the table" : "the " + multi.length + " tables") + " with an image column",
+                onChange: (on) => { split = on; paintFoot(); } }) : null;
             const rows = found.tables.map((t) => {
                 const box = kit.checkbox({ checked: picked.has(t.path), disabled: Boolean(t.error), label: baseName(t.path),
                     onChange: (on) => { if (on) picked.add(t.path); else picked.delete(t.path); paintFoot(); } });
@@ -250,6 +290,9 @@ window.ScimapStart = (function () {
                     h("span.sm-start-quiet", null, found.tables.length + " cell tables")),
                 h("label.sm-start-name-row", null, h("span", null, "Dataset"), nameInput),
                 h("div.sm-start-tables", null, ...rows),
+                splitBox ? h("label.sm-start-split", null, splitBox.node,
+                    h("span", null, "A project per image for " + (multi.length === 1 ? multi[0].name : multi.length + " tables") +
+                        " (by " + [...new Set(multi.map((t) => t.image_column))].join(", ") + ")")) : null,
                 ...found.warnings.map((w) => this.note("info", w)),
                 this.leftOut(found),
                 h("div.sm-start-found-foot", null, count, h("span.sm-spacer"), go));
@@ -299,11 +342,11 @@ window.ScimapStart = (function () {
             }
         }
 
-        async createMany(found, picked, name, btn) {
+        async createMany(found, picked, name, btn, splitBy) {
             if (this.busy || !picked.size) return;
-            this.working(btn, true, "Creating " + picked.size + " projects…");
+            this.working(btn, true, "Creating projects…");
             try {
-                const answer = await API.newTables([...picked], name);
+                const answer = await API.newTables([...picked], name, splitBy);
                 if (answer.skipped && answer.skipped.length) {
                     this.ws.toast(answer.skipped.length + " left out: " + answer.skipped.map((s) => s.name).join(", "));
                 }

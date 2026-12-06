@@ -153,17 +153,18 @@ def test_owner_req_01_three_route_cards_in_order_with_what_follows():
         assert o["route"]["what"] and o["route"]["next"].startswith("Next: ")  # BEGINNER-R4-11
 
 
-def test_d6_preferred_only_with_an_image_and_gating_locked_without_one():
+def test_d6_preferred_only_with_an_image_and_the_viewer_locked_without_one():
     shown = {o["id"]: o for o in _identity(_doc())["choose"]["options"]}
     assert shown["viewer"]["route"]["tag"] == "Preferred · takes longer"
     assert shown["viewer"]["recommended"] and not shown["clustering"]["recommended"]
     assert not any(o["route"].get("locked") for o in shown.values())
     table_only = {o["id"]: o for o in _identity(_doc(), missing=["a"])["choose"]["options"]}
-    for gating in ("viewer", "gating"):
-        assert table_only[gating]["route"]["locked"] and table_only[gating]["route"]["tag"] == "Needs an image"
-        assert "only a cell table" in table_only[gating]["route"]["reason"]
+    assert table_only["viewer"]["route"]["locked"] and table_only["viewer"]["route"]["tag"] == "Needs an image"
+    assert "only a cell table" in table_only["viewer"]["route"]["reason"]
     assert not any("Preferred" in o["route"]["tag"] for o in table_only.values())
-    assert table_only["clustering"]["recommended"] and not table_only["clustering"]["route"].get("locked")
+    # Owner 2026-12-05: gating on the data reads histograms, not the image -- open, and the suggestion.
+    assert not table_only["gating"]["route"].get("locked") and table_only["gating"]["recommended"]
+    assert not table_only["clustering"]["route"].get("locked") and not table_only["clustering"]["recommended"]
 
 
 def test_d6_choosing_a_gating_route_without_an_image_is_refused_with_the_link(monkeypatch):
@@ -175,6 +176,8 @@ def test_d6_choosing_a_gating_route_without_an_image_is_refused_with_the_link(mo
     assert caught.value.action["kind"] == "link_image" and caught.value.action["target"] == "a"
     workflow.apply(doc, {"op": "choose", "stage": "identity", "option": "clustering"})
     assert doc["workflow"]["choices"]["identity"] == "clustering"
+    workflow.apply(doc, {"op": "choose", "stage": "identity", "option": "gating"})
+    assert doc["workflow"]["choices"]["identity"] == "gating"
     monkeypatch.setattr(context, "has_image", lambda name: True)
     workflow.apply(doc, {"op": "choose", "stage": "identity", "option": "viewer"})
     assert doc["workflow"]["choices"]["identity"] == "viewer"

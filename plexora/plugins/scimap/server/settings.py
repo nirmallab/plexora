@@ -70,8 +70,13 @@ def _measure(document, work, pairs) -> None:
     sizes = {}
     for image in shown:
         try:
+            from plexora import api
             from plexora.plugins.roi.server.repository import ROIRepository
 
+            # A project made from a table alone has no image, only a blank
+            # frame: there is nothing for its cells to land on, and no share.
+            if not (api.project_info(image["project"]) or {}).get("image"):
+                continue
             sizes[image["name"]] = ROIRepository(image["project"]).image_size()
         except Exception:  # noqa: BLE001 -- no size, no share
             sizes[image["name"]] = (None, None)
@@ -144,9 +149,12 @@ def points(document, work, *, x_column=None, y_column=None, obsm=None, axes=(0, 
         raise RunError("invalid_input", f"{image} is not an image of this notebook.")
     project = target["project"]
     try:
+        from plexora import api
         from plexora.plugins.roi.server.repository import ROIRepository
 
-        width, height = ROIRepository(project).image_size()
+        # No image (a table alone): no frame to measure the positions against.
+        width, height = (ROIRepository(project).image_size()
+                         if (api.project_info(project) or {}).get("image") else (None, None))
     except Exception:  # noqa: BLE001 -- drawn without the image's frame
         width, height = None, None
     numbers = {c["name"] for c in work.get("columns") or [] if c.get("kind") == "number"}

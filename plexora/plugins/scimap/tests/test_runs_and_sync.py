@@ -129,6 +129,8 @@ def test_a6_a_cell_types_run_keeps_the_gate_thresholds(monkeypatch):
     monkeypatch.setattr(api, "project_data", lambda project: project)
     monkeypatch.setattr(model, "active_gates", lambda ds: {"CD3": (0.5, 9.0), "CD4": (1.25, 8.0)} if ds == "a"
                         else {"CD3": (0.75, 9.0)})
+    # Stored rows exist, so gates._gates_of reads the ranges.
+    monkeypatch.setattr(model, "gate_rows", lambda ds: [{"channel": "stored"}])
     doc = {"context": {"projects": ["a", "b"]}, "cells": []}
     eff = tools.effective("celltypes", {"rules": [{"name": "T", "pos": ["CD3"]}]}, {**WORK, "images": ["a", "b"]},
                           doc, "c1")

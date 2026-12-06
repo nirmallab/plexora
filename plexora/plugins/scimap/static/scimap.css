@@ -8828,6 +8828,51 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     display: inline-flex;
 }
 
+/* The image stepper (scimapImagePick.js control): previous, the image and its place, next -- the ROIs
+   sheet's, on every tissue map (owner, 2026-12-05). */
+.sm-ipick-step {
+    align-items: center;
+    background: var(--surface-1);
+    border: 1px solid var(--sm-ui-edge);
+    border-radius: 8px;
+    display: inline-flex;
+    gap: 1px;
+    max-width: 300px;
+    min-width: 0;
+    padding: 1px;
+}
+.sm-ipick-step .sm-ipick {
+    background: none;
+    border: 0;
+    font-weight: 600;
+    height: 24px;
+    max-width: 220px;
+}
+.sm-ipick-step .sm-ipick:hover,
+.sm-ipick-step .sm-ipick.is-open { background: var(--sm-ui-fill); }
+.sm-ipick-of {
+    color: var(--text-muted);
+    flex: none;
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+}
+.sm-ipick-arrow {
+    align-items: center;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: inline-flex;
+    flex: none;
+    height: 24px;
+    justify-content: center;
+    width: 22px;
+}
+.sm-ipick-arrow:hover { background: var(--sm-ui-fill); color: var(--sm-ink); }
+.sm-ipick-arrow:focus-visible { box-shadow: var(--sm-ui-ring); outline: none; }
+
 .sm-annot-preview-head .sm-ipick {
     margin-right: 4px;
 }
@@ -10641,3 +10686,135 @@ label.sm-start-table:hover { background: var(--sm-hover); }
     .sm-start-row { flex-direction: column; }
     .sm-start-card-top { align-items: flex-start; flex-direction: column; }
 }
+
+/* A request the page waits on, past 400 ms (scimapApi.js busy): a thin moving
+   bar under the top bar. */
+.sm-busy {
+    height: 2px;
+    left: 0;
+    overflow: hidden;
+    pointer-events: none;
+    position: absolute;
+    right: 0;
+    z-index: 70;
+}
+
+.sm-busy::after {
+    animation: sm-indeterminate 1.2s var(--sm-ease) infinite;
+    background: var(--sm-primary);
+    content: "";
+    height: 100%;
+    left: 0;
+    position: absolute;
+    top: 0;
+    width: 32%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sm-busy::after { animation: none; opacity: 0.6; width: 100%; }
+}
+
+/* What comes after a step (scimapCells.js `after`): under the step, outside
+   its card, so it is not read as part of the result and a folded step still
+   shows it. A short rule ties it to the step above. */
+.sm-cell-after {
+    container-type: inline-size;
+    margin-top: -4px;
+    padding-left: 22px;
+    position: relative;
+}
+
+.sm-cell-after::before {
+    border-left: 2px solid var(--sm-rule);
+    bottom: 50%;
+    content: "";
+    left: 10px;
+    position: absolute;
+    top: -10px;
+}
+
+.sm-cell-after > .sm-next {
+    justify-content: flex-start;
+    min-height: 32px;
+}
+
+.sm-cell-after > .sm-wf-stepfoot.is-next {
+    border-top: 0;
+    margin: 0;
+    padding: 0;
+}
+
+/* A table of several images on the start page: how many, and a project per image or one. */
+.sm-start-split {
+    align-items: center;
+    color: var(--text-secondary);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+    gap: 8px 12px;
+    justify-content: space-between;
+}
+label.sm-start-split { cursor: pointer; justify-content: flex-start; }
+
+/* A Run just pressed (scimapWorkspace.js startingRun): the button answers at
+   once, until the step's progress line takes over. */
+.sm-btn.is-starting { cursor: progress; opacity: 1; }
+.sm-btn-primary .sm-spin { border-color: rgba(255, 255, 255, 0.35); border-top-color: #fff; }
+.sm-cell.is-starting { border-color: var(--sm-ui-edge-strong, #c9d2e3); }
+
+/* The data new steps use just changed (scimapWorkspace.js followDataCurrent): the picker lights up once. */
+@keyframes sm-data-changed {
+    0% { box-shadow: 0 0 0 0 rgba(43, 50, 75, 0.35); background: var(--sm-ok-fill, #e7f6ec); }
+    100% { box-shadow: 0 0 0 8px rgba(43, 50, 75, 0); background: transparent; }
+}
+.sm-tbtn.is-data.is-changed { animation: sm-data-changed 1.4s var(--sm-ease) 1; }
+@media (prefers-reduced-motion: reduce) { .sm-tbtn.is-data.is-changed { animation: none; outline: 2px solid var(--sm-primary); } }
+
+/* A result's words under its plots (scimapCells.js headline): the headline,
+   then what to check, then the folded suggestions and notes. */
+.sm-headline.is-under {
+    border-top: 1px solid var(--sm-rule);
+    gap: 6px;
+    margin-top: 12px;
+    padding-top: 12px;
+}
+.sm-headline p.sm-headline-main { font-size: 13.5px; line-height: 1.55; }
+.sm-result-alerts { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.sm-headline p.sm-result-note.is-warn {
+    align-items: flex-start;
+    background: var(--sm-warn-fill);
+    border: 1px solid var(--sm-warn-edge);
+    border-radius: 8px;
+    color: var(--sm-warn-ink);
+    display: flex;
+    gap: 8px;
+    line-height: 1.45;
+    padding: 8px 10px;
+}
+.sm-headline p.sm-result-note.is-warn .sm-ic { flex: none; margin-top: 2px; }
+.sm-result-more { margin-top: 2px; }
+.sm-result-more > summary {
+    align-items: center;
+    color: var(--text-secondary, #475467);
+    cursor: pointer;
+    display: inline-flex;
+    font-size: 12px;
+    font-weight: 600;
+    gap: 6px;
+    list-style: none;
+    padding: 4px 0;
+    user-select: none;
+}
+.sm-result-more > summary::-webkit-details-marker { display: none; }
+.sm-result-more > summary .sm-ic { transition: transform var(--sm-fast) var(--sm-ease); }
+.sm-result-more[open] > summary .sm-ic { transform: rotate(90deg); }
+.sm-result-more-body {
+    border-left: 2px solid var(--sm-rule);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 4px 0 2px 5px;
+    padding: 2px 0 2px 14px;
+}
+.sm-result-offers { display: flex; flex-direction: column; gap: 6px; }
+.sm-result-offer-buttons { display: flex; flex-wrap: wrap; gap: 6px; }

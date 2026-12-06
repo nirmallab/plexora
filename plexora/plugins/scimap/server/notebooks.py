@@ -1499,7 +1499,11 @@ def _apply(document, op):
             replaced_at = document["cells"].index(old)
             document["cells"].remove(old)
             op["_replaced"] = old["id"]
-        workflow.check_add(document, tool_id)
+        if not op.get("offer"):
+            # A result's own offer (Merge 3 and 4, Leave flagged cells out) is
+            # a step the result asks for: a guided analysis lets it through
+            # (owner, 2026-12-05). Anything else waits for its stage.
+            workflow.check_add(document, tool_id)
         cell = _new_cell(tool_id, op.get("params"))
         if op.get("views"):
             # A shortcut row (Cell density) opens the step on one of its views: display only.

@@ -70,14 +70,16 @@ ROUTES = {
                "next": "Next: match markers, then Automatic or your own cell types", "image": True},
     "gating": {"order": 1, "title": "Gate on the data", "tag": "Quick", "tone": "ok",
                "what": "Set each marker's threshold on its histogram, with a suggested cut.",
-               "next": "Next: match markers, then Automatic or your own cell types", "image": True},
+               # Histograms of the table's own values: no image needed (owner, 2026-12-05).
+               "next": "Next: match markers, then Automatic or your own cell types", "image": False},
     "clustering": {"order": 2, "title": "Cluster", "tag": "No gates needed", "tone": "plain",
                    "what": "Group cells with similar markers, then name the groups.",
                    "next": "Next: find markers, then name the groups", "image": False},
 }
 #: Why a gating route is locked on a table-only project (D6, QA-DATA-21).
 NEEDS_IMAGE = "Needs an image"
-NEEDS_IMAGE_WHY = "Gating looks at the stained cells, and this project has only a cell table. Link an image, or cluster."
+NEEDS_IMAGE_WHY = ("Gating in the viewer looks at the stained cells, and this project has only a cell table. "
+                   "Link an image, gate on the data, or cluster.")
 
 #: A group this small is worth a look before it is named (BEGINNER-R2-05).
 TINY_PCT = 0.1
@@ -347,8 +349,8 @@ def stages(document, work, bits, wf=None) -> list:
                     pass
             if any(o["route"] for o in options):
                 # D6: the viewer route is the suggestion with an image; with
-                # none, Cluster is (the gating routes are locked).
-                pick = "clustering" if missing else "viewer"
+                # none, gating on the data is (the viewer route is locked).
+                pick = "gating" if missing else "viewer"
                 if any(o["id"] == pick for o in options) and not any(o["done"] for o in options):
                     for o in options:
                         o["recommended"] = o["id"] == pick
@@ -363,9 +365,10 @@ def stages(document, work, bits, wf=None) -> list:
             found = None if chosen else _found(options, ctx, (bits or {}).get("data_type", {}).get("mode")
                                                or (work or {}).get("data_mode"))
             if found:
-                # Its card is suggested; with no image the gating cards are locked and Cluster is (D6).
+                # Its card is suggested; with no image the viewer card is locked
+                # and gating on the data -- the same gates -- is (D6).
                 shut = any(o["id"] == found["option"] and (o.get("route") or {}).get("locked") for o in options)
-                target = "clustering" if shut else found["option"]
+                target = "gating" if shut else found["option"]
                 for o in options:
                     o["recommended"] = o["id"] == target
             choose_done = bool(chosen) and (chosen in ran or any(o["id"] == chosen and o["done"] for o in options))

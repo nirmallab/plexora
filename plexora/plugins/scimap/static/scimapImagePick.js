@@ -117,21 +117,36 @@ window.ScimapImagePick = (function () {
         const o = options || {};
         const list = (o.choices || images()).map(String);
         if (list.length < 2) return null;
-        const value = list.includes(current) ? current : list[0];
-        const name = h("span.sm-ipick-name", null, display(value));
+        // `value`/`onChange`: a view with an image of its own (the ROIs sheet) uses the same control.
+        const pickedNow = o.value !== undefined ? String(o.value) : current;
+        const value = list.includes(pickedNow) ? pickedNow : list[0];
+        const choose = typeof o.onChange === "function" ? o.onChange : set;
+        const label = o.label || display;
+        const at = list.indexOf(value);
+        const step = (d) => choose(list[(at + d + list.length) % list.length]);
+        const name = h("span.sm-ipick-name", null, label(value));
         const node = h("button.sm-ipick", { type: "button", "aria-haspopup": "dialog", "aria-expanded": "false",
-            "aria-label": "Image: " + display(value) + ". Choose another image", "data-tooltip": "The image every tissue plot shows",
+            "aria-label": "Image: " + label(value) + ". Choose another image",
+            "data-tooltip": o.tooltip || "The image every tissue plot shows",
             onclick: (e) => {
                 e.stopPropagation();
                 window.ScimapUi.pickList(e.currentTarget, {
                     title: "Image", noun: "images", value,
-                    items: list.map((v) => ({ value: v, label: display(v) })),
-                    onChange: (v) => set(v),
+                    // Several images: always a search box (owner, 2026-12-05).
+                    search: list.length > 1,
+                    items: list.map((v) => ({ value: v, label: label(v), hint: o.hint ? o.hint(v) : "" })),
+                    onChange: (v) => choose(v),
                 });
             } },
-        icon("image", "xs"), name, h("span.sm-ipick-chev", { "aria-hidden": "true" }, icon("chevD", "xs")));
-        node.addEventListener("pointerdown", (e) => e.stopPropagation());
-        return node;
+        icon("image", "xs"), name, h("span.sm-ipick-of", null, (at + 1) + " / " + list.length),
+        h("span.sm-ipick-chev", { "aria-hidden": "true" }, icon("chevD", "xs")));
+        // The ROIs sheet's stepper, everywhere (owner, 2026-12-05): previous, the list, next.
+        const arrow = (d, glyph, words) => h("button.sm-ipick-arrow", { type: "button", "aria-label": words,
+            "data-tooltip": words, onclick: (e) => { e.stopPropagation(); step(d); } }, icon(glyph, "xs"));
+        const wrap = h("span.sm-ipick-step", { role: "group", "aria-label": "Image" },
+            arrow(-1, "chevL", "Previous image"), node, arrow(1, "chevR", "Next image"));
+        wrap.addEventListener("pointerdown", (e) => e.stopPropagation());
+        return wrap;
     }
 
     /** Remember the project the viewer shows (scimapViewerReturn.js calls this there). */
