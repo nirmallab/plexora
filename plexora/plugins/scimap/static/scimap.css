@@ -11179,3 +11179,84 @@ label.sm-start-split { cursor: pointer; justify-content: flex-start; }
 /* A figure never runs past its step: it takes the column's width (scimapFigures.js drops a fixed width). */
 .sm-view .sm-figure-plot { min-width: 0; overflow: hidden; }
 .sm-plotly, .sm-plotly-wrap { max-width: 100%; min-width: 0; }
+
+/* -- Suggested cluster names (tl.nameClusters): muted beside the id, an inference and never the name -------- */
+.sm-name-sug {
+    border-radius: 4px;
+    color: var(--text-muted, #8993a3);
+    cursor: default;
+    font-family: var(--plx-font, system-ui, -apple-system, "Segoe UI", sans-serif);
+    font-weight: 400;
+    margin-left: 2px;
+    transition: color 140ms var(--sm-ui-ease);
+    white-space: nowrap;
+}
+.sm-name-sug:hover, .sm-name-sug.is-open, .sm-name-sug:focus-visible { color: var(--text-secondary, #475467); outline: none; }
+.sm-name-sug.is-cell { color: var(--text-secondary, #475467); margin-left: 0; }
+.sm-name-sug.is-cell:hover, .sm-name-sug.is-cell.is-open { color: var(--sm-ink); }
+.sm-name-inferred {
+    background: var(--sm-ui-fill);
+    border-radius: 999px;
+    color: var(--text-muted, #8993a3);
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 18px;
+    padding: 0 8px;
+    white-space: nowrap;
+}
+p.sm-name-line { margin: 0 0 6px; }
+.sm-names-table { max-width: 680px; }
+.sm-names-table .sm-stack-head { align-items: center; display: flex; gap: 10px; }
+.sm-names-table td { font-size: 12.5px; }
+/* The hover table: the top suggestions with their confidence, one note, the reminder. */
+.sm-name-pop { border-radius: 8px; }
+.sm-name-pop-body { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; }
+table.sm-name-top { border-collapse: collapse; font-size: 12px; width: 100%; }
+table.sm-name-top td { color: var(--text-secondary, #475467); line-height: 20px; padding: 0; }
+table.sm-name-top td.is-num { font-family: var(--sm-mono); font-size: 11.5px; padding-left: 12px; text-align: right; }
+table.sm-name-top tr.is-first td { color: var(--sm-ink); font-weight: 600; }
+p.sm-name-note, p.sm-name-none { color: var(--text-secondary, #475467); font-size: 11.5px; line-height: 1.4; margin: 0; }
+p.sm-name-foot { border-top: 1px solid var(--sm-rule); color: var(--text-muted, #8993a3); font-size: 10.5px; margin: 0; padding-top: 6px; }
+/* The headline's line: an interpretation, said as one. */
+.sm-read-pill.is-interpretation { background: #f1efe9; color: #5d564a; }
+.sm-headline p.sm-names-note { color: var(--text-secondary, #475467); font-size: 12px; line-height: 1.55; margin-top: 2px; }
+.sm-names-note .sm-read-pill { display: inline-block; margin-right: 6px; vertical-align: 1px; }
+/* Name groups: the suggestion a click accepts, the other candidates smaller. Nothing is filled without one. */
+.sm-annot-label.has-sugs { display: flex; flex-direction: column; gap: 4px; padding: 2px 0; }
+.sm-annot-sugs { align-items: center; display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.sm-annot-sug {
+    background: transparent;
+    border: 1px dashed var(--sm-ui-edge-strong);
+    border-radius: 8px;
+    color: var(--text-secondary, #475467);
+    cursor: pointer;
+    font: inherit;
+    font-size: 11.5px;
+    line-height: 18px;
+    max-width: 100%;
+    overflow: hidden;
+    padding: 0 8px;
+    text-overflow: ellipsis;
+    transition: background-color 140ms var(--sm-ui-ease), border-color 140ms var(--sm-ui-ease), color 140ms var(--sm-ui-ease);
+    white-space: nowrap;
+}
+.sm-annot-sug.is-alt { border-color: transparent; color: var(--text-muted, #8993a3); font-size: 11px; padding: 0 6px; }
+.sm-annot-sug:hover { background: var(--sm-ui-fill); border-color: var(--sm-ui-edge-strong); color: var(--sm-ink); }
+.sm-annot-sug:focus-visible { box-shadow: var(--sm-ui-ring); outline: none; }
+.sm-annot-sug.is-taken { background: var(--sm-ui-fill); border-color: transparent; border-style: solid; color: var(--sm-ink); }
+.sm-annot-foot .sm-name-inferred { margin-left: 2px; }
+@media (prefers-reduced-motion: reduce) { .sm-name-sug, .sm-annot-sug { transition: none; } }
+/* With suggestions the name column takes the room the chips need, so they sit on one line. */
+.sm-annot-table.has-sugs .sm-annot-row {
+    grid-template-columns: minmax(48px, 0.5fr) minmax(56px, 0.6fr) minmax(0, 1.2fr) minmax(220px, 2.8fr) 60px 96px;
+}
+@container sm-annot (max-width: 600px) {
+    .sm-annot-table.has-sugs .sm-annot-row {
+        grid-template-columns: minmax(44px, 0.5fr) minmax(52px, 0.5fr) minmax(0, 1fr) minmax(160px, 2.4fr) 40px 22px;
+    }
+}
+@container sm-annot (max-width: 460px) {
+    .sm-annot-table.has-sugs .sm-annot-row { grid-template-columns: minmax(44px, 0.6fr) minmax(0, 1fr) minmax(140px, 2fr) 36px 22px; }
+}
+.sm-annot-table.has-sugs .sm-annot-row.is-head .sm-annot-markers { flex-wrap: nowrap; }

@@ -2268,3 +2268,31 @@
 .sm-emb-range-row.sm-emb-cmap-row > span { flex: none; }
 .sm-emb-range-row.sm-emb-cmap-row .sm-cmap { flex: 1; }
 .sm-emb-range-row.sm-emb-cmap-row .sm-cmap-opt { max-width: 26px; }
+
+/* Suggested cluster names (ScimapUi.names) in the legend: muted beside the id, said once to be inferred. */
+.sm-emb-legend .sm-name-sug {
+    color: var(--e-ink-3);
+    font-weight: 400;
+    margin-left: 4px;
+}
+.sm-emb-legend .sm-name-inferred {
+    align-self: flex-start;
+    background: var(--e-face-2);
+    border-radius: 999px;
+    color: var(--e-ink-3);
+    font-size: 10px;
+    line-height: 16px;
+    margin: 0 5px 4px;
+    padding: 0 7px;
+    white-space: nowrap;
+}
+/* With names the legend takes a little more width, so a name reads before it is cut; the id never is. */
+.sm-emb-legend.has-names { max-width: min(300px, 60%); }
+.sm-emb-legcol .sm-emb-legend.has-names { max-width: none; }
+.sm-emb-legcol:has(.sm-emb-legend.has-names) { max-width: 320px; width: 36%; }
+.sm-emb-legend.has-names .sm-emb-legend-name { align-items: baseline; display: flex; gap: 0; }
+.sm-emb-legend.has-names .sm-emb-legend-name .sm-name-sug {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}

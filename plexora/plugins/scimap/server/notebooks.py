@@ -751,6 +751,8 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
 
     out = {"notebook": {**document, "cells": cells, "deleted": deleted}, "working": _public_work(work),
            "data": _data_view(document),
+           # Clustering's suggested names, per column: the one lookup every legend and table reads.
+           "names": _names_view(notebook_id, document),
            # The tree of subsets: every Subset step's node and the definitions not built yet.
            "subsets": subsets.view(document),
            "availability": availability, "roles": roles,
@@ -972,6 +974,37 @@ def _advice(document, work) -> dict:
         return modes.advice(document, work)
     except Exception:  # noqa: BLE001 -- the notebook still opens, with every tool listed
         return {"facts": {}, "states": {}, "recipe": {}}
+
+
+def name_lookup(names) -> dict:
+    """`{cluster: {name, tier, top: [[name, confidence]], other, note}}`: what every place a cluster id is shown
+    reads beside it (the page's `ctx.nameOf`), from Clustering's result summary (`results.cluster_names`)."""
+    out = {}
+    for r in names or ():
+        out[str(r["cluster"])] = {"name": r.get("name"), "tier": r.get("tier"),
+                                  "top": [[c["name"], c.get("confidence")] for c in r.get("candidates") or []],
+                                  "other": r.get("other"), "note": (r.get("notes") or [None])[0]}
+    return out
+
+
+def _names_view(notebook_id, document) -> dict:
+    """`{column: name_lookup}` for every Clustering step whose shown result has suggested names, read from its
+    cached summary (no file is opened; a summary not built yet adds nothing until it is)."""
+    out = {}
+    for cell in document.get("cells") or ():
+        if cell.get("tool") != "cluster":
+            continue
+        run = _shown_run(cell) or {}
+        label = (run.get("effective") or {}).get("label")
+        if not label or not run.get("run_id"):
+            continue
+        try:
+            cached = store.get_result(notebook_id, run["run_id"]) or {}
+        except Exception:  # noqa: BLE001 -- names are a courtesy; the page draws without them
+            continue
+        if cached.get("names"):
+            out[label] = name_lookup(cached["names"])
+    return out
 
 
 def _public_work(work):
@@ -3663,16 +3696,47 @@ def _niche_compare(document, cell_id, source, n_images) -> dict:
                     "the groups, each sample counted once."}
 
 
-def _merge_offer(source, members, noun):
-    """A Name groups step that gives `members` one name, in a new column; `source` is kept (WP32)."""
+def _merge_offer(source, members, noun, name=None):
+    """A Name groups step that gives `members` one name, in a new column; `source` is kept (WP32). `name`: the
+    suggested name the members share (`_shared_name`), proposed in place of "a+b"."""
     from plexora.plugins.scimap.server import headlines
 
     words = headlines.short_names(members)
-    joined = headlines.short_names(members, joiner="+")
-    return {"kind": "merge", "text": f"Adds a Name groups step that names {words} as one {noun}, in a new column; "
-                                     "the original column is kept.",
-            "offer": {"label": f"Merge {words}", "tool": "name_groups",
+    joined = name or headlines.short_names(members, joiner="+")
+    return {"kind": "merge", "text": f"Adds a Name groups step that names {words} as one {noun}"
+                                     + (f", {name}," if name else ",") + " in a new column; the original column is kept.",
+            "offer": {"label": f"Merge {words}" + (f" as {name}" if name else ""), "tool": "name_groups",
                       "params": {"source": source, "names": {str(m): joined for m in members}}}}
+
+
+#: Suggestion tiers that name no cell type, so never a merged name.
+_NO_NAME_TIERS = frozenset({"unknown", "mixed", "artifact"})
+
+
+def _shared_name(names, members) -> str | None:
+    """The suggested name every one of `members` shares, or None. tl.nameClusters names near-duplicate siblings
+    apart ("T cell 1", "T cell (CD8-high)") and keeps the name they share in `sibling` ({group: the set, name}):
+    that name first; then one name they all have; then one cell type, in the surest member's words for it."""
+    by = {str(r.get("cluster")): r for r in names or () if isinstance(r, dict)}
+    rows = [by.get(str(m)) for m in members]
+    if len(rows) < 2 or any(r is None or r.get("tier") in _NO_NAME_TIERS for r in rows):
+        return None
+    sibs = [r.get("sibling") or {} for r in rows]
+    if all(s.get("name") for s in sibs) and len({(str(s.get("group")), s["name"]) for s in sibs}) == 1:
+        return str(sibs[0]["name"])  # one sibling set
+    group = {str(m) for m in members}
+    for r, sib in zip(rows, sibs):
+        if sib.get("name") and str(sib.get("group")) in group - {str(r["cluster"])}:
+            return str(sib["name"])  # a sibling named by its cluster
+    if len({r.get("name") for r in rows}) == 1 and rows[0].get("name"):
+        return str(rows[0]["name"])
+    types = {r.get("type") for r in rows}
+    if len(types) == 1 and rows[0].get("type"):
+        surest = min(rows, key=lambda r: list(results.NAME_TIERS).index(r.get("tier") or "unknown"))
+        first = (surest.get("candidates") or [{}])[0]
+        return str(first.get("name") if first.get("type") == surest.get("type") and first.get("name")
+                   else surest.get("name") or rows[0]["type"])
+    return None
 
 
 def _near_duplicates(document, tool, body, said):
@@ -3691,7 +3755,8 @@ def _near_duplicates(document, tool, body, said):
     pairs = body["near_duplicates"][:3]
     for pair in pairs:
         if source:
-            notes.append(_merge_offer(source, pair["groups"], "cluster"))
+            notes.append(_merge_offer(source, pair["groups"], "cluster",
+                                      _shared_name(body.get("names"), pair["groups"])))
     genes = sorted({g.strip() for pair in pairs for g in str(pair.get("left_out") or "").split(",") if g.strip()
                     and not pair.get("same_without")})
     if genes and source:

@@ -1706,6 +1706,10 @@ def auto_label(tool_id, params, work, document, cell_id, source=None, taken=None
     # This step's columns from other settings or columns are as taken as anyone's. Its shown run's column is
     # free only when no recorded name says what made it (a run from before names were kept).
     blocked = set(taken) | set(mine.values())
+    if tool_id == "markers" and source:
+        # The ranking Clustering made after itself on these groups is not "taken": the same name and settings
+        # here reuse it (`cluster_name_calls`).
+        blocked -= offered_markers(document, source, cell_id) - others
     shown_label = (((cell or {}).get("run") or {}).get("effective") or {}).get("label")
     if shown_label and shown_label not in mine.values() and shown_label not in others:
         blocked.discard(shown_label)
@@ -1878,6 +1882,74 @@ def matrix_for(work, chosen=None, *, takes_log=True) -> tuple[dict, list]:
     if takes_log:
         return expression_layer(work, chosen), []
     return logged_matrix(work, chosen)
+
+
+def markers_kwargs(source, method, label, matrix) -> dict:
+    """Find markers' `sc.rankFeatures` arguments: the one place they are made, for the step and for the ranking
+    Clustering makes after itself (`cluster_name_calls`), so the two are the same call and SCIMAP Pro reuses
+    the stored result instead of ranking again."""
+    return {"groupBy": source, "method": method or "ttest", "label": label, **matrix}
+
+
+#: What `tl.nameClusters` may call the ranking it reads; the first one the installed release takes is passed.
+NAME_RANKING_ARGS = ("rankLabel", "rankFeaturesLabel", "markersLabel", "rankKey", "ranking")
+
+
+def names_label(label) -> str:
+    """Where Clustering's suggested names are kept: `uns["<clusters>_names"]`, a result of the step itself."""
+    return f"{label}_names"
+
+
+def cluster_name_calls(work, label, image, before=()) -> list:
+    """The calls Clustering makes after itself for suggested names (owner, 2026-12-06): Find markers' ranking
+    under the name and settings a Find markers step on these clusters would use, then `tl.nameClusters` on it.
+    Nothing when the installed SCIMAP Pro has no `tl.nameClusters`, or no `sc.rankFeatures`."""
+    from plexora.plugins.scimap.server import install
+
+    if not label or not install.has_function("tl.nameClusters") or not install.has_function("sc.rankFeatures"):
+        return []
+    try:
+        matrix, made = matrix_for(work, takes_log=False)
+    except ValueError:
+        return []  # counts that are not normalized yet: Find markers would refuse too
+    # The logged layer Clustering's own calls made already is not made twice.
+    logged = any(c.get("key") == "pp.transform" and (c.get("kwargs") or {}).get("targetLayer") == LOG_LAYER
+                 for c in before or ())
+    calls = [] if logged else list(made)
+    ranked = setting_name("markers", {}, work, label)
+    calls.append({"key": "sc.rankFeatures", "label": ranked, "role": "markers",
+                  "writes": [f"uns:{ranked}", f"uns:{ranked}_params"],
+                  "kwargs": markers_kwargs(label, defaults("markers").get("method"), ranked, matrix)})
+    named = names_label(label)
+    kwargs = {"groupBy": label, "label": named}
+    for arg in NAME_RANKING_ARGS:
+        if install.has_param("tl.nameClusters", arg):
+            kwargs[arg] = ranked
+            break
+    if install.has_param("tl.nameClusters", "imageId") and image:
+        kwargs["imageId"] = image
+    if install.has_param("tl.nameClusters", "layer") and "layer" in matrix:
+        kwargs["layer"] = matrix["layer"]
+    calls.append({"key": "tl.nameClusters", "label": named, "role": "names",
+                  "writes": [f"uns:{named}", f"uns:{named}_params", f"uns:{named}_markers"], "kwargs": kwargs})
+    return calls
+
+
+def offered_markers(document, source, cell_id=None) -> set:
+    """The rankings another step's shown run made after itself on `source` (Clustering's, `cluster_name_calls`):
+    a Find markers step on those groups may take the same name, and then reuses the ranking."""
+    out = set()
+    for cell in (document or {}).get("cells") or []:
+        if cell.get("id") == cell_id:
+            continue
+        eff = ((cell.get("run") or {}).get("effective") or {})
+        if (cell.get("run") or {}).get("status") != "done":
+            eff = (((cell.get("run") or {}).get("previous") or {}).get("effective") or {})
+        for call in eff.get("after") or ():
+            if call.get("key") == "sc.rankFeatures" and (call.get("kwargs") or {}).get("groupBy") == source \
+                    and call.get("label"):
+                out.add(call["label"])
+    return out
 
 
 def raw_confirmed(document, work) -> bool:
@@ -2360,6 +2432,10 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                           "kwargs": {"groupBy": label, "profile": "expression",
                                      "layer": kwargs.get("layer"), "leaveOut": 1, "label": distinct,
                                      "recompute": True}})
+        # Suggested names (owner, 2026-12-06): Find markers' own call, as that step would make it on these
+        # clusters (same settings, same result name), so a Find markers step run later reuses it; then
+        # tl.nameClusters on that ranking. Skipped where the installed SCIMAP Pro lacks either.
+        after += cluster_name_calls(work, label, image, before)
     elif tool_id == "umap":
         if not use_rep:
             _two_features("UMAP", len(work.get("markers") or []), work)
@@ -2392,7 +2468,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     elif tool_id == "markers":
         matrix, made = matrix_for(work, takes_log=False)
         before += made
-        kwargs = {"groupBy": source, "method": p.get("method", "ttest"), "label": label, **matrix}
+        kwargs = markers_kwargs(source, p.get("method", "ttest"), label, matrix)
     elif tool_id == "celltypes":
         from plexora.plugins.scimap.server import gates as _gates
         from plexora.plugins.scimap.server import install

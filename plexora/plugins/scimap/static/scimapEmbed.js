@@ -134,6 +134,11 @@ window.ScimapEmbed = (function () {
         if (sel) legend.append(h("div.sm-emb-legend-sel", null, h("strong", null, fmt(sel.total) + " selected"),
             h("span", null, " of " + fmt(o.n || 0))));
         if (collapsed) return;
+        // Clustering's suggested names (ScimapUi.names): muted beside each id, said once to be inferred.
+        const N = window.ScimapUi && window.ScimapUi.names;
+        const nameOf = N && N.has(meta.column) ? N.of(meta.column) : null;
+        legend.classList.toggle("has-names", Boolean(nameOf));
+        if (nameOf) legend.append(N.inferred("is-legend"));
         const list = h("div.sm-emb-legend-list", { role: "listbox", "aria-multiselectable": "true", "aria-label": "Groups shown" });
         codes.forEach((code) => {
             const name = code === MISSING ? "No value" : meta.categories[code];
@@ -147,7 +152,8 @@ window.ScimapEmbed = (function () {
                 "aria-selected": String(!off), "data-code": String(code),
                 title: sel ? name + ": " + fmt(inSel) + " of the " + fmt(sel.total) + " selected, " + fmt(all) + " in all" : name },
             pick && code !== MISSING ? swatchPicker(legend, color, name, (hex) => o.onColor(code, hex))
-                : h("span.sm-emb-swatch", { style: { background: color } }), h("span.sm-emb-legend-name", null, name),
+                : h("span.sm-emb-swatch", { style: { background: color } }), h("span.sm-emb-legend-name", null, name,
+                nameOf && code !== MISSING ? N.tag(nameOf(name), { focusable: false }) : null),
             h("span.sm-emb-legend-n", null, fmt(count)), h("span.sm-emb-legend-p", null, pct(count, sel ? sel.total : o.n || 0))));
         });
         legend.append(list);

@@ -87,6 +87,8 @@ window.ScimapWorkspace = (function () {
             this.results = new Map();
             this.tickers = new Map();
             this.columns = new Map();
+            // Clustering's suggested names: the one lookup every legend and table reads (ScimapUi.names).
+            if (window.ScimapUi && window.ScimapUi.names) window.ScimapUi.names.source(() => this.view && this.view.names);
             this.pending = new Map();
             this.flushTimer = null;
             this.pollTimer = null;
@@ -1525,6 +1527,7 @@ window.ScimapWorkspace = (function () {
                 toast: (text) => this.toast(text),
                 refusal: (err, where) => this.refusal(err, where),
                 colorOf: (column) => this.colorOf(column),
+                nameOf: (column) => this.nameOf(column),
                 defaultLabel: (cell) => this.defaultLabel(cell),
                 chooseMarkers: (anchor, all, chosen, done, onClose) => this.chooseMarkers(anchor, all, chosen, done, onClose),
                 browseFolder: (id, start) => this.browseFolder(id, start),
@@ -1608,6 +1611,13 @@ window.ScimapWorkspace = (function () {
             };
         }
 
+        // A cluster's suggested name (tl.nameClusters), as Clustering's result summary says it: one lookup per
+        // column, read the same way by every legend and table (ScimapUi.names). `(category) => record or null`.
+        nameOf(column) {
+            const N = window.ScimapUi && window.ScimapUi.names;
+            return N ? N.of(column) : () => null;
+        }
+
         // The name a run will give its result when none is typed: the server's
         // own rule (tools.default_label), made unique among the data's columns
         // the same way (`_2`, `_3`), so the field can show it filled in.
@@ -1657,7 +1667,14 @@ window.ScimapWorkspace = (function () {
         async result(cellId, runId) {
             const key = cellId + ":" + runId;
             if (!this.results.has(key)) {
-                this.results.set(key, API.result(this.notebookId, cellId).then((a) => a.result));
+                this.results.set(key, API.result(this.notebookId, cellId).then((a) => {
+                    const body = a.result;
+                    // A Clustering result's names reach every place its column is shown before the next view does.
+                    if (body && body.names && window.ScimapUi && window.ScimapUi.names) {
+                        window.ScimapUi.names.take(body.column || body.label, body.names);
+                    }
+                    return body;
+                }));
                 this.results.get(key).catch(() => this.results.delete(key));
             }
             return this.results.get(key);

@@ -45,6 +45,29 @@ window.ScimapViews = (function () {
         return JSON.stringify(out);
     }
 
+    /** Find markers' panels: each group's title says its suggested name after the id, muted, and the top
+     *  suggestions on hover (Clustering's names, ScimapUi.names). The cached figure is left as it is. */
+    function withNames(s, entry) {
+        const N = window.ScimapUi && window.ScimapUi.names;
+        const source = (((s.run || {}).effective || {}).inputs || {}).source;
+        const layout = entry && entry.figure && entry.figure.layout;
+        if (!N || s.cell.tool !== "markers" || !source || !N.has(source) || !layout || !(layout.annotations || []).length) return entry;
+        const nameOf = N.of(source);
+        const cut = (t) => (t.length > 24 ? t.slice(0, 23) + "…" : t);
+        const conf = (v) => (v === null || v === undefined ? "—" : Number(v).toFixed(2));
+        const annotations = layout.annotations.map((a) => {
+            const m = /^<b>(.+)<\/b>$/.exec(String(a.text || ""));
+            const rec = m ? nameOf(m[1]) : null;
+            if (!rec || !rec.name) return a;
+            const top = (rec.top || []).slice(0, 3).map(([n, c]) => n + "  " + conf(c));
+            return Object.assign({}, a, {
+                text: a.text + ' <span style="color:#98a2b3;font-weight:400">(' + cut(rec.name) + ")</span>",
+                hovertext: top.concat(rec.note ? [rec.note] : [], [N.INFERRED]).join("<br>"),
+                hoverlabel: { bgcolor: "#ffffff", bordercolor: "#e2e6ed", font: { color: "#1d2939", size: 11 } } });
+        });
+        return Object.assign({}, entry, { figure: Object.assign({}, entry.figure, { layout: Object.assign({}, layout, { annotations }) }) });
+    }
+
     function viewKey(cellId, runId, view, opts) {
         return cellId + ":" + runId + ":" + view + ":" + stable(opts);
     }
@@ -742,7 +765,7 @@ window.ScimapViews = (function () {
         }
         const k = viewKey(s.cell.id, s.run.run_id, p.view, drawOpts(s, p));
         host.textContent = "";
-        window.ScimapFigures.mount(host, entry, k).then((div) => {
+        window.ScimapFigures.mount(host, withNames(s, entry), k).then((div) => {
             div.__smPanel = { cellId: s.cell.id, panelId: p.id };
             applyPoints(div, Number(p.opts.points) || 1);
             plotTools(s, p, reg, div);

@@ -2,7 +2,8 @@
 #
 # `tools.TOOLS` keeps each step's form and call; this file keeps the relations between steps. Per tool:
 #   calls         every SCIMAP Pro function the step may call (its own and the ones before and after it);
-#                 `only: counts|imaging` when a call is made on that kind of data alone
+#                 `only: counts|imaging` when a call is made on that kind of data alone; `optional: true` when it
+#                 is made only where the installed SCIMAP Pro has it (and skipped silently elsewhere)
 #   needs         what must hold before it can run, in the order the sidebar says it:
 #                 {id, when, if, covers, reason, fix, link}. `when` limits a need to some data; `if` is the
 #                 condition; `reason: null` takes the condition's own words; `fix` is the tool that unlocks it
@@ -256,7 +257,9 @@ tools:
     not_for: []
 
   cluster:
-    calls: [tl.cluster, tl.groupDistinctness]
+    # Suggested names (owner, 2026-12-06): Find markers' ranking (sc.rankFeatures, the markers step's call) and
+    # tl.nameClusters after the clustering, where the installed SCIMAP Pro has it.
+    calls: [tl.cluster, tl.groupDistinctness, {key: tl.nameClusters, optional: true}]
     needs:
       - id: log
         when: {rna: true}

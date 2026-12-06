@@ -913,5 +913,106 @@ window.ScimapUi = (function () {
             html: '<svg viewBox="0 0 64 40" preserveAspectRatio="xMidYMid meet">' + PREVIEWS[kind](rng(seed)) + "</svg>" });
     }
 
-    return { float, close, isOpen, pickList, segmented, toggle, field, Accordion, preview, combo, ring, mark, columnsFor };
+    // -- suggested cluster names (tl.nameClusters) ------------------------------
+    //
+    // One lookup per column (`names.of(column)`, as the workspace's `colorOf`), fed from Clustering's result
+    // summary (the view's `names`, and each result as it arrives), so the legend, the tables and Find markers
+    // read the same names. A name is an inference: it is drawn muted beside the id, never as the group's name.
+
+    // column -> {cluster: {name, tier, top: [[name, confidence]], other, note}}: from results as they arrive.
+    const nameStore = new Map();
+    // The workspace's view `names` (the server's, from each Clustering step's summary): read on every lookup.
+    let nameSource = () => null;
+
+    const lookupOf = (column) => {
+        if (!column) return null;
+        const fromView = (nameSource() || {})[column];
+        return fromView || nameStore.get(column) || null;
+    };
+
+    const names = {
+        INFERRED: "Inferred: name them yourself",
+        /** Where the view's names are read from (the workspace sets it). */
+        source(fn) { nameSource = typeof fn === "function" ? fn : () => null; },
+        /** One column's names, from a result summary's `names` records. */
+        take(column, records) {
+            if (!column || !Array.isArray(records)) return;
+            const lookup = {};
+            records.forEach((r) => {
+                lookup[String(r.cluster)] = { name: r.name, tier: r.tier,
+                    top: (r.candidates || []).map((c) => [c.name, c.confidence]), other: r.other,
+                    note: (r.notes || [])[0] || null };
+            });
+            nameStore.set(column, lookup);
+        },
+        has(column) { const l = lookupOf(column); return Boolean(l && Object.keys(l).length); },
+        /** `(category) => record or null` for one column. */
+        of(column) {
+            const lookup = lookupOf(column);
+            return (category) => (lookup && lookup[String(category)]) || null;
+        },
+        /** " (T cells)", muted, with the top suggestions on hover; null without a name. */
+        tag(record, opts) {
+            if (!record || !record.name) return null;
+            const o = opts || {};
+            const node = h("span.sm-name-sug" + (o.className ? "." + o.className : ""), {
+                tabindex: o.focusable === false ? null : "0", "aria-label": "Suggested: " + record.name,
+                "data-tier": record.tier || null }, (o.bare ? "" : " (") + record.name + (o.bare ? "" : ")"));
+            hoverTable(node, record);
+            return node;
+        },
+        /** The one small label each place shows once: names are inferred, the user names the groups. */
+        inferred(className) {
+            return h("span.sm-name-inferred" + (className ? "." + className : ""), null, names.INFERRED);
+        },
+        table: suggestionTable,
+        hover: hoverTable,
+    };
+
+    const conf = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "—" : Number(v).toFixed(2));
+
+    /** The top suggestions as a compact two-column table, and one line from the notes. */
+    function suggestionTable(record) {
+        const rows = (record.top || []).slice(0, 3);
+        return h("div.sm-name-pop-body", null,
+            rows.length ? h("table.sm-name-top", null, h("tbody", null, rows.map(([name, c], i) =>
+                h("tr" + (i === 0 ? ".is-first" : ""), null, h("td", null, name), h("td.is-num", null, conf(c))))))
+                : h("p.sm-name-none", null, "No cell type fits these markers."),
+            record.note ? h("p.sm-name-note", null, record.note) : null,
+            h("p.sm-name-foot", null, names.INFERRED));
+    }
+
+    /** The table on hover or keyboard focus, in the notebook's one floating layer (`float`). Never opens over
+     *  another open popover; leaves when the pointer leaves the name and the table. */
+    function hoverTable(node, record) {
+        let timer = null;
+        let open = null;
+        const leave = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                if (open && !open.node.matches(":hover") && !node.matches(":hover") && document.activeElement !== node) {
+                    open.close();
+                    open = null;
+                }
+            }, 140);
+        };
+        const show = () => {
+            clearTimeout(timer);
+            if (open && isOpen(node)) return;
+            timer = setTimeout(() => {
+                if (!node.isConnected || isOpen()) return;
+                const pop = h("div.sm-name-pop", { role: "tooltip" }, suggestionTable(record));
+                pop.addEventListener("mouseleave", leave);
+                open = float(node, pop, { width: 232, onClose: () => { open = null; } });
+            }, open ? 0 : 220);
+        };
+        node.addEventListener("mouseenter", show);
+        node.addEventListener("mouseleave", leave);
+        node.addEventListener("focus", show);
+        node.addEventListener("blur", leave);
+        return node;
+    }
+
+    return { float, close, isOpen, pickList, segmented, toggle, field, Accordion, preview, combo, ring, mark, columnsFor,
+        names };
 })();

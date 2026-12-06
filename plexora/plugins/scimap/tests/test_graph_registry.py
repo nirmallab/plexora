@@ -239,8 +239,10 @@ def test_plan_4_1_a_graph_condition_may_not_ask_about_another_tool():
     assert any("tool kind is not allowed" in p for p in graph.validate(raw))
 
 
-def _calls(record, mode):
-    return [c["key"] for c in record["calls"] if c.get("only") in (None, mode)]
+def _calls(record, mode, registry=None):
+    # An optional call (made only where the installed SCIMAP Pro has it) is held to the registry once it is there.
+    return [c["key"] for c in record["calls"] if c.get("only") in (None, mode)
+            and not (registry is not None and c.get("optional") and c["key"] not in registry)]
 
 
 def _slots_required(entry):
@@ -258,7 +260,7 @@ def test_plan_4_2_every_registry_required_slot_is_covered_by_a_need_or_waived(re
     for tool_id, record in graph.load()["tools"].items():
         covered = {slot for need in record["needs"] for slot in need.get("covers") or []}
         waived = set(record["waives"])
-        for key in _calls(record, "counts") + _calls(record, "imaging"):
+        for key in _calls(record, "counts", registry) + _calls(record, "imaging", registry):
             assert key in registry, f"{tool_id} calls {key}, which SCIMAP Pro does not have"
             for slot in _slots_required(registry[key]):
                 if slot not in covered and slot not in waived:
@@ -303,7 +305,7 @@ def test_plan_4_2_every_slot_a_step_gives_is_in_its_functions_outputs(registry):
     wrong = []
     for tool_id, record in graph.load()["tools"].items():
         outputs = set()
-        for key in _calls(record, "counts") + _calls(record, "imaging"):
+        for key in _calls(record, "counts", registry) + _calls(record, "imaging", registry):
             outputs |= _output_slots(registry[key], record)
         for give in record["gives"]:
             if give.get("external"):
