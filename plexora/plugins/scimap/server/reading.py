@@ -997,10 +997,6 @@ def _interaction(tool_id, view_id, body, opts, entry, mode):
     mixed = [p for p in readable if p["from"] != p["to"]]
     up = max(mixed, key=lambda p: p["log_ratio"], default=None)
     down = min(mixed, key=lambda p: p["log_ratio"], default=None)
-    if view_id in ("matrix", "binary") and readable:
-        more = sum(1 for p in readable if p["log_ratio"] > 0)
-        facts.append(_fact(f"{more} of {len(readable)} pairs are neighbors more often than by chance{where}, "
-                           f"{len(readable) - more} less often."))
     if view_id == "byimage" and readable and n > 1:
         same = sum(1 for p in readable if p.get("above") in (0, p.get("n_images")))
         facts.append(_fact(f"{same} of {len(readable)} pairs keep the same direction in every {sample}."))

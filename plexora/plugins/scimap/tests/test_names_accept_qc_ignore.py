@@ -58,6 +58,7 @@ class Node_ {
     appendChild(c) { if (c.parentNode) c.parentNode.removeChild(c); c.parentNode = this; this.children.push(c); return c; }
     append(...cs) { cs.flat(Infinity).forEach((c) => { if (c !== null && c !== undefined) this.appendChild(typeof c === "string" ? new Text_(c) : c); }); }
     removeChild(c) { this.children = this.children.filter((x) => x !== c); c.parentNode = null; }
+    replaceChildren(...cs) { this.children.slice().forEach((c) => this.removeChild(c)); this.append(...cs); }
     remove() { if (this.parentNode) this.parentNode.removeChild(this); }
     get textContent() { return this.children.map((c) => c.textContent).join(""); }
     set textContent(v) { this.children.forEach((c) => { c.parentNode = null; }); this.children = []; if (v) this.appendChild(new Text_(String(v))); }
@@ -111,7 +112,8 @@ U.names.take("leiden", [
     { cluster: "4", name: "Smooth muscle cell", tier: "high", candidates: [{ name: "Smooth muscle cell", confidence: 0.9 }] }]);
 const cell = { id: "n", tool: "name_groups", params: { source: "leiden", names: {} } };
 const saved = [];
-const local = {};
+// The step footer's slot for the table's own actions (compact steps: Accept suggestions sits beside Save names).
+const local = { nameActs: new Node_("span") };
 const ctx = { nb: { cells: [cell] }, local: () => local, colorOf: () => () => "#000", rerender() { saved.push("redraw"); },
     run() {}, setParams: (id, params, now) => { Object.assign(cell.params, params); saved.push({ names: Object.assign({}, params.names), now: Boolean(now) }); } };
 const summary = { groups: ["0", "1", "2", "3", "4"].map((id) => ({ id, count: 100 })), top_markers: [] };
@@ -136,7 +138,7 @@ const afterEnter = read(table)[1];
 input(3).fire("keydown", { key: "Tab", shiftKey: false });
 const afterTab = read(table)[3];
 // The footer's Accept suggestions: the sure ones still empty, in place.
-const all = find(table, "button.sm-btn", "Accept suggestions");
+const all = find(local.nameActs, "button.sm-btn", "Accept suggestions");
 const redraws = saved.filter((s) => s === "redraw").length;
 all.click();
 const afterBulk = read(table);
