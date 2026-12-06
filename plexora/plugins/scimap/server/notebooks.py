@@ -978,13 +978,17 @@ def _advice(document, work) -> dict:
 
 
 def name_lookup(names) -> dict:
-    """`{cluster: {name, tier, top: [[name, confidence]], other, note}}`: what every place a cluster id is shown
-    reads beside it (the page's `ctx.nameOf`), from Clustering's result summary (`results.cluster_names`)."""
+    """`{cluster: {name, tier, top: [[name, confidence]], markers, other, note}}`: what every place a cluster id is
+    shown reads beside it (the page's `ctx.nameOf`), from Clustering's result summary (`results.cluster_names`).
+    `markers`: the top candidate's supporting markers, by contribution, at most `results.HOVER_MARKERS`."""
     out = {}
     for r in names or ():
+        candidates = r.get("candidates") or []
         out[str(r["cluster"])] = {"name": r.get("name"), "tier": r.get("tier"),
-                                  "top": [[c["name"], c.get("confidence")] for c in r.get("candidates") or []],
-                                  "other": r.get("other"), "note": results.lead_note(r.get("notes"))}
+                                  "top": [[c["name"], c.get("confidence")] for c in candidates],
+                                  "markers": list((candidates[0].get("support") or [])[:results.HOVER_MARKERS])
+                                  if candidates else [],
+                                  "other": r.get("other"), "note": results.lead_note(r.get("notes"), r.get("tier"))}
     return out
 
 
