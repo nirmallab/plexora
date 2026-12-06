@@ -290,6 +290,18 @@ window.ScimapCells = (function () {
                 const id = await ctx.addTool(offer.tool, params, cell.id, { offer: true });
                 if (id && offer.run) ctx.run(id);
             } });
+            // Ignore: every cell kept and the steps after stop saying so; the flags stay in the data, the
+            // leave-out stays here. For this run only (notebooks.flags_ignored).
+            const ignore = (on) => ctx.op({ op: "ignore_flags", id: cell.id, ignore: on });
+            if (cell.flags_ignored) {
+                byDefault.forEach((v) => kept.add(v)); // the leave-out as offered: isolated and crowded stay
+                return h("div.sm-followups.is-ignored", null, icon("filter"), h("span", null, "Flags ignored"),
+                    h("span.sm-muted", { "aria-hidden": "true" }, "·"),
+                    button("Undo", { class: "sm-btn-sm", kind: "quiet", onclick: () => ignore(false) }),
+                    h("span.sm-spacer"), act);
+            }
+            const skip = button("Ignore flags", { class: "sm-btn-sm", kind: "quiet", onclick: () => ignore(true) });
+            skip.setAttribute("data-tooltip", "Keep every cell and stop the reminders. The flags stay in the data.");
             const chips = h("div.sm-followup-reasons", { role: "group", "aria-label": "Reasons to leave out" });
             let reasons = [];
             const types = h("div.sm-followup-types", { hidden: true });
@@ -301,6 +313,7 @@ window.ScimapCells = (function () {
                         // A subset of every cell would only copy the data.
                         text.textContent = "No cells were flagged.";
                         act.remove();
+                        skip.remove();
                         chips.remove();
                         types.remove();
                         return;
@@ -350,7 +363,7 @@ window.ScimapCells = (function () {
             } else {
                 recount();
             }
-            return h("div.sm-followups", null, icon(offer.tool === "subset" ? "filter" : "plus"), text, act, chips, types);
+            return h("div.sm-followups", null, icon(offer.tool === "subset" ? "filter" : "plus"), text, act, skip, chips, types);
         });
     }
 
@@ -1065,7 +1078,7 @@ window.ScimapCells = (function () {
                     const top = suggested(rec);
                     return top.concat(knownLabels(ctx, names).filter((v) => !top.some((t) => t.value === v)));
                 },
-                onInput: (v) => { names[g.id] = v; statusOf(row, g); paintProgress(); },
+                onInput: (v) => { names[g.id] = v; statusOf(row, g); paintProgress(); paintAccept(); },
                 onCommit: () => ctx.setParams(cell.id, { names: Object.assign({}, names) }),
                 onNav: (d) => { const next = combos[i + d]; if (next) next.focus(); } });
             combos.push(combo);
@@ -1118,15 +1131,20 @@ window.ScimapCells = (function () {
         const sure = nameOf ? groups.filter((g) => { const r = nameOf(g.id); return r && r.tier === "high" && r.name; }) : [];
         const acceptAll = sure.length ? button("Accept suggestions", { icon: "check", onclick: () => {
             sure.forEach((g) => { if (!String(names[g.id] || "").trim()) names[g.id] = nameOf(g.id).name; });
+            // Each field takes its name as its typed value, in place: no redraw that could draw it from older settings.
+            shown.forEach((g, i) => { combos[i].set(names[g.id] || ""); statusOf(rows[i][0], g); });
+            paintProgress();
+            paintAccept();
             ctx.setParams(cell.id, { names: Object.assign({}, names) }, true);
-            ctx.rerender(cell.id);
         } }) : null;
-        if (acceptAll) {
+        const paintAccept = () => {
+            if (!acceptAll) return;
             const open = sure.filter((g) => !String(names[g.id] || "").trim()).length;
             acceptAll.disabled = !open;
             acceptAll.setAttribute("data-tooltip", open ? "Fills the " + (open === 1 ? "group" : open + " groups") +
                 " with a sure suggestion; the rest stay as they are" : "Every sure suggestion is in");
-        }
+        };
+        paintAccept();
         const more = groups.length > limit ? h("button.sm-btn-link.sm-annot-more", { type: "button",
             onclick: () => { local.showAll = true; ctx.rerender(cell.id); } }, "Show all " + groups.length + " groups") : null;
         const out = h("div.sm-annot-table" + (nameOf ? ".has-offers" : ""), { role: "table", "aria-label": "Group names" }, head, rows.flat(), more,
@@ -2201,5 +2219,6 @@ window.ScimapCells = (function () {
         return section;
     }
 
-    return { render, shownRun, nextSteps, nextPart, statePill, canDelete, deleteButton, openSettings, failure, rulesEditor, leaveOutWords, scopeWords };
+    return { render, shownRun, nextSteps, nextPart, statePill, canDelete, deleteButton, openSettings, failure, rulesEditor, leaveOutWords, scopeWords,
+        nameTable, followups };
 })();

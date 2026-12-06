@@ -127,6 +127,11 @@ def check_line(tool, body, document=None, cell=None) -> dict | None:
     if tool == "quality" and body.get("n_cells"):
         pct = 100.0 * (body.get("flagged") or 0) / max(int(body["n_cells"]), 1)
         uses = next_uses(document, cell) if document is not None else ""
+        if document is not None and cell is not None:
+            from plexora.plugins.scimap.server import notebooks
+
+            if notebooks.flags_ignored(document, cell):
+                return {"tone": "ok", "text": "Flags ignored." + uses}
         if pct > FLAGGED_PCT:
             return {"tone": "warn", "text": f"Check this first: {pct:.1f}% of cells are flagged. "
                                             "Look at where they sit before leaving them out." + uses}
@@ -616,6 +621,8 @@ def final_summary(document, work, listed, bits=None) -> dict:
         told.add(reading.family_of(cell["tool"]))
         sentences.append({"kind": "computed", "text": line, "cell": cell["id"]})
         found = check_line(cell["tool"], cached)
+        if found and found["tone"] == "warn" and notebooks.flags_ignored(document, cell):
+            found = None  # Check quality's flags the person chose to keep: not said again here
         if found and found["tone"] == "warn" and len(sentences) < FINAL_MAX:
             said = found["text"].split(": ", 1)[-1]
             sentences.append({"kind": "check", "text": said[:1].upper() + said[1:], "cell": cell["id"]})

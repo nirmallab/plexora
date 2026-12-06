@@ -1191,6 +1191,10 @@ def _cell_view(cell, document, work, roles):
     followups = _followups(cell, document)
     if followups:
         out["followups"] = followups
+    # The stored run id becomes a yes or no for the page: an older run's choice is not this run's.
+    out.pop("flags_ignored", None)
+    if flags_ignored(document, cell):
+        out["flags_ignored"] = True
     if work.get("exists") and out.get("state") in ("idle", "outdated", "failed", "cancelled"):
         auto = auto_values(cell["tool"], cell.get("params") or {}, work)
         if auto:
@@ -1526,7 +1530,7 @@ def reconcile_all() -> int:
 DELETED_KEPT = 20
 
 #: Ops that change only how the page shows a step: never refused as stale.
-_LAYOUT_OPS = frozenset({"set_collapsed", "dismiss_interrupted"})
+_LAYOUT_OPS = frozenset({"set_collapsed", "dismiss_interrupted", "ignore_flags"})
 #: Ops that change what a step's next run does: they move its `edited_rev`.
 _SETTINGS_OPS = frozenset({"set_params", "reset_params", "switch", "set_data", "branch"})
 
@@ -1722,6 +1726,16 @@ def _apply(document, op):
             c["collapsed"] = bool(op.get("collapsed"))
     elif kind == "dismiss_interrupted":
         _find(document, op["id"]).pop("interrupted", None)
+    elif kind == "ignore_flags":
+        # Check quality's flags kept and no longer said after it, for this run only (`flags_ignored`).
+        cell = _find(document, op["id"])
+        run = cell.get("run") or {}
+        if cell.get("tool") != "quality" or run.get("status") != "done" or not run.get("run_id"):
+            raise RunError("invalid_input", "Only a finished Check quality has flags to ignore.")
+        if op.get("ignore", True):
+            cell["flags_ignored"] = run["run_id"]
+        else:
+            cell.pop("flags_ignored", None)
     elif kind == "keep":
         kept = _find(document, op["id"])
         if (lineage.stale(kept) or {}).get("kind") == "imported":
@@ -1945,7 +1959,7 @@ def _flagged_note(document, cell, mine, index) -> dict | None:
         if (other.get("data_id") or MAIN) != mine:
             return None
         label = (run.get("effective") or {}).get("label")
-        if not label or _leave_out_step(document, label) is not None:
+        if not label or _leave_out_step(document, label) is not None or flags_ignored(document, other):
             return None
         flagged = _flagged_count(document, run)
         if not flagged:
@@ -1955,6 +1969,20 @@ def _flagged_note(document, cell, mine, index) -> dict | None:
                 "leave_out": {"tool": "subset", "after": other["id"],
                               "params": {"where": {label: ["keep", *KEPT_FLAGS]}, "name": "Passed quality"}}}
     return None
+
+
+def flags_ignored(document, cell) -> bool:
+    """Whether the person chose to keep this Check quality run's flagged cells and not be told again
+    (`ignore_flags`): set on that run, with no leave-out made from it. Keyed to the run, so a new run asks
+    again. The flag column stays in the data and the leave-out stays on offer."""
+    run = cell.get("run") or {}
+    if cell.get("tool") != "quality" or run.get("status") != "done" or not run.get("run_id"):
+        return False
+    # Stored as the run's id; a step's view says True once it has checked the run (`_cell_view`).
+    if cell.get("flags_ignored") not in (True, run["run_id"]):
+        return False
+    label = (run.get("effective") or {}).get("label")
+    return not (label and _leave_out_step(document, label) is not None)
 
 
 def _flagged_count(document, run) -> int:
