@@ -320,7 +320,7 @@ window.ScimapWorkspace = (function () {
 
         async loadView(check) {
             const answer = await API.view(this.notebookId, check);
-            this.view = answer.view;
+            this.view = this.keepUnsaved(answer.view);
             return this.view;
         }
 
@@ -1408,6 +1408,8 @@ window.ScimapWorkspace = (function () {
                 cell.stale, job.status, job.stage, job.ahead, cell.chips, cell.choices,
                 // Compare groups' Confirm: the strip goes and Run comes on without a reload.
                 cell.confirm ? cell.confirm.text || true : null,
+                // Check quality's flags ignored: its own bar and the "Includes N flagged cells" notes after it.
+                cell.flags_ignored || null, cell.scope_note ? cell.scope_note.text : null,
                 this.view.working && this.view.working.mtime, this.view.notebook.cells.length,
                 this.locals.get(cell.id) && this.locals.get(cell.id).version,
                 cell.tool === "celltypes" ? [cell.params.rules, cell.params.states, cell.params.engine, cell.gated] : null, cell.params.source,
@@ -1829,7 +1831,7 @@ window.ScimapWorkspace = (function () {
             if (!view || this.destroyed) return;
             // A finished step stays on its result: the next stage opens only
             // when the person asks for it (OWNER-02).
-            this.view = view;
+            this.view = this.keepUnsaved(view);
             this.followDataCurrent();
             if (window.ScimapImagePick) window.ScimapImagePick.bind(this);
             if (this.setupOpen) {
@@ -1894,7 +1896,7 @@ window.ScimapWorkspace = (function () {
                 const answer = await this.patchOps([op]);
                 this.setSaving("saved");
                 if (!(options && options.quiet)) this.apply(answer.view);
-                else this.view = answer.view;
+                else this.view = this.keepUnsaved(answer.view);
                 return answer;
             } catch (err) {
                 // A refusal is not a failed save: the notebook is as it was.
@@ -1991,9 +1993,11 @@ window.ScimapWorkspace = (function () {
                 (auto.has(id) ? { op: "set_params", id, params, auto: true } : { op: "set_params", id, params }));
             this.pending.clear();
             auto.clear();
+            this.inflight = sent;
             try {
                 const answer = await this.patchOps(ops);
-                this.view = answer.view;
+                this.inflight = null;
+                this.view = this.keepUnsaved(answer.view);
                 this.setSaving(this.pending.size ? "saving" : "saved");
                 // A Result name left empty follows the settings: the name the next run writes.
                 sent.forEach((_params, id) => this.refreshDefaultLabel(id));
@@ -2003,6 +2007,7 @@ window.ScimapWorkspace = (function () {
                 if (this.sidebar) this.paintSidebar();
                 if (this.signatures.size && this.column) this.paintColumn();
             } catch (err) {
+                this.inflight = null;
                 const refused = err && err.status && err.status < 500 && err.status !== 409;
                 if (!refused) {
                     // Not saved (Plexora unreachable): kept, and sent again on
@@ -2012,6 +2017,21 @@ window.ScimapWorkspace = (function () {
                 this.setSaving(refused ? "saved" : "failed");
                 this.refusal(err);
             }
+        }
+
+        /** Settings typed here that no server answer holds yet (waiting to be sent, or on the wire), laid over a
+         *  view that arrives meanwhile: a poll, the focus check, another op's answer. A step drawn again from that
+         *  view shows what was typed, not the field as it was (a Name groups name accepted, then a redraw put the
+         *  suggestion back as the placeholder while the name was saved). */
+        keepUnsaved(view) {
+            const cells = (view && view.notebook && view.notebook.cells) || [];
+            [this.inflight, this.pending].forEach((edits) => {
+                if (edits) edits.forEach((params, id) => {
+                    const cell = cells.find((c) => c.id === id);
+                    if (cell) cell.params = Object.assign({}, cell.params || {}, params);
+                });
+            });
+            return view;
         }
 
         /** An empty Result name field shows the name the settings now give (`default_label`). */
@@ -2107,7 +2127,7 @@ window.ScimapWorkspace = (function () {
                 others.forEach((c) => { c.collapsed = true; this.sliding.add(c.id); });
                 this.paintColumn();
                 API.patch(this.notebookId, others.map((c) => ({ op: "set_collapsed", id: c.id, collapsed: true })))
-                    .then((a) => { this.view = a.view; }).catch(() => {});
+                    .then((a) => { this.view = this.keepUnsaved(a.view); }).catch(() => {});
             }
             requestAnimationFrame(() => this.stage(id));
             return id;
