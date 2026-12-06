@@ -139,6 +139,10 @@ window.ScimapInspector = (function () {
                 this.markCards(cur);
                 this.paintSections(cur);
                 this.paintFoot(cur);
+            } else if (cur.view.kind === "embedding" && this.embedOf(cur) !== this.shownEmbed) {
+                // The plot's scatter was drawn (or replaced) after these sections: they take its controls.
+                this.paintSections(cur);
+                this.paintFoot(cur);
             } else {
                 this.updaters.forEach((fn) => { try { fn(cur); } catch (_) { /* one control's own problem */ } });
                 this.paintFoot(cur);
@@ -539,13 +543,22 @@ window.ScimapInspector = (function () {
 
         // -- the UMAP's embedding ------------------------------------------------------------
 
+        /** The panel's own scatter (a tissue map, a PCA), else the UMAP step's; null before it is drawn. */
+        embedOf(cur) {
+            // The UMAP's own view first: the panel may still hold the tissue map it showed before.
+            return (cur.s.hooks.instance && cur.p.view === "embedding" && cur.s.hooks.instance())
+                || (window.ScimapViews.scatterOf && window.ScimapViews.scatterOf(cur.s.cell.id, cur.p.id)) || null;
+        }
+
         embeddingSections(cur) {
-            // The panel's own scatter (a tissue map, a PCA), else the UMAP step's.
-            const embed = (window.ScimapViews.scatterOf && window.ScimapViews.scatterOf(cur.s.cell.id, cur.p.id))
-                || (cur.s.hooks.instance && cur.p.view === "embedding" && cur.s.hooks.instance());
+            const embed = this.embedOf(cur);
+            this.shownEmbed = embed;
             const data = [];
             const display = [];
             if (embed && window.ScimapPicker) {
+                // Color by and the colour map are the plot's (ScimapEmbed owns
+                // them): these controls ask it to change, and follow what it
+                // draws, whichever control changed it -- the plot redraws once.
                 const picker = window.ScimapPicker.create({ theme: "light", ariaLabel: "Color by",
                     className: "sm-insp-pick", searchPlaceholder: "Search columns and markers", accordion: true,
                     emptyText: "No column matches", menuWidth: 280, onChange: (value) => embed.setColumn(value) });
@@ -555,10 +568,25 @@ window.ScimapInspector = (function () {
                     picker.setValue(embed.state && embed.state.column);
                 };
                 refill();
+                const cm = window.ScimapColormaps;
+                const strip = cm && embed.setCmap ? cm.strip({ value: embed.cmapName(), tip: "data-tooltip",
+                    onChange: (name) => embed.setCmap(name) }) : null;
+                const cmapRow = strip ? this.row("Color map", strip.node) : null;
+                const continuous = () => Boolean(embed.isContinuous && embed.isContinuous());
+                if (cmapRow) cmapRow.hidden = !continuous();
+                const follow = () => {
+                    refill();
+                    if (strip) strip.set(embed.cmapName());
+                    if (cmapRow) cmapRow.hidden = !continuous();
+                };
                 // Drawn before the embedding has read its columns: fill in when it has.
                 if (embed.root) {
                     embed.root.addEventListener("sm-emb-columns", refill);
-                    this.unfill = () => embed.root.removeEventListener("sm-emb-columns", refill);
+                    embed.root.addEventListener("sm-emb-display", follow);
+                    this.unfill = () => {
+                        embed.root.removeEventListener("sm-emb-columns", refill);
+                        embed.root.removeEventListener("sm-emb-display", follow);
+                    };
                 }
                 data.push(this.row("Color by", picker.root));
                 this.picker = picker;
@@ -566,11 +594,12 @@ window.ScimapInspector = (function () {
                 display.push(this.row("Point size", this.slider({ min: 0.3, max: 3, step: 0.1, unit: "×", label: "Point size" },
                     (embed.pointScale ? embed.pointScale() : embed.settings && embed.settings.pointScale) || 1,
                     (v) => embed.setPointScale(v), true).node));
+                if (cmapRow) display.push(cmapRow);
             }
             // The view's own settings beside them: a distance map's kind of
-            // cell, a gene map's gene, the image (Color by and point size are above).
+            // cell, a gene map's gene, the image (Color by, point size and the colour map are above).
             const { s, p, view } = cur;
-            (view.controls || []).filter((k) => k !== "color" && k !== "points").forEach((key) => {
+            (view.controls || []).filter((k) => k !== "color" && k !== "points" && k !== "cmap").forEach((key) => {
                 const c = V().control(s, key);
                 const made = c && this.control(s, p, key, c);
                 if (made) data.push(this.row(c.label, made, c.note));

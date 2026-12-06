@@ -1369,7 +1369,7 @@ window.ScimapCells = (function () {
             embedding: (host, extras) => {
                 embed = window.ScimapEmbed.mount(host, cell.id + ":" + run.run_id, {
                     notebookId: ctx.nb.id, cell: cell.id, theme: "light", key: (run.effective || {}).label || "X_umap", color,
-                    leading: extras.leading, trailing: extras.trailing,
+                    leading: extras.leading, trailing: extras.trailing, cmap: extras.cmap, onCmap: extras.onCmap,
                     onAnnotate: () => {
                         const panel = window.ScimapViews.firstPanel(cell.id);
                         ctx.inspect(cell.id, panel, "annotate");
@@ -1381,8 +1381,10 @@ window.ScimapCells = (function () {
                     },
                     onOpenInViewer: (handoff) => ctx.openEmbedding(cell.id, handoff),
                     onLabeled: () => ctx.refreshView(),
+                    // The download draws the colour map the plot shows.
                     download: (anchor) => window.ScimapViews.download(anchor, window.ScimapViews.step(cell.id),
-                        { id: window.ScimapViews.firstPanel(cell.id), view: "embedding", opts: {} }),
+                        { id: window.ScimapViews.firstPanel(cell.id), view: "embedding",
+                          opts: embed ? { cmap: embed.cmapName() } : {} }),
                 });
             },
         };

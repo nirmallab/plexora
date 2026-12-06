@@ -448,3 +448,7 @@
 }
 /* The point size reads as View data's display dock does: a plain label, not a heading. */
 .sm-rg-dock.is-right .sm-rg-docktitle { color: var(--text-secondary); font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+/* A marker's colour map under the point size (scimapColormaps.js), only while a marker colours the cells. */
+.sm-rg-cmap { display: flex; flex-direction: column; gap: 4px; padding: 4px 0 2px; }
+.sm-rg-cmap[hidden] { display: none; }
+.sm-rg-cmap .sm-cmap-opt { max-width: none; }

@@ -81,18 +81,16 @@ window.ScimapRegionSheet = (function () {
         try { window.localStorage.setItem(POINT_KEY, String(v)); } catch (err) { /* this session only */ }
     }
 
-    // The boards' continuous ramp (scimapEmbed.js RAMP), as a 256-step table.
-    const RAMP = ["#2b1d55", "#4a2a7a", "#7c3a8f", "#b0457f", "#e5525b", "#f6905a", "#fbd55b"];
-    const RAMP_LUT = (function () {
-        const out = new Uint8Array(256 * 3);
-        const stops = RAMP.map((c) => rgb(c));
-        for (let i = 0; i < 256; i += 1) {
-            const t = (i / 255) * (stops.length - 1);
-            const k = Math.min(stops.length - 2, Math.floor(t)), f = t - k;
-            for (let j = 0; j < 3; j += 1) out[i * 3 + j] = Math.round(stops[k][j] + (stops[k + 1][j] - stops[k][j]) * f);
-        }
-        return out;
-    })();
+    // A marker's colour map (scimapColormaps.js, shared with every scatter of the notebook), kept per person
+    // as the point size is.
+    const CM = () => window.ScimapColormaps;
+    const CMAP_KEY = "plexora:scimap-regions:cmap";
+    function readCmap() {
+        try { return CM().name(window.localStorage.getItem(CMAP_KEY)); } catch (err) { return "viridis"; }
+    }
+    function writeCmap(v) {
+        try { window.localStorage.setItem(CMAP_KEY, v); } catch (err) { /* this session only */ }
+    }
 
     /** Is there anything to save? */
     function dirty(W, setup) {
@@ -128,7 +126,8 @@ window.ScimapRegionSheet = (function () {
         const S = { setup: null, image: null, view: "list", search: "", source: "all", focus: null, hover: null,
             tool: o.mode === "draw" ? "lasso" : "pan", coords: new Map(), counts: new Map(), loaded: new Set(),
             outlines: new Map(), drawing: null, redraw: null, seq: 0, saving: false, error: null,
-            base: new Map(), info: null, colorBy: "", colorData: new Map(), colorSeq: 0, point: readPoint(), adding: new Set() };
+            base: new Map(), info: null, colorBy: "", colorData: new Map(), colorSeq: 0, point: readPoint(), cmap: readCmap(),
+            adding: new Set() };
 
         // -- the frame: head, list, map ----------------------------------------------------------------------------
         const title = window.ScimapSheet.title(icon("map", "sm"), "ROIs", "");
@@ -1357,13 +1356,24 @@ window.ScimapRegionSheet = (function () {
             }
             const [lo, hi] = meta.range || [0, 1];
             const span = hi > lo ? hi - lo : 1;
+            const lut = CM().lut(S.cmap);
             for (let i = 0, o = 0; i < count; i += 1, o += 4) {
                 const x = v[i];
                 if (!(x === x)) { out[o] = none[0]; out[o + 1] = none[1]; out[o + 2] = none[2]; out[o + 3] = 90; continue; }
                 const k = Math.max(0, Math.min(255, Math.round(((x - lo) / span) * 255))) * 3;
-                out[o] = RAMP_LUT[k]; out[o + 1] = RAMP_LUT[k + 1]; out[o + 2] = RAMP_LUT[k + 2]; out[o + 3] = 225;
+                out[o] = lut[k]; out[o + 1] = lut[k + 1]; out[o + 2] = lut[k + 2]; out[o + 3] = 225;
             }
             return out;
+        }
+
+        /** The marker's colour map: the cells, the key and the menu's ramps follow; kept for next time. */
+        function setCmap(name) {
+            const next = CM().name(name);
+            if (next === S.cmap) return;
+            S.cmap = next;
+            writeCmap(next);
+            paintDock();
+            recolor();
         }
 
         async function setColorBy(column) {
@@ -1394,6 +1404,8 @@ window.ScimapRegionSheet = (function () {
 
         // -- the dock under the map: colour by (left), point size (right) ------------------------------------------
         let picker = null;
+        let cmapStrip = null;
+        let cmapBlock = null;
         // The picker cannot pick an empty value: colouring by the ROIs themselves has a name of its own.
         const BY_ROI = "__rois__";
         function paintDock(loading) {
@@ -1411,7 +1423,8 @@ window.ScimapRegionSheet = (function () {
                     { title: "Labels", items: (c.labels || []).map((v) => ({ value: v, label: v, mono: true })) },
                     { title: "Metadata", items: (c.metadata || []).filter((v) => v !== image || !S.single)
                         .map((v) => ({ value: v, label: v, mono: true })) },
-                    { title: "Markers", items: (c.markers || []).map((v) => ({ value: v, label: v, mono: true, ramp: RAMP })) },
+                    { title: "Markers", items: (c.markers || []).map((v) => ({ value: v, label: v, mono: true,
+                        ramp: CM().stops(S.cmap) })) },
                 ].filter((g) => g.items.length));
                 picker.setValue(S.colorBy || BY_ROI);
             }
@@ -1422,7 +1435,10 @@ window.ScimapRegionSheet = (function () {
             if (!barSize.firstChild) {
                 // The viewer's own slider (core views/slider.js): its rail, thumb, halo and typeable number.
                 const mount = h("div.sm-rg-slider");
-                barSize.append(h("span.sm-rg-docktitle", null, "Point size"), mount);
+                // A marker's colour map under it, only while a marker colours the cells.
+                cmapStrip = CM().strip({ value: S.cmap, onChange: (name) => setCmap(name) });
+                cmapBlock = h("div.sm-rg-cmap", { hidden: true }, h("span.sm-rg-docktitle", null, "Color map"), cmapStrip.node);
+                barSize.append(h("span.sm-rg-docktitle", null, "Point size"), mount, cmapBlock);
                 if (typeof window.PlexoraSlider === "function") {
                     new window.PlexoraSlider(mount, { min: 0.3, max: 3, step: 0.1, value: S.point, decimals: 1, unit: "×",
                         ariaLabel: "Point size", onInput: (v) => setPoint(Number(v)), onChange: (v) => setPoint(Number(v)) });
@@ -1433,6 +1449,8 @@ window.ScimapRegionSheet = (function () {
                     mount.append(range);
                 }
             }
+            cmapStrip.set(S.cmap);
+            cmapBlock.hidden = !(by && by.meta && by.meta.kind !== "category") || Boolean(loading);
         }
 
         /** The groups of a column turned off on the map, kept per column while the sheet is open. */
@@ -1485,7 +1503,7 @@ window.ScimapRegionSheet = (function () {
             keyNode.onclick = null;
             keyNode.append(h("span.sm-emb-scale-name", null, S.colorBy),
                 h("span.sm-emb-scale-end", null, fmt(meta.range[0])),
-                h("span.sm-emb-ramp", { style: { background: "linear-gradient(90deg," + RAMP.join(",") + ")" } }),
+                h("span.sm-emb-ramp", { "data-cmap": S.cmap, style: { background: CM().gradient(S.cmap) } }),
                 h("span.sm-emb-scale-end", null, fmt(meta.range[1])));
         }
 
