@@ -131,7 +131,7 @@ def test_significance_is_passed_to_matrix_network_and_binary_only_when_on(ran):
     eff, work = ran
     c = views.context("interaction", eff, work)
     key = c.significance["key"]
-    for view_id in ("matrix", "network", "binary"):
+    for view_id in ("matrix", "network"):
         view = views.find("interaction", view_id, c)
         on = views.spec("interaction", view, c, {"significant": True, "pval": 0.01})["kwargs"]
         assert on["significance"] == key and on["pVal"] == 0.01
@@ -162,7 +162,7 @@ def test_significant_only_is_a_statistic_control_with_an_editable_cut(ran):
     c = views.context("interaction", eff, work)
     cat = views.catalogue("interaction", c)
     by = {v["id"]: v for v in cat["views"]}
-    for view_id in ("matrix", "network", "binary"):
+    for view_id in ("matrix", "network"):
         assert {"significant", "pval"} <= set(by[view_id]["controls"])
         # Seven images can reach 0.05: on from the start, at 0.05.
         assert by[view_id]["defaults"]["significant"] is True and by[view_id]["defaults"]["pval"] == 0.05

@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261206_netzoom"
+VERSION = "20261206_ixview"
 
 
 def _blueprint():

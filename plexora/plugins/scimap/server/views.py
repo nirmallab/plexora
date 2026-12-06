@@ -1150,9 +1150,6 @@ CATALOGUE = {
         View("byimage", "By image", "The scores of each image", "grid", "spatialCooccurrence",
              _cooccurrence(summarizePlot=False), "Neighbors against chance, in each image",
              controls=("from", "to", "order"), axes={"x": "to", "y": "from"}, when=lambda c: c.many),
-        View("binary", "More or less only", "Only whether a pair is together more or less than chance",
-             "grid", "spatialCooccurrence", _cooccurrence(binaryView=True), "More or less than chance",
-             controls=("from", "to") + SIGNIFICANCE + ("order",), axes=PAIR, defaults=dict(SIGNIFICANCE_DEFAULTS)),
         View("radii", "Across radii", "The pairs scored at 20, 50, 100 and 200 {coord_unit}", "radii",
              "spatialCooccurrence", _radii, lambda c, o: f"Neighbors against chance, across radii ({c.unit})",
              controls=("from", "to"), kind="compute", cost="a few seconds"),
@@ -1562,7 +1559,13 @@ def offered(tool_id, c: Ctx | None = None) -> list[View]:
     return views
 
 
+#: Views retired, and the view a notebook that saved one opens instead. "More or less only" showed the
+#: Matrix's signs alone (owner, 2026-12-06: keep one).
+RETIRED = {("interaction", "binary"): "matrix"}
+
+
 def find(tool_id, view_id, c: Ctx | None = None) -> View | None:
+    view_id = RETIRED.get((tool_id, view_id), view_id)
     return next((v for v in offered(tool_id, c) if v.id == view_id), None)
 
 

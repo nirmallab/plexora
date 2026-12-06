@@ -61,6 +61,8 @@ def test_beginner_r4_13_reading_is_seeded_from_the_biologist_drafts():
         # A family's own draft of a view ("table (svg)") wins over the shared one.
         families = [family] if family else [f for f in d["families"] if "(" not in f and (d["view"], f) not in qualified]
         for fam in families:
+            if (fam, view) in views.RETIRED:
+                continue  # a view since retired (interaction "More or less only", owner 2026-12-06)
             entry = reading.for_view(fam, view, "imaging")
             assert entry, (fam, view)
             if (fam, view) == ("quality", "tissue"):

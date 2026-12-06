@@ -22,6 +22,10 @@ views:
     - see: Blue between two kinds.
       may_mean: Segregation (e.g. T cells excluded from tumour nests).
       or: They sit in different compartments; exclusion vs simple separation cannot be told apart.
+    - see: A hatched square ("too few to judge").
+      may_mean: Chance expects fewer than 3 neighbor pairs there, so "fewer than chance" cannot be seen; its color
+        is not read.
+      or: One of the two kinds is rare in these images.
     - see: A rare kind with full-strength colors.
       may_mean: A real strong association.
       or: Noise from few cells; check its count first.
@@ -51,15 +55,6 @@ views:
     cannot_conclude: A condition effect without a cohort test.
     mistakes: Counting images as patients when several come from one patient.
     next: Group images by condition; compare per-image scores.
-  binary:
-    question: 'Only the direction: more or less than chance.'
-    patterns:
-    - see: Nearly every square colored.
-      may_mean: The tissue is strongly compartmentalised.
-      or: The shuffle null is easy to beat; this view hides that effects may be tiny.
-    cannot_conclude: Strength or importance.
-    mistakes: Treating all colored pairs as equally meaningful.
-    next: Matrix for strength; Across radii.
   radii:
     question: Does a pair's enrichment hold at small and at large radii?
     patterns:
