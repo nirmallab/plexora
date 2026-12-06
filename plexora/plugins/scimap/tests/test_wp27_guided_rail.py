@@ -285,6 +285,9 @@ def test_biologist_12_end_card_reads_computed_could_mean_look_next(monkeypatch):
     assert all(look) and sections["computed"]["items"] == card["sentences"]
     flow = _js("scimapWorkflow.js")
     assert "f.sections" in flow and "sm-wf-final-sec-ttl" in flow
+    # Every finding keeps its label (Computed, To check, Interpretation) and links to its step.
+    assert 'computed: "Computed"' in flow and 'hypothesis: "Interpretation"' in flow and 'check: "To check"' in flow
+    assert "sm-wf-final-step" in flow and "ws.focusCell(cell.id, true)" in flow
 
 
 def test_beginner_r5_05_compare_on_the_end_card_says_why_it_cannot_run(monkeypatch):

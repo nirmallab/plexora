@@ -9960,19 +9960,36 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     gap: 4px;
 }
 
+/* BEGINNER-13, BIOLOGIST-12: the last card. One heading with the replicate
+   caveat under it, the findings as rows (chip, sentence, step link), Look
+   next, then the actions. Tokens and buttons are the notebook's own. */
 .sm-wf-final {
     background: var(--surface-1);
     border: 1px solid var(--sm-ui-edge-strong);
     border-radius: var(--sm-ui-radius);
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 14px;
     margin: 16px 0 24px;
-    padding: 16px 18px;
+    padding: 18px 20px 16px;
 }
 
-.sm-wf-final-head { align-items: center; display: flex; gap: 8px; }
-.sm-wf-final-head h2 { color: var(--sm-ink); font-size: 15px; margin: 0; }
+.sm-wf-final-head {
+    align-items: center;
+    column-gap: 10px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 3px;
+}
+
+.sm-wf-final-head h2 {
+    color: var(--sm-ink);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    margin: 0;
+}
 
 .sm-wf-final-mark {
     align-items: center;
@@ -9980,55 +9997,103 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     border-radius: 999px;
     color: var(--sm-ok-ink);
     display: inline-flex;
-    height: 22px;
+    height: 20px;
     justify-content: center;
-    width: 22px;
+    width: 20px;
+}
+
+.sm-wf-final-mark .sm-ic { height: 12px; width: 12px; }
+
+/* The images and replicates behind every line: one quiet line under the heading. */
+.sm-wf-final-caveat {
+    color: var(--text-muted);
+    font-size: 12px;
+    grid-column: 2;
+    line-height: 1.45;
+    margin: 0;
 }
 
 .sm-wf-final-list {
+    border-top: 1px solid var(--sm-ui-edge);
     display: flex;
     flex-direction: column;
-    gap: 6px;
     list-style: none;
     margin: 0;
     padding: 0;
 }
 
-.sm-wf-final-list li {
+.sm-wf-final-item {
     align-items: baseline;
-    color: var(--sm-ink);
-    display: flex;
-    font-size: 13px;
-    gap: 8px;
-    line-height: 1.45;
+    border-bottom: 1px solid var(--sm-rule);
+    column-gap: 12px;
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr) auto;
+    padding: 9px 0;
 }
 
-.sm-wf-final-pill {
+.sm-wf-final-item:last-child { border-bottom: 0; }
+
+/* A check belongs to the finding above it: no rule between them. */
+.sm-wf-final-item:has(+ .is-check) { border-bottom: 0; padding-bottom: 4px; }
+.sm-wf-final-item.is-check { padding-top: 0; }
+
+/* Interpretations start after the last computed line, set apart by a firmer rule. */
+.sm-wf-final-item.is-computed + .is-hypothesis,
+.sm-wf-final-item.is-check + .is-hypothesis { border-top: 1px solid var(--sm-ui-edge); }
+
+.sm-wf-final-chip {
     border-radius: 999px;
-    flex: none;
-    font-size: 10px;
+    font-size: 10.5px;
     font-weight: 600;
-    padding: 1px 7px;
+    justify-self: start;
+    line-height: 18px;
+    padding: 0 7px;
+    white-space: nowrap;
 }
 
-.sm-wf-final-pill.is-computed { background: var(--sm-ui-fill); color: var(--text-secondary, #475467); }
-.sm-wf-final-pill.is-check { background: var(--sm-warn-fill); color: var(--sm-warn-ink); }
+.sm-wf-final-chip.is-computed { background: var(--sm-ui-fill); color: var(--text-secondary, #475467); }
+/* UX-R5-14: blue means running, so an interpretation is a neutral outline. */
+.sm-wf-final-chip.is-hypothesis { box-shadow: inset 0 0 0 1px var(--sm-ui-edge-strong); color: var(--sm-ink); }
+.sm-wf-final-chip.is-check { background: var(--sm-warn-fill); color: var(--sm-warn-ink); }
+
+.sm-wf-final-text {
+    color: var(--sm-ink);
+    font-size: 13px;
+    line-height: 1.5;
+    min-width: 0;
+}
+
+.sm-wf-final-item.is-hypothesis .sm-wf-final-text,
+.sm-wf-final-item.is-check .sm-wf-final-text { color: var(--text-secondary, #475467); }
+
+/* The step a line came from: quiet until hovered; a tint, never a blue ring. */
+.sm-wf-final-step {
+    align-items: center;
+    background: none;
+    border: 0;
+    border-radius: 5px;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    font: inherit;
+    font-size: 12px;
+    gap: 2px;
+    justify-self: end;
+    margin: -2px -6px -2px 0;
+    padding: 2px 4px 2px 6px;
+    transition: background-color var(--sm-fast) var(--sm-ease), color var(--sm-fast) var(--sm-ease);
+    white-space: nowrap;
+}
+
+.sm-wf-final-step .sm-ic { height: 12px; opacity: 0.7; width: 12px; }
+.sm-wf-final-step:hover { background: var(--sm-hover); color: var(--sm-ink); }
+.sm-wf-final-step:focus-visible { box-shadow: var(--sm-ui-ring); color: var(--sm-ink); outline: none; }
+
 .sm-wf-final-empty { color: var(--text-muted); font-size: 12px; margin: 0; }
 
-.sm-wf-final-caveat {
-    align-items: flex-start;
-    color: var(--text-secondary, #475467);
-    display: flex;
-    font-size: 12px;
-    gap: 6px;
-    margin: 0;
-}
+/* Look next: suggestions, not findings, so smaller and without chips. */
+.sm-wf-final-later { display: flex; flex-direction: column; gap: 6px; }
 
-.sm-wf-final-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-
-/* BIOLOGIST-12: Computed, Could mean, Look next. */
-.sm-wf-final-sections { display: flex; flex-direction: column; gap: 12px; }
-.sm-wf-final-sec { display: flex; flex-direction: column; gap: 6px; }
 .sm-wf-final-sec-ttl {
     color: var(--text-muted);
     font-size: 11px;
@@ -10037,8 +10102,36 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     margin: 0;
     text-transform: uppercase;
 }
-.sm-wf-final-sec.is-could_mean .sm-wf-final-list li,
-.sm-wf-final-sec.is-look_next .sm-wf-final-list li { color: var(--text-secondary, #475467); }
+
+.sm-wf-final-list.is-next { border-top: 0; }
+.sm-wf-final-item.is-next { border-bottom: 0; display: block; padding: 2px 0 2px 14px; position: relative; }
+.sm-wf-final-item.is-next::before {
+    background: var(--sm-ui-edge-strong);
+    border-radius: 999px;
+    content: "";
+    height: 4px;
+    left: 3px;
+    position: absolute;
+    top: 9.5px;
+    width: 4px;
+}
+.sm-wf-final-item.is-next .sm-wf-final-text { color: var(--text-secondary, #475467); font-size: 12.5px; line-height: 1.5; }
+
+.sm-wf-final-actions {
+    border-top: 1px solid var(--sm-ui-edge);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 14px;
+}
+
+.sm-wf-final-actions .sm-btn:focus-visible { box-shadow: var(--sm-ui-ring); }
+
+/* A narrow page: chip over the sentence, the step link under it. */
+@container (max-width: 520px) {
+    .sm-wf-final-item { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+    .sm-wf-final-step { justify-self: start; margin: 0 0 0 -6px; }
+}
 
 /* BEGINNER-R5-05: why Compare groups cannot run, shown on its click. */
 .sm-wf-final-why {
