@@ -69,11 +69,13 @@ window.ScimapAdvanced = (function () {
             const count = total();
             const pill = h("button.sm-adv-pill" + (st.open ? ".is-open" : ""), { type: "button",
                 "aria-expanded": String(st.open), onclick: () => { st.open = !st.open; window.ScimapDom.morph(root, paint); } },
-            icon(st.open ? "chevD" : "chevR", "xs"), "Advanced",
-            // What is set shows on the toggle itself: the note beside it only comes up on hover.
+            // The sliders mark it apart from More settings beside it (owner's mock-up, 2026-12-06); what it is,
+            // in its tooltip.
+            icon("sliders", "xs"), "Advanced",
+            // What is set shows on the toggle itself.
             count ? h("span.sm-adv-set", null, " · " + count + " set") : null);
-            root.append(h("div.sm-adv-head", null, pill,
-                h("span.sm-adv-note", null, "Any other parameter SCIMAP Pro takes, by name.")));
+            pill.setAttribute("data-tooltip", "Any other parameter SCIMAP Pro takes, by name");
+            root.append(h("div.sm-adv-head", null, pill));
             if (!st.open) return;
             if (!functions.length) {
                 root.append(h("span.sm-form-help", null, "Reading the function list…"));

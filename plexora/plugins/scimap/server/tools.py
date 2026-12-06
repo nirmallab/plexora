@@ -201,7 +201,7 @@ TOOLS = {
                choices=[["leiden", "Leiden"], ["kmeans", "k-means"]],
                help="Leiden finds the number of clusters; k-means makes as many as asked."),
             _f("resolution", "Resolution", "slider", LEIDEN_RESOLUTION, min=0.1, max=3.0, step=0.1,
-               show_if={"method": "leiden"}, help="Higher finds more, smaller clusters. 0.6 suits most panels."),
+               show_if={"method": "leiden"}, help="Higher resolution → more clusters. 0.6 suits most panels."),
             _f("k", "Clusters", "number", 10, min=2, max=60, step=1, show_if={"method": "kmeans"}),
             _f("markers", "Markers", "markers", None),
             # Shown once a Batch correction step has run on this data (scimapCells.js `visible`).
@@ -1047,6 +1047,31 @@ def migrate(document) -> dict:
     return lineage.migrate(document)
 
 
+# The step's primary button says what it does (owner, 2026-12-06): "Run clustering", "Generate UMAP". A tool not
+# named here reads "Run <its name>" (`run_label`).
+RUN_LABELS = {
+    "celltypes": "Run phenotyping", "umap": "Generate UMAP", "markers": "Find markers", "name_groups": "Save names",
+    "composition": "Compute composition", "distance": "Measure distances", "neighborhoods": "Find neighborhoods",
+    "compare": "Compare groups", "association": "Test association", "survival": "Run survival analysis",
+    "normalize": "Normalize", "svg": "Find variable genes", "subset": "Make the subset", "quality": "Check quality",
+    "hotspots": "Find hotspots", "aggregates": "Find aggregates", "boundary": "Analyze boundaries",
+    "gradients": "Compute gradients", "proximity": "Score proximity", "mixed_model": "Fit mixed model",
+    "fold_change": "Compute fold change", "region_expression": "Compare ROIs", "expression": "Summarize expression",
+}
+
+
+def run_label(tool_id, name) -> str:
+    """The primary button's words: RUN_LABELS, else "Run " and the name with its first letter lowered unless the
+    name opens on an acronym ("Run clustering", "Run PCA & neighbors", "Run ROIs")."""
+    if tool_id in RUN_LABELS:
+        return RUN_LABELS[tool_id]
+    text = str(name or "").strip()
+    if not text:
+        return "Run"
+    acronym = len(text) > 1 and text[1].isupper()
+    return "Run " + (text if acronym else text[0].lower() + text[1:])
+
+
 def describe(shortcuts=False) -> list:
     """The catalogue in sidebar order. `shortcuts`: the page's rows that open
     another tool's step on one view (SHORTCUTS), with `opens` and `view`."""
@@ -1055,7 +1080,8 @@ def describe(shortcuts=False) -> list:
         rows = []
         for i in ids:
             if i in TOOLS:
-                rows.append({"id": i, **{k: v for k, v in TOOLS[i].items()}})
+                rows.append({"id": i, **{k: v for k, v in TOOLS[i].items()},
+                             "run_label": run_label(i, TOOLS[i].get("name"))})
             elif shortcuts:
                 rows.append({"id": i, "fields": [], **SHORTCUTS[i]})
         out.append({"id": key, "title": title, "tools": rows, **({"folded": True} if key in FOLDED else {})})

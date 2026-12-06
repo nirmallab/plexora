@@ -107,7 +107,8 @@ window.ScimapError = (function () {
         const actions = [];
         const routed = known(e.action) && o.ws;
         if (routed) {
-            actions.push(button(e.action.label || "Fix it", { kind: o.retry ? null : "primary",
+            // `quietAction`: the step's footer holds the primary (Retry), so this way forward is not a second one.
+            actions.push(button(e.action.label || "Fix it", { kind: o.retry || o.quietAction ? null : "primary",
                 icon: e.action.kind === "data_settings" ? "sliders" : e.action.kind === "workflow" ? "swap" : null,
                 onclick: () => { act(e.action, o.ws, e); if (o.onAct) o.onAct(); } }));
         }

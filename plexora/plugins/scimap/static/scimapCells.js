@@ -160,9 +160,10 @@ window.ScimapCells = (function () {
         if (opts.sub) parts[2].setAttribute("data-tooltip", opts.sub);
         // The TV: view this step in the image viewer -- until the step has a
         // result, whose footer row offers View in tissue (one action, once).
+        // A step with nothing to show yet has no TV (owner's mock-up, 2026-12-06): its menu says why.
         const viewable = canView(cell, ctx);
         const hasFoot = Boolean(run) && cell.tool !== "prepare" && ["done", "outdated"].includes(cell.state);
-        const tv = hasFoot ? null : h("button.sm-icon-btn.sm-tv", {
+        const tv = hasFoot || !viewable.ok ? null : h("button.sm-icon-btn.sm-tv", {
             type: "button",
             "aria-label": "View in tissue",
             title: viewable.ok ? "View in tissue" : viewable.why,
@@ -530,12 +531,12 @@ window.ScimapCells = (function () {
             // typeable number, drag ticks to onInput, release to onChange.
             if (typeof window.PlexoraSlider === "function") {
                 // The field's label is the row's own: the slider is named for screen readers only. Its
-                // control takes a width of its own, or a row sized to its content leaves the rail none.
+                // control takes a short width of its own (CSS `.is-slider`), so its help fits beside it.
                 const mount = h("div.sm-slider", { style: { width: "100%" } });
                 new window.PlexoraSlider(mount, { min: field.min, max: field.max, step: field.step,
                     value: Number(value), ariaLabel: field.label,
                     onInput: (v) => set(Number(v)), onChange: (v) => set(Number(v), true) });
-                return h("div.sm-form-control.is-slider", { style: { maxWidth: "440px", minWidth: "240px", width: "100%" } }, mount);
+                return h("div.sm-form-control.is-slider", null, mount);
             }
             const out = h("input.sm-input.is-number", { "aria-label": field.label, value: String(value),
                 style: { width: "64px" }, inputmode: "decimal" });
@@ -548,13 +549,13 @@ window.ScimapCells = (function () {
                 range.value = String(v);
                 set(v, true);
             });
-            return h("div.sm-form-control", { style: { maxWidth: "440px" } }, range, out);
+            return h("div.sm-form-control.is-slider", null, range, out);
         }
         case "number":
         case "seed": {
             const input = h("input.sm-input.is-number", { type: "number", "aria-label": field.label,
                 value: String(value ?? ""), min: field.min ?? null, max: field.max ?? null, step: field.step ?? 1,
-                placeholder: field.placeholder || null, style: { width: field.kind === "seed" ? "80px" : "96px" } });
+                placeholder: field.placeholder || null, style: { width: field.kind === "seed" ? "72px" : "80px" } });
             // D10: a UMAP with no seed says so, quietly, beside the field.
             const warn = field.warn_empty ? h("span.sm-form-help.sm-seed-warn", { hidden: value !== null && value !== undefined && value !== "" }, field.warn_empty) : null;
             input.addEventListener("change", () => {
@@ -571,8 +572,9 @@ window.ScimapCells = (function () {
             // The default follows the settings (tools.auto_label): changing one updates the field
             // while it holds the default (scimapWorkspace.js refreshDefaultLabel).
             const fallback = ctx.defaultLabel(cell) || "";
+            // A mono chip as wide as the name (CSS `field-sizing`), within bounds.
             const input = h("input.sm-input.is-mono.sm-label-input", { "aria-label": field.label, value: values.label || fallback,
-                placeholder: fallback, style: { width: "280px" }, spellcheck: "false",
+                placeholder: fallback, spellcheck: "false",
                 "data-cell": cell.id, "data-fallback": fallback });
             input.classList.toggle("is-default", !values.label);
             input.addEventListener("change", () => {
@@ -651,7 +653,7 @@ window.ScimapCells = (function () {
         }
         case "text": {
             const input = h("input.sm-input", { type: "text", "aria-label": field.label, value: value || "",
-                placeholder: field.placeholder || "", style: { width: "220px" }, spellcheck: "false" });
+                placeholder: field.placeholder || "", style: { width: "200px" }, spellcheck: "false" });
             input.addEventListener("change", () => set(input.value.trim() || null, true));
             return input;
         }
@@ -718,9 +720,9 @@ window.ScimapCells = (function () {
         const picked = () => (Array.isArray(values[field.name]) ? values[field.name] : []).map(String)
             .filter((v) => items.includes(v));
         const said = (list) => list.length ? list.join(", ") : "None chosen";
-        const summary = h("span", { style: { fontSize: "13px", color: "var(--sm-ink)" } }, said(picked()));
+        const summary = h("span.sm-form-value", null, said(picked()));
         let changed = false;
-        const choose = button("Choose", {
+        const choose = button("Choose", { class: "sm-btn-sm",
             onclick: (e) => window.ScimapUi.pickList(e.currentTarget, {
                 title: field.label, noun: field.noun || "choices", multiple: true, items, value: picked(),
                 onChange: (picked) => {
@@ -741,23 +743,25 @@ window.ScimapCells = (function () {
         const chosen = values[field.name] && values[field.name].length ? values[field.name]
             : all.filter((m) => !stains.has(m));
         const left = all.length - chosen.length;
-        const summary = h("span", { style: { fontSize: "13px", color: "var(--sm-ink)" } }, chosen.length + " of " + all.length);
+        const said = (k) => k + " of " + all.length + " selected";
+        const summary = h("span.sm-form-value", null, said(chosen.length));
         const out = all.filter((m) => !chosen.includes(m));
-        const note = h("span.sm-form-help", null,
-            values[field.name] && values[field.name].length ? (out.length && out.length <= 3 ? out.join(", ") + " left out" : "chosen by hand")
-                : (left ? (out.length <= 3 ? out.join(", ") + " left out" : "nuclear and background channels left out") : "every marker"));
+        // What is left out, after Choose; nothing when every marker is in ("11 of 11 selected" says it).
+        const words = values[field.name] && values[field.name].length ? (out.length && out.length <= 3 ? out.join(", ") + " left out" : "chosen by hand")
+            : (left ? (out.length <= 3 ? out.join(", ") + " left out" : "nuclear and background channels left out") : "");
+        const note = words ? h("span.sm-form-help", null, words) : null;
         // The notebook's one list picker: it applies as it changes, and the
         // step is drawn again once it closes.
         let changed = false;
-        const choose = button("Choose", {
+        const choose = button("Choose", { class: "sm-btn-sm",
             onclick: (e) => ctx.chooseMarkers(e.currentTarget, all, chosen, (picked) => {
                 changed = true;
                 set(picked.length === all.filter((m) => !stains.has(m)).length &&
                     picked.every((m) => !stains.has(m)) ? null : picked, true);
-                summary.textContent = picked.length + " of " + all.length;
+                summary.textContent = said(picked.length);
             }, () => { if (changed) ctx.rerender(cell.id); }),
         });
-        return h("div.sm-form-control", null, summary, note, choose);
+        return h("div.sm-form-control", null, summary, choose, note);
     }
 
     // C8 (UX-R2-03): every field's help is drawn, segmented ones included,
@@ -769,13 +773,26 @@ window.ScimapCells = (function () {
         return String(v);
     }
 
+    /** A field's help on one line: its first sentence, cut with an ellipsis where the row is narrow, the whole text
+     *  in its tooltip whenever any of it is not shown. The whole text stays the control's description. */
+    function helpLine(id, text) {
+        const whole = String(text);
+        const first = (/^.+?[.;](?=\s|$)/.exec(whole) || [whole])[0].replace(/;$/, "");
+        // A first sentence shown alone drops its full stop, as a caption does.
+        const line = h("span.sm-form-help.is-line", { id, "data-tooltip": first.length < whole.length || whole.length > 60 ? whole : null },
+            first.length < whole.length ? first.replace(/\.$/, "") : whole);
+        if (first.length < whole.length) line.setAttribute("aria-label", whole);
+        return line;
+    }
+
     function fieldRow(f, cell, ctx, values, refresh) {
         const id = "sm-help-" + cell.id + "-" + f.name;
         const auto = cell.auto && cell.auto[f.name] && (values[f.name] === undefined || values[f.name] === null || values[f.name] === "")
             ? h("span.sm-form-help.sm-auto-note", { "data-auto": f.name }, cell.auto[f.name]) : null;
-        // What the value means in this data (a radius in cells), else the field's own help (PR-6).
+        // What the value means in this data (a radius in cells), else the field's own help (PR-6). One line beside
+        // the control (owner, 2026-12-06): its first sentence, the whole of it on hover.
         const said = (cell.field_notes && cell.field_notes[f.name]) || f.help;
-        const help = said ? h("span.sm-form-help", { id }, said) : null;
+        const help = said ? helpLine(id, said) : null;
         const control = fieldControl(f, cell, ctx, values, refresh);
         if (help) [].concat(control).forEach((n) => {
             if (!n || !n.setAttribute) return;
@@ -810,10 +827,11 @@ window.ScimapCells = (function () {
             // WP29 (D12, QA-R5-09): an image with no pixel size is asked for here, once; cells without a
             // position are said to be left out of this step.
             if (cell.pixel_ask || cell.unplaced) {
+                // A compact strip like the step's other notes, its action a small button at its right.
                 out.push(h("div.sm-units-note", { role: "note" },
-                    cell.pixel_ask ? h("span", null, cell.pixel_ask) : null,
-                    cell.pixel_ask ? h("button.sm-ui-link", { type: "button", onclick: () => ctx.ws && ctx.ws.openSetup && ctx.ws.openSetup("columns") }, "Set pixel size") : null,
-                    cell.unplaced ? h("span", null, (cell.pixel_ask ? " · " : "") + cell.unplaced + ".") : null));
+                    h("span.sm-units-text", null, cell.pixel_ask || "",
+                        cell.unplaced ? (cell.pixel_ask ? " · " : "") + cell.unplaced + "." : ""),
+                    cell.pixel_ask ? button("Set pixel size", { class: "sm-btn-sm", onclick: () => ctx.ws && ctx.ws.openSetup && ctx.ws.openSetup("columns") }) : null));
             }
             if (tool.fields.some((f) => f.kind === "rules")) out.push(rulesEditor(cell, ctx, values));
             if (common.length) {
@@ -825,34 +843,38 @@ window.ScimapCells = (function () {
                 // sees the few that matter. "Advanced" is still the free-form
                 // box below, for anything the form does not ask.
                 const body = h("div.sm-form.sm-more-body", { hidden: !local.more }, advanced.map((f) => fieldRow(f, cell, ctx, values, refresh)));
+                // C9 (PRINCIPLES-25): a folded setting that differs from its
+                // own default (a new-step default such as flagging edge
+                // cells, or 20 distance shuffles) is said on the card face:
+                // on the toggle itself, which opens it.
+                const set = advanced.filter((f) => !["label", "markers", "layer"].includes(f.kind) &&
+                    values[f.name] !== undefined && values[f.name] !== null && values[f.name] !== "" && values[f.name] !== f.default);
+                const said = set.map((f) => f.label + ": " + faceValue(f, values[f.name])).join(" · ");
+                const face = set.length ? h("span.sm-face-set", { role: "note", "data-tooltip": said.length > 40 ? said : null }, said) : null;
+                if (face) face.hidden = Boolean(local.more);
                 const toggle = h("button.sm-more", { type: "button", "aria-expanded": String(Boolean(local.more)),
+                    "aria-label": "More settings, " + advanced.length,
                     onclick: () => {
                         local.more = !local.more;
                         body.hidden = !local.more;
+                        if (face) face.hidden = local.more;
                         toggle.setAttribute("aria-expanded", String(local.more));
                     } }, icon("chevR", "xs"), h("span", null, "More settings"),
-                h("span.sm-more-count", null, advanced.length + (advanced.length === 1 ? " setting" : " settings")));
-                // C9 (PRINCIPLES-25): a folded setting that differs from its
-                // own default (a new-step default such as flagging edge
-                // cells, or 20 distance shuffles) is said on the card face.
-                const set = advanced.filter((f) => !["label", "markers", "layer"].includes(f.kind) &&
-                    values[f.name] !== undefined && values[f.name] !== null && values[f.name] !== "" && values[f.name] !== f.default);
-                const face = set.length && !local.more ? h("div.sm-face-set", { role: "note" },
-                    h("span", null, set.map((f) => f.label + ": " + faceValue(f, values[f.name])).join(" · ")),
-                    h("button.sm-ui-link", { type: "button", onclick: () => toggle.click() }, "Change")) : null;
-                out.push(h("div.sm-more-wrap", null, face, toggle, body));
+                h("span.sm-more-count", null, String(advanced.length)), face);
+                out.push(h("div.sm-more-wrap", null, toggle, body));
             }
             return out;
         };
         refresh();
-        const row = runRow(cell, ctx, Object.assign({ runLabel: cell.run ? "Run as v" + (cell.next_version || 2) : "Run" }, opts));
+        const tool0 = ctx.tools[cell.tool] || {};
+        const run = runButton(cell.run ? "Run as v" + (cell.next_version || 2) : actionLabel(tool0), () => ctx.run(cell.id));
+        const row = stepBar(cell, ctx, Object.assign({ primary: run, hint: costText(cell) }, opts));
         const blocked = (said) => {
             // Compare groups waits for its pre-filled choices to be confirmed (RC-5).
             const text = said || (cell.confirm ? "Confirm the comparison first" : null)
                 || ((cell.invalid || []).length ? "Choose another column first" : null);
-            const btn = row.querySelector(".sm-btn-primary");
             const hint = row.querySelector(".sm-hint");
-            if (btn) btn.disabled = !!text;
+            run.disabled = !!text;
             if (hint) {
                 hint.textContent = text || (opts && opts.hint) || costText(cell);
                 hint.classList.toggle("is-bad", !!text);
@@ -861,7 +883,11 @@ window.ScimapCells = (function () {
         const adv = window.ScimapAdvanced ? window.ScimapAdvanced.box(cell, ctx, blocked) : null;
         if (window.ScimapAdvanced) setTimeout(() => blocked(window.ScimapAdvanced.blockedText(cell, ctx)), 0);
         else if (cell.confirm || (cell.invalid || []).length) blocked(null);
-        return [wrap, h("div.sm-folds", null, moreSlot, adv), row];
+        // Owner, 2026-12-06: More settings, Advanced and Reset defaults on one line, the reset a quiet text action
+        // at its right; each opened body full width below.
+        const reset = h("button.sm-folds-reset", { type: "button", "data-tooltip": "Every setting back to its default",
+            onclick: () => ctx.op({ op: "reset_params", id: cell.id }) }, "Reset defaults");
+        return [wrap, h("div.sm-folds", null, moreSlot, adv, reset), row];
     }
 
     /** Compare groups' pre-filled choices, confirmed once before the first
@@ -926,15 +952,76 @@ window.ScimapCells = (function () {
                 onclick: () => ctx.op({ op: "dismiss_interrupted", id: cell.id }) }));
     }
 
-    function runRow(cell, ctx, opts) {
-        const o = opts || {};
-        return h("div.sm-run-row", null,
-            button(o.runLabel || "Run", { kind: "primary", icon: "play", onclick: () => ctx.run(cell.id),
-                disabled: o.runDisabled || null }),
-            o.secondary || button("Reset to defaults", { kind: "quiet", onclick: () => ctx.op({ op: "reset_params", id: cell.id }) }),
-            null,
-            h("span.sm-spacer"),
-            h("span.sm-hint", null, o.hint || costText(cell)));
+    // -- the footer: one per step, in every state (owner, 2026-12-06) --------------------------------------------
+
+    /** What the primary says: the tool's own words from the server (tools.run_label, "Run clustering",
+     *  "Generate UMAP"), else "Run" and its name. */
+    function actionLabel(tool) {
+        if (tool && tool.run_label) return tool.run_label;
+        const name = String((tool && tool.name) || "").trim();
+        if (!name) return "Run";
+        return "Run " + (name.length > 1 && name[1] === name[1].toUpperCase() && /[A-Z]/.test(name[1]) ? name : name[0].toLowerCase() + name.slice(1));
+    }
+
+    /** The footer's primary: solid ink, a play mark, the tool's words. `data-run` is how the page and the guide
+     *  find the button a run starts from. */
+    function runButton(label, onclick, opts) {
+        const b = button(label, Object.assign({ kind: "primary", icon: "play", onclick }, opts || {}));
+        b.setAttribute("data-run", "");
+        return b;
+    }
+
+    /** Every step's one footer. Left, in a guided analysis only: the step's number, a thin bar of the required
+     *  steps done and, until the step is done, the step after it (the Next block under a finished step says the
+     *  rest). Right: why the run cannot start (`hint`), the quiet actions, Skip step (guided, not yet resolved)
+     *  and the primary. `o.next === false` / `o.skip === false` leave those out. */
+    function stepBar(cell, ctx, o) {
+        const opts = o || {};
+        const info = ctx.stepInfo ? ctx.stepInfo(cell) : null;
+        let where = null;
+        if (info) {
+            const share = Math.max(0, Math.min(1, (info.done || 0) / Math.max(1, info.of || 1)));
+            where = h("div.sm-stepbar-where", null,
+                h("span.sm-stepbar-step", null, "Step " + info.index + " of " + info.total),
+                info.next && opts.next !== false ? h("span.sm-stepbar-next", { "data-tooltip": "The step after this one" },
+                    "Next: " + info.next) : null,
+                h("span.sm-stepbar-track", { role: "progressbar", "aria-label": "Required steps done",
+                    "aria-valuemin": "0", "aria-valuemax": String(info.of || 0), "aria-valuenow": String(Math.min(info.done || 0, info.of || 0)),
+                    "data-tooltip": (info.done || 0) + " of " + (info.of || 0) + " required steps done" },
+                h("span.sm-stepbar-fill", { style: { width: (100 * share).toFixed(1) + "%" } })));
+        }
+        const skip = info && info.skip && opts.skip !== false && cell.state !== "running"
+            ? h("button.sm-stepbar-skip", { type: "button", "data-tooltip": "Undo from the step list", onclick: () => info.skip() }, "Skip step")
+            : null;
+        return h("div.sm-run-row.sm-stepbar" + (info ? ".is-guided" : ""), null, where, h("span.sm-spacer"),
+            h("span.sm-hint", null, opts.hint || ""), opts.quiet || null, skip, opts.primary || null);
+    }
+
+    /** A finished step's footer: View in tissue and Rerun, both quiet; Rerun is the primary when a data setting
+     *  changed under the result. An out-of-date result's banner holds its own way on, so Rerun is left out. */
+    function doneBar(cell, ctx) {
+        const viewable = canView(cell, ctx);
+        const view = button(window.ScimapKit.VIEW_IN_TISSUE, { kind: "quiet", icon: "image", class: "sm-foot-act",
+            onclick: () => ctx.viewInViewer(cell.id, imageBody()) });
+        view.title = viewable.ok ? window.ScimapKit.VIEW_IN_TISSUE : viewable.why;
+        if (!viewable.ok) view.disabled = true;
+        const dataMoved = cell.state === "outdated" && cell.stale && cell.stale.kind === "data";
+        const banner = cell.state === "outdated" && cell.stale && !dataMoved;
+        const again = banner || cell.state === "running" ? null
+            : runButton("Rerun", () => ctx.run(cell.id), { kind: dataMoved ? "primary" : "quiet", icon: "refresh" });
+        if (again) again.setAttribute("data-tooltip", "Run this step again as a new version");
+        return stepBar(cell, ctx, { quiet: [view], primary: again, next: false });
+    }
+
+    /** A running step's footer: Stop, and the primary saying so. */
+    function runningBar(cell, ctx) {
+        const tool = ctx.tools[cell.tool] || {};
+        const stop = button("Stop", { kind: "quiet", icon: "stop", onclick: () => ctx.cancel(cell.id) });
+        stop.setAttribute("data-tooltip", "Stops after the current stage. Earlier results stay as they are.");
+        const busy = button(null, { kind: "primary", class: "is-running", disabled: true });
+        busy.append(h("span.sm-spin"), h("span", null, "Running…"));
+        busy.setAttribute("aria-label", actionLabel(tool) + ": running");
+        return stepBar(cell, ctx, { quiet: [stop], primary: busy, next: false, skip: false });
     }
 
     // UX-20: no "where it runs" line for everyone. A run SCIMAP Pro expects
@@ -989,15 +1076,21 @@ window.ScimapCells = (function () {
         box.append(configStrip(cell, ctx, source, choices));
         const table = h("div.sm-annot-body", null, h("p.sm-annot-wait", null, "Reading " + (source || "") + "…"));
         box.append(table);
+        // Save names is the step's footer's primary, as every step's run is.
+        const save = runButton(actionLabel(ctx.tools[cell.tool]), () => ctx.run(cell.id));
+        // Clear labels and Accept suggestions join the footer's quiet actions once the table is read (nameTable).
+        local.nameActs = h("span.sm-stepbar-acts");
+        const bar = stepBar(cell, ctx, { primary: save, quiet: [local.nameActs], hint: source ? "" : "Choose the groups to name first" });
         if (!source) {
             table.textContent = "";
-            return [box];
+            save.disabled = true;
+            return [box, bar];
         }
         ctx.column(source, cell.id).then((summary) => {
             table.textContent = "";
             table.append(nameTable(cell, ctx, summary, local, source));
         }).catch((err) => { table.textContent = err.message; });
-        return [box];
+        return [box, bar];
     }
 
     // Suggestion tiers that name no cell type (tl.nameClusters): Unknown, a mixture, an artifact.
@@ -1099,7 +1192,6 @@ window.ScimapCells = (function () {
             h("span", { role: "columnheader" }, icon("tag", "xs"), "Name"),
             h("span.sm-annot-preview", { role: "columnheader" }, icon("eye", "xs"), "Preview"),
             h("span.sm-annot-status", { role: "columnheader" }, icon("check", "xs"), "Status"));
-        const save = button("Save names", { kind: "primary", icon: "play", onclick: () => ctx.run(cell.id) });
         const clear = button(local.cleared ? "Undo clear" : "Clear labels", { icon: "undo", onclick: () => {
             if (local.cleared) {
                 const back = local.cleared;
@@ -1131,9 +1223,11 @@ window.ScimapCells = (function () {
             onclick: () => { local.showAll = true; ctx.rerender(cell.id); } }, "Show all " + groups.length + " groups") : null;
         const out = h("div.sm-annot-table" + (nameOf ? ".has-offers" : ""), { role: "table", "aria-label": "Group names" }, head, rows.flat(), more,
             // With suggestions the bar ends on the "inferred" label at the right; the note takes its own line.
-            h("div.sm-annot-foot" + (nameOf ? ".has-offers" : ""), null, save, clear, acceptAll, nameOf ? N.inferred("is-foot") : h("span.sm-annot-rule"),
+            h("div.sm-annot-foot" + (nameOf ? ".has-offers" : ""), null, nameOf ? N.inferred("is-foot") : null,
                 h("span.sm-annot-note", null, icon("info", "xs"), "The same name on several groups joins them. Writes a new column; ",
                     h("span.sm-mono", null, source), " stays as it is.")));
+        // The table's own actions sit in the step's footer, beside Save names (owner, 2026-12-06).
+        if (local.nameActs) local.nameActs.replaceChildren(...[acceptAll, clear].filter(Boolean));
         paintProgress();
         return out;
     }
@@ -1761,26 +1855,6 @@ window.ScimapCells = (function () {
         }
     }
 
-    // The step's footer, one row in every step: View in tissue on the left,
-    // the suggested next steps on the right.
-    // On a narrow page the actions keep their icons and the suggestions fold
-    // into "Next" (CSS container query on .sm-cell-foot).
-    function resultFoot(cell, ctx, run) {
-        const viewable = canView(cell, ctx);
-        const act = (label, iconName, onclick, disabled, why) => {
-            const b = button(label, { icon: iconName, onclick });
-            b.classList.add("sm-foot-act");
-            b.setAttribute("aria-label", label);
-            b.title = disabled ? why : label;
-            if (disabled) b.disabled = true;
-            return b;
-        };
-        // Export, CSV and Figure Builder are the plot's, in the sidebar.
-        // The image the tissue plots show is the one the viewer opens.
-        const actions = [act("View in tissue", "image", () => ctx.viewInViewer(cell.id, imageBody()), !viewable.ok, viewable.why)];
-        return h("div.sm-cell-foot", null, h("div.sm-foot-actions", null, actions));
-    }
-
     // The "Suggested next" row: the server's list for this step (graph.yaml's
     // `next` edges, then SCIMAP Pro's recipe order on counts data), each
     // `{tool, why}`. A guided analysis leads with its own "Next: Step 5"
@@ -1825,7 +1899,8 @@ window.ScimapCells = (function () {
     // A running step: one line, its counts and time when the run reports them
     // (scimapProgress.js).
     function progress(cell, ctx) {
-        if (window.ScimapProgress) return window.ScimapProgress.line(cell, ctx);
+        // Stop is the footer's (runningBar).
+        if (window.ScimapProgress) return window.ScimapProgress.line(cell, ctx, { actions: false });
         const job = cell.job || {};
         const started = job.started_at ? job.started_at * 1000 : Date.now();
         const elapsed = h("span", null, clock((Date.now() - started) / 1000) + " elapsed");
@@ -1836,6 +1911,39 @@ window.ScimapCells = (function () {
             h("div.sm-progress-actions", null,
                 button("Cancel", { icon: "stop", onclick: () => ctx.cancel(cell.id) }),
                 h("span", null, "Stops after the current stage. Earlier results stay as they are.")));
+    }
+
+    /** Whether a failed step's Retry is its footer's primary: a plain refusal (scimapError.js), not a choice to
+     *  make first (a name clash, shared data, the Starter limit), not a study-size refusal (running again
+     *  changes nothing), not the Gate step (its save is in its own view). */
+    function retryInBar(cell, ctx) {
+        if (cell.state !== "failed" || cell.tool === "gate" || !window.ScimapError || !ctx.ws) return false;
+        const err = (cell.run && cell.run.error) || {};
+        const reason = err.detail && err.detail.reason;
+        if (reason === "clash" || (reason === "shared" && cell.tool === "prepare")) return false;
+        if (err.code === "license_required" && reason === "limit_exceeded") return false;
+        return err.code !== "too_few_samples";
+    }
+
+    // POWER-USER-R5-06: a refused comparison offers another grouping, not a bare "Settings".
+    // The Gate step has no settings form (its head has no cog either).
+    function failSettings(cell, ctx) {
+        if (cell.tool === "gate") return null;
+        const err = (cell.run && cell.run.error) || {};
+        return button(cell.tool === "prepare" ? "Edit the setup" : err.code === "too_few_samples" ? "Change the grouping" : "Settings",
+            { icon: "cog", onclick: () => openSettings(cell, ctx) });
+    }
+
+    function failNote(cell) {
+        return shownRun(cell) ? "Nothing was written. The previous result is still shown below." : "Nothing was written.";
+    }
+
+    /** A failed step's footer: what was (not) written, Settings, and Retry as the primary. */
+    function failedBar(cell, ctx) {
+        const settings = failSettings(cell, ctx);
+        if (settings) settings.classList.add("sm-btn-quiet");
+        return stepBar(cell, ctx, { next: false, hint: shownRun(cell) ? "Nothing was written; the previous result is below." : "Nothing was written.",
+            quiet: [settings], primary: runButton("Retry", () => ctx.run(cell.id), { icon: "refresh" }) });
     }
 
     function failure(cell, ctx) {
@@ -1865,15 +1973,15 @@ window.ScimapCells = (function () {
                     interrupted: "Plexora was closed while this step ran",
                 }[err.code] || window.ScimapError.TITLES[err.code] || "The step did not finish",
             });
+            // Retry, Settings and "Nothing was written" are the step's footer's (`failedBar`) when it holds Retry;
+            // the block keeps the refusal and its own way forward, never a second primary.
+            const inBar = retryInBar(cell, ctx);
             return h("div.sm-failure.has-err", null, window.ScimapError.node(shown, {
                 // A study-size refusal: running again changes nothing, so its way forward leads.
-                ws: ctx.ws, where: "step", retry: err.code === "too_few_samples" ? null : () => ctx.run(cell.id),
-                // POWER-USER-R5-06: a refused comparison offers another grouping, not a bare "Settings".
-                // The Gate step has no settings form (its head has no cog either).
-                extra: [cell.tool === "gate" ? null : button(cell.tool === "prepare" ? "Edit the setup"
-                    : err.code === "too_few_samples" ? "Change the grouping" : "Settings",
-                { icon: "cog", onclick: () => openSettings(cell, ctx) })],
-                note: shownRun(cell) ? "Nothing was written. The previous result is still shown below." : "Nothing was written.",
+                ws: ctx.ws, where: "step", retry: err.code === "too_few_samples" || inBar ? null : () => ctx.run(cell.id),
+                quietAction: inBar,
+                extra: inBar ? [] : [failSettings(cell, ctx)],
+                note: inBar ? null : failNote(cell),
             }));
         }
         const title = {
@@ -2019,14 +2127,11 @@ window.ScimapCells = (function () {
     function render(...args) {
         const section = renderStep(...args);
         const [cell, ctx] = args;
-        // A guided step: Skip inside it while it is open; once it is done, the
-        // Next block, under it and outside its card (`smAfter`, which the page
-        // places after the step), folded or not.
+        // A guided step, once done: the Next block, under it and outside its card
+        // (`smAfter`, which the page places after the step), folded or not.
+        // Before that, where it stands, what follows and Skip are its footer's (`stepBar`, owner 2026-12-06).
         const foot = section && ctx.stepFoot ? ctx.stepFoot(cell) : null;
         const isNext = Boolean(foot && foot.classList && foot.classList.contains("is-next"));
-        if (foot && !isNext && section.classList.contains("is-open") && !section.classList.contains("is-settings")) {
-            section.append(foot);
-        }
         if (section && !section.classList.contains("is-settings")) section.smAfter = after(cell, ctx, isNext ? foot : null);
         if (section && window.ScimapPicker) window.ScimapPicker.upgrade(section, { theme: "light" });
         return section;
@@ -2117,11 +2222,17 @@ window.ScimapCells = (function () {
         const imported = importedNote(cell, ctx);
         if (imported) section.append(imported);
 
+        // The structure every step shares (owner, 2026-12-06): head, notes, settings, More settings and
+        // Advanced, the footer, the result. A running step: its progress line, then the footer with Stop and the
+        // primary saying "Running…", where Run was pressed.
         if (cell.state === "running") {
-            section.append(progress(cell, ctx));
+            section.append(progress(cell, ctx), runningBar(cell, ctx));
             return section;
         }
-        if (cell.state === "failed") section.append(failure(cell, ctx));
+        if (cell.state === "failed") {
+            section.append(failure(cell, ctx));
+            if (retryInBar(cell, ctx)) section.append(failedBar(cell, ctx));
+        }
         if (cell.tool === "gate") {
             // Always the gating view: its run is a save, not a result to show.
             section.append(window.ScimapGate.body(cell, ctx));
@@ -2163,6 +2274,8 @@ window.ScimapCells = (function () {
             section.append(window.ScimapPrepare.done(cell, ctx));
             return section;
         }
+        // A finished step's footer above its result: View in tissue, Rerun.
+        if (cell.state !== "failed") section.append(doneBar(cell, ctx));
         // data-guide-state: whether the figures are in yet, the one signal a
         // guide pointing at a plot has that the result is on screen.
         const slot = h("div.sm-result", { "data-guide-state": "pending" });
@@ -2171,7 +2284,6 @@ window.ScimapCells = (function () {
         if (local.height) slot.style.minHeight = local.height + "px";
         else slot.append(h("div.sm-headline", null, h("p.sm-unit", null, "Drawing the figures…")));
         section.append(slot);
-        section.append(resultFoot(cell, ctx, run));
         const next = followups(cell, ctx);
         if (next) section.append(...next);
         Promise.all([ctx.result(cell.id, run.run_id),
@@ -2201,5 +2313,6 @@ window.ScimapCells = (function () {
         return section;
     }
 
-    return { render, shownRun, nextSteps, nextPart, statePill, canDelete, deleteButton, openSettings, failure, rulesEditor, leaveOutWords, scopeWords };
+    return { render, shownRun, nextSteps, nextPart, statePill, canDelete, deleteButton, openSettings, failure, rulesEditor, leaveOutWords, scopeWords,
+        stepBar, runButton, actionLabel };
 })();
