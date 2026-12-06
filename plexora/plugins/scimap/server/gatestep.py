@@ -73,6 +73,56 @@ def empty_answer(message) -> bool:
 _empty_answer = empty_answer
 
 
+#: SCIMAP Pro's reasons a gate did not reach the viewer (hl.syncToViewer's
+#: receipts, hl._gateScale's scale checks), as one plain clause each. The raw
+#: reason stays with the receipt, behind Details.
+_PLAIN = (
+    ("matches no matrix of this dataset", "the viewer's values don't match this dataset's"),
+    ("pp.rescale", "these values were rescaled per image"),
+    ("no raw intensities to check", "there are no raw intensities to check these values against"),
+    ("is not the raw intensities", "these values are normalised, not intensities"),
+    ("holds 0/1 calls", "these values are 0/1 calls, not intensities"),
+    ("different matrices", "the viewer reads a different matrix"),
+    ("not a number", "the converted gate is not a number"),
+    ("is not a marker of the viewer", "the viewer's image has no such marker"),
+    ("already has a gate", "the viewer already has a gate"),
+)
+_BY_STATUS = {
+    "not convertible": "these values don't convert to the viewer's",
+    "locked": "locked in the viewer",
+    "conflict": "changed in the viewer since this step read it",
+    "skipped": "skipped by the viewer",
+}
+
+
+def plain_reason(receipt) -> str:
+    """One plain clause for why a receipt's gate did not reach the viewer."""
+    status = str(receipt.get("status") or "")
+    if status == "locked":
+        return _BY_STATUS["locked"]
+    reason = str(receipt.get("reason") or "")
+    for words, plain in _PLAIN:
+        if words in reason:
+            return plain
+    return _BY_STATUS.get(status, "the viewer refused it")
+
+
+def _names(items) -> str:
+    items = list(items)
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def refusal_lines(receipts) -> list[str]:
+    """`["imgB: <why>, so CD3 and PANCK can't be shared with the viewer."]`:
+    one sentence per image and reason."""
+    groups = {}
+    for r in receipts:
+        why = r.get("why") or plain_reason(r)
+        groups.setdefault((str(r.get("image")), why), []).append(str(r.get("marker")))
+    return [f"{image}: {why}, so {_names(markers)} can't be shared with the viewer."
+            for (image, why), markers in groups.items()]
+
+
 def _images(document, work) -> list[dict]:
     """`[{name, project}]`: each image value and the project whose gates its
     cells take (table scope, from the one registry)."""
@@ -169,6 +219,15 @@ def _savable(work, layer) -> tuple[bool, str]:
     return True, ""
 
 
+def logged(work, layer) -> bool:
+    """Whether `layer` already holds log-scaled values: X when the file says so,
+    a layer named for its log (`log`, `log1p`, `logcounts`). Log on it again
+    would take the log twice."""
+    if layer in (None, "", "X"):
+        return bool(work.get("x_logged"))
+    return layer != "raw" and "log" in str(layer).lower()
+
+
 def setup(notebook_id, layer=None, log=None) -> dict:
     from plexora.plugins.scimap.server import notebooks
 
@@ -240,7 +299,7 @@ def setup(notebook_id, layer=None, log=None) -> dict:
         "pairs": pairs(document, markers),
         "layer": layer, "log": log, "scale_label": scale_label(layer, log),
         "layers": [{"name": name, "label": names.get(name, name), "hint": hints.get(name, ""),
-                    "savable": _savable(work, name)[0]} for name in layers],
+                    "savable": _savable(work, name)[0], "logged": logged(work, name)} for name in layers],
         "images": images,
         "stored": stored,
         "status": status,

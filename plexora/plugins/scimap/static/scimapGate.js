@@ -533,6 +533,13 @@ window.ScimapGate = (function () {
             g.p.markerB = second.markerB;
             g.p.markerBHand = second.hand;
             if (dropSaved(g)) save(g, view.cell, ctx, ["drafts"]);
+            if (g.p.log && layerLogged(g, g.p.layer) && !Object.keys(g.p.drafts).length) {
+                // Saved before Log knew the values were log-scaled: read them once, not twice.
+                g.logBefore = true;
+                g.p.log = false;
+                save(g, view.cell, ctx, ["log"]);
+                return load(view);
+            }
         }
         view.stamp = stamp;
         paint(view);
@@ -654,7 +661,11 @@ window.ScimapGate = (function () {
         // Values gates can't be saved from: said beside the control, and kept with it on a wrap.
         parts.push(g.setup.savable ? values : h("span.sm-gate-values", null, values, exploreOnly(view)));
         const logToggle = UI().toggle({ label: "Log", on: g.p.log, onChange: (on) => changeLog(view, on) });
-        parts.push(h("label.sm-gate-log", null, logToggle.node, h("span", null, "Log")));
+        // Values already log-scaled: Log is off and stays off (no log taken twice).
+        const preLogged = layerLogged(g, g.p.layer) && !g.p.log;
+        logToggle.node.disabled = preLogged;
+        parts.push(h("label.sm-gate-log" + (preLogged ? ".is-off" : ""), preLogged ? { "data-tooltip": "Already log-scaled" } : null,
+            logToggle.node, h("span", null, "Log")));
         const gmmToggle = UI().toggle({ label: "Auto GMM", on: g.p.autoGmm, onChange: (on) => {
             g.p.autoGmm = on;
             save(g, cell, ctx, ["autoGmm"]);
@@ -736,6 +747,7 @@ window.ScimapGate = (function () {
         const go = () => {
             g.p.layer = to.layer;
             g.p.log = Boolean(to.log);
+            g.logBefore = undefined;
             g.p.drafts = {};
             g.undo = [];
             g.redo = [];
@@ -755,6 +767,12 @@ window.ScimapGate = (function () {
                 button(okLabel, { kind: "primary", onclick: () => { close(); ok(); } }))));
     }
 
+    /** Whether a layer holds log-scaled values (setup's `logged`, server/gatestep.logged). */
+    function layerLogged(g, name) {
+        const l = ((g.setup && g.setup.layers) || []).find((x) => x.name === name);
+        return Boolean(l && l.logged);
+    }
+
     function changeLayer(view, anchor, v) {
         const { g, cell, ctx } = view;
         if (v === g.p.layer) return;
@@ -763,7 +781,15 @@ window.ScimapGate = (function () {
             g.p.drafts = {};
             g.undo = [];
             g.redo = [];
-            save(g, cell, ctx, ["layer", "drafts"]);
+            // Onto log-scaled values Log turns off; back on others it is as it was.
+            if (layerLogged(g, v)) {
+                if (g.logBefore === undefined) g.logBefore = g.p.log;
+                g.p.log = false;
+            } else if (g.logBefore !== undefined) {
+                g.p.log = g.logBefore;
+                g.logBefore = undefined;
+            }
+            save(g, cell, ctx, ["layer", "drafts", "log"]);
             g.setupKey = null;
             load(view).catch((err) => failed(view, err));
         };
@@ -1821,6 +1847,21 @@ window.ScimapGate = (function () {
             button("Use the viewer's", { class: "sm-gate-quiet", onclick: theirs }), button("Keep mine", { onclick: mine }));
     }
 
+    /** Plain sentences for refused receipts, one per image and reason (the server's `why`,
+     *  server/gatestep.plain_reason; an older run without one says only that it was refused). */
+    function refusalLines(refused) {
+        const names = (xs) => (xs.length === 1 ? xs[0] : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
+        const groups = new Map();
+        refused.forEach((r) => {
+            const why = r.why || (r.status === "locked" ? "locked in the viewer" : "the viewer refused it");
+            const key = r.image + "\u0001" + why;
+            if (!groups.has(key)) groups.set(key, { image: r.image, why, markers: [] });
+            groups.get(key).markers.push(r.marker);
+        });
+        return [...groups.values()].map((l) => l.image + ": " + l.why + ", so " + names(l.markers) +
+            " can't be shared with the viewer.");
+    }
+
     /** The last save's refusals that are still unsaved changes here: a gate
      *  reset or moved since is no longer "not saved". */
     function fillFoot(view) {
@@ -1839,17 +1880,19 @@ window.ScimapGate = (function () {
         if (open && open.classList && open.classList.contains("sm-gate-warn")) { view.refs.notice.textContent = ""; view.refs.notice.__anchor = null; }
         if (!refused.length) return;
         const chip = h("button.sm-gate-warn", { type: "button", "aria-expanded": "false" }, icon("warning", "xs"),
-            refused.length + " not saved: " + refused[0].marker + " " + refused[0].status);
-        // One line per reason and image: the same refusal for several markers is said once.
-        const lines = new Map();
-        refused.forEach((r) => {
-            const key = r.image + "\u0001" + (r.reason || r.status);
-            if (!lines.has(key)) lines.set(key, { image: r.image, why: r.reason || r.status, markers: [] });
-            lines.get(key).markers.push(r.marker);
-        });
-        chip.addEventListener("click", () => toggleTip(view, chip, () => h("div.sm-gate-pop", { role: "dialog", "aria-label": "Gates not saved" },
-            h("div.sm-gate-why", null, [...lines.values()].map((l) =>
-                h("p", null, h("b", null, l.markers.join(", ") + " (" + l.image + ")"), " " + l.why))))));
+            refused.length + " not saved");
+        const lines = refusalLines(refused);
+        const raw = refused.map((r) => r.marker + " (" + r.image + "): " + (r.reason || r.status)).join("\n");
+        chip.addEventListener("click", () => toggleTip(view, chip, () => {
+            // SCIMAP Pro's own reasons, folded (the step's failure banner does the same).
+            const more = h("pre.sm-details.sm-err-trace", { hidden: true }, raw);
+            const fold = h("button.sm-err-more", { type: "button", "aria-expanded": "false", onclick: () => {
+                more.hidden = !more.hidden;
+                fold.setAttribute("aria-expanded", String(!more.hidden));
+            } }, icon("chevR", "xs"), h("span", null, "Details"));
+            return h("div.sm-gate-pop", { role: "dialog", "aria-label": "Gates not saved" },
+                h("div.sm-gate-why", null, lines.map((t) => h("p", null, t)), fold, more));
+        }));
         slot.append(chip);
     }
 
@@ -1992,6 +2035,6 @@ window.ScimapGate = (function () {
 
     // `pairs`: the second marker's rules, for the tests (tests/test_gate_pairs.py); `rules`, the
     // drafts and counts (tests/test_gate_page_rules.py).
-    return { body, reload, pill, conflicts, draftCount, rules: { dropSaved, count },
+    return { body, reload, pill, conflicts, draftCount, rules: { dropSaved, count, refusalLines },
         pairs: { partnersIn, openingB, followB, yItems: (setup, p) => yItems({ setup, p }), pairOf: (setup, a, b) => pairOf({ setup }, a, b) } };
 })();

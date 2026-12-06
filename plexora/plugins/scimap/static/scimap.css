@@ -529,8 +529,8 @@ input[type="checkbox"].sm-check {
 
 .sm-chip-btn.is-open {
     background: var(--surface-1);
-    border-color: var(--accent-channel);
-    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.22);
+    border-color: var(--sm-ui-edge-strong);
+    box-shadow: var(--sm-ui-ring);
 }
 
 .sm-chip-btn.is-static {
@@ -1137,9 +1137,10 @@ input[type="checkbox"].sm-check {
     to { opacity: 1; transform: none; }
 }
 
+/* A step not run yet: a grey edge and the shared ring, never blue. */
 .sm-cell.is-configure {
-    border-color: #bfdcf0;
-    box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.10);
+    border-color: var(--sm-ui-edge-strong);
+    box-shadow: var(--sm-ui-ring);
 }
 
 .sm-cell.is-failed {
@@ -1151,7 +1152,7 @@ input[type="checkbox"].sm-check {
 }
 
 .sm-cell.is-flash {
-    box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.18);
+    box-shadow: var(--sm-ui-ring);
 }
 
 .sm-cell-head {
@@ -5948,6 +5949,8 @@ input[type="checkbox"].sm-check {
 .sm-gate-pick .sm-ui-field { height: 30px; max-width: 200px; min-width: 72px; width: auto; }
 .sm-gate-bar .sm-ui-seg { flex: none; }
 .sm-gate-log { align-items: center; display: inline-flex; font-size: 12.5px; gap: 7px; }
+.sm-gate-log.is-off { color: var(--text-muted); }
+.sm-gate .sm-ui-switch:disabled { cursor: default; opacity: 0.45; }
 .sm-gate-acts { align-items: center; display: inline-flex; gap: 2px; }
 .sm-gate .sm-btn.sm-gate-quiet { background: transparent; border-color: transparent; color: var(--text-secondary); }
 .sm-gate .sm-btn.sm-gate-saveall[hidden] { display: none; }
@@ -6174,6 +6177,8 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
 }
 .sm-gate-notice > p { flex: 1 1 260px; }
 .sm-gate-why { display: flex; flex: 1 1 260px; flex-direction: column; gap: 4px; min-width: 0; }
+.sm-gate-why .sm-details { margin: 2px 0 0; }
+.sm-gate-notice:has(.sm-gate-why) { align-items: flex-start; }
 .sm-gate-notice .sm-gate-pop-acts { flex: none; }
 @keyframes sm-gate-pop-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .sm-gate-pop { animation: none; } }

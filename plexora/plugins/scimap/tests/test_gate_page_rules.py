@@ -26,6 +26,7 @@ eval(fs.readFileSync(process.argv[1], "utf8"));
 const R = window.ScimapGate.rules;
 const c = JSON.parse(process.argv[2]);
 const g = { setup: c.setup, p: { drafts: c.drafts, images: c.images || null, mode: "same" } };
+if (c.refused) { process.stdout.write(JSON.stringify(R.refusalLines(c.refused))); process.exit(0); }
 const dropped = R.dropSaved(g);
 let counted = null;
 if (c.values) {
@@ -80,3 +81,15 @@ def test_the_share_is_of_the_gated_images_cells():
     counted = got["counted"]
     assert counted["positive"] == 1 and counted["cells"] == 4
     assert counted["per"]["b"] == {"cells": 6, "positive": None, "gate": None}
+
+
+def test_refusals_read_as_plain_sentences_on_the_page():
+    why = "the viewer's values don't match this dataset's"
+    lines = _page({"setup": {}, "drafts": {}, "refused": [
+        {"marker": "CD3", "image": "b", "status": "not convertible", "why": why, "reason": "raw off by 11%"},
+        {"marker": "PANCK", "image": "b", "status": "not convertible", "why": why, "reason": "raw off by 11%"},
+        {"marker": "CD8", "image": "a", "status": "locked", "reason": "'CD8' is locked"},
+        {"marker": "SMA", "image": "a", "status": "refused", "reason": "an older run, no plain reason"}]})
+    assert lines == ["b: the viewer's values don't match this dataset's, so CD3 and PANCK can't be shared with the viewer.",
+                     "a: locked in the viewer, so CD8 can't be shared with the viewer.",
+                     "a: the viewer refused it, so SMA can't be shared with the viewer."]

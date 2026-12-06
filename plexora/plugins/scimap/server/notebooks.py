@@ -2769,7 +2769,12 @@ def _calls(work, effective, document, run_id, job, calls_made):
             raise
         calls_made.append((step, ran))
         if step.get("receipts"):
-            receipts.extend(ran.get("returned") or [])
+            from plexora.plugins.scimap.server import gatestep
+
+            for r in ran.get("returned") or []:
+                if isinstance(r, dict) and r.get("status") not in ("written", "unchanged"):
+                    r["why"] = gatestep.plain_reason(r)
+                receipts.append(r)
         if step.get("viewer_done"):
             # The last write to the viewer: a page waiting to show
             # the gates there goes now (the rest is the notebook's).
@@ -2812,11 +2817,12 @@ def refused_all(receipts) -> None:
     viewer's own reason, not with what the calls after it make of nothing."""
     if not receipts or any(r.get("status") in ("written", "unchanged") for r in receipts):
         return
-    first = receipts[0]
-    more = f" (+{len(receipts) - 1} more)" if len(receipts) > 1 else ""
-    reason = first.get("reason") or first.get("status") or "refused"
-    raise RunError("invalid_input",
-                   f"The viewer refused the {first.get('marker')} gate on {first.get('image')}: {reason}{more}.")
+    from plexora.plugins.scimap.server import gatestep
+
+    # The plain sentence on the step; SCIMAP Pro's own reasons behind Details.
+    raw = "\n".join(f"{r.get('marker')} ({r.get('image')}): {r.get('reason') or r.get('status')}" for r in receipts)
+    raise RunError("invalid_input", " ".join(gatestep.refusal_lines(receipts)), {"raised": raw},
+                   title="Not saved to the viewer")
 
 
 def _declared(cell, effective) -> list:

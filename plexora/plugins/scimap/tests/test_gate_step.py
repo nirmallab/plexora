@@ -237,6 +237,70 @@ def test_every_write_refused_stops_with_the_viewers_reason(monkeypatch):
     monkeypatch.setattr(adapter, "execute", execute)
     with pytest.raises(adapter.RunError) as caught:
         notebooks._calls({"path": "w.h5ad"}, effective, {}, "run_1", _Job(), [])
-    assert caught.value.message == "The viewer refused the CD3 gate on imgA: locked in the viewer (+1 more)."
+    assert caught.value.message == ("imgA: locked in the viewer, so CD3 can't be shared with the viewer. "
+                                    "imgB: locked in the viewer, so CD3 can't be shared with the viewer.")
+    assert caught.value.title == "Not saved to the viewer"
+    assert caught.value.detail["raised"] == "CD3 (imgA): locked in the viewer\nCD3 (imgB): locked in the viewer"
     notebooks.refused_all([])  # nothing asked of the viewer: nothing to say
     notebooks.refused_all([{"status": "written"}, {"status": "locked"}])
+
+
+# SCIMAP Pro's reasons (hl._gateScale, hl.syncToViewer), as the page says them.
+REASONS = [
+    ({"status": "not convertible", "reason": "the viewer's X (its per-marker p1/p50, before any log1p) matches no "
+      "matrix of this dataset: raw off by 11% over 3 marker(s)"}, "the viewer's values don't match this dataset's"),
+    ({"status": "not convertible", "reason": "norm was rescaled to 0-1 around per-image gates by pp.rescale, so one "
+      "threshold on it has no single value on the raw intensities"}, "these values were rescaled per image"),
+    ({"status": "not convertible", "reason": "no raw intensities to check X against, so it converts only to another "
+      "scale read from X"}, "there are no raw intensities to check these values against"),
+    ({"status": "not convertible", "reason": "X is not the raw intensities, their log1p or an arcsinh of them (...)"},
+     "these values are normalised, not intensities"),
+    ({"status": "not convertible", "reason": "layers['gated'] holds 0/1 calls, not intensities"},
+     "these values are 0/1 calls, not intensities"),
+    ({"status": "not convertible", "reason": "X and raw are different matrices with no raw intensities to relate them"},
+     "the viewer reads a different matrix"),
+    ({"status": "not convertible", "reason": "the converted gate is not a number"}, "the converted gate is not a number"),
+    ({"status": "not convertible", "reason": "something new"}, "these values don't convert to the viewer's"),
+    ({"status": "locked", "reason": "'CD3' is approved in the viewer; only its owner can move it"}, "locked in the viewer"),
+    ({"status": "conflict", "reason": "revision 4 is not 3"}, "changed in the viewer since this step read it"),
+    ({"status": "skipped", "reason": "'CD3' is not a marker of the viewer project"}, "the viewer's image has no such marker"),
+    ({"status": "skipped", "reason": "the viewer already has a gate (overwrite=False)"}, "the viewer already has a gate"),
+    ({"status": "refused", "reason": "bridge said no"}, "the viewer refused it"),
+]
+
+
+@pytest.mark.parametrize(("receipt", "plain"), REASONS)
+def test_each_viewer_refusal_reads_as_one_plain_clause(receipt, plain):
+    assert gatestep.plain_reason(receipt) == plain
+
+
+def test_refusals_are_one_sentence_per_image_and_reason():
+    why = "the viewer's values don't match this dataset's"
+    lines = gatestep.refusal_lines([
+        {"marker": "CD3", "image": "b", "why": why}, {"marker": "PANCK", "image": "b", "why": why},
+        {"marker": "FOXP3", "image": "b", "why": why}, {"marker": "CD3", "image": "a", "status": "locked"}])
+    assert lines == ["b: the viewer's values don't match this dataset's, so CD3, PANCK and FOXP3 can't be shared "
+                     "with the viewer.", "a: locked in the viewer, so CD3 can't be shared with the viewer."]
+
+
+def test_a_refused_receipt_carries_its_plain_reason(monkeypatch):
+    effective = _effective_for_two_images()
+
+    def execute(path, key, kwargs, **_k):
+        if key == "hl.syncToViewer":
+            ok = kwargs["project"] == "imgA"
+            return {"returned": [{"marker": "CD3", "image": kwargs["project"], "status": "written" if ok else "locked",
+                                  "reason": "'CD3' is locked in the viewer"}]}
+        if key == "hl.syncFromViewer" and kwargs["project"] == "imgB":
+            raise ValueError("The viewer had nothing to bring back for gates.")
+        return {"outputs": []}
+
+    monkeypatch.setattr(adapter, "execute", execute)
+    _outcome, receipts = notebooks._calls({"path": "w.h5ad"}, effective, {}, "run_1", _Job(), [])
+    assert "why" not in receipts[0] and receipts[1]["why"] == "locked in the viewer"
+
+
+def test_log_scaled_layers_are_named():
+    assert gatestep.logged({"x_logged": True}, "X") and not gatestep.logged({"x_logged": False}, "X")
+    assert gatestep.logged({}, "log") and gatestep.logged({}, "logcounts")
+    assert not gatestep.logged({}, "raw") and not gatestep.logged({}, "norm")
