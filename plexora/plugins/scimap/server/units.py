@@ -106,6 +106,28 @@ def ask_text(found) -> str:
     return f"No pixel size for {names}: distances are in pixels. Set it to read them in µm."
 
 
+def ask_projects(document, work, found) -> dict:
+    """`{projects: [{project, images}], known}` for an ask: the projects whose images have no pixel size (a
+    pixel size is a project's), and the size the other projects share, if they share one, else None."""
+    from plexora.plugins.scimap.server import images
+
+    missing = set((found or {}).get("ask") or ())
+    held = (work or {}).get("pixel_size")
+    held = held if isinstance(held, dict) else {}
+    known = {_number(v) for v in held.values()} - {None}
+    out: dict = {}
+    if missing:
+        try:
+            entries = images.build(document, work)["entries"]
+        except Exception:  # noqa: BLE001 -- no mapping: nothing to list
+            entries = []
+        for e in entries:
+            if str(e["value"]) in missing and e.get("project"):
+                out.setdefault(e["project"], []).append(str(e["value"]))
+    return {"projects": [{"project": p, "images": v} for p, v in out.items()],
+            "known": next(iter(known)) if len(known) == 1 else None}
+
+
 def unplaced(document, work) -> int:
     """Cells with no position (a missing or infinite X or Y), from Prepare's deep checks (`io.checkData`)."""
     record = (document or {}).get("working") or {}
@@ -126,4 +148,4 @@ def unplaced_text(n) -> str:
             f"{'are' if n != 1 else 'is'} left out of spatial steps") if n else ""
 
 
-__all__ = ["RATIO", "SPATIAL", "X_UM", "Y_UM", "ask_text", "scale", "unplaced", "unplaced_text"]
+__all__ = ["RATIO", "SPATIAL", "X_UM", "Y_UM", "ask_projects", "ask_text", "scale", "unplaced", "unplaced_text"]

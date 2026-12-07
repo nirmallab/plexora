@@ -27,7 +27,7 @@ ALL = ("images", "coords", "markers", "policy")
 
 WORDS = {
     "images": "the images were matched to the projects differently",
-    "coords": "the cell positions now come from other columns",
+    "coords": "the cell positions or the pixel size changed",
     "markers": "the markers analysed changed",
     "policy": "the handling of unmeasured values changed",
 }

@@ -359,6 +359,21 @@ def _set_context(notebook_id, made):
     store.mutate(notebook_id, change)
 
 
+def _answers(name):
+    """What a project's record says Prepare reads (`columns`) and its pixel size, or None when it cannot be
+    read: then an edit counts as a change of columns, as every edit did before."""
+    from plexora import api
+
+    try:
+        info = api.project_info(name)
+    except Exception:  # noqa: BLE001 -- unreadable: treated as changed
+        return None
+    roles = {k: v for k, v in (info.get("roles") or {}).items() if v}
+    return {"columns": (roles, list(info.get("markers") or ()), list(info.get("metadata_columns") or ()),
+                        bool(info.get("single_image")), info.get("src"), info.get("table")),
+            "pixel": info.get("pixel_size_effective")}
+
+
 def edit_project(notebook_id, name, edits) -> dict:
     """Save the Columns step to the project itself -- and to every project
     named in `edits["projects"]` (tables with the same columns, sorted once)."""
@@ -391,6 +406,7 @@ def edit_project(notebook_id, name, edits) -> dict:
     if table and len(names) > 1:
         raise RunError("invalid_input", "Replace one project's table at a time.")
     single = bool(edits.get("single_image")) and not (roles or {}).get("image_id")
+    before = {each: _answers(each) for each in names}
     for each in names:
         try:
             api.update_project(each, roles=roles, markers=edits.get("markers"),
@@ -399,10 +415,23 @@ def edit_project(notebook_id, name, edits) -> dict:
                                single_image=single or None)
         except (KeyError, ValueError) as exc:
             raise RunError("invalid_input", f"{each}: " + str(exc.args[0] if exc.args else exc)) from exc
+    after = {each: _answers(each) for each in names}
     edited = names[0] if len(names) == 1 else f"{len(names)} projects"
+    # The columns Prepare read: any change makes its file out of date. A pixel size alone does not (the file
+    # holds pixels either way, its record names the size), so the working record takes the new size at once:
+    # the image's ask is gone, and each done step that measured a length says "Data changed" (its `coords`
+    # facet holds the pixel sizes, facets.py), with Keep as is and Run again. A spatial step's "Set pixel size"
+    # and the Columns step both save through here.
+    columns = any(before[e] is None or before[e]["columns"] != after[e]["columns"] for e in names)
+    sizes = {e: after[e]["pixel"] for e in names
+             if after[e] is not None and (before[e] is None or before[e]["pixel"] != after[e]["pixel"])}
 
     def change(doc):
-        lineage.mark_done([c for c in doc["cells"] if c["tool"] == "prepare"], f"{edited}'s data was edited.")
+        if columns:
+            lineage.mark_done([c for c in doc["cells"] if c["tool"] == "prepare"], f"{edited}'s data was edited.")
+        held = (doc.get("working") or {}).get("pixel_size")
+        if sizes and isinstance(held, dict):
+            held.update({e: v for e, v in sizes.items() if e in held})
     store.mutate(notebook_id, change)
     return view(notebook_id)
 

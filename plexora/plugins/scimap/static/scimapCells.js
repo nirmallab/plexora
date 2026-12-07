@@ -844,7 +844,10 @@ window.ScimapCells = (function () {
                 out.push(h("div.sm-units-note", { role: "note" },
                     h("span.sm-units-text", null, cell.pixel_ask || "",
                         cell.unplaced ? (cell.pixel_ask ? " · " : "") + cell.unplaced + "." : ""),
-                    cell.pixel_ask ? button("Set pixel size", { class: "sm-btn-sm", onclick: () => ctx.ws && ctx.ws.openSetup && ctx.ws.openSetup("columns") }) : null));
+                    // Set in place (scimapPixel.js), no trip to Prepare.
+                    cell.pixel_ask ? button("Set pixel size", { class: "sm-btn-sm", onclick: (e) => window.ScimapPixel
+                        ? window.ScimapPixel.open(e.currentTarget, cell, ctx)
+                        : ctx.ws && ctx.ws.openSetup && ctx.ws.openSetup("columns") }) : null));
             }
             if (tool.fields.some((f) => f.kind === "rules")) out.push(rulesEditor(cell, ctx, values));
             if (common.length) {
