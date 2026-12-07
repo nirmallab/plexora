@@ -375,15 +375,9 @@ def execute(path, key, kwargs, *, label=None, say=None, run_id=None, memory="aut
             raise RunError("precondition_missing",
                            f"{key} needs the column(s) {', '.join(missing)}, which the "
                            "working file does not have.", {"missing": missing})
-        workspace = None
-        try:
-            from spatialbridge import workspace as _workspace
-
-            workspace = _workspace.ensure(str(path), producer="scimappro")
-        except ImportError:
-            pass
-        except Exception:  # noqa: BLE001 -- the run does not need the bridge
-            workspace = None
+        # The run does not need the bridge (None without it); a copy made
+        # outside Plexora gets its own workspace first (commit.workspace).
+        workspace = commit.workspace(path)
         execution = f"ex_scimap_{run_id or os.getpid()}"
         committing = workspace is not None and namespace != "pl"
         writing = (workspace.writing("all", "scimappro", scope="obs", execution_id=execution)

@@ -188,7 +188,7 @@ class _FakeWorkspace:
     def __init__(self, path, found):
         self.path, self.found, self.calls = path, found, 0
 
-    def observe(self):
+    def observe(self, path=None):
         self.calls += 1
         return list(self.found)
 
