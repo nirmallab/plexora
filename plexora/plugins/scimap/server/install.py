@@ -88,6 +88,16 @@ def has_param(key: str, name: str) -> bool:
     return any((p.get("name") or "").lstrip("*") == name for p in record.get("params") or [])
 
 
+def has_bound(key: str, param: str, word: str) -> bool:
+    """Whether the installed SCIMAP Pro's `ns.fn` documents `word` under `param` -- a key a dict argument
+    accepts, which no signature shows (`pp.filterCells`' `ranges` and `ratioTo`)."""
+    from plexora.plugins.scimap.server import catalog
+
+    record = (catalog.load().get("functions") or {}).get(key) or {}
+    return any((p.get("name") or "") == param and word in (p.get("description") or "")
+               for p in record.get("params") or [])
+
+
 #: What a notebook feature needs from SCIMAP Pro, and the words it says when
 #: the installed release does not have it.
 NEEDS = {

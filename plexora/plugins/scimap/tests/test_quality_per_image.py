@@ -375,3 +375,58 @@ def test_small_data_interaction_and_neighborhoods_raise_the_plain_reason_on_64_c
     sm.sp.spatialCooccurrence(adata, phenotype="groups", graphMethod="knn", knn=8, nPerms=20, label="ix",
                               verbose=False)
     assert len(adata.uns["ix"])
+
+
+# -- every nuclear stain: a later one against the first, in the same cell -------
+
+CYCLIC = {**WORK, "markers": ["CD3", "CD8"],
+          "columns": [{"name": "Area", "kind": "number"}, {"name": "Nucleus", "kind": "number"},
+                      {"name": "Nucleus2", "kind": "number"}, {"name": "AF3", "kind": "number"}]}
+
+
+@pytest.fixture
+def ratio(monkeypatch):
+    real = install.has_bound
+    monkeypatch.setattr(install, "has_bound",
+                        lambda key, param, word: True if word == "ratioTo" else real(key, param, word))
+
+
+@per_image
+def test_a_later_nuclear_stain_is_checked_against_the_first_in_each_cell(supported, ratio):
+    # pca 6: Nucleus2 at zero in 22% of one image's cells, which a MAD bound on Nucleus2 alone never caught.
+    eff = tools.effective("quality", {"image_qc": False}, CYCLIC, DOC, "q")
+    label = eff["label"]
+    call = next(b for b in eff["before"] if b["label"] == f"{label}_retention")["kwargs"]
+    assert call["ranges"] == {"Nucleus2": {"minRatio": tools.RETENTION_RATIO, "ratioTo": "Nucleus"}}
+    assert call["sampleBy"] == "imageid"
+    folds = [a["kwargs"] for a in eff["after"]]
+    assert folds[-1]["value"] == "nucleus lost later"
+    assert folds[-1]["where"] == {f"{label}_retention": "fail", label: "keep"}
+    assert eff["checks"]["retention"] == ["Nucleus2"]
+    assert "Nucleus2 against Nucleus" in tools.chips("quality", eff, CYCLIC)
+    assert "Nucleus2 against Nucleus in each cell" in results._quality_checks_note(eff)
+
+
+@per_image
+def test_one_nuclear_stain_adds_no_retention_check(supported, ratio):
+    eff = tools.effective("quality", {"image_qc": False}, WORK, DOC, "q")
+    assert not any(b["label"].endswith("_retention") for b in eff["before"] if b.get("label"))
+    assert "retention" not in eff["checks"]
+
+
+@per_image
+def test_an_older_scimappro_says_the_later_stains_were_not_checked(supported, monkeypatch):
+    monkeypatch.setattr(install, "has_bound", lambda key, param, word: False)
+    eff = tools.effective("quality", {"image_qc": False}, CYCLIC, DOC, "q")
+    assert not any((b.get("label") or "").endswith("_retention") for b in eff["before"])
+    assert any("Nucleus2" in line and "newer SCIMAP Pro" in line for line in results._skipped_checks(eff))
+
+
+def test_has_bound_reads_the_documented_key(monkeypatch):
+    from plexora.plugins.scimap.server import catalog
+
+    record = {"functions": {"pp.filterCells": {"params": [{"name": "ranges", "description": "... `ratioTo` ..."}]}}}
+    monkeypatch.setattr(catalog, "load", lambda: record)
+    assert install.has_bound("pp.filterCells", "ranges", "ratioTo")
+    assert not install.has_bound("pp.filterCells", "markers", "ratioTo")
+    assert not install.has_bound("pp.other", "ranges", "ratioTo")

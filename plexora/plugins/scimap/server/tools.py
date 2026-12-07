@@ -740,7 +740,12 @@ NICHE_MIN_CELLS = 20
 #: they are folded into its column (Plexora's image QC wins over a position
 #: reason; the others only name cells nothing earlier flagged).
 QUALITY_REASONS = {"image": "image QC", "images": "odd image", "size": "size", "dna": "faint nucleus",
-                   "transcripts": "transcript count", "controls": "control probes"}
+                   "retention": "nucleus lost later", "transcripts": "transcript count",
+                   "controls": "control probes"}
+#: A later nuclear stain under this share of the first, in the same cell, is a nucleus lost between cycles (the
+#: tissue lifted): every marker imaged from then on reads glass for it. The QC plugin's DNA retention uses the same
+#: share (`qc.server.schemas.DNA_RETENTION["retained_ratio"]`).
+RETENTION_RATIO = 0.3
 #: The obs columns `pp.qcMetrics` writes that the spatial RNA checks read.
 TRANSCRIPTS, CONTROL_SHARE = "total_counts", "pct_counts_control"
 _AREA = re.compile(r"^(area|cell_?area)$", re.I)
@@ -991,6 +996,7 @@ def _cell_checks(p, work, label, image, before, fold, checks, tail):
         stain = {dna: {"minMads": k}}
         fold({(bound("dna", ranges=stain) if in_obs else bound("dna", markers=stain)): "fail", label: "keep"},
              QUALITY_REASONS["dna"])
+        _retention_check(work, dna, in_obs, label, bound, fold, checks)
     if rna:
         fold({bound("transcripts", ranges={TRANSCRIPTS: both}): "fail", label: "keep"},
              QUALITY_REASONS["transcripts"])
@@ -999,6 +1005,33 @@ def _cell_checks(p, work, label, image, before, fold, checks, tail):
                  QUALITY_REASONS["controls"])
     checks.update(size=area, dna=dna, mads=k, image_mads=whole if "images" in checks else None,
                   per_image=True, transcripts=bool(rna), controls=bool(controls), n_images=n_images)
+
+
+def _retention_check(work, dna, in_obs, label, bound, fold, checks):
+    """Every other nuclear stain against `dna` in the same cell (`pp.filterCells` `minRatio`/`ratioTo`, into
+    `<label>_retention`): a nucleus there in the first cycle and gone by a later one. Per image, as the other
+    checks. A MAD bound on the later stain alone misses it once much of an image lifted (pca 6: 22% of one image
+    at zero put the bound below zero). Only stains held as `dna` is (obs beside obs, marker beside marker); the
+    others are named in `checks["retention_skipped"]`."""
+    from plexora.plugins.scimap.server import install
+
+    later = [s for s in nuclear_choices(work) if s != dna]
+    if not later:
+        return
+    if not install.has_bound("pp.filterCells", "ranges", "ratioTo"):
+        checks["retention_missing"] = ("Later nuclear stains (" + ", ".join(later) + ") not checked: needs a newer "
+                                       "SCIMAP Pro (pp.filterCells with ratioTo).")
+        return
+    obs = set(stain_columns(work))
+    same = [s for s in later if (s in obs) == in_obs]
+    if len(same) < len(later):
+        checks["retention_skipped"] = [s for s in later if s not in same]
+    if not same:
+        return
+    spec = {s: {"minRatio": RETENTION_RATIO, "ratioTo": dna} for s in same}
+    column = bound("retention", ranges=spec) if in_obs else bound("retention", markers=spec)
+    fold({column: "fail", label: "keep"}, QUALITY_REASONS["retention"])
+    checks["retention"] = same
 
 
 def _tail_checks(area, dna, label, before, fold, tail, in_obs=False):
@@ -4388,6 +4421,8 @@ def chips(tool_id, eff, work, ran=None) -> list:
             out.append(f"{checks.get('mads', 5.0):g} MADs per image: " + ", ".join(measured))
             if checks.get("image_mads"):
                 out.append(f"Whole images: {checks['image_mads']:g} MADs")
+        if checks.get("retention"):
+            out.append(", ".join(checks["retention"]) + f" against {checks.get('dna')}")
         elif measured:
             out.append(f"Extreme {checks.get('tail', 1.0):g}% of " + " and ".join(measured))
     from plexora.plugins.scimap.server import labelbasis
