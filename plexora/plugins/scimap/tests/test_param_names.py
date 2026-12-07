@@ -41,7 +41,7 @@ def named_tools():
     ("distance", {"min_cells": 500, "min_share": 2}, "distance"),
     ("interaction", {}, "interaction_r30"),
     ("interaction", {"graph": "knn", "knn": 8, "permutations": 500}, "interaction_k8_p500"),
-    ("neighborhoods", {}, "neighborhoods_r30_n6"),
+    ("neighborhoods", {}, "neighborhoods_r30_n10"),
     ("neighborhoods", {"graph": "knn", "knn": 10, "n": 8}, "neighborhoods_k10_n8"),
     ("hotspots", {"what": "marker", "marker": "CD3", "radius": 50}, "hotspots_CD3_r50"),
     ("hotspots", {"celltype": "T cell"}, "hotspots_Tcell_r30"),

@@ -338,7 +338,9 @@ TOOLS = {
                       show_if={"graph": "radius"}),
                    _f("knn", "Nearest", "number", 10, min=1, max=100, step=1,
                       show_if={"graph": "knn"}),
-                   _f("n", "Neighborhoods", "number", 6, min=2, max=40, step=1),
+                   # 10 by default (owner, 2026-12-06; was 6): a few too many is the usual start, and the step
+                   # offers to merge neighborhoods that hold the same mix.
+                   _f("n", "Neighborhoods", "number", 10, min=2, max=40, step=1),
                    _f("seed", "Seed", "seed", 0, group="advanced"),
                    _f("label", "Result name", "label", None)],
     },
