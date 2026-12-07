@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261207_ungated"
+VERSION = "20261207_pixnote"
 
 
 def _blueprint():
