@@ -1539,11 +1539,16 @@ def _quality_checks_note(eff, images=None) -> str:
                      + " (flagged by definition)")
     elif "tail" in checks or checks.get("per_image"):
         parts.append("no area column or nuclear stain to check size and stain")
-    if checks.get("retention"):
-        parts.append(", ".join(checks["retention"]) + f" against {checks.get('dna')} in each cell (a nucleus lost "
-                     f"in a later cycle reads under {_retention_ratio():.0%} of it)")
+    plan = checks.get("cycles") or {}
+    if plan.get("checked"):
+        stains = [c["stain"] for c in plan.get("cycles") or [] if c["index"] in plan["checked"]]
+        parts.append(f"{len(plan['checked']) + 1} cycles, from {plan.get('said') or 'the channel names'}: "
+                     + ", ".join(stains) + f" against {plan.get('reference')} in each cell (a nucleus lost by a "
+                     f"later cycle reads under {_retention_ratio():.0%} of it)")
     if checks.get("no_stain") and not checks.get("dna"):
         parts.append(f"no faint-nucleus check: {checks['no_stain']}")
+    if checks.get("cycle_note"):
+        parts.append(str(checks["cycle_note"]).rstrip(".")[:1].lower() + str(checks["cycle_note"]).rstrip(".")[1:])
     out = f" Also read: {'; '.join(parts)}." if parts else ""
     images = images or {}
     if images.get("failed"):
@@ -1566,11 +1571,8 @@ def _skipped_checks(eff) -> list:
     if checks.get("no_stain") and not checks.get("dna"):
         out.append(f"No faint-nucleus check: {checks['no_stain']}" + ("" if str(checks["no_stain"]).endswith(".")
                                                                        else "."))
-    if checks.get("retention_missing"):
-        out.append(str(checks["retention_missing"]))
-    if checks.get("retention_skipped"):
-        out.append(", ".join(checks["retention_skipped"]) + f" not checked against {checks.get('dna')}: one is a "
-                   "marker, the other a column beside the markers.")
+    if checks.get("cycle_problem"):
+        out.append(str(checks["cycle_problem"]))
     return out
 
 
@@ -1586,7 +1588,7 @@ def _image_check(path, eff) -> dict:
     checks = (eff or {}).get("checks") or {}
     out = {}
     pooled = 0
-    for key in ("size", "dna", "retention", "transcripts"):
+    for key in ("size", "dna", "transcripts"):
         params = _uns_dict(path, f"{eff.get('label')}_{key}_params")
         if params:
             pooled = max(pooled, int(params.get("nPooled") or 0))
@@ -1855,6 +1857,84 @@ def slide_why(found) -> str:
     return (text[:1].upper() + text[1:] + ".") if text else (reasons[0] if reasons else "")
 
 
+#: The leave-out's suggestions: keep markers through the last cycle where every image keeps this share of its
+#: nuclei; suggest leaving out an image that keeps less than `IMAGE_OUT` through the last cycle checked; and a
+#: cycle under `FAILED_STAIN` in every image reads as a stain that failed, not tissue that lifted.
+KEEP_SHARE, IMAGE_OUT, FAILED_STAIN = 0.95, 0.70, 0.50
+
+
+def cycle_panel(path, label, work, checks) -> dict | None:
+    """What the leave-out's cycle choice reads: `{cycles: [{index, stain, markers, failed}], images: [{image, n,
+    kept: [share per cycle], lost: [cells first lost by each cycle]}], image_column, said, suggest_through,
+    suggest_out, warnings}`. A cycle's share per image is SCIMAP Pro's own pass/fail column for that cycle
+    (`<label>_cycle<k>`), counted by `pl.barplot`; through cycle k it is the lowest share of cycles 2..k (a nucleus
+    lost stays lost). None when no cycle was checked."""
+    plan = (checks or {}).get("cycles") or {}
+    checked = set(plan.get("checked") or [])
+    if not checked:
+        return None
+    cycles = [c for c in plan.get("cycles") or [] if c["index"] == 1 or c["index"] in checked]
+    shares = {}
+    sizes = {}
+    for cycle in cycles[1:]:
+        try:
+            table = counts_by_image(path, f"{label}_cycle{cycle['index']}", work)
+        except Exception:  # noqa: BLE001 -- a column gone: that cycle is not shown
+            continue
+        for image, row in table.iterrows():
+            n = int(row.sum())
+            sizes[str(image)] = n
+            shares.setdefault(str(image), {})[cycle["index"]] = (n - int(row.get("fail", 0))) / max(n, 1)
+    cycles = [c for c in cycles if c["index"] == 1 or any(c["index"] in s for s in shares.values())]
+    if len(cycles) < 2:
+        return None
+    try:
+        reasons = counts_by_image(path, label, work)
+    except Exception:  # noqa: BLE001
+        reasons = None
+    from plexora.plugins.scimap.server.tools import cycle_reason
+
+    images = []
+    for image in sorted(shares):
+        kept, low = [], 1.0
+        for cycle in cycles:
+            low = min(low, shares[image].get(cycle["index"], 1.0)) if cycle["index"] > 1 else 1.0
+            kept.append(round(low, 4))
+        lost = [0] + [int(reasons.loc[image, cycle_reason(c["index"])])
+                      if reasons is not None and image in reasons.index
+                      and cycle_reason(c["index"]) in reasons.columns else 0 for c in cycles[1:]]
+        images.append({"image": image, "n": sizes.get(image, 0), "kept": kept, "lost": lost})
+    warnings = []
+    for position, cycle in enumerate(cycles):
+        cycle = dict(cycle)
+        cycle["failed"] = position > 0 and all(i["kept"][position] < FAILED_STAIN
+                                               and shares[i["image"]].get(cycle["index"], 1.0) < FAILED_STAIN
+                                               for i in images)
+        cycles[position] = cycle
+    failed = [c for c in cycles if c["failed"]]
+    if failed:
+        warnings.append(", ".join(c["stain"] for c in failed) + " reads under half the first stain in every image: "
+                        "more likely a failed or misnamed stain than lost tissue. Check it in the viewer before "
+                        "leaving cells out for it.")
+    last = len(cycles) - 1
+    suggest_out = [i["image"] for i in images if i["kept"][last] < IMAGE_OUT] if len(images) >= 2 else []
+    through = 1
+    for position in range(1, len(cycles)):
+        if cycles[position]["failed"]:
+            break
+        if all(i["kept"][position] >= KEEP_SHARE for i in images):
+            through = cycles[position]["index"]
+        else:
+            break
+    if any(c.get("markers") is None for c in cycles):
+        warnings.append("Which markers each cycle holds is not known (the channel order was not found), so a "
+                        "cycle choice leaves cells out but keeps every marker.")
+    return {"cycles": cycles, "images": images, "image_column": (work or {}).get("image_column") or "imageid",
+            "said": plan.get("said") or "", "reference": plan.get("reference"),
+            "suggest_through": through, "suggest_out": suggest_out, "warnings": warnings,
+            "keep_share": KEEP_SHARE, "image_out": IMAGE_OUT}
+
+
 def quality_summary(path, label, work, eff=None):
     """Check quality: how many cells were flagged, and why, per image; which
     images failed as a whole; and, when cell types exist, the share flagged
@@ -1894,9 +1974,29 @@ def quality_summary(path, label, work, eff=None):
             slide = None
     elif checks.get("slide_skipped"):
         slide = slide_not_assessed()
+    cycles = cycle_panel(path, label, work, checks)
+    from plexora.plugins.scimap.server.tools import QUALITY_CATEGORIES, quality_category
+
+    sizes = {str(k): int(table[k].sum()) for k in kinds}
+    categories = []
+    for category in [*QUALITY_CATEGORIES, {"key": "other", "title": "Other", "reasons": [], "help": ""}]:
+        mine = [k for k in kinds if quality_category(k) == category["key"] and sizes[str(k)]]
+        if not mine:
+            continue
+        categories.append({"key": category["key"], "title": category["title"], "help": category["help"],
+                           "n": sum(sizes[str(k)] for k in mine),
+                           "reasons": [{"value": str(k), "label": _reason_word(k), "n": sizes[str(k)]}
+                                       for k in sorted(mine, key=lambda k: -sizes[str(k)])]})
+    # One row per image for the Whole images section: its cells, the share flagged, and why the whole-image check
+    # failed it (None when it did not).
+    why = {f["image"]: f.get("why") for f in images.get("failed") or []}
+    image_review = [{"image": r[0], "n": r[1], "flagged": r[2], "pct": r[-1], "odd": why.get(r[0])} for r in rows]
     return {"headline": {"strong": f"{flagged:,} of {total:,} cells flagged", "rest": rest},
+            "categories": categories, "image_review": image_review,
             # The slide effect check (pp.detectBatchEffect): computed per image, the image the unit.
             **({"slide_effect": slide} if slide else {}),
+            # Nuclei kept through each imaging cycle, per image, for the leave-out's cycle and image choices.
+            **({"cycles": cycles} if cycles else {}),
             "notes": [{"text": t, "kind": "caveat"} for t in notes if t],
             "flagged": flagged, "n_cells": total, "column": label,
             # The reasons a "Leave flagged out" can choose from, largest first.

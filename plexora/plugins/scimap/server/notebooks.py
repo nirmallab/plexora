@@ -1131,6 +1131,9 @@ def _cell_view(cell, document, work, roles):
     # Clustering's and UMAP's Use: the marker values and each Batch correction of this data (none: no field).
     out["choices"].update({f["name"]: tools.use_choices(document, work)
                            for f in tool.get("fields", []) if f["kind"] == "representation"})
+    # Each cycle's nuclear stain: every channel, in imaging order where the project says it.
+    out["choices"].update({f["name"]: tools.channel_choices(work)
+                           for f in tool.get("fields", []) if f["kind"] == "channels"})
     # The column a step reads when none is chosen: what it ran on once it has
     # run (pinned, no drift), else the latest one made.
     roles_of = {f["name"]: f.get("role") for f in tool.get("fields", [])}
@@ -5207,6 +5210,8 @@ def _setting_rows(tool_id, left, right, work) -> list:
             return f"{len(value or {})} set"
         if field["kind"] == "categories":
             return ", ".join(str(v) for v in value or ()) or "None chosen"
+        if field["kind"] == "channels":
+            return ", ".join(str(v) for v in value or ()) or "Automatic"
         if field["kind"] == "segmented":
             return dict(field.get("choices") or []).get(value, value)
         if value is None:
