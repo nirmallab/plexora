@@ -99,6 +99,50 @@ def scimap(root):
     return data, notebooks
 
 
+def test_a_project_on_an_unreachable_share_does_not_hold_the_data_view(root, scimap, monkeypatch):
+    """The view lists every other project with its cell count, and counting
+    stats the table: a project on a network share that is gone made
+    `os.stat` wait out the network timeout (194 s measured), on every open
+    of every notebook and every save of its data."""
+    import threading
+    import time
+
+    data, notebooks = scimap
+    mine = data.create_table_project(str(_write(root / "in" / "mine.csv")))
+    near = data.create_table_project(str(_write(root / "in" / "near.csv", n=300)))
+    far = data.create_table_project(str(_write(root / "in" / "far.csv", n=400)))
+    doc = notebooks.create("project", mine["name"])
+
+    share_back = threading.Event()
+    calls = []
+    real = data.cells_in
+
+    def cells_in(info):
+        calls.append(info["project"])
+        if info["project"] == far["name"]:
+            share_back.wait(30)
+        return real(info)
+
+    monkeypatch.setattr(data, "cells_in", cells_in)
+    try:
+        started = time.monotonic()
+        first = {e["project"]: e for e in data.view(doc["id"])["available"]}
+        second = {e["project"]: e for e in data.view(doc["id"])["available"]}
+        took = time.monotonic() - started
+        assert took < 2 * data.OFFERED_WAIT + 1.5, took
+        assert first[near["name"]]["cells"] == 300 and first[far["name"]]["cells"] is None
+        assert second[far["name"]]["cells"] is None
+        # One lookup per table at a time: the hung one was not started again.
+        assert calls.count(far["name"]) == 1
+    finally:
+        share_back.set()
+    deadline = time.monotonic() + 10
+    while data._offered_running and time.monotonic() < deadline:
+        time.sleep(0.05)
+    after = {e["project"]: e for e in data.view(doc["id"])["available"]}
+    assert after[far["name"]]["cells"] == 400
+
+
 def test_rows_carry_suggestions_header_and_log_default(root, scimap):
     data, notebooks = scimap
     made = data.create_table_project(str(_write(root / "in" / "tonsil.csv")))
