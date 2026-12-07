@@ -8,7 +8,8 @@ import { existsSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const LIMIT = 2 * 1024 * 1024;
+// 2.5 MB since 0.0.62 (was 2.0): the reference had grown to 2.08 MB with the notebook's pages.
+const LIMIT = 2.5 * 1024 * 1024;
 const here = dirname(fileURLToPath(import.meta.url));
 const outDir = resolve(process.argv[2] ?? join(here, '..', 'out'));
 const index = join(outDir, 'api', 'search');
