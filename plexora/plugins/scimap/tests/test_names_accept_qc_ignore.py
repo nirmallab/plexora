@@ -6,7 +6,7 @@ another op's answer) and the step was drawn again from it: the names were saved 
 suggestion as its placeholder again, and the next accept sent the older names. The page now lays its unsaved
 settings over every view that arrives (Workspace.keepUnsaved); Accept suggestions fills the fields in place.
 
-Check quality: "Ignore flags" keeps every cell and stops the "Includes N flagged cells" reminders after it, for
+Check quality: "Ignore" keeps every cell and stops the "Includes N flagged cells" reminders after it, for
 that run only. The flag column stays in the data and the leave-out stays on offer (notebooks.flags_ignored).
 """
 
@@ -303,7 +303,7 @@ const ctx = { op: (op) => { ops.push(op); return Promise.resolve({}); }, result:
     addTool: (tool, params) => { added.push(params.where); return Promise.resolve(null); } };
 const cell = { id: "q", tool: "quality", state: "done", run: { run_id: "rq" }, followups: [offer] };
 const bar = window.ScimapCells.followups(cell, ctx)[0];
-find(bar, "button.sm-btn", "Ignore flags").click();
+find(bar, "button.sm-btn", "Ignore").click();
 const ignored = window.ScimapCells.followups(Object.assign({}, cell, { flags_ignored: true }), ctx)[0];
 find(ignored, "button.sm-btn", "Undo").click();
 find(ignored, "button.sm-btn", "Leave flagged cells out").click();
@@ -313,7 +313,7 @@ process.stdout.write(JSON.stringify({ bar: text(bar), ignored: text(ignored), ig
 
 def test_check_quality_offers_ignore_then_says_flags_ignored_with_undo():
     got = _node(_FOLLOW, str(STATIC / "scimapApi.js"), str(STATIC / "scimapUi.js"), str(STATIC / "scimapCells.js"))
-    assert "Leave flagged cells out" in got["bar"] and "Ignore flags" in got["bar"]
+    assert "Leave flagged cells out" in got["bar"] and "Ignore" in got["bar"]
     assert got["ignored"] == "Flags ignored·UndoLeave flagged cells out"
     assert "is-ignored" in got["ignoredClass"]
     assert got["ops"] == [{"op": "ignore_flags", "id": "q", "ignore": True}, {"op": "ignore_flags", "id": "q", "ignore": False}]
