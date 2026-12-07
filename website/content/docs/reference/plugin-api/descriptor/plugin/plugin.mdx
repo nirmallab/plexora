@@ -3,11 +3,11 @@ title: "Plugin"
 description: "A plugin's self-description."
 generated: true
 symbol: "plexora.api.Plugin"
-signature: "Plugin(name: str, label: str, version: str = '0', blueprint_factory: Any = None, panels: Mapping[str, str] = dict(), scripts: tuple[str, ...] = (), styles: tuple[str, ...] = (), viewer_scripts: tuple[str, ...] = (), requires: Requires = Requires(), intro: str = '', nav_items: tuple[NavItem, ...] = (), owns_cell_layer: bool = False, icon: str = '', shortcut: str = '', capabilities_factory: Any = None, mcp_factory: Any = None, cell_exclusions_factory: Any = None, cell_annotations_factory: Any = None, menu: str = 'tools', order: int = 100, launcher: bool = False, page: str = '', entitlement: str | None = None, endpoint_entitlements: Mapping[str, str] = dict(), tutorials: tuple[str, ...] = ())"
+signature: "Plugin(name: str, label: str, version: str = '0', blueprint_factory: Any = None, panels: Mapping[str, str] = dict(), scripts: tuple[str, ...] = (), styles: tuple[str, ...] = (), viewer_scripts: tuple[str, ...] = (), requires: Requires = Requires(), intro: str = '', nav_items: tuple[NavItem, ...] = (), owns_cell_layer: bool = False, icon: str = '', shortcut: str = '', capabilities_factory: Any = None, mcp_factory: Any = None, cell_exclusions_factory: Any = None, cell_annotations_factory: Any = None, expression_change_factory: Any = None, menu: str = 'tools', order: int = 100, launcher: bool = False, page: str = '', entitlement: str | None = None, endpoint_entitlements: Mapping[str, str] = dict(), tutorials: tuple[str, ...] = ())"
 badge: "class"
 aliases: ["PLUGIN", "descriptor"]
 source:
-  end: 1091
+  end: 1101
   path: "plexora/api/plugin.py"
   start: 773
 ---
@@ -39,6 +39,7 @@ Plugin(
     mcp_factory: Any = None,
     cell_exclusions_factory: Any = None,
     cell_annotations_factory: Any = None,
+    expression_change_factory: Any = None,
     menu: str = 'tools',
     order: int = 100,
     launcher: bool = False,
@@ -213,6 +214,19 @@ a write into the user's table (plexora/agent/cell_exclusions.py
 categories, colors, label, provider, fingerprint\}`. Data only: nothing
 here is drawn or routed. A factory for the same reason
 `capabilities_factory` is one.
+
+</Param>
+
+<Param name={"expression_change_factory"} type={"Any"} default={"None"}>
+
+Zero-argument callable returning `hook(project, before, after) -> dict
+| None`: told when a project's expression matrix or its log1p switch
+changed (`plexora.api.features`), after the record is written and
+before the viewer re-reads the table. `before` and `after` are
+`{features_layer, features_log}`. For a plugin that keeps numbers on
+the table's scale -- gating's thresholds -- and must move them with it.
+What it returns is logged; an exception is logged and never undoes the
+change. A factory for the same reason `capabilities_factory` is one.
 
 </Param>
 
