@@ -658,6 +658,33 @@ window.ScimapWorkflow = (function () {
     /** The final card's chip for a line's kind: what the line may claim. */
     const FINAL_CHIP = { computed: "Computed", check: "To check", hypothesis: "Interpretation" };
 
+    /** `{cell, entry}`: the first of `cells` (in the card's order) whose shown run drew a plot, its first
+     *  plot as the entry `ws.figureMenu` takes (what a plot's own download button passes); null when none
+     *  did; `{refused: true}` when a step's figures could not be read (said by `ws.refusal`).
+     *  `ws.figures` answers the figures route's body, `{run_id, catalogue: {views}, figures: [...]}`. */
+    async function figureOf(ws, cells) {
+        const seen = new Set();
+        for (const cell of cells) {
+            if (!cell || seen.has(cell.id)) continue;
+            seen.add(cell.id);
+            const run = window.ScimapCells.shownRun(cell);
+            if (!run || !run.run_id) continue;
+            let body;
+            try {
+                body = await ws.figures(cell.id, run.run_id);
+            } catch (err) {
+                ws.refusal(err, { cell: cell.id });
+                return { refused: true };
+            }
+            const listed = Array.isArray(body) ? body : ((body && body.figures) || []);
+            const fig = listed.find((x) => x && x.name && !x.error);
+            if (!fig) continue;
+            const view = (((body && body.catalogue) || {}).views || []).find((v) => v && v.id === fig.view);
+            return { cell, entry: { name: fig.name, view: fig.view, opts: fig.opts, title: (view && view.name) || fig.title || "Figure" } };
+        }
+        return null;
+    }
+
     /** BEGINNER-13: the guided analysis's last card, under the last step: one
      *  heading, the replicate caveat as one line under it, the findings
      *  (Computed, each with its check, then Interpretation; BIOLOGIST-12),
@@ -682,21 +709,26 @@ window.ScimapWorkflow = (function () {
             h("span", null, name), icon("chevR", "xs"));
         };
         const act = {
+            // The figure menu of the first finding whose step drew a plot: its PNG, PDF, SVG and Send to
+            // Figure Builder, as a plot's own download button offers them.
             figure: async (anchor) => {
-                const pick = cellOf((f.sentences.find((s) => s.kind === "computed") || {}).cell);
-                if (!pick) return;
-                const run = window.ScimapCells.shownRun(pick);
+                if (anchor.getAttribute("aria-busy") === "true") return;
+                anchor.setAttribute("aria-busy", "true");
+                let found;
                 try {
-                    const figs = run ? await ws.figures(pick.id, run.run_id) : [];
-                    if (figs && figs.length) ws.figureMenu(anchor, pick, figs[0]);
-                    else ws.focusCell(pick.id, true);
-                } catch (err) { ws.refusal(err); }
+                    found = await figureOf(ws, f.sentences.filter((s) => s.kind === "computed").map((s) => cellOf(s.cell)));
+                } finally {
+                    anchor.removeAttribute("aria-busy");
+                }
+                if (found && found.refused) return;
+                if (found) ws.figureMenu(anchor, found.cell, found.entry);
+                else ws.toast("No step here has drawn a plot yet, so there is no figure to make.");
             },
             export: () => ws.exportDialog(),
             compare: (anchor, a) => {
                 if (a.cell) { ws.select(a.cell); ws.focusCell(a.cell, true); return; }
                 // BEGINNER-R5-05: when Compare cannot run, the click says why (as the tool list does).
-                if (a.reason) { why.hidden = false; return; }
+                if (a.reason) { why.hidden = false; why.scrollIntoView({ block: "nearest", behavior: "smooth" }); return; }
                 ws.pickTool("compare");
             },
         };
@@ -827,5 +859,5 @@ window.ScimapWorkflow = (function () {
     }
 
     return { guiding, active, chooser, chooseMode, sidebar, folded, rail, open, skip, unskip, stageOf, stepFoot, stepInfo, nextLine,
-        about, locked, refused, stage, stages, finalCard, linkImage, routeCards };
+        about, locked, refused, stage, stages, finalCard, figureOf, linkImage, routeCards };
 })();

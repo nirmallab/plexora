@@ -232,6 +232,22 @@ window.ScimapLibrary = (function () {
         }).catch((err) => { count.textContent = err.message; });
     }
 
+    /** The toast after a delete: the notebooks, the data files and imported tables deleted, and whether
+     *  some data was kept because a notebook left still uses it. */
+    function deletedText(out) {
+        const k = (out.deleted || []).length;
+        const files = (out.removed || []).length;
+        const lib = out.library || {};
+        const tables = (lib.removed || []).filter((x) => x.kind === "project").length;
+        const freed = [files ? files + (files === 1 ? " data file" : " data files") : "",
+            tables ? tables + (tables === 1 ? " imported table" : " imported tables") : ""].filter(Boolean);
+        const kept = [...(out.kept || []), ...(lib.kept || [])];
+        return (k === 1 ? "Notebook deleted" : k + " notebooks deleted") +
+            (freed.length ? " · " + freed.join(" and ") + " deleted" : "") +
+            (kept.some((x) => (x.by || []).length) ? " · some data kept: in use" : "") +
+            (kept.some((x) => x.why) ? " · some data could not be deleted" : "");
+    }
+
     /** Delete a notebook, asking what goes with it (owner, 2026-12-05): what always goes (its steps,
      *  records and results), then a card for its data files -- off unless chosen -- and a card for each
      *  other notebook on the same data. The button says what it will delete; focus starts on Cancel. A
@@ -245,10 +261,22 @@ window.ScimapLibrary = (function () {
         const plan = plans[0];
         const ids = new Set(many.map((x) => x.id));
         const files = [...new Map(plans.flatMap((p) => p.files || []).map((f) => [f.path, f])).values()];
+        // What importing the tables put in the library: the dataset and its projects (copies of the tables).
+        const libs = [...new Map(plans.map((p) => p.library).filter((l) => l && (l.projects || []).length)
+            .map((l) => [(l.dataset ? l.dataset.id : "") + ":" + l.projects.join("\u0000"), l])).values()];
         const shared = [...new Map(plans.flatMap((p) => p.shared || []).filter((x) => !ids.has(x.id)).map((x) => [x.id, x])).values()];
         const also = new Set();
         let withData = false;
-        const total = files.reduce((a, f) => a + (f.size || 0), 0);
+        const total = files.reduce((a, f) => a + (f.size || 0), 0) + libs.reduce((a, l) => a + (l.size || 0), 0);
+        // "pca.h5ad and 3 imported tables"; with no working file, "Dataset “pca” and its 3 imported tables".
+        const libWords = (alone) => {
+            const tables = libs.reduce((a, l) => a + l.projects.length, 0);
+            const counted = tables + (tables === 1 ? " imported table" : " imported tables");
+            const one = libs.length === 1 ? libs[0] : null;
+            if (!alone) return counted;
+            return one && one.dataset ? "Dataset “" + one.dataset.name + "” and its " + counted : counted.charAt(0).toUpperCase() + counted.slice(1);
+        };
+        const sources = [...new Set(libs.map((l) => l.source).filter(Boolean))];
         const ctxOf = nb.context || {};
         const folderOf = (path) => {
             const parts = String(path || "").split(/[\\/]/).filter(Boolean);
@@ -276,17 +304,26 @@ window.ScimapLibrary = (function () {
         const paint = () => {
             const k = many.length + also.size;
             const what = k === 1 ? "notebook" : k + " notebooks";
-            go.textContent = withData && files.length ? "Delete " + what + " and data (" + bytes(total) + ")" : "Delete " + what;
-            if (coreGo) coreGo.textContent = go.textContent;
             const stays = shared.filter((x) => !also.has(x.id));
+            // The button claims the data only when it goes: a notebook left on it keeps it (said under the card).
+            go.textContent = withData && (files.length || libs.length) && !stays.length
+                ? "Delete " + what + " and data (" + bytes(total) + ")" : "Delete " + what;
+            if (coreGo) coreGo.textContent = go.textContent;
             note.textContent = withData && stays.length
-                ? "The working file stays: " + stays.map((x) => "“" + x.title + "”").join(", ") + (stays.length === 1 ? " still uses it." : " still use it.")
+                ? "The data stays: " + stays.map((x) => "“" + x.title + "”").join(", ") + (stays.length === 1 ? " still uses it." : " still use it.")
                 : "";
             note.hidden = !note.textContent;
         };
-        const dataCard = files.length ? card("database", many.length === 1 ? "Also delete its data" : "Also delete their data",
-            files.map((f) => f.name).join(", ") + " · " + bytes(total) + (folderOf(files[0].path) ? " · " + folderOf(files[0].path) : ""),
+        // One line for what goes: the working file, the subsets kept, and the library's dataset and tables.
+        const names = files.map((f) => f.name).join(", ");
+        const goes = !libs.length ? names : files.length ? names + " and " + libWords(false) : libWords(true);
+        const where = files.length && !libs.length ? folderOf(files[0].path) : "";
+        const dataCard = files.length || libs.length ? card("database", many.length === 1 ? "Also delete its data" : "Also delete their data",
+            goes + " · " + bytes(total) + (where ? " · " + where : ""),
             (on) => { withData = on; }) : null;
+        // The person's own tables are never part of it.
+        const untouched = sources.length ? h("p.sm-del-always.is-quiet", null, icon("info", "xs"),
+            h("span", null, "Your tables in " + sources.map((s) => folderOf(s + "/x") || s).join(", ") + " are not touched.")) : null;
         const sharedCards = shared.map((x) => card("book", "Also delete “" + x.title + "”", x.context || "Uses the same data",
             (on) => { if (on) also.add(x.id); else also.delete(x.id); }));
         const always = h("p.sm-del-always", null, icon("check", "xs"),
@@ -296,18 +333,14 @@ window.ScimapLibrary = (function () {
             ? (ctxOf.name || plan.title || nb.title) + (ctxOf.name ? " · " + (plan.title || nb.title) : "")
             : many.slice(0, 3).map((x) => (x.context || {}).name || x.title).join(", ") + (many.length > 3 ? " and " + (many.length - 3) + " more" : "");
         const finish = (out) => {
-            const k = (out.deleted || []).length;
-            const freed = (out.removed || []).length;
-            ws.toast((k === 1 ? "Notebook deleted" : k + " notebooks deleted") +
-                (freed ? " · " + freed + (freed === 1 ? " data file" : " data files") + " deleted" : "") +
-                ((out.kept || []).length ? " · " + out.kept.length + " kept: in use" : ""));
+            ws.toast(deletedText(out));
             if (onDone) onDone(out);
         };
         if (ws.samples && window.PlexoraConfirm && typeof window.PlexoraConfirm.choose === "function") {
             // The Samples page: core's own dialog, as Projects', Figures' and Captures' deletes are, with the
             // choices inside it.
             const content = h("div.sm-del-core", null, always,
-                dataCard ? h("div.sm-del-group", null, dataCard, note)
+                dataCard ? h("div.sm-del-group", null, dataCard, note, untouched)
                     : h("p.sm-del-always.is-quiet", null, icon("info", "xs"),
                         h("span", null, "It made no data files of its own; the tables it reads stay where they are.")),
                 shared.length ? h("div.sm-del-group", null, h("span.sm-del-label", null, shared.length === 1
@@ -342,12 +375,7 @@ window.ScimapLibrary = (function () {
                 try {
                     const out = await API.remove(nb.id, { data: withData, also: [...many.slice(1).map((x) => x.id), ...also] });
                     done();
-                    const k = (out.deleted || []).length;
-                    const freed = (out.removed || []).length;
-                    ws.toast((k === 1 ? "Notebook deleted" : k + " notebooks deleted") +
-                        (freed ? " · " + freed + (freed === 1 ? " data file" : " data files") + " deleted" : "") +
-                        ((out.kept || []).length ? " · " + out.kept.length + " kept: in use" : ""));
-                    if (onDone) onDone(out);
+                    finish(out);
                 } catch (err) {
                     go.disabled = false;
                     cancel.disabled = false;
@@ -369,7 +397,7 @@ window.ScimapLibrary = (function () {
                     h("p.sm-del-always", null, icon("check", "xs"),
                         h("span", null, many.length === 1 ? "Its steps, their records and results are deleted."
                             : "Their steps, records and results are deleted.")),
-                    dataCard ? h("div.sm-del-group", null, dataCard, note)
+                    dataCard ? h("div.sm-del-group", null, dataCard, note, untouched)
                         : h("p.sm-del-always.is-quiet", null, icon("info", "xs"),
                             h("span", null, "It made no data files of its own; the tables it reads stay where they are.")),
                     shared.length ? h("div.sm-del-group", null,

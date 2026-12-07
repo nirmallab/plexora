@@ -161,7 +161,8 @@ def test_tables_from_paths_make_one_dataset_and_a_dataset_notebook(client, tmp_p
     paths = [str(_write(folder / f"{name}.csv", seed=i)) for i, name in enumerate(("a", "b", "c"))]
     bad = folder / "broken.parquet"
     bad.write_bytes(b"not a parquet")
-    api.create_dataset("Run")  # taken: the new one is "Run 2"
+    # Taken by a dataset that holds a project: the new one is "Run 2" (an empty "Run" would be filed into).
+    api.create_dataset("Run", [api.create_table_project(str(_write(tmp_path / "other" / "held.csv")))["name"]])
     response = client.post("/plugins/scimap/api/tables",
                            json={"paths": paths + [str(bad)], "dataset": "Run"})
     body = response.get_json()

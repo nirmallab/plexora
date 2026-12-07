@@ -450,10 +450,14 @@ def create_table_project(path, *, name=None, dataset=None, split_by=None) -> dic
         taken.add(out.casefold())
         return out
     def own_dataset():
-        # A dataset of its own, never one that happens to share the name.
-        names = {d["name"].casefold() for d in list_datasets()}
+        # A dataset of its own, never one that happens to share the name --
+        # except an empty one by that name (what deleting an earlier import's
+        # projects leaves): it holds nothing, so the import goes back into it.
+        held = {d["name"].casefold(): d for d in list_datasets()}
         label, i = base, 2
-        while label.casefold() in names:
+        while label.casefold() in held:
+            if not held[label.casefold()].get("projects"):
+                return held[label.casefold()]["id"]
             label, i = f"{base} {i}", i + 1
         return {"new": label}
 
@@ -685,6 +689,70 @@ def delete_dataset(dataset_id) -> dict:
     if dataset is None:
         raise datasets.DatasetError(f"no dataset with id {dataset_id!r}")
     return {"id": dataset.id, "released": list(dataset.projects)}
+
+
+def delete_project(name) -> dict:
+    """Delete a project: its record, its dataset membership and the folder
+    Plexora keeps for it (what the Projects page's Delete does).
+
+    Only Plexora's own folder for the project goes -- a CSV copied in when it
+    was registered goes with it. The person's files (the image, the mask, a
+    table read where it is, the label pyramid beside a mask) are never
+    touched, and neither are files at web addresses another project reads.
+
+    Args:
+        name (str): The project's name.
+
+    Returns:
+        dict: `{name, released, left_on_disk}`: what was released of its
+        remote cache, and the folder's path when some of it could not be
+        removed (None when it is gone).
+
+    Raises:
+        KeyError: If no project is registered under `name`.
+        PermissionError: If the project is on a shared data directory.
+    """
+    import shutil
+    import time
+    from pathlib import Path
+
+    from plexora import paths
+    from plexora.server.models import data_model, datasets, layer_jobs, remote_sources
+    from plexora.server.models.project import all_projects
+
+    project = _project(name)
+    if project.is_shared:
+        # A shared project belongs to whoever provisioned the root it sits on:
+        # refused rather than allowed to fail against a read-only filesystem,
+        # and so a WRITABLE shared root cannot let one user delete a project
+        # every other user on the machine is working from.
+        raise PermissionError("This project is on a shared data directory and cannot be deleted from Plexora.")
+    # Where its folder is, asked while the project is still registered:
+    # `project_state_dir` finds a project of the library the website shares by
+    # its entry in that library's registry, and answers the data root once the
+    # entry is gone -- which would leave the real folder on disk.
+    directory = Path(paths.project_state_dir(name))
+    # The server holding it open would keep serving it to a project imported
+    # later under the same name, and holds its files open besides.
+    data_model.unload(name)
+    project.delete()
+    # The grouping goes with it. Here rather than inside `Project.delete()`:
+    # that primitive is also how a half-finished registration is rolled back.
+    datasets.forget_project(name)
+    # Its finished layer builds too, so a sample imported again under this
+    # name is not shown the old one's outcome (a running build keeps its record).
+    layer_jobs.forget(name, keep_running=True)
+    # Retried a few times: on Windows a file another process has open refuses
+    # deletion, and `rmtree` would otherwise give up with part of it left.
+    for attempt in range(10):
+        if not directory.exists():
+            break
+        shutil.rmtree(directory, ignore_errors=True)
+        if directory.exists() and attempt < 9:
+            time.sleep(0.2)
+    left = str(directory) if directory.exists() else None
+    released = remote_sources.release(project, all_projects())
+    return {"name": name, "released": released, "left_on_disk": left}
 
 
 def records_stamp() -> str:
