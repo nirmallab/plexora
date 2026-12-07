@@ -3781,7 +3781,16 @@ deliberately left out and what should be built next.
   values (one per loaded row), categories, colors, label, fingerprint}}`),
   merged by `annotations(ds)` and exposed as `ProjectData.annotations()`, is
   how Cell Explorer colours by QC's `qc_status`/`qc_category` with no write
-  into the user's file and no import of the plugin.
+  into the user's file and no import of the plugin. A third seam runs the
+  other way, core telling plugins: `Plugin.expression_change_factory` (a
+  zero-arg factory returning `hook(project, before, after)`, `before`/`after`
+  being `{features_layer, features_log}`) is called by `api/features.py`'s
+  `tell_plugins` from both `apply` (the agent's `set_expression_source`) and
+  `apply_choice` (the project edit page, the requirements modal, the dataset
+  image form), after the matrix or log1p switch is written and before the
+  viewer re-reads the table, because a plugin that keeps numbers on the
+  table's scale must move them with it. A hook that raises is logged and
+  never undoes the change; gating's is `server/rescale.py`.
 - `agent/policy.py` — `PERMISSIONS` (`read`, `reversible_write`,
   `source_file_write`, `destructive`), `EGRESS` classes (`metadata` …
   `raw_pixels`, default excludes `row_level`/`raw_pixels`), and
@@ -4808,6 +4817,23 @@ deliberately left out and what should be built next.
   reads it (`plexora ai bench experience`) into ledger lines for a person;
   nothing tunes itself from it. Bench variants `absence`, `push` and
   `no_classifier` are in `ai/bench.py`.
+- `plexora/plugins/gating/server/rescale.py` — gates follow the log1p
+  switch. A gate is two numbers on the scale the project reads its table on,
+  with nothing beside them saying which scale, so a gate set on raw counts
+  read after the switch turns on calls every cell positive. Registered as
+  gating's `expression_change_factory`: when only the log1p switch changes
+  (same matrix), `convert` moves every stored threshold in one write under
+  the gates and provenance locks — the gate list, provenance `value_low`/
+  `value_high`/`written_low`/`written_high`/`gmm_proposal`/`proposed_low`
+  (`PROVENANCE_VALUES`), and the versions table — then broadcasts
+  `gating.saved`. log1p is monotone, so a moved gate cuts exactly the cells it
+  cut before. Each endpoint is rounded up between the float32 and float64
+  answers, because the adapters log1p in either and a gate at the column's
+  maximum must stay at or above it or the brightest cell drops out of
+  `low < v <= high`. All or nothing: a value the transform cannot take
+  (log1p at or below -1, `NotConvertible`) leaves everything as it was. A new
+  matrix has no known relation to the old one, so its gates are left as set.
+  Tests: `plugins/gating/tests/test_gating_follows_log_switch.py`.
 - `plexora/plugins/qc/` — automated image QC, built on the shared
   `agent/sessions/` harness above (see `docs/internal/AUTOMATIC_QC.md`).
   Server: `schemas.py` (the closed vocabulary of QC classes and the
@@ -5865,7 +5891,13 @@ deliberately left out and what should be built next.
   `(cleared, kept)`; it leaves `gate_active`, because that marks the marker
   on screen, not part of a gate.
   `active_gates` now drops a row for a channel that isn't one of the table's
-  markers (a mask's "Area" pseudo-channel, a marker since removed).
+  markers (a mask's "Area" pseudo-channel, a marker since removed). It and
+  `_thresholded` read an endpoint within `EDGE_TOLERANCE` (1e-6 relative,
+  `_at_edge`) of the column's min or max as that edge, not only an exact
+  match, because a gate moved across the log1p switch (`rescale.py`) comes
+  back within a float32 step of the new range, and a marker left at its full
+  range must still read as ungated; an edge the description does not know
+  never matches.
   `apply_gate_to_dataset` runs as a job (`execution="job"`) and writes one
   child receipt per project, `<op>.001`, `<op>.002`, … under the parent
   operation id, so a multi-project gate apply is auditable per project.
@@ -9075,6 +9107,18 @@ spans projects and needs the width.
   be joined into one matrix on different scales. `tools.py`'s Automatic
   matrix is the `log` layer when present (`expression_layer`,
   `_rank_layer`), and `_matrix_chip` names any layer a call names.
+- **Cell types from gates puts every project's gates on one scale**
+  (`server/gates.py` `sources()`): Plexora stores a gate on the scale it
+  read that project's table on, and one `pp.rescale` call reads every gate
+  on one scale. When the projects' log switches agree, `logged` is theirs and
+  the run is unchanged; when they differ, `mixed` is set and `logged` is True
+  (log1p of raw), and `tools.py` passes `layer="raw", log=logged` to each
+  image's `hl.syncFromViewer` so SCIMAP Pro converts each project's gates
+  from the matrix and switch it gated on. Behind `install.supports
+  ("gate_scale")` (`hl.syncFromViewer` has `layer`); an older SCIMAP Pro
+  still refuses a mixed dataset, as Plexora did before. Test:
+  `test_first_analysis_tools.py`'s
+  `test_projects_gated_on_different_scales_meet_on_log1p_of_raw`.
 - **Embedding and labels** (`server/embedding.py`): every cell of an
   embedding is drawn and lassoed, never a sample, so the data goes once as
   binary, never JSON -- `pack` frames `PXB1 | uint32 json len | json |

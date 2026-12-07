@@ -104,6 +104,10 @@ NEEDS = {
     "pooled_arms": (("cl.responseAssociation", "nonResponder"),
                     "An outcome with more than two values needs SCIMAP Pro 0.1.35 or newer."),
     "hazard_per": (("cl.survivalAnalysis", "hazardPer"), "Needs SCIMAP Pro 0.1.35 or newer."),
+    # Gates put on one scale as they are read (`hl.syncFromViewer(layer=, log=)`): images whose
+    # projects were gated with the log switch on and off go into one Cell types from gates run.
+    "gate_scale": (("hl.syncFromViewer", "layer"),
+                   "Gates set on different scales need a newer SCIMAP Pro (hl.syncFromViewer with layer)."),
     "regions": (("hl.syncFromViewer", "regionOptions"),
                 "ROIs need SCIMAP Pro 0.1.31 or newer (hl.syncFromViewer with regionOptions)."),
     "subset": (("tl.subset", None), "Subset needs SCIMAP Pro 0.1.31 or newer (tl.subset)."),
