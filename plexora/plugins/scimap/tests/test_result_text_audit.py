@@ -355,8 +355,10 @@ def test_numbered_compare_groups_are_said_with_their_column():
 
 
 def test_heatmap_tip_names_the_layer_read():
-    # Imaging means read the main matrix (COMPUTATIONAL-15); the tip says so in the note's words, never "layer X".
-    assert results.summary_layer({"data_mode": "imaging", "layers": ["log", "scaled"]}) is None
+    # Means read the log layer when there is one, as the heatmap does (COMPUTATIONAL-15); the tip says so in the
+    # note's words, never "layer X".
+    assert results.summary_layer({"data_mode": "imaging", "layers": ["log", "scaled"]}) == "log"
+    assert results.summary_layer({"data_mode": "imaging", "layers": ["X", "scaled"]}) is None
     assert results.reads_words("log", {}) == "the log layer (log1p values)"
     assert results.reads_words(None, {"x_logged": True}) == "the main matrix (log1p values)"
     body = {"column": CLUSTERS, "groups": [{"id": "0", "count": 10}, {"id": "1", "count": 10}],
@@ -365,6 +367,53 @@ def test_heatmap_tip_names_the_layer_read():
     said = reading.in_result("cluster", "heatmap", body, mode="imaging")
     assert said[0]["tip"].startswith("Mean of the log layer (log1p values) in each group")
     assert "layer X" not in said[0]["tip"]
+
+
+def _imaging_file(tmp_path, *, log_layer):
+    import anndata as ad
+    import numpy as np
+
+    rng = np.random.default_rng(15)
+    cl = np.repeat(["0", "1"], 200)
+    X = rng.gamma(2.0, 50.0, (400, 2)).astype("float32")
+    X[cl == "0", 0] *= 20  # CD3 high in cluster 0, with a long raw tail
+    a = ad.AnnData(X=X, obs=pd.DataFrame({"leiden": pd.Categorical(cl), "imageid": pd.Categorical(["img1"] * 400)},
+                                         index=[str(i) for i in range(400)]))
+    a.var_names = ["CD3", "CD20"]
+    if log_layer:
+        a.layers["log"] = np.log1p(X)
+    path = tmp_path / ("log.h5ad" if log_layer else "x.h5ad")
+    a.write_h5ad(path)
+    work = {"image_column": "imageid", "images": ["img1"], "markers": ["CD3", "CD20"], "data_mode": "imaging",
+            "layers": ["X", "log"] if log_layer else ["X"]}
+    return path, work, a, cl
+
+
+def test_computational_15_heatmap_sentence_reads_the_log_layer_the_heatmap_draws(tmp_path):
+    # "CD3 is highest in cluster 0: ... on average" averaged raw intensities in X while the heatmap drew the log
+    # layer: the number in the sentence was not one the heatmap showed.
+    import numpy as np
+    import pytest
+
+    pytest.importorskip("scimappro")
+    path, work, a, cl = _imaging_file(tmp_path, log_layer=True)
+    body = results.labels_summary(str(path), "leiden", work)
+    assert body["heat"]["layer"] == "log" and body["heat"]["reads"] == "the log layer (log1p values)"
+    assert body["heat"]["means"][0][0] == pytest.approx(float(a.layers["log"][cl == "0", 0].mean()), abs=1e-3)
+    said = reading.in_result("cluster", "heatmap", {**body, "column": "leiden"}, mode="imaging")
+    first = next(s for s in said if s["text"].startswith("CD3 is highest"))
+    assert f"{body['heat']['means'][0][0]:.2f}" in first["text"]
+    assert first["tip"].startswith("Mean of the log layer (log1p values) in each group")
+
+    # No log layer: the main matrix, said as such.
+    path, work, a, cl = _imaging_file(tmp_path, log_layer=False)
+    body = results.labels_summary(str(path), "leiden", work)
+    assert body["heat"]["layer"] == "X" and body["heat"]["reads"] == "the main matrix"
+    assert body["heat"]["means"][0][0] == pytest.approx(float(a.X[cl == "0", 0].mean()), rel=1e-3)
+    said = reading.in_result("cluster", "heatmap", {**body, "column": "leiden"}, mode="imaging")
+    assert next(s for s in said if s["text"].startswith("CD3 is highest"))["tip"].startswith(
+        "Mean of the main matrix in each group")
+    assert np.isfinite(body["heat"]["means"]).all()
 
 
 def test_batch_headline_reads_plainly():

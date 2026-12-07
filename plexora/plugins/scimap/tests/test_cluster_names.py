@@ -269,7 +269,7 @@ def test_a_record_out_of_the_contract_is_made_safe():
 def test_the_clustering_summary_carries_the_names_and_says_they_are_inferred(tmp_path):
     pytest.importorskip("scimappro")
     path = _write(tmp_path / "sum.h5ad", {"clusters": json.dumps(CONTRACT), "_params": {"groupBy": "km"}})
-    work = _work(path, images=["i0", "i1"])
+    work = _work(path, images=["i0", "i1"], layers=["X"])  # the file has no log layer
     body = results.summarize("cluster", {"key": "tl.cluster", "label": "km", "kwargs": {}, "inputs": {}}, path, work)
     assert [r["name"] for r in body["names"]] == ["T cells", "B cells (likely)", "T cells (likely)"]
     assert body["names_note"] == {"kind": "interpretation", "text": headlines.NAMES_INFERRED}
