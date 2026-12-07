@@ -445,10 +445,16 @@ window.ScimapViews = (function () {
         // Two plots that each fit half the row sit side by side from 720 px
         // and stack below it (the container query in scimap.css): a quality
         // step's bars beside its map, not one under the other.
-        s.grid.classList.toggle("is-pair", s.panels.length === 2 &&
-            !s.panels.some((p) => WIDE.has(p.view) || viewOf(s, p.view).kind === "embedding"));
+        s.grid.classList.toggle("is-pair", twin(s) || (s.panels.length === 2 &&
+            !s.panels.some((p) => WIDE.has(p.view) || viewOf(s, p.view).kind === "embedding")));
         s.panels.forEach((p) => s.grid.append(panelBlock(s, p)));
         markSelected();
+    }
+
+    // Batch correction's two plots, Before and After: side by side, each titled, anything else (the measures) a
+    // full row under them.
+    function twin(s) {
+        return s.panels.some((p) => p.view === "before") && s.panels.some((p) => p.view === "after");
     }
 
     function panelBlock(s, p) {
@@ -485,7 +491,9 @@ window.ScimapViews = (function () {
     function paint(s, p, reg) {
         const view = viewOf(s, p.view);
         const one = s.panels.length === 1;
-        reg.block.classList.toggle("is-wide", one || WIDE.has(p.view));
+        const paired = twin(s) && (p.view === "before" || p.view === "after");
+        reg.block.classList.toggle("is-wide", one || WIDE.has(p.view) || (twin(s) && !paired));
+        reg.block.classList.toggle("is-twin", paired);
         reg.block.classList.toggle("is-embedding", view.kind === "embedding");
         paintBar(s, p, reg);
         paintPlot(s, p, reg);
@@ -707,7 +715,8 @@ window.ScimapViews = (function () {
         const scatter = Object.assign({}, entry.scatter, { cmap: p.opts.cmap || null });
         const embed = window.ScimapEmbed.mount(host, s.cell.id + ":" + s.run.run_id + ":" + p.id, {
             notebookId: s.ctx.nb.id, cell: s.cell.id, theme: "light", scatter,
-            leading: null, trailing: [customizeButton(s, p)], legendExtras: quickSegments(s, p),
+            leading: twin(s) && (p.view === "before" || p.view === "after") ? h("span.sm-emb-twin", null, view.name) : null,
+            trailing: [customizeButton(s, p)], legendExtras: quickSegments(s, p),
             onAnnotate: () => s.ctx.inspect(s.cell.id, p.id, "annotate"),
             // A colour, point size or colour map chosen on the plot is the
             // view's: the download draws it too.

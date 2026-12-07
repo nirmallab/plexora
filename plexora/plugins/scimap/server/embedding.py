@@ -160,6 +160,32 @@ def coords(path, key, dims=(0, 1)) -> tuple[np.ndarray, list]:
     return xy.reshape(-1), extent
 
 
+#: Below this many cells the frame is the whole extent: a few outliers are a large share of a small dataset.
+FRAME_MIN_CELLS = 2_000
+#: The share of cells, per axis, cut from each end when framing an embedding.
+FRAME_TAIL = 0.001
+#: The margin around the framed cells, as a share of their span.
+FRAME_MARGIN = 0.06
+
+
+def frame(xy, extent) -> list:
+    """The part of an embedding the plot opens on: per axis, the 0.1st to 99.9th percentile of the cells plus a
+    margin, never past the extent. A principal component's tail of a few hundred cells otherwise sets the frame,
+    and the cloud every other cell is in fills a quarter of the plot (a corrected PCA of 230,806 cells: 99.8% of
+    them within -8.7 to 4.5 on PC1, the extent -18.2 to 5.9). The cells outside it are still drawn; zooming out
+    or Fit shows them. `extent` stays the true bounds, which the binning of a heat surface relies on."""
+    points = np.asarray(xy, dtype=np.float32).reshape(-1, 2)
+    points = points[np.isfinite(points).all(axis=1)]
+    if len(points) < FRAME_MIN_CELLS:
+        return list(extent)
+    lo, hi = np.quantile(points, [FRAME_TAIL, 1.0 - FRAME_TAIL], axis=0)
+    pad = (hi - lo) * FRAME_MARGIN
+    lo, hi = lo - pad, hi + pad
+    out = [max(float(lo[0]), extent[0]), min(float(hi[0]), extent[1]),
+           max(float(lo[1]), extent[2]), min(float(hi[1]), extent[3])]
+    return out if out[1] > out[0] and out[3] > out[2] else list(extent)
+
+
 # -- positions: the tissue as one more coordinate pair (C5, OWNER-REQ-04) ----
 
 #: The coordinate key the page asks for to draw cells where they are.

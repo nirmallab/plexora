@@ -993,7 +993,7 @@ window.ScimapEmbed = (function () {
                     this.gl.onView = () => { this.paintHeat(); this.paintOverlay(); this.paintRois(); this.placeCard(); };
                 }
                 this.coordMeta = xy.meta;
-                this.gl.setPoints(xy.arrays.xy, xy.meta.extent, Boolean(xy.meta.y_down));
+                this.gl.setPoints(xy.arrays.xy, xy.meta.extent, Boolean(xy.meta.y_down), xy.meta.frame);
                 this.gl.setStyle({ scale: this.pointScale() });
                 this.rows = new Uint8Array(this.gl.n);
                 this.applyStyle();
@@ -1052,7 +1052,7 @@ window.ScimapEmbed = (function () {
             const xy = await this.data.coords(key, this.state.info.stamp, this.where());
             this.coordMeta = xy.meta;
             this.hideCard(true);
-            this.gl.setPoints(xy.arrays.xy, xy.meta.extent, Boolean(xy.meta.y_down));
+            this.gl.setPoints(xy.arrays.xy, xy.meta.extent, Boolean(xy.meta.y_down), xy.meta.frame);
             this.gl.setFlags(this.flags(), this.count1() > 0);
             await this.applyColor();
             this.paintOverlay();
@@ -1089,7 +1089,7 @@ window.ScimapEmbed = (function () {
                 const xy = await this.data.coords(spec.key, this.state.info.stamp, this.where());
                 this.coordMeta = xy.meta;
                 this.hideCard(true);
-                this.gl.setPoints(xy.arrays.xy, xy.meta.extent, Boolean(xy.meta.y_down));
+                this.gl.setPoints(xy.arrays.xy, xy.meta.extent, Boolean(xy.meta.y_down), xy.meta.frame);
                 this.gl.setFlags(this.flags(), this.count1() > 0);
                 this.plot.setAttribute("aria-label", this.plotLabel());
                 this.loadOutlines();

@@ -110,6 +110,7 @@ void main() {
             this.n = 0;
             this.xy = null;
             this.extent = [0, 1, 0, 1];
+            this.frame = this.extent;
             this.view = { cx: 0.5, cy: 0.5, zoom: 1 };
             // +1: data y grows up the screen (an embedding); -1: down, as in
             // an image (cell positions, C5).
@@ -122,13 +123,16 @@ void main() {
         }
 
         /** Coordinates (interleaved x,y float32) and their extent. `yDown`:
-         *  y grows down the screen, as in the image the cells came from. */
-        setPoints(xy, extent, yDown) {
+         *  y grows down the screen, as in the image the cells came from.
+         *  `frame`: the part the camera fits (an embedding's cells without its
+         *  far tail); the extent when not given. */
+        setPoints(xy, extent, yDown, frame) {
             const gl = this.gl;
             this.ySign = yDown ? -1 : 1;
             this.xy = xy;
             this.n = xy.length >> 1;
             this.extent = extent;
+            this.frame = frame || extent;
             gl.bindVertexArray(this.vao);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.pos);
             gl.bufferData(gl.ARRAY_BUFFER, xy, gl.STATIC_DRAW);
@@ -185,7 +189,7 @@ void main() {
 
         /** Data units per CSS pixel at the current zoom, equal on both axes. */
         unitsPerPixel() {
-            const [x0, x1, y0, y1] = this.extent;
+            const [x0, x1, y0, y1] = this.frame;
             const w = Math.max(1, this.canvas.clientWidth);
             const h = Math.max(1, this.canvas.clientHeight);
             const pad = 0.92;
@@ -193,8 +197,17 @@ void main() {
             return span / this.view.zoom;
         }
 
+        /** How far out a zoom goes: half the frame, or further when the
+         *  frame leaves cells out, so every cell can be brought into view. */
+        minZoom() {
+            const [x0, x1, y0, y1] = this.frame;
+            const [e0, e1, f0, f1] = this.extent;
+            const share = Math.min((x1 - x0) / ((e1 - e0) || 1), (y1 - y0) / ((f1 - f0) || 1));
+            return Math.min(0.5, Math.max(0.05, share * 0.5));
+        }
+
         fit(animate) {
-            const [x0, x1, y0, y1] = this.extent;
+            const [x0, x1, y0, y1] = this.frame;
             const to = { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, zoom: 1 };
             if (animate) this.animateTo(to);
             else { this.view = to; this.redraw(); }
@@ -202,7 +215,7 @@ void main() {
 
         /** Zoom by `factor` about the centre of the plot, eased. */
         zoomBy(factor) {
-            const zoom = Math.min(400, Math.max(0.5, this.view.zoom * factor));
+            const zoom = Math.min(400, Math.max(this.minZoom(), this.view.zoom * factor));
             this.animateTo({ cx: this.view.cx, cy: this.view.cy, zoom });
         }
 
@@ -240,7 +253,7 @@ void main() {
 
         zoomAt(px, py, factor) {
             const before = this.toData(px, py);
-            this.view.zoom = Math.min(400, Math.max(0.5, this.view.zoom * factor));
+            this.view.zoom = Math.min(400, Math.max(this.minZoom(), this.view.zoom * factor));
             const after = this.toData(px, py);
             this.view.cx += before[0] - after[0];
             this.view.cy += before[1] - after[1];
