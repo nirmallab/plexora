@@ -24,7 +24,9 @@
  *     are followed too: the button wears the select's classes, so a page's
  *     sizing and its show/hide classes apply to it.
  *   - The list lives in the top layer (the Popover API) where the browser has
- *     it -- above a modal dialog, outside any clipping -- and takes the
+ *     it -- above a modal dialog, outside any clipping; inside the dialog's
+ *     subtree when it opened from one, since a modal makes the rest inert
+ *     and an inert list cannot be scrolled or clicked -- and takes the
  *     colours of the place it opened from (the light notebook, the dark
  *     viewer), read from the theme tokens at the button.
  *
@@ -184,7 +186,12 @@
             this.items = list.querySelector(".plx-dd-items");
             this.foot = list.querySelector(".plx-dd-foot");
             this.input = list.querySelector("input");
-            const home = usePopover ? null : this.button.closest("dialog");
+            // Inside a dialog the list lives in the dialog, popover or not: a
+            // modal dialog makes everything outside it inert, and an inert list
+            // lets the wheel and the pointer fall through to the page behind --
+            // the list cannot be scrolled, and the page's scroll then closes it.
+            // As a popover it is still drawn in the top layer, above the dialog.
+            const home = this.button.closest("dialog");
             (home || global.document.body).appendChild(list);
             if (usePopover) list.showPopover();
             this.list = list;
