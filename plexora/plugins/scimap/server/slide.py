@@ -9,8 +9,10 @@ verdict is kept on the run (`digest_of`, `notebooks._slide_onto`), so everything
   offers read.
 * `notes`: per step, what the page says. On Check quality: the verdict, one short reason, and, when the verdict asks
   for a correction and clustering is coming, the offer to insert Batch correction before Clustering (a step added,
-  nothing run). Per-image gates are said as a note; a condition on its own images is a warning, with no correction
-  offered by default. On a Clustering step not run yet: the same offer. On a finished Clustering step whose own
+  nothing run). Per-image gates are said as a note. A condition on its own images cannot survive a correction by
+  image (it is a combination of the image indicators): when a slide, batch or run column holds several conditions
+  per level (`by_column`), the offer corrects by that column instead; with none, a one-line warning, with the
+  correction by image only as a quiet second choice. On a Clustering step not run yet: the same offer. On a finished Clustering step whose own
   check escalated the verdict (clusters of one name split by image): a short warning with the offer.
 
 The verdict is computed; a suggested cluster name is an interpretation, and the page labels each so.
@@ -18,18 +20,22 @@ The verdict is computed; a suggested cluster name is an interpretation, and the 
 
 from __future__ import annotations
 
+import re
+
 from plexora.plugins.scimap.server import lineage, tools
 
 RANK = {"not assessed": 0, "none": 0, "some": 1, "strong": 2}
 OFFER_LABEL = "Run batch correction before clustering"
 OFFER_TEXT = "Adds the step before Clustering; nothing runs yet."
 GATES_NOTE = "Per-image gates handle this on a gating path."
-CONDITION_NOTE = ("Each condition is on its own images: correcting by image would also remove the difference "
-                  "between conditions. Keep image as a factor instead.")
+CONDITION_NOTE = "Each image holds one condition, so correcting per image would erase the condition difference too."
+#: Correcting by a slide, batch or run column whose levels each hold several conditions (`by_column`).
+BY_LABEL = "Run batch correction by {by}"
+BY_TEXT = "Each {by} spans conditions, so their difference stays."
 ANYWAY_LABEL = "Add Batch correction anyway"
 #: What a digest keeps of the record (`results.slide_record`): no per-image or per-marker tables.
 DIGEST_KEYS = ("verdict", "recommendation", "n_images", "n_judged", "flagged", "markers", "mixing", "background",
-               "splits", "specific", "nested", "group_by", "condition", "headline", "why")
+               "splits", "specific", "nested", "group_by", "condition", "headline", "why", "by_column")
 
 
 def call_of(effective) -> dict | None:
@@ -45,6 +51,49 @@ def digest_of(found) -> dict:
     out["markers"] = list(out.get("markers") or [])[:20]
     out["splits"] = list(out.get("splits") or [])[:10]
     return out
+
+
+#: A column that names a slide, batch or run (not a patient or a site, whose differences may be biology).
+SLIDE_NAME = re.compile(r"batch|slide|^run|_run|run_|tma|chip|scanner|cassette", re.I)
+
+
+def by_column(path, work, roles, condition, read=None) -> str | None:
+    """A column to correct by that keeps the condition: named like a slide, batch or run, not the image column,
+    one Batch correction accepts (`tools.columns_for("batches")`), with two levels or more, each holding cells of
+    more than one condition. With batch = image and one condition per image the condition is a combination of
+    the batch indicators and no correction keeps it; by such a column it can. None when there is none.
+    `read(column)`: the column per cell (`results.obs_column` on `path` by default)."""
+    if not condition:
+        return None
+    if read is None:
+        from plexora.plugins.scimap.server import results
+
+        def read(column):
+            return results.obs_column(path, column)
+    image = (work or {}).get("image_column") or "imageid"
+    candidates = [c for c in tools.columns_for("batches", roles, work)
+                  if c not in (image, condition) and SLIDE_NAME.search(str(c))]
+    if not candidates:
+        return None
+    try:
+        conditions = [str(v) for v in read(condition)]
+    except (KeyError, OSError):
+        return None
+    for column in candidates:
+        try:
+            levels = [str(v) for v in read(column)]
+        except (KeyError, OSError):
+            continue
+        if len(levels) != len(conditions):
+            continue
+        held = {}
+        for level, cond in zip(levels, conditions):
+            if level in ("", "nan", "None") or cond in ("", "nan", "None"):
+                continue
+            held.setdefault(level, set()).add(cond)
+        if len(held) >= 2 and all(len(c) >= 2 for c in held.values()):
+            return column
+    return None
 
 
 def _digest(cell) -> dict | None:
@@ -105,10 +154,29 @@ def _guided_clustering(flow) -> bool:
     return chosen is None or tools_of.get(chosen) == "cluster"
 
 
-def offer(before=None, after=None, data_id=None) -> dict:
-    """Insert the existing Batch correction step: before the Clustering step `before`, else after `after`."""
+def offer(before=None, after=None, data_id=None, by=None) -> dict:
+    """Insert the existing Batch correction step: before the Clustering step `before`, else after `after`. `by`: the
+    column it corrects by (a slide column that keeps the condition, `by_column`); None is the images."""
+    if by:
+        return {"label": BY_LABEL.format(by=by), "tool": "batch", "params": {"by": by}, "before": before,
+                "after": after, "data_id": data_id, "text": BY_TEXT.format(by=by)}
     return {"label": OFFER_LABEL, "tool": "batch", "params": {}, "before": before, "after": after,
             "data_id": data_id, "text": OFFER_TEXT}
+
+
+def correct_by(found):
+    """The column a correction should use, when one keeps a condition that sits on its own images (`by_column`
+    on the run); None otherwise (the images, Batch correction's default)."""
+    if (found or {}).get("recommendation") == "keep_image_factor":
+        return found.get("by_column") or None
+    return None
+
+
+def correctable(found) -> bool:
+    """A verdict a correction answers: one recommended `integrate` (`needs_correction`), or a condition on its own
+    images with a slide column that keeps it (`correct_by`)."""
+    return needs_correction(found) or (bool(found) and found.get("verdict") in ("strong", "some")
+                                       and correct_by(found) is not None)
 
 
 def _advice(found, offered):
@@ -122,6 +190,10 @@ def _advice(found, offered):
     if rec == "per_image_gates":
         return None, {"tone": "info", "text": GATES_NOTE}
     if rec == "keep_image_factor":
+        if correct_by(found) and offered:
+            return offered, None  # by a slide column that keeps the condition
+        if correct_by(found):
+            return None, None  # nothing about to cluster: nothing to warn against yet
         note = {"tone": "warn", "text": CONDITION_NOTE}
         if offered:
             note["anyway"] = {**offered, "label": ANYWAY_LABEL}
@@ -170,7 +242,7 @@ def notes(document, work_of, flow=None) -> dict:
         if coming:
             target = waiting[0] if waiting else None
             offered = offer(before=target["id"] if target else None, after=q_cell["id"],
-                            data_id=_data(target) if target else None)
+                            data_id=_data(target) if target else None, by=correct_by(found))
         give, note = _advice(found, offered)
         said = {"kind": "quality", "verdict": found.get("verdict"), "recommendation": found.get("recommendation"),
                 "headline": found.get("headline"), "why": found.get("why")}
@@ -182,13 +254,14 @@ def notes(document, work_of, flow=None) -> dict:
         if not corrected and attention(found):
             said["attention"] = attention(found)
         out[q_cell["id"]] = said
-        if needs_correction(found):
+        if correctable(found):
             for cell in waiting:
                 if lineage.shown_run(cell):
                     continue  # a finished one says it under its result, only when its own check escalates
                 out[cell["id"]] = {"kind": "before", "verdict": found.get("verdict"),
                                    "headline": found.get("headline"), "text": before_text(found),
-                                   "quality": q_cell["id"], "offer": offer(before=cell["id"], data_id=_data(cell))}
+                                   "quality": q_cell["id"],
+                                   "offer": offer(before=cell["id"], data_id=_data(cell), by=correct_by(found))}
     base = RANK.get((found or {}).get("verdict"), 0)
     for cell in clusters:
         mine = _digest(cell)
@@ -198,7 +271,7 @@ def notes(document, work_of, flow=None) -> dict:
             # Escalated only by what the clusters add: a run that skipped the mixing (Check quality measured it)
             # reads a background shift as corroborated, which is not new.
             continue
-        offered = offer(before=cell["id"], data_id=_data(cell)) if pending(cell) else None
+        offered = offer(before=cell["id"], data_id=_data(cell), by=correct_by(mine)) if pending(cell) else None
         give, note = _advice(mine, offered)
         said = {"kind": "cluster", "verdict": mine.get("verdict"), "recommendation": mine.get("recommendation"),
                 "headline": mine.get("headline"), "why": mine.get("why"), "splits": mine.get("splits") or []}

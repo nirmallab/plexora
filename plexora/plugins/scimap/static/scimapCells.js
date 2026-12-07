@@ -381,8 +381,9 @@ window.ScimapCells = (function () {
                 h("span", { style: "width:" + Math.max(0, Math.min(100, 100 * (r.pct || 0) / top)).toFixed(1) + "%" })),
             h("span.sm-flag-type-pct", null, (r.pct || 0) + "%"))));
         return h("div.sm-flag-types", null,
-            h("div.sm-flag-types-head", null, h("span", null, "Flagged by cell type"),
-                h("span.sm-flag-types-of", { title: report.column }, capFirst(report.column_title || report.column) + " · " + (report.overall || 0) + "% of all cells")),
+            // Data with no cell labels is read per image (server: notebooks._types_column).
+            h("div.sm-flag-types-head", null, h("span", null, report.by === "image" ? "Flagged by image" : "Flagged by cell type"),
+                h("span.sm-flag-types-of", { title: report.column }, (report.by === "image" ? "" : capFirst(report.column_title || report.column) + " · ") + (report.overall || 0) + "% of all cells")),
             list,
             report.warn ? h("p.sm-flag-types-warn", { role: "note" }, report.warn) : null);
     }

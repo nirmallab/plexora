@@ -1006,11 +1006,14 @@ def name_lookup(names) -> dict:
     return out
 
 
-def _cluster_names(notebook_id, document, data_id=None) -> dict:
+def _cluster_names(notebook_id, document, data_id=None, work=None) -> dict:
     """`{data_id: {column: names records}}` of every Clustering step whose shown result has suggested names, read
     from its cached summary (no file is opened; a summary not built yet adds nothing until it is). Keyed by the data
-    object too: two clusterings on different data that share a column name never share names."""
+    object too: two clusterings on different data that share a column name never share names. `work` is the data
+    object's record when the caller is building it (`work_of` -> `_column_names`): never `work_of` again, which
+    would recurse."""
     out = {}
+    works = {data_id: work} if work is not None else {}
     for cell in document.get("cells") or ():
         if cell.get("tool") != "cluster" or not notebook_id:
             continue
@@ -1021,6 +1024,10 @@ def _cluster_names(notebook_id, document, data_id=None) -> dict:
         label = (run.get("effective") or {}).get("label")
         if not label or not run.get("run_id"):
             continue
+        if where not in works:
+            works[where] = work_of(document, where)
+        if not tools.run_on_expression(run.get("effective"), document, works[where]):
+            continue  # a clustering of a spatial or aggregated layer: never named (owner, 2026-12-06)
         try:
             cached = store.get_result(notebook_id, run["run_id"]) or {}
         except Exception:  # noqa: BLE001 -- names are a courtesy; the page draws without them
@@ -1040,7 +1047,7 @@ def _column_names(document, work, data_id) -> dict:
     """Each cluster column of this data object with its suggested names (`names`: {cluster: name}), as columns
     carry their colours: what the figures' labels and the legends read."""
     try:
-        found = _cluster_names(document.get("id"), document, data_id).get(data_id) or {}
+        found = _cluster_names(document.get("id"), document, data_id, work=work).get(data_id) or {}
     except Exception:  # noqa: BLE001 -- names are a courtesy
         return work
     if not found or not work.get("columns"):
@@ -2951,9 +2958,16 @@ def _slide_onto(notebook_id, cell_id, effective, outcome, done) -> None:
     if call is None or call.get("label") in (outcome.get("skipped_after") or ()):
         return
     try:
-        path = (work_for(store.load(notebook_id), cell_id) or {}).get("path")
+        document = store.load(notebook_id)
+        work = work_for(document, cell_id) or {}
+        path = work.get("path")
         with working.reading(path):
             found = results.slide_effect(path, call["label"])
+            if found and found.get("nested"):
+                # A condition on its own images: a slide, batch or run column that holds several conditions per
+                # level can be corrected by instead, and keeps the condition (slide.by_column).
+                found["by_column"] = slide.by_column(path, work, tools.column_roles(document, work),
+                                                     found.get("condition"))
         if found:
             done["slide_effect"] = slide.digest_of(found)
     except Exception:  # noqa: BLE001 -- the result is still shown; only the verdict is left out
@@ -3899,7 +3913,7 @@ def _summary(notebook_id, cell_id, refresh=False) -> dict:
     if not refresh:
         cached = store.get_result(notebook_id, run["run_id"])
         if cached is not None and cached.get("v") == SUMMARY_VERSION and cached.get("stamps", "") == stamps:
-            return cached
+            return _expression_names_only(cached, cell, run, document)
     _redraw_ok(document, cell)
     work = work_for(document, cell_id)
     if cell["tool"] == "prepare":
@@ -3926,7 +3940,17 @@ def _summary(notebook_id, cell_id, refresh=False) -> dict:
     body["v"] = SUMMARY_VERSION
     body["stamps"] = stamps
     store.put_result(notebook_id, run["run_id"], body)
-    return body
+    return _expression_names_only(body, cell, run, document)
+
+
+def _expression_names_only(body, cell, run, document):
+    """A Clustering result's suggested names only when it clustered expression (owner, 2026-12-06,
+    `tools.run_on_expression`): a summary kept from before the rule, of a spatial or aggregated layer, says none."""
+    if cell.get("tool") != "cluster" or not (body.get("names") or body.get("names_note")):
+        return body
+    if tools.run_on_expression(run.get("effective"), document, work_of(document, data_id_of(document, cell))):
+        return body
+    return {k: v for k, v in body.items() if k not in ("names", "names_note")}
 
 
 # -- figures (SCIMAP Pro's own plots) ----------------------------------------
@@ -4262,14 +4286,26 @@ def flagged_by_type(notebook_id, cell_id, keep=None) -> dict | None:
             return None
         store.put_result(notebook_id, key, counts)
     keep = list(KEPT_FLAGS) if keep is None else [str(k) for k in keep]
-    return results.clean(results.by_type_report(counts, types, keep))
+    return results.clean(results.by_type_report(counts, types, keep, title=_types_title(types, work)))
 
 
 def _types_column(document, work, exclude=None):
-    """The latest cell-type labels of the data (cell types, names, clusters), or None."""
+    """The latest cell-type labels of the data (cell types, names, clusters); with none, the image column. Never a
+    column of the file named like a batch, slide or patient (`tools._BATCH_NAME`): a `batch` column that came with
+    the data is not a cell type. None without an image column either."""
     roles = tools.column_roles(document, work)
-    choices = [c for c, r in roles.items() if r in ("labels", "clusters") and c != exclude]
-    return tools._latest(choices, document) if choices else None  # noqa: SLF001
+    image = (work or {}).get("image_column") or "imageid"
+    choices = [c for c, r in roles.items() if c != exclude and c != image and
+               (r == "clusters" or (r == "labels" and not tools._BATCH_NAME.search(str(c))))]  # noqa: SLF001
+    if choices:
+        return tools._latest(choices, document)  # noqa: SLF001
+    present = {c.get("name") for c in (work or {}).get("columns") or []}
+    return image if image in present or not present else None
+
+
+def _types_title(types, work) -> str | None:
+    """The leave-out's "Flagged by" heading for the image column: "Image"; else None (the column's own words)."""
+    return "Image" if types and types == ((work or {}).get("image_column") or "imageid") else None
 
 
 def _umap_color(cell, document, work):

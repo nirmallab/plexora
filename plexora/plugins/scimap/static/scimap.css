@@ -7696,7 +7696,7 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 .sm-cell .sm-regions-pending,
 .sm-followups {
     border: 1px solid var(--sm-warn-edge);
-    border-radius: 6px;
+    border-radius: 8px;
     min-height: 0;
     padding: 8px 12px;
 }
@@ -7773,7 +7773,8 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 
 .sm-followups {
     align-items: center;
-    background: var(--sm-tint-solid);
+    /* Neutral, like the notebook's other strips: never the blue tint (no blue in the notebook). */
+    background: var(--surface-2);
     border-color: var(--sm-rule);
     display: flex;
     gap: 10px;

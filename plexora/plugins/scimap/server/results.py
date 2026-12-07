@@ -1529,12 +1529,15 @@ def flags_by_type(path, label, types):
 def _flagged_by_type(path, label, types, work, keep=()) -> dict | None:
     """Flagged share per cell type (COMPUTATIONAL-R2-01): a check that removes
     one type more than the rest changes composition before any analysis.
-    `keep`: reasons whose cells stay (BIOLOGIST-R5-04)."""
+    `keep`: reasons whose cells stay (BIOLOGIST-R5-04). Data with no cell
+    labels is read per image (`notebooks._types_column`), titled "Image"."""
     counts = flags_by_type(path, label, types)
-    return by_type_report(counts, types, keep) if counts is not None else None
+    image = (work or {}).get("image_column") or "imageid"
+    title = "Image" if types and types == image else None
+    return by_type_report(counts, types, keep, title=title) if counts is not None else None
 
 
-def by_type_report(counts, types, keep=()) -> dict | None:
+def by_type_report(counts, types, keep=(), title=None) -> dict | None:
     """The per-type report from SCIMAP Pro's counts (`flags_by_type`): the share
     each type would lose when the cells flagged for a reason not in `keep`
     are left out. `text` (the headline's sentence) and `warn` (the leave-out
@@ -1568,7 +1571,8 @@ def by_type_report(counts, types, keep=()) -> dict | None:
             f" and {least['pct'] or 0:g}% of {least['type']}." if least else ".")
     from plexora.plugins.scimap.server import headlines
 
-    return {"column": types, "column_title": headlines.column_title(types) if types else types,
+    return {"column": types, "column_title": title or (headlines.column_title(types) if types else types),
+            "by": "image" if title == "Image" else "type",
             "overall": _num(overall, 1), "rows": rows, "text": line, "warn": warn,
             "kept": sorted(set(keep or ()))}
 
@@ -2676,7 +2680,10 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
                 body["near_duplicates"] = near
                 body["warnings"] = body["warnings"] + headlines.near_duplicate_clusters(near)
             # Suggested names (tl.nameClusters, run after the clustering): an interpretation, said as one.
-            names = cluster_names(path, label)
+            # Only a run that asked for them (an expression clustering, `tools.clusters_expression`): a name left in
+            # the file by an earlier run is never read for a clustering of a spatial or aggregated layer.
+            asked = any(c.get("key") == "tl.nameClusters" for c in eff.get("after") or ())
+            names = cluster_names(path, label) if asked else []
             if names:
                 body["names"] = names
                 body["names_note"] = {"kind": "interpretation", "text": headlines.NAMES_INFERRED}

@@ -300,7 +300,9 @@ def _name_base(column) -> str | None:
     from plexora.plugins.scimap.server import tools
 
     text = str(column)
-    named = {t for t, spec in tools.TOOLS.items() if any(f["kind"] == "label" for f in spec["fields"])}
+    # A tool whose automatic names never start with its id is not one (Batch correction names `integrate_…`): a
+    # plain `batch` column that came with the data is a column of the file, never "Batch correction".
+    named = {t for t, spec in tools.TOOLS.items() if any(f["kind"] == "label" for f in spec["fields"])} - {"batch"}
     for base in sorted(named | set(_NAME_BASES), key=len, reverse=True):
         if text == base or text.startswith(base + "_"):
             return base

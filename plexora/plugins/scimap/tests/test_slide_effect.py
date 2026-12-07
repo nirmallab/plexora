@@ -386,3 +386,74 @@ def test_needs_attention_lists_a_strong_slide_effect_linking_to_check_quality():
     got = _node(_ATTENTION, str(STATIC / "scimapFollow.js"))
     # A failed step says Failed first; the slide effect is its own row on Check quality.
     assert got == [["q", "Slide effect: strong", 2], ["k", "Failed", 3]]
+
+
+# -- a condition on its own images: correct by a slide column instead (coordinator, 2026-12-06) -------------------
+
+
+_SLIDES = {"condition": ["A", "A", "B", "B"] * 50, "slide": ["S1", "S2", "S1", "S2"] * 50,
+           "batch": ["i1", "i2", "i3", "i4"] * 50, "patient_slide": ["P1", "P2", "P1", "P2"] * 50}
+
+
+def _slide_work(*names):
+    return {**WORK, "columns": [{"name": n, "kind": "category", "n": 2} for n in names]}
+
+
+def test_a_slide_column_holding_every_condition_is_the_one_to_correct_by(monkeypatch):
+    monkeypatch.setattr(tools, "columns_for", lambda role, roles, work=None: ["imageid", "slide", "batch"])
+    read = lambda column: _SLIDES[column]  # noqa: E731
+    assert slide.by_column("p", _slide_work("slide", "batch"), {}, "condition", read=read) == "slide"
+    # `batch` copies the image (one condition per level): correcting by it would erase the condition too.
+    monkeypatch.setattr(tools, "columns_for", lambda role, roles, work=None: ["imageid", "batch"])
+    assert slide.by_column("p", _slide_work("batch"), {}, "condition", read=read) is None
+    # A column Batch correction does not offer, or no condition: none.
+    monkeypatch.setattr(tools, "columns_for", lambda role, roles, work=None: ["imageid"])
+    assert slide.by_column("p", _slide_work("slide"), {}, "condition", read=read) is None
+    assert slide.by_column("p", _slide_work("slide"), {}, None, read=read) is None
+
+
+def test_the_offer_corrects_by_that_column_and_the_warning_goes():
+    found = _digest(recommendation="keep_image_factor", nested=True, by_column="slide")
+    said = _notes([_cell("q", "quality", found), _cell("k", "cluster", state="idle")])
+    offer = said["q"]["offer"]
+    assert offer["label"] == "Run batch correction by slide" and offer["params"] == {"by": "slide"}
+    assert offer["before"] == "k" and "note" not in said["q"]
+    assert said["k"]["offer"]["params"] == {"by": "slide"}
+    # Without such a column: the one-line warning, the correction by image only as the quiet second choice.
+    found = _digest(recommendation="keep_image_factor", nested=True, by_column=None)
+    said = _notes([_cell("q", "quality", found), _cell("k", "cluster", state="idle")])
+    assert said["q"]["note"]["text"] == slide.CONDITION_NOTE and "offer" not in said["q"] and "k" not in said
+    assert slide.CONDITION_NOTE.count(".") == 1 and "condition" in slide.CONDITION_NOTE
+    assert said["q"]["note"]["anyway"]["params"] == {}
+    assert "by_column" in slide.digest_of({**found, "by_column": "slide"})
+
+
+def test_a_slide_column_ranked_first_never_takes_the_conditions_place(monkeypatch):
+    monkeypatch.setattr(tools, "compare_prefill", lambda document, work, roles: {"by": "slide"})
+    tallies = {"slide": ({"S1": 2, "S2": 2}, {"S1": {"a", "c"}, "S2": {"b", "d"}}),
+               "condition": ({"A": 2, "B": 2}, {"A": {"a", "b"}, "B": {"c", "d"}})}
+    monkeypatch.setattr(tools, "_tallies", lambda document, work, roles: (list(tallies), tallies, list(tallies)))
+    assert tools.slide_condition({}, WORK, {}) == "condition"
+
+
+# -- Check quality's leave-out bar ---------------------------------------------------------------------------------
+
+
+def test_flagged_by_reads_cell_labels_never_a_batch_column_else_the_image(monkeypatch):
+    work = {**WORK, "columns": [{"name": "imageid", "kind": "category"}, {"name": "batch", "kind": "category"},
+                                {"name": "q", "kind": "category"}]}
+    monkeypatch.setattr(tools, "column_roles", lambda document, w: {"batch": "labels", "q": "flags"})
+    assert notebooks._types_column({"cells": []}, work, exclude="q") == "imageid"  # noqa: SLF001
+    assert notebooks._types_title("imageid", work) == "Image"  # noqa: SLF001
+    monkeypatch.setattr(tools, "column_roles", lambda document, w: {"batch": "labels", "km": "clusters"})
+    assert notebooks._types_column({"cells": []}, work, exclude="q") == "km"  # noqa: SLF001
+    report = results.by_type_report({"a": {"keep": 90, "edge": 10}, "b": {"keep": 95, "edge": 5}}, "imageid",
+                                    title="Image")
+    assert report["column_title"] == "Image" and report["by"] == "image"
+
+
+def test_a_plain_batch_column_is_never_called_batch_correction():
+    from plexora.plugins.scimap.server import headlines
+
+    assert headlines.column_title("batch") == "batch"
+    assert headlines.column_title("integrate_harmony_imageid") == "Harmony-corrected values"
