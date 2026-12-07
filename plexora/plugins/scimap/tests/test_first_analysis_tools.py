@@ -112,12 +112,33 @@ def test_gates_are_read_by_scimap_pro_on_the_scale_plexora_stored_them(monkeypat
     monkeypatch.setattr(gates, "_rows_of", lambda project: stored[project])
     doc = {"context": {"projects": ["a", "b"]}}
     src = gates.sources(doc, {**WORK, "images": ["a", "b"]})
-    assert src["projects"] == {"a": "a", "b": "b"} and src["logged"] is False
+    assert src["projects"] == {"a": "a", "b": "b"} and src["logged"] is False and src["mixed"] is False
     assert gates.missing(src, ["CD3", "CD4"]) == [("CD4", "b")]
-    # One pp.rescale reads every image's gates on one scale.
-    stored["b"] = ([{"channel": "CD3"}], True, "rb")
+
+
+def test_projects_gated_on_different_scales_meet_on_log1p_of_raw(monkeypatch):
+    from plexora.plugins.scimap.server import install
+
+    # One project gated with the log switch off, one with it on.
+    stored = {"a": ([{"channel": "CD3"}], False, "ra"), "b": ([{"channel": "CD3"}], True, "rb")}
+    monkeypatch.setattr(gates, "_rows_of", lambda project: stored[project])
+    doc = {"context": {"projects": ["a", "b"]}, "cells": []}
+    work = {**WORK, "images": ["a", "b"]}
+    monkeypatch.setattr(install, "supports", lambda feature: True)
+    src = gates.sources(doc, work)
+    assert src["mixed"] is True and src["logged"] is True
+    assert src["gated"] == {"a": {"CD3"}, "b": {"CD3"}} and gates.missing(src, ["CD3"]) == []
+    # Each project's gates are converted to that one scale as SCIMAP Pro reads them,
+    # and pp.rescale reads the same scale.
+    eff = tools.effective("celltypes", {"rules": [{"name": "T", "pos": ["CD3"]}]}, work, doc, "c1")
+    syncs, rescale = eff["before"][:-1], eff["before"][-1]
+    assert [(s["kwargs"]["project"], s["kwargs"]["layer"], s["kwargs"]["log"]) for s in syncs] == \
+        [("a", "raw", True), ("b", "raw", True)]
+    assert rescale["key"] == "pp.rescale" and rescale["kwargs"]["log"] is True
+    # A SCIMAP Pro that cannot convert gates still refuses a mix, rather than read them wrong.
+    monkeypatch.setattr(install, "supports", lambda feature: feature != "gate_scale")
     with pytest.raises(ValueError, match="different scales"):
-        gates.sources(doc, {**WORK, "images": ["a", "b"]})
+        gates.sources(doc, work)
 
 
 def test_cell_types_call_syncfromviewer_then_rescale_into_its_own_layer(monkeypatch):
@@ -131,6 +152,8 @@ def test_cell_types_call_syncfromviewer_then_rescale_into_its_own_layer(monkeypa
     keys = [b["key"] for b in eff["before"]]
     assert keys == ["hl.syncFromViewer", "hl.syncFromViewer", "pp.rescale"]
     assert all(b["kwargs"]["peer"] == "inprocess" for b in eff["before"][:2])
+    # Every project logged: the gates are put on log1p of raw, the scale they were set on.
+    assert all((b["kwargs"]["layer"], b["kwargs"]["log"]) == ("raw", True) for b in eff["before"][:2])
     rescale = eff["before"][-1]
     assert rescale["kwargs"]["targetLayer"] == tools.GATED_LAYER and rescale["kwargs"]["log"] is True
     assert "gate" not in rescale["kwargs"]  # read from uns['gates'], where syncFromViewer put them

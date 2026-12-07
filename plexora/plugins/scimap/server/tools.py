@@ -2535,11 +2535,18 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             raise ValueError(f"{marker} has no gate in {image}{more}. Set it in Gating, or take it out of the rules.")
         # SCIMAP Pro reads the gates out of this Plexora (`hl.syncFromViewer`,
         # into uns['gates']), rescales the raw values into their own layer so
-        # 0.5 is each gate, then names the cells from the rules. Gates are on
-        # the scale Plexora read the table on: log1p when its log switch is on.
+        # 0.5 is each gate, then names the cells from the rules. Plexora stores
+        # a gate on the scale it read that project's table on, so each project's
+        # gates are converted to the one scale pp.rescale reads (log1p of raw
+        # when the projects' log switches differ; `_gates.sources`). With a
+        # SCIMAP Pro that cannot convert, the gates are read as stored, which
+        # `sources` allows only when every project is on one scale.
+        scale = ({"layer": "raw", "log": bool(source_of["logged"])}
+                 if install.supports("gate_scale") else {})
         before = [{"key": "hl.syncFromViewer", "label": None,
                    "kwargs": {"what": ["gates"], "viewer": "plexora", "project": project, "subset": [img],
-                              "imageId": image, "overwrite": True, "recompute": True, "peer": "inprocess"}}
+                              "imageId": image, "overwrite": True, "recompute": True, "peer": "inprocess",
+                              **scale}}
                   for img, project in source_of["projects"].items()]
         before.append({"key": "pp.rescale", "label": None, "writes": [f"layers:{GATED_LAYER}"],
                        "kwargs": {"log": source_of["logged"], "layer": "raw", "targetLayer": GATED_LAYER,

@@ -9,9 +9,11 @@ store, the questions the page asks before a run:
 * whether any gates are set (the sidebar's availability);
 * which markers have a stored gate in which project (the rules editor, and a
   refusal naming the marker before anything runs);
-* which project each image of the working file is, and the scale its gates
-  are on: Plexora stores a gate on the scale it read the table on, log1p when
-  the project's log switch is on, so `pp.rescale` is told `log=` to match;
+* which project each image of the working file is, and the one scale its
+  gates are put on: Plexora stores a gate on the scale it read the table on
+  (its matrix, log1p'd when the log switch is on), and each project may be on
+  a different one, so `hl.syncFromViewer(layer=, log=)` converts each
+  project's gates to that scale and `pp.rescale` is told the same `log=`;
 * one revision of every project's gates, so a result can say it is outdated.
 """
 
@@ -195,15 +197,21 @@ def any_set(document) -> bool:
 
 
 def sources(document, work) -> dict:
-    """`{projects: {image: project}, gated: {image: set(markers)}, logged}`.
+    """`{projects: {image: project}, gated: {image: set(markers)}, logged, mixed}`.
 
-    An image of the working file is a project (Prepare names it so). Refuses
-    a dataset whose projects mix log switches: one `pp.rescale` call reads its
-    gates on one scale."""
+    An image of the working file is a project (Prepare names it so). `logged`
+    is the scale one `pp.rescale` call reads every gate on, log1p of the raw
+    intensities or the raw intensities: the projects' own when their log
+    switches agree, so a run of one scale is unchanged, and log1p when they do
+    not (`mixed`). Each project's gates are converted to it as SCIMAP Pro reads
+    them (`hl.syncFromViewer(layer="raw", log=logged)`), from the matrix and
+    switch that project gated on. A SCIMAP Pro without that conversion refuses
+    a mixed dataset, as Plexora did before it."""
     from plexora.plugins.scimap.server import images as _images
+    from plexora.plugins.scimap.server import install
 
     mapping = _images.table_scope(document, work)
-    out = {"projects": {}, "gated": {}, "logged": None}
+    out = {"projects": {}, "gated": {}, "logged": None, "mixed": False}
     flags = set()
     for image, project in mapping.items():
         try:
@@ -214,8 +222,13 @@ def sources(document, work) -> dict:
         out["gated"][image] = {str(r.get("channel")) for r in rows if r.get("channel")}
         flags.add(logged)
     if len(flags) > 1:
-        raise ValueError("The projects of this dataset were gated on different scales "
-                         "(some with the log switch on); gate them on one scale first.")
+        if not install.supports("gate_scale"):
+            raise ValueError("The projects of this dataset were gated on different scales "
+                             "(some with the log switch on); gate them on one scale first, "
+                             "or update SCIMAP Pro to convert them.")
+        out["mixed"] = True
+        out["logged"] = True
+        return out
     out["logged"] = bool(flags.pop()) if flags else False
     return out
 
