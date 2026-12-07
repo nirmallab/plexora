@@ -99,48 +99,36 @@ def scimap(root):
     return data, notebooks
 
 
-def test_a_project_on_an_unreachable_share_does_not_hold_the_data_view(root, scimap, monkeypatch):
-    """The view lists every other project with its cell count, and counting
-    stats the table: a project on a network share that is gone made
-    `os.stat` wait out the network timeout (194 s measured), on every open
-    of every notebook and every save of its data."""
-    import threading
-    import time
-
+def test_the_data_view_never_reads_a_table_it_was_not_given(root, scimap, monkeypatch):
+    """The view lists every other project, and it used to count each one's
+    cells, which stats the table and reads a CSV through. A project on a
+    network share that is gone made `os.stat` wait out the network timeout
+    (194 s measured), on every open and every save. Counts are for tables
+    read in: the notebook's own projects."""
     data, notebooks = scimap
-    mine = data.create_table_project(str(_write(root / "in" / "mine.csv")))
-    near = data.create_table_project(str(_write(root / "in" / "near.csv", n=300)))
-    far = data.create_table_project(str(_write(root / "in" / "far.csv", n=400)))
+    mine = data.create_table_project(str(_write(root / "in" / "mine.csv", n=500)))
+    other = data.create_table_project(str(_write(root / "in" / "other.csv", n=300)))
     doc = notebooks.create("project", mine["name"])
 
-    share_back = threading.Event()
-    calls = []
+    counted = []
     real = data.cells_in
 
     def cells_in(info):
-        calls.append(info["project"])
-        if info["project"] == far["name"]:
-            share_back.wait(30)
+        counted.append(info["project"])
         return real(info)
 
     monkeypatch.setattr(data, "cells_in", cells_in)
-    try:
-        started = time.monotonic()
-        first = {e["project"]: e for e in data.view(doc["id"])["available"]}
-        second = {e["project"]: e for e in data.view(doc["id"])["available"]}
-        took = time.monotonic() - started
-        assert took < 2 * data.OFFERED_WAIT + 1.5, took
-        assert first[near["name"]]["cells"] == 300 and first[far["name"]]["cells"] is None
-        assert second[far["name"]]["cells"] is None
-        # One lookup per table at a time: the hung one was not started again.
-        assert calls.count(far["name"]) == 1
-    finally:
-        share_back.set()
-    deadline = time.monotonic() + 10
-    while data._offered_running and time.monotonic() < deadline:
-        time.sleep(0.05)
-    after = {e["project"]: e for e in data.view(doc["id"])["available"]}
-    assert after[far["name"]]["cells"] == 400
+    view = data.view(doc["id"])
+    assert counted == [mine["name"]]
+    assert view["rows"][0]["cells"] == 500
+    offered = {e["project"]: e for e in view["available"]}[other["name"]]
+    assert offered["has_table"] is True and offered["type"] == "csv"
+    assert "cells" not in offered
+
+    # Added, it is read in and counted.
+    data.add_projects(doc["id"], [other["name"]])
+    rows = {r["project"]: r for r in data.view(doc["id"])["rows"]}
+    assert rows[other["name"]]["cells"] == 300
 
 
 def test_rows_carry_suggestions_header_and_log_default(root, scimap):

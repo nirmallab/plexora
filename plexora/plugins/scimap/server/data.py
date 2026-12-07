@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import os
 import threading
-import time
 from pathlib import Path
 
 from plexora.plugins.scimap.server import context as ctx
@@ -23,60 +22,6 @@ from plexora.plugins.scimap.server.adapter import RunError
 
 _counts: dict = {}
 _counts_lock = threading.Lock()
-
-#: Seconds a notebook's data view waits, in all, for the cell counts of the
-#: projects it could add. Each count stats (and for a CSV reads) a file that
-#: may sit on a network share; a share that is gone makes `os.stat` wait out
-#: the network timeout -- minutes on Windows -- once per project, on every
-#: open and every save. A count not back in time is listed blank and shown the
-#: next time the view is drawn.
-OFFERED_WAIT = 1.0
-
-#: The last count of each offered table, by `(src, subset)`, and the lookups
-#: still running: one per table at a time, so a share that hangs holds one
-#: thread, not one per page load.
-_offered: dict = {}
-_offered_running: dict = {}
-
-
-def offered_counts(infos, wait=OFFERED_WAIT) -> list:
-    """`cells_in` of each table in `infos`, each read on its own thread, with
-    one deadline for them all. A count not ready by then is the last one this
-    process saw, or `None`."""
-    started = []
-    for info in infos:
-        ident = (info.get("src"), str(info.get("subset")))
-        if not ident[0]:
-            started.append((ident, None))
-            continue
-        with _counts_lock:
-            event = _offered_running.get(ident)
-            if event is None:
-                event = threading.Event()
-                _offered_running[ident] = event
-                threading.Thread(target=_count_offered, args=(dict(info), ident, event),
-                                 name="scimap-offered-count", daemon=True).start()
-        started.append((ident, event))
-    deadline = time.monotonic() + wait
-    counts = []
-    for ident, event in started:
-        if event is not None:
-            event.wait(max(0.0, deadline - time.monotonic()))
-        with _counts_lock:
-            counts.append(_offered.get(ident))
-    return counts
-
-
-def _count_offered(info, ident, event) -> None:
-    n = None
-    try:
-        n = cells_in(info)
-    finally:
-        with _counts_lock:
-            _offered[ident] = n
-            _offered_running.pop(ident, None)
-        event.set()
-
 
 def cells_in(info) -> int | None:
     """How many cells a project's table holds, from the file's own metadata
@@ -254,21 +199,16 @@ def view(notebook_id) -> dict:
     for d in ctx.datasets():
         for name in d["projects"]:
             in_dataset[name] = d["name"]
+    # The projects that could be added, from Plexora's records alone: no table
+    # is opened, so a project on a share that is gone cannot hold the view.
+    # Cell counts are shown once a project's table is read in (`rows`).
     available = []
     for name in api.list_projects():
         if name in member:
             continue
         info = ctx.table_of(name)
         available.append({"project": name, "has_table": bool(info.get("has_table")),
-                          "cells": None, "type": info.get("type"),
-                          "dataset": in_dataset.get(name), "_info": info})
-    # Every other project's count, off this thread: one table on a share that
-    # is gone must not hold the notebook's open (or a save) for minutes.
-    with_table = [entry for entry in available if entry["has_table"]]
-    for entry, n in zip(with_table, offered_counts([entry["_info"] for entry in with_table])):
-        entry["cells"] = n
-    for entry in available:
-        del entry["_info"]
+                          "type": info.get("type"), "dataset": in_dataset.get(name)})
     markers = [r.get("marker_names") or [] for r in rows if r.get("has_table")]
     common = [m for m in markers[0] if all(m in other for other in markers[1:])] if markers else []
     extra = sorted({m for group in markers for m in group} - set(common))
