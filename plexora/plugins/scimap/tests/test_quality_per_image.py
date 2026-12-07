@@ -377,7 +377,7 @@ def test_small_data_interaction_and_neighborhoods_raise_the_plain_reason_on_64_c
     assert len(adata.uns["ix"])
 
 
-# -- cyclic imaging: each later cycle's nuclear stain against the first ---------
+# -- cyclic imaging: SCIMAP Pro's pp.cycleRetention, called with what only Plexora knows ----------------------
 
 ORDER = ["Nucleus", "CD3", "CD8", "Nucleus2", "SOX9", "NGFR"]
 CYCLIC = {**WORK, "markers": ["CD3", "CD8", "SOX9", "NGFR"],
@@ -386,130 +386,89 @@ CYCLIC = {**WORK, "markers": ["CD3", "CD8", "SOX9", "NGFR"],
 
 
 @pytest.fixture
-def ratio(monkeypatch):
-    real = install.has_bound
-    monkeypatch.setattr(install, "has_bound",
-                        lambda key, param, word: True if word == "ratioTo" else real(key, param, word))
-    monkeypatch.setattr(tools, "_qc_cycles", lambda work, names: None)
-
-
-def test_cycles_come_from_the_channel_names_in_imaging_order(monkeypatch):
+def retention(monkeypatch):
+    real = install.has_function
+    monkeypatch.setattr(install, "has_function", lambda key: True if key == "pp.cycleRetention" else real(key))
     monkeypatch.setattr(tools, "channel_order", lambda work: ORDER)
-    monkeypatch.setattr(tools, "_qc_cycles", lambda work, names: None)
-    plan = tools.cycle_plan(CYCLIC, {})
-    assert [(c["index"], c["stain"], c["markers"]) for c in plan["cycles"]] == [
-        (1, "Nucleus", ["CD3", "CD8"]), (2, "Nucleus2", ["SOX9", "NGFR"])]
-    assert plan["said"].startswith("the channel names")
+    monkeypatch.setattr(tools, "_qc_cycle_groups", lambda work: None)
 
 
-def test_cycles_chosen_by_hand_win_and_follow_channel_order(monkeypatch):
-    monkeypatch.setattr(tools, "channel_order", lambda work: ORDER)
-    plan = tools.cycle_plan(CYCLIC, {"cycle_stains": ["Nucleus2", "Nucleus"]})
-    assert plan["method"] == "chosen" and [c["stain"] for c in plan["cycles"]] == ["Nucleus", "Nucleus2"]
-
-
-def test_cycles_set_in_image_qc_come_before_the_names(monkeypatch):
-    monkeypatch.setattr(tools, "channel_order", lambda work: ORDER)
-    found = {"cycles": [{"index": 1, "channels": ["Nucleus", "CD3"], "nuclear": "Nucleus"},
-                        {"index": 2, "channels": ["CD8", "Nucleus2", "SOX9", "NGFR"], "nuclear": "Nucleus2"}]}
-    monkeypatch.setattr(tools, "_qc_cycles", lambda work, names: found)
-    plan = tools.cycle_plan(CYCLIC, {})
-    assert plan["method"] == "qc" and plan["cycles"][1]["markers"] == ["CD8", "SOX9", "NGFR"]
-
-
-def test_without_the_channel_order_the_stains_are_a_guess_and_markers_unknown(monkeypatch):
-    monkeypatch.setattr(tools, "channel_order", lambda work: None)
-    plan = tools.cycle_plan(CYCLIC, {})
-    assert [c["stain"] for c in plan["cycles"]] == ["Nucleus", "Nucleus2"]
-    assert all(c["markers"] is None for c in plan["cycles"]) and "guess" in plan["said"]
-
-
-def test_one_stain_or_none_says_what_to_do(monkeypatch):
-    monkeypatch.setattr(tools, "channel_order", lambda work: None)
-    one = tools.cycle_plan(WORK, {})
-    assert not one["cycles"] and "Only one nuclear stain (DNA1)" in one["problem"]
-    none = tools.cycle_plan({**WORK, "markers": ["CD3", "CD8"]}, {})
-    assert "choose each cycle's nuclear stain under Advanced" in none["problem"]
-    picked = tools.cycle_plan(WORK, {"cycle_stains": ["DNA1"]})
-    assert "at least two" in picked["problem"]
+def _call(eff):
+    return next((b for b in eff["before"] if b["key"] == "pp.cycleRetention"), None)
 
 
 @per_image
-def test_each_later_cycle_is_checked_and_folded_in_cycle_order(supported, ratio, monkeypatch):
+def test_cycles_are_one_scimappro_call_with_the_channel_order(supported, retention):
     # pca 6: Nucleus2 at zero in 22% of one image's cells, which a MAD bound on Nucleus2 alone never caught.
-    monkeypatch.setattr(tools, "channel_order", lambda work: ORDER)
     eff = tools.effective("quality", {"image_qc": False}, CYCLIC, DOC, "q")
-    label = eff["label"]
-    call = next(b for b in eff["before"] if b["label"] == f"{label}_cycle2")["kwargs"]
-    assert call["ranges"] == {"Nucleus2": {"minRatio": tools.RETENTION_RATIO, "ratioTo": "Nucleus"}}
-    assert call["sampleBy"] == "imageid"
-    folds = [a["kwargs"] for a in eff["after"]]
-    assert folds[-1]["value"] == "lost by cycle 2"
-    assert folds[-1]["where"] == {f"{label}_cycle2": "fail", label: "keep"}
-    assert eff["checks"]["cycles"]["checked"] == [2]
-    assert "2 cycles checked" in tools.chips("quality", eff, CYCLIC)
-    assert "Nucleus2 against Nucleus in each cell" in results._quality_checks_note(eff)
+    call = _call(eff)
+    assert call["kwargs"]["channelOrder"] == ORDER and call["kwargs"]["stains"] is None
+    assert call["kwargs"]["imageId"] == "imageid" and call["kwargs"]["label"] == f"{eff['label']}_cycles"
+    # Not a Quality reason: the leave-out keeps cells by the column itself.
+    assert not any("lost" in str(a["kwargs"].get("value")) for a in eff["after"])
+    assert eff["checks"]["cycles"]["column"] == f"{eff['label']}_cycles"
+    assert "Cycles checked" in tools.chips("quality", eff, CYCLIC)
 
 
 @per_image
-def test_one_nuclear_stain_adds_no_cycle_check_and_says_nothing(supported, ratio, monkeypatch):
-    monkeypatch.setattr(tools, "channel_order", lambda work: None)
+def test_stains_chosen_in_advanced_and_qc_cycles_are_handed_over(supported, retention, monkeypatch):
+    eff = tools.effective("quality", {"image_qc": False, "cycle_stains": ["Nucleus", "Nucleus2"]}, CYCLIC, DOC, "q")
+    assert _call(eff)["kwargs"]["stains"] == ["Nucleus", "Nucleus2"] and _call(eff)["kwargs"]["cycles"] is None
+    groups = [["Nucleus", "CD3", "CD8"], ["Nucleus2", "SOX9", "NGFR"]]
+    monkeypatch.setattr(tools, "_qc_cycle_groups", lambda work: groups)
+    eff = tools.effective("quality", {"image_qc": False}, CYCLIC, DOC, "q")
+    assert _call(eff)["kwargs"]["cycles"] == groups
+
+
+@per_image
+def test_one_stain_runs_nothing_and_says_nothing(supported, retention):
     eff = tools.effective("quality", {"image_qc": False}, WORK, DOC, "q")
-    assert not any((b.get("label") or "").endswith("_cycle2") for b in eff["before"])
-    assert "cycles" not in eff["checks"] and "cycle_problem" not in eff["checks"]
+    assert _call(eff) is None and "cycle_problem" not in eff["checks"] and "cycle_note" not in eff["checks"]
 
 
 @per_image
-def test_an_older_scimappro_says_the_later_cycles_were_not_checked(supported, monkeypatch):
-    monkeypatch.setattr(install, "has_bound", lambda key, param, word: False)
+def test_no_stain_is_a_note_and_one_chosen_stain_a_headline(supported, retention):
+    eff = tools.effective("quality", {"image_qc": False}, {**WORK, "markers": ["CD3", "CD8"]}, DOC, "q")
+    assert _call(eff) is None and "under Advanced" in eff["checks"]["cycle_note"]
+    eff = tools.effective("quality", {"image_qc": False, "cycle_stains": ["Nucleus"]}, CYCLIC, DOC, "q")
+    assert _call(eff) is None and "at least two" in results._skipped_checks(eff)[-1]
+
+
+@per_image
+def test_an_older_scimappro_says_the_cycles_were_not_checked(supported, monkeypatch):
     monkeypatch.setattr(tools, "channel_order", lambda work: ORDER)
-    monkeypatch.setattr(tools, "_qc_cycles", lambda work, names: None)
+    real = install.has_function
+    monkeypatch.setattr(install, "has_function", lambda key: False if key == "pp.cycleRetention" else real(key))
     eff = tools.effective("quality", {"image_qc": False}, CYCLIC, DOC, "q")
-    assert not any((b.get("label") or "").endswith("_cycle2") for b in eff["before"])
-    assert any("2 cycles found" in line and "newer SCIMAP Pro" in line for line in results._skipped_checks(eff))
+    assert _call(eff) is None
+    assert any("pp.cycleRetention" in line for line in results._skipped_checks(eff))
 
 
-def _counts(tables):
-    def read(path, column, work):
-        return tables[column]
-    return read
+def test_the_cycle_section_reads_scimappros_tables(monkeypatch):
+    images = pd.DataFrame({"nCells": [24957, 108930], "cycle1": [1.0, 1.0], "cycle2": [0.5985, 0.5783]},
+                          index=["a", "b"])
+    cycles = pd.DataFrame({"stain": ["Nucleus", "Nucleus2"], "markers": ["CD3,CD8", "SOX9,NGFR"],
+                           "nMarkers": [2, 2], "failed": [False, True], "medianPassing": [1.0, 0.4]},
+                          index=["1", "2"])
+    opts = pd.DataFrame({"kind": ["best"], "through": [2], "out": ["a"], "markers": [4], "ofMarkers": [4],
+                         "cells": [63000], "ofCells": [133887], "images": [1], "ofImages": [2], "data": [0.47]})
+    frames = {"q_cycles": images, "q_cycles_cycles": cycles, "q_cycles_options": opts}
+    monkeypatch.setattr(results, "_uns_frame", lambda path, key: frames[key])
+    monkeypatch.setattr(results, "_uns_dict", lambda path, key: {"suggestThrough": 1, "suggestOut": "a,b",
+                                                                 "keepShare": 0.95, "imageOut": 0.7})
+    panel = results.cycle_panel("w.h5ad", "q", WORK, {"cycles": {"column": "q_cycles", "said": "the channel names"}})
+    assert panel["column"] == "q_cycles" and panel["suggest_through"] == 1 and panel["suggest_out"] == ["a", "b"]
+    assert panel["cycles"][1] == {"index": 2, "stain": "Nucleus2", "markers": ["SOX9", "NGFR"], "failed": True}
+    assert panel["images"][0] == {"image": "a", "n": 24957, "kept": [1.0, 0.5985]}
+    assert panel["options"][0]["out"] == ["a"] and "Nucleus2 looks failed" in panel["warnings"][0]
 
 
-def test_the_cycle_panel_suggests_a_cycle_and_the_images_mostly_lost(monkeypatch):
-    checks = {"cycles": {"cycles": [{"index": 1, "stain": "Nucleus", "markers": ["CD3"]},
-                                    {"index": 2, "stain": "Nucleus2", "markers": ["SOX9", "NGFR"]}],
-                         "checked": [2], "said": "the channel names", "reference": "Nucleus"}}
-    cycle2 = pd.DataFrame({"fail": [40, 0, 6], "pass": [60, 100, 94]}, index=["a", "b", "c"])
-    reasons = pd.DataFrame({"keep": [60, 100, 94], "lost by cycle 2": [40, 0, 6]}, index=["a", "b", "c"])
-    monkeypatch.setattr(results, "counts_by_image", _counts({"q_cycle2": cycle2, "q": reasons}))
-    panel = results.cycle_panel("w.h5ad", "q", WORK, checks)
-    assert [i["kept"] for i in panel["images"]] == [[1.0, 0.6], [1.0, 1.0], [1.0, 0.94]]
-    assert panel["images"][0]["lost"] == [0, 40]
-    assert panel["suggest_out"] == ["a"]
-    # c keeps 94%, under 95%: markers kept through cycle 1 is the suggestion.
-    assert panel["suggest_through"] == 1
-    assert not panel["warnings"]
-
-
-def test_a_stain_low_in_every_image_reads_as_failed_not_lost(monkeypatch):
-    checks = {"cycles": {"cycles": [{"index": 1, "stain": "DNA1", "markers": []},
-                                    {"index": 2, "stain": "DNA2", "markers": None}],
-                         "checked": [2], "said": "", "reference": "DNA1"}}
-    cycle2 = pd.DataFrame({"fail": [90, 80], "pass": [10, 20]}, index=["a", "b"])
-    monkeypatch.setattr(results, "counts_by_image", _counts({"q_cycle2": cycle2, "q": cycle2}))
-    panel = results.cycle_panel("w.h5ad", "q", WORK, checks)
-    assert panel["cycles"][1]["failed"] and "failed or misnamed stain" in panel["warnings"][0]
-    assert any("keeps every marker" in w for w in panel["warnings"])
-
-
-def test_has_bound_reads_the_documented_key(monkeypatch):
-    from plexora.plugins.scimap.server import catalog
-
-    record = {"functions": {"pp.filterCells": {"params": [{"name": "ranges", "description": "... `ratioTo` ..."}]}}}
-    monkeypatch.setattr(catalog, "load", lambda: record)
-    assert install.has_bound("pp.filterCells", "ranges", "ratioTo")
-    assert not install.has_bound("pp.filterCells", "markers", "ratioTo")
-    assert not install.has_bound("pp.other", "ranges", "ratioTo")
+def test_each_reason_has_one_category_in_the_leave_out():
+    assert tools.quality_category("image QC") == "image_qc"
+    assert tools.quality_category("odd image") == "images"
+    assert tools.quality_category("faint nucleus") == "cells"
+    assert tools.quality_category("crowded") == "position"
+    assert tools.quality_category("something new") == "other"
 
 
 def test_a_flat_subset_keeps_only_the_markers_it_is_given(monkeypatch):
@@ -524,12 +483,3 @@ def test_a_flat_subset_keeps_only_the_markers_it_is_given(monkeypatch):
     plan = subsetstep.plan(DOC, work, {"where": {"q": ["keep"]}, "markers": ["CD3", "CD8", "GONE"]}, "s")
     assert plan["kwargs"]["markers"] == ["CD3", "CD8"]
     assert plan["data"]["markers"] == ["CD3", "CD8"]
-
-
-def test_each_reason_has_one_category_in_the_leave_out():
-    assert tools.quality_category("image QC") == "image_qc"
-    assert tools.quality_category("odd image") == "images"
-    assert tools.quality_category("lost by cycle 12") == "cycles"
-    assert tools.quality_category("faint nucleus") == "cells"
-    assert tools.quality_category("crowded") == "position"
-    assert tools.quality_category("something new") == "other"

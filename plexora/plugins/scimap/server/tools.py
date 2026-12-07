@@ -748,10 +748,6 @@ NICHE_MIN_CELLS = 20
 QUALITY_REASONS = {"image": "image QC", "images": "odd image", "size": "size", "dna": "faint nucleus",
                    "transcripts": "transcript count",
                    "controls": "control probes"}
-#: A later nuclear stain under this share of the first, in the same cell, is a nucleus lost between cycles (the
-#: tissue lifted): every marker imaged from then on reads glass for it. The QC plugin's DNA retention uses the same
-#: share (`qc.server.schemas.DNA_RETENTION["retained_ratio"]`).
-RETENTION_RATIO = 0.3
 #: The obs columns `pp.qcMetrics` writes that the spatial RNA checks read.
 TRANSCRIPTS, CONTROL_SHARE = "total_counts", "pct_counts_control"
 _AREA = re.compile(r"^(area|cell_?area)$", re.I)
@@ -1003,7 +999,7 @@ def _cell_checks(p, work, label, image, before, fold, checks, tail):
         fold({(bound("dna", ranges=stain) if in_obs else bound("dna", markers=stain)): "fail", label: "keep"},
              QUALITY_REASONS["dna"])
     if not rna:
-        _cycle_checks(p, work, label, bound, fold, checks)
+        _cycle_checks(p, work, label, image, before, checks)
     if rna:
         fold({bound("transcripts", ranges={TRANSCRIPTS: both}): "fail", label: "keep"},
              QUALITY_REASONS["transcripts"])
@@ -1021,8 +1017,6 @@ QUALITY_CATEGORIES = (
      "help": "Cells in regions the viewer's image QC excluded: artifacts, blur, lost tissue."},
     {"key": "images", "title": "Whole images", "reasons": ["odd image"],
      "help": "Images unlike the others as a whole, or mostly lost across cycles. Left out whole."},
-    {"key": "cycles", "title": "Lost across cycles", "reasons": [], "pattern": r"^lost by cycle \d+$",
-     "help": "Cells whose nucleus is gone by a later cycle: every marker imaged from then on reads glass."},
     {"key": "cells", "title": "Cell size and stain", "reasons": ["size", "faint nucleus", "transcript count",
                                                                  "control probes"],
      "help": "Cells far from their image's usual size or nuclear stain: debris, merged or empty segments."},
@@ -1034,20 +1028,15 @@ QUALITY_CATEGORIES = (
 def quality_category(reason) -> str:
     """The key of the category a Quality reason belongs to ("other" when none names it)."""
     for category in QUALITY_CATEGORIES:
-        if reason in category["reasons"] or (category.get("pattern") and re.match(category["pattern"], str(reason))):
+        if reason in category["reasons"]:
             return category["key"]
     return "other"
-
-
-def cycle_reason(index) -> str:
-    """The Quality reason of a cell whose nucleus was gone by cycle `index`."""
-    return f"lost by cycle {int(index)}"
 
 
 def channel_order(work) -> list | None:
     """The table's channels in imaging order, nuclear stains included: the project record's marker list (the
     file's column order), kept to the channels this data still has (markers and the stains Prepare moved beside
-    them). None when no project says; the stains alone, in column order, are then all that is known."""
+    them). None when no project says."""
     from plexora.plugins.scimap.server import context
 
     have = {str(m) for m in (work or {}).get("markers") or []} | set(stain_columns(work))
@@ -1073,125 +1062,68 @@ def channel_choices(work) -> list:
     return list(dict.fromkeys(stain_columns(work) + [str(m) for m in (work or {}).get("markers") or []]))
 
 
-def _qc_cycles(work, names):
-    """The cycles a person set in Plexora's image QC (`set_qc_cycles`, groups of channel names) for this data's
-    first project, read on the table's channels; None when none was set or its names are not this table's."""
+def _qc_cycle_groups(work):
+    """The cycles a person set in Plexora's image QC (`set_qc_cycles`): groups of channel names, or None."""
     try:
-        from plexora.plugins.qc.server import cycles as rules
         from plexora.plugins.qc.server import results as qc_results
 
         for source in (work or {}).get("sources") or []:
-            override = (qc_results.load(source.get("project")) or {}).get("cycles_override") or {}
-            if override.get("cycles"):
-                found = rules.infer(names, override=override)
-                return found if len(found.get("cycles") or []) >= 2 else None
+            groups = ((qc_results.load(source.get("project")) or {}).get("cycles_override") or {}).get("cycles")
+            if groups:
+                return [[str(c) for c in group] for group in groups]
     except Exception:  # noqa: BLE001 -- no QC record is no override
         return None
     return None
 
 
-def cycle_plan(work, p) -> dict:
-    """The imaging cycles, each with the nuclear stain it starts at and the markers imaged in it:
-    `{cycles: [{index, stain, markers}], method, said, problem}`. First rule that gives two cycles or more:
-
-    1. the stains a person picked (`cycle_stains`), in channel order;
-    2. the cycles set in Plexora's image QC;
-    3. the channel names (`qc.server.cycles.infer`: a stain repeated at equal gaps, numbered, or a cycle suffix);
-    4. every channel named like a nuclear stain, in column order -- a guess, said so.
-
-    A cycle's `markers` is None when the channel order is unknown. With fewer than two cycles, `cycles` is empty
-    and `problem` says why and what to do."""
-    if _rna(work):
-        return {"cycles": [], "method": None, "said": "", "problem": None}
-    from plexora.plugins.qc.server import cycles as rules
-
-    order = channel_order(work)
-    names = order or channel_choices(work)
-    markers = {str(m) for m in (work or {}).get("markers") or []}
-    picked = [str(s) for s in p.get("cycle_stains") or [] if str(s) in set(names)]
-    found, method, said = None, None, ""
-    if len(picked) >= 2:
-        picked = sorted(picked, key=names.index)
-        starts = [names.index(s) for s in picked]
-        groups = [names[(0 if i == 0 else a):(starts[i + 1] if i + 1 < len(starts) else len(names))]
-                  for i, a in enumerate(starts)]
-        found = {"cycles": [{"index": i + 1, "channels": g, "nuclear": picked[i]} for i, g in enumerate(groups)]}
-        method, said = "chosen", "the nuclear stains chosen in Advanced"
-    if found is None and order:
-        found = _qc_cycles(work, order)
-        method, said = ("qc", "the cycles set in image QC") if found else (None, "")
-    if found is None and order:
-        inferred = rules.infer(order)
-        if len(inferred.get("cycles") or []) >= 2 and all(c.get("nuclear") for c in inferred["cycles"]):
-            found, method = inferred, inferred.get("method")
-            said = "the channel names" + ("" if inferred.get("confidence", 0) >= 0.9 else " (a guess: check it)")
-    if found is None:
-        stains = [s for s in names if is_stain(s) or s in stain_columns(work)]
-        if len(stains) >= 2:
-            found = {"cycles": [{"index": i + 1, "channels": None, "nuclear": s} for i, s in enumerate(stains)]}
-            method, said = "stains", "the nuclear stains in column order (a guess: check it)"
-    cycles = []
-    for c in (found or {}).get("cycles") or []:
-        stain = c.get("nuclear")
-        if not stain or stain not in set(names):
-            continue
-        members = c.get("channels")
-        cycles.append({"index": len(cycles) + 1, "stain": stain,
-                       "markers": None if members is None or not order
-                       else [m for m in members if m in markers and m != stain]})
-    if len(cycles) >= 2:
-        return {"cycles": cycles, "method": method, "said": said, "problem": None}
-    stains = [s for s in names if is_stain(s)] if names else []
-    problem = (f"Only one nuclear stain ({stains[0]}), so cells lost in later cycles cannot be found. If each cycle "
-               "has its own nuclear stain under another name, choose them under Advanced." if len(stains) == 1
-               else "No channel is named like a nuclear stain, so cells lost in later imaging cycles cannot be "
-                    "found. On cyclic imaging, choose each cycle's nuclear stain under Advanced.")
-    if p.get("cycle_stains"):
-        problem = "Choose at least two nuclear stains, one per cycle, to find cells lost in later cycles."
-    return {"cycles": [], "method": None, "said": "", "problem": problem}
-
-
-def _cycle_checks(p, work, label, bound, fold, checks):
-    """Each later cycle's nuclear stain against the first cycle's in the same cell (`pp.filterCells`
-    `minRatio`/`ratioTo`, into `<label>_cycle<k>`), per image as the other checks, folded in cycle order: a cell is
-    "lost by cycle k" at the first cycle its nucleus is gone. A MAD bound on the later stain alone misses it once
-    much of an image lifted (pca 6: 22% of one image at zero put the bound below zero). The plan is
-    `checks["cycles"]`; what could not be checked is said in `checks["cycle_problem"]`."""
+def _cycle_checks(p, work, label, image, before, checks):
+    """Cells lost across imaging cycles: SCIMAP Pro's `pp.cycleRetention` into `<label>_cycles` (each cell's last
+    cycle kept, each image's share per cycle, the suggestions). Plexora supplies what only it knows: the channel
+    order from the project record, the stains chosen in Advanced, the cycles set in image QC. Not a Quality reason:
+    the leave-out keeps cells by that column (`{column: {"min": k}}`) once a cycle is chosen. Whether the names give
+    two cycles is asked of SCIMAP Pro's own resolver first, so a panel without them runs, says so and does not
+    fail; `checks["cycle_problem"]` (headline) or `checks["cycle_note"]` (notes) say what was not done."""
     from plexora.plugins.scimap.server import install
 
-    plan = cycle_plan(work, p)
-    if plan["problem"]:
-        # One stain on a one-cycle panel is ordinary: nothing said. No stain at all may be a panel that is not
-        # cyclic, so it is a note; a choice that gave no cycles is said in the headline.
-        if p.get("cycle_stains"):
-            checks["cycle_problem"] = plan["problem"]
-        elif not nuclear_choices(work):
-            checks["cycle_note"] = plan["problem"]
+    picked = [str(s) for s in p.get("cycle_stains") or []]
+    stains = nuclear_choices(work)
+    if not picked and len(stains) < 2:
+        if not stains:
+            checks["cycle_note"] = ("No channel is named like a nuclear stain, so cells lost in later imaging cycles "
+                                    "cannot be found. On cyclic imaging, choose each cycle's nuclear stain under "
+                                    "Advanced.")
         return
-    cycles = plan["cycles"]
-    if not install.has_bound("pp.filterCells", "ranges", "ratioTo"):
-        checks["cycle_problem"] = (f"{len(cycles)} cycles found, but cells lost in later cycles were not checked: "
-                                   "this needs a newer SCIMAP Pro (pp.filterCells with ratioTo).")
+    if picked and len(picked) < 2:
+        checks["cycle_problem"] = "Choose at least two nuclear stains, one per cycle."
         return
-    obs = set(stain_columns(work))
-    first = cycles[0]["stain"]
-    in_obs = first in obs
-    checked, skipped = [], []
-    for cycle in cycles[1:]:
-        stain = cycle["stain"]
-        if (stain in obs) != in_obs:
-            skipped.append(stain)
-            continue
-        spec = {stain: {"minRatio": RETENTION_RATIO, "ratioTo": first}}
-        key = f"cycle{cycle['index']}"
-        column = bound(key, ranges=spec) if in_obs else bound(key, markers=spec)
-        fold({column: "fail", label: "keep"}, cycle_reason(cycle["index"]))
-        checked.append(cycle["index"])
-    checks["cycles"] = {"cycles": cycles, "checked": checked, "method": plan["method"], "said": plan["said"],
-                        "reference": first}
-    if skipped:
-        checks["cycle_problem"] = (", ".join(skipped) + f" not checked against {first}: one is a marker, the other "
-                                   "a column beside the markers.")
+    if not install.has_function("pp.cycleRetention"):
+        checks["cycle_problem"] = ("Cells lost across cycles were not checked: this needs a newer SCIMAP Pro "
+                                   "(pp.cycleRetention).")
+        return
+    order = channel_order(work)
+    groups = None if picked else _qc_cycle_groups(work)
+    try:
+        from scimappro.pp import _cycles as rules
+
+        found, method = rules.resolveCycles(order or ([s for s in stains] + [str(m) for m in work.get("markers")
+                                                                             or []]),
+                                            stains=picked or None, cycles=groups,
+                                            markers=[str(m) for m in work.get("markers") or []])
+    except Exception:  # noqa: BLE001 -- an older resolver: let the call decide
+        found, method = [None, None], None
+    if len(found) < 2:
+        checks["cycle_problem"] = ("The nuclear stains do not say which cycle each belongs to. Choose each cycle's "
+                                   "nuclear stain under Advanced.")
+        return
+    column = f"{label}_cycles"
+    before.append({"key": "pp.cycleRetention", "label": column,
+                   "writes": [f"obs:{column}", f"uns:{column}", f"uns:{column}_cycles", f"uns:{column}_options",
+                              f"uns:{column}_samples", f"uns:{column}_params"],
+                   "kwargs": {"channelOrder": order, "stains": picked or None, "cycles": groups,
+                              "imageId": image, "label": column, "recompute": True}})
+    checks["cycles"] = {"column": column, "method": method,
+                        "said": {"stains": "the stains chosen in Advanced", "cycles": "the cycles set in image QC",
+                                 "stain order": "the stains in column order (a guess)"}.get(method, "the channel names")}
 
 
 def _tail_checks(area, dna, label, before, fold, tail, in_obs=False):
@@ -4583,11 +4515,10 @@ def chips(tool_id, eff, work, ran=None) -> list:
             out.append(f"{checks.get('mads', 5.0):g} MADs per image: " + ", ".join(measured))
             if checks.get("image_mads"):
                 out.append(f"Whole images: {checks['image_mads']:g} MADs")
-        plan = checks.get("cycles") or {}
-        if plan.get("checked"):
-            out.append(f"{len(plan['checked']) + 1} cycles checked")
         elif measured:
             out.append(f"Extreme {checks.get('tail', 1.0):g}% of " + " and ".join(measured))
+        if (checks.get("cycles") or {}).get("column"):
+            out.append("Cycles checked")
     from plexora.plugins.scimap.server import labelbasis
 
     # WP36 (BIOLOGIST-R5-01): a step on the leave-out Subset says what it left out.

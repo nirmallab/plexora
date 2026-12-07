@@ -1539,12 +1539,8 @@ def _quality_checks_note(eff, images=None) -> str:
                      + " (flagged by definition)")
     elif "tail" in checks or checks.get("per_image"):
         parts.append("no area column or nuclear stain to check size and stain")
-    plan = checks.get("cycles") or {}
-    if plan.get("checked"):
-        stains = [c["stain"] for c in plan.get("cycles") or [] if c["index"] in plan["checked"]]
-        parts.append(f"{len(plan['checked']) + 1} cycles, from {plan.get('said') or 'the channel names'}: "
-                     + ", ".join(stains) + f" against {plan.get('reference')} in each cell (a nucleus lost by a "
-                     f"later cycle reads under {_retention_ratio():.0%} of it)")
+    if (checks.get("cycles") or {}).get("column"):
+        parts.append(f"cycles from {checks['cycles'].get('said') or 'the channel names'}")
     if checks.get("no_stain") and not checks.get("dna"):
         parts.append(f"no faint-nucleus check: {checks['no_stain']}")
     if checks.get("cycle_note"):
@@ -1574,12 +1570,6 @@ def _skipped_checks(eff) -> list:
     if checks.get("cycle_problem"):
         out.append(str(checks["cycle_problem"]))
     return out
-
-
-def _retention_ratio() -> float:
-    from plexora.plugins.scimap.server.tools import RETENTION_RATIO
-
-    return RETENTION_RATIO
 
 
 def _image_check(path, eff) -> dict:
@@ -1857,82 +1847,45 @@ def slide_why(found) -> str:
     return (text[:1].upper() + text[1:] + ".") if text else (reasons[0] if reasons else "")
 
 
-#: The leave-out's suggestions: keep markers through the last cycle where every image keeps this share of its
-#: nuclei; suggest leaving out an image that keeps less than `IMAGE_OUT` through the last cycle checked; and a
-#: cycle under `FAILED_STAIN` in every image reads as a stain that failed, not tissue that lifted.
-KEEP_SHARE, IMAGE_OUT, FAILED_STAIN = 0.95, 0.70, 0.50
-
-
 def cycle_panel(path, label, work, checks) -> dict | None:
-    """What the leave-out's cycle choice reads: `{cycles: [{index, stain, markers, failed}], images: [{image, n,
-    kept: [share per cycle], lost: [cells first lost by each cycle]}], image_column, said, suggest_through,
-    suggest_out, warnings}`. A cycle's share per image is SCIMAP Pro's own pass/fail column for that cycle
-    (`<label>_cycle<k>`), counted by `pl.barplot`; through cycle k it is the lowest share of cycles 2..k (a nucleus
-    lost stays lost). None when no cycle was checked."""
+    """What the leave-out's Lost across cycles section reads, from SCIMAP Pro's `pp.cycleRetention` tables
+    (`<label>_cycles`): `{column, cycles: [{index, stain, markers, failed}], images: [{image, n, kept}],
+    image_column, said, suggest_through, suggest_out, options, keep_share, image_out, warnings}`. None when no
+    cycle was checked or the tables are gone."""
     plan = (checks or {}).get("cycles") or {}
-    checked = set(plan.get("checked") or [])
-    if not checked:
-        return None
-    cycles = [c for c in plan.get("cycles") or [] if c["index"] == 1 or c["index"] in checked]
-    shares = {}
-    sizes = {}
-    for cycle in cycles[1:]:
-        try:
-            table = counts_by_image(path, f"{label}_cycle{cycle['index']}", work)
-        except Exception:  # noqa: BLE001 -- a column gone: that cycle is not shown
-            continue
-        for image, row in table.iterrows():
-            n = int(row.sum())
-            sizes[str(image)] = n
-            shares.setdefault(str(image), {})[cycle["index"]] = (n - int(row.get("fail", 0))) / max(n, 1)
-    cycles = [c for c in cycles if c["index"] == 1 or any(c["index"] in s for s in shares.values())]
-    if len(cycles) < 2:
+    column = plan.get("column")
+    if not column:
         return None
     try:
-        reasons = counts_by_image(path, label, work)
-    except Exception:  # noqa: BLE001
-        reasons = None
-    from plexora.plugins.scimap.server.tools import cycle_reason
-
-    images = []
-    for image in sorted(shares):
-        kept, low = [], 1.0
-        for cycle in cycles:
-            low = min(low, shares[image].get(cycle["index"], 1.0)) if cycle["index"] > 1 else 1.0
-            kept.append(round(low, 4))
-        lost = [0] + [int(reasons.loc[image, cycle_reason(c["index"])])
-                      if reasons is not None and image in reasons.index
-                      and cycle_reason(c["index"]) in reasons.columns else 0 for c in cycles[1:]]
-        images.append({"image": image, "n": sizes.get(image, 0), "kept": kept, "lost": lost})
+        images = _uns_frame(path, column)
+        table = _uns_frame(path, f"{column}_cycles")
+        opts = _uns_frame(path, f"{column}_options")
+    except KeyError:
+        return None
+    params = _uns_dict(path, f"{column}_params") or {}
+    cycles = [{"index": int(i), "stain": str(r["stain"]),
+               "markers": [m for m in str(r["markers"]).split(",") if m] if int(r["nMarkers"]) >= 0 else None,
+               "failed": bool(r["failed"])} for i, r in table.iterrows()]
+    keys = [f"cycle{c['index']}" for c in cycles]
+    rows = [{"image": str(i), "n": int(r["nCells"]), "kept": [round(float(r[k]), 4) for k in keys]}
+            for i, r in images.iterrows()]
     warnings = []
-    for position, cycle in enumerate(cycles):
-        cycle = dict(cycle)
-        cycle["failed"] = position > 0 and all(i["kept"][position] < FAILED_STAIN
-                                               and shares[i["image"]].get(cycle["index"], 1.0) < FAILED_STAIN
-                                               for i in images)
-        cycles[position] = cycle
-    failed = [c for c in cycles if c["failed"]]
+    failed = [c["stain"] for c in cycles if c["failed"]]
     if failed:
-        warnings.append(", ".join(c["stain"] for c in failed) + " reads under half the first stain in every image: "
-                        "more likely a failed or misnamed stain than lost tissue. Check it in the viewer before "
-                        "leaving cells out for it.")
-    last = len(cycles) - 1
-    suggest_out = [i["image"] for i in images if i["kept"][last] < IMAGE_OUT] if len(images) >= 2 else []
-    through = 1
-    for position in range(1, len(cycles)):
-        if cycles[position]["failed"]:
-            break
-        if all(i["kept"][position] >= KEEP_SHARE for i in images):
-            through = cycles[position]["index"]
-        else:
-            break
-    if any(c.get("markers") is None for c in cycles):
-        warnings.append("Which markers each cycle holds is not known (the channel order was not found), so a "
-                        "cycle choice leaves cells out but keeps every marker.")
-    return {"cycles": cycles, "images": images, "image_column": (work or {}).get("image_column") or "imageid",
-            "said": plan.get("said") or "", "reference": plan.get("reference"),
-            "suggest_through": through, "suggest_out": suggest_out, "warnings": warnings,
-            "keep_share": KEEP_SHARE, "image_out": IMAGE_OUT}
+        warnings.append(", ".join(failed) + " looks failed in every image: check the stain.")
+    if any(c["markers"] is None for c in cycles):
+        warnings.append("Markers not placed in cycles: no channel order.")
+    return {"column": column, "cycles": cycles, "images": rows,
+            "image_column": (work or {}).get("image_column") or "imageid", "said": plan.get("said") or "",
+            "suggest_through": int(params.get("suggestThrough") or cycles[0]["index"]),
+            "suggest_out": [x for x in str(params.get("suggestOut") or "").split(",") if x],
+            "options": [{"kind": str(r["kind"]), "through": int(r["through"]),
+                         "out": [x for x in str(r["out"] or "").split(",") if x], "markers": int(r["markers"]),
+                         "of_markers": int(r["ofMarkers"]), "cells": int(r["cells"]), "of_cells": int(r["ofCells"]),
+                         "images": int(r["images"]), "of_images": int(r["ofImages"]), "data": float(r["data"])}
+                        for _, r in opts.iterrows()],
+            "keep_share": float(params.get("keepShare") or 0.95), "image_out": float(params.get("imageOut") or 0.7),
+            "warnings": warnings}
 
 
 def quality_summary(path, label, work, eff=None):
