@@ -48,6 +48,51 @@ def current(project) -> dict:
             "confirmed": "features" in set(project.confirmed)}
 
 
+def _scale(project) -> dict:
+    return {"features_layer": project.feature_source,
+            "features_log": bool(project.log_transformed)}
+
+
+def tell_plugins(name, before, after) -> list:
+    """Hand a change of matrix or log1p switch to every plugin that keeps
+    numbers on the table's scale (`Plugin.expression_change_factory`):
+    gating converts its thresholds, so a gate keeps the cells it had. Returns
+    [(plugin, answer)]; a plugin that fails is logged and skipped -- the
+    change itself stands either way."""
+    import logging
+
+    from plexora.server import plugins as plugin_registry
+
+    log = logging.getLogger(__name__)
+    if before == after:
+        return []
+    out = []
+    try:
+        available = plugin_registry.available_names()
+        names = plugin_registry.requested()
+    except Exception as exc:  # noqa: BLE001 -- no registry, no plugin to tell
+        log.warning("could not list plugins for %s's expression change: %s", name, exc)
+        return []
+    for plugin_name in (available if names is None else names):
+        if plugin_name not in available:
+            continue
+        try:
+            plugin = plugin_registry.load(plugin_name)
+            factory = getattr(plugin, "expression_change_factory", None) if plugin else None
+            if factory is None:
+                continue
+            hook = factory()
+            answer = hook(name, dict(before), dict(after)) if hook is not None else None
+        except Exception as exc:  # noqa: BLE001 -- a plugin's failure never undoes the change
+            log.warning("plugin %r could not follow %s's expression change: %s",
+                        plugin_name, name, exc)
+            continue
+        if answer:
+            log.info("plugin %r on %s's expression change: %s", plugin_name, name, answer)
+            out.append((plugin_name, answer))
+    return out
+
+
 def sample(project, source, n, seed=0) -> dict:
     """{marker: ndarray} of a seeded sample of one matrix, as stored (no log1p).
     `{}` when the table cannot be read here (a node-bound file)."""
@@ -100,6 +145,8 @@ def apply(name, features_layer=None, features_log=None, *, confirm=False, data_r
     after = current(updated) if updated is not None else before
     changed = wants_layer or wants_log
     if changed:
+        if updated is not None:
+            tell_plugins(name, _scale(project), _scale(updated))
         reload_if_loaded(name)
     return before, after, changed
 
@@ -132,7 +179,9 @@ def apply_choice(project, payload) -> bool:
             current_ = current_.with_log_transform(log)
         return current_
 
-    Project.mutate(project.name, _change)
+    updated = Project.mutate(project.name, _change)
+    if updated is not None:
+        tell_plugins(project.name, _scale(project), _scale(updated))
     return True
 
 

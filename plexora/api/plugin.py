@@ -924,6 +924,16 @@ class Plugin:
     #: `capabilities_factory` is one.
     cell_annotations_factory: Any = None
 
+    #: Zero-argument callable returning `hook(project, before, after) -> dict
+    #: | None`: told when a project's expression matrix or its log1p switch
+    #: changed (`plexora.api.features`), after the record is written and
+    #: before the viewer re-reads the table. `before` and `after` are
+    #: `{features_layer, features_log}`. For a plugin that keeps numbers on
+    #: the table's scale -- gating's thresholds -- and must move them with it.
+    #: What it returns is logged; an exception is logged and never undoes the
+    #: change. A factory for the same reason `capabilities_factory` is one.
+    expression_change_factory: Any = None
+
     #: Which navbar menu lists this tool: "tools" (the default) or "view".
     #: Read server-side when the page splits its tool rows between the two
     #: menus, so it stays out of `describe()` -- the client never needs it.

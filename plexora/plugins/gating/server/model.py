@@ -75,7 +75,24 @@ def _thresholded(channel, gate_start, gate_end, description):
     if gate_start is None or gate_end is None:
         return False
     desc = description.get(channel) or {}
-    return gate_start != desc.get('min') or gate_end != desc.get('max')
+    return not (_at_edge(gate_start, desc.get('min')) and _at_edge(gate_end, desc.get('max')))
+
+
+#: How near a stored endpoint may sit to the column's min or max and still be
+#: that edge. A gate moved across the log1p switch (`rescale.convert`) is
+#: rounded up between the float32 and float64 answers, so a marker left at
+#: its full range comes back within a float32 step of the new one, not on it.
+EDGE_TOLERANCE = 1e-6
+
+
+def _at_edge(value, edge) -> bool:
+    """Whether a stored endpoint is the column's own min or max. An edge the
+    description does not know is never matched: a stored range with nothing
+    to say it is the default reads as a gate."""
+    if value is None or edge is None:
+        return False
+    value, edge = float(value), float(edge)
+    return value == edge or abs(value - edge) <= EDGE_TOLERANCE * max(1.0, abs(value), abs(edge))
 
 
 #: The download's `gated_by`: who set the gate the row carries.
@@ -691,7 +708,7 @@ def active_gates(ds) -> dict:
         if low is None or high is None:
             continue
         desc = description.get(channel) or {}
-        if low == desc.get("min") and high == desc.get("max"):
+        if _at_edge(low, desc.get("min")) and _at_edge(high, desc.get("max")):
             continue
         active[channel] = (low, high)
     return active

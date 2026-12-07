@@ -30,6 +30,12 @@ def _capabilities():
     return capabilities()
 
 
+def _expression_change():
+    from plexora.plugins.gating.server.rescale import on_expression_change
+
+    return on_expression_change
+
+
 PLUGIN = Plugin(
     name="gating",
     label="Thresholding",
@@ -99,6 +105,8 @@ PLUGIN = Plugin(
     owns_cell_layer=True,
     # What an external agent may ask of this plugin -- see capabilities.py.
     capabilities_factory=_capabilities,
+    # The log1p switch moves every gate with it (server/rescale.py).
+    expression_change_factory=_expression_change,
     # Guided Tutorials: Thresholding, and the Single Cell Classifier.
     tutorials=(str(Path(__file__).parent / "tutorials"),),
 )
