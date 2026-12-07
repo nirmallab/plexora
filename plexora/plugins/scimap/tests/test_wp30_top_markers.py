@@ -89,8 +89,9 @@ def test_computational_15_the_name_groups_summary_reads_the_log_layer_on_counts_
     a = ad.read_h5ad(path)
     expected = float(np.log1p(a.X[a.obs["leiden"] == "0", 0]).mean())
     assert s["heat"]["means"][0][0] == pytest.approx(expected, abs=1e-3)
-    # Imaging keeps the main matrix.
-    assert results.summary_layer({"data_mode": "imaging", "layers": ["X", "log"]}) is None
+    # Imaging reads the log layer the heatmap draws, and the main matrix only without one.
+    assert results.summary_layer({"data_mode": "imaging", "layers": ["X", "log"]}) == "log"
+    assert results.summary_layer({"data_mode": "imaging", "layers": ["X", "scaled"]}) is None
 
 
 # -- Find markers (BIOLOGIST-R5-06, BEGINNER-R5-13, INTERPRETATION-R5-08, UX-R5-18) -----------------------

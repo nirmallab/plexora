@@ -118,14 +118,18 @@ def counts_by_image(path, column, work):
 
 
 def summary_layer(work):
-    """The layer a step summary's group means read (COMPUTATIONAL-15): on counts data the log layer (or the
-    normalized one), never raw counts in X; on imaging the main matrix, as before."""
+    """The layer a step summary's group means read (COMPUTATIONAL-15): the log layer whenever the data has one,
+    the layer the heatmap draws by default (`views.default_reading`), so a "highest in" sentence reads the
+    heatmap's own values. Without one: on counts data the normalized layer, never raw counts in X; on imaging
+    the main matrix."""
     from plexora.plugins.scimap.server import tools
 
+    layers = [str(v) for v in (work or {}).get("layers") or []]
+    if "log" in layers:
+        return "log"
     if not tools._rna(work):  # noqa: SLF001
         return None
-    layers = [str(v) for v in (work or {}).get("layers") or []]
-    return next((name for name in ("log", "normalized") if name in layers), None)
+    return "normalized" if "normalized" in layers else None
 
 
 def reads_words(layer, work) -> str:
