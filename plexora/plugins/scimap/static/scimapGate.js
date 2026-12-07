@@ -565,10 +565,13 @@ window.ScimapGate = (function () {
         node.append(h("div.sm-gate-grid" + (g.p.markerB ? "" : ".is-one"), null, markerList(view), plotCard(view, "dist"),
             g.p.markerB ? plotCard(view, "two") : null));
         view.refs.strip = strip(view);
-        node.append(h("div.sm-gate-under", null, view.refs.strip, saveActs(view)));
+        const acts = saveActs(view);
+        node.append(h("div.sm-gate-under", null, view.refs.strip, acts.edit));
         if (images(g).length > 1) node.append(imageTable(view));
         view.refs.foot = h("div.sm-gate-foot", { hidden: true });
         node.append(view.refs.foot);
+        // The step's footer, last (owner, 2026-12-06): saving is the Gate step's run.
+        node.append(acts.bar);
         ["dist", "two"].forEach((k) => {
             if (keepHeight[k] && view.refs[k] && !view.refs[k].div) view.refs[k].wrap.style.minHeight = keepHeight[k] + "px";
         });
@@ -677,9 +680,11 @@ window.ScimapGate = (function () {
         return h("div.sm-gate-bar", null, parts);
     }
 
-    /** Undo, redo, reset and save, on the row of gates under the plots. */
+    /** `edit`: undo, redo and reset, on the row of gates under the plots. `bar`: the step's footer (`stepBar`),
+     *  Save all quiet and the primary, Save gate, which saves the marker in view. */
     function saveActs(view) {
-        const { g } = view;
+        const { g, cell, ctx } = view;
+        const C = window.ScimapCells;
         const undo = iconAct("undo", "Undo  ⌘Z", () => undoRedo(view, "undo"));
         const redo = iconAct("redo", "Redo  ⇧⌘Z", () => undoRedo(view, "redo"));
         const reset = button("Reset", { icon: "refresh", class: "sm-gate-quiet sm-gate-squeeze", aria: "Reset", title: "Back to the viewer's gates",
@@ -690,9 +695,9 @@ window.ScimapGate = (function () {
                 commit(view);
             } });
         // Save writes the gate being worked on; Save all, every unsaved one.
-        const saveAll = button("Save all", { class: "sm-gate-quiet sm-gate-saveall",
+        const saveAll = button("Save all", { kind: "quiet", class: "sm-gate-saveall",
             onclick: () => saveGates(view, null) });
-        const saveBtn = button("Save", { kind: "primary", onclick: () => saveGates(view, [g.p.marker]) });
+        const saveBtn = C.runButton("Save gate", () => saveGates(view, [g.p.marker]), { icon: "save" });
         view.refs.undo = undo;
         view.refs.redo = redo;
         view.refs.reset = reset;
@@ -700,7 +705,8 @@ window.ScimapGate = (function () {
         view.refs.saveAll = saveAll;
         saveBtn.disabled = true;      // until update() has counted the drafts
         saveAll.hidden = true;
-        return h("div.sm-gate-save", null, h("span.sm-gate-acts", null, undo, redo, reset), saveAll, saveBtn);
+        return { edit: h("div.sm-gate-save", null, h("span.sm-gate-acts", null, undo, redo, reset)),
+            bar: C.stepBar(cell, ctx, { quiet: [saveAll], primary: saveBtn }) };
     }
 
     function iconAct(name, label, onclick) {

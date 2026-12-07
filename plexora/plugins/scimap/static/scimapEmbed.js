@@ -88,6 +88,8 @@ window.ScimapEmbed = (function () {
         tag: '<path d="M3 12V4h8l10 10-8 8L3 12Z" stroke-linejoin="round"/><circle cx="7.5" cy="7.5" r="1.4" fill="currentColor"/>',
         help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17v.5"/>',
         external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+        // View in tissue's mark, the notebook's own (scimapIcons.js `image`).
+        image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
         download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
         full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
         unfull: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
@@ -648,9 +650,10 @@ window.ScimapEmbed = (function () {
                 const help = this.iconButton("help", "How to select", (e) => this.showHelp(e.currentTarget));
                 // Read-only, onOpenInViewer opens one cell from the hover card
                 // instead (openCell), so the bar does not offer the window.
-                const openViewer = this.o.onOpenInViewer && !this.readOnly ? h("button.sm-emb-btn", { type: "button",
+                // View in tissue reads as one control across the notebook: outlined, the image mark (`.sm-view-tissue`).
+                const openViewer = this.o.onOpenInViewer && !this.readOnly ? h("button.sm-emb-btn.sm-view-tissue", { type: "button",
                     "data-tip": "This embedding in a window over the tissue; a selection there shows on the image",
-                    onclick: () => this.o.onOpenInViewer(this.handoff()) }, icon("external", 14), "View in tissue") : null;
+                    onclick: () => this.o.onOpenInViewer(this.handoff()) }, icon("image", 14), "View in tissue") : null;
                 this.downloadButton = this.iconButton("download", "Download the figure", (e) => this.o.download && this.o.download(e.currentTarget), ".is-box");
                 this.keyField = h("span.sm-emb-keyfield", { hidden: true }, this.keySelect);
                 // The image a tissue map shows, picked on the plot (one image for every map).
@@ -2384,8 +2387,8 @@ window.ScimapEmbed = (function () {
                     h("span.sm-emb-inspect-k", null, v.column + (v.detail ? " (" + v.detail + ")" : "")),
                     h("span.sm-emb-inspect-v", null, v.text)) : null,
                 idNode,
-                pinned && open ? h("button.sm-emb-inspect-open", { type: "button", onclick: () => open(this.cellRef(i)) },
-                    icon("external", 12), h("span", null, "View in tissue")) : null);
+                pinned && open ? h("button.sm-emb-inspect-open.sm-view-tissue", { type: "button", onclick: () => open(this.cellRef(i)) },
+                    icon("image", 13), h("span", null, "View in tissue")) : null);
             card.classList.toggle("is-pinned", Boolean(pinned));
             card.hidden = false;
             this.placeCard();

@@ -63,8 +63,9 @@ window.ScimapGuide = (function () {
     }
 
     function runButton(section) {
-        return section.querySelector("[data-run]:not(:disabled)") || section.querySelector(".sm-run-row .sm-btn-primary") ||
-            byText(section, "button", [/^Save names$/, /^Save( all)?$/, /^Run again$/, /^Rerun$/, /^Retry$/, /^Run( as v\d+)?$/]);
+        // A primary that opens a sheet or the setup (`data-opens`) is not where a run starts.
+        return section.querySelector("[data-run]:not(:disabled)") || section.querySelector(".sm-run-row .sm-btn-primary:not([data-opens])") ||
+            byText(section, "button", [/^Save names$/, /^Save( gate| all)?$/, /^Run again$/, /^Rerun$/, /^Retry$/, /^Run( as v\d+)?$/]);
     }
 
     const ANCHORS = {
@@ -108,7 +109,7 @@ window.ScimapGuide = (function () {
             }
             return null;
         },
-        "cell.tv": (t, s) => s && (s.querySelector(".sm-foot-act") || s.querySelector(".sm-tv")),
+        "cell.tv": (t, s) => s && (s.querySelector(".sm-stepbar .sm-view-tissue") || s.querySelector(".sm-tv")),
         "cell.menu": (t, s) => s && s.querySelector('.sm-cell-head button[aria-label="Step menu"]'),
         "cell.stale": (t, s) => s && (s.querySelector(".sm-stale") || s.querySelector(".sm-cell-head")),
         // The Gate step's own parts, when the Gate step is in this notebook.
@@ -117,7 +118,7 @@ window.ScimapGuide = (function () {
             || ws.root.querySelector('[data-guide="' + t.guide + '"]'),
         "gate.markers": (t, s) => s && (s.querySelector(".sm-gate-markers") || s.querySelector(".sm-gate")),
         "gate.plot": (t, s) => s && (s.querySelector('[data-guide="gate.plot:' + t.which + '"]') || s.querySelector(".sm-gate")),
-        "gate.save": (t, s) => s && byText(s, "button", [/^Save( all)?$/]),
+        "gate.save": (t, s) => s && (byText(s, ".sm-gate .sm-stepbar button", [/^Save gate$/, /^Save all \d+$/]) || s.querySelector(".sm-gate .sm-stepbar [data-run]")),
         "gate.viewer": (t, s) => s && (s.querySelector('[data-guide="gate.viewer"]') || byText(s, "button", [/viewer|on the image/i])),
     };
 

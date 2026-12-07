@@ -1013,12 +1013,19 @@ window.ScimapCells = (function () {
             h("span.sm-hint", null, opts.hint || ""), opts.quiet || null, skip, opts.primary || null);
     }
 
-    /** A finished step's footer: View in tissue and Rerun, both quiet; Rerun is the primary when a data setting
-     *  changed under the result. An out-of-date result's banner holds its own way on, so Rerun is left out. */
-    function doneBar(cell, ctx) {
+    /** View in tissue, one control across the notebook (owner, 2026-12-06): an outlined button with the image mark,
+     *  28px, in normal ink. The embedding's bar and its cell card draw the same (`.sm-view-tissue`). */
+    function viewTissueButton(onclick, opts) {
+        return button(window.ScimapKit.VIEW_IN_TISSUE, Object.assign({ icon: "image", class: "sm-view-tissue", onclick }, opts || {}));
+    }
+
+    /** A finished step's footer, at the bottom of the card under its result: View in tissue is its main action,
+     *  outlined and last; Rerun quiet beside it. When a data setting changed under the result Rerun is the primary
+     *  and View in tissue stays outlined before it. An out-of-date result's banner holds its own way on, so Rerun is
+     *  left out. `o.quiet`: the step's own quiet actions, first (Regions' Edit ROIs). */
+    function doneBar(cell, ctx, o) {
         const viewable = canView(cell, ctx);
-        const view = button(window.ScimapKit.VIEW_IN_TISSUE, { kind: "quiet", icon: "image", class: "sm-foot-act",
-            onclick: () => ctx.viewInViewer(cell.id, imageBody()) });
+        const view = viewTissueButton(() => ctx.viewInViewer(cell.id, imageBody()));
         view.title = viewable.ok ? window.ScimapKit.VIEW_IN_TISSUE : viewable.why;
         if (!viewable.ok) view.disabled = true;
         const dataMoved = cell.state === "outdated" && cell.stale && cell.stale.kind === "data";
@@ -1026,7 +1033,17 @@ window.ScimapCells = (function () {
         const again = banner || cell.state === "running" ? null
             : runButton("Rerun", () => ctx.run(cell.id), { kind: dataMoved ? "primary" : "quiet", icon: "refresh" });
         if (again) again.setAttribute("data-tooltip", "Run this step again as a new version");
-        return stepBar(cell, ctx, { quiet: [view], primary: again, next: false });
+        const own = (o && o.quiet) || [];
+        if (again && dataMoved) return stepBar(cell, ctx, { quiet: own.concat([view]), primary: again, next: false });
+        return stepBar(cell, ctx, { quiet: own.concat(again ? [again] : []), primary: view, next: false });
+    }
+
+    /** A setup step's primary that opens a sheet or a page rather than starting a run (Prepare data, Add ROIs,
+     *  Open in Subsets): solid ink like a run's, without `data-run`, and marked so "Starting…" never lands on it. */
+    function opensButton(label, onclick, opts) {
+        const b = button(label, Object.assign({ kind: "primary", icon: "chevR", onclick }, opts || {}));
+        b.setAttribute("data-opens", "");
+        return b;
     }
 
     /** A running step's footer: Stop, and the primary saying so. */
@@ -2161,6 +2178,16 @@ window.ScimapCells = (function () {
         return section;
     }
 
+    /** A step's body before it has run, or with its settings open: the settings, then the footer. Prepare,
+     *  Name groups, Regions and Subset draw their own bodies; each hands back its footer (`stepBar`) last. */
+    function configureBody(cell, ctx) {
+        if (cell.tool === "prepare") return window.ScimapPrepare.manager(cell, ctx);
+        if (cell.tool === NAMES_TOOL) return mappingBody(cell, ctx);
+        if (cell.tool === "regions") return window.ScimapRegions.form(cell, ctx);
+        if (cell.tool === "subset") return window.ScimapSubset.form(cell, ctx);
+        return form(cell, ctx, {}).filter(Boolean);
+    }
+
     function renderStep(cell, ctx) {
         const tool = ctx.tools[cell.tool];
         if (!tool) {
@@ -2188,11 +2215,7 @@ window.ScimapCells = (function () {
             section.append(head(cell, ctx, { settings: true }));
             const said = stepNotice(cell, ctx);
             if (said) section.append(said);
-            if (cell.tool === "prepare") section.append(window.ScimapPrepare.manager(cell, ctx));
-            else if (cell.tool === NAMES_TOOL) section.append(...mappingBody(cell, ctx));
-            else if (cell.tool === "regions") section.append(window.ScimapRegions.form(cell, ctx));
-            else if (cell.tool === "subset") section.append(window.ScimapSubset.form(cell, ctx));
-            else section.append(...form(cell, ctx, {}).filter(Boolean));
+            section.append(...configureBody(cell, ctx));
             return section;
         }
         let sub = "";
@@ -2247,8 +2270,8 @@ window.ScimapCells = (function () {
         if (imported) section.append(imported);
 
         // The structure every step shares (owner, 2026-12-06): head, notes, settings, More settings and
-        // Advanced, the footer, the result. A running step: its progress line, then the footer with Stop and the
-        // primary saying "Running…", where Run was pressed.
+        // Advanced, the footer; a finished step: head, result, footer. A running step: its progress line, then the
+        // footer with Stop and the primary saying "Running…", where Run was pressed.
         if (cell.state === "running") {
             section.append(progress(cell, ctx), runningBar(cell, ctx));
             return section;
@@ -2263,11 +2286,7 @@ window.ScimapCells = (function () {
             return section;
         }
         if (configure) {
-            if (cell.tool === "prepare") section.append(window.ScimapPrepare.manager(cell, ctx));
-            else if (cell.tool === NAMES_TOOL) section.append(...mappingBody(cell, ctx));
-            else if (cell.tool === "regions") section.append(window.ScimapRegions.form(cell, ctx));
-            else if (cell.tool === "subset") section.append(window.ScimapSubset.form(cell, ctx));
-            else section.append(...form(cell, ctx, {}).filter(Boolean));
+            section.append(...configureBody(cell, ctx));
             return section;
         }
         if (!run) return section;
@@ -2290,16 +2309,14 @@ window.ScimapCells = (function () {
             if (!cell.collapsed) section.append(window.ScimapRegions.summary(cell, ctx));
         }
         if (cell.tool === "subset") {
-            // Its result is data, not a figure: what it kept and the way onto it.
-            section.append(window.ScimapSubset.done(cell, ctx));
+            // Its result is data, not a figure: what it kept and the way onto it, then its footer.
+            section.append(...window.ScimapSubset.done(cell, ctx));
             return section;
         }
         if (cell.tool === "prepare") {
-            section.append(window.ScimapPrepare.done(cell, ctx));
+            section.append(...window.ScimapPrepare.done(cell, ctx));
             return section;
         }
-        // A finished step's footer above its result: View in tissue, Rerun.
-        if (cell.state !== "failed") section.append(doneBar(cell, ctx));
         // data-guide-state: whether the figures are in yet, the one signal a
         // guide pointing at a plot has that the result is on screen.
         const slot = h("div.sm-result", { "data-guide-state": "pending" });
@@ -2310,6 +2327,11 @@ window.ScimapCells = (function () {
         section.append(slot);
         const next = followups(cell, ctx);
         if (next) section.append(...next);
+        // A finished step's footer goes under its result, at the bottom of the card (owner, 2026-12-06): the
+        // figure starts right under the head. View in tissue, Rerun; Regions adds Edit ROIs.
+        if (cell.state !== "failed") {
+            section.append(doneBar(cell, ctx, cell.tool === "regions" ? { quiet: [window.ScimapRegions.editButton(cell, ctx)] } : null));
+        }
         Promise.all([ctx.result(cell.id, run.run_id),
             // The views on offer and the panels the step shows; a UMAP's
             // embedding is drawn by the page, so nothing is drawn for it here.
@@ -2338,5 +2360,5 @@ window.ScimapCells = (function () {
     }
 
     return { render, shownRun, nextSteps, nextPart, statePill, canDelete, deleteButton, openSettings, failure, rulesEditor, leaveOutWords, scopeWords,
-        nameTable, followups, stepBar, runButton, actionLabel };
+        nameTable, followups, stepBar, runButton, opensButton, viewTissueButton, actionLabel };
 })();

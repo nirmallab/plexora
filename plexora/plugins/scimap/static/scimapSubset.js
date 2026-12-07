@@ -99,25 +99,29 @@ window.ScimapSubset = (function () {
         return (id && nodes.find((n) => n.id === id)) || nodes.find((n) => n.cell === cell.id) || null;
     }
 
+    /** [card, footer]: a subset the Subsets tree holds; its footer's primary opens it there. */
     function treeCard(cell, ctx, node) {
         const path = [];
         const nodes = ((ctx.view.subsets || {}).nodes) || [];
         for (let n = node; n; n = nodes.find((x) => x.id === n.parent)) path.unshift(n.name);
-        return h("div.sm-sub-done.is-node", null,
+        const Cells = window.ScimapCells;
+        return [h("div.sm-sub-done.is-node", null,
             h("div.sm-sub-done-head", null,
                 h("span.sm-sub-done-icon", { "aria-hidden": "true" }, icon("filter", "sm")),
                 h("div.sm-sub-done-text", null, h("strong", null, node.name),
                     h("span", null, ["All cells", ...path.slice(0, -1)].join(" › ")))),
-            h("div.sm-sub-chips.is-conds", null, h("span.sm-sub-chip", null, node.words || "Every cell")),
-            h("div.sm-sub-actions", null,
-                button("Open in Subsets", { class: "sm-btn-sm", icon: "filter",
-                    onclick: (e) => ctx.ws.openSubsets(e.currentTarget, node.id) })));
+            h("div.sm-sub-chips.is-conds", null, h("span.sm-sub-chip", null, node.words || "Every cell"))),
+        Cells.stepBar(cell, ctx, { primary: Cells.opensButton("Open in Subsets", (e) => ctx.ws.openSubsets(e.currentTarget, node.id),
+            { icon: "filter" }) })];
     }
 
+    /** [the conditions and their preview, footer]. The footer holds Reset filters (quiet) and the primary, Make the
+     *  subset; both follow the conditions as they change (`paintLeft`). */
     function form(cell, ctx) {
         const params = cell.params || {};
         const tree = ctx.view.subsets && ctx.view.subsets.tree ? nodeOf(cell, ctx) : null;
         if (tree) return treeCard(cell, ctx, tree);
+        const Cells = window.ScimapCells;
         const local = ctx.local(cell.id);
         if (!local.rows) local.rows = rowsOf(params.where);
         if (!local.rows.length) local.rows.push({ column: null, rule: [] });
@@ -129,6 +133,13 @@ window.ScimapSubset = (function () {
         const waiting = needs(ctx);
         let timer = null;
         let seq = 0;
+        const go = Cells.runButton(cell.run ? "Make it again" : Cells.actionLabel(ctx.tools[cell.tool]), () => ctx.run(cell.id));
+        const resetBtn = h("button.sm-btn.sm-btn-quiet", { type: "button", onclick: () => {
+            local.rows = [{ column: null, rule: [] }];
+            save();
+            paintLeft();
+        } }, icon("undo", "xs"), h("span", null, "Reset filters"));
+        const bar = Cells.stepBar(cell, ctx, { quiet: [resetBtn], primary: go });
 
         function save() {
             ctx.setParams(cell.id, { where: whereOf(local.rows) });
@@ -189,21 +200,14 @@ window.ScimapSubset = (function () {
                 ctx.setParams(cell.id, { name: name.input.value.trim() || null });
             });
             left.append(h("label.sm-sub-name", null, h("span.sm-sub-label", null, "Name"), name.node));
+            // The footer's actions follow the conditions: Make the subset waits for one that keeps a cell.
             const any = Object.keys(whereOf(local.rows)).length > 0;
             const kept = local.preview && !local.error ? local.preview.kept : null;
-            const go = button(cell.run ? "Make it again" : "Make the subset", { kind: "primary", icon: "play",
-                disabled: !any || Boolean(waiting) || kept === 0 || null,
-                onclick: () => ctx.run(cell.id) });
-            if (waiting) go.setAttribute("data-tooltip", waiting);
-            else if (!any) go.setAttribute("data-tooltip", "Add a condition first");
-            else if (kept === 0) go.setAttribute("data-tooltip", "No cell meets every condition");
-            left.append(h("div.sm-sub-actions", null,
-                h("button.sm-btn.sm-btn-quiet", { type: "button", disabled: !any || null, onclick: () => {
-                    local.rows = [{ column: null, rule: [] }];
-                    save();
-                    paintLeft();
-                } }, icon("undo", "xs"), h("span", null, "Reset filters")),
-                h("span.sm-spacer"), go));
+            go.disabled = !any || Boolean(waiting) || kept === 0;
+            const why = waiting || (!any ? "Add a condition first" : kept === 0 ? "No cell meets every condition" : null);
+            if (why) go.setAttribute("data-tooltip", why);
+            else go.removeAttribute("data-tooltip");
+            resetBtn.disabled = !any;
             left.append(h("p.sm-sub-keep", null, "The subset is new data; nothing is deleted. It stays in the notebook's folder until you keep it with Save data."));
         }
 
@@ -469,7 +473,7 @@ window.ScimapSubset = (function () {
         paintLeft();
         paintRight();
         if (!waiting) schedule(true);
-        return wrap;
+        return [wrap, bar];
     }
 
     function short(v) {
@@ -524,7 +528,23 @@ window.ScimapSubset = (function () {
         const conditions = eff.conditions || [];
         const share = kept !== undefined && kept !== null && of ? kept / of : null;
         const local = ctx.local(cell.id);
-        return h("div.sm-sub-done", null,
+        // The footer: the way back to its conditions and Save data, quiet; using it below, the way on, outlined and
+        // last, as View in tissue is on a finished step.
+        const back = tree ? button("Open in Subsets", { kind: "quiet", icon: "filter",
+            onclick: (e) => ctx.ws.openSubsets(e.currentTarget, tree.id) })
+            : button("Edit filters", { kind: "quiet", icon: "pen", onclick: () => {
+                local.settings = true;
+                local.history = false;
+                local.rows = null;
+                ctx.rerender(cell.id, true);
+            } });
+        const keep = button("Save data…", { kind: "quiet", icon: "save", onclick: () => ctx.saveData() });
+        const use = later.length ? button("Use it in the " + later.length + " step" + (later.length === 1 ? "" : "s") + " below", {
+            icon: "swap", class: "sm-sub-use",
+            onclick: () => Promise.all(later.map((c) => ctx.op({ op: "set_data", id: c.id, data_id: made.id }, { quiet: true })))
+                .then(() => ctx.refreshView()) }) : null;
+        const foot = window.ScimapCells.stepBar(cell, ctx, { quiet: [back, keep], primary: use, next: false });
+        return [h("div.sm-sub-done", null,
             h("div.sm-sub-done-head", null,
                 h("span.sm-sub-done-icon", { "aria-hidden": "true" }, icon("filter", "sm")),
                 h("div.sm-sub-done-text", null,
@@ -534,22 +554,7 @@ window.ScimapSubset = (function () {
                         share !== null ? " · " + pctText(share) : "",
                         imagesKept !== null ? " · " + (imagesOf ? fmt.count(imagesKept) + " of " + plural(imagesOf, "image") : plural(imagesKept, "image")) : "",
                         entry.saved ? " · saved" : " · in the notebook's folder until you save it"))),
-            conditions.length ? h("div.sm-sub-chips.is-conds", null, conditions.map((t) => h("span.sm-sub-chip", null, t))) : null,
-            h("div.sm-sub-actions", null,
-                tree ? button("Open in Subsets", { class: "sm-btn-sm", icon: "filter",
-                    onclick: (e) => ctx.ws.openSubsets(e.currentTarget, tree.id) })
-                    : button("Edit filters", { class: "sm-btn-sm", icon: "pen", onclick: () => {
-                        local.settings = true;
-                        local.history = false;
-                        local.rows = null;
-                        ctx.rerender(cell.id, true);
-                    } }),
-                h("span.sm-spacer"),
-                later.length ? button("Use it in the " + later.length + " step" + (later.length === 1 ? "" : "s") + " below", {
-                    class: "sm-btn-sm", icon: "swap",
-                    onclick: () => Promise.all(later.map((c) => ctx.op({ op: "set_data", id: c.id, data_id: made.id }, { quiet: true })))
-                        .then(() => ctx.refreshView()) }) : null,
-                button("Save data…", { class: "sm-btn-sm", icon: "save", onclick: () => ctx.saveData() })));
+            conditions.length ? h("div.sm-sub-chips.is-conds", null, conditions.map((t) => h("span.sm-sub-chip", null, t))) : null), foot];
     }
 
     return { form, done, count, preview };

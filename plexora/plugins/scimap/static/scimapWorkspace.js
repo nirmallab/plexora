@@ -2178,7 +2178,8 @@ window.ScimapWorkspace = (function () {
         startingRun(cellId) {
             const node = this.cellNodes.get(cellId);
             // The footer's primary carries `data-run` (its words are the tool's own: "Run clustering").
-            const btn = node && (node.querySelector("[data-run]:not(:disabled)") || node.querySelector(".sm-run-row .sm-btn-primary") ||
+            // A primary that opens a sheet or the setup (`data-opens`: Prepare data, Add ROIs) never says "Starting…".
+            const btn = node && (node.querySelector("[data-run]:not(:disabled)") || node.querySelector(".sm-run-row .sm-btn-primary:not([data-opens])") ||
                 [...node.querySelectorAll("button")].find((b) => /^(Run( again| as v\d+)?|Rerun|Retry)$/.test(b.textContent.trim())));
             if (!btn || btn.disabled) return () => {};
             const before = Array.from(btn.childNodes);

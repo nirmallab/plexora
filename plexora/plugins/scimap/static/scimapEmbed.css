@@ -326,6 +326,28 @@
     background: var(--e-face-2);
 }
 
+/* View in tissue, one control across the notebook (scimap.css `.sm-view-tissue`): outlined in the stronger edge,
+   normal ink, 28px, 8px corners. On the plot's bar and on a pinned cell's card. */
+.sm-emb-btn.sm-view-tissue,
+.sm-emb-inspect-open.sm-view-tissue {
+    background: var(--e-face);
+    border: 1px solid var(--e-edge-2);
+    border-radius: 8px;
+    color: var(--e-ink);
+    font-size: 12px;
+    font-weight: 500;
+    gap: 6px;
+    height: 28px;
+    padding: 0 11px 0 9px;
+    transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.sm-emb-btn.sm-view-tissue:hover,
+.sm-emb-inspect-open.sm-view-tissue:hover {
+    background: var(--e-face-2);
+    border-color: var(--e-off);
+}
+
 .sm-emb-message {
     align-items: center;
     color: var(--e-ink-3);

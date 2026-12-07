@@ -365,7 +365,6 @@
 .sm-rg-sum-text strong { color: var(--sm-ink); font-size: 13.5px; font-variant-numeric: tabular-nums; }
 .sm-rg-sum-text span { color: var(--text-muted); font-size: 12px; }
 .sm-rg-sum-text span:empty { display: none; }
-.sm-rg-sum-actions { align-items: center; display: flex; flex: none; gap: 4px; }
 .sm-rg-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-left: 46px; }
 .sm-rg-chip {
     align-items: center; background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: 999px; display: inline-flex;
