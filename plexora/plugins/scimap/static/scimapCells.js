@@ -282,12 +282,20 @@ window.ScimapCells = (function () {
             // and crowded start unticked ("kept, flagged").
             const kept = new Set();
             const byDefault = new Set(offer.kept_by_default || []);
+            // Check quality's rows (body.categories): the cycle kept through (cyclic imaging, SCIMAP Pro's
+            // pp.cycleRetention column), whether it applies, and the images left out whole.
+            const cyc = { info: null, through: null, on: true, out: new Set(), imageColumn: null, listeners: [] };
             const whereOf = () => {
                 if (!offer.column) return offer.count;
-                return { [offer.column]: ["keep"].concat(Array.from(kept)) };
+                const where = { [offer.column]: ["keep"].concat(Array.from(kept)) };
+                if (cyc.imageColumn && cyc.out.size) where[cyc.imageColumn] = { not: Array.from(cyc.out) };
+                if (cyc.info && cyc.on) where[cyc.info.column] = { min: cyc.through };
+                return where;
             };
             const act = button(offer.label, { class: "sm-btn-sm", onclick: async () => {
                 const params = Object.assign({}, offer.params, { where: whereOf() });
+                const markers = cycleMarkers(cyc, ctx);
+                if (markers) params.markers = markers;
                 const id = await ctx.addTool(offer.tool, params, cell.id, { offer: true });
                 if (id && offer.run) ctx.run(id);
             } });
@@ -301,16 +309,19 @@ window.ScimapCells = (function () {
                     button("Undo", { class: "sm-btn-sm", kind: "quiet", onclick: () => ignore(false) }),
                     h("span.sm-spacer"), act);
             }
-            const skip = button("Ignore flags", { class: "sm-btn-sm", kind: "quiet", onclick: () => ignore(true) });
+            const skip = button("Ignore", { class: "sm-btn-sm", kind: "quiet", onclick: () => ignore(true) });
             skip.setAttribute("data-tooltip", "Keep every cell and stop the reminders. The flags stay in the data.");
             const chips = h("div.sm-followup-reasons", { role: "group", "aria-label": "Reasons to leave out" });
             let reasons = [];
+            let sections = false;
             const types = h("div.sm-followup-types", { hidden: true });
+            const panel = h("div.sm-cycles-host");
             const recount = () => {
                 if (!offer.count || !window.ScimapSubset) return;
                 window.ScimapSubset.count(ctx, cell.id, whereOf()).then((a) => {
                     const left = a.of - a.count;
-                    if (!left && !kept.size) {
+                    const dropped = cyc.info ? droppedMarkers(cyc).length : 0;
+                    if (!left && !dropped && !kept.size && !cyc.info) {
                         // A subset of every cell would only copy the data.
                         text.textContent = "No cells were flagged.";
                         act.remove();
@@ -319,8 +330,16 @@ window.ScimapCells = (function () {
                         types.remove();
                         return;
                     }
-                    act.disabled = !left;
-                    // Which flags go: the rest are kept by design (BIOLOGIST-R5-04).
+                    act.disabled = !left && !dropped;
+                    if (sections) {
+                        // The whole decision in one line: what goes, then one button.
+                        const parts = [left ? "Leave out " + n(left) + " of " + n(a.of) + " cells" : "Keep every cell"];
+                        if (dropped) parts.push("drop " + dropped + " marker" + (dropped === 1 ? "" : "s"));
+                        if (cyc.out.size) parts.push(cyc.out.size + " image" + (cyc.out.size === 1 ? "" : "s") + " whole");
+                        text.textContent = parts.join(" · ");
+                        act.textContent = left || dropped ? "Apply" : offer.label;
+                        return;
+                    }
                     const going = reasons.filter((r) => !kept.has(r.value)).map((r) => r.value);
                     text.textContent = left ? leaveOutWords(left, a.of, going) : "Nothing left out: tick a reason.";
                 }).catch(() => null);
@@ -344,6 +363,20 @@ window.ScimapCells = (function () {
                 ctx.result(cell.id, (cell.run || {}).run_id).then((body) => {
                     reasons = (body && body.reasons) || [];
                     reasons.forEach((r) => { if (byDefault.has(r.value)) kept.add(r.value); });
+                    if (body && body.categories) {
+                        sections = true;
+                        cyc.imageColumn = (body.cycles && body.cycles.image_column) || (ctx.work && ctx.work.image_column) || "imageid";
+                        if (body.cycles) {
+                            cyc.info = body.cycles;
+                            cyc.through = body.cycles.suggest_through;
+                        }
+                        // Whole images go by the image, not by their cells' reason: the odd ones start ticked.
+                        kept.add("odd image");
+                        (body.image_review || []).forEach((r) => { if (r.odd) cyc.out.add(r.image); });
+                        panel.append(qcSections(body, kept, byDefault, cyc, ctx, recount));
+                        recount();
+                        return;
+                    }
                     if (reasons.length >= 2 || kept.size) {
                         chips.append(h("span.sm-followup-label", null, "Leave out"));
                         reasons.forEach((r) => {
@@ -364,15 +397,437 @@ window.ScimapCells = (function () {
             } else {
                 recount();
             }
-            return h("div.sm-followups", null, icon(offer.tool === "subset" ? "filter" : "plus"), text, act, skip, chips, types);
+            return h("div.sm-followups", null, icon(offer.tool === "subset" ? "filter" : "plus"), text, act, skip, panel, chips, types);
         });
     }
+
+    /** The markers of the cycles after the one kept through; none when the cycles' markers are not known. */
+    function droppedMarkers(cyc) {
+        const out = [];
+        if (!cyc.on || !cyc.info) return out;
+        (cyc.info.cycles || []).forEach((c) => {
+            if (c.index > cyc.through && Array.isArray(c.markers)) out.push(...c.markers);
+        });
+        return out;
+    }
+
+    /** The markers a leave-out keeps, or null when it keeps them all. */
+    function cycleMarkers(cyc, ctx) {
+        const gone = new Set(droppedMarkers(cyc));
+        if (!gone.size) return null;
+        return ((ctx.work && ctx.work.markers) || []).filter((m) => !gone.has(m));
+    }
+
+    /** Check quality's leave-out as rows, one per kind of flag (server: tools.QUALITY_CATEGORIES): a tick, a name,
+     *  a count; what it means is the name's tooltip. Whole images and Lost across cycles open for their choices. */
+    function qcSections(body, kept, byDefault, cyc, ctx, changed) {
+        const rows = [];
+        const cats = (body.categories || []).filter((c) => c.key !== "images");
+        // Whole images whenever an image could go, Lost across cycles whenever cycles were read.
+        if (imageCandidates(body, cyc).length) {
+            rows.push(imagesRow(body, cyc, changed));
+        }
+        if (cyc.info) rows.push(cyclesRow(body, cyc, ctx, changed));
+        cats.forEach((cat) => rows.push(reasonRow(cat, kept, byDefault, changed)));
+        // Image QC first, as the viewer's own call; then images, cycles, cells, position.
+        const order = ["image_qc", "images", "cycles", "cells", "position", "other"];
+        rows.sort((a, b) => order.indexOf(a.dataset.category) - order.indexOf(b.dataset.category));
+        return h("div.sm-qc-rows", { role: "group", "aria-label": "Flags to leave out, by kind" }, rows);
+    }
+
+    /** One row: a tick (or an icon), the name with its meaning as tooltip, what it holds on the right, and an
+     *  optional body that a chevron opens. */
+    function qcRow(key, title, help, control, meta, body, open) {
+        const chevron = body ? iconButton("chevD", "Show " + title, () => {
+            const opened = body.hidden;
+            body.hidden = !opened;
+            chevron.setAttribute("aria-expanded", opened ? "true" : "false");
+            row.classList.toggle("is-open", opened);
+        }, "sm-qc-chev") : null;
+        if (chevron) chevron.setAttribute("aria-expanded", open ? "true" : "false");
+        if (body) body.hidden = !open;
+        const row = h("div.sm-qc-row" + (open ? ".is-open" : ""), { "data-category": key },
+            h("div.sm-qc-line", null, control,
+                h("span.sm-qc-title", { "data-tooltip": help || null }, title), meta, chevron),
+            body);
+        return row;
+    }
+
+    function reasonRow(cat, kept, byDefault, changed) {
+        const values = (cat.reasons || []).map((r) => r.value);
+        const box = h("input", { type: "checkbox", "aria-label": "Leave out " + cat.title });
+        const count = h("span.sm-qc-count");
+        const subs = [];
+        const sync = () => {
+            const going = (cat.reasons || []).filter((r) => !kept.has(r.value));
+            box.checked = going.length === values.length;
+            box.indeterminate = going.length > 0 && going.length < values.length;
+            count.textContent = n(going.reduce((s, r) => s + r.n, 0)) + (going.length < values.length ? " of " + n(cat.n) : "");
+            row.classList.toggle("is-off", going.length === 0);
+            subs.forEach((f) => f());
+        };
+        box.addEventListener("change", () => {
+            values.forEach((v) => { if (box.checked) kept.delete(v); else kept.add(v); });
+            sync();
+            changed();
+        });
+        let body = null;
+        if (values.length > 1) {
+            body = h("div.sm-qc-reasons");
+            (cat.reasons || []).forEach((r) => {
+                const sub = h("input", { type: "checkbox", onchange: () => {
+                    if (sub.checked) kept.delete(r.value); else kept.add(r.value);
+                    sync();
+                    changed();
+                } });
+                const label = h("label.sm-followup-reason", null, sub, h("span", null, r.label), h("span.sm-followup-n", null, n(r.n)));
+                subs.push(() => { sub.checked = !kept.has(r.value); label.classList.toggle("is-kept", !sub.checked); });
+                body.append(label);
+            });
+        }
+        const row = qcRow(cat.key, cat.title, cat.help, box, count, body, false);
+        sync();
+        return row;
+    }
+
+    /** The images worth a decision, worst first: failed as a whole, or under the image share by the last cycle, or
+     *  under the keep share at the cycle kept through. Each `{image, why, kept, odd, suggested, n}`. */
+    function imageCandidates(body, cyc) {
+        const info = cyc.info;
+        const byImage = new Map(((info && info.images) || []).map((i) => [i.image, i]));
+        const position = info ? Math.max(0, (info.cycles || []).findIndex((c) => c.index === cyc.through)) : 0;
+        const lastPos = info ? (info.cycles || []).length - 1 : 0;
+        const out = [];
+        (body.image_review || []).forEach((r) => {
+            const curve = byImage.get(r.image);
+            const now = curve && cyc.on ? curve.kept[position] : null;
+            const end = curve ? curve.kept[lastPos] : null;
+            const suggested = Boolean(r.odd) || (info && (info.suggest_out || []).includes(r.image));
+            const low = now !== null && now < info.keep_share;
+            if (!r.odd && !suggested && !low) return;
+            const why = r.odd ? "unlike the others"
+                : end !== null && end < info.image_out ? Math.round(100 * end) + "% by cycle " + info.cycles[lastPos].index
+                    : Math.round(100 * now) + "% at cycle " + cyc.through;
+            out.push({ image: r.image, why, kept: now, odd: Boolean(r.odd), suggested, n: r.n });
+        });
+        return out.sort((a, b) => (b.odd - a.odd) || ((a.kept === null ? 1 : a.kept) - (b.kept === null ? 1 : b.kept)));
+    }
+
+    /** Whole images: how many go, one button for the suggested ones; opened, the images worth a look and every
+     *  image behind Show all, filtered by name -- for 100 images as for 4. */
+    function imagesRow(body, cyc, changed) {
+        const all = body.image_review || [];
+        const meta = h("span.sm-qc-count");
+        const action = h("span.sm-qc-action");
+        const list = h("div.sm-qc-images");
+        let showAll = false;
+        let filter = "";
+        const tell = () => { cyc.listeners.forEach((f) => f()); changed(); };
+        const line = (r, why) => {
+            const box = h("input", { type: "checkbox", checked: cyc.out.has(r.image), "aria-label": "Leave " + r.image + " out",
+                onchange: () => { if (box.checked) cyc.out.add(r.image); else cyc.out.delete(r.image); tell(); } });
+            return h("label.sm-qc-image" + (cyc.out.has(r.image) ? ".is-out" : ""), { title: r.image }, box,
+                h("span.sm-qc-image-name", null, r.image), h("span.sm-qc-image-why", null, why || ""));
+        };
+        const draw = () => {
+            const found = imageCandidates(body, cyc);
+            const suggested = found.filter((c) => c.suggested);
+            const cells = all.filter((r) => cyc.out.has(r.image)).reduce((s, r) => s + (r.n || 0), 0);
+            meta.textContent = cyc.out.size ? cyc.out.size + " out · " + n(cells) + " cells" : "none out";
+            action.textContent = "";
+            const pending = suggested.filter((c) => !cyc.out.has(c.image));
+            if (pending.length) {
+                action.append(button("Leave out " + pending.length + " suggested", { class: "sm-btn-sm", kind: "quiet",
+                    onclick: () => { pending.forEach((c) => cyc.out.add(c.image)); tell(); } }));
+            }
+            list.textContent = "";
+            found.forEach((c) => list.append(line(c, c.why)));
+            const toggle = button(showAll ? "Hide" : "All " + all.length + " images", { class: "sm-btn-sm", kind: "quiet",
+                onclick: () => { showAll = !showAll; draw(); } });
+            list.append(toggle);
+            if (showAll) {
+                const box = h("div.sm-qc-images-all");
+                const input = h("input.sm-input.sm-qc-filter", { type: "search", placeholder: "Filter", value: filter,
+                    "aria-label": "Filter images", oninput: () => { filter = input.value; fill(); } });
+                const fill = () => {
+                    box.textContent = "";
+                    const q = filter.trim().toLowerCase();
+                    all.filter((r) => !q || r.image.toLowerCase().includes(q)).forEach((r) => box.append(line(r, (r.pct || 0) + "%")));
+                };
+                fill();
+                list.append(input, box);
+            }
+        };
+        cyc.listeners.push(draw);
+        draw();
+        return qcRow("images", "Whole images", "Images unlike the others, or mostly lost across cycles. Left out whole.",
+            h("span.sm-qc-icon", { "aria-hidden": "true" }, icon("image", "xs")), h("span.sm-qc-meta", null, action, meta), list, true);
+    }
+
+    /** Lost across cycles: a tick, the cycle kept through and the cells it costs; opened, the options, a slider and
+     *  the plot of nuclei kept by cycle. */
+    function cyclesRow(body, cyc, ctx, changed) {
+        const info = cyc.info;
+        const count = h("span.sm-qc-count");
+        const lost = () => (info.images || []).filter((i) => !cyc.out.has(i.image)).reduce((s, i) => {
+            const p = Math.max(0, info.cycles.findIndex((c) => c.index === cyc.through));
+            return s + Math.round((i.n || 0) * (1 - i.kept[p]));
+        }, 0);
+        const sync = () => {
+            count.textContent = cyc.on ? "through cycle " + cyc.through + " · " + n(lost()) + " cells" : "off";
+            row.classList.toggle("is-off", !cyc.on);
+        };
+        const box = h("input", { type: "checkbox", checked: cyc.on, "aria-label": "Leave out cells lost across cycles",
+            onchange: () => { cyc.on = box.checked; cyc.listeners.forEach((f) => f()); changed(); } });
+        const detail = cyclePanel(cyc, ctx, changed);
+        const row = qcRow("cycles", "Lost across cycles",
+            "Cells whose nucleus is gone by a later cycle: every marker imaged after reads glass.", box, count, detail, true);
+        cyc.listeners.push(sync);
+        sync();
+        return row;
+    }
+
+    /** The options, the slider and one plot of the share of cells keeping their nucleus by cycle. The plot keeps
+     *  its size for 2 cycles or 100 and 4 images or 100: up to 3 cycles a dot per image on each later cycle, from 4
+     *  a line per image (past 12 images the median, the band of 80% of them and the images worth a look). */
+    function cyclePanel(cyc, ctx, changed) {
+        const info = cyc.info;
+        const cycles = info.cycles || [];
+        const images = info.images || [];
+        const last = cycles.length - 1;
+        const at = () => Math.max(0, cycles.findIndex((c) => c.index === cyc.through));
+        const total = ((ctx.work && ctx.work.markers) || []).length;
+        const known = cycles.every((c) => Array.isArray(c.markers));
+        const markersKept = (position) => total - cycles.slice(position + 1)
+            .reduce((s, c) => s + (Array.isArray(c.markers) ? c.markers.length : 0), 0);
+        const NS = "http://www.w3.org/2000/svg";
+        const el = (tag, attrs, text) => {
+            const node = document.createElementNS(NS, tag);
+            Object.entries(attrs || {}).forEach(([k, v]) => node.setAttribute(k, v));
+            if (text !== undefined) node.textContent = text;
+            return node;
+        };
+        const strip = cycles.length <= 3;
+        const W = 560, L = 40, R = 12, T = 8;
+        const H = strip ? 24 + 30 * last : 132, B = strip ? 20 : 24;
+        const svg = el("svg", { class: "sm-cycles-chart", viewBox: "0 0 " + W + " " + H, role: "img",
+            "aria-label": "Share of each image's cells keeping their nucleus, by cycle" });
+        const card = { node: h("div.sm-cycles-card", { hidden: true, role: "dialog", "aria-label": "Image" }),
+            image: null, pinned: null, timer: 0 };
+        const plot = h("div.sm-cycles-plot", null, svg, card.node);
+        const quantile = (sorted, q) => {
+            if (!sorted.length) return 1;
+            const p = (sorted.length - 1) * q;
+            const lo = Math.floor(p), hi = Math.ceil(p);
+            return sorted[lo] + (sorted[hi] - sorted[lo]) * (p - lo);
+        };
+        const worth = () => new Set(imageCandidates({ image_review: images.map((i) => ({ image: i.image })) }, cyc).map((c) => c.image));
+
+        function showCard(img, event) {
+            clearTimeout(card.timer);
+            card.image = img.image;
+            const out = cyc.out.has(img.image);
+            card.node.textContent = "";
+            card.node.append(h("strong.sm-cycles-card-name", { title: img.image }, img.image),
+                h("span.sm-cycles-card-said", null, Math.round(100 * img.kept[at()]) + "% at cycle " + cyc.through
+                    + " · " + Math.round(100 * img.kept[last]) + "% by " + cycles[last].index),
+                button(out ? "Keep image" : "Leave image out", { class: "sm-btn-sm", onclick: (e) => {
+                    e.stopPropagation();
+                    if (cyc.out.has(img.image)) cyc.out.delete(img.image); else cyc.out.add(img.image);
+                    cyc.listeners.forEach((f) => f());
+                    changed();
+                    showCard(img, null);
+                } }));
+            card.node.hidden = false;
+            if (event) {
+                const box = plot.getBoundingClientRect();
+                card.node.style.left = Math.min(Math.max(0, event.clientX - box.left + 12), Math.max(0, box.width - 220)) + "px";
+                card.node.style.top = Math.max(0, event.clientY - box.top - 64) + "px";
+            }
+            draw();
+        }
+        function hideCard(now) {
+            clearTimeout(card.timer);
+            const go = () => { if (card.pinned) return; card.node.hidden = true; card.image = null; draw(); };
+            if (now) go(); else card.timer = setTimeout(go, 250);
+        }
+        card.node.addEventListener("pointerenter", () => clearTimeout(card.timer));
+        card.node.addEventListener("pointerleave", () => { if (!card.pinned) hideCard(); });
+        const unpin = (e) => {
+            if (!plot.isConnected && card.node.dataset.drawn) { document.removeEventListener("pointerdown", unpin); return; }
+            if (card.pinned && !plot.contains(e.target)) { card.pinned = null; hideCard(true); }
+        };
+        document.addEventListener("pointerdown", unpin);
+        // A mark that names an image: hover shows its card, a click pins it.
+        const hover = (mark, img) => {
+            mark.addEventListener("pointerdown", (e) => e.stopPropagation());
+            mark.addEventListener("pointerenter", (e) => { if (!card.pinned) showCard(img, e); });
+            mark.addEventListener("pointerleave", () => { if (!card.pinned) hideCard(); });
+            mark.addEventListener("click", (e) => {
+                card.pinned = card.pinned === img.image ? null : img.image;
+                if (card.pinned) showCard(img, e); else hideCard(true);
+            });
+        };
+        const markClass = (img, flagged) => (cyc.out.has(img.image) ? " is-out" : flagged.has(img.image) ? " is-low" : "")
+            + (card.image === img.image ? " is-hover" : "");
+
+        function drawStrip(flagged) {
+            // Up to 3 cycles: a row per later cycle, a dot per image at its share kept through it.
+            const x = (v) => L + v * (W - L - R);
+            [0, 0.5, 1].forEach((v) => {
+                svg.append(el("line", { x1: x(v), x2: x(v), y1: T, y2: H - B, class: "sm-cycles-grid" }));
+                svg.append(el("text", { x: x(v), y: H - 6, class: "sm-cycles-axis", "text-anchor": "middle" }, Math.round(100 * v) + "%"));
+            });
+            svg.append(el("line", { x1: x(info.keep_share), x2: x(info.keep_share), y1: T, y2: H - B, class: "sm-cycles-share" }));
+            cycles.slice(1).forEach((c, k) => {
+                const position = k + 1;
+                const cy = T + 15 + 30 * k;
+                const chosen = cyc.on && position === at();
+                svg.append(el("text", { x: L - 6, y: cy + 3, class: "sm-cycles-axis" + (c.failed ? " is-failed" : "")
+                    + (chosen ? " is-chosen" : ""), "text-anchor": "end" }, "C" + c.index));
+                images.forEach((img, j) => {
+                    const jitter = images.length > 1 ? ((j * 7919) % 11 - 5) * 1.2 : 0;
+                    const dot = el("circle", { cx: x(img.kept[position]), cy: cy + jitter, r: images.length > 40 ? 2.5 : 3.5,
+                        class: "sm-cycles-dot" + markClass(img, flagged) });
+                    hover(dot, img);
+                    svg.append(dot);
+                });
+            });
+        }
+
+        function drawLines(flagged) {
+            const x = (i) => L + (last ? i / last : 0.5) * (W - L - R);
+            const y = (v) => T + (1 - v) * (H - T - B);
+            const tickEvery = cycles.length <= 12 ? 1 : cycles.length <= 30 ? 5 : 10;
+            [0, 0.5, 1].forEach((v) => {
+                svg.append(el("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: "sm-cycles-grid" }));
+                svg.append(el("text", { x: L - 6, y: y(v) + 3, class: "sm-cycles-axis", "text-anchor": "end" }, Math.round(100 * v) + "%"));
+            });
+            svg.append(el("line", { x1: L, x2: W - R, y1: y(info.keep_share), y2: y(info.keep_share), class: "sm-cycles-share" }));
+            cycles.forEach((c, i) => {
+                if (i === 0 || i === last || (c.index % tickEvery === 0)) {
+                    svg.append(el("text", { x: x(i), y: H - 6, class: "sm-cycles-axis" + (c.failed ? " is-failed" : ""), "text-anchor": "middle" }, String(c.index)));
+                }
+                if (c.failed) {
+                    const mark = el("circle", { cx: x(i), cy: H - B + 4, r: 3, class: "sm-cycles-failed" });
+                    mark.append(el("title", null, "Cycle " + c.index + " (" + c.stain + ") looks failed"));
+                    svg.append(mark);
+                }
+            });
+            const inside = images.filter((img) => !cyc.out.has(img.image));
+            let lines = images;
+            if (images.length > 12) {
+                const lo = [], mid = [], hi = [];
+                cycles.forEach((c, i) => {
+                    const v = inside.map((img) => img.kept[i]).sort((a, b) => a - b);
+                    lo.push(quantile(v, 0.1)); mid.push(quantile(v, 0.5)); hi.push(quantile(v, 0.9));
+                });
+                const band = hi.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1))
+                    .concat(lo.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1)).reverse()).join(" ");
+                svg.append(el("polygon", { points: band, class: "sm-cycles-band" }));
+                svg.append(el("polyline", { points: mid.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1)).join(" "), class: "sm-cycles-median" }));
+                lines = images.filter((img) => flagged.has(img.image) || cyc.out.has(img.image))
+                    .sort((a, b) => a.kept[last] - b.kept[last]).slice(0, 10);
+            }
+            const hits = [];
+            lines.forEach((img) => {
+                const points = img.kept.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1)).join(" ");
+                svg.append(el("polyline", { points, class: "sm-cycles-line" + markClass(img, flagged) }));
+                const hit = el("polyline", { points, class: "sm-cycles-hit" });
+                hover(hit, img);
+                hits.push(hit);
+            });
+            hits.forEach((hit) => svg.append(hit));
+            if (cyc.on) svg.append(el("line", { x1: x(at()), x2: x(at()), y1: T - 4, y2: H - B + 4, class: "sm-cycles-rule" }));
+            return { x };
+        }
+
+        let geometry = null;
+        const draw = () => {
+            svg.textContent = "";
+            const flagged = worth();
+            geometry = strip ? null : drawLines(flagged);
+            if (strip) drawStrip(flagged);
+        };
+        if (!strip) {
+            // Pointing at the line chart picks the nearest cycle.
+            const pickAt = (event) => {
+                const box = svg.getBoundingClientRect();
+                const sx = (event.clientX - box.left) * (W / box.width);
+                const i = Math.max(0, Math.min(last, Math.round(((sx - L) / (W - L - R)) * last)));
+                setThrough(cycles[i].index, true);
+            };
+            let dragging = false;
+            svg.addEventListener("pointerdown", (e) => { dragging = true; svg.setPointerCapture(e.pointerId); pickAt(e); });
+            svg.addEventListener("pointermove", (e) => { if (dragging) pickAt(e); });
+            svg.addEventListener("pointerup", () => { dragging = false; });
+        }
+
+        // The cycle kept through: a slider and its words, or two buttons for two cycles.
+        const said = h("span.sm-cycles-said");
+        let slider = null;
+        const sliderHost = h("div.sm-cycles-slider");
+        if (typeof window.PlexoraSlider === "function") {
+            slider = new window.PlexoraSlider(sliderHost, { min: 1, max: cycles.length, step: 1, value: at() + 1,
+                ariaLabel: "Keep markers through cycle", onInput: (v) => setThrough(cycles[Number(v) - 1].index, false),
+                onChange: (v) => setThrough(cycles[Number(v) - 1].index, false) });
+        } else {
+            const range = h("input", { type: "range", min: 1, max: cycles.length, step: 1, value: at() + 1,
+                "aria-label": "Keep markers through cycle", oninput: () => setThrough(cycles[Number(range.value) - 1].index, false) });
+            sliderHost.append(range);
+        }
+
+        // The options (SCIMAP Pro's pp.cycleRetention), each one click.
+        const KINDS = { best: "Most data", even: "Even loss", all: "Every marker" };
+        const optionButtons = [];
+        const options = (info.options || []).length ? h("div.sm-cycles-options", { role: "group", "aria-label": "Options" },
+            (info.options || []).map((o) => {
+                const tip = "Cycle " + o.through + " · " + o.markers + " of " + o.of_markers + " markers · " + n(o.cells) + " cells"
+                    + (o.out.length ? " · leaves out " + o.out.join(", ") : "");
+                const b = button(KINDS[o.kind] + " · C" + o.through + " · " + Math.round(100 * o.data) + "%", { class: "sm-btn-sm sm-cycles-option",
+                    kind: "quiet", onclick: () => {
+                        (info.options || []).forEach((p) => p.out.forEach((i) => cyc.out.delete(i)));
+                        o.out.forEach((i) => cyc.out.add(i));
+                        cyc.on = true;
+                        if (slider) slider.set(Math.max(0, cycles.findIndex((c) => c.index === o.through)) + 1, { silent: true });
+                        setThrough(o.through, false);
+                    } });
+                b.setAttribute("data-tooltip", tip);
+                b._option = o;
+                optionButtons.push(b);
+                return b;
+            })) : null;
+
+        function setThrough(index, fromChart) {
+            cyc.through = index;
+            const p = at();
+            said.textContent = "C" + cycles[p].index + (known ? " · " + markersKept(p) + "/" + total + " markers" : "");
+            if (fromChart && slider) slider.set(p + 1, { silent: true });
+            optionButtons.forEach((b) => b.classList.toggle("is-active", b._option.through === index
+                && b._option.out.every((i) => cyc.out.has(i))));
+            cyc.listeners.forEach((f) => f());
+            changed();
+        }
+        cyc.listeners.push(draw);
+        card.node.dataset.drawn = "1";
+        const panel = h("div.sm-cycles", null, options,
+            h("div.sm-cycles-pick", null, h("span.sm-cycles-pick-label", null, "Through"), sliderHost, said),
+            plot, (info.warnings || []).map((t) => h("p.sm-cycles-warn", { role: "note" }, t)));
+        const tell = changed;
+        changed = () => {};
+        setThrough(cyc.through, false);
+        changed = tell;
+        return panel;
+    }
+
 
     /** UX-R5-04: the leave-out bar is a proposal until it is applied
      *  (notebooks.leave_out_words says the same on the server). `reasons`:
      *  the flags it leaves out, "Leave out 631 edge-flagged cells?". */
     function leaveOutWords(left, of, reasons) {
-        const words = (reasons || []).map((r) => String(r).trim().toLowerCase()).filter(Boolean);
+        // Lowered for the sentence, an acronym kept ("image QC", not "image qc").
+        const words = (reasons || []).map((r) => String(r).trim().split(" ")
+            .map((w) => (/^[A-Z]{2,}$/.test(w) ? w : w.toLowerCase())).join(" ")).filter(Boolean);
         const said = !words.length ? "flagged" : words.length === 1 ? words[0] + "-flagged"
             : words.slice(0, -1).map((w) => w + "-").join(", ") + " or " + words[words.length - 1] + "-flagged";
         return "Leave out " + n(left) + " " + said + " cells? " + n(of - left) + " would stay. Nothing is deleted.";
@@ -658,6 +1113,8 @@ window.ScimapCells = (function () {
         }
         case "markers":
             return markersControl(field, cell, ctx, values, set);
+        case "channels":
+            return channelsControl(field, cell, ctx, values, set);
         case "category":
         case "categories":
             return categoryControl(field, cell, ctx, values, set);
@@ -749,6 +1206,33 @@ window.ScimapCells = (function () {
             }),
         });
         return h("div.sm-form-control", null, summary, choose);
+    }
+
+    /** A few channels chosen in channel order (Check quality's nuclear stain of each cycle): Automatic until one
+     *  is chosen, then the names. Choices from the server (`cell.choices`), stains moved beside the markers included. */
+    function channelsControl(field, cell, ctx, values, set) {
+        const all = (cell.choices || {})[field.name] || [];
+        const chosen = values[field.name] || [];
+        const said = (list) => list.length ? list.join(", ") : "Automatic";
+        const summary = h("span.sm-form-value", null, said(chosen));
+        let changed = false;
+        const choose = button("Choose", { class: "sm-btn-sm", disabled: !all.length,
+            onclick: (e) => window.ScimapUi.pickList(e.currentTarget, {
+                title: field.label, noun: "channels", multiple: true, items: all, value: chosen,
+                onChange: (picked) => {
+                    changed = true;
+                    const ordered = all.filter((c) => picked.includes(c));
+                    set(ordered.length ? ordered : null, true);
+                    summary.textContent = said(ordered);
+                },
+                onClose: () => { if (changed) ctx.rerender(cell.id); },
+            }),
+        });
+        const clear = chosen.length ? button("Automatic", { class: "sm-btn-sm", kind: "quiet", onclick: () => {
+            set(null, true);
+            ctx.rerender(cell.id);
+        } }) : null;
+        return h("div.sm-form-control", null, summary, choose, clear);
     }
 
     function markersControl(field, cell, ctx, values, set) {

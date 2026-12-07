@@ -159,13 +159,26 @@ def plan(document, work, p, cell_id) -> dict:
     path = target(document, cell_id, name)
     kwargs = {"where": where, "label": _slug(name), "outputDir": path,
               "layers": carried_layers(work)}
+    data = {"id": data_id(cell_id), "name": name, "path": path, "where": where,
+            "source": work.get("data_id") or "main"}
+    if p.get("markers"):
+        # Check quality's leave-out: the markers of the cycles kept (a cycle whose nuclei are lost reads glass).
+        if not install.supports("subset_markers"):
+            from plexora.plugins.scimap.server.adapter import RunError
+
+            raise RunError("not_available", install.why_not("subset_markers"))
+        have = {str(m) for m in work.get("markers") or ()}
+        kept = [str(m) for m in p["markers"] if not have or str(m) in have]
+        if not kept:
+            raise ValueError("None of the markers to keep is in the data.")
+        kwargs["markers"] = kept
+        data["markers"] = kept
+        conditions = [*conditions, f"{len(kept)} of {len(have) or len(kept)} markers"]
     return {"key": "tl.subset", "kwargs": kwargs, "label": None, "before": [],
             # The columns it reads: a rewrite of any of them (regions updated,
             # cell types rerun) marks it outdated by the usual rule.
             "inputs": {f"where:{column}": column for column in where},
-            "derives": True, "conditions": conditions,
-            "data": {"id": data_id(cell_id), "name": name, "path": path, "where": where,
-                     "source": work.get("data_id") or "main"}}
+            "derives": True, "conditions": conditions, "data": data}
 
 
 def _node_plan(document, work, p, cell_id) -> dict:

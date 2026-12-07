@@ -1539,8 +1539,12 @@ def _quality_checks_note(eff, images=None) -> str:
                      + " (flagged by definition)")
     elif "tail" in checks or checks.get("per_image"):
         parts.append("no area column or nuclear stain to check size and stain")
+    if (checks.get("cycles") or {}).get("column"):
+        parts.append(f"cycles from {checks['cycles'].get('said') or 'the channel names'}")
     if checks.get("no_stain") and not checks.get("dna"):
         parts.append(f"no faint-nucleus check: {checks['no_stain']}")
+    if checks.get("cycle_note"):
+        parts.append(str(checks["cycle_note"]).rstrip(".")[:1].lower() + str(checks["cycle_note"]).rstrip(".")[1:])
     out = f" Also read: {'; '.join(parts)}." if parts else ""
     images = images or {}
     if images.get("failed"):
@@ -1563,6 +1567,8 @@ def _skipped_checks(eff) -> list:
     if checks.get("no_stain") and not checks.get("dna"):
         out.append(f"No faint-nucleus check: {checks['no_stain']}" + ("" if str(checks["no_stain"]).endswith(".")
                                                                        else "."))
+    if checks.get("cycle_problem"):
+        out.append(str(checks["cycle_problem"]))
     return out
 
 
@@ -1841,6 +1847,47 @@ def slide_why(found) -> str:
     return (text[:1].upper() + text[1:] + ".") if text else (reasons[0] if reasons else "")
 
 
+def cycle_panel(path, label, work, checks) -> dict | None:
+    """What the leave-out's Lost across cycles section reads, from SCIMAP Pro's `pp.cycleRetention` tables
+    (`<label>_cycles`): `{column, cycles: [{index, stain, markers, failed}], images: [{image, n, kept}],
+    image_column, said, suggest_through, suggest_out, options, keep_share, image_out, warnings}`. None when no
+    cycle was checked or the tables are gone."""
+    plan = (checks or {}).get("cycles") or {}
+    column = plan.get("column")
+    if not column:
+        return None
+    try:
+        images = _uns_frame(path, column)
+        table = _uns_frame(path, f"{column}_cycles")
+        opts = _uns_frame(path, f"{column}_options")
+    except KeyError:
+        return None
+    params = _uns_dict(path, f"{column}_params") or {}
+    cycles = [{"index": int(i), "stain": str(r["stain"]),
+               "markers": [m for m in str(r["markers"]).split(",") if m] if int(r["nMarkers"]) >= 0 else None,
+               "failed": bool(r["failed"])} for i, r in table.iterrows()]
+    keys = [f"cycle{c['index']}" for c in cycles]
+    rows = [{"image": str(i), "n": int(r["nCells"]), "kept": [round(float(r[k]), 4) for k in keys]}
+            for i, r in images.iterrows()]
+    warnings = []
+    failed = [c["stain"] for c in cycles if c["failed"]]
+    if failed:
+        warnings.append(", ".join(failed) + " looks failed in every image: check the stain.")
+    if any(c["markers"] is None for c in cycles):
+        warnings.append("Markers not placed in cycles: no channel order.")
+    return {"column": column, "cycles": cycles, "images": rows,
+            "image_column": (work or {}).get("image_column") or "imageid", "said": plan.get("said") or "",
+            "suggest_through": int(params.get("suggestThrough") or cycles[0]["index"]),
+            "suggest_out": [x for x in str(params.get("suggestOut") or "").split(",") if x],
+            "options": [{"kind": str(r["kind"]), "through": int(r["through"]),
+                         "out": [x for x in str(r["out"] or "").split(",") if x], "markers": int(r["markers"]),
+                         "of_markers": int(r["ofMarkers"]), "cells": int(r["cells"]), "of_cells": int(r["ofCells"]),
+                         "images": int(r["images"]), "of_images": int(r["ofImages"]), "data": float(r["data"])}
+                        for _, r in opts.iterrows()],
+            "keep_share": float(params.get("keepShare") or 0.95), "image_out": float(params.get("imageOut") or 0.7),
+            "warnings": warnings}
+
+
 def quality_summary(path, label, work, eff=None):
     """Check quality: how many cells were flagged, and why, per image; which
     images failed as a whole; and, when cell types exist, the share flagged
@@ -1880,9 +1927,29 @@ def quality_summary(path, label, work, eff=None):
             slide = None
     elif checks.get("slide_skipped"):
         slide = slide_not_assessed()
+    cycles = cycle_panel(path, label, work, checks)
+    from plexora.plugins.scimap.server.tools import QUALITY_CATEGORIES, quality_category
+
+    sizes = {str(k): int(table[k].sum()) for k in kinds}
+    categories = []
+    for category in [*QUALITY_CATEGORIES, {"key": "other", "title": "Other", "reasons": [], "help": ""}]:
+        mine = [k for k in kinds if quality_category(k) == category["key"] and sizes[str(k)]]
+        if not mine:
+            continue
+        categories.append({"key": category["key"], "title": category["title"], "help": category["help"],
+                           "n": sum(sizes[str(k)] for k in mine),
+                           "reasons": [{"value": str(k), "label": _reason_word(k), "n": sizes[str(k)]}
+                                       for k in sorted(mine, key=lambda k: -sizes[str(k)])]})
+    # One row per image for the Whole images section: its cells, the share flagged, and why the whole-image check
+    # failed it (None when it did not).
+    why = {f["image"]: f.get("why") for f in images.get("failed") or []}
+    image_review = [{"image": r[0], "n": r[1], "flagged": r[2], "pct": r[-1], "odd": why.get(r[0])} for r in rows]
     return {"headline": {"strong": f"{flagged:,} of {total:,} cells flagged", "rest": rest},
+            "categories": categories, "image_review": image_review,
             # The slide effect check (pp.detectBatchEffect): computed per image, the image the unit.
             **({"slide_effect": slide} if slide else {}),
+            # Nuclei kept through each imaging cycle, per image, for the leave-out's cycle and image choices.
+            **({"cycles": cycles} if cycles else {}),
             "notes": [{"text": t, "kind": "caveat"} for t in notes if t],
             "flagged": flagged, "n_cells": total, "column": label,
             # The reasons a "Leave flagged out" can choose from, largest first.

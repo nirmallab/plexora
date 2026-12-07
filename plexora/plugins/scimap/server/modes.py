@@ -103,8 +103,9 @@ TEXT = {
     "region_enrichment": {"summary": "Which {identity}s are over- or under-represented in each ROI, "
                                      "{sample} by {sample}.",
                           "fields": {"source": {"label": "{Unit} labels"}}},
-    "quality": {"summary": "Flags {units} that image QC left out, {units} alone or in pile-ups, and {units} of "
-                           "odd size or with a faint nuclear stain. Nothing is deleted.",
+    "quality": {"summary": "Flags {units} that image QC left out, {units} alone or in pile-ups, {units} of "
+                           "odd size or with a faint nuclear stain, and on cyclic imaging {units} whose nucleus is "
+                           "gone by a later cycle. Nothing is deleted.",
                 "fields": {"radius": {"help": "How far around each {unit} its neighbors are counted."},
                            "strict": {"help": "How far from its {sample}'s usual crowding, size and stain a "
                                               "{unit} must be to be flagged."},
