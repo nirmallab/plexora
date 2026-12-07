@@ -554,8 +554,8 @@ def test_name_groups_keeps_the_suggestion_in_the_field_and_fills_nothing_without
     # The dropdown's Suggested section: the suggestion as shown, then the other candidates, with confidence.
     assert '({ value, aside: conf(c), section: "Suggested", icon: "wand" })' in table and "top.slice(1)" in table
     assert 'const NO_TYPE_TIERS = new Set(["unknown", "mixed", "artifact"]);' in cells
-    # "Accept suggestions": only the empty rows whose tier is high.
-    assert 'r.tier === "high"' in table
+    # "Accept suggestions": the empty rows whose tier is high or likely (owner, 2026-12-06); never low or no-type.
+    assert 'const ACCEPTED = ["high", "likely"];' in table and "ACCEPTED.includes(r.tier)" in table
     assert 'if (!String(names[g.id] || "").trim()) names[g.id] = nameOf(g.id).name;' in table
     # Nothing is written into the step's names except typing or choosing (the combo) and Accept suggestions.
     assert table.count("names[g.id] =") == 2

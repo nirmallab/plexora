@@ -1219,8 +1219,10 @@ window.ScimapCells = (function () {
             ctx.rerender(cell.id);
         } });
         clear.setAttribute("data-tooltip", local.cleared ? "Put the labels back" : "Empty every label (undo for 10 s)");
-        // "Accept suggestions": the empty rows whose suggestion is sure (tier high), and only those.
-        const sure = nameOf ? groups.filter((g) => { const r = nameOf(g.id); return r && r.tier === "high" && r.name; }) : [];
+        // "Accept suggestions": every empty row with a real suggestion, high or likely (owner, 2026-12-06: high
+        // alone left the button idle). Low, Unknown, Mixed and Artifact are never filled in bulk.
+        const ACCEPTED = ["high", "likely"];
+        const sure = nameOf ? groups.filter((g) => { const r = nameOf(g.id); return r && ACCEPTED.includes(r.tier) && r.name; }) : [];
         const acceptAll = sure.length ? button("Accept suggestions", { icon: "check", onclick: () => {
             sure.forEach((g) => { if (!String(names[g.id] || "").trim()) names[g.id] = nameOf(g.id).name; });
             // Each field takes its name as its typed value, in place: no redraw that could draw it from older settings.
@@ -1233,8 +1235,9 @@ window.ScimapCells = (function () {
             if (!acceptAll) return;
             const open = sure.filter((g) => !String(names[g.id] || "").trim()).length;
             acceptAll.disabled = !open;
-            acceptAll.setAttribute("data-tooltip", open ? "Fills the " + (open === 1 ? "group" : open + " groups") +
-                " with a sure suggestion; the rest stay as they are" : "Every sure suggestion is in");
+            acceptAll.setAttribute("data-tooltip", open ? (open === 1 ? "Fills 1 empty group with its suggested name"
+                : "Fills " + open + " empty groups with their suggested names") + "; uncertain ones (?, Unknown) stay empty"
+                : "Every suggestion is in");
         };
         paintAccept();
         const more = groups.length > limit ? h("button.sm-btn-link.sm-annot-more", { type: "button",
