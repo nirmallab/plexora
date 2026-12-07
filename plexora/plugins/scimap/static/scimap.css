@@ -4064,6 +4064,24 @@ input[type="checkbox"].sm-check {
     margin-right: 4px;
 }
 
+/* Batch correction's Before and After, side by side (scimapViews.js `twin`): each plot titled at its bar's left,
+   and as tall as half a row's width makes useful. */
+.sm-emb-twin {
+    color: var(--sm-ink);
+    font-size: 13px;
+    font-weight: 600;
+    margin-right: 6px;
+    white-space: nowrap;
+}
+
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-plot {
+    height: clamp(320px, 46vh, 500px);
+}
+
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-legcol .sm-emb-legend {
+    max-height: clamp(320px, 46vh, 500px);
+}
+
 .sm-view-table {
     padding: 0 6px 6px;
 }

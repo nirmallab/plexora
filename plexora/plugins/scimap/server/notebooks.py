@@ -5450,6 +5450,7 @@ def embedding_coords(notebook_id, key, dims=(0, 1), image=None, cell_id=None, da
             else:
                 xy, extent = embedding.coords(work["path"], key, dims)
                 meta["dims"] = [int(dims[0]), int(dims[1])]
+                meta["frame"] = embedding.frame(xy, extent)
     except KeyError as exc:
         if key == embedding.SPATIAL and image:
             raise RunError("invalid_input", f"The working file has no image {image}.") from exc

@@ -1611,14 +1611,16 @@ def _batch_view(when, name, hint):
                 when=lambda c: bool((c.reps or {}).get(when)))
 
 
-# Batch correction: SCIMAP Pro's measures before and after, side by side in the table (what the step opens on),
-# then the corrected components beside it; the components before are a view away.
+# Batch correction opens on the components before and after side by side, colored alike, with SCIMAP Pro's
+# measures before and after in the table under them (owner, 2026-12-07; it opened on the table, After beside it).
 CATALOGUE["batch"] = (
+    _batch_view("before", "Before", "The cells on their first two components before the correction"),
+    _batch_view("after", "After", "The cells on their first two corrected components"),
     View("table", "Before and after", "Each measure before and after the correction, side by side", "table", None,
          kind="table"),
-    _batch_view("after", "After", "The cells on their first two corrected components"),
-    _batch_view("before", "Before", "The cells on their first two components before the correction"),
 )
+#: Batch correction's panels, in order: the two plots side by side, the measures under them.
+BATCH_PANELS = ("before", "after", "table")
 
 
 def _svg_gene(c, o):
@@ -1691,7 +1693,7 @@ DEFAULTS = {
     "quality": ("perimage",),
     "normalized": ("histograms",),
     "graph": ("pca",),
-    "batch": ("table",),
+    "batch": ("before",),
     "svg": ("table",),
     "regions": ("bars",),
 }
@@ -1747,13 +1749,14 @@ def primary(tool_id, c: Ctx | None = None) -> View | None:
 def default_panels(tool_id, c: Ctx | None = None) -> list[dict]:
     # A default panel is named after its view, so `figures/heatmap.png`
     # keeps naming the same figure.
+    if FAMILY.get(tool_id) == "batch":
+        return [{"id": v, "view": v, "opts": {}} for v in BATCH_PANELS if find(tool_id, v, c) is not None]
     view = primary(tool_id, c)
     out = [{"id": view.id, "view": view.id, "opts": {}}] if view else []
     # A folded call's result beside the step's own (owner, 2026-12-05): Cell composition's enrichment beside
     # the shares, Marker expression's heatmap beside its comparison.
     second = ("enrichment" if c is not None and c.enrichment else
-              "heatmap" if c is not None and c.compared else
-              "after" if FAMILY.get(tool_id) == "batch" else None)
+              "heatmap" if c is not None and c.compared else None)
     if view and second and second != view.id and find(tool_id, second, c) is not None:
         out.append({"id": second, "view": second, "opts": {}})
     return out
@@ -1810,6 +1813,15 @@ def panels_of(cell, c: Ctx | None = None) -> list[dict]:
     kept = clean_panels(cell.get("tool"), cell.get("views"))
     ids = {v.id for v in offered(cell.get("tool"), c)}
     kept = [p for p in kept if p["view"] in ids]
+    if FAMILY.get(cell.get("tool")) == "batch" and [p["view"] for p in kept] == ["table", "after"]:
+        # The former default, kept only because a setting was chosen on it (a Color by): the step's panels as
+        # they open now, After keeping its settings and Before taking the same coloring.
+        after = next(p for p in kept if p["view"] == "after")
+        upgraded = default_panels(cell.get("tool"), c)
+        for p in upgraded:
+            if p["view"] in ("before", "after"):
+                p["opts"] = dict(after["opts"])
+        return upgraded
     return kept or default_panels(cell.get("tool"), c)
 
 

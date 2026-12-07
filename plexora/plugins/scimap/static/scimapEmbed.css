@@ -1220,6 +1220,22 @@
     height: auto;
 }
 
+/* The plot and its legend fill the page's height; without this the row was as tall as the legend, and the
+   plot a strip across the top. */
+.sm-emb.is-full .sm-emb-row {
+    flex: 1;
+    min-height: 0;
+}
+
+.sm-emb.is-full .sm-emb-legcol {
+    max-height: 100%;
+    overflow: auto;
+}
+
+.sm-emb.is-full .sm-emb-legcol .sm-emb-legend {
+    max-height: none;
+}
+
 /* -- the glass window -------------------------------------------------- */
 
 .is-glass .sm-emb-plot {

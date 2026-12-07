@@ -267,16 +267,29 @@ def test_the_result_shows_scimap_pros_measures_side_by_side(tmp_path):
     assert said[-1]["kind"] == "hypothesis" and not reading.jargon_in(said)
 
 
-def test_the_step_opens_on_the_measures_side_by_side_then_the_corrected_components():
+def test_the_step_opens_on_before_and_after_side_by_side_then_the_measures():
     eff = tools.effective("batch", {}, _work(), _doc(), "c_b")
     c = views.context("batch", eff, _work())
-    assert [v.id for v in views.offered("batch", c)] == ["table", "after", "before"]
-    assert [p["view"] for p in views.default_panels("batch", c)] == ["table", "after"]
+    assert [v.id for v in views.offered("batch", c)] == ["before", "after", "table"]
+    assert [p["view"] for p in views.default_panels("batch", c)] == ["before", "after", "table"]
     assert views.find("batch", "before", c).kw(c, {})["useRep"] == "integrate_harmony_imageid_uncorrected"
     after = views.find("batch", "after", c)
     kw = after.kw(c, {})
     assert kw["useRep"] == "integrate_harmony_imageid" and kw["colorBy"] == "imageid" and kw["showVariance"] is False
     assert views.scatter_spec("pca", kw, c, {})["key"] == "integrate_harmony_imageid"
+
+
+def test_a_step_kept_on_the_former_default_opens_on_the_new_one():
+    """Panels kept as `[table, after]` (a Color by chosen on After) open as Before, After, then the table, Before
+    taking After's coloring; any other kept arrangement is the person's and stays."""
+    eff = tools.effective("batch", {}, _work(), _doc(), "c_b")
+    c = views.context("batch", eff, _work())
+    old = [{"id": "table", "view": "table", "opts": {}}, {"id": "after", "view": "after", "opts": {"color": "imageid"}}]
+    panels = views.panels_of({"tool": "batch", "views": old}, c)
+    assert [p["view"] for p in panels] == ["before", "after", "table"]
+    assert panels[0]["opts"] == panels[1]["opts"] == {"color": "imageid"}
+    mine = [{"id": "after", "view": "after", "opts": {}}]
+    assert [p["view"] for p in views.panels_of({"tool": "batch", "views": mine}, c)] == ["after"]
 
 
 def test_the_exported_script_makes_the_same_calls():
