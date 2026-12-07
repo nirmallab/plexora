@@ -1410,6 +1410,8 @@ window.ScimapWorkspace = (function () {
                 cell.confirm ? cell.confirm.text || true : null,
                 // Check quality's flags ignored: its own bar and the "Includes N flagged cells" notes after it.
                 cell.flags_ignored || null, cell.scope_note ? cell.scope_note.text : null,
+                // A spatial step's "No pixel size" note: it goes as soon as the size is set.
+                cell.pixel_ask || null, cell.unplaced || null,
                 this.view.working && this.view.working.mtime, this.view.notebook.cells.length,
                 this.locals.get(cell.id) && this.locals.get(cell.id).version,
                 cell.tool === "celltypes" ? [cell.params.rules, cell.params.states, cell.params.engine, cell.gated] : null, cell.params.source,
