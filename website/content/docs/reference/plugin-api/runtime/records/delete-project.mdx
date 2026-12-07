@@ -1,0 +1,66 @@
+---
+title: "delete_project"
+description: "Delete a project: its record, its dataset membership and the folder Plexora keeps for it (what the Projects page's Delete does)."
+generated: true
+symbol: "plexora.api.delete_project"
+signature: "delete_project(name) -> dict"
+source:
+  end: 755
+  path: "plexora/api/records.py"
+  start: 694
+---
+
+{/* GENERATED from plexora.api.records.delete_project. Edit the docstring or tools/docs/manifest.yaml, then run: python tools/docs/sync_docs.py generate */}
+
+```python
+from plexora.api import delete_project
+```
+
+```python
+delete_project(name) -> dict
+```
+
+Only Plexora's own folder for the project goes -- a CSV copied in when it
+was registered goes with it. The person's files (the image, the mask, a
+table read where it is, the label pyramid beside a mask) are never
+touched, and neither are files at web addresses another project reads.
+
+## Parameters
+
+<ParamTable>
+
+<Param name={"name"} type={"str"} required>
+
+The project's name.
+
+</Param>
+
+</ParamTable>
+
+## Returns
+
+<Returns type={"dict"}>
+
+`{name, released, left_on_disk}`: what was released of its
+remote cache, and the folder's path when some of it could not be
+removed (None when it is gone).
+
+</Returns>
+
+## Raises
+
+<Raises>
+
+<Raise type={"KeyError"}>
+
+If no project is registered under `name`.
+
+</Raise>
+
+<Raise type={"PermissionError"}>
+
+If the project is on a shared data directory.
+
+</Raise>
+
+</Raises>
