@@ -108,6 +108,46 @@ def size_of(path) -> int:
         return 0
 
 
+def split_copy(path) -> str | None:
+    """A file whose bridge workspace this computer records at another file
+    that still exists is a copy made outside Plexora (Finder, `cp -r` of a
+    results folder): the id it carries is its original's. Left so, opening
+    either file moves the workspace's location to it, and every notebook on
+    the other reads this file's state -- a UMAP the other wrote shows as no
+    longer in the file. Give this one a fresh id and move the tokens of the
+    notebooks on it there (ARCHITECT-R4-04 for copies Plexora did not make).
+    Returns the new id, or None when the file is no copy (or cannot be
+    written: it is tried again on the next open)."""
+    try:
+        from spatialbridge import _store
+        from spatialbridge import workspace as _workspace
+    except ImportError:
+        return None
+    here = Path(path).resolve()
+    try:
+        with _store.open_table(here, "") as root:
+            stored = _store.read_uns(root, "spatialbridge", default=None)
+        old = str(stored.get("workspace_id") or "") if isinstance(stored, dict) else ""
+        if not old:
+            return None
+        recorded = _workspace.open_workspace(old).location()
+        if Path(recorded) == here or not Path(recorded).is_file() or os.path.samefile(recorded, here):
+            return None
+    except Exception:  # noqa: BLE001 -- no record, no location here: nothing to split
+        return None
+    new = fresh_identity(here)
+    if not new:
+        return None
+    from plexora.plugins.scimap.server import store
+
+    for user in users(here):
+        try:
+            store.mutate(user["id"], lambda d: rebind(d, old, new))
+        except Exception:  # noqa: BLE001 -- that notebook's states say "run again"
+            pass
+    return new
+
+
 def rebind(document, old, new) -> int:
     """Move the notebook's recorded reads and writes from workspace `old` to
     `new` (its copy): the file's content is the same, so the states stay as

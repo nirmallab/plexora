@@ -50,6 +50,12 @@ def workspace(path, create=True):
     bridge = _bridge()
     if bridge is None or not path or not Path(path).exists():
         return None
+    if create:
+        # ensure() records `path` as the workspace's file on this computer:
+        # a copy made outside Plexora gets its own workspace first.
+        from plexora.plugins.scimap.server import sharing
+
+        sharing.split_copy(path)
     try:
         return bridge.ensure(str(path), producer="scimappro") if create else bridge.find(str(path))
     except Exception:  # noqa: BLE001 -- a run never needs the bridge
@@ -63,7 +69,7 @@ def observe(path) -> list:
     if ws is None:
         return []
     try:
-        return ws.observe() or []
+        return ws.observe(str(path)) or []
     except Exception:  # noqa: BLE001
         return []
 
@@ -122,7 +128,7 @@ def outside(path, ws_id=None) -> list:
     if lock is None:
         return []
     try:
-        found = ws.observe() or []
+        found = ws.observe(str(path)) or []
     except Exception:  # noqa: BLE001 -- the next focus looks again
         found = []
     finally:
@@ -339,7 +345,7 @@ def changed(path, run) -> list:
     if ws is None:
         return []
     with contextlib.suppress(Exception):
-        ws.observe()
+        ws.observe(str(path))
     try:
         sections = ws.read().get("sections") or {}
     except Exception:  # noqa: BLE001

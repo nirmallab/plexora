@@ -55,6 +55,25 @@ def test_architect_r4_04_two_copies_on_one_host_have_their_own_workspace_and_rev
     assert first.location() == str(src.resolve())
 
 
+def test_a_copy_made_outside_plexora_is_split_when_first_opened_and_a_link_is_not(tmp_path):
+    import shutil
+
+    from plexora.plugins.scimap.server import commit
+
+    src = _h5ad(tmp_path / "a.h5ad")
+    first = commit.workspace(str(src))
+    link = tmp_path / "link.h5ad"
+    link.symlink_to(src)
+    assert sharing.split_copy(link) is None  # the same file by another name
+    shutil.copyfile(src, tmp_path / "b.h5ad")
+    second = commit.workspace(str(tmp_path / "b.h5ad"))
+    assert second.id != first.id == sharing.workspace_id(src)
+    assert first.location() == str(src.resolve())
+    # A file moved (its recorded place gone) keeps its workspace.
+    src.rename(tmp_path / "moved.h5ad")
+    assert sharing.split_copy(tmp_path / "moved.h5ad") is None
+
+
 def test_advqa_r4_07_keep_both_names_carry_seconds_and_never_collide():
     when = time.mktime((2026, 11, 29, 9, 52, 7, 0, 0, -1))
     assert sharing.keep_both_name("leiden_r1", (), when) == "leiden_r1_261129_095207"
@@ -401,3 +420,38 @@ def test_architect_r4_07_sample_details_reach_every_notebook_on_the_data(client)
     assert set(_obs(path_b, "patient")) == {"P7"}
     reader = next(c for c in store.load(nb_b)["cells"] if c["id"] == "c_reader")
     assert reader["stale"]["reason"] == "Sample details changed in “Analysis”."
+
+
+def test_a_copy_made_outside_plexora_never_hides_the_originals_umap(client, tmp_path):
+    """A working file copied outside Plexora (Finder, `cp -r` of a results
+    folder) carries the original's bridge workspace id. When something opened
+    the copy through the bridge after the original's UMAP ran, the bridge
+    recorded the copy as the workspace's file, and the original notebook read
+    the copy's state: its UMAP "no longer in the file" though it was."""
+    import shutil
+
+    from plexora.plugins.scimap.server import commit, lineage
+
+    made = _ok(client.post(API, json={"kind": "project", "ref": "tonsil"}))
+    nb = made["notebook_id"]
+    _run(client, nb, made["view"]["notebook"]["cells"][0]["id"])
+    path = store.load(nb)["working"]["path"]
+    copy = tmp_path / "elsewhere" / "copy.h5ad"
+    copy.parent.mkdir()
+    shutil.copyfile(path, copy)  # before the UMAP: the copy has none
+    umap = _add(client, nb, "umap", {"seed": 0})
+    _run(client, nb, umap)
+    key = store.load(nb)["cells"][-1]["run"]["effective"]["label"]
+    assert key in h5py.File(path, "r")["obsm"]
+    # Another program (another Plexora, an agent) opens the copy through the bridge.
+    commit.workspace(str(copy))
+    commit.observe(str(copy))
+    _idle()
+    run = store.load(nb)["cells"][-1]["run"]
+    assert key in h5py.File(path, "r")["obsm"]
+    # What views, figures and exports read: the notebook's own file, not the copy.
+    assert lineage.not_in_file(run, store.load(nb)) is None
+    step = _cells(client, nb)[umap]
+    assert step["state"] == "done" and step["derived"]["state"] == "done", step.get("derived")
+    # The two files are two workspaces from now on.
+    assert sharing.workspace_id(copy) != sharing.workspace_id(path)
