@@ -75,7 +75,7 @@ tools:
   quality:
     # The slide effect check (owner, 2026-12-06): pp.detectBatchEffect after the flags, where the installed
     # SCIMAP Pro has it.
-    calls: [sp.filterSpatialOutliers, sp.spatialQcMetrics, pp.qcMetrics, pp.filterCells, tl.labelCells, hl.syncFromViewer, pp.micronCoordinates, {key: pp.detectBatchEffect, optional: true}]
+    calls: [sp.filterSpatialOutliers, sp.spatialQcMetrics, pp.qcMetrics, pp.filterCells, tl.labelCells, hl.syncFromViewer, pp.micronCoordinates, {key: pp.detectBatchEffect, optional: true}, {key: pp.cycleRetention, optional: true}]
     needs: []
     gives:
       - {slot: "obs:{label}", role: flags}
@@ -818,6 +818,7 @@ functions:
     pp.filterCells: quality
     tl.labelCells: quality
     pp.detectBatchEffect: quality
+    pp.cycleRetention: quality
     pp.rescale: celltypes
     hl.syncToViewer: gate
     tl.gateSummary: gate
