@@ -85,8 +85,12 @@ def test_architecture_r5_09_the_automatic_route_keeps_every_gate_it_read(monkeyp
     monkeypatch.setattr(phenostep, "strict", lambda p: True)
     monkeypatch.setattr(phenostep, "auto", lambda p: True)
     monkeypatch.setattr(phenostep, "plan_kwargs", lambda *a, **k: {"label": "phenotype"})
+    # Automatic reads markers with no gate here, so it runs only once GMM gates were chosen for them.
+    monkeypatch.setattr(phenostep, "auto_reads", lambda work, p: ["CD3", "CD4", "CD8"])
+    with pytest.raises(ValueError, match="Use GMM gates"):
+        _celltypes_effective(monkeypatch, {"a": {"CD3": (0.5, 9.0)}, "b": {"CD3": (0.75, 9.0)}}, params={"auto": True})
     eff = _celltypes_effective(monkeypatch, {"a": {"CD3": (0.5, 9.0), "CD4": (1.25, 8.0)}, "b": {"CD3": (0.75, 9.0)}},
-                               params={"auto": True})
+                               params={"auto": True, "ungated": "gmm"})
     assert eff["gate_thresholds"] == {"a": {"CD3": [0.5, 9.0], "CD4": [1.25, 8.0]}, "b": {"CD3": [0.75, 9.0]}}
     frame = _frame_of(export._call_lines({"tool": "celltypes"}, {"run_id": "r", "effective": eff}, {}))  # noqa: SLF001
     assert frame.loc["CD4", "a"] == 1.25 and np.isnan(frame.loc["CD4", "b"])

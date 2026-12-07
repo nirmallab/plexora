@@ -277,6 +277,27 @@ def missing(source_of, markers) -> list:
     return [(m, image) for m in markers for image, have in source_of["gated"].items() if m not in have]
 
 
+def ungated(source_of, markers) -> dict:
+    """`{marker: [image]}`: the images where each marker has no stored gate.
+    `pp.rescale` fits a GMM gate for every one of them (`fitted`)."""
+    out = {}
+    for marker, image in missing(source_of, markers):
+        out.setdefault(marker, []).append(image)
+    return out
+
+
+def fitted(source_of, markers, read) -> dict:
+    """What a Cell types run will gate by GMM rather than with the person's
+    gates: `{"read": {marker: [image]}, "unread": {marker: [image]}}` -- the
+    ungated markers among `read` (the ones its calls read), and the rest of
+    `markers` (the panel), which only shape the rescaled layer. Empty dicts
+    when everything is gated."""
+    found = ungated(source_of, markers)
+    read = set(read or ())
+    return {"read": {m: v for m, v in found.items() if m in read},
+            "unread": {m: v for m, v in found.items() if m not in read}}
+
+
 def revision(document) -> str:
     """One digest of every project's stored gates (store only)."""
     revisions = []

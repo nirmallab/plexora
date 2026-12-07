@@ -2481,6 +2481,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     across_n = None
     gates_revision = None
     gate_thresholds = None
+    gmm_gates = None
     read_as = None
     cluster_graph = None
     display = {}
@@ -2667,6 +2668,14 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             marker, image = missing[0]
             more = f" (and {len(missing) - 1} more)" if len(missing) > 1 else ""
             raise ValueError(f"{marker} has no gate in {image}{more}. Set it in Gating, or take it out of the rules.")
+        # pp.rescale gates every marker left ungated by GMM. A rule's marker is refused above; the Automatic route
+        # names none, and reads every marker a cell type of the knowledge base reads -- so those are asked about
+        # (the builder: Set gates, or Use GMM gates, `ungated: "gmm"`), and the run keeps which gates were fitted.
+        auto_route = strict and phenostep.auto(p)
+        reads = phenostep.auto_reads(work, p) if auto_route else used
+        gmm_gates = _gates.fitted(source_of, list(work.get("markers") or []), reads)
+        if auto_route and gmm_gates["read"] and p.get("ungated") != "gmm":
+            raise ValueError(ungated_refusal(gmm_gates["read"], len(source_of["projects"])))
         # SCIMAP Pro reads the gates out of this Plexora (`hl.syncFromViewer`,
         # into uns['gates']), rescales the raw values into their own layer so
         # 0.5 is each gate, then names the cells from the rules. Plexora stores
@@ -3097,6 +3106,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             **({"checks": quality} if quality is not None else {}),
             **({"gates": gates_revision} if gates_revision else {}),
             **({"gate_thresholds": gate_thresholds} if gate_thresholds is not None else {}),
+            # The gates pp.rescale fitted by GMM, not the person's: {read: {marker: [image]}, unread: {...}}.
+            **({"gmm_gates": gmm_gates} if gmm_gates and (gmm_gates["read"] or gmm_gates["unread"]) else {}),
             # Marker names a rule wrote otherwise than the panel ("Ki-67 as KI67"), said on the step (QA-R5-02).
             **({"read_as": read_as} if read_as else {}),
             # The graph Clustering partitioned or built: where from, k, features, layer (QA-R5-03, POWER-USER-R5-04).
@@ -3125,6 +3136,24 @@ def frame(columns, rows) -> dict:
     """A table argument, kept as plain JSON with the run; the adapter hands
     SCIMAP Pro a DataFrame and the export writes one."""
     return {"__frame__": {"columns": list(columns), "rows": [list(r) for r in rows]}}
+
+
+def marker_list(markers, shown=4) -> str:
+    """"CD20, CD68 and 2 more"."""
+    markers = list(markers)
+    if len(markers) <= shown:
+        return markers[0] if len(markers) == 1 else ", ".join(markers[:-1]) + " and " + markers[-1]
+    return ", ".join(markers[:shown]) + f" and {len(markers) - shown} more"
+
+
+def ungated_refusal(found, n_images) -> str:
+    """The Automatic route's refusal of markers it reads with no gate (`gates.fitted`'s `read`)."""
+    some = sorted(m for m, images in found.items() if len(images) < n_images)
+    n = len(found)
+    where = f" ({marker_list(some, 3)} in some images only)" if some and n_images > 1 else ""
+    return (f"{n} marker{'' if n == 1 else 's'} Automatic reads {'has' if n == 1 else 'have'} no gate: "
+            f"{marker_list(sorted(found))}{where}. Set {'it' if n == 1 else 'them'} in Gating, "
+            "or choose Use GMM gates.")
 
 
 def clean_rules(rules, work, names=None) -> list:
@@ -4226,6 +4255,13 @@ def chips(tool_id, eff, work, ran=None) -> list:
         else:
             rows = ((k.get("phenotype") or {}).get("__frame__") or {}).get("rows") or []
             out += [f"{len(rows)} rule" + ("" if len(rows) == 1 else "s"), "Gates from Plexora"]
+        fit = eff.get("gmm_gates") or {}
+        if fit.get("read"):
+            # Gates pp.rescale fitted by GMM for markers the calls read (the Automatic route, Use GMM gates).
+            out.append("GMM gates: " + marker_list(sorted(fit["read"]), 3))
+        if fit.get("unread"):
+            n = len(fit["unread"])
+            out.append(f"{n} unread marker{'' if n == 1 else 's'} gated by GMM")
         if eff.get("read_as"):
             # A unique match applied to a name written otherwise than the panel (QA-R5-02).
             read = eff["read_as"]

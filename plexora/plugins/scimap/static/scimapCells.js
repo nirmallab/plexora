@@ -1357,7 +1357,8 @@ window.ScimapCells = (function () {
                 offers.push(note);
                 return;
             }
-            if (note.kind === "follows") alerts.push(h("p.sm-result-note.is-warn", null, icon("warning", "xs"), h("span", null, note.text)));
+            // "fitted": gates SCIMAP Pro fitted by GMM that decide cell types (server: results.gmm_gate_notes).
+            if (note.kind === "follows" || note.kind === "fitted") alerts.push(h("p.sm-result-note.is-warn", null, icon("warning", "xs"), h("span", null, note.text)));
             else more.push(h("p.sm-result-note", null, note.text));
         });
         if (offers.length) more.unshift(offerRow(cell, ctx, offers));

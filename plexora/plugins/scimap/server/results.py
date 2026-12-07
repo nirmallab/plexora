@@ -746,6 +746,46 @@ def _uns_frame(path, key):
         return _read(f["uns"], key)
 
 
+def gmm_gate_notes(path, eff) -> list:
+    """A Cell types run's notes on the gates pp.rescale fitted by GMM (`eff["gmm_gates"]`, tools.py): a warning
+    for those its calls read, with each one's value as the file keeps it in `uns["gates"]` (the median over the
+    images it was fitted in), and a plain line for the rest, which only shape the rescaled layer."""
+    from plexora.plugins.scimap.server.tools import marker_list
+
+    fit = (eff or {}).get("gmm_gates") or {}
+    notes = []
+    if fit.get("read"):
+        try:
+            table = _uns_frame(path, "gates")
+        except Exception:  # noqa: BLE001 -- the markers are still named
+            table = None
+        rescale = next((b for b in (eff.get("before") or []) if b.get("key") == "pp.rescale"), {})
+        scale = "log scale" if (rescale.get("kwargs") or {}).get("log") else "raw values"
+        said = []
+        for marker in sorted(fit["read"]):
+            images = fit["read"][marker]
+            values = []
+            if table is not None and hasattr(table, "loc") and marker in getattr(table, "index", ()):
+                for image in images:
+                    try:
+                        v = float(table.loc[marker, image])
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                    if math.isfinite(v):
+                        values.append(v)
+            where = f", {len(images)} image{'' if len(images) == 1 else 's'}" if len(images) > 1 else ""
+            said.append(f"{marker} at {float(np.median(values)):.3g}{where}" if values else marker)
+        notes.append({"kind": "fitted",
+                      "text": f"Gated by GMM, not by you ({scale}): {'; '.join(said)}. "
+                              "These gates decide cell types; check them in Gating."})
+    if fit.get("unread"):
+        n = len(fit["unread"])
+        notes.append({"text": f"{n} marker{'' if n == 1 else 's'} no cell type reads {'was' if n == 1 else 'were'} "
+                              f"gated by GMM ({marker_list(sorted(fit['unread']), 4)}). They shape only the "
+                              "rescaled layer, not the cell types."})
+    return notes
+
+
 def _uns_dict(path, key):
     try:
         value = _uns_frame(path, key)
@@ -2806,6 +2846,9 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
             lines = labelbasis.check_these(found, body.get("groups"), n_images)
             if lines:
                 body["check_these"] = lines
+            fitted = gmm_gate_notes(path, eff)
+            if fitted:
+                body["notes"] = list(body.get("notes") or []) + fitted
     elif tool_id == "markers":
         body = markers_summary(path, label, source, work, method=kwargs.get("method"))
     elif tool_id == "compare":

@@ -19,6 +19,7 @@ let PANEL = [];            // the panel's markers (channel names), nuclear stain
 let MATCH_ROWS = [];       // sm.ai.matchMarkers rows: {ch, st: matched|check|not_a_marker|unmatched, to, by, opts}
 let ABSENT = {};           // channel -> its closest knowledge-base markers, while its match is unconfirmed
 let UNUSED = {};           // channel -> why no cell type reads it
+let READS = [];            // the channels Automatic reads, each needing a gate (phenostep.reads_of)
 let KB_TEXT = "";          // the knowledge base's tree for this panel and context, each type written as a rule
 let CONTEXT_ONLY = {};     // folded type name -> the contexts it exists in
 let UNRESOLVABLE = {};     // folded type name -> which of its markers the panel lacks
@@ -46,6 +47,7 @@ function setData(d) {
   MATCH_ROWS = d.match || [];
   ABSENT = Object.fromEntries(MATCH_ROWS.filter((r) => r.st === "check").map((r) => [r.ch, (r.opts || []).map((o) => o[0])]));
   UNUSED = Object.fromEntries(Object.keys(d.unused || {}).map((ch) => [ch, "No cell type reads it"]));
+  READS = d.reads || [];
   KB_TEXT = d.kbText || "";
   CONTEXT_ONLY = d.contextOnly || {};
   UNRESOLVABLE = Object.fromEntries(Object.entries(d.unresolvable || {}).map(([n, why]) => [fold(n), why]));
@@ -313,6 +315,8 @@ function newState(p) {
     matchOk: !!p.matches_ok || !MATCH_ROWS.some(toCheck), matchOpen: !p.matches_ok && MATCH_ROWS.some(toCheck),
     matchMore: false, matchTouched: {},
     route: p.route === "auto" || p.route === "custom" ? p.route : null,
+    // "gmm": the person chose GMM gates for the markers Automatic reads with no gate (tools.ungated_refusal)
+    ungated: p.ungated === "gmm" ? "gmm" : null,
     model: modelFrom(p),
     sel: null, view: "tree", collapsed: new Set(),
     settings: { mode: { conservative: "Careful", balanced: "Balanced", exploratory: "Exploratory" }[p.mode] || "Balanced", kbStates: p.kb_states !== false, kb: p.kb !== false,
@@ -497,10 +501,15 @@ function renderStep() {
     bind("rCustom", (e) => { S.choose = true; openBuilder(fromKB(KB_TREE), e.currentTarget); });
   } else if (S.route === "auto") {
     const types = fromKB(KB_TREE);
+    const open = ungatedReads();
     b.innerHTML = strip() + `<div class="sg-wrap" id="ctb-sg"></div><div class="sg-detail" id="ctb-sgD"></div>
+      ${ungatedNote(open)}
       <div><button class="lnk" id="ctb-callT" style="margin-left:-6px">Call${CHEV(!S.callOpen)}</button>${S.callOpen ? `<div class="call" style="margin-top:6px">${esc(callText().replace("workflow=text,\n    ", ""))}</div>` : ""}</div>
       <div class="row-actions"><button class="btn" id="ctb-rBack">Back</button><span class="sp"></span><button class="btn" id="ctb-rCust">Customize</button></div>`;
     mountGraph($$("sg"), types, $$("sgD"));
+    bind("ugSet", () => checkGate(open[0]));
+    bind("ugGmm", () => { S.ungated = "gmm"; save(); renderStep(); });
+    bind("ugUndo", () => { S.ungated = null; save(); renderStep(); });
     bind("rBack", () => { S.route = null; save(); renderStep(); });
     bind("rCust", (e) => openBuilder(fromKB(KB_TREE), e.currentTarget));
     bind("callT", () => { S.callOpen = !S.callOpen; renderStep(); });
@@ -1373,6 +1382,24 @@ function renderSide() {
     $("libImp").onclick = () => $("fileIn").click();
   }
 }
+/* The channels Automatic reads (the server's `reads`, the run's own check) with no gate in at least one image:
+   SCIMAP Pro would gate them by GMM, so the step asks first (server: tools.ungated_refusal). */
+function ungatedReads() {
+  return READS.filter((ch) => S.match[ch] !== "not" && GATES[ch] && GATES[ch].missing.length);
+}
+function ungatedNote(open) {
+  if (!open.length) return "";
+  const n = open.length, names = open.slice(0, 5).map(esc).join(", ") + (n > 5 ? ` and ${n - 5} more` : "");
+  const some = open.filter((ch) => GATES[ch].gated.length);
+  const where = some.length ? ` <span class="ug-some">${some.length === n ? "Gated in some images only." : `${some.length} gated in some images only.`}</span>` : "";
+  if (S.ungated === "gmm") {
+    return `<div class="ctb-ungated ok"><p><b>GMM gates</b> for ${names}. The result names them.</p>
+      <button class="lnk" id="ctb-ugUndo">Set gates instead</button></div>`;
+  }
+  return `<div class="ctb-ungated"><p><b>${n} marker${n === 1 ? "" : "s"} without a gate</b>: ${names}.${where}</p>
+    <div class="row-actions"><button class="btn primary" id="ctb-ugSet">Set gates</button>
+      <button class="btn" id="ctb-ugGmm" data-tip="SCIMAP Pro fits a gate for each by GMM (Gaussian mixture)">Use GMM gates</button></div></div>`;
+}
 /* A marker's gate, as the Markers tab says it: missing in some images, none at all, or its threshold and who set
    it (on hover); the button opens gating in the viewer on that marker. */
 function gateWords(ch) {
@@ -1862,7 +1889,7 @@ async function loadData(L) {
   const fresh = !L.S && !("tissue" in (L.values || {})) && !("disease" in (L.values || {}));
   try {
     const d = await call(L, "tree", { tissue: st.tissue || null, disease: st.disease || null, matches, fresh });
-    L.data = { panel: d.panel || [], kbText: d.text || "", match: d.match || [], unresolvable: d.unresolvable, unused: d.unused,
+    L.data = { panel: d.panel || [], kbText: d.text || "", match: d.match || [], unresolvable: d.unresolvable, unused: d.unused, reads: d.reads || [],
       kbMarkers: d.kbMarkers || [], sample: d.sample || {}, gates: d.gates || {}, fresh };
     L.error = null;
   } catch (err) { L.error = { message: err.message, status: err.status, body: err.body || {} }; }
@@ -1871,7 +1898,7 @@ async function loadData(L) {
 /** What the step stores: everything a rerun and a reload need. */
 function paramsOf() {
   const rows = rowsFrom(S.model);
-  return { engine: "strict", route: S.route || null, tissue: S.tissue || null, disease: S.disease || null,
+  return { engine: "strict", route: S.route || null, ungated: S.ungated || null, tissue: S.tissue || null, disease: S.disease || null,
     matches: S.match, matches_ok: !!S.matchOk,
     mode: { Careful: "conservative", Balanced: "balanced", Exploratory: "exploratory" }[S.settings.mode] || "balanced",
     kb_states: S.settings.kbStates !== false, uncertainty: !!S.settings.borderline, kb: S.settings.kb !== false,

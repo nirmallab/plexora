@@ -331,6 +331,33 @@ def context_of(p):
     return p.get("disease") or p.get("tissue") or None
 
 
+def _given(work, matches) -> dict:
+    """The person's matches as `sm.ai.markerCoverage(matches=)` takes them: "not" or "" sets a channel aside."""
+    channels = [str(c) for c in work.get("markers") or []]
+    return {str(ch): ("not_a_marker" if v in (None, "", "not") else str(v)) for ch, v in (matches or {}).items()
+            if str(ch) in channels}
+
+
+def reads_of(cover, given) -> list:
+    """The channels a knowledge-base cell type reads (`markerCoverage`'s partition: `used`), less those set
+    aside -- not a structural stain (excluded), an unknown name (absent) or one nothing reads (insufficient)."""
+    part = (cover.get("markers") or {}).get("partition") or {}
+    return [str(ch) for ch, state in part.items() if state == "used" and given.get(str(ch)) != "not_a_marker"]
+
+
+def auto_reads(work, p) -> list:
+    """The channels the Automatic route's calls read (`reads_of`), for this context and the person's matches --
+    what the builder warns about (`builder_data`'s `reads`)."""
+    given = _given(work, (p or {}).get("matches"))
+    channels = [str(c) for c in work.get("markers") or []]
+    coverage = getattr(_sm().ai, "markerCoverage", None)
+    if coverage is None:
+        # A SCIMAP Pro without it: every channel not set aside counts as read, so none is gated by GMM unasked.
+        return [c for c in channels if given.get(c) != "not_a_marker"]
+    cover = coverage(channels, tissue=context_of(p or {}), modality="protein", matches=given or None)
+    return reads_of(cover, given)
+
+
 def used(rows, states=(), panel=(), names=None) -> list:
     """The markers the rows and states name (each needs a gate); a written rule's markers on the `panel`, each
     name read as its channel with `names` (a `Names`)."""
@@ -446,7 +473,9 @@ def builder_data(work, *, tissue=None, disease=None, matches=None) -> dict:
     classes = _marker_classes()
     named = {r.get("to") for r in rows} | {o[0] for r in rows for o in r.get("opts") or []} | set(given.values())
     kb_markers = [[name, [], classes[name]] for name in sorted(x for x in named if x in classes)]
-    return {"match": rows, "text": text, "unresolvable": unresolvable, "unused": unused, "kbMarkers": kb_markers}
+    # `reads`: the channels the Automatic route reads, each needing a gate (`auto_reads`, the run's own check).
+    return {"match": rows, "text": text, "unresolvable": unresolvable, "unused": unused, "kbMarkers": kb_markers,
+            "reads": reads_of(cover, given)}
 
 
 def _marker_classes() -> dict:
