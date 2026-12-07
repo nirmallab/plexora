@@ -575,6 +575,7 @@ def obs_columns(path, names):
     import pandas as pd
 
     names = [str(c) for c in dict.fromkeys(names) if c]
+    repair(path)
     try:
         import h5py
         from anndata.io import read_elem
@@ -1018,7 +1019,27 @@ def _kept_key(path, stamp, image_column):
     return [*found, image_column]
 
 
+def repair(path) -> bool:
+    """Repair a working `.h5ad` whose obs/var lists a column SCIMAP Pro was
+    still writing under a scratch name (`.scimappro-writing`): with anndata
+    0.14, SCIMAP Pro up to 0.1.36 left one behind on every new column, and
+    anndata then refuses to read the file at all. SCIMAP Pro does the repair
+    (it owns the scratch-name scheme); one that cannot leaves the file as it
+    is. Returns whether the file was repaired."""
+    if not str(path).lower().endswith(".h5ad"):
+        return False
+    try:
+        from scimappro._store._h5ad import repairStaging
+    except ImportError:
+        return False
+    try:
+        return bool(repairStaging(path))
+    except Exception:  # noqa: BLE001 -- the read that follows says what is wrong
+        return False
+
+
 def _describe(path, stamp, image_column=IMAGE_COLUMN) -> dict:
+    repair(path)
     try:
         info = _describe_parts(path, stamp, image_column)
     except Exception:  # noqa: BLE001 -- a layout anndata's element reader cannot take apart: read it whole
