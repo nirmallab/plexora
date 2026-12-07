@@ -1359,7 +1359,30 @@ def _across_line(readable, across, n_images=0, column=None) -> str:
             f"{ALPHA:g}: {named}{more}.")
 
 
-def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=None) -> dict:
+#: The fewest cells of the target kind an image needs for a distance pair to be read there: SCIMAP Pro's
+#: `pl.spatialDistance(minCells=)` default, which the views pass (`views.DISTANCE_MIN_CELLS`). Three cells in one
+#: corner of a slide put every other cell ~10,000 px from them: the distance says how sparse that kind is.
+DISTANCE_MIN_CELLS = 20
+
+
+def sparse_targets_note(left_out, min_cells) -> str | None:
+    """The note under a distance headline when pairs lost an image to too few cells of the target kind."""
+    n = int(left_out or 0)
+    if not n:
+        return None
+    return f"{n} {plural(n, 'pair')} left out: under {int(min_cells)} cells of the target type in an image."
+
+
+def _distance_words(value) -> str:
+    """A distance to three significant figures, written out: "32.1", "8,780" (never "8.78e+03")."""
+    v = float(value)
+    if abs(v) < 1000:
+        return f"{v:,.3g}"
+    return f"{round(v, 2 - int(math.floor(math.log10(abs(v))))):,.0f}"
+
+
+def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=None, left_out=0,
+             min_cells=DISTANCE_MIN_CELLS) -> dict:
     """Spatial distance. With the label-shuffle null: each pair against the
     distance expected by chance (BEGINNER-09, COMPUTATIONAL-14). Without it:
     the closest and farthest medians, and that rare types look far partly
@@ -1369,7 +1392,13 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
     names pairs only between kinds above the size floor, with their counts,
     and says when the most extreme pair involves a smaller kind
     (INTERPRETATION-R5-01, as Cell-cell interaction since WP25). What chance
-    is and what is left unread are notes under it."""
+    is and what is left unread are notes under it.
+
+    `pairs` come with an image already left out of a pair's value where it
+    holds fewer than `min_cells` cells of the target kind (`results.distance`):
+    a nearest distance to three cells says how sparse they are. `left_out`
+    counts the pairs that lost an image, said in one note."""
+    sparse = sparse_targets_note(left_out, min_cells)
     floor = {**KIND_FLOOR, **(floor or {})}
     kinds = kinds or {}
 
@@ -1389,8 +1418,14 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
     small = sorted({k for p in measured if not large(p) for k in (p["from"], p["to"])
                     if not (kinds.get(k) or {}).get("large", True)})
     contract["kind_floor"] = {**floor, "below": small}
+    contract["min_cells"] = int(min_cells)
 
     def out(strong, rest, notes):
+        notes = list(notes)
+        if sparse:
+            # After the kinds left out of the line, before the unit and what chance is.
+            first = 1 if notes and "under" in notes[0] and "cells" in notes[0] else 0
+            notes.insert(first, sparse)
         return {"headline": {"strong": strong, "rest": rest}, "contract": contract,
                 "notes": [{"text": t, "kind": "caveat"} for t in notes]}
 
@@ -1422,15 +1457,15 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
         return out(strong, rest, ([under] if not large(extreme) else []) + [DISTANCE_NULL])
     rated = [p for p in measured if p["from"] != p["to"]] or measured
     pool = [p for p in rated if large(p)]
-    left_out = bool(pool) and bool(small)
+    small_out = bool(pool) and bool(small)
     pool = pool or rated
     near = min(pool, key=lambda p: p["distance"])
     far = max(pool, key=lambda p: p["distance"])
     strong = (f"Closest: {kind(near['from'])} to the nearest {feature_name(near['to'], column)}, "
-              f"{near['distance']:,.3g} {unit}")
-    rest = (f"; farthest: {kind(far['from'])} to {feature_name(far['to'], column)}, {far['distance']:,.3g} {unit} "
-            "(medians).")
-    notes = [f"Kinds under {int(floor['cells'])} cells are left out of this line; see the matrix."] if left_out else []
+              f"{_distance_words(near['distance'])} {unit}")
+    rest = (f"; farthest: {kind(far['from'])} to {feature_name(far['to'], column)}, "
+            f"{_distance_words(far['distance'])} {unit} (medians).")
+    notes = [f"Kinds under {int(floor['cells'])} cells are left out of this line; see the matrix."] if small_out else []
     notes.append("No shuffled baseline: rare types look far partly because there are few of them. Add shuffles in "
                  "the step's settings to compare with chance.")
     return out(strong, rest, notes)
@@ -1851,4 +1886,5 @@ __all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "I
            "count", "distance", "doubt_sentence", "gate", "interaction", "labels", "markers", "niche_hypothesis",
            "niche_sentence", "niche_verdicts", "p_text", "plural", "region_enrichment",
            "region_expression", "svg", "text", "times", "unit_line", "NO_P", "proximity", "aggregates",
-           "hotspots", "gradient_rank", "gradients", "boundary", "mixed_model", "fold_change", "MIXED_FITTED"]
+           "hotspots", "gradient_rank", "gradients", "boundary", "mixed_model", "fold_change", "MIXED_FITTED",
+           "DISTANCE_MIN_CELLS", "sparse_targets_note"]

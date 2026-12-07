@@ -112,7 +112,9 @@ def test_interpretation_r5_07_the_page_draws_the_ratio_the_headline_quotes(space
     work = _work(spaced)
     drawn = figures.draw("distance", eff, spaced, work, "chance")
     assert "error" not in drawn, drawn.get("error")
-    trace = drawn["figure"]["data"][0]
+    # The values' heatmap: kind 10 has 12 cells an image, under the 20 a pair needs, so a grey "not measured"
+    # layer (hatched, "too few cells to measure") sits under it.
+    trace = next(t for t in drawn["figure"]["data"] if t.get("colorbar"))
     assert "observed / expected" in str(trace.get("colorbar"))
     body = results.distance(spaced, "spatialDistance", "ct", work)
     pair = next(p for p in body["null"] if p["from"] == "0" and p["to"] == "1")
