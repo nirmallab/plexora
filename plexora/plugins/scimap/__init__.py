@@ -84,6 +84,8 @@ PLUGIN = Plugin(
         "scimapScatterGL.js",
         "scimapEmbed.js",
         "scimapUi.js",
+        # A spatial step's "Set pixel size", set in place.
+        "scimapPixel.js",
         "scimapImagePick.js",
         "scimapProgress.js",
         "scimapViews.js",

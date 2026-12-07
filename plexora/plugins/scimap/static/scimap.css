@@ -905,6 +905,138 @@ input[type="checkbox"].sm-check {
     padding: 0 9px;
 }
 
+.sm-units-note > .sm-btn.is-open {
+    background: var(--sm-warn-fill);
+}
+
+/* The note's "Set pixel size", in place (scimapPixel.js). */
+.sm-ui-pop.sm-px-pop {
+    border-radius: 8px;
+    gap: 8px;
+    padding: 12px 12px 10px;
+}
+
+.sm-px-head strong {
+    color: var(--sm-ink);
+    font-size: 13px;
+}
+
+.sm-px-main,
+.sm-px-row {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+}
+
+.sm-ui-pop.sm-px-pop .sm-kit-input {
+    height: 30px;
+}
+
+.sm-px-pop .sm-px-main .sm-kit-input {
+    width: 96px;
+}
+
+.sm-px-unit {
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.sm-px-hint,
+.sm-px-scope {
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 16px;
+}
+
+.sm-px-hint {
+    margin-top: -2px;
+}
+
+.sm-px-scope-row {
+    align-items: center;
+    border-top: 1px solid var(--border-subtle);
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+    min-height: 28px;
+    padding-top: 6px;
+}
+
+.sm-px-scope {
+    flex: 1;
+    min-width: 0;
+}
+
+.sm-px-expand {
+    flex: none;
+    font-weight: 500;
+    margin: 0 -4px 0 0;
+    white-space: nowrap;
+}
+
+.sm-px-chev {
+    display: inline-flex;
+    transition: transform 160ms var(--sm-ui-ease);
+}
+
+.sm-px-expand.is-open .sm-px-chev {
+    transform: rotate(90deg);
+}
+
+.sm-px-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 196px;
+    overflow-y: auto;
+}
+
+.sm-px-list[hidden] {
+    display: none;
+}
+
+.sm-px-name {
+    color: var(--sm-ink);
+    flex: 1;
+    font-size: 12px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sm-px-pop .sm-px-row .sm-kit-input {
+    flex: none;
+    width: 84px;
+}
+
+.sm-px-error {
+    color: var(--sm-fail-ink);
+    font-size: 12px;
+}
+
+.sm-px-error[hidden] {
+    display: none;
+}
+
+.sm-px-foot {
+    align-items: center;
+    display: flex;
+    gap: 6px;
+    margin-top: 2px;
+}
+
+.sm-px-more {
+    font-weight: 500;
+}
+
+.sm-px-pop.is-busy .sm-px-main,
+.sm-px-pop.is-busy .sm-px-list {
+    opacity: 0.6;
+    pointer-events: none;
+    transition: opacity 120ms var(--sm-ui-ease);
+}
+
 /* On the More settings toggle: "· Flag edge cells: on", until it opens. */
 .sm-face-set {
     color: var(--text-muted);

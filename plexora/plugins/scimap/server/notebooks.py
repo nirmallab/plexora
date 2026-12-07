@@ -1149,6 +1149,9 @@ def _cell_view(cell, document, work, roles):
         asked = units.ask_text(work.get("spatial_scale"))
         if asked:
             out["pixel_ask"] = asked
+            # What the note's "Set pixel size" sets in place: each project without a size and its images,
+            # and the one size the others have, offered first.
+            out["pixel_set"] = units.ask_projects(document, work, work.get("spatial_scale"))
         unplaced = units.unplaced_text(units.unplaced(document, work))
         if unplaced:
             out["unplaced"] = unplaced
