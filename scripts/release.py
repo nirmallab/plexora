@@ -215,6 +215,9 @@ class Ctx:
     verbose: bool = False
     dry_run: bool = False
     skip_telemetry: bool = False
+    #: Wheels installed into the runtime after Plexora's own, with their dependencies: SCIMAP Pro's compiled
+    #: wheel for this target, which the notebook needs and Plexora does not depend on (it is a product of its own).
+    extra_wheels: tuple = ()
 
     def __post_init__(self):
         self.target = self.target or host_triple()
@@ -911,6 +914,11 @@ def install_into_runtime(ctx, requirements: Path, wheel: Path):
         env=uv_env(), ctx=ctx)
     run(["uv", "pip", "install", *common, "--break-system-packages", "--no-deps",
          wheel], env=uv_env(), ctx=ctx)
+    if ctx.extra_wheels:
+        # With their dependencies, resolved against what the lock already installed: uv keeps what satisfies
+        # them and adds only what is missing.
+        run(["uv", "pip", "install", *common, "--break-system-packages", *ctx.extra_wheels],
+            env=uv_env(), ctx=ctx)
 
 
 #: Removed from the stdlib: never imported by a server, and big.
@@ -1147,9 +1155,13 @@ def cmd_runtime(ctx, args):
     step(f"Runtime for {ctx.target} -> {ctx.runtime_dir}")
     wheel = find_wheel(ctx)
     stamp = ctx.build_dir / "stamps" / f"runtime-{ctx.runtime_triple}.json"
+    for extra in ctx.extra_wheels:
+        if not extra.is_file():
+            raise StepError(f"--extra-wheel {extra} does not exist.")
     inputs = {"pbs": pbs_asset_name(ctx.runtime_triple), "wheel": _sha256(wheel),
               "lock": _sha256(ROOT / "uv.lock"), "extras": list(RUNTIME_EXTRAS),
-              "prune": args.prune_profile}
+              "prune": args.prune_profile,
+              "extra_wheels": {w.name: _sha256(w) for w in ctx.extra_wheels}}
     if (not ctx.force and stamp.exists() and ctx.runtime_python.exists()
             and json.loads(stamp.read_text()) == inputs):
         say("unchanged since the last build (--force rebuilds)")
@@ -1932,6 +1944,10 @@ def build_parser():
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--skip-telemetry", action="store_true",
                         help="Neither check nor deploy the telemetry Worker (bump, all, ci).")
+    parser.add_argument("--extra-wheel", action="append", type=Path, default=[],
+                        help="Also install this wheel, with its dependencies, into the runtime (runtime, all): "
+                             "the SCIMAP Pro wheel built for the target, so the desktop app ships the notebook "
+                             "ready to run. Repeatable.")
     subs = parser.add_subparsers(dest="command", required=True)
 
     doctor = subs.add_parser("doctor", help="Check the toolchain.")
@@ -2025,7 +2041,8 @@ def main(argv=None):
                   clean=not args.no_clean, skip_tests=args.skip_tests,
                   skip_client=args.skip_client, skip_wheel=args.skip_wheel,
                   force=args.force, yes=args.yes, verbose=args.verbose,
-                  dry_run=args.dry_run, skip_telemetry=args.skip_telemetry)
+                  dry_run=args.dry_run, skip_telemetry=args.skip_telemetry,
+                  extra_wheels=tuple(Path(w).expanduser().resolve() for w in args.extra_wheel))
         COMMANDS[args.command](ctx, args)
     except StepError as exc:
         print(f"\nrelease.py: {exc}", file=sys.stderr)
