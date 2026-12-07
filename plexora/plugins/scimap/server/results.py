@@ -750,10 +750,36 @@ def _uns_dict(path, key):
     return value if isinstance(value, dict) else {}
 
 
-def distance(path, label, source, work, floor=None):
+def _target_counts(path, label, column, image_column, images) -> dict:
+    """`{image: {kind: cells}}`: the targets each distance was measured against, from SCIMAP Pro's
+    `uns[label_counts]`, or counted from obs for a run from before that table."""
+    try:
+        frame = _uns_frame(path, f"{label}_counts")
+        return {str(image): {str(k): int(v) for k, v in row.items() if v == v}
+                for image, row in frame.iterrows()}
+    except (KeyError, AttributeError, TypeError, ValueError):
+        pass
+    import pandas as pd
+
+    try:
+        labels = obs_column(path, column)
+        where = obs_column(path, image_column)
+    except (KeyError, OSError):
+        return {}
+    table = pd.crosstab(np.asarray(where).astype(str), np.asarray(labels).astype(str))
+    return {str(image): {str(k): int(v) for k, v in row.items()} for image, row in table.iterrows()
+            if not images or str(image) in images}
+
+
+def distance(path, label, source, work, floor=None, min_cells=None):
     """Spatial distance per image and per pair; with shuffles, each pair
     against chance. `floor`: the headline's kind size floor, as Cell-cell
-    interaction's (INTERPRETATION-R5-01)."""
+    interaction's (INTERPRETATION-R5-01). `min_cells`: an image whose target
+    kind has fewer cells than this is left out of that pair's headline value
+    (the views' `minCells`)."""
+    from plexora.plugins.scimap.server import headlines
+
+    min_cells = headlines.DISTANCE_MIN_CELLS if min_cells is None else max(0, int(min_cells))
     frame = _uns_frame(path, f"{label}_samples")
     frame = frame.drop(columns=[c for c in frame.columns if "::" not in str(c)], errors="ignore")
     pairs = [str(c).split("::", 1) for c in frame.columns]
@@ -776,24 +802,37 @@ def distance(path, label, source, work, floor=None):
     converted = str(params.get("xCoordinate") or "") == units.X_UM
     scale = 1.0 if (work.get("coordinate_unit") == "um" or converted) else _float(work.get("microns_per_unit"))
     unit = "µm" if scale else "px"
-    pooled = []
+    column = str(params.get("phenotype") or source or "")
+    image_column = str(params.get("imageId") or (work or {}).get("image_column") or "imageid")
+    targets = _target_counts(path, label, column, image_column, images)
+
+    def low(image, kind):
+        n = (targets.get(image) or {}).get(kind)
+        return n is not None and n < min_cells
+
+    pooled, sparse = [], set()
     for i, a in enumerate(cats):
         for j, b in enumerate(cats):
-            vals = [per[img][i][j] for img in images if per[img][i][j] is not None]
+            vals = []
+            for img in images:
+                if per[img][i][j] is None:
+                    continue
+                if low(img, b):
+                    sparse.add((a, b))
+                else:
+                    vals.append(per[img][i][j])
             pooled.append({"from": a, "to": b,
                            "distance": float(np.median(vals)) * (scale or 1.0) if vals else None})
-    null = _distance_null(path, label)
-    from plexora.plugins.scimap.server import headlines
-
+    null = _distance_null(path, label, min_cells)
     floor = {**headlines.KIND_FLOOR, **(floor or {})}
-    kinds = _kind_sizes(path, str(params.get("phenotype") or source or ""),
-                        str(params.get("imageId") or (work or {}).get("image_column") or "imageid"),
-                        images, floor)
+    kinds = _kind_sizes(path, column, image_column, images, floor)
+    left_out = sorted(sparse | {(p["from"], p["to"]) for p in (null or []) if p.get("left_out")})
     made = headlines.distance(null or pooled, unit=unit, null=bool(null), hand=_hand(work), kinds=kinds,
-                              floor=floor, column=str(params.get("phenotype") or source or "") or None)
+                              floor=floor, column=column or None, left_out=len(left_out), min_cells=min_cells)
     return {**made, "categories": cats, "images": images, "matrices": per, "kinds": kinds, "kind_floor": floor,
             "statistic": params.get("summary", "median"), "distance_unit": "px", "pixel_size": one,
-            "unit_scale": scale, "null": null,
+            "unit_scale": scale, "null": null, "min_cells": min_cells, "target_counts": targets,
+            "left_out": [list(p) for p in left_out],
             "experimental_unit": {"unit": params.get("unitOfReplication"),
                                   "nReplicates": params.get("nReplicates")}}
 
@@ -810,10 +849,12 @@ def _hand(work):
     return bool((work or {}).get("_hand"))
 
 
-def _distance_null(path, label):
+def _distance_null(path, label, min_cells=0):
     """SCIMAP Pro's label-shuffle expectation (`uns[label_null]`, written
     when the step ran with shuffles): per pair, the median over images of
-    log2(observed / expected) nearest distance."""
+    log2(observed / expected) nearest distance. An image whose target kind
+    has fewer than `min_cells` cells (`nTarget`) is left out of the median;
+    `left_out` says the pair lost one."""
     try:
         frame = _uns_frame(path, f"{label}_null")
     except KeyError:
@@ -822,11 +863,17 @@ def _distance_null(path, label):
         return None
     out = []
     for (a, b), sub in frame.groupby([frame["source"].astype(str), frame["target"].astype(str)], sort=False):
+        dropped = False
+        if min_cells and "nTarget" in sub:
+            thin = sub["nTarget"].astype(float) < min_cells
+            dropped = bool((thin & sub["log2Ratio"].astype(float).notna()).any())
+            sub = sub[~thin]
         ratio = sub["log2Ratio"].astype(float).dropna()
         out.append({"from": a, "to": b, "log_ratio": float(ratio.median()) if len(ratio) else None,
-                    "observed": _num(sub["observed"].astype(float).median(), 4),
-                    "expected": _num(sub["expected"].astype(float).median(), 4),
-                    "n_images": int(len(ratio)), "n_perms": int(sub["nPerms"].iloc[0]) if "nPerms" in sub else None})
+                    "observed": _num(sub["observed"].astype(float).median(), 4) if len(sub) else None,
+                    "expected": _num(sub["expected"].astype(float).median(), 4) if len(sub) else None,
+                    "n_images": int(len(ratio)), "n_perms": int(sub["nPerms"].iloc[0]) if "nPerms" in sub and len(sub)
+                    else None, "left_out": dropped})
     return out
 
 

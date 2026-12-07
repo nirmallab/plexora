@@ -1095,6 +1095,50 @@ def _interaction(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, caveats, could)
 
 
+def _min_cells(body, opts) -> int:
+    """The view's Fewest cells to measure to, else the floor the headline used."""
+    try:
+        return max(0, int(round(float((opts or {}).get("target_cells")))))
+    except (TypeError, ValueError):
+        return int(body.get("min_cells") or 0)
+
+
+def _thin_target(body, opts):
+    """`thin(image, kind)`: the image holds fewer cells of the target kind than the floor, so its distance to
+    that kind measures how sparse the kind is (SCIMAP Pro `pl.spatialDistance(minCells=)`)."""
+    counts = body.get("target_counts") or {}
+    floor = _min_cells(body, opts)
+
+    def thin(image, kind):
+        n = (counts.get(image) or {}).get(kind)
+        return bool(floor) and n is not None and n < floor
+    return thin
+
+
+def _sparse_targets(body, opts, view_id, image) -> dict | None:
+    """One line when pairs were left out for too few cells of the target kind in an image."""
+    floor = _min_cells(body, opts)
+    if not floor:
+        return None
+    if view_id in ("chance", "tissue") and body.get("null") and not image:
+        # Against chance reads the shuffles' rows, floored when the summary was made.
+        n = len(body.get("left_out") or [])
+        floor = int(body.get("min_cells") or floor)
+    else:
+        thin = _thin_target(body, opts)
+        mats = body.get("matrices") or {}
+        cats = [str(c) for c in body.get("categories") or []]
+        images = [image] if image in mats else list(mats)
+        n = sum(1 for i, a in enumerate(cats) for j, b in enumerate(cats)
+                if any(thin(m, b) and i < len(mats[m]) and j < len(mats[m][i])
+                       and _finite(mats[m][i][j]) is not None for m in images))
+    if not n:
+        return None
+    from plexora.plugins.scimap.server.headlines import sparse_targets_note
+
+    return _fact(sparse_targets_note(n, floor))
+
+
 def _distance(tool_id, view_id, body, opts, entry, mode):
     w = _words(mode)
     sample = w["sample"]
@@ -1136,11 +1180,13 @@ def _distance(tool_id, view_id, body, opts, entry, mode):
     else:
         mats = body.get("matrices") or {}
         images = [image] if image in mats else list(mats)
+        thin = _thin_target(body, opts)
         med = []
         for i, a in enumerate(cats):
             for j, b in enumerate(cats):
                 vals = sorted(float(mats[m][i][j]) for m in images
-                              if i < len(mats[m]) and j < len(mats[m][i]) and _finite(mats[m][i][j]) is not None)
+                              if i < len(mats[m]) and j < len(mats[m][i]) and _finite(mats[m][i][j]) is not None
+                              and not thin(m, b))
                 if vals and ok(a, b):
                     mid = len(vals) // 2
                     v = vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
@@ -1153,7 +1199,7 @@ def _distance(tool_id, view_id, body, opts, entry, mode):
             facts.append(_fact(f"From {name(far[1])}, the nearest {name(far[2])} is {_val(far[0])} {unit} away, the "
                                "farthest.", pair=[far[1], far[2]]))
         lead = {"from": near[1], "to": near[2]} if med else None
-    caveats = [_small_kinds(body, w, set(cats), name), _unit(body, mode)]
+    caveats = [_small_kinds(body, w, set(cats), name), _sparse_targets(body, opts, view_id, image), _unit(body, mode)]
     could = _could(f"{_cap(name(lead['from']))} and {name(lead['to'])} may share a niche or one compartment. Being "
                    "close is not proof that they signal.", pair=[str(lead["from"]), str(lead["to"])]) if lead else \
         _could("Kinds that sit closer than chance may share a niche; being close is not proof that they signal.")

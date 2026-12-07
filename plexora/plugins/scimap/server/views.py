@@ -548,6 +548,12 @@ def controls(c: Ctx) -> dict:
         "scale": {"label": "Scale", "section": "statistic", "type": "segment",
                   "choices": _seg(("linear", "Linear"), ("log", "Log")),
                   "note": "Log spreads out the short distances. Ticks stay in real units."},
+        # Spatial distance: a pair is read in an image only with this many cells of the kind measured to.
+        "target_cells": {"label": "Fewest cells to measure to", "section": "statistic", "type": "range",
+                         "min": 0, "max": 100, "step": 1, "unit": "",
+                         "note": "A pair is read in an image only when it has at least this many cells of the "
+                                 "kind measured to. Fewer, and the distance says how sparse that kind is, not how "
+                                 "close. 0 reads every pair."},
         "standard": {"label": "Color scale", "section": "statistic", "type": "segment",
                      "choices": _seg(("column", "Marker"), ("row", "Group"), ("none", "None")),
                      "note": "Each marker, or each group, as z-scores; or the means as they are."},
@@ -919,6 +925,17 @@ def _apart(c) -> str:
 #: A distance has no midpoint: the page's sequential map, on the page and in the download alike
 #: (INTERPRETATION-R5-05). Against chance is signed and diverges at 0 (SCIMAP Pro's default).
 DISTANCE_CMAP = "viridis"
+#: The fewest cells of the target kind an image needs for a pair to be read (SCIMAP Pro's `minCells` default;
+#: the headline's too, `headlines.DISTANCE_MIN_CELLS`).
+DISTANCE_MIN_CELLS = 20
+
+
+def min_cells(o) -> int:
+    """The view's Fewest cells to measure to, as a whole number of 0 or more."""
+    try:
+        return max(0, int(round(float(o.get("target_cells")))))
+    except (TypeError, ValueError):
+        return DISTANCE_MIN_CELLS
 
 
 def _distance(kind):
@@ -927,7 +944,7 @@ def _distance(kind):
         out = dict(kind="distribution" if kind == "distribution" else "heatmap", label=c.label,
                    phenotype=c.source, imageId=c.image, unit=o.get("averaged") or "sample",
                    log=(o.get("scale") or "linear") == "log", distanceFrom=_clean(o, "from"),
-                   distanceTo=_clean(o, "to"),
+                   distanceTo=_clean(o, "to"), minCells=min_cells(o),
                    subsetCol=c.image if images else None, subsetValue=images)
         if kind == "distribution":
             out["facetBy"] = _clean(o, "split")
@@ -955,6 +972,7 @@ def _distance_title(c, o):
 
 
 CHANCE_TITLE = "Distance against chance (log2 observed / expected; below 0 closer)"
+DISTANCE_DEFAULTS = {"target_cells": DISTANCE_MIN_CELLS}
 
 
 def _cooccurrence(**fixed):
@@ -1145,13 +1163,13 @@ CATALOGUE = {
         # INTERPRETATION-R5-07, BEGINNER-R5-10: with shuffles the step opens on the ratio its headline quotes;
         # the distance itself is the second view.
         View("chance", "Against chance", "Every pair against the shuffled labels", "grid", "spatialDistance",
-             _distance("chance"), lambda c, o: CHANCE_TITLE, controls=("images", "from", "to", "order"),
-             quick=("images",), axes=PAIR, when=lambda c: c.shuffled,
+             _distance("chance"), lambda c, o: CHANCE_TITLE, controls=("images", "from", "to", "target_cells", "order"),
+             quick=("images",), axes=PAIR, when=lambda c: c.shuffled, defaults=dict(DISTANCE_DEFAULTS),
              actions=({"label": "Distribution for this pair", "view": "distribution", "set": {"from": "y", "to": "x"}},
                       {"label": "Only from {y}, to every kind", "set": {"from": "y", "to": None}})),
         View("matrix", "Matrix", "Every pair at once", "grid", "spatialDistance", _distance("matrix"),
-             _distance_title, controls=("images", "from", "to", "averaged", "scale", "order"),
-             quick=("images", "scale"), axes=PAIR,
+             _distance_title, controls=("images", "from", "to", "averaged", "scale", "target_cells", "order"),
+             quick=("images", "scale"), axes=PAIR, defaults=dict(DISTANCE_DEFAULTS),
              actions=({"label": "Distribution for this pair", "view": "distribution", "set": {"from": "y", "to": "x"}},
                       {"label": "Only from {y}, to every kind", "set": {"from": "y", "to": None}},
                       {"label": "{y} by distance to {x}, in the tissue", "view": "tissue", "set": {"target": "x"}})),
@@ -1160,11 +1178,12 @@ CATALOGUE = {
              lambda c, o: "Distance from each cell" + (f" of {', '.join(o['from'])}" if _clean(o, "from") else "")
              + (f" to the nearest {', '.join(o['to'])}" if _clean(o, "to") else " to the nearest cell of each kind")
              + f" ({c.unit})",
-             controls=("from", "to", "split", "images", "scale"), quick=("from", "to", "split", "scale"),
-             axes={"x": "to"}),
+             controls=("from", "to", "split", "images", "scale", "target_cells"), quick=("from", "to", "split", "scale"),
+             axes={"x": "to"}, defaults=dict(DISTANCE_DEFAULTS)),
         View("byimage", "By image", "One image's matrix at a time", "grid", "spatialDistance", _distance("one"),
-             lambda c, o: f"Median distance in {_one(c, o)} ({c.unit})", controls=("image", "from", "to", "scale", "order"),
-             quick=("image", "scale"), axes=PAIR, when=lambda c: c.many,
+             lambda c, o: f"Median distance in {_one(c, o)} ({c.unit})",
+             controls=("image", "from", "to", "scale", "target_cells", "order"),
+             quick=("image", "scale"), axes=PAIR, when=lambda c: c.many, defaults=dict(DISTANCE_DEFAULTS),
              actions=({"label": "Distribution for this pair", "view": "distribution", "set": {"from": "y", "to": "x"}},)),
         View("tissue", "Tissue map", "Cells colored by distance to one kind", "map", "spatialScatterPlot",
              lambda c, o: _scatter(c, o, f"{c.label}:{_clean(o, 'target') or (c.kinds[0] if c.kinds else '')}",
@@ -1658,7 +1677,7 @@ def default_panels(tool_id, c: Ctx | None = None) -> list[dict]:
 _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "markerA", "markerB", "split",
          "groupby", "averaged", "scale", "standard", "dotscale", "bars", "prevalence", "order",
          "horizontal", "points", "layer", "log", "top", "all", "feature", "rank", "group", "color", "gate_layer",
-         "significant", "pval", "heat", "cmap"}
+         "significant", "pval", "heat", "cmap", "target_cells"}
 
 
 def clean_opts(opts) -> dict:
