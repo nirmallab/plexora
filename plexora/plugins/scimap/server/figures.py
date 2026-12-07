@@ -1048,7 +1048,8 @@ def _log_distances(figure, spec) -> bool:
         for axis in figure.axes:
             for which in ("x", "y"):
                 label = axis.get_xlabel() if which == "x" else axis.get_ylabel()
-                if not label.startswith("log distance"):
+                # "log distance (px)", or since SCIMAP Pro 0.1.35's wording "log median distance, mean over images (px)".
+                if not (label.startswith("log ") and "distance" in label):
                     continue
                 lo, hi = axis.get_xlim() if which == "x" else axis.get_ylim()
                 ticks = log_ticks(np.expm1(min(lo, hi)), np.expm1(max(lo, hi)))
@@ -1058,7 +1059,7 @@ def _log_distances(figure, spec) -> bool:
                 changed = True
     elif spec.get("fn") == "spatialDistance" and kw.get("log") and kw.get("kind") == "distribution":
         for axis in figure.axes:
-            if axis.get_ylabel().lower().startswith("distance") and axis.get_yscale() != "log":
+            if "distance" in axis.get_ylabel().lower() and axis.get_yscale() != "log":
                 axis.set_yscale("log")
                 if axis.get_ylim()[0] <= 0:
                     axis.autoscale(axis="y")
@@ -1149,7 +1150,9 @@ def download_words(figure, spec) -> bool:
         said = heatmap_labels(spec)
         for axis in axes:
             for which in ("x", "y"):
-                relabel(axis, which, {"Mean expression in group"}, said["bar"])
+                # SCIMAP Pro's colour-bar label, before and after its 0.1.35 wording.
+                relabel(axis, which, {"Mean expression in group", "z-score of the mean, per marker across groups"},
+                        said["bar"])
                 relabel(axis, which, {"Categories"}, said["group"])
                 relabel(axis, which, {"Markers"}, said["features"])
         main = max(axes, key=lambda a: a.get_position().width * a.get_position().height, default=None)

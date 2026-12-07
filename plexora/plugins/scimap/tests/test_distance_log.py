@@ -235,8 +235,8 @@ def _export_figure(monkeypatch, path, view, opts):
 
 def test_the_log_matrix_download_is_ticked_at_round_distances(distance_file, monkeypatch):
     fig = _export_figure(monkeypatch, distance_file, "matrix", {"scale": "log"})
-    bars = [a for a in fig.axes if a.get_ylabel().startswith("distance (px)")]
-    assert bars and bars[0].get_ylabel() == "distance (px), log scale"
+    bars = [a for a in fig.axes if a.get_ylabel().endswith("(px), log scale")]
+    assert bars and bars[0].get_ylabel().endswith("(px), log scale") and "distance" in bars[0].get_ylabel()
     labels = [t.get_text() for t in bars[0].get_yticklabels()]
     assert labels and all(t.replace(",", "").replace(".", "").isdigit() for t in labels), labels
     values = [float(t.replace(",", "")) for t in labels]

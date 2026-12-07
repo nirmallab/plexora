@@ -136,7 +136,7 @@ def test_interpretation_r5_05_download_in_natural_order_on_the_pages_map(spaced,
     fig = made[0] if isinstance(made, tuple) else made
     image = fig.axes[0].images[0]
     assert image.cmap.name.startswith("viridis")
-    assert any("distance (px)" in ax.get_ylabel() for ax in fig.axes)
+    assert any("distance" in ax.get_ylabel() and "(px)" in ax.get_ylabel() for ax in fig.axes)
 
 
 # -- Spatial distance: reading guide and headline ---------------------------------------------------
