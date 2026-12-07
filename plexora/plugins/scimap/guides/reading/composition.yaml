@@ -75,17 +75,64 @@ views:
     mistakes: Treating several images of one patient as independent.
     next: Compare groups with patient as 'Count each'.
   similarity:
-    question: Which {sample}s have a similar make-up?
-    patterns:
-    - see: Images cluster by condition.
-      may_mean: Composition tracks the condition.
-      or: Composition tracks batch or patient.
-    - see: All correlations near 1.
-      may_mean: Compositions are dominated by the same abundant types.
-      or: The correlation is driven by one big type; rare types are invisible.
-    cannot_conclude: Which types drive the similarity.
-    mistakes: Reading high correlation as 'same biology'.
-    next: Grouped view; Compare groups.
+    # Owner, 2026-12-06: Compare (images or kinds) and By (composition or markers) choose what is compared. Each
+    # option has its own entry under `options`; the sidebar shows them together, each pattern led by its title
+    # (reading.for_view), until it can show the chosen one alone.
+    question: Which {sample}s, or which kinds, are alike?
+    note:
+      observed: Each square is a correlation, from -1 (opposite) to 1 (alike). Shares add to 100%, so a
+        correlation of shares can be negative by construction; across 4 or fewer {sample}s it is unstable.
+    cannot_conclude: A difference between conditions; nothing here is a test.
+    mistakes: Reading a high correlation as the same biology.
+    next: Grouped view; Compare groups with 3 or more {sample}s per group.
+    options:
+      samples:
+        title: '{Sample}s by composition'
+        question: Which {sample}s have a similar make-up?
+        patterns:
+        - see: Images cluster by condition.
+          may_mean: Composition tracks the condition.
+          or: Composition tracks batch or patient.
+        - see: All correlations near 1.
+          may_mean: Compositions are dominated by the same abundant types.
+          or: The correlation is driven by one big type; rare types are invisible.
+        cannot_conclude: Which types drive the similarity.
+        mistakes: Reading high correlation as 'same biology'.
+        next: Grouped view; Compare groups.
+      kinds:
+        title: Cell types by where they occur
+        question: Which kinds rise and fall together across {sample}s?
+        note:
+          observed: The share of each kind in each {sample}, correlated across {sample}s. Shares add to 100%, so
+            some negative correlations appear by construction. With 4 or fewer {sample}s these correlations are
+            unstable.
+        patterns:
+        - see: Two kinds with a high correlation.
+          may_mean: They share a niche, or respond to the same cause.
+          or: The {sample}s differ in region or patient, and both kinds follow that.
+        - see: A strong negative correlation.
+          may_mean: One kind takes the place of the other.
+          or: 'Shares add to 100%: when one kind grows, the others shrink on paper.'
+        cannot_conclude: That two kinds sit next to each other (Cell–cell interaction measures that); a cause.
+        mistakes: Reading a correlation over 4 or fewer {sample}s; reading a negative correlation of shares as
+          exclusion.
+        next: Cell–cell interaction; the Counts view, which does not add to 100%.
+      profile:
+        title: Cell types by {feature} profile
+        question: Which kinds, or which {sample}s, look alike in their {features}?
+        note:
+          observed: Each group's mean of each {feature}, as a z-score across the groups, from the layer the heatmap
+            reads; the profiles correlated across {features}.
+        patterns:
+        - see: Two kinds with a correlation near 1.
+          may_mean: One cell type split in two by the clustering.
+          or: Two related types that differ in a few {features} the rest hides.
+        - see: '{Sample}s that group together.'
+          may_mean: Similar biology in those {sample}s.
+          or: A staining or batch difference, which moves every {feature} together.
+        cannot_conclude: Which {features} set two groups apart (the heatmap shows that).
+        mistakes: Merging two kinds on this alone.
+        next: Heatmap; Find markers.
   density:
     question: How many {units} of each kind does each {sample} hold per mm² of tissue?
     patterns:

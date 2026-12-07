@@ -58,6 +58,9 @@ REWRITTEN = {
     # One word for a neighborhood: "domain" is SCIMAP Pro's.
     ("neighborhoods", "holds"): "neighborhood",
 }
+#: Views with options (owner, 2026-12-06: Similarity compares images or kinds): the draft is the option it was
+#: written for; shown together, each pattern is led by its option's title.
+DRAFTED_OPTION = {("composition", "similarity"): "samples"}
 
 
 def test_beginner_r4_13_reading_is_seeded_from_the_biologist_drafts():
@@ -78,7 +81,7 @@ def test_beginner_r4_13_reading_is_seeded_from_the_biologist_drafts():
         for fam in families:
             if (fam, view) in views.RETIRED:
                 continue  # a view since retired (interaction "More or less only", owner 2026-12-06)
-            entry = reading.for_view(fam, view, "imaging")
+            entry = reading.for_view(fam, view, "imaging", option=DRAFTED_OPTION.get((fam, view)))
             assert entry, (fam, view)
             if (fam, view) in REWRITTEN:
                 continue

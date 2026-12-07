@@ -21,7 +21,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 44  # 44: "In your result" re-read (heatmap tip names the layer read, compare groups, self pairs, SVG no clear pattern); 43: result-text audit -- titles say a colour column in words ("colored by clusters", "by image") and a label with its column ("Hotspots of cluster 4"), "In your result" re-read; 42:distance on a log scale -- the matrix's colour bar and hover in real units, the gradient profile's log axis; 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 45  # 45: Similarity compares images or kinds, by composition or marker profile (titles, hover, notes); 44: "In your result" re-read (heatmap tip names the layer read, compare groups, self pairs, SVG no clear pattern); 43: result-text audit -- titles say a colour column in words ("colored by clusters", "by image") and a label with its column ("Hotspots of cluster 4"), "In your result" re-read; 42:distance on a log scale -- the matrix's colour bar and hover in real units, the gradient profile's log axis; 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -84,7 +84,45 @@ def _call(spec, data, **switches):
     if spec["kwargs"].get("_gate"):
         data = _gated(sm, data, kw.get("layer"))
         kw["layer"] = GATE_LAYER
+    if spec["kwargs"].get("_table"):
+        # A Similarity of kinds, or by marker profile: the columns of SCIMAP Pro's own table, correlated.
+        data = similarity_table(spec["kwargs"]["_table"], data)
+        kw["layer"] = None  # the table's own values (`.X`), never a layer it does not have
     return fn(data, show=False, verbose=False, **kw, **switches)
+
+
+def similarity_table(table, data):
+    """What a Similarity panel correlates when it is not images by composition, as a small AnnData whose
+    columns `pl.correlation(by="marker")` correlates across its rows (owner, 2026-12-06). Made in memory by
+    SCIMAP Pro; nothing is written back.
+
+    - `of="shares"`: each kind's share in each sample, `pl.barplot(method="percent")` (the Stacked share's
+      numbers). Rows: the samples; columns: the kinds.
+    - `of="means"`: each group's mean of each marker as a z-score per marker, `pl.heatmap` on the layer the
+      heatmap reads. Rows: the markers; columns: the groups (kinds or samples)."""
+    import anndata as ad
+    import numpy as np
+    import pandas as pd
+
+    from plexora.plugins.scimap.server import install
+
+    if table.get("of") == "shares":
+        frame = _call({"fn": "barplot", "kwargs": {"xAxis": table["rows"], "yAxis": table["columns"],
+                                                   "method": "percent", "subsetXAxis": table.get("subset")}},
+                      data, returnData=True)
+    else:
+        frame = _call({"fn": "heatmap", "kwargs": {"groupBy": table["columns"],
+                                                   "standardScale": install.heatmap_scale("marker"),
+                                                   "subsetMarkers": table.get("markers") or None,
+                                                   "subsetGroups": table.get("subset"),
+                                                   "layer": table.get("layer"), "_log": table.get("log") or None}},
+                      data, returnData=True)
+        frame = frame.T
+    if frame is None or not len(frame):
+        raise ValueError("Nothing to compare: the table is empty.")
+    values = np.nan_to_num(np.asarray(frame, dtype="float32"))
+    return ad.AnnData(X=values, obs=pd.DataFrame(index=[str(i) for i in frame.index]),
+                      var=pd.DataFrame(index=[str(c) for c in frame.columns]))
 
 
 #: The layer a gated dot plot reads, made in memory: the gated values (gate at
@@ -427,7 +465,14 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
             if view.fn == "spatialCooccurrence" and data is None:
                 # Before restyle, which drops the figure's own menu (its "every pair" values are read here).
                 pair_hover(raw, spec, c, path)
+            similar = similar_of(c, {**views.defaults(view, c), **dict(opts or {})}) if view.id == "similarity" \
+                else None
+            if similar and similar["compare"] == "kinds":
+                spec = {**spec, "swatches": views._custom_colors(c, c.source) or {}}  # noqa: SLF001
             fig, thinned = restyle(raw, spec, opts)
+            if similar:
+                similarity_hover(fig, c, similar)
+                entry["similar"] = similar
             _image_axes(fig, c)
             if view.fn == "spatialProximityScore":
                 _shares_first(fig)
@@ -611,6 +656,8 @@ _SAYS_HOW = re.compile(r"pooled|mean of|each image|per image|one image|image by 
 def _pooling_note(view, c, spec, opts, note, title) -> str:
     """On a dataset, how a view summarises its images (PR-3): image by image, one image, the mean of the
     images, or every cell pooled. Said once, unless the note or title already says it."""
+    if view.id == "similarity":
+        return _similarity_note(c, {**views.defaults(view, c), **dict(opts or {})}, note)
     if not c.many or _SAYS_HOW.search(f"{note} {title}"):
         return note
     if getattr(c, "tool", None) in views.STAT_FAMILIES:
@@ -661,6 +708,93 @@ def _pooling_note(view, c, spec, opts, note, title) -> str:
     else:
         how = f"the cells of {n} images pooled"
     return (note + " · " if note else "") + how[:1].upper() + how[1:]
+
+
+def similar_of(c, o) -> dict:
+    """What a Similarity panel compares, for its note, hover and "In your result": `{compare, basis, sample,
+    unit, n, across}`. `unit` is what one sample is ("image", "donor"); `n` how many there are; `across` what
+    each correlation runs over (the kinds, the samples, or the markers) and how many."""
+    from plexora.plugins.scimap.server import lexicon
+
+    compare, basis, sample = views.similar(c, o)
+    w = lexicon.words(c.mode)
+    images = [i for i in (o.get("images") or []) if i in c.images] if isinstance(o.get("images"), list) else []
+    if sample == c.image:
+        unit, n = w["sample"], len(images) or len(c.images)
+    else:
+        from plexora.plugins.scimap.server import headlines
+
+        unit, n = headlines.column_title(sample), len(c.categories(sample))
+    kinds = len(c.kinds)
+    if basis == "markers":
+        across = {"what": w["features"], "n": len(c.markers)}
+    elif compare == "kinds":
+        across = {"what": unit, "n": n}
+    else:
+        across = {"what": "kinds", "n": kinds}
+    out = {"compare": compare, "basis": basis, "sample": sample, "pooled": sample != c.image, "unit": unit, "n": n,
+           "across": across}
+    if basis == "markers":
+        layer, log = views.default_reading(c)
+        out["reads"] = views.reads_text(c, layer, log)
+    return out
+
+
+def _similarity_note(c, o, note) -> str:
+    """How a Similarity summarises its images, and when it rests on too few to be stable."""
+    from plexora.plugins.scimap.server.headlines import plural
+
+    s = similar_of(c, o)
+    unit, n = s["unit"], s["n"]
+    if s["sample"] != c.image and (s["compare"] == "samples" or s["basis"] == "shares"):
+        how = f"Each {unit}'s cells pooled"
+    elif s["compare"] == "kinds" and s["basis"] == "markers":
+        how = f"The cells of {len(c.images)} {plural(len(c.images), unit)} pooled"
+    elif s["compare"] == "kinds":
+        how = f"One share per {unit}, across {n} {plural(n, unit)}"
+    else:
+        how = f"{unit[:1].upper()}{unit[1:]} by {unit}"
+    parts = [note] if note else []
+    if s.get("reads"):
+        parts.append("Reads " + s["reads"])
+    parts.append(how)
+    if s["compare"] == "kinds" and s["basis"] == "shares" and n <= views.FEW_SAMPLES:
+        parts.append(f"{n} {plural(n, unit)}: too few for a stable correlation")
+    return " · ".join(parts)
+
+
+def similarity_hover(fig, c, s) -> None:
+    """A Similarity's hover names the pair, in words, and what their correlation is of (never "row", "column",
+    "value"): "cluster 3 (T cells) and cluster 5 · Correlation of their shares across images: 0.42"."""
+    from plexora.plugins.scimap.server import headlines, lexicon
+
+    names = c.names.get(c.source) or {}
+    if s["compare"] == "kinds":
+        def said(v):
+            v = str(v)
+            return headlines.feature_name(v, c.source) + (f" ({names[v]})" if names.get(v) else "")
+    else:
+        def said(v):
+            return str(v) if s["sample"] == c.image else headlines.feature_name(v, s["sample"])
+    if s["basis"] == "markers":
+        what = f"Correlation of their {lexicon.words(c.mode)['feature']} profiles"
+    elif s["compare"] == "kinds":
+        what = f"Correlation of their shares across {headlines.plural(2, s['unit'])}"
+    else:
+        what = "Correlation of their compositions"
+    for trace in fig.get("data") or []:
+        if trace.get("type") != "heatmap" or not _strings(trace.get("x")) or not _strings(trace.get("y")):
+            continue
+        trace["text"] = [[f"{said(y)} and {said(x)}" for x in trace["x"]] for y in trace["y"]]
+        trace["hovertemplate"] = "%{text}<br>" + what + ": %{z:.2f}<extra></extra>"
+        trace.pop("customdata", None)
+    axis = (fig.get("layout") or {}).get("xaxis") or {}
+    if s["compare"] == "kinds" and names and axis.get("tickmode") == "array":
+        # The names once, down the side: along the bottom each kind is its colour and id, so the long names do
+        # not stand the labels on end and squeeze the matrix.
+        colors = views._custom_colors(c, c.source) or {}  # noqa: SLF001
+        axis["ticktext"] = [f"<span style='color:{colors[str(v)]}'>■</span> {v}" if colors.get(str(v)) else str(v)
+                            for v in axis.get("tickvals") or ()]
 
 
 def _spec_note(spec, note) -> str:
@@ -896,12 +1030,35 @@ def call_text(spec) -> str:
     if not spec.get("fn"):
         return ""
     args = ", ".join(f"{k}={v!r}" for k, v in spec["kwargs"].items() if v is not None and not k.startswith("_"))
+    table = spec["kwargs"].get("_table")
+    if table:
+        # A Similarity of kinds, or by marker profile: SCIMAP Pro's table first, then its columns correlated.
+        args = ", ".join(f"{k}={v!r}" for k, v in spec["kwargs"].items()
+                         if (v is not None or k == "layer") and not k.startswith("_"))
+        return table_text(table) + "\n" + f"sm.pl.correlation(ad.AnnData(table), {args})  # its columns, across its rows"
     line = f"sm.pl.{spec['fn']}(adata{', ' + args if args else ''})"
     if spec["kwargs"].get("_log"):
         line += "  # on log1p of the layer's values, made in memory"
     if spec["kwargs"].get("_scale") == "log":
         line += "  # colours on a log scale (log1p)"
     return line
+
+
+def table_text(table) -> str:
+    """The line that makes a Similarity's table (`similarity_table`), as a script would write it."""
+    if table.get("of") == "shares":
+        subset = f", subsetXAxis={table['subset']!r}" if table.get("subset") else ""
+        return (f"table = sm.pl.barplot(adata, xAxis={table['rows']!r}, yAxis={table['columns']!r}, "
+                f"method='percent'{subset}, returnData=True)  # each kind's share in each sample")
+    from plexora.plugins.scimap.server import install
+
+    layer = table.get("layer")
+    subset = f", subsetGroups={table['subset']!r}" if table.get("subset") else ""
+    markers = f", subsetMarkers={list(table['markers'])!r}" if table.get("markers") else ""
+    return (f"table = sm.pl.heatmap(adata, groupBy={table['columns']!r}, "
+            f"standardScale={install.heatmap_scale('marker')!r}, layer={layer!r}{markers}{subset}, "
+            "returnData=True).T"
+            f"  # each group's mean, a z-score per marker" + (", on log1p of the layer" if table.get("log") else ""))
 
 
 def _picture(spec, data) -> str:
@@ -1155,6 +1312,18 @@ def download_words(figure, spec) -> bool:
         main = max(axes, key=lambda a: a.get_position().width * a.get_position().height, default=None)
         if main is not None and spec.get("title"):
             main.set_title(str(spec["title"]), fontsize=9, loc="left")
+            changed = True
+    elif fn == "correlation" and "similarity" in (spec.get("view"), spec.get("name")) and spec.get("title"):
+        # A Similarity's download says what it compares ("Cell types by where they occur"), as the page does.
+        main = max(axes, key=lambda a: a.get_position().width * a.get_position().height, default=None)
+        if main is not None:
+            main.set_title(str(spec["title"]), fontsize=9, loc="left")
+            if names:
+                # Named kinds along the bottom too: slanted, so the longer labels do not run into each other.
+                for label in main.get_xticklabels():
+                    label.set_rotation(45)
+                    label.set_horizontalalignment("right")
+                    label.set_rotation_mode("anchor")
             changed = True
     elif fn == "barplot":
         for axis in axes:
@@ -1512,6 +1681,9 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
     if spec.get("fn") == "spatialDistance" and (spec.get("kwargs") or {}).get("log") \
             and (spec.get("kwargs") or {}).get("kind") == "distribution":
         _log_distance_axis(data, layout)
+    if spec.get("swatches"):
+        # A Similarity of kinds: each kind led by its notebook colour, as on the heatmap (WP35).
+        _group_swatches(data, layout, spec["swatches"])
     _named_ticks(data, layout, spec.get("names"))
     out = {"data": data, "layout": layout}
     if states:

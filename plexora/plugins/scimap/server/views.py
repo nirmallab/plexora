@@ -531,6 +531,17 @@ def controls(c: Ctx) -> dict:
         "split": {"label": "Split by", "section": "data", "type": "one",
                   "choices": [""] + ([c.image] if c.many else []) + c.splits, "labels": {"": "Nothing"}},
         "groupby": {"label": "Group by", "section": "data", "type": "one", "choices": c.splits},
+        # Similarity: what is compared, by what, and the sample column images are pooled by (owner, 2026-12-06).
+        "compare": {"label": "Compare", "section": "data", "type": "segment",
+                    "choices": _seg(("samples", "{Sample}s"), ("kinds", kinds_said(c)))},
+        "basis": {"label": "By", "section": "data", "type": "segment",
+                  "choices": _seg(("shares", "Composition"), ("markers", "{Features}")),
+                  "note": "Composition: the share of each kind. {Features}: each group's mean, as a z-score per "
+                          "{feature}, from the layer the heatmap reads."},
+        "sample": {"label": "Per", "section": "data", "type": "one", "choices": [c.image] + sample_columns(c),
+                   "labels": {c.image: "{Sample}", **{name: _said(name)[:1].upper() + _said(name)[1:]
+                                                       for name in sample_columns(c)}},
+                   "note": "Each value's cells pooled."},
         "layer": {"label": "Layer", "section": "data", "type": "one", "choices": c.layers,
                   "labels": {"raw": "Raw intensities", "X": "Main matrix (X)"},
                   "note": "Which expression values the plot reads."},
@@ -916,6 +927,84 @@ def _apart(c) -> str:
     return ", image by image" if c.many else ""
 
 
+# -- Similarity: what is compared, and by what (owner, 2026-12-06) ---------------
+
+#: Compare: the images (or another sample column's values), or the kinds of cells.
+COMPARE = ("samples", "kinds")
+#: By: their composition (the share of each kind), or their marker profile (each group's mean of each marker).
+BASIS = ("shares", "markers")
+#: Below this many samples a correlation across them is unstable, and the view says so.
+FEW_SAMPLES = 4
+
+
+def sample_columns(c) -> list:
+    """The sample-table columns a Similarity can pool the images by (patient, donor, stage): 3 values or more,
+    fewer than the images. Each value's cells are pooled."""
+    out = []
+    for name in [*c.splits, c.name_by]:
+        n = len(c.categories(name)) if name else 0
+        if name and name != c.image and name not in out and 3 <= n < len(c.images):
+            out.append(name)
+    return out
+
+
+def similar(c, o) -> tuple:
+    """`(compare, basis, sample column)` of a Similarity panel, each kept to what this step offers."""
+    compare = o.get("compare") if o.get("compare") in COMPARE else "samples"
+    basis = o.get("basis") if o.get("basis") in BASIS else "shares"
+    sample = o.get("sample") if o.get("sample") in sample_columns(c) else c.image
+    return compare, basis, sample
+
+
+def kinds_said(c) -> str:
+    """The step's kinds at the start of a title or a choice: "Clusters", "Cell types"; a column a person named
+    is cell types (a composition counts cell labels)."""
+    from plexora.plugins.scimap.server import headlines
+
+    return _said_first(c.source) if c.source and headlines._name_base(c.source) else "Cell types"  # noqa: SLF001
+
+
+def samples_said(c, column) -> str:
+    """The values a Similarity compares as rows, in a title: "Images", "Donors", "Stages"."""
+    from plexora.plugins.scimap.server import headlines, lexicon
+
+    if column == c.image:
+        return lexicon.words(c.mode)["Sample"] + "s"
+    said = headlines.plural(2, headlines.column_title(column))
+    return said[:1].upper() + said[1:]
+
+
+def _similarity(c, o):
+    """Images by composition is SCIMAP Pro's `pl.correlation(by="group")`, as before. The other three correlate
+    the columns of a small table SCIMAP Pro makes first (`figures.similarity_table`): each kind's share in each
+    sample (`pl.barplot`, the Stacked share's numbers), or each group's mean of each marker as a z-score per
+    marker (`pl.heatmap`, on the layer the heatmap reads), drawn by `pl.correlation(by="marker")`."""
+    compare, basis, sample = similar(c, o)
+    clustered = _cluster(o, "cluster")
+    images = _clean(o, "images") if sample == c.image else None
+    if compare == "samples" and basis == "shares":
+        return dict(by="group", groupBy=sample, condition=c.source, normalize=True, layer=None,
+                    subsetGroups=images, clusterRows=clustered, clusterColumns=clustered)
+    if basis == "shares":
+        table = {"of": "shares", "rows": sample, "columns": c.source, "subset": images}
+    else:
+        layer, log = default_reading(c)
+        table = {"of": "means", "rows": "markers", "columns": c.source if compare == "kinds" else sample,
+                 "layer": None if layer == "X" else layer, "log": bool(log), "markers": list(c.markers),
+                 "subset": images if compare == "samples" else None}
+    return dict(by="marker", layer=None, clusterRows=clustered, clusterColumns=clustered, _table=table)
+
+
+def _similarity_title(c, o):
+    from plexora.plugins.scimap.server import lexicon
+
+    compare, basis, sample = similar(c, o)
+    who = kinds_said(c) if compare == "kinds" else samples_said(c, sample)
+    if basis == "markers":
+        return f"{who} by {lexicon.words(c.mode)['feature']} profile"
+    return f"{who} by where they occur" if compare == "kinds" else f"{who} by composition"
+
+
 #: A distance has no midpoint: the page's sequential map, on the page and in the download alike
 #: (INTERPRETATION-R5-05). Against chance is signed and diverges at 0 (SCIMAP Pro's default).
 DISTANCE_CMAP = "viridis"
@@ -1081,12 +1170,11 @@ CATALOGUE = {
              lambda c, o: "Share of cells per image, by " + (_clean(o, "groupby") or (c.splits[0] if c.splits else "")),
              controls=("groupby", "groups"), quick=("groupby",), axes={"x": "image", "series": "group"},
              when=lambda c: _has_splits(c) and not c.per),
-        View("similarity", "Sample similarity", "How alike the images' compositions are", "grid",
-             "correlation",
-             lambda c, o: dict(by="group", groupBy=c.image, condition=c.source, normalize=True, layer=None,
-                               subsetGroups=_clean(o, "images"),
-                               clusterRows=_cluster(o, "cluster"), clusterColumns=_cluster(o, "cluster")),
-             "Correlation of the images' compositions", controls=("images", "order"), defaults={"order": "cluster"},
+        # Owner, 2026-12-06: images, or cell types, compared by their composition or their marker profile.
+        View("similarity", "Similarity", "Which images, or which kinds, are alike", "grid", "correlation",
+             # No quick segments: the plot bar's 100 px segment cuts "Images | Clusters" to "Ima… | Clu…".
+             _similarity, _similarity_title, controls=("compare", "basis", "sample", "images", "order"),
+             defaults={"order": "cluster", "compare": "samples", "basis": "shares", "sample": lambda c: c.image},
              when=lambda c: len(c.images) > 2 and not c.per),
         # BIOLOGIST-09: a Cell types step's named states, as the share of each type's cells in each state, per image.
         View("states", "States within each type", "The share of each cell type's cells in each state, per image",
@@ -1658,7 +1746,7 @@ def default_panels(tool_id, c: Ctx | None = None) -> list[dict]:
 _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "markerA", "markerB", "split",
          "groupby", "averaged", "scale", "standard", "dotscale", "bars", "prevalence", "order",
          "horizontal", "points", "layer", "log", "top", "all", "feature", "rank", "group", "color", "gate_layer",
-         "significant", "pval", "heat", "cmap"}
+         "significant", "pval", "heat", "cmap", "compare", "basis", "sample"}
 
 
 def clean_opts(opts) -> dict:
@@ -1818,7 +1906,9 @@ def catalogue(tool_id, c: Ctx) -> dict:
                  # Top per group and Show all only where there are too many to show (D4).
                  if (c.many_features or v.fn not in ("heatmap", "dotplot") or k not in ("top", "all"))
                  # Significant only where the step tested its pairs across images.
-                 and (k not in SIGNIFICANCE or c.significance)]
+                 and (k not in SIGNIFICANCE or c.significance)
+                 # Per only where a sample column can pool the images.
+                 and (k != "sample" or sample_columns(c))]
         if v.kind == "embedding" and v.fn in SCATTER_FNS:
             names.append("cmap")  # every page-drawn scatter: its colour map, for a number colour
         given = defaults(v, c)

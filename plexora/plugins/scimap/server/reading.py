@@ -64,16 +64,45 @@ def tool_entry(family, tool_id) -> dict:
     return found if isinstance(found, dict) else {}
 
 
-def for_view(family, view_id, mode=None, unit=None, tool=None) -> dict | None:
+#: The Similarity view's options (owner, 2026-12-06), by `(compare, basis)`: each has its own entry under the
+#: view's `options` in composition.yaml. Either Compare by marker profile reads the one profile entry.
+SIMILARITY_OPTIONS = {("samples", "shares"): "samples", ("kinds", "shares"): "kinds",
+                      ("samples", "markers"): "profile", ("kinds", "markers"): "profile"}
+
+
+def with_options(entry, option=None) -> dict:
+    """A view entry with `options` (one per choice of a view's control): the chosen option's words over the
+    view's own, or with none chosen every option's patterns, each led by its title, under the view's own
+    question and note. `options` stays, so a page can show one option alone. An entry without options as it is."""
+    options = entry.get("options")
+    if not isinstance(options, dict) or not options:
+        return entry
+    base = {k: v for k, v in entry.items() if k != "options"}
+    if option in options and isinstance(options[option], dict):
+        return {**base, **{k: v for k, v in options[option].items() if k != "title"}}
+    patterns = []
+    for found in options.values():
+        title = str((found or {}).get("title") or "").strip()
+        for p in (found or {}).get("patterns") or []:
+            see = str(p.get("see") or "")
+            if see[1:2].islower():
+                see = see[:1].lower() + see[1:]  # "Images by composition: images cluster by condition."
+            patterns.append({**p, "see": f"{title}: {see}" if title and see else p.get("see")})
+    return {**base, "patterns": patterns, "options": options}
+
+
+def for_view(family, view_id, mode=None, unit=None, tool=None, option=None) -> dict | None:
     """One view's reading help with the words filled for `mode`, or None. On
     data whose coordinates are in `unit` ("px" or "µm"), the entry's own
     words for that unit replace the general ones. `tool`'s own patterns go
-    first on the views it names."""
+    first on the views it names. `option` picks one of a view's `options`
+    (`SIMILARITY_OPTIONS`); without it every option shows, each titled."""
     from plexora.plugins.scimap.server import lexicon
 
     entry = (load(family).get("views") or {}).get(view_id)
     if not isinstance(entry, dict):
         return None
+    entry = with_options(entry, option)
     own = entry.get(unit) if unit in UNITS else None
     entry = {k: v for k, v in entry.items() if k not in UNITS}
     if isinstance(own, dict):
@@ -149,6 +178,19 @@ def check(family=None) -> list[str]:
             for i, p in enumerate((entry or {}).get("patterns") or []):
                 if not (p.get("see") and p.get("may_mean")):
                     problems.append(f"{fam}/{view_id}: pattern {i} lacks see or may_mean")
+            for name, option in ((entry or {}).get("options") or {}).items():
+                if fam == "composition" and view_id == "similarity" and name not in SIMILARITY_OPTIONS.values():
+                    problems.append(f"{fam}/{view_id}/{name}: not an option of this view")
+                if not (option or {}).get("title") or not (option or {}).get("question"):
+                    problems.append(f"{fam}/{view_id}/{name}: no title or question")
+                if not (option or {}).get("patterns"):
+                    problems.append(f"{fam}/{view_id}/{name}: no patterns")
+                for i, p in enumerate((option or {}).get("patterns") or []):
+                    if not (p.get("see") and p.get("may_mean")):
+                        problems.append(f"{fam}/{view_id}/{name}: pattern {i} lacks see or may_mean")
+            if fam == "composition" and view_id == "similarity":
+                missing = set(SIMILARITY_OPTIONS.values()) - set((entry or {}).get("options") or {})
+                problems += [f"{fam}/{view_id}/{name}: no reading help" for name in sorted(missing)]
         for view_id in offered - set(data.get("views") or {}):
             problems.append(f"{fam}/{view_id}: no reading help")
         for tool_id, extra in (data.get("tools") or {}).items():
@@ -662,6 +704,12 @@ def _composition(tool_id, view_id, body, opts, entry, mode):
         # Split by ROIs, neighborhoods or aggregates: sp.roiEnrichment's table, read as Cell types by ROI reads it.
         return _regions("region_enrichment", "bars", body.get("enrichment") or {}, opts, entry, mode)
     w = _words(mode)
+    similar = (entry or {}).get("similar") or {}
+    if view_id == "similarity" and similar and (similar.get("compare") != "samples" or similar.get("basis") != "shares"
+                                                or similar.get("pooled")):
+        # Similarity of kinds, by marker profile, or of pooled samples: read from the drawn matrix. Images by
+        # composition reads the shares below, as before.
+        return _similarity(body, entry, similar, w)
     if body.get("split"):
         # Split by another column: its values stand where the images stand; the image pickers narrow the plot's
         # images, not these rows.
@@ -758,6 +806,91 @@ def _similar_images(images, pcts, keep_i, keep_c, w):
     if lo is not hi:
         out.append(_fact(f"{lo[1]} and {lo[2]} differ the most ({lo[0]:.2f}).", pair=[lo[1], lo[2]]))
     return out
+
+
+def _matrix_pairs(entry) -> list:
+    """`[(r, a, b)]`: each pair of the drawn correlation matrix once, by its raw labels; [] when there is none."""
+    fig = (entry or {}).get("figure") or {}
+    trace = next((t for t in fig.get("data") or [] if t.get("type") == "heatmap"), None)
+    if not trace:
+        return []
+    from plexora.plugins.scimap.server import figures
+
+    try:
+        z = figures._decode(trace.get("z"))  # noqa: SLF001
+        xs, ys = [_bare(x) for x in trace.get("x") or []], [_bare(y) for y in trace.get("y") or []]
+        seen, out = set(), []
+        for i in range(len(ys)):
+            for j in range(len(xs)):
+                pair = frozenset((ys[i], xs[j]))
+                if ys[i] == xs[j] or pair in seen or _finite(z[i][j]) is None:
+                    continue
+                seen.add(pair)
+                out.append((float(z[i][j]), ys[i], xs[j]))
+        return out
+    except Exception:  # noqa: BLE001 -- a figure we cannot read says nothing, never fails the page
+        return []
+
+
+def _similarity(body, entry, s, w) -> list[dict]:
+    """Similarity of kinds (by where they occur, or by marker profile), of samples by marker profile, or of
+    pooled samples by composition: the closest and the farthest pair of the drawn matrix, and what the
+    correlation cannot carry: shares that add to 100%, and few samples (owner, 2026-12-06)."""
+    from plexora.plugins.scimap.server import headlines
+
+    pairs = _matrix_pairs(entry)
+    if not pairs:
+        return []
+    kinds = s.get("compare") == "kinds"
+    unit, n = str(s.get("unit") or w["sample"]), int(s.get("n") or 0)
+    units = headlines.plural(2, unit)
+    if kinds:
+        name = _namer("composition", body.get("column"))
+    else:
+        def name(v):
+            return v if not s.get("pooled") else headlines.feature_name(v, s.get("sample"))
+    hi, lo = max(pairs), min(pairs)
+    profile = s.get("basis") == "markers"
+    facts, caveats = [], []
+    if hi[0] - lo[0] < 0.02:
+        facts.append(_fact(f"Every pair is nearly as alike as the next (correlation {lo[0]:.2f} to {hi[0]:.2f})."))
+    elif kinds and not profile:
+        facts.append(_fact(f"{_cap(name(hi[1]))} and {name(hi[2])} rise and fall together the most across {units} "
+                           f"(correlation {hi[0]:.2f}).", pair=[hi[1], hi[2]]))
+        if lo[0] < 0:
+            facts.append(_fact(f"{_cap(name(lo[1]))} and {name(lo[2])} go most in opposite directions ({lo[0]:.2f}).",
+                               pair=[lo[1], lo[2]]))
+    else:
+        what = f"{w['feature']} profile" if profile else "mix"
+        facts.append(_fact(f"{_cap(name(hi[1]))} and {name(hi[2])} have the most similar {what} (correlation "
+                           f"{hi[0]:.2f}).", pair=[hi[1], hi[2]]))
+        facts.append(_fact(f"{_cap(name(lo[1]))} and {name(lo[2])} differ the most ({lo[0]:.2f}).", pair=[lo[1], lo[2]]))
+    if profile:
+        across = (s.get("across") or {}).get("n")
+        facts.append(_fact(f"Each profile is a group's mean of each of {_int(across)} {w['features']}, set against "
+                           "the other groups.", tip="z-score of the group mean per " + w["feature"] +
+                           (f"; reads {s['reads']}." if s.get("reads") else ".")))
+    if kinds and not profile:
+        caveats.append(_fact("Shares add to 100%, so one kind rising pushes the others down: some negative "
+                             "correlations come from that alone."))
+        if n <= 4:
+            caveats.append(_fact(f"Only {n} {headlines.plural(n, unit)}: a correlation across so few moves a lot "
+                                 f"with one {unit}."))
+    elif s.get("pooled"):
+        caveats.append(_fact(f"Each {unit}'s cells are pooled, so a large image weighs more than a small one."))
+    caveats.append(_fact(f"This describes {n} {headlines.plural(n, unit)}; nothing here is a test."))
+    if kinds and profile:
+        could = _could("Two kinds with nearly the same profile may be one cell type split in two; Find markers says "
+                       "what sets them apart.", pair=[hi[1], hi[2]])
+    elif kinds:
+        could = _could(f"{_cap(name(hi[1]))} and {name(hi[2])} may share a niche or respond to the same cause; "
+                       f"or both follow how the {units} differ (region, patient, batch).", pair=[hi[1], hi[2]])
+    elif profile:
+        could = _could(f"{units.capitalize()} alike in profile may share a condition, or a batch: a staining "
+                       f"difference moves every {w['feature']} together.")
+    else:
+        could = _could(f"{units.capitalize()} with a similar mix may share a condition, or only a region of tissue.")
+    return _fit(facts, caveats, could)
 
 
 def _condition_gap(cats, images, pcts, keep_i, keep_c, groups):
