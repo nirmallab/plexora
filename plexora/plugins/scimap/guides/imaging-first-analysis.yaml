@@ -11,6 +11,13 @@ stages:
   - {id: welcome, title: How this guide works, module: welcome, optional: true}
   - {id: prepare, title: Prepare the data, module: prepare}
   - {id: quality, title: Check quality, module: quality, requires: [prepare]}
+  # Only when Check quality found a strong slide effect that a correction should take out (pp.detectBatchEffect).
+  - id: batch
+    title: Correct the slide effect
+    summary: The images differ for technical reasons. Correct it before clustering.
+    module: batch
+    requires: [quality]
+    when: {slide_effect: {verdict: [strong], recommendation: [integrate]}}
   - id: identity
     title: Name the cell types
     requires: [prepare]

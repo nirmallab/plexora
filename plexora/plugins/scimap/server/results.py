@@ -1599,12 +1599,15 @@ def flags_by_type(path, label, types):
 def _flagged_by_type(path, label, types, work, keep=()) -> dict | None:
     """Flagged share per cell type (COMPUTATIONAL-R2-01): a check that removes
     one type more than the rest changes composition before any analysis.
-    `keep`: reasons whose cells stay (BIOLOGIST-R5-04)."""
+    `keep`: reasons whose cells stay (BIOLOGIST-R5-04). Data with no cell
+    labels is read per image (`notebooks._types_column`), titled "Image"."""
     counts = flags_by_type(path, label, types)
-    return by_type_report(counts, types, keep) if counts is not None else None
+    image = (work or {}).get("image_column") or "imageid"
+    title = "Image" if types and types == image else None
+    return by_type_report(counts, types, keep, title=title) if counts is not None else None
 
 
-def by_type_report(counts, types, keep=()) -> dict | None:
+def by_type_report(counts, types, keep=(), title=None) -> dict | None:
     """The per-type report from SCIMAP Pro's counts (`flags_by_type`): the share
     each type would lose when the cells flagged for a reason not in `keep`
     are left out. `text` (the headline's sentence) and `warn` (the leave-out
@@ -1638,9 +1641,164 @@ def by_type_report(counts, types, keep=()) -> dict | None:
             f" and {least['pct'] or 0:g}% of {least['type']}." if least else ".")
     from plexora.plugins.scimap.server import headlines
 
-    return {"column": types, "column_title": headlines.column_title(types) if types else types,
+    return {"column": types, "column_title": title or (headlines.column_title(types) if types else types),
+            "by": "image" if title == "Image" else "type",
             "overall": _num(overall, 1), "rows": rows, "text": line, "warn": warn,
             "kept": sorted(set(keep or ()))}
+
+
+#: The slide effect check's verdicts, by how much they ask of the analysis.
+SLIDE_RANK = {"not assessed": 0, "none": 0, "some": 1, "strong": 2}
+#: Images named in a line before "and N more".
+SLIDE_NAMED = 2
+
+
+def slide_effect(path, label) -> dict | None:
+    """`pp.detectBatchEffect`'s result at `uns[label]`, read back by SCIMAP Pro's own `report`, as the page's
+    record (`slide_record`). None when the file holds none."""
+    from types import SimpleNamespace
+
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    try:
+        stored = _uns_frame(path, label)
+    except KeyError:
+        return None
+    report = getattr(getattr(scimappro().pp, "detectBatchEffect", None), "report", None)
+    if report is None:
+        return None
+    return slide_record(report(SimpleNamespace(uns={label: stored}), label))
+
+
+def _rows(frame, key) -> list:
+    """A report table as records, its index as the column `key` when the index holds it."""
+    if frame is None:
+        return []
+    if key not in frame.columns:
+        frame = frame.reset_index()
+        first = frame.columns[0]
+        if first != key:
+            frame = frame.rename(columns={first: key})
+    return [_plain(r) for r in frame.to_dict("records")]
+
+
+def slide_record(report) -> dict:
+    """SCIMAP Pro's report (`pp.detectBatchEffect.report`) as the page reads it: the verdict and recommendation
+    as computed, the images and markers involved, each image's row and each marker's, the cluster names split by
+    image, and the headline and one short reason line (`slide_headline`, `slide_why`)."""
+    summary = report.get("summary") or {}
+    params = report.get("params") or {}
+    images = []
+    for r in _rows(report.get("images"), "image"):
+        images.append({"image": str(r.get("image")), "cells": int(r.get("cells") or 0),
+                       "judged": bool(r.get("judged")), "shift": _num(r.get("shift"), 2),
+                       "direction": _num(r.get("direction"), 2), "markers": str(r.get("topMarkers") or ""),
+                       "mixing": _num(r.get("mixing"), 2), "clusters": int(r.get("specificClusters") or 0)})
+    markers = []
+    for r in _rows(report.get("markers"), "marker"):
+        markers.append({"marker": str(r.get("marker")), "spread": _num(r.get("spread"), 2),
+                        "shifted": int(r.get("imagesShifted") or 0), "judged": bool(r.get("judged"))})
+    flagged = [str(i) for i in summary.get("flaggedImages") or []]
+    # The markers involved: first those driving the flagged images' shifts ("CD3 +0.41", SCIMAP Pro's own order),
+    # then the other shifted markers by how far their backgrounds spread across images.
+    involved = []
+    by_image = {r["image"]: r for r in images}
+    for image in flagged:
+        for part in str((by_image.get(image) or {}).get("markers") or "").split(","):
+            name = part.strip().rsplit(" ", 1)[0].strip() if part.strip() else ""
+            if name and name not in involved:
+                involved.append(name)
+    involved += [m["marker"] for m in sorted((m for m in markers if m["shifted"]), key=lambda m: -(m["spread"] or 0))
+                 if m["marker"] not in involved]
+    mixing = _num(summary.get("mixing"), 2)
+    splits = []
+    for s in report.get("splits") or []:
+        clusters = {str(k): str(v) for k, v in ((s or {}).get("clusters") or {}).items()}
+        if (s or {}).get("name") and clusters:
+            splits.append({"name": str(s["name"]), "clusters": clusters})
+    out = {"verdict": str(report.get("verdict") or "not assessed"),
+           "recommendation": str(report.get("recommendation") or "none"),
+           "reasons": [str(r) for r in report.get("reasons") or []],
+           "n_images": int(summary.get("nImages") or len(images)), "n_judged": int(summary.get("nJudged") or 0),
+           "flagged": flagged, "markers": involved, "mixing": mixing,
+           "background": bool(summary.get("backgroundJudged")), "splits": splits,
+           "specific": int(summary.get("specificClusters") or 0), "nested": bool(summary.get("conditionNested")),
+           "group_by": params.get("groupBy") or None, "condition": params.get("condition") or None,
+           "images": images, "marker_rows": markers}
+    if out["verdict"] not in SLIDE_RANK:
+        out["verdict"] = "not assessed"
+    out["headline"] = slide_headline(out)
+    out["why"] = slide_why(out)
+    return out
+
+
+def slide_not_assessed(why="One image: nothing to compare.") -> dict:
+    """The record of a check that was not made (one image)."""
+    out = {"verdict": "not assessed", "recommendation": "none", "reasons": [why], "n_images": 1, "n_judged": 0,
+           "flagged": [], "markers": [], "mixing": None, "background": False, "splits": [], "specific": 0,
+           "nested": False, "group_by": None, "condition": None, "images": [], "marker_rows": []}
+    out["headline"] = slide_headline(out)
+    out["why"] = why
+    return out
+
+
+def _few(names, most=SLIDE_NAMED) -> str:
+    names = [str(n) for n in names]
+    if len(names) <= most:
+        return " and ".join(names) if len(names) <= 2 else ", ".join(names)
+    return ", ".join(names[:most]) + f" and {len(names) - most} more"
+
+
+def slide_headline(found) -> dict:
+    """`{strong, rest}`: "Slide effect: strong" and " in 2 of 4 images (background shifted in CD3, CD45…)"."""
+    verdict = found.get("verdict") or "not assessed"
+    strong = f"Slide effect: {verdict}"
+    if verdict == "not assessed":
+        return {"strong": strong, "rest": ""}
+    judged = int(found.get("n_judged") or 0)
+    if verdict == "none":
+        return {"strong": strong, "rest": f" across {judged} images" if judged else ""}
+    flagged = found.get("flagged") or []
+    rest = f" in {len(flagged)} of {judged} images" if flagged and judged else ""
+    markers = found.get("markers") or []
+    splits = found.get("splits") or []
+    if markers and found.get("background"):
+        rest += f" (background shifted in {', '.join(markers[:2])}{'…' if len(markers) > 2 else ''})"
+    elif splits:
+        rest += f" ({len(splits)} cluster name{'' if len(splits) == 1 else 's'} split by image)"
+    return {"strong": strong, "rest": rest}
+
+
+def slide_why(found) -> str:
+    """One short reason line, from the computed numbers; SCIMAP Pro's own sentences go in the fold."""
+    verdict = found.get("verdict")
+    reasons = found.get("reasons") or []
+    mixing = found.get("mixing")
+    if verdict == "not assessed":
+        return reasons[0] if reasons else "Not assessed."
+    images = {r["image"]: r for r in found.get("images") or []}
+    flagged = [i for i in found.get("flagged") or [] if i in images]
+    parts = []
+    if flagged and found.get("background"):
+        brighter = [i for i in flagged if (images[i].get("direction") or 0) > 0]
+        dimmer = [i for i in flagged if (images[i].get("direction") or 0) <= 0]
+        said = [f"brighter in {_few(brighter)}" if brighter else "", f"dimmer in {_few(dimmer)}" if dimmer else ""]
+        parts.append("Negative cells read " + ", ".join(s for s in said if s))
+    if found.get("splits"):
+        parts.append(f"{len(found['splits'])} suggested name{'' if len(found['splits']) == 1 else 's'} split by image")
+    elif found.get("specific"):
+        n = int(found["specific"])
+        parts.append(f"{n} cluster{'' if n == 1 else 's'} mostly from one image")
+    if verdict == "none":
+        parts.append("Backgrounds agree" if found.get("background") else "No background reading")
+    if mixing is not None:
+        poor = mixing < 0.75
+        if verdict == "none" and poor:
+            parts.append(f"the images separate (mixing {mixing:.2f}), consistent with biology")
+        else:
+            parts.append(f"images mix {'poorly' if poor else 'well'} ({mixing:.2f}, where 1 is fully mixed)")
+    text = "; ".join(p for p in parts if p)
+    return (text[:1].upper() + text[1:] + ".") if text else (reasons[0] if reasons else "")
 
 
 def quality_summary(path, label, work, eff=None):
@@ -1673,7 +1831,18 @@ def quality_summary(path, label, work, eff=None):
     notes = [_quality_checks_note(eff, None).strip(),
              images.get("text") if images.get("text") and not images.get("failed") else None,
              "The flags are a column of their own, for Color by and the leave-out below."]
+    checks = eff.get("checks") or {}
+    slide = None
+    if checks.get("slide"):
+        try:
+            slide = slide_effect(path, checks["slide"])
+        except Exception:  # noqa: BLE001 -- the flags are still shown
+            slide = None
+    elif checks.get("slide_skipped"):
+        slide = slide_not_assessed()
     return {"headline": {"strong": f"{flagged:,} of {total:,} cells flagged", "rest": rest},
+            # The slide effect check (pp.detectBatchEffect): computed per image, the image the unit.
+            **({"slide_effect": slide} if slide else {}),
             "notes": [{"text": t, "kind": "caveat"} for t in notes if t],
             "flagged": flagged, "n_cells": total, "column": label,
             # The reasons a "Leave flagged out" can choose from, largest first.
@@ -2607,11 +2776,23 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
                 body["near_duplicates"] = near
                 body["warnings"] = body["warnings"] + headlines.near_duplicate_clusters(near)
             # Suggested names (tl.nameClusters, run after the clustering): an interpretation, said as one.
-            names = cluster_names(path, label)
+            # Only a run that asked for them (an expression clustering, `tools.clusters_expression`): a name left in
+            # the file by an earlier run is never read for a clustering of a spatial or aggregated layer.
+            asked = any(c.get("key") == "tl.nameClusters" for c in eff.get("after") or ())
+            names = cluster_names(path, label) if asked else []
             if names:
                 body["names"] = names
                 body["names_note"] = {"kind": "interpretation", "text": headlines.NAMES_INFERRED}
             body["headline"] = headlines.with_cluster_checks(body.get("headline"), body["warnings"], None)
+            # The slide effect check on these clusters (pp.detectBatchEffect with groupBy), when the run made it.
+            check = next((c for c in eff.get("after") or () if c.get("role") == "slide" and c.get("label")), None)
+            if check:
+                try:
+                    found = slide_effect(path, check["label"])
+                except Exception:  # noqa: BLE001 -- the clusters are still shown
+                    found = None
+                if found:
+                    body["slide_effect"] = found
         if tool_id == "name_groups" and source:
             body["mapping"] = kwargs.get("rename")
         if tool_id == "celltypes" and eff.get("key") == "tl.autoPhenotype":

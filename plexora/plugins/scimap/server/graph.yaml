@@ -73,7 +73,9 @@ tools:
       - {when: {rna: true}, reason: Gates are thresholds on marker intensities, instead: cluster}
 
   quality:
-    calls: [sp.filterSpatialOutliers, sp.spatialQcMetrics, pp.qcMetrics, pp.filterCells, tl.labelCells, hl.syncFromViewer, pp.micronCoordinates]
+    # The slide effect check (owner, 2026-12-06): pp.detectBatchEffect after the flags, where the installed
+    # SCIMAP Pro has it.
+    calls: [sp.filterSpatialOutliers, sp.spatialQcMetrics, pp.qcMetrics, pp.filterCells, tl.labelCells, hl.syncFromViewer, pp.micronCoordinates, {key: pp.detectBatchEffect, optional: true}]
     needs: []
     gives:
       - {slot: "obs:{label}", role: flags}
@@ -258,8 +260,9 @@ tools:
 
   cluster:
     # Suggested names (owner, 2026-12-06): Find markers' ranking (sc.rankFeatures, the markers step's call) and
-    # tl.nameClusters after the clustering, where the installed SCIMAP Pro has it.
-    calls: [tl.cluster, tl.groupDistinctness, {key: tl.nameClusters, optional: true}]
+    # tl.nameClusters after the clustering, where the installed SCIMAP Pro has it; then the slide effect check on
+    # the clusters (pp.detectBatchEffect), while they read the marker values.
+    calls: [tl.cluster, tl.groupDistinctness, {key: tl.nameClusters, optional: true}, {key: pp.detectBatchEffect, optional: true}]
     needs:
       - id: log
         when: {rna: true}
@@ -814,6 +817,7 @@ functions:
     sp.spatialQcMetrics: quality
     pp.filterCells: quality
     tl.labelCells: quality
+    pp.detectBatchEffect: quality
     pp.rescale: celltypes
     hl.syncToViewer: gate
     tl.gateSummary: gate

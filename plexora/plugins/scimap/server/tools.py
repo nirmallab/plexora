@@ -1835,6 +1835,73 @@ def defaults(tool_id) -> dict:
             if f["default"] is not None}
 
 
+#: SCIMAP Pro calls whose layers are a transform of the marker values (expression): logged, normalized, scaled,
+#: rescaled by gates, batch-corrected (ComBat). Anything else that writes a layer (a spatial lag, a neighborhood
+#: mean, an aggregate) is not expression.
+EXPRESSION_WRITERS = frozenset({"pp.transform", "pp.log1p", "pp.normalizeTotal", "pp.scale", "pp.rescale",
+                                "pp.integrate", "pp.regressOut"})
+#: What a reader may record a matrix as holding (`work["matrix"]`, datacard.matrix_kinds) that is expression.
+EXPRESSION_KINDS = frozenset({"intensity", "log", "log1p", "counts", "normalized", "scaled", "centred", "arcsinh"})
+#: The layers this notebook's own expression steps write (`LOG_LAYER`, `NORMALIZED_LAYER`, `SCALED_LAYER`,
+#: `GATED_LAYER`): the name fallback, only when no run and no reader records the layer.
+EXPRESSION_LAYER_NAMES = ("log", "normalized", "scaled", "gated")
+
+
+def writer_of(document, spec):
+    """The SCIMAP Pro call that wrote `spec` ("layers:x", "obsm:x") in this notebook's runs, from their records
+    (each call's declared writes, and the main call's outputs); None when no run of this notebook wrote it."""
+    for cell in reversed((document or {}).get("cells") or []):
+        for run in ((cell.get("run") or {}), ((cell.get("run") or {}).get("previous") or {})):
+            if run.get("status") != "done":
+                continue
+            eff = run.get("effective") or {}
+            if spec in {str(s) for s in run.get("outputs") or ()} and eff.get("key"):
+                return eff["key"]
+            for call in (eff.get("before") or []) + [eff] + (eff.get("after") or []):
+                if spec in {str(s) for s in call.get("writes") or ()} and call.get("key"):
+                    return call["key"]
+    return None
+
+
+def matrix_is_expression(document, work, layer=None, use_rep=None) -> bool:
+    """Whether a matrix a step reads is expression (owner, 2026-12-06): the marker values (X, raw, or a layer an
+    expression transform wrote), or a Batch correction of them. From provenance: the runs' records (`writer_of`),
+    then the reader's record of what each matrix holds, then, as a fallback only, the names this notebook's own
+    expression steps give their layers. Unknown is False: no names rather than wrong names."""
+    if use_rep:
+        if use_rep in corrected_reps(document, work):
+            return True
+        return writer_of(document, f"obsm:{use_rep}") == "pp.integrate"
+    if layer in (None, "", "X", "raw"):
+        return True
+    made = writer_of(document, f"layers:{layer}")
+    if made is not None:
+        return made in EXPRESSION_WRITERS
+    from plexora.plugins.scimap.server import datacard
+
+    kind = datacard.matrix_kinds(work or {}).get(str(layer))
+    if kind:
+        return str(kind) in EXPRESSION_KINDS
+    return str(layer) in EXPRESSION_LAYER_NAMES
+
+
+def clusters_expression(p, document, work, use_rep=None) -> bool:
+    """Whether a Clustering step clusters expression, so its clusters may be named from markers (`tl.nameClusters`)
+    and checked for a slide effect: Automatic Matrix (the logged marker values) or a chosen one that is expression,
+    or a corrected input (`matrix_is_expression`). A clustering of a spatial, smoothed or aggregated layer is not."""
+    if use_rep:
+        return matrix_is_expression(document, work, use_rep=use_rep)
+    return matrix_is_expression(document, work, layer=(p or {}).get("layer") or None)
+
+
+def run_on_expression(effective, document, work) -> bool:
+    """`clusters_expression` for a Clustering run already made, from the call it made (its `layer` and `useRep`)."""
+    kwargs = (effective or {}).get("kwargs") or {}
+    if ((effective or {}).get("graph") or {}).get("from") == "file":
+        return False  # a graph the file came with: no provenance
+    return matrix_is_expression(document, work, layer=kwargs.get("layer"), use_rep=kwargs.get("useRep"))
+
+
 def expression_layer(work, chosen=None) -> dict:
     """`{layer, log}` for a function that reads expression.
 
@@ -1963,6 +2030,57 @@ def cluster_name_calls(work, label, image, before=(), document=None) -> list:
     calls.append({"key": "tl.nameClusters", "label": named, "role": "names",
                   "writes": [f"uns:{named}", f"uns:{named}_params", f"uns:{named}_markers"], "kwargs": kwargs})
     return calls
+
+
+#: The SCIMAP Pro call behind the slide effect check (owner, 2026-12-06).
+SLIDE_CALL = "pp.detectBatchEffect"
+
+
+def slide_label(label) -> str:
+    """Where a step's slide effect check is kept: `uns["<label>_slide"]`."""
+    return f"{label}_slide"
+
+
+def slide_condition(document, work, roles=None):
+    """The sample column the slide effect check reads as the condition: the one Compare groups proposes
+    (`compare_prefill`), never a column named like a batch or slide. None without one."""
+    roles = roles if roles is not None else column_roles(document, work)
+    try:
+        by = compare_prefill(document, work, roles).get("by")
+        if by and _BATCH_NAME.search(str(by)):
+            # A slide column ranked first: Compare groups' own ranking over the groupings that are not batch-like.
+            image = (work or {}).get("image_column") or "imageid"
+            _candidates, tallies, groupings = _tallies(document, work, roles)
+            replicate = _nested_replicate(tallies, groupings) or image
+            ranked = sorted((c for c in groupings if c != replicate and not _UNIT_NAME.search(str(c))
+                             and not _BATCH_NAME.search(str(c))),
+                            key=lambda c: (-min(tallies[c][0].values() or [0]), len(tallies[c][0])))
+            by = ranked[0] if ranked else None
+    except Exception:  # noqa: BLE001 -- no sample table, no condition
+        return None
+    return by if by and not _BATCH_NAME.search(str(by)) else None
+
+
+def slide_call(document, work, label, image, roles=None, group_by=None, mixing=True):
+    """`pp.detectBatchEffect` as a call after a step (Check quality, Clustering): whether the images differ for
+    technical reasons before clusters are read as cell types. None when the installed SCIMAP Pro has no such
+    function, or the data holds one image (nothing to compare). `optional`: a check that fails never fails the
+    step it follows."""
+    from plexora.plugins.scimap.server import install
+
+    if not label or not install.has_function(SLIDE_CALL) or len((work or {}).get("images") or []) < 2:
+        return None
+    named = slide_label(label)
+    kwargs = {"imageId": image, "label": named}
+    if group_by:
+        kwargs["groupBy"] = group_by
+    condition = slide_condition(document, work, roles)
+    if condition and install.has_param(SLIDE_CALL, "condition"):
+        kwargs["condition"] = condition
+    if not mixing:
+        kwargs["mixing"] = False
+    return {"key": SLIDE_CALL, "label": named, "role": "slide", "optional": True,
+            "writes": [f"uns:{named}", f"uns:{named}_params", f"uns:{named}_samples"], "kwargs": kwargs}
 
 
 def offered_markers(document, source, cell_id=None) -> set:
@@ -2464,8 +2582,24 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                                      "recompute": True}})
         # Suggested names (owner, 2026-12-06): Find markers' own call, as that step would make it on these
         # clusters (same settings, same result name), so a Find markers step run later reuses it; then
-        # tl.nameClusters on that ranking. Skipped where the installed SCIMAP Pro lacks either.
-        after += cluster_name_calls(work, label, image, before, document)
+        # tl.nameClusters on that ranking. Skipped where the installed SCIMAP Pro lacks either, and on anything but
+        # expression (owner, 2026-12-06): clusters of a spatial, smoothed or aggregated layer are not cell types,
+        # and naming them from markers would be wrong. Unknown provenance is not expression.
+        # A graph the file came with (Advanced: useGraph = True) has no provenance here: unknown, so not expression.
+        on_expression = clusters_expression(p, document, work, use_rep) and \
+            (cluster_graph or {}).get("from") != "file"
+        if on_expression:
+            after += cluster_name_calls(work, label, image, before, document)
+        if use_rep is None and on_expression:
+            # The slide effect check again, on these clusters (owner, 2026-12-06): clusters of one suggested name
+            # split by image are a slide effect Check quality cannot see. After the names, which it reads. Only on
+            # the marker values: a corrected input has had the images taken out. Mixing is not measured twice.
+            from plexora.plugins.scimap.server import slide as _slide
+
+            measured = (_slide.quality_finding(document)[1] or {}).get("mixing") is not None
+            check = slide_call(document, work, label, image, roles, group_by=label, mixing=not measured)
+            if check:
+                after.append(check)
     elif tool_id == "umap":
         if not use_rep:
             _two_features("UMAP", len(work.get("markers") or []), work)
@@ -2656,6 +2790,17 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                       "kwargs": {**kwargs, "method": "kaplanMeier", "threshold": "median", "label": km}})
     elif tool_id == "quality":
         before, after, checks = _quality_checks(p, work, document, label, image)
+        # The slide effect check (owner, 2026-12-06): are the images dominated by slide-specific effects, so
+        # that clustering would sort cells by slide before cell type? One image has nothing to compare.
+        slide = slide_call(document, work, label, image, roles)
+        if slide:
+            after.append(slide)
+            checks["slide"] = slide["label"]
+        elif len(work.get("images") or []) < 2:
+            from plexora.plugins.scimap.server import install
+
+            if install.has_function(SLIDE_CALL):
+                checks["slide_skipped"] = "one image"
         qc = f"{label}_qc"
         before.append({"key": "sp.spatialQcMetrics", "label": qc,
                        "kwargs": {"radius": float(p.get("radius", 30)), "graphMethod": "radius",

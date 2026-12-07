@@ -787,6 +787,7 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
     if guide:
         _guide_into(out, notebook_id, document, work)
     _workflow_into(out, notebook_id, document, work)
+    _slide_into(out, document, for_cell)
     prepared = any(c.get("tool") == "prepare" and (c.get("run") or {}).get("status") == "done"
                    for c in document.get("cells") or [])
     if work.get("exists"):
@@ -844,6 +845,23 @@ def check_again(notebook_id) -> dict:
         doc.setdefault("working", {})["checks"] = found
     store.mutate(notebook_id, keep)
     return view(notebook_id)
+
+
+def _slide_into(out, document, for_cell) -> None:
+    """Each step's slide effect note (`slide.notes`) as `slide_note` on its view: Check quality's verdict and
+    offer, a Clustering step's offer or warning. After the workflow, whose guided stage it reads."""
+    from plexora.plugins.scimap.server import slide
+
+    try:
+        said = slide.notes(document, lambda c: for_cell(c)[0], out.get("workflow"))
+    except Exception:  # noqa: BLE001 -- a note never stops the notebook from opening
+        import logging
+
+        logging.getLogger(__name__).exception("slide effect notes")
+        return
+    for cell in out["notebook"]["cells"]:
+        if cell["id"] in said:
+            cell["slide_note"] = said[cell["id"]]
 
 
 def _workflow_into(out, notebook_id, document, work):
@@ -992,11 +1010,14 @@ def name_lookup(names) -> dict:
     return out
 
 
-def _cluster_names(notebook_id, document, data_id=None) -> dict:
+def _cluster_names(notebook_id, document, data_id=None, work=None) -> dict:
     """`{data_id: {column: names records}}` of every Clustering step whose shown result has suggested names, read
     from its cached summary (no file is opened; a summary not built yet adds nothing until it is). Keyed by the data
-    object too: two clusterings on different data that share a column name never share names."""
+    object too: two clusterings on different data that share a column name never share names. `work` is the data
+    object's record when the caller is building it (`work_of` -> `_column_names`): never `work_of` again, which
+    would recurse."""
     out = {}
+    works = {data_id: work} if work is not None else {}
     for cell in document.get("cells") or ():
         if cell.get("tool") != "cluster" or not notebook_id:
             continue
@@ -1007,6 +1028,10 @@ def _cluster_names(notebook_id, document, data_id=None) -> dict:
         label = (run.get("effective") or {}).get("label")
         if not label or not run.get("run_id"):
             continue
+        if where not in works:
+            works[where] = work_of(document, where)
+        if not tools.run_on_expression(run.get("effective"), document, works[where]):
+            continue  # a clustering of a spatial or aggregated layer: never named (owner, 2026-12-06)
         try:
             cached = store.get_result(notebook_id, run["run_id"]) or {}
         except Exception:  # noqa: BLE001 -- names are a courtesy; the page draws without them
@@ -1026,7 +1051,7 @@ def _column_names(document, work, data_id) -> dict:
     """Each cluster column of this data object with its suggested names (`names`: {cluster: name}), as columns
     carry their colours: what the figures' labels and the legends read."""
     try:
-        found = _cluster_names(document.get("id"), document, data_id).get(data_id) or {}
+        found = _cluster_names(document.get("id"), document, data_id, work=work).get(data_id) or {}
     except Exception:  # noqa: BLE001 -- names are a courtesy
         return work
     if not found or not work.get("columns"):
@@ -2859,6 +2884,7 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
         except Exception:  # noqa: BLE001 -- the check is offered on the step instead
             import logging
             logging.getLogger(__name__).warning("stability after clustering failed", exc_info=True)
+    _slide_onto(notebook_id, cell_id, effective, outcome, done)
     _finish(notebook_id, cell_id, done)
     # The summary and figures now, on this thread and while the file is warm,
     # so the page draws at once. Under the file's lock: the cell shows done
@@ -2935,10 +2961,20 @@ def _calls(work, effective, document, run_id, job, calls_made):
             raise runner.Cancelled()
         index += 1
         job.say(f"Running {step['key']}")
-        with _progress_step(step["key"], index, calls):
-            ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
-                                  say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
-                                  writes=step.get("writes") or ())
+        try:
+            with _progress_step(step["key"], index, calls):
+                ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
+                                      say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
+                                      writes=step.get("writes") or ())
+        except Exception:  # noqa: BLE001 -- re-raised unless the call is an optional check
+            if not step.get("optional"):
+                raise
+            # A check beside the step (the slide effect): its failure is logged and the step's result stands.
+            import logging
+
+            logging.getLogger(__name__).warning("optional call %s failed", step["key"], exc_info=True)
+            outcome = {**outcome, "skipped_after": [*(outcome.get("skipped_after") or []), step.get("label")]}
+            continue
         calls_made.append((step, ran))
         unit = (ran or {}).get("experimental_unit") or {}
         if step.get("unit") and unit.get("unit"):
@@ -2949,6 +2985,34 @@ def _calls(work, effective, document, run_id, job, calls_made):
     if receipts:
         outcome["receipts"] = receipts
     return outcome, receipts
+
+
+def _slide_onto(notebook_id, cell_id, effective, outcome, done) -> None:
+    """The slide effect check's verdict on the finished run (`done["slide_effect"]`, `slide.digest_of`), read
+    once from the working file, so the offers, the guided rail and the summary's attention rows read it from the
+    notebook without opening the file. Nothing when the run made no such check, or it was skipped."""
+    from plexora.plugins.scimap.server import slide
+
+    call = slide.call_of(effective)
+    if call is None or call.get("label") in (outcome.get("skipped_after") or ()):
+        return
+    try:
+        document = store.load(notebook_id)
+        work = work_for(document, cell_id) or {}
+        path = work.get("path")
+        with working.reading(path):
+            found = results.slide_effect(path, call["label"])
+            if found and found.get("nested"):
+                # A condition on its own images: a slide, batch or run column that holds several conditions per
+                # level can be corrected by instead, and keeps the condition (slide.by_column).
+                found["by_column"] = slide.by_column(path, work, tools.column_roles(document, work),
+                                                     found.get("condition"))
+        if found:
+            done["slide_effect"] = slide.digest_of(found)
+    except Exception:  # noqa: BLE001 -- the result is still shown; only the verdict is left out
+        import logging
+
+        logging.getLogger(__name__).warning("reading the slide effect check failed", exc_info=True)
 
 
 def refused_all(receipts) -> None:
@@ -4045,7 +4109,7 @@ def _summary(notebook_id, cell_id, refresh=False) -> dict:
     if not refresh:
         cached = store.get_result(notebook_id, run["run_id"])
         if cached is not None and cached.get("v") == SUMMARY_VERSION and cached.get("stamps", "") == stamps:
-            return cached
+            return _expression_names_only(cached, cell, run, document)
     _redraw_ok(document, cell)
     work = work_for(document, cell_id)
     if cell["tool"] == "prepare":
@@ -4072,7 +4136,17 @@ def _summary(notebook_id, cell_id, refresh=False) -> dict:
     body["v"] = SUMMARY_VERSION
     body["stamps"] = stamps
     store.put_result(notebook_id, run["run_id"], body)
-    return body
+    return _expression_names_only(body, cell, run, document)
+
+
+def _expression_names_only(body, cell, run, document):
+    """A Clustering result's suggested names only when it clustered expression (owner, 2026-12-06,
+    `tools.run_on_expression`): a summary kept from before the rule, of a spatial or aggregated layer, says none."""
+    if cell.get("tool") != "cluster" or not (body.get("names") or body.get("names_note")):
+        return body
+    if tools.run_on_expression(run.get("effective"), document, work_of(document, data_id_of(document, cell))):
+        return body
+    return {k: v for k, v in body.items() if k not in ("names", "names_note")}
 
 
 # -- figures (SCIMAP Pro's own plots) ----------------------------------------
@@ -4408,17 +4482,28 @@ def flagged_by_type(notebook_id, cell_id, keep=None) -> dict | None:
             return None
         store.put_result(notebook_id, key, counts)
     keep = list(KEPT_FLAGS) if keep is None else [str(k) for k in keep]
-    return results.clean(results.by_type_report(counts, types, keep))
+    return results.clean(results.by_type_report(counts, types, keep, title=_types_title(types, work)))
 
 
 def _types_column(document, work, exclude=None):
-    """The latest cell-type labels of the data (cell types, names, clusters), or None."""
+    """The latest cell-type labels of the data (cell types, names, clusters); with none, the image column. Never a
+    column of the file named like a batch, slide or patient (`tools._BATCH_NAME`): a `batch` column that came with
+    the data is not a cell type. None without an image column either."""
     roles = tools.column_roles(document, work)
-    # The join of a dataset's projects keeps each cell's project as "batch": the image again, never cell types
-    # (Check quality read "flags by batch correction", one row per image).
+    image = (work or {}).get("image_column") or "imageid"
+    # The join of a dataset's projects keeps each cell's project as "batch": the image again, never cell types.
     joined = {"batch"} if (work or {}).get("mode") == "concatenate" else set()
-    choices = [c for c, r in roles.items() if r in ("labels", "clusters") and c != exclude and c not in joined]
-    return tools._latest(choices, document) if choices else None  # noqa: SLF001
+    choices = [c for c, r in roles.items() if c != exclude and c != image and c not in joined and
+               (r == "clusters" or (r == "labels" and not tools._BATCH_NAME.search(str(c))))]  # noqa: SLF001
+    if choices:
+        return tools._latest(choices, document)  # noqa: SLF001
+    present = {c.get("name") for c in (work or {}).get("columns") or []}
+    return image if image in present or not present else None
+
+
+def _types_title(types, work) -> str | None:
+    """The leave-out's "Flagged by" heading for the image column: "Image"; else None (the column's own words)."""
+    return "Image" if types and types == ((work or {}).get("image_column") or "imageid") else None
 
 
 def _umap_color(cell, document, work):
