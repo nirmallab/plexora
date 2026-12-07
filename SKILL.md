@@ -3576,7 +3576,11 @@ A third-party pip package and a bundled one get exactly the same thing.
   `split_by` names the column, which makes one project per image through
   `configure_project(subset=...)` filed in a new dataset, because a project
   is one image), `list_datasets`, `create_dataset`,
-  `update_dataset` (`meta` merged key by key, `None` removes), `delete_dataset`,
+  `update_dataset` (`meta` merged key by key, `None` removes), `delete_dataset`
+  (its projects stay, in none), `delete_project(name)` (what the Projects
+  page's Delete does -- the route calls it: record, dataset membership, layer
+  builds and Plexora's own folder for it, never the person's files; KeyError
+  unknown, PermissionError shared; `{name, released, left_on_disk}`),
   and `records_stamp()` — a sha1 over the mtimes/sizes of every root's
   `config.json` and `datasets.json`, reading no file, which a page polls to
   re-list only when it moves. Every write goes through the function the core
@@ -9038,7 +9042,16 @@ spans projects and needs the width.
   Routes: `POST /api/notebooks/<id>/data/tables` and `POST /api/tables`
   (`{path, split_by}`; the second makes the project(s) and a notebook;
   `{paths, dataset}` makes one project per table in ONE new dataset, "Name 2"
-  when taken, bad tables in `skipped`, via `data.create_tables`).
+  while a dataset holding projects has the name -- an EMPTY one by the name is
+  filed into instead (`data._dataset_target`; core's split `own_dataset` does
+  the same) -- bad tables in `skipped`, via `data.create_tables`).
+  Notebook delete with data (`notebooks.delete_notebooks`, plan in
+  `delete_plan["library"]`) also removes what the import put in the library
+  (`_library_of`: the dataset and its projects, each a table the start page
+  copied in -- `ctx.source_folder` set, no image/mask/node -- through
+  `api.delete_project`, then `api.delete_dataset`), unless a notebook left is
+  on the dataset or a project (then kept, `by`); a dataset holding anything
+  else is never offered; empty `notebooks/` and `scimap_analysis/` folders go.
   `POST /api/tables/inspect {path}` (read-only, `server/table_inspect.py`):
   `kind` table|folder|other|missing, `tables` (cells, columns, image column
   and its images from a bounded sample), `other`, `importable` (core

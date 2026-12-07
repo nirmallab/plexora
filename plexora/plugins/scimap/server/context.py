@@ -307,6 +307,27 @@ def remember_sources(projects, path) -> None:
         pass  # only a default is lost
 
 
+def forget_sources(projects) -> None:
+    """Drop `projects` from the record of where tables came from (deleted)."""
+    import json
+    import os
+
+    target = _sources_path()
+    try:
+        known = json.loads(target.read_text()) if target.is_file() else {}
+    except (OSError, ValueError):
+        return
+    gone = {str(p) for p in projects or ()}
+    if not isinstance(known, dict) or not gone & set(known):
+        return
+    try:
+        tmp = target.with_suffix(".tmp")
+        tmp.write_text(json.dumps({k: v for k, v in known.items() if k not in gone}, indent=1))
+        os.replace(tmp, target)
+    except OSError:
+        pass  # only a default is kept too long
+
+
 def source_folder(project) -> str | None:
     """The folder `project`'s table was added from, when the start page added it."""
     import json

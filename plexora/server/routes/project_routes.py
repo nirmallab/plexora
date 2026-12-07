@@ -3,10 +3,10 @@
 from plexora import app, get_config, paths
 from plexora.datasource import reregister_image
 from plexora.server import plugins as plugin_registry
-from plexora.server.models import data_model, datasets, manifest, remote_sources
+from plexora.server.models import data_model, datasets, manifest
 from plexora.server.models.adapters import is_flat_table
 from plexora.server.models.adapters.inspection import source_layers, source_obsm
-from plexora.server.models.project import ROLE_LABELS, ROLE_NAMES, Project, all_projects
+from plexora.server.models.project import ROLE_LABELS, ROLE_NAMES, Project
 from plexora.server.routes import tool_routes
 from plexora.server.routes.import_routes import _json_errors
 from plexora.server.routes.page_routes import template_data
@@ -1169,77 +1169,19 @@ def delete_project(name):
     POST, not GET: this is an irreversible rmtree, and it used to sit behind a
     link that any crawler, prefetcher or stale bookmark could follow.
     """
-    project = Project.find(name)
-    if project is None:
+    # `plexora.api.records.delete_project` does it, for this page and for a
+    # plugin deleting what it imported (SCIMAP's notebook delete with its data).
+    from plexora.api import records
+
+    try:
+        done = records.delete_project(name)
+    except KeyError:
         return jsonify(success=False, error="Unknown project"), 404
-    if project.is_shared:
-        # A shared project belongs to whoever provisioned the root it sits on.
-        # Refused here rather than allowed to fail against a read-only
-        # filesystem, so the answer is a sentence rather than a traceback --
-        # and so a WRITABLE shared root cannot let one user delete a project
-        # every other user on the machine is working from.
-        return jsonify(
-            success=False,
-            error="This project is on a shared data directory and cannot be "
-                  "deleted from Plexora.",
-        ), 403
-
-    # Where its folder is, asked while the project is still registered:
-    # `project_state_dir` finds a project of the library the website shares
-    # (Documents/Plexora/projects) by its entry in that library's registry,
-    # and once `project.delete()` has removed the entry it answers the data
-    # root instead -- leaving the real folder on disk, as it did.
-    directory = paths.project_state_dir(name)
-    # First: the server holding it open would keep serving it to a project
-    # imported later under the same name, and holds its files open besides.
-    data_model.unload(name)
-    project.delete()
-    # The grouping goes with it. Here rather than inside `Project.delete()`:
-    # that primitive is also how a half-finished registration is rolled back,
-    # and a rollback must not reach into a file the failed import never
-    # touched.
-    datasets.forget_project(name)
-    # Its finished layer builds too, so a sample imported again under this
-    # name is not shown the old one's outcome. A build still running keeps its
-    # record: it rebuilds for the new sample when it ends (layer_jobs.forget).
-    from plexora.server.models import layer_jobs
-    layer_jobs.forget(name, keep_running=True)
-    # Only this user's own copy of the project directory -- which is everything
-    # Plexora put under its own root, and deliberately not the label pyramid it
-    # derived beside the user's mask. That file is named after the mask rather
-    # than after any project, other projects and data nodes may be serving it,
-    # and it sits in a directory Plexora was invited into rather than one it
-    # owns. Deleting a project is not permission to delete from there.
-    left = _remove_project_folder(directory)
-    # And what was cached of its files at web addresses -- a bucket sample's
-    # image and mask tiles -- unless another project reads them too. The
-    # files themselves are never touched.
-    released = remote_sources.release(project, all_projects())
-    if left:
-        return jsonify(success=True, released=released, left_on_disk=left)
-    return jsonify(success=True, released=released)
-
-
-def _remove_project_folder(directory, attempts=10, delay=0.2):
-    """Remove a deleted project's folder; the path when some of it is still
-    there afterwards, else None.
-
-    Retried a few times: on Windows a file another process has open (a
-    scanner, a sync client, a plugin's database closing a moment late)
-    refuses deletion, and `rmtree` would otherwise give up for good with
-    part of the folder left and nothing said."""
-    import time
-
-    directory = Path(directory)
-    for attempt in range(attempts):
-        if not directory.exists():
-            return None
-        shutil.rmtree(directory, ignore_errors=True)
-        if not directory.exists():
-            return None
-        if attempt < attempts - 1:
-            time.sleep(delay)
-    return str(directory)
+    except PermissionError as exc:
+        return jsonify(success=False, error=str(exc)), 403
+    if done["left_on_disk"]:
+        return jsonify(success=True, released=done["released"], left_on_disk=done["left_on_disk"])
+    return jsonify(success=True, released=done["released"])
 
 
 # -- a project's files, as this app finds them ------------------------------

@@ -475,16 +475,24 @@ def create_table_project(path, dataset=None, split_by=None) -> dict:
         raise RunError("invalid_input", str(exc)) from exc
 
 
-def _free_dataset_name(wanted) -> str:
-    """`wanted`, or "wanted 2", "wanted 3"... when a dataset already has it
-    (core refuses a taken name: datasets.create's 409)."""
+def _dataset_target(wanted):
+    """Where tables imported as `wanted` are filed: `{"new": name}` -- `wanted`,
+    or "wanted 2", "wanted 3"... while a dataset holding projects has the name
+    (core refuses a taken name: datasets.create's 409) -- or the id of an
+    empty dataset by that name. An empty one is what deleting every project
+    of an earlier import leaves (core keeps a dataset whose projects all
+    went); it holds nothing, so the import goes back into it under its name
+    instead of counting past it."""
     from plexora import api
 
-    taken = {str(d.get("name") or "").casefold() for d in api.list_datasets()}
+    by_name = {str(d.get("name") or "").casefold(): d for d in api.list_datasets()}
     out, i = wanted, 2
-    while out.casefold() in taken:
+    while out.casefold() in by_name:
+        held = by_name[out.casefold()]
+        if not held.get("projects"):
+            return held["id"]
         out, i = f"{wanted} {i}", i + 1
-    return out
+    return {"new": out}
 
 
 def create_tables(paths, dataset=None, split_by=None) -> dict:
@@ -515,7 +523,7 @@ def create_tables(paths, dataset=None, split_by=None) -> dict:
         raise RunError("invalid_input", "Choose a cell table.")
     first = Path(os.path.expanduser(paths[0].strip().strip("'\"")))
     name = str(dataset or "").strip() or first.parent.name or "Tables"
-    target = {"new": _free_dataset_name(name)}
+    target = _dataset_target(name)
     projects, skipped = [], list(doubled)
     for each in paths:
         label = Path(each.strip().strip("'\"").rstrip("/")).stem or each

@@ -3320,9 +3320,84 @@ def _owned_files(document) -> list:
     return out
 
 
+def _folder_size(folder) -> int:
+    total = 0
+    for base, _dirs, names in os.walk(folder):
+        for name in names:
+            with contextlib.suppress(OSError):
+                total += os.path.getsize(os.path.join(base, name))
+    return total
+
+
+def _imported_table(name) -> dict | None:
+    """`{name, size}` when project `name` is a table the start page imported
+    (`ctx.remember_sources`) and holds nothing else: no image, no mask, not on
+    a data node. Its folder is Plexora's own (the CSV was copied in), so
+    deleting the project never reaches the person's file; a folder that holds
+    the table's source is never offered."""
+    from plexora import api, paths
+
+    source = ctx.source_folder(name)
+    if not source:
+        return None
+    try:
+        info = api.project_info(name)
+    except KeyError:
+        return None
+    if info.get("image") or info.get("mask") or info.get("on_node"):
+        return None
+    folder = Path(paths.project_state_dir(name)).resolve()
+    held = Path(source).resolve()
+    if held == folder or folder in held.parents:
+        return None
+    return {"name": name, "size": _folder_size(folder) if folder.is_dir() else 0}
+
+
+def _library_of(document) -> dict:
+    """`{dataset, projects, size, source}`: what importing the notebook's tables
+    put in Plexora's library -- the dataset (`{id, name}`, None for a project
+    notebook) and its projects, each a table copied in (`_imported_table`).
+    A dataset holding anything else (an image project, a table added another
+    way) is the person's grouping: nothing of it is offered."""
+    from plexora import api
+
+    context = document.get("context") or {}
+    dataset, names = None, list(context.get("projects") or [])
+    if context.get("kind") == "dataset":
+        found = next((d for d in api.list_datasets() if d.get("id") == context.get("id")), None)
+        if found is None:
+            return {"dataset": None, "projects": [], "size": 0, "source": None}
+        dataset, names = {"id": found["id"], "name": found["name"]}, list(found.get("projects") or [])
+    tables = [t for t in (_imported_table(n) for n in names) if t]
+    if not names or len(tables) != len(names):
+        return {"dataset": None, "projects": [], "size": 0, "source": None}
+    sources = {ctx.source_folder(t["name"]) for t in tables}
+    return {"dataset": dataset, "projects": tables, "size": sum(t["size"] for t in tables),
+            "source": sources.pop() if len(sources) == 1 else None}
+
+
+def _library_users(library, skip=()) -> list:
+    """The notebooks (`[{id, title, context}]`, `skip` aside) on a library's
+    dataset or any of its projects: while one is left, the entries stay."""
+    names = {t["name"] for t in library["projects"]}
+    dataset_id = (library.get("dataset") or {}).get("id")
+    out = []
+    for summary in store.list_all():
+        context = summary.get("context") or {}
+        if summary["id"] in skip:
+            continue
+        if (dataset_id and context.get("kind") == "dataset" and context.get("id") == dataset_id) \
+                or names & set(context.get("projects") or ()):
+            out.append({"id": summary["id"], "title": summary["title"], "context": context.get("name")})
+    return out
+
+
 def delete_plan(notebook_id) -> dict:
-    """`{title, files, shared}`: what deleting the notebook could also delete
-    (`_owned_files`) and the other notebooks on the same working file
+    """`{title, files, library, shared}`: what deleting the notebook could also
+    delete -- its files (`_owned_files`) and what importing its tables put in
+    Plexora's library (`_library_of`: the dataset and its projects, each a copy
+    of a table; the person's own tables are never in it) -- and the other
+    notebooks on the same working file or library entries
     (`[{id, title, context}]`), which the page offers to delete with it."""
     from plexora.plugins.scimap.server import sharing
 
@@ -3331,13 +3406,74 @@ def delete_plan(notebook_id) -> dict:
     shared = [{"id": u["id"], "title": u["title"],
                "context": ((u.get("document") or {}).get("context") or {}).get("name")}
               for u in (sharing.users(path, skip=notebook_id) if path else [])]
-    return {"title": document.get("title") or "Untitled notebook", "files": _owned_files(document), "shared": shared}
+    library = _library_of(document)
+    if library["projects"]:
+        known = {s["id"] for s in shared}
+        shared += [u for u in _library_users(library, skip={notebook_id}) if u["id"] not in known]
+    return {"title": document.get("title") or "Untitled notebook", "files": _owned_files(document),
+            "library": {"dataset": library["dataset"], "projects": [t["name"] for t in library["projects"]],
+                        "size": library["size"], "source": library["source"]},
+            "shared": shared}
+
+
+def _delete_library(library, skip) -> tuple:
+    """Delete what importing a notebook's tables put in the library (its
+    projects, then its dataset) unless a notebook left uses them. `(removed,
+    kept)`, each `[{kind, name, ...}]`."""
+    from plexora import api
+
+    users = _library_users(library, skip=skip)
+    named = [("dataset", library["dataset"]["name"])] if library.get("dataset") else []
+    named += [("project", t["name"]) for t in library["projects"]]
+    if users:
+        return [], [{"kind": kind, "name": name, "by": [u["title"] for u in users]} for kind, name in named]
+    removed, kept = [], []
+    for table in library["projects"]:
+        try:
+            done = api.delete_project(table["name"])
+        except KeyError:
+            continue  # gone already
+        except (PermissionError, OSError) as exc:
+            kept.append({"kind": "project", "name": table["name"], "by": [], "why": str(exc)})
+            continue
+        removed.append({"kind": "project", "name": table["name"]})
+        if done.get("left_on_disk"):
+            kept.append({"kind": "folder", "name": table["name"], "path": done["left_on_disk"], "by": [],
+                         "why": "Part of its folder could not be removed."})
+    ctx.forget_sources([r["name"] for r in removed])
+    if library.get("dataset"):
+        if not kept:
+            try:
+                api.delete_dataset(library["dataset"]["id"])
+                removed.insert(0, {"kind": "dataset", "name": library["dataset"]["name"]})
+            except ValueError:
+                pass  # deleted already
+        else:
+            kept.insert(0, {"kind": "dataset", "name": library["dataset"]["name"], "by": [],
+                            "why": "Some of its projects could not be deleted."})
+    return removed, kept
+
+
+def _tidy_results(folders) -> None:
+    """Remove a results folder's `notebooks/` and the `scimap_analysis/` folder
+    itself once a delete left them empty. Nothing that holds a file goes."""
+    for folder in folders:
+        if not folder:
+            continue
+        base = Path(folder)
+        with contextlib.suppress(OSError):
+            (base / "notebooks").rmdir()
+        if base.name == ctx.RESULTS_DIRNAME:
+            with contextlib.suppress(OSError):
+                base.rmdir()
 
 
 def delete_notebooks(ids, data=False) -> dict:
     """Delete notebooks (their steps, records and cached data) and, with
-    `data`, the files they made that no notebook left uses. A file another
-    notebook still works on is kept and said. `{deleted, removed, kept}`."""
+    `data`, the files they made and what importing their tables put in the
+    library (`_library_of`), as far as no notebook left uses them. Anything
+    another notebook still works on is kept and said; the person's own tables
+    are never touched. `{deleted, removed, kept, library: {removed, kept}}`."""
     import shutil
 
     from plexora.plugins.scimap.server import sharing
@@ -3346,11 +3482,16 @@ def delete_notebooks(ids, data=False) -> dict:
     for notebook_id in dict.fromkeys(str(i) for i in ids):
         if store.exists(notebook_id):
             documents[notebook_id] = store.load(notebook_id)
-    files = {}
+    files, libraries = {}, []
     if data:
         for document in documents.values():
             for f in _owned_files(document):
                 files.setdefault(os.path.realpath(f["path"]), f)
+            library = _library_of(document)
+            key = ((library.get("dataset") or {}).get("id"), tuple(t["name"] for t in library["projects"]))
+            if library["projects"] and key not in {k for k, _ in libraries}:
+                libraries.append((key, library))
+    folders = {d.get("results_dir") for d in documents.values()}
     deleted = []
     for notebook_id in documents:
         shutil.rmtree(store.cache_dir(notebook_id), ignore_errors=True)
@@ -3365,9 +3506,16 @@ def delete_notebooks(ids, data=False) -> dict:
         try:
             os.remove(f["path"])
             removed.append(f["path"])
+            folders.add(os.path.dirname(f["path"]))
         except OSError as exc:
             kept.append({"name": f["name"], "path": f["path"], "by": [], "why": exc.strerror or str(exc)})
-    return {"deleted": deleted, "removed": removed, "kept": kept}
+    library = {"removed": [], "kept": []}
+    for _key, each in libraries:
+        gone, stays = _delete_library(each, skip=set(deleted))
+        library["removed"] += gone
+        library["kept"] += stays
+    _tidy_results(folders)
+    return {"deleted": deleted, "removed": removed, "kept": kept, "library": library}
 
 
 def rebuild_data(notebook_id, data_id) -> dict:
