@@ -160,6 +160,63 @@ def test_cell_types_call_syncfromviewer_then_rescale_into_its_own_layer(monkeypa
     assert eff["key"] == "sc.phenotype" and eff["kwargs"]["layer"] == tools.GATED_LAYER
 
 
+def test_automatic_asks_before_gmm_gates_the_markers_it_reads(monkeypatch):
+    from plexora.plugins.scimap.server import install, phenostep
+
+    monkeypatch.setattr(install, "supports", lambda feature: True)
+    # CD3 gated everywhere; CD20 gated in image a only; CD8 and CD4 nowhere. Automatic reads CD3, CD20, CD8.
+    stored = {"a": ([{"channel": "CD3"}, {"channel": "CD20"}], True, "ra"), "b": ([{"channel": "CD3"}], True, "rb")}
+    monkeypatch.setattr(gates, "_rows_of", lambda project: stored[project])
+    monkeypatch.setattr(phenostep, "auto_reads", lambda work, p: ["CD3", "CD20", "CD8"])
+    doc = {"context": {"projects": ["a", "b"]}, "cells": []}
+    work = {**WORK, "images": ["a", "b"]}
+    p = {"engine": "strict", "route": "auto"}
+    with pytest.raises(ValueError) as said:
+        tools.effective("celltypes", p, work, doc, "c1")
+    assert "2 markers Automatic reads have no gate: CD20 and CD8" in str(said.value)
+    assert "CD20 in some images only" in str(said.value) and "Use GMM gates" in str(said.value)
+    # Chosen: the run goes ahead and keeps which gates GMM fitted, read by the calls or not.
+    eff = tools.effective("celltypes", {**p, "ungated": "gmm"}, work, doc, "c1")
+    assert eff["gmm_gates"] == {"read": {"CD20": ["b"], "CD8": ["a", "b"]},
+                                "unread": {"CD4": ["a", "b"], "DNA1": ["a", "b"]}}
+    said = tools.chips("celltypes", eff, work)
+    assert "GMM gates: CD20 and CD8" in said and "2 unread markers gated by GMM" in said
+
+
+def test_rules_keep_which_unread_markers_gmm_gated(monkeypatch):
+    from plexora.plugins.scimap.server import install
+
+    monkeypatch.setattr(install, "supports", lambda feature: True)
+    monkeypatch.setattr(gates, "_rows_of", lambda project: ([{"channel": "CD3"}], True, "r"))
+    doc = {"context": {"projects": ["a", "b"]}, "cells": []}
+    eff = tools.effective("celltypes", {"rules": [{"name": "T", "pos": ["CD3"]}]},
+                          {**WORK, "images": ["a", "b"]}, doc, "c1")
+    assert eff["gmm_gates"]["read"] == {}
+    assert set(eff["gmm_gates"]["unread"]) == {"CD4", "CD8", "CD20", "DNA1"}
+    # Everything gated: nothing to keep.
+    monkeypatch.setattr(gates, "_rows_of", lambda project: (
+        [{"channel": m} for m in WORK["markers"]], True, "r"))
+    eff = tools.effective("celltypes", {"rules": [{"name": "T", "pos": ["CD3"]}]},
+                          {**WORK, "images": ["a", "b"]}, doc, "c1")
+    assert "gmm_gates" not in eff
+
+
+def test_the_result_names_each_gmm_gate_and_its_value(monkeypatch):
+    import pandas as pd
+
+    from plexora.plugins.scimap.server import results
+
+    table = pd.DataFrame({"a": {"CD8": 6.5, "CD3": 5.0}, "b": {"CD8": 7.5, "CD3": 5.0}})
+    monkeypatch.setattr(results, "_uns_frame", lambda path, key: table)
+    eff = {"gmm_gates": {"read": {"CD8": ["a", "b"]}, "unread": {"CD4": ["a"]}},
+           "before": [{"key": "pp.rescale", "kwargs": {"log": True}}]}
+    fitted, unread = results.gmm_gate_notes("x.h5ad", eff)
+    assert fitted["kind"] == "fitted"
+    assert "Gated by GMM, not by you (log scale): CD8 at 7, 2 images" in fitted["text"]
+    assert "1 marker no cell type reads was gated by GMM (CD4)" in unread["text"]
+    assert results.gmm_gate_notes("x.h5ad", {}) == []
+
+
 def test_features_wait_for_the_scimap_pro_that_has_them(monkeypatch):
     from plexora.plugins.scimap.server import catalog, install
 

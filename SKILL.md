@@ -9119,6 +9119,16 @@ spans projects and needs the width.
   still refuses a mixed dataset, as Plexora did before. Test:
   `test_first_analysis_tools.py`'s
   `test_projects_gated_on_different_scales_meet_on_log1p_of_raw`.
+- **No gate is fitted unasked** (`gates.fitted`, `tools.ungated_refusal`):
+  `pp.rescale` gates every ungated marker by GMM. A rule's marker with no gate
+  is refused; the Automatic route names none, so it refuses markers it reads
+  (`phenostep.auto_reads` = `markerCoverage` partition `used`, less those set
+  aside; `builder_data`'s `reads` for the builder's notice) with no gate unless
+  the step says `ungated: "gmm"` (the builder's Use GMM gates). Every run keeps
+  `gmm_gates` `{read, unread}`: a chip each, and the result's notes
+  (`results.gmm_gate_notes`, kind `fitted` a warning) with the fitted values
+  from `uns["gates"]`. Tests: `test_first_analysis_tools.py` (automatic, rules,
+  result notes), `test_export_bundle_draws.py`.
 - **Embedding and labels** (`server/embedding.py`): every cell of an
   embedding is drawn and lassoed, never a sample, so the data goes once as
   binary, never JSON -- `pack` frames `PXB1 | uint32 json len | json |

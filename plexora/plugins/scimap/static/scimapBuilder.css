@@ -708,3 +708,12 @@
 .sm-ctb.sm-ctb-layer { position: fixed; inset: 0; z-index: 1300; pointer-events: none; }
 .sm-ctb.sm-ctb-layer > * { pointer-events: auto; }
 .sm-ctb.sm-ctb-layer > .tip, .sm-ctb.sm-ctb-layer > .drag-ghost { pointer-events: none; }
+
+/* Automatic: markers it reads with no gate (scimapBuilder.js ungatedNote) -- Set gates, or Use GMM gates */
+.sm-ctb .ctb-ungated { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 8px;
+  background: var(--warn-fill); border: 1px solid var(--warn-edge); color: var(--text); font-size: 12px; line-height: 1.5; }
+.sm-ctb .ctb-ungated p { margin: 0; }
+.sm-ctb .ctb-ungated b { color: var(--warn); font-weight: 600; }
+.sm-ctb .ctb-ungated .ug-some { color: var(--text-2); }
+.sm-ctb .ctb-ungated.ok { flex-direction: row; align-items: center; justify-content: space-between; background: var(--sunk); border-color: var(--edge); }
+.sm-ctb .ctb-ungated.ok b { color: var(--ink); }
