@@ -421,16 +421,16 @@ wheels = [
 
 [[package]]
 name = "biocognia-markers"
-version = "0.2.5"
+version = "0.2.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
     { name = "platformdirs" },
     { name = "scipy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/13/89/8f25aa687b8664c53ba204cc4756a341d2c838ef7b4c079a029c6af912b9/biocognia_markers-0.2.5.tar.gz", hash = "sha256:9b3e4727e76745403f8bcbb9a2001fdc5312542fd091d1f1462d10d3c099c4cc", size = 2323419, upload-time = "2026-11-24T04:15:30.281Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cf/df/a0be97c3042b815fa7adab0316dae765b5a2e5ab2ef4d3d61aba6b3457d7/biocognia_markers-0.2.6.tar.gz", hash = "sha256:d0f8974264d74b2d4a730583af99cc03b9417e79ce72b3bedf052bbd9e73aed3", size = 2382680, upload-time = "2026-12-01T20:05:16.541Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/38/ee/67b368e06b6f55215269bba689ab1ff9858c200225e6253b3e9cc1fe56d4/biocognia_markers-0.2.5-py3-none-any.whl", hash = "sha256:ee8afb3e2c1aa5b5e6b3a59f17977499f2faf331dfc45eb1c43b2101599e9848", size = 1262161, upload-time = "2026-11-24T04:15:28.273Z" },
+    { url = "https://files.pythonhosted.org/packages/99/dd/f65133ef707f2cc1cac264012804d07e42ff5240939c534c4ac0f39f7f4f/biocognia_markers-0.2.6-py3-none-any.whl", hash = "sha256:a853c3d8ba5b59c1d7570786349fcc611bad1adc543bfd27c6b223fd11e05360", size = 1308400, upload-time = "2026-12-01T20:05:14.241Z" },
 ]
 
 [[package]]
@@ -2945,7 +2945,7 @@ requires-dist = [
     { name = "anndata", specifier = ">=0.10" },
     { name = "biocognia", specifier = ">=0.1.3,<0.2" },
     { name = "biocognia-intelligence", specifier = ">=0.2.1,<0.4" },
-    { name = "biocognia-markers", specifier = ">=0.2.5,<0.3" },
+    { name = "biocognia-markers", specifier = ">=0.2.6,<0.3" },
     { name = "czifile", specifier = ">=2026.11.8" },
     { name = "flask", specifier = ">=3.1" },
     { name = "fsspec", specifier = ">=2024.12" },
