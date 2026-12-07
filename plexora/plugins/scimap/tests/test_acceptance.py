@@ -536,13 +536,11 @@ def test_pr_4_4_every_category_view_offers_the_drill_menu_and_each_action_draws(
                 entry = _draw(client, b["nb"], b[tool], target, {k: v for k, v in opts.items() if v is not None})
                 if entry.get("error"):
                     failed.append(f"{tool}/{view['id']} -> {target}: {entry['error']}")
-    # SCIMAP Pro's per-image interaction matrix fails on a phenotype subset (its own test below).
-    assert [f for f in failed if "other must be a MultiIndex" not in f] == [], failed
+    assert failed == [], failed
 
 
-@pytest.mark.xfail(strict=True, reason="SCIMAP Pro pl.spatialCooccurrence(summarizePlot=False, subsetPhenotype=...) "
-                   "intersects a (image, phenotype) MultiIndex with a flat list and raises; the fix is one line in "
-                   "scimappro/pl/spatialCooccurrence.py (WP18a left, PRINCIPLES-14).")
+# Was an expected failure: SCIMAP Pro's per-image interaction matrix raised on a phenotype subset. Fixed in
+# SCIMAP Pro (result-text audit, 2026-12-06).
 def test_pr_4_4_the_per_image_interaction_drill_only_from_one_kind_draws(built, client):
     b = built["three"]
     entry = _draw(client, b["nb"], b["interaction"], "byimage", {"from": ["1"]})

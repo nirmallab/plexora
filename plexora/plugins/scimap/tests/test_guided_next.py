@@ -155,16 +155,20 @@ def test_owner_req_01_three_route_cards_in_order_with_what_follows():
 
 def test_d6_preferred_only_with_an_image_and_the_viewer_locked_without_one():
     shown = {o["id"]: o for o in _identity(_doc())["choose"]["options"]}
-    assert shown["viewer"]["route"]["tag"] == "Preferred · takes longer"
-    assert shown["viewer"]["recommended"] and not shown["clustering"]["recommended"]
+    assert shown["viewer"]["route"]["tag"] == "Most precise · takes longer"
+    # Owner 2026-12-06: Clustering is the suggestion for first-timers, with or without an image.
+    assert shown["clustering"]["recommended"] and not shown["viewer"]["recommended"]
+    assert "background and signal" in shown["viewer"]["route"]["what"]
+    assert "Cell types are then assigned from these gates" in shown["gating"]["route"]["what"]
     assert not any(o["route"].get("locked") for o in shown.values())
     table_only = {o["id"]: o for o in _identity(_doc(), missing=["a"])["choose"]["options"]}
     assert table_only["viewer"]["route"]["locked"] and table_only["viewer"]["route"]["tag"] == "Needs an image"
     assert "only a cell table" in table_only["viewer"]["route"]["reason"]
     assert not any("Preferred" in o["route"]["tag"] for o in table_only.values())
-    # Owner 2026-12-05: gating on the data reads histograms, not the image -- open, and the suggestion.
-    assert not table_only["gating"]["route"].get("locked") and table_only["gating"]["recommended"]
-    assert not table_only["clustering"]["route"].get("locked") and not table_only["clustering"]["recommended"]
+    # Owner 2026-12-05: gating on the data reads histograms, not the image -- open. 2026-12-06: Clustering
+    # is the suggestion.
+    assert not table_only["gating"]["route"].get("locked") and not table_only["gating"]["recommended"]
+    assert not table_only["clustering"]["route"].get("locked") and table_only["clustering"]["recommended"]
 
 
 def test_d6_choosing_a_gating_route_without_an_image_is_refused_with_the_link(monkeypatch):

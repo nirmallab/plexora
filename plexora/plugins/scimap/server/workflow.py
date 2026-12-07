@@ -65,11 +65,14 @@ RAN = frozenset({"done", "outdated"})
 #: for each option of the identity stage, a plain line of what you do, what
 #: follows, and whether it needs the tissue image (D6). Order is the cards'.
 ROUTES = {
-    "viewer": {"order": 0, "title": "Gate in the image viewer", "tag": "Preferred · takes longer", "tone": "slow",
-               "what": "Look at each marker on the tissue and set where stained cells start.",
+    # Why gate (owner, 2026-12-06): the threshold between background and signal, then cell types from it.
+    "viewer": {"order": 0, "title": "Gate in the image viewer", "tag": "Most precise · takes longer", "tone": "slow",
+               "what": "Set each marker's threshold between background and signal, looking at the tissue. "
+                       "Cell types are then assigned from these gates.",
                "next": "Next: match markers, then Automatic or your own cell types", "image": True},
     "gating": {"order": 1, "title": "Gate on the data", "tag": "Quick", "tone": "ok",
-               "what": "Set each marker's threshold on its histogram, with a suggested cut.",
+               "what": "Set each marker's threshold between background and signal on its histogram, with a "
+                       "suggested cut. Cell types are then assigned from these gates.",
                # Histograms of the table's own values: no image needed (owner, 2026-12-05).
                "next": "Next: match markers, then Automatic or your own cell types", "image": False},
     "clustering": {"order": 2, "title": "Cluster", "tag": "No gates needed", "tone": "plain",
@@ -366,9 +369,11 @@ def stages(document, work, bits, wf=None) -> list:
                 except Exception:  # noqa: BLE001 -- a card without its count still opens
                     pass
             if any(o["route"] for o in options):
-                # D6: the viewer route is the suggestion with an image; with
-                # none, gating on the data is (the viewer route is locked).
-                pick = "gating" if missing else "viewer"
+                # Clustering is the suggestion for a first analysis (owner, 2026-12-06; was D6: the viewer
+                # route with an image, else gating on the data). Gates the data already holds still make
+                # their route the suggestion below (`found`).
+                pick = "clustering" if any(o["id"] == "clustering" and not (o.get("route") or {}).get("locked")
+                                           for o in options) else ("gating" if missing else "viewer")
                 if any(o["id"] == pick for o in options) and not any(o["done"] for o in options):
                     for o in options:
                         o["recommended"] = o["id"] == pick
