@@ -1615,27 +1615,50 @@ input[type="checkbox"].sm-check {
     display: none;
 }
 
-/* A narrow step: View in tissue is its icon (named in its tooltip), the next step's name gives way first. */
+/* A narrow step: the next step's name gives way first. */
 .sm-stepbar {
     container: sm-stepbar / inline-size;
 }
 
-@container sm-stepbar (max-width: 520px) {
-    .sm-stepbar .sm-foot-act > span:not(.sm-ic) {
-        display: none;
-    }
-
-    .sm-stepbar .sm-foot-act {
-        padding: 0;
-        width: 28px;
-    }
-}
-
-/* A finished step's footer sits between its head and its result. */
+/* A footer straight under the head (a step with nothing above its footer) needs no rule of its own. A finished
+   step's footer is at the bottom of the card, under its result (owner, 2026-12-06). */
 .sm-cell-head + .sm-stepbar,
 .sm-stepbar:first-child {
     border-top: 0;
     margin-top: 0;
+}
+
+/* View in tissue, one control across the notebook (owner, 2026-12-06): outlined, the image mark, normal ink, 28px,
+   8px corners. A finished step's main action; Rerun stays quiet beside it unless a setting changed. The way on from
+   a finished Subset (Use it below) reads the same. */
+.sm-btn.sm-view-tissue,
+.sm-stepbar .sm-btn.sm-sub-use {
+    background: var(--surface-1);
+    border-color: var(--border-strong);
+    border-radius: 8px;
+    color: var(--text-primary);
+    height: 28px;
+    padding: 0 11px 0 9px;
+}
+
+.sm-btn.sm-view-tissue .sm-ic,
+.sm-stepbar .sm-btn.sm-sub-use .sm-ic {
+    color: var(--text-primary);
+}
+
+.sm-btn.sm-view-tissue:hover:not(:disabled),
+.sm-stepbar .sm-btn.sm-sub-use:hover:not(:disabled) {
+    background: var(--surface-2);
+    border-color: var(--text-muted);
+}
+
+.sm-btn.sm-view-tissue:disabled {
+    background: transparent;
+    border-color: var(--border-subtle);
+}
+
+.sm-btn.sm-view-tissue:disabled .sm-ic {
+    color: var(--sm-disabled-ink);
 }
 
 /* Quiet actions a body hands the footer (Name groups' Clear labels, Accept suggestions). */
@@ -9859,14 +9882,8 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     .sm-setup-sum-row.is-marked, .sm-setup-crumbs { animation: none; }
 }
 
-/* The done Prepare step: its checks, then the way to change its settings. */
+/* The done Prepare step: its checks; the way to change its settings is its footer's (`stepBar`). */
 .sm-prep-done .sm-chk { margin-top: 2px; }
-.sm-prep-foot {
-    align-items: center; border-top: 1px solid var(--sm-rule); display: flex; gap: 12px; justify-content: flex-end;
-    margin: 2px -16px -16px -44px; padding: 12px 16px 14px 44px;
-}
-.sm-prep-foot-note { color: var(--text-muted); flex: 1; font-size: 12px; min-width: 0; }
-.sm-prep-foot .sm-btn { flex: none; gap: 6px; }
 
 /* -- Edit data settings ---------------------------------------------------------------- */
 
@@ -10006,8 +10023,6 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 .sm-sub-name { align-items: center; display: flex; gap: 12px; margin-top: 4px; }
 .sm-sub-label { color: var(--text-secondary); flex: none; font-size: 12.5px; font-weight: 600; width: 40px; }
 .sm-sub-name .sm-kit-input { flex: 1; height: 34px; max-width: 340px; }
-.sm-sub-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
-.sm-sub-actions .sm-btn { gap: 6px; }
 .sm-sub-later, .sm-sub-keep { align-items: flex-start; color: var(--text-secondary); display: flex; font-size: 12.5px; gap: 7px; line-height: 18px; margin: 0; }
 .sm-sub-later .sm-ic { color: var(--text-muted); flex: none; margin-top: 3px; }
 .sm-sub-keep { color: var(--text-muted); font-size: 12px; }

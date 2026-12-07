@@ -90,7 +90,7 @@ steps:
     target: {anchor: gate.save}
     text:
       how: >-
-        Press **Save** for this {feature}, or **Save all** for every unsaved change. A gate that is
+        Press **Save gate** for this {feature}, or **Save all** for every unsaved change. A gate that is
         not saved is not used anywhere else.
       done: Gates are saved. Cell types from gates reads them.
     complete: {when: {gates: {min: 1}}, on: click}

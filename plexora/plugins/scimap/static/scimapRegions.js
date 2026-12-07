@@ -74,14 +74,14 @@ window.ScimapRegions = (function () {
         const all = (setup.regions || []).filter((r) => !r.solid);
         const qc = new Set(setup.qc_chosen || []);
         const used = all.filter((r) => !(skip[r.project] || []).includes(r.id) && (!r.qc || qc.has(r.category)));
-        const edit = (e) => sheet(ctx, "browse", e && e.currentTarget);
+        // The way to the sheet is the step's footer's (`form`, or the finished step's footer): it says Add ROIs
+        // until there are some.
+        if (wrap.__onRegions) wrap.__onRegions(all.length);
         if (!all.length) {
             wrap.append(h("div.sm-rg-sum-empty", null,
                 h("span.sm-rg-sum-icon", null, icon("map")),
                 h("div.sm-rg-sum-text", null, h("strong", null, "No ROIs yet"),
-                    h("span", null, "Draw them over the cells or in the viewer, or import them.")),
-                h("div.sm-rg-sum-actions", null,
-                    button("Add ROIs", { kind: "primary", class: "sm-btn-sm", icon: "plus", onclick: edit }))));
+                    h("span", null, "Draw them over the cells or in the viewer, or import them."))));
             return;
         }
         const images = new Map();
@@ -96,9 +96,7 @@ window.ScimapRegions = (function () {
             h("div.sm-rg-sum-text", null,
                 h("strong", null, (done ? "Cells labelled by " : "") + plural(used.length, "ROI") + (many ? " on " + plural(images.size, "image") : "")),
                 h("span", null, [sources.length ? "From " + sources.join(", ") : null, left ? n(left) + " more in Plexora, not used" : null]
-                    .filter(Boolean).join(" · "))),
-            h("div.sm-rg-sum-actions", null,
-                button("Edit ROIs", { kind: "primary", class: "sm-btn-sm", icon: "map", onclick: edit })));
+                    .filter(Boolean).join(" · "))));
         const body = h("div.sm-rg-out");
         wrap.append(head, body);
         if (!done) {
@@ -162,8 +160,29 @@ window.ScimapRegions = (function () {
             out.names.length > 8 ? h("span.sm-rg-chip.is-more", null, "+" + (out.names.length - 8)) : null));
     }
 
-    /** Kept for the cells' settings branch: the sheet is where regions are chosen. */
-    function form(cell, ctx) { return summary(cell, ctx); }
+    /** The Regions sheet, from the step's footer: Edit ROIs, or Add ROIs while the projects have none. */
+    function editButton(cell, ctx, opts) {
+        const o = opts || {};
+        const label = o.add ? "Add ROIs" : "Edit ROIs";
+        const go = (e) => sheet(ctx, "browse", e && e.currentTarget);
+        if (o.primary) return window.ScimapCells.opensButton(label, go, { icon: o.add ? "plus" : "map" });
+        return button(label, { kind: "quiet", icon: "map", onclick: go });
+    }
+
+    /** An unrun step, or its settings: [what it uses, footer]. The footer's primary opens the sheet, where the ROIs
+     *  are chosen and Save and label cells runs the step. */
+    function form(cell, ctx) {
+        const C = window.ScimapCells;
+        const wrap = summary(cell, ctx);
+        let primary = editButton(cell, ctx, { primary: true });
+        const bar = C.stepBar(cell, ctx, { primary });
+        wrap.__onRegions = (count) => {
+            const next = editButton(cell, ctx, { primary: true, add: !count });
+            primary.replaceWith(next);
+            primary = next;
+        };
+        return [wrap, bar];
+    }
 
     /** The banner of a done step whose regions changed in the viewer. */
     function pendingBanner(cell, ctx) {
@@ -339,5 +358,5 @@ window.ScimapRegions = (function () {
         }
     }
 
-    return { form, summary, pendingBanner, menu, drawInViewer, afterViewer, keepSheet, forgetSheet, undoSave, reset };
+    return { form, summary, editButton, pendingBanner, menu, drawInViewer, afterViewer, keepSheet, forgetSheet, undoSave, reset };
 })();

@@ -122,8 +122,9 @@ def test_every_state_draws_the_shared_footer():
     # The refusal block then holds no Retry, Settings or note of its own, and no second primary.
     assert 'err.code === "too_few_samples" || inBar ? null : () => ctx.run(cell.id)' in cells
     assert "quietAction: inBar," in cells and "o.retry || o.quietAction ? null" in _js("scimapError.js")
-    # Done: the footer (View in tissue, Rerun) sits above the result; the old result foot is gone.
-    assert step.index("section.append(doneBar(cell, ctx))") < step.index('h("div.sm-result"')
+    # Done: the footer (View in tissue, Rerun) sits under the result, at the bottom of the card (owner, 2026-12-06,
+    # tests/test_footer_below_1206.py); the old result foot is gone.
+    assert step.index("section.append(doneBar(cell, ctx") > step.index('h("div.sm-result"')
     assert "function resultFoot" not in cells and "function runRow" not in cells
     # Name groups' Save names is the footer's primary too.
     assert "const save = runButton(actionLabel(ctx.tools[cell.tool])" in cells

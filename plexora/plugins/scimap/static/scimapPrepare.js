@@ -13,15 +13,18 @@ window.ScimapPrepare = (function () {
     // The choices themselves live in the guided setup (scimapSetup.js), a page
     // of its own; the step shows where that stands and opens it.
 
+    /** [body, footer]: where the setup stands, then the step's footer, whose primary opens the setup. Never
+     *  skipped (every step reads what it makes). */
     function manager(cell, ctx) {
         const context = ctx.nb.context;
         const what = context.kind === "dataset" ? context.projects.length + " projects in " + context.name : context.name;
-        return h("div.sm-prep-continue", null,
+        const C = window.ScimapCells;
+        return [h("div.sm-prep-continue", null,
             h("span.sm-prep-continue-icon", null, icon("table")),
             h("div.sm-prep-continue-text", null,
                 h("strong", null, "Not prepared yet"),
-                h("span", null, what + " · the setup keeps your answers")),
-            button("Continue setup", { kind: "primary", icon: "chevR", onclick: () => ctx.openSetup() }));
+                h("span", null, what + " · the setup keeps your answers"))),
+        C.stepBar(cell, ctx, { primary: C.opensButton("Prepare data", () => ctx.openSetup()), skip: false })];
     }
 
     // The search popover that adds Plexora projects to the notebook's data.
@@ -220,11 +223,15 @@ window.ScimapPrepare = (function () {
             onSetup: (step) => ctx.openSetup(step),
             onChanged: () => ctx.rerender(cell.id),
         }) : null;
-        const foot = window.ScimapSettings ? h("div.sm-prep-foot", null,
-            h("span.sm-prep-foot-note", null, "Positions, image matching and unmeasured values can change without preparing again."),
-            button("Edit data settings", { icon: "sliders", class: "sm-btn-sm", onclick: () => window.ScimapSettings.open(ws, {}) })) : null;
+        // The step's footer: the way to change what it decided without preparing again, a quiet action.
+        let edit = null;
+        if (window.ScimapSettings) {
+            edit = button("Edit data settings", { kind: "quiet", icon: "sliders", onclick: () => window.ScimapSettings.open(ws, {}) });
+            edit.setAttribute("data-tooltip", "Positions, image matching and unmeasured values, without preparing again");
+        }
         const card = ctx.view.data_card ? dataCard(cell, ctx, ctx.view.data_card) : null;
-        return h("div.sm-prep-done", null, card, facts, checks, reading ? readingCard(cell, ctx, reading) : null, foot);
+        return [h("div.sm-prep-done", null, card, facts, checks, reading ? readingCard(cell, ctx, reading) : null),
+            window.ScimapCells.stepBar(cell, ctx, { quiet: edit ? [edit] : null, next: false, skip: false })];
     }
 
     // -- "Here is your data" (server/datacard.py, mock-up M8) ----------------
